@@ -18,12 +18,11 @@ func recordRunTime(
 	offset int64,
 ) {
 	t.Helper()
-	run := GateCostRun{
-		Project: project, Kind: kind, Argv: argv, Cost: cost, RunUsec: runUsec, Killed: killed,
+	if _, err := s.RecordProcessRun(context.Background(), ProcessRun{
+		Kind: kind, Repository: project, Argv: argv, Cost: &cost, RunUsec: runUsec, Killed: &killed,
 		Ended: ledgerTime(offset),
-	}
-	if err := s.RecordGateCost(context.Background(), run); err != nil {
-		t.Fatalf("RecordGateCost %s %s %v: %v", project, kind, argv, err)
+	}); err != nil {
+		t.Fatalf("RecordProcessRun %s %s %v: %v", project, kind, argv, err)
 	}
 }
 

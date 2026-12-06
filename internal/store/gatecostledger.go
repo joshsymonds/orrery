@@ -10,31 +10,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// GateCostRun is one run of a gate, as the ledger of gate runs keeps it: the project it belongs to, its kind, one of
-// capture, node check or step gate, its argv, what the run measured, its wall-clock run time in microseconds, whether it
-// was killed at its memory cap or its time limit, and when it ended. RunUsec is zero when the run time was not measured.
-type GateCostRun struct {
-	Project, Kind string
-	Argv          []string
-	Cost          GateCost
-	RunUsec       int64
-	Killed        bool
-	Ended         time.Time
-}
-
-// RecordGateCost stores run in the ledger of gate runs, as a process run of its project's repository.
-func (s *Store) RecordGateCost(ctx context.Context, run GateCostRun) error {
-	killed := run.Killed
-	cost := run.Cost
-	if _, err := s.RecordProcessRun(ctx, ProcessRun{
-		Kind: run.Kind, Repository: run.Project, Argv: run.Argv, Cost: &cost, RunUsec: run.RunUsec, Killed: &killed,
-		Ended: run.Ended,
-	}); err != nil {
-		return fmt.Errorf("record gate run in project %s: %w", run.Project, err)
-	}
-	return nil
-}
-
 // ExpectedGateCost returns the cost and the wall-clock run time in microseconds a gate of project, of kind, that runs
 // argv is expected to have: the cost and run time of the latest run that was not killed, latest by ended and then by id,
 // of the same argv in the same project, of any kind. When there is none, they are those of the latest run that was not
