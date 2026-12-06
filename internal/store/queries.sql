@@ -1753,8 +1753,8 @@ UPDATE due_resumes SET state = 'done' WHERE kind = ? AND target = ?;
 
 -- name: InsertEpicNodeCheck :exec
 INSERT INTO epic_node_checks (id, epic, step, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
-    on_controller)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    on_controller, gate)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: GetEpicNodeCheck :one

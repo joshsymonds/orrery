@@ -78,6 +78,7 @@ func EnvironmentRepeatedRun(run, earlier EvidenceRun) bool {
 // is the reason it did not run. Stdout and Stderr are the newest NodeOutputMax bytes of each stream, and KeyLines the
 // key lines of the whole output, as keylines.Cap holds them. OnController runs the check on the controller's own host,
 // and false runs it on the host its epic lives on. Cost is what the check's run measured, nil when it was not measured.
+// Gate is the name of the gate the check runs, empty for a check that runs no gate, as a command does.
 type NodeCheck struct {
 	ID, Epic, Step, Path   string
 	Revision               string
@@ -92,6 +93,7 @@ type NodeCheck struct {
 	Created, Ended         time.Time
 	OnController           bool
 	Cost                   *GateCost
+	Gate                   string
 }
 
 // NodeCheckEnd is how a running check ended: its exit, whether it timed out, the reason it did not run, its stdout and
@@ -128,7 +130,7 @@ func (s *Store) AddNodeCheck(ctx context.Context, check NodeCheck, at time.Time)
 		if insertErr := queries.InsertEpicNodeCheck(ctx, sqlcgen.InsertEpicNodeCheckParams{
 			ID: check.ID, Epic: check.Epic, Step: check.Step, Path: check.Path, Revision: check.Revision, Argv: argv,
 			LimitSeconds: check.Limit, Needs: needs, State: state, NotRun: check.NotRun,
-			Created: at.Unix(), Ended: ended, OnController: boolInt(check.OnController),
+			Created: at.Unix(), Ended: ended, OnController: boolInt(check.OnController), Gate: check.Gate,
 		}); insertErr != nil {
 			return fmt.Errorf("insert node check %s: %w", check.ID, insertErr)
 		}
@@ -235,7 +237,7 @@ func nodeCheckOf(stored sqlcgen.EpicNodeCheck) (NodeCheck, error) {
 		Limit: stored.LimitSeconds, Needs: needs, State: stored.State, Grant: stored.GrantID, Holder: stored.Holder,
 		Exit: int(stored.Exit), TimedOut: stored.TimedOut != 0, NotRun: stored.NotRun, Stdout: stored.Stdout,
 		Stderr: stored.Stderr, KeyLines: lines, Created: time.Unix(stored.Created, 0),
-		OnController: stored.OnController != 0, Cost: costOf(stored.CpuUsec, stored.PeakBytes),
+		OnController: stored.OnController != 0, Cost: costOf(stored.CpuUsec, stored.PeakBytes), Gate: stored.Gate,
 	}
 	if stored.Ended != 0 {
 		check.Ended = time.Unix(stored.Ended, 0)

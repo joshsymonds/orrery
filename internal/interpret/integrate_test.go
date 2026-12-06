@@ -276,6 +276,7 @@ func integrateBatchGreenAdvancesBranchAndStoredBase(images *worldImages) func(t 
 		wantChecks := []store.NodeCheck{{
 			ID: workID(t, w.s, integrateBatch, "done 1"), Epic: runEpic, Path: integrateBatch, Revision: candidate,
 			Argv: []string{"./bin/lint"}, Limit: 60, Needs: []store.EpicGateNeed{{Pool: "lint", Count: 2}},
+			Gate: "lint",
 		}}
 		if !reflect.DeepEqual(w.fakes.checks.calls, wantChecks) {
 			t.Errorf("checks run = %+v, want %+v", w.fakes.checks.calls, wantChecks)
