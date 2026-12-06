@@ -205,19 +205,19 @@ func stepGitOwnedCheck(
 		}
 	}
 	declaredSet := make(map[string]bool, len(declared))
-	for _, p := range declared {
-		declaredSet[p] = true
+	for _, name := range declared {
+		declaredSet[name] = true
 	}
 	var outside, accepted []string
-	for _, p := range strings.Split(out, "\x00") {
-		if p == "" || allowed[p] || underOwnedDir(p, dirs) {
+	for _, changed := range strings.Split(out, "\x00") {
+		if changed == "" || allowed[changed] || underOwnedDir(changed, dirs) {
 			continue
 		}
-		if declaredSet[p] {
-			accepted = append(accepted, p)
+		if declaredSet[changed] {
+			accepted = append(accepted, changed)
 			continue
 		}
-		outside = append(outside, p)
+		outside = append(outside, changed)
 	}
 	if len(outside) == 0 {
 		if len(accepted) == 0 {

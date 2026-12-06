@@ -77,6 +77,7 @@ func TestDeclaredFilesCommitCheckRefusesAnUndeclaredPath(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			value := json.RawMessage(tc.value)
 			checks := commitChecks(ctx, hostexec.NewLocal(), dir, start, commit, owned, stepDeclaredPaths(value)...)
 			check := stepGitTestCheck(t, checks, stepGitOwnedName)
