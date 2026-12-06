@@ -97,12 +97,12 @@ func (c *implementerCommands) event(at time.Time, event session.Event) {
 		if ev.ParentToolUseID != "" {
 			return
 		}
-		switch ev.Kind {
-		case session.BlockToolCall:
+		if ev.Kind == session.BlockToolCall {
 			if call, open := c.open[ev.ToolUseID]; open {
 				call.command = c.commandOf(ev.Input)
 			}
-		case session.BlockToolResult:
+		}
+		if ev.Kind == session.BlockToolResult {
 			c.endCall(at, ev.ToolUseID)
 		}
 	case session.TurnEnded:
@@ -199,8 +199,8 @@ func (c *implementerCommands) abandon(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if n := len(c.pending); n > 0 {
-		c.log().WarnContext(ctx, "implementer command runs not recorded: the step ended before its repository was known",
-			"step", c.step, "runs", n)
+		c.log().WarnContext(ctx, "implementer command runs not recorded", "step", c.step, "runs", n,
+			"reason", "the step ended before its repository was known")
 	}
 	c.pending = nil
 }

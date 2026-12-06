@@ -14,8 +14,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// implementerStart is the clock reading the implementer command tests start at.
-var implementerStart = time.Unix(1700000000, 0)
+// implementerStart returns the clock reading the implementer command tests start at.
+func implementerStart() time.Time { return time.Unix(1700000000, 0) }
 
 // implementerClock is the fake clock the implementer command tests read. It stands still until a test advances it, so no
 // test reads the wall clock.
@@ -81,26 +81,43 @@ func implementerRuns(t *testing.T, st *store.Store) []store.ProcessRun {
 // writing step: its command, step, task, start, end and loads, and which calls are entered at all.
 func TestProcessRunRecordedImplementerCommand(t *testing.T) {
 	t.Parallel()
-	t.Run("a long Bash call of a task's writing step is entered with its command, step, task, start, end and loads", func(t *testing.T) {
-		t.Parallel()
-		st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-		clock := &implementerClock{now: implementerStart}
-		loads := &processRunLoads{loads: []float64{40, 55}}
-		run := newStepRun(implementerConfig(st, clock, loads, "step-1", "/work/step-1"))
-		runBashCall(t, run, clock, "tool-1", "go test ./...", 3*time.Minute)
-		requireProcessRun(t, implementerRuns(t, st), store.ProcessRun{
-			Kind: store.ProcessRunImplementerCommand, Repository: "orrery", Epic: "epic-1", Task: "task-1",
-			Step: "step-1", Host: "engine-a", Machine: "engine-a", Command: "go test ./...",
-			CommandKey: "go test ./...", Workspace: "/work/step-1", Revision: "rev-1", Started: implementerStart,
-			Ended: implementerStart.Add(3 * time.Minute), RunUsec: (3 * time.Minute).Microseconds(),
-			HostLoadStart: processRunFloat(40), HostLoadEnd: processRunFloat(55), Output: "step step-1 tool use tool-1",
-		})
-	})
+	t.Run(
+		"a long Bash call of a task's writing step is entered with its command, step, task, start, end and loads",
+		func(t *testing.T) {
+			t.Parallel()
+			st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+			clock := &implementerClock{now: implementerStart()}
+			loads := &processRunLoads{loads: []float64{40, 55}}
+			run := newStepRun(implementerConfig(st, clock, loads, "step-1", "/work/step-1"))
+			runBashCall(t, run, clock, "tool-1", "go test ./...", 3*time.Minute)
+			requireProcessRun(t, implementerRuns(t, st), store.ProcessRun{
+				Kind:       store.ProcessRunImplementerCommand,
+				Repository: "orrery",
+				Epic:       "epic-1",
+				Task:       "task-1",
+				Step:       "step-1",
+				Host:       "engine-a",
+				Machine:    "engine-a",
+				Command:    "go test ./...",
+				CommandKey: "go test ./...",
+				Workspace:  "/work/step-1",
+				Revision:   "rev-1",
+				Started:    implementerStart(),
+				Ended:      implementerStart().Add(3 * time.Minute),
+				RunUsec:    (3 * time.Minute).Microseconds(),
+				HostLoadStart: processRunFloat(
+					40,
+				),
+				HostLoadEnd: processRunFloat(55),
+				Output:      "step step-1 tool use tool-1",
+			})
+		},
+	)
 
 	t.Run("a call no longer than watchToolLong is not entered", func(t *testing.T) {
 		t.Parallel()
 		st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-		clock := &implementerClock{now: implementerStart}
+		clock := &implementerClock{now: implementerStart()}
 		loads := &processRunLoads{loads: []float64{1, 2, 3, 4}}
 		run := newStepRun(implementerConfig(st, clock, loads, "step-1", "/work/step-1"))
 		runBashCall(t, run, clock, "tool-1", "go vet ./...", 30*time.Second)
@@ -116,7 +133,7 @@ func TestProcessRunRecordedImplementerCommand(t *testing.T) {
 	t.Run("a read-only step's call is not entered", func(t *testing.T) {
 		t.Parallel()
 		st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-		clock := &implementerClock{now: implementerStart}
+		clock := &implementerClock{now: implementerStart()}
 		loads := &processRunLoads{loads: []float64{1, 2}}
 		readOnly := implementerConfig(st, clock, loads, "step-1", "/work/step-1")
 		readOnly.writing = false
@@ -133,7 +150,7 @@ func TestProcessRunRecordedImplementerCommand(t *testing.T) {
 	t.Run("an interrupted long call is entered, ending at the interruption", func(t *testing.T) {
 		t.Parallel()
 		st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-		clock := &implementerClock{now: implementerStart}
+		clock := &implementerClock{now: implementerStart()}
 		loads := &processRunLoads{loads: []float64{40, 55}}
 		run := newStepRun(implementerConfig(st, clock, loads, "step-1", "/work/step-1"))
 		run.Event(session.ToolCallStarted{ToolUseID: "tool-1", Name: "Bash"})
@@ -145,8 +162,8 @@ func TestProcessRunRecordedImplementerCommand(t *testing.T) {
 		requireProcessRun(t, implementerRuns(t, st), store.ProcessRun{
 			Kind: store.ProcessRunImplementerCommand, Repository: "orrery", Epic: "epic-1", Task: "task-1",
 			Step: "step-1", Host: "engine-a", Machine: "engine-a", Command: "make check", CommandKey: "make check",
-			Workspace: "/work/step-1", Revision: "rev-1", Started: implementerStart,
-			Ended: implementerStart.Add(5 * time.Minute), RunUsec: (5 * time.Minute).Microseconds(),
+			Workspace: "/work/step-1", Revision: "rev-1", Started: implementerStart(),
+			Ended: implementerStart().Add(5 * time.Minute), RunUsec: (5 * time.Minute).Microseconds(),
 			HostLoadStart: processRunFloat(40), HostLoadEnd: processRunFloat(55), Output: "step step-1 tool use tool-1",
 		})
 	})
@@ -154,7 +171,7 @@ func TestProcessRunRecordedImplementerCommand(t *testing.T) {
 	t.Run("two calls differing only in the step's workspace path share one command key", func(t *testing.T) {
 		t.Parallel()
 		st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-		clock := &implementerClock{now: implementerStart}
+		clock := &implementerClock{now: implementerStart()}
 		loads := &processRunLoads{loads: []float64{1, 2, 3, 4}}
 		one := newStepRun(implementerConfig(st, clock, loads, "step-1", "/work/one"))
 		two := newStepRun(implementerConfig(st, clock, loads, "step-2", "/work/two"))
@@ -178,7 +195,7 @@ func TestProcessRunRecordedImplementerCommand(t *testing.T) {
 	t.Run("a call that ends before a re-adopted step's repository is known is entered once it is", func(t *testing.T) {
 		t.Parallel()
 		st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-		clock := &implementerClock{now: implementerStart}
+		clock := &implementerClock{now: implementerStart()}
 		loads := &processRunLoads{loads: []float64{40, 55, 60, 65}}
 		cfg := implementerConfig(st, clock, loads, "step-1", "/work/step-1")
 		cfg.grant = grants.Request{}
@@ -196,8 +213,8 @@ func TestProcessRunRecordedImplementerCommand(t *testing.T) {
 		requireProcessRun(t, implementerRuns(t, st), store.ProcessRun{
 			Kind: store.ProcessRunImplementerCommand, Repository: "orrery", Epic: "epic-1", Task: "task-1",
 			Step: "step-1", Host: "engine-a", Machine: "engine-a", Command: "make check", CommandKey: "make check",
-			Workspace: "/work/step-1", Revision: "rev-1", Started: implementerStart,
-			Ended: implementerStart.Add(3 * time.Minute), RunUsec: (3 * time.Minute).Microseconds(),
+			Workspace: "/work/step-1", Revision: "rev-1", Started: implementerStart(),
+			Ended: implementerStart().Add(3 * time.Minute), RunUsec: (3 * time.Minute).Microseconds(),
 			HostLoadStart: processRunFloat(40), HostLoadEnd: processRunFloat(55), Output: "step step-1 tool use tool-1",
 		})
 		runBashCall(t, run, clock, "tool-2", "make check", 3*time.Minute)
