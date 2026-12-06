@@ -127,9 +127,18 @@ func runsFixture(repoA, repoB string) *fakeRuns {
 				Revision: "123abc", EndedMs: runTestTime(11, 0), RunUsec: 250_000,
 			},
 			{
-				Id: 3, Kind: "implementer command", Repository: repoA, Epic: "EPIC-1", Task: "T1", Argv: []string{"make"},
-				Host: "lab", Workspace: repoA, Revision: "def456", EndedMs: runTestTime(10, 0), RunUsec: 2_000_000,
-				Exit: proto.Int32(2),
+				Id:         3,
+				Kind:       "implementer command",
+				Repository: repoA,
+				Epic:       "EPIC-1",
+				Task:       "T1",
+				Argv:       []string{"make"},
+				Host:       "lab",
+				Workspace:  repoA,
+				Revision:   "def456",
+				EndedMs:    runTestTime(10, 0),
+				RunUsec:    2_000_000,
+				Exit:       proto.Int32(2),
 			},
 		},
 		tests: map[int64][]*v1.ProcessRunTest{
@@ -321,7 +330,8 @@ func TestOrreryRunsCommand(t *testing.T) {
 		if res.code != exitFailure {
 			t.Errorf("show of a missing run exit status %d, want %d; stderr %q", res.code, exitFailure, res.stderr)
 		}
-		if !strings.Contains(res.stderr, "orrery runs show: ") || !strings.Contains(res.stderr, "id: no process run 9") {
+		if !strings.Contains(res.stderr, "orrery runs show: ") ||
+			!strings.Contains(res.stderr, "id: no process run 9") {
 			t.Errorf("show of a missing run stderr %q, want the refusal", res.stderr)
 		}
 		if stdout.Len() != 0 {
