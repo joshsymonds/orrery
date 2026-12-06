@@ -32,9 +32,10 @@ const (
 )
 
 // The decisions an orchestrator's return makes. A rerun, grant or re_brief decision reruns the implementer on a request,
-// which keeps its try, and starts the next try on a failed one, which the writer names; a re_brief may add and remove
-// files. A fail or cannot_meet decision ends the try and hands the task to the planner: cannot_meet confirms that the
-// task's spec cannot be met as written, and fail that the attempt cannot finish it. An ask puts a question to the owner.
+// which keeps its try, or, when its writer is the orchestrator, ends that try and starts the orchestrator's; it starts
+// the next try on a failed one, which the writer names; a re_brief may add and remove files. A fail or cannot_meet
+// decision ends the try and hands the task to the planner: cannot_meet confirms that the task's spec cannot be met as
+// written, and fail that the attempt cannot finish it. An ask puts a question to the owner.
 const (
 	decisionRerun      = "rerun"
 	decisionGrant      = "grant"
@@ -44,8 +45,9 @@ const (
 	decisionAsk        = "ask"
 )
 
-// The writers a rerun, grant or re_brief on a failed try names: the implementer writes the next try, or the orchestrator
-// does, with the attempt agent under its version. A request's decision keeps its try, so its writer is the implementer.
+// The writers a rerun, grant or re_brief names: the implementer writes the next try, or the orchestrator does, with the
+// attempt agent under its version. On a request, the orchestrator's writing ends the implementer's try, which the
+// implementer keeps otherwise.
 const (
 	writerImplementer  = "implementer"
 	writerOrchestrator = "orchestrator"
@@ -521,7 +523,7 @@ func OrchestratorCheck(task store.EpicTask, peers []Peer) func(json.RawMessage) 
 		if err != nil {
 			return []string{err.Error()}
 		}
-		refusals := shapeRefusals(ret, endedTry(task))
+		refusals := shapeRefusals(ret)
 		if len(refusals) > 0 {
 			return refusals
 		}
@@ -529,12 +531,12 @@ func OrchestratorCheck(task store.EpicTask, peers []Peer) func(json.RawMessage) 
 	}
 }
 
-// shapeRefusals returns one `field: reason` line for each rule of its decision's shape that ret breaks, given whether the
-// try it decides ended (failed). A blocked return names no decision and gives evidence. A done return names a decision
-// and gives a reason. A rerun, grant or re_brief gives a version under versionShape and a writer (writerShape), and
-// leaves failure, needs_files and question empty. A fail or a cannot_meet gives a failure and leaves version, writer,
-// after_tasks and question empty, with needs_files allowed. An ask gives every question field and leaves the rest empty.
-func shapeRefusals(ret orchestratorReturn, failed bool) []string {
+// shapeRefusals returns one `field: reason` line for each rule of its decision's shape that ret breaks. A blocked return
+// names no decision and gives evidence. A done return names a decision and gives a reason. A rerun, grant or re_brief
+// gives a version under versionShape and a writer (writerShape), and leaves failure, needs_files and question empty. A
+// fail or a cannot_meet gives a failure and leaves version, writer, after_tasks and question empty, with needs_files
+// allowed. An ask gives every question field and leaves the rest empty.
+func shapeRefusals(ret orchestratorReturn) []string {
 	if ret.Status == statusBlocked {
 		var refusals []string
 		if ret.Decision != "" {
@@ -551,7 +553,7 @@ func shapeRefusals(ret orchestratorReturn, failed bool) []string {
 	}
 	switch ret.Decision {
 	case decisionRerun, decisionGrant, decisionReBrief:
-		refusals = append(refusals, writerShape(ret.Decision, ret.Writer, failed)...)
+		refusals = append(refusals, writerShape(ret.Decision, ret.Writer)...)
 		refusals = append(refusals, rerunShape(ret)...)
 	case decisionFail, decisionCannotMeet:
 		refusals = append(refusals, nonEmpty("failure", ret.Failure)...)
@@ -573,14 +575,10 @@ func shapeRefusals(ret orchestratorReturn, failed bool) []string {
 }
 
 // writerShape returns the refusals of the writer a rerun, grant or re_brief names: the implementer or the orchestrator,
-// and the orchestrator only on a failed try. A request's decision keeps its try, which the implementer runs on.
-func writerShape(decision, writer string, failed bool) []string {
-	switch {
-	case writer != writerImplementer && writer != writerOrchestrator:
+// on a failed try or a request alike.
+func writerShape(decision, writer string) []string {
+	if writer != writerImplementer && writer != writerOrchestrator {
 		return []string{"writer: " + decision + " names implementer or orchestrator"}
-	case writer == writerOrchestrator && !failed:
-		return []string{"writer: orchestrator writes only the next try of a failed task; a request's " + decision +
-			" keeps its try for the implementer, so name implementer"}
 	}
 	return nil
 }
@@ -1167,9 +1165,11 @@ func keyOf(value any) string {
 // and the failure fallbackText gives, which on a needs_context request also says what the version granted (grantedText),
 // held waiting when it names tasks to wait for, and stores the version it returns (versionInput) (ActDecide). On a failed
 // try, the same decision starts the try after it (ActTry): the try's kind is the writer's, and the build is the one
-// ClimbedBuild gives, with the decisions and the keys kept. A rerun, grant or re_brief of a needs_context request refuses
-// the files it named that the task does not own and the version does not add (requestRefusals), and the decision records
-// them. A rerun that changes the evidence moves the build to red at that rerun, or at the try it starts, so the new
+// ClimbedBuild gives, with the decisions and the keys kept. On a request whose writer is the orchestrator, the same
+// ActTry ends the implementer's open try first, with the failure fallbackText gives as its cause (Reason), and the
+// orchestrator's try starts in the same worktree with its work kept (nextTry). A rerun, grant or re_brief of a
+// needs_context request refuses the files it named that the task does not own and the version does not add
+// (requestRefusals), and the decision records them. A rerun that changes the evidence moves the build to red at that rerun, or at the try it starts, so the new
 // evidence is judged at the base before the implementer runs again. A fail or a cannot_meet ends the try and hands the
 // task to the planner (ActFail with a Park): the decision is recorded, the build holds parked, and the epic parks. An ask
 // holds the build until the owner answers its question, with the decisions carried out cleared, since the answer is a
@@ -1233,12 +1233,13 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		next.Held = HeldWaiting
 		next.After = afterText(ret.AfterTasks)
 	}
-	if endedTry(view.Task) {
+	if endedTry(view.Task) || ret.Writer == writerOrchestrator {
 		tried := store.ClimbedBuild(view.Task.Build, store.RungOf(view.Task.Build)+1, next.Failure)
 		tried.Stage, tried.Held, tried.After = next.Stage, next.Held, next.After
 		tried.Decisions, tried.Decided = next.Decisions, next.Decided
 		return Action{
 			Kind: ActTry, Next: tried, Decision: decision, Version: versionInput(view, ret), Writer: ret.Writer,
+			Reason: fallbackText(fallback),
 		}
 	}
 	return Action{Kind: ActDecide, Next: next, Decision: decision, Version: versionInput(view, ret)}

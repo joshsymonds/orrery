@@ -199,6 +199,16 @@ func TestOrchestratorCheckShape(t *testing.T) {
 			[]string{"version.files: not empty when changed does not name it"},
 		},
 		{
+			"a rerun naming the orchestrator as writer passes",
+			orchReturn(t, map[string]any{"decision": "rerun", "writer": writerOrchestrator}),
+			nil,
+		},
+		{
+			"a rerun naming another writer is refused",
+			orchReturn(t, map[string]any{"decision": "rerun", "writer": "planner"}),
+			[]string{"writer: rerun names implementer or orchestrator"},
+		},
+		{
 			"a fail with a version and after_tasks is refused",
 			orchReturn(t, map[string]any{
 				"decision": "fail", "failure": "f", "after_tasks": []int64{2},
