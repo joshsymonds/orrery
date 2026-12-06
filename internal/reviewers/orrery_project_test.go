@@ -88,8 +88,7 @@ func TestReviewersHaveNoRepository_OrreryProjectTestParsimonyPromptIsItsRoleFile
 }
 
 // TestReviewersHaveNoRepository_OrreryProjectTestParsimonyMustNotsHoldTheFormerDefaults: orrery's test_parsimony keeps
-// the seven must_nots that were its default before the defaults named no repository, then its eighth, which reads the
-// gate output in place of the marked-over mark.
+// exactly the seven must_nots that were its default before the defaults named no repository.
 func TestReviewersHaveNoRepository_OrreryProjectTestParsimonyMustNotsHoldTheFormerDefaults(t *testing.T) {
 	t.Parallel()
 	former := []string{
@@ -102,13 +101,47 @@ func TestReviewersHaveNoRepository_OrreryProjectTestParsimonyMustNotsHoldTheForm
 		"The change adds a test that checks model output deterministically.",
 	}
 	rev := orreryTestParsimony(t)
-	if len(rev.MustNot) != 8 {
-		t.Fatalf("test_parsimony has %d must_nots, want 8", len(rev.MustNot))
+	if !slices.Equal(rev.MustNot, former) {
+		t.Errorf("test_parsimony must_nots = %q, want the seven former defaults %q", rev.MustNot, former)
 	}
-	if !slices.Equal(rev.MustNot[:7], former) {
-		t.Errorf("test_parsimony must_nots 1 to 7 = %q, want %q", rev.MustNot[:7], former)
+}
+
+// roleSection returns the text of the role file's section under heading, up to the next level-two heading.
+func roleSection(t *testing.T, role, heading string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(role, "\n## "+heading+"\n")
+	if !found {
+		t.Fatalf("the role file has no %s section", heading)
 	}
-	if strings.Contains(rev.MustNot[7], "marked over") {
-		t.Errorf("test_parsimony must_not 8 %q still carries a marked-over mark", rev.MustNot[7])
+	section, _, _ := strings.Cut(rest, "\n## ")
+	return section
+}
+
+// TestRunCostReviewerOrreryProjectHasNoCostMustNot: the engine's run_cost reviewer judges the wall-clock slowdown a
+// change makes, so orrery's test_parsimony judges no test CPU cost. None of its must_nots names test CPU cost, the
+// test-budget lines or a slow test; its role file's Findings section keeps no clause on test CPU cost; and its Upkeep
+// section still reads the test-budget lines.
+func TestRunCostReviewerOrreryProjectHasNoCostMustNot(t *testing.T) {
+	t.Parallel()
+	rev := orreryTestParsimony(t)
+	for _, must := range rev.MustNot {
+		lower := strings.ToLower(must)
+		for _, word := range []string{"cpu", "test-budget", "slow"} {
+			if strings.Contains(lower, word) {
+				t.Errorf("test_parsimony must_not %q names %q; test CPU cost is the run_cost reviewer's", must, word)
+			}
+		}
+	}
+	findings := roleSection(t, rev.Prompt, "Findings")
+	for _, word := range []string{"CPU", "slow"} {
+		if strings.Contains(findings, word) {
+			t.Errorf("test_parsimony Findings section names %q; test CPU cost is the run_cost reviewer's", word)
+		}
+	}
+	upkeep := roleSection(t, rev.Prompt, "Upkeep")
+	for _, line := range []string{"test-budget: cost <package> <seconds>", "test-budget: <package> <n> cpu-s > <budget>"} {
+		if !strings.Contains(upkeep, line) {
+			t.Errorf("test_parsimony Upkeep section does not read the %q lines", line)
+		}
 	}
 }
