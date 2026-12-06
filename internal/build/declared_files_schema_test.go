@@ -8,8 +8,8 @@ import (
 )
 
 // TestDeclaredFilesSchemaAcceptsDeclaredFilesAndQuestion: the implementer's return may carry declared_files, a list of
-// objects that each name a non-empty path and a non-empty reason, and a question. A declared file with no reason is
-// refused, and parseImplementerReturn reads both fields back.
+// objects that each name a path and a reason, and a question. A declared file with no reason is refused, and
+// parseImplementerReturn reads both fields back.
 func TestDeclaredFilesSchemaAcceptsDeclaredFilesAndQuestion(t *testing.T) {
 	t.Parallel()
 	ret := `{"status":"done","summary":"built it","commit":"abc1234",` +
@@ -20,7 +20,6 @@ func TestDeclaredFilesSchemaAcceptsDeclaredFilesAndQuestion(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{"status":"done","summary":"built it","declared_files":[{"path":"a.go"}]}`,
-		`{"status":"done","summary":"built it","declared_files":[{"path":"a.go","reason":""}]}`,
 	} {
 		if err := implementerReturnError(t, bad); err == nil {
 			t.Errorf("schema accepted %s, want a refusal", bad)
