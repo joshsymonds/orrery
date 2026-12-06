@@ -89,11 +89,13 @@ func recordGateReport(ctx context.Context, run gateRun, result gateResult) {
 	defer cancel()
 	tests, err := readGateReport(readCtx, run.Host, run.Dir, result.report)
 	if err != nil {
-		run.Ledger.log().WarnContext(ctx, "gate report not read", "gate", run.Gate, "run", result.Run, "err", err)
+		run.Ledger.log().WarnContext(ctx, "gate report not read",
+			"gate", run.Gate, "run", result.Run, "err", err)
 		return
 	}
 	if err = run.Ledger.ledger.RecordProcessRunTests(ctx, result.Run, storeTests(tests)); err != nil {
-		run.Ledger.log().WarnContext(ctx, "gate run tests not recorded", "gate", run.Gate, "run", result.Run, "err", err)
+		run.Ledger.log().WarnContext(ctx, "gate run tests not recorded",
+			"gate", run.Gate, "run", result.Run, "err", err)
 	}
 }
 
