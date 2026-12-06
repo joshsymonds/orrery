@@ -56,8 +56,7 @@ type Slowdown struct {
 	Deviation time.Duration `json:"deviation"`
 	Added     time.Duration `json:"added"`
 	New       bool          `json:"new"`
-	//nolint:tagliatelle // the spec names the json tag snake_case: gate_added is the stored wire name
-	GateAdded time.Duration `json:"gate_added"`
+	GateAdded time.Duration `json:"gateAdded"`
 	Base      *Sample       `json:"base"`
 	Tasks     []int64       `json:"tasks"`
 }
