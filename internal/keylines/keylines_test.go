@@ -385,14 +385,15 @@ func TestKeyLinesPanicBlockKeepsRunningTests(t *testing.T) {
 	if len(dump) <= MaxBytes {
 		t.Fatalf("goroutine dump is %d bytes, want more than MaxBytes %d", len(dump), MaxBytes)
 	}
-	writes := []string{
+	writes := make([]string, 0, 6+100)
+	writes = append(writes,
 		"panic: test timed out after 20m0s\n",
 		"running tests:\n",
 		"\t\tTestHung (19m59s)\n",
 		"\n",
 		"goroutine 7 [chan receive, 19 minutes]:\n",
 		dump,
-	}
+	)
 	for i := range 100 {
 		writes = append(writes, fmt.Sprintf("FAIL: check %03d\n", i))
 	}
@@ -410,7 +411,8 @@ func TestKeyLinesPanicBlockKeepsRunningTests(t *testing.T) {
 // part of it, so it is kept only as the head or a failure line would be, which here it is not.
 func TestKeyLinesPanicBlockEndsAtBlankLine(t *testing.T) {
 	t.Parallel()
-	var writes, want []string
+	writes := make([]string, 0, HeadLines+5)
+	want := make([]string, 0, HeadLines+3)
 	for i := range HeadLines {
 		writes = append(writes, fmt.Sprintf("setup %d\n", i))
 		want = append(want, fmt.Sprintf("setup %d", i))
