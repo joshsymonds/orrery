@@ -1267,7 +1267,7 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
 	run := gateRun{
 		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
-		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope,
+		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
 		Tail: stepGateLogTail, Ledger: gateLedger{ledger: r.store, logger: r.logger},
 	}
 	if restored := r.resumeGate; restored.Holder != "" && restored.Round == round {

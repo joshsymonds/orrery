@@ -442,6 +442,7 @@ func (n *NodeChecks) gate(
 		Limit:    time.Duration(check.Limit) * time.Second,
 		Environ:  n.environ,
 		Name:     "node-check-" + check.ID,
+		Gate:     check.Gate,
 		StateDir: n.gateStateDir,
 		Scope:    n.gateScope,
 		Started:  started,

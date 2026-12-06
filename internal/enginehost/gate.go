@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/testreport"
 )
 
 // gateHoldersName is the subdirectory of a gate's state directory that holds the holder directories, as the gate's Host
@@ -46,7 +47,8 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // gate's end is entered when it ends on its own, as the process run Run completes, and the zero gateLedger enters
 // nothing. Run is the identity the caller knows of the gate's process run: its epic, task, step, gate, round, revision
 // and output. Base is the commit a step gate's checks diff from, which becomes ORRERY_GATE_BASE in the gate's
-// environment; empty adds none.
+// environment; empty adds none. Gate is the name of the gate the run is, which the project file of Dir may declare a
+// test report for (see gateDeclared); empty for a run with no name, which declares none.
 type gateRun struct {
 	Argv     []string
 	Dir      string
@@ -61,6 +63,7 @@ type gateRun struct {
 	Tail     int
 	Ledger   gateLedger
 	Run      store.ProcessRun
+	Gate     string
 	// launched is a test seam: when set, it runs once Launch has attached the gate's holder, just before the gate is
 	// watched, so a test acts on the watched gate. Production leaves it nil.
 	launched func()
@@ -77,7 +80,8 @@ type gateRun struct {
 // its own and its exit record measured it, so a gate that did not end on its own reads as not measured. started is when
 // the gate started running under its grant, and zero when that is not known, which reads as unmeasured run time. Run is
 // the id of the process run the gate's end entered, and zero when none was: the gate did not end on its own, or its write
-// failed. hostLoadStart is the engine host's load read just before the gate launched, nil when it was not read.
+// failed. hostLoadStart is the engine host's load read just before the gate launched, nil when it was not read. report
+// is the test report the gate's declaration names, and the zero Declaration when the gate declares none.
 type gateResult struct {
 	Exit          int
 	TimedOut      bool
@@ -91,12 +95,15 @@ type gateResult struct {
 	Run           int64
 	started       time.Time
 	hostLoadStart *float64
+	report        testreport.Declaration
 }
 
-// GateCostLedger is the ledger of process runs that orreryd enters each gate's end in, and the store of the grants the
-// gates hold, which a re-adopted gate's run time is measured from. The stores the engine's gates run under satisfy it.
+// GateCostLedger is the ledger of process runs that orreryd enters each gate's end in, with the tests a gate's declared
+// report names, and the store of the grants the gates hold, which a re-adopted gate's run time is measured from. The
+// stores the engine's gates run under satisfy it.
 type GateCostLedger interface {
 	RecordProcessRun(ctx context.Context, run store.ProcessRun) (int64, error)
+	RecordProcessRunTests(ctx context.Context, run int64, tests []store.ProcessRunTest) error
 	GrantGranted(ctx context.Context, id string) (time.Time, error)
 }
 
@@ -288,6 +295,7 @@ func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request,
 	result, err := runGrantedGateAttempts(ctx, pools, req, run)
 	if err == nil {
 		result.Run = run.Ledger.record(ctx, run, req, result)
+		recordGateReport(ctx, run, result)
 	}
 	return result, err
 }
@@ -319,7 +327,8 @@ func runGrantedGateAttempts(
 // session, the state directory that holds the holder directory, the absolute path of the program, and the number of
 // newest bytes the gate keeps of each of its stdout and stderr. started is when the gate launched under its grant, and
 // it is zero until gateHeld launches the gate. hostLoadStart is the engine host's load read just before the launch, and
-// nil when it was not read.
+// nil when it was not read. report is the test report the gate declares, read before the launch (see
+// prepareGateReport).
 type gatePlan struct {
 	host          hostexec.Host
 	stateDir      string
@@ -329,6 +338,7 @@ type gatePlan struct {
 	tail          int
 	started       time.Time
 	hostLoadStart *float64
+	report        testreport.Declaration
 }
 
 // planGate returns where the attempt for run runs. A run that names no session gets a fresh one.
@@ -458,6 +468,7 @@ func gateAttempt(
 			return gateResult{}, nil, errors.Join(fmt.Errorf("enginehost: start gate: %w", err), call.release())
 		}
 	}
+	plan.report = prepareGateReport(ctx, run)
 	plan.hostLoadStart = run.Ledger.hostLoad(ctx, req.Host)
 	return gateHeld(ctx, call, held, plan, run)
 }
@@ -481,6 +492,8 @@ func gateHeld(
 	})
 	defer stopLaunch()
 	plan.started = run.Ledger.clock()
+	runInfo := filepath.Join(plan.dir, gateRunInfoName)
+	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo), plan.report)
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:       run.Scope,
 		StateDir:    plan.stateDir,
@@ -488,7 +501,7 @@ func gateHeld(
 		Path:        plan.program,
 		Args:        run.Argv[1:],
 		Dir:         run.Dir,
-		Env:         gateEnviron(run.Environ, run.Base, filepath.Join(plan.dir, gateRunInfoName)),
+		Env:         env,
 		Limit:       run.Limit,
 		LimitSignal: run.limitSignal,
 		Tail:        plan.tail,
@@ -567,6 +580,7 @@ func readoptGrantedGate(
 	result, err := readoptGrantedGateEnd(ctx, pools, req, run, grantID)
 	if err == nil {
 		result.Run = run.Ledger.record(ctx, run, req, result)
+		recordGateReport(ctx, run, result)
 	}
 	return result, err
 }
@@ -589,6 +603,7 @@ func readoptGrantedGateEnd(
 	}
 	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below.
 	plan.started = readoptStarted(ctx, run.Ledger, grantID)
+	plan.report = gateDeclared(ctx, run)
 	process, err := plan.host.Reattach(ctx, plan.dir, run.Scope)
 	switch {
 	case err == nil:
@@ -774,6 +789,7 @@ func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateRe
 		Holder:        plan.dir,
 		started:       plan.started,
 		hostLoadStart: plan.hostLoadStart,
+		report:        plan.report,
 	}
 	if gateEndedOnItsOwn(exit) && exit.Cost != nil {
 		result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
