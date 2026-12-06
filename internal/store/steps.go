@@ -38,7 +38,7 @@ type StepCheck struct {
 	Cost *GateCost `json:"cost,omitempty"`
 	// KeyLines are the key lines of a gate check's whole output, as keylines.Cap holds them, which its tails may have cut.
 	// A check stored before they were kept has none.
-	KeyLines []string `json:"key_lines,omitempty"`
+	KeyLines []string `json:"keyLines,omitempty"`
 }
 
 // StepLoopFailure is one round a step's loop sent back for its failed checks: the round's number, its repeat key, which
