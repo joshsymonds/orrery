@@ -54,15 +54,15 @@ func (r *Runner) orchestratorPrompt(
 	planner.WriteSection(&out, "Worktree", tree.lines())
 	watch := append(watchLines(view.Returned, tree), r.watchMeasuredLines(ctx, host, epic)...)
 	planner.WriteSection(&out, "Watch", watch)
-	var asked []string
+	var declared []string
 	if view.Returned != nil {
 		ret, _ := parseImplementerReturn(view.Returned.Result)
-		asked = ret.NeedsFiles
+		declared = declaredPaths(ret.DeclaredFiles)
 	}
 	planner.WriteSection(
 		&out,
 		"Requested files",
-		requestedLines(ctx, host, epic.Repository, task, asked, tree.changed, peers),
+		requestedLines(ctx, host, epic.Repository, task, declared, tree.changed, peers),
 	)
 	planner.WriteSection(&out, "Tasks", peerLines(ctx, host, epic.Repository, task, peers))
 	planner.WriteSection(&out, "Return", returnLines(view.Returned))
@@ -314,14 +314,14 @@ func cutMiddle(text string, limit int) string {
 	return fmt.Sprintf("%s\n[%d bytes cut]\n%s", head, len(text)-2*half, tail)
 }
 
-// requestedLines returns the Requested files section: one line for each path the return asked for and each path the
-// worktree changed outside the task's files, in that order and once each, saying whether it exists at the base and who
-// holds it (holderOf).
+// requestedLines returns the Requested files section: one line for each path the return declared beyond the task's
+// owned list, given as declared, and each path the worktree changed outside the task's files, in that order and once
+// each, saying whether it exists at the base and who holds it (holderOf).
 func requestedLines(
-	ctx context.Context, host hostexec.Host, repo string, task store.EpicTask, asked, changed []string, peers []Peer,
+	ctx context.Context, host hostexec.Host, repo string, task store.EpicTask, declared, changed []string, peers []Peer,
 ) []string {
 	var paths []string
-	for _, path := range asked {
+	for _, path := range declared {
 		if !slices.Contains(paths, path) {
 			paths = append(paths, path)
 		}
@@ -338,7 +338,7 @@ func requestedLines(
 			exists = "exists at the base"
 		}
 		origin := "changed outside the task's files"
-		if slices.Contains(asked, path) {
+		if slices.Contains(declared, path) {
 			origin = "asked for"
 		}
 		lines = append(lines, fmt.Sprintf("- %s: %s; %s; %s", path, origin, exists, holderOf(path, task, peers).Text))

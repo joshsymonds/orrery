@@ -805,17 +805,13 @@ func request(view View) Action {
 }
 
 // returnedFail returns the failure of an implementer step that ended returned with ret: `returned <status>: <summary>`,
-// with `; question: <question>` after it when ret asks one, and carrying the files a needs_context return names.
+// with `; question: <question>` after it when ret asks one.
 func returnedFail(step *store.StepRow, ret implementerReturn) Action {
 	reason := fmt.Sprintf("returned %s: %s", step.Status, ret.Summary)
 	if ret.Question != "" {
 		reason += "; question: " + ret.Question
 	}
-	fail := Action{Kind: ActFail, Reason: reason}
-	if step.Status == statusNeedsContext {
-		fail.NeedsFiles = ret.NeedsFiles
-	}
-	return fail
+	return Action{Kind: ActFail, Reason: reason}
 }
 
 // onlyOwnedFailed reports whether the last round of step's checks failed the owned check and no other.
@@ -834,11 +830,11 @@ func onlyOwnedFailed(step *store.StepRow) bool {
 }
 
 // requestFallback returns the failure the implementer step an orchestrate unit decides carries: a returned end fails
-// the try as returnedFail gives, an escalated step, ended or still held by its escalation, fails it as
-// `escalated: <evidence>`, carrying the watch evidence escalationOf gives, and a checks_failed end fails it as spend
-// gives. A decision's record, its refused files and an orchestrator park name the request by it (requestText,
-// requestRefusals). It is carried out only for a step that is not read, which ends the try, since no orchestrator can
-// decide a request it cannot read.
+// the try as returnedFail gives, an escalated step, ended or still held by its escalation, fails it as `escalated:
+// <evidence>`, carrying the watch evidence escalationOf gives, and a checks_failed end fails it as spend gives. A
+// decision's record, its refused files and an orchestrator park name the request by it (requestText, requestRefusals).
+// It is carried out only for a step that is not read, which ends the try, since no orchestrator can decide a request it
+// cannot read.
 func requestFallback(view View) Action {
 	step := view.Returned
 	if step == nil {
@@ -1137,18 +1133,19 @@ func decisionKey(view View, ret orchestratorReturn) string {
 }
 
 // requestFacts is what a key holds of the request an orchestrate unit decides: the implementer step's end and status,
-// the files its return asks for, and the name of each check that failed in its last round. A failed try is named by the
-// facts of its failure that a key holds (triedFacts), which are how it moved the task, its gate and its assertion. A check's detail is left
-// out: a gate's names the pool members it held and a schema or return check's quotes values the model chose, and the
-// tree in the key already says whether the work changed. The step's reason is left out: for a checks_failed end it numbers the rounds, which differ between two runs
-// that end alike, and the return's summary is the implementer's wording.
+// the files its return declares beyond its owned list, and the name of each check that failed in its last round. A
+// failed try is named by the facts of its failure that a key holds (triedFacts), which are how it moved the task, its
+// gate and its assertion. A check's detail is left out: a gate's names the pool members it held and a schema or return
+// check's quotes values the model chose, and the tree in the key already says whether the work changed. The step's
+// reason is left out: for a checks_failed end it numbers the rounds, which differ between two runs that end alike, and
+// the return's summary is the implementer's wording.
 // A step its escalation holds has the end escalated, as it has once ended, so its key is the same when the hold ends.
 type requestFacts struct {
-	End    string   `json:"end"`
-	Status string   `json:"status"`
-	Asked  []string `json:"asked"`
-	Failed []string `json:"failed"`
-	Try    string   `json:"try,omitempty"`
+	End      string   `json:"end"`
+	Status   string   `json:"status"`
+	Declared []string `json:"declared"`
+	Failed   []string `json:"failed"`
+	Try      string   `json:"try,omitempty"`
 }
 
 // requestOf returns the facts of the request of view's orchestrate unit, none when its implementer step is not read.
@@ -1175,7 +1172,18 @@ func requestOf(view View) requestFacts {
 	if escalationHeld(step) {
 		end = enginehost.EndEscalated
 	}
-	return requestFacts{End: end, Status: step.Status, Asked: implementer.NeedsFiles, Failed: failed}
+	return requestFacts{
+		End: end, Status: step.Status, Declared: declaredPaths(implementer.DeclaredFiles), Failed: failed,
+	}
+}
+
+// declaredPaths returns the path of each of files, in order.
+func declaredPaths(files []store.DeclaredFile) []string {
+	paths := make([]string, 0, len(files))
+	for _, file := range files {
+		paths = append(paths, file.Path)
+	}
+	return paths
 }
 
 // triedFacts returns the facts of the failed try of task that a key holds: how its failure moved the task, and the gate
@@ -1214,14 +1222,14 @@ func keyOf(value any) string {
 // ClimbedBuild gives, with the decisions and the keys kept. On a request whose writer is the orchestrator, the same
 // ActTry ends the implementer's open try first, with the failure fallbackText gives as its cause (Reason), and the
 // orchestrator's try starts in the same worktree with its work kept (nextTry). A rerun, grant or re_brief of a
-// needs_context request refuses the files it named that the task does not own and the version does not add
-// (requestRefusals), and the decision records them. A rerun that changes the evidence moves the build to red at that rerun, or at the try it starts, so the new
-// evidence is judged at the base before the implementer runs again. A fail or a cannot_meet ends the try and hands the
-// task to the planner (ActFail with a Park): the decision is recorded, the build holds parked, and the epic parks. An ask
-// holds the build until the owner answers its question, with the decisions carried out cleared, since the answer is a
-// change. A rerun by the implementer that changes nothing and waits on no task, on a request its escalation holds, is a
-// resume (resumes): the step is sent the ruling as its nudge, and the build returns to implement on that same step,
-// with no new step started (ActResumeHeld).
+// needs_context request refuses the files it declared that the task does not own and the version does not add
+// (requestRefusals), and the decision records them. A rerun that changes the evidence moves the build to red at that
+// rerun, or at the try it starts, so the new evidence is judged at the base before the implementer runs again. A fail
+// or a cannot_meet ends the try and hands the task to the planner (ActFail with a Park): the decision is recorded, the
+// build holds parked, and the epic parks. An ask holds the build until the owner answers its question, with the
+// decisions carried out cleared, since the answer is a change. A rerun by the implementer that changes nothing and
+// waits on no task, on a request its escalation holds, is a resume (resumes): the step is sent the ruling as its nudge,
+// and the build returns to implement on that same step, with no new step started (ActResumeHeld).
 func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	if refusals := stateRefusals(ret, view.Task, view.Peers); len(refusals) > 0 {
 		return orchestratorRerun(view, view.Step.End, refusals, refusals)
@@ -1250,7 +1258,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	}
 	switch ret.Decision {
 	case decisionFail:
-		decision.Refused = requestRefusals(view, fallback, nil)
+		decision.Refused = requestRefusals(view, nil)
 		return Action{
 			Kind: ActFail, Reason: ret.Failure, NeedsFiles: ret.NeedsFiles, Decision: decision,
 			Move: store.RungMove{MovedBy: store.MovedByFailDecision}, Park: handOffText(view, ret),
@@ -1285,7 +1293,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	if requestsContext(view) {
 		next.Failure += "; " + grantedText(ret.Version.Files)
 	}
-	decision.Refused = requestRefusals(view, fallback, ret.Version.Files)
+	decision.Refused = requestRefusals(view, ret.Version.Files)
 	if len(ret.AfterTasks) > 0 {
 		next.Held = HeldWaiting
 		next.After = afterText(ret.AfterTasks)
@@ -1336,15 +1344,16 @@ func grantedText(granted []string) string {
 	return "the orchestrator granted " + strings.Join(granted, ", ")
 }
 
-// requestRefusals returns the files a rerun, grant or fail of a needs_context request refuses: the files fallback's
-// request named that the task of view does not own and the decision's version, added, does not add. A request that is
-// not needs_context refuses none.
-func requestRefusals(view View, fallback Action, added []string) []string {
+// requestRefusals returns the files a rerun, grant or fail of a needs_context request refuses: the files its return
+// declares that the task of view does not own and the decision's version, added, does not add. A request that is not
+// needs_context refuses none.
+func requestRefusals(view View, added []string) []string {
 	if !requestsContext(view) {
 		return nil
 	}
+	ret, _ := parseImplementerReturn(view.Returned.Result)
 	var refused []string
-	for _, file := range fallback.NeedsFiles {
+	for _, file := range declaredPaths(ret.DeclaredFiles) {
 		if slices.Contains(view.Task.Files, file) || slices.Contains(added, file) || slices.Contains(refused, file) {
 			continue
 		}

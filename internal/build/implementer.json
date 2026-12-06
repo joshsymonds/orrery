@@ -14,12 +14,6 @@
     "commit": {
       "type": "string"
     },
-    "needs_files": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
     "gate_changes": {
       "type": "array",
       "items": {

@@ -11,11 +11,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// statusNeedsContext is the status of an implementer return that asks for the files it needs beyond its owned list.
+// statusNeedsContext is the status of an implementer return that asks for context the task does not have.
 const statusNeedsContext = "needs_context"
-
-// needsFilesKey is the key of the paths an implementer's return names as needed beyond its owned list.
-const needsFilesKey = "needs_files"
 
 // gateChangesKey is the key of the gate-needed changes an implementer's return declares.
 const gateChangesKey = "gate_changes"
@@ -27,14 +24,12 @@ const declaredFilesKey = "declared_files"
 const questionKey = "question"
 
 // implementerReturn is the part of the implementer's kept return Decide reads: its summary, the commit it made, the
-// files it names as needed beyond its owned list, which parseImplementerReturn reads from needsFilesKey, the
 // gate-needed changes it declares, which parseImplementerReturn reads from gateChangesKey, the files beyond its owned
 // list it declares with a reason each, which parseImplementerReturn reads from declaredFilesKey, and the question it
 // asks, which parseImplementerReturn reads from questionKey.
 type implementerReturn struct {
 	Summary       string               `json:"summary"`
 	Commit        string               `json:"commit"`
-	NeedsFiles    []string             `json:"-"`
 	GateChanges   []store.GateChange   `json:"-"`
 	DeclaredFiles []store.DeclaredFile `json:"-"`
 	Question      string               `json:"-"`
@@ -279,11 +274,11 @@ func implementerNoVerdictKey(view View) string {
 // implementer starts. An ended step first checks the ref moves it made, and then its end: a finished return guards its
 // commit before the build moves to green there, or to review for a closure-kind task, which runs no green. A step the
 // engine ended failed for a fault it names reruns free (stepFault). Any other end ends the try, pauses or reruns
-// the unit. A returned end that ruleGrant cannot grant, a checks_failed end whose only failed check is owned, and an
-// escalated end, which its watch stopped on its evidence, are requests: the orchestrator decides them (request). A step
-// its watch holds on an escalation, with no end yet, is a request too, since the watch stops its turn until the
-// orchestrator rules (escalationHeld). A return that asks a question is a request whatever its status, so a finished
-// return with a question is not guarded.
+// the unit. A returned end, a checks_failed end whose only failed check is owned, and an escalated end, which its watch
+// stopped on its evidence, are requests: the orchestrator decides them (request). A step its watch holds on an
+// escalation, with no end yet, is a request too, since the watch stops its turn until the orchestrator rules
+// (escalationHeld). A return that asks a question is a request whatever its status, so a finished return with a
+// question is not guarded.
 func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
@@ -500,17 +495,11 @@ func decideDone(view View, step *store.StepRow) Action {
 }
 
 // decideReturned returns the action for an implementer step that ended returned. A return that does not parse gives no
-// verdict. A return that asks a question is a request, whatever its status. A needs_context return that ruleGrant
-// grants is granted. Any other return is a request (request).
+// verdict. Every other return is a request, whatever its status and whether or not it asks a question, so the
+// orchestrator decides it (request) and no file is granted by rule.
 func decideReturned(view View, step *store.StepRow) Action {
-	ret, ok := parseImplementerReturn(step.Result)
-	if !ok {
+	if _, ok := parseImplementerReturn(step.Result); !ok {
 		return silentSpend(view, endText(step))
-	}
-	if ret.Question == "" && step.Status == statusNeedsContext {
-		if grant, granted := ruleGrant(view, returnedFail(step, ret)); granted {
-			return grant
-		}
 	}
 	return request(view)
 }
@@ -533,11 +522,11 @@ func implementerMoves(view View) (string, []string) {
 	return reason, tells
 }
 
-// parseImplementerReturn decodes the implementer's kept return, the paths under needsFilesKey, the changes under
-// gateChangesKey, the files under declaredFilesKey and the question under questionKey when it has them. A question is
-// kept on one line, its white space run to single spaces, so a question of only white space asks nothing. It reports
-// false when the return does not decode, when needsFilesKey is not a list of paths, when gateChangesKey is not a list
-// of changes, when declaredFilesKey is not a list of files, or when questionKey is not a string.
+// parseImplementerReturn decodes the implementer's kept return, the changes under gateChangesKey, the files under
+// declaredFilesKey and the question under questionKey when it has them. A question is kept on one line, its white space
+// run to single spaces, so a question of only white space asks nothing. It reports false when the return does not
+// decode, when gateChangesKey is not a list of changes, when declaredFilesKey is not a list of files, or when
+// questionKey is not a string.
 func parseImplementerReturn(result string) (implementerReturn, bool) {
 	var ret implementerReturn
 	if err := json.Unmarshal([]byte(result), &ret); err != nil {
@@ -546,11 +535,6 @@ func parseImplementerReturn(result string) (implementerReturn, bool) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(result), &fields); err != nil {
 		return ret, false
-	}
-	if raw, ok := fields[needsFilesKey]; ok {
-		if err := json.Unmarshal(raw, &ret.NeedsFiles); err != nil {
-			return implementerReturn{}, false
-		}
 	}
 	if raw, ok := fields[gateChangesKey]; ok {
 		if err := json.Unmarshal(raw, &ret.GateChanges); err != nil {
@@ -569,34 +553,4 @@ func parseImplementerReturn(result string) (implementerReturn, bool) {
 		ret.Question = strings.Join(strings.Fields(ret.Question), " ")
 	}
 	return ret, true
-}
-
-// ruleGrant returns the grant for an implementer that returned needs_context naming the files fail carries, and true,
-// when it names a file the task does not own and every such file passes grantRefusal and is not one of the task's
-// refused files: the task is granted those files and its implementer runs again in the same worktree, with a note naming
-// them. The grant is carried out each time a request names a file the task does not own, however many grants and
-// reruns came before, since each one adds a file. A file another task holds, open or accepted and not yet integrated, is
-// granted like a free file. When a file fails either test, or the request names no file the task does not own, it
-// reports false, no file is granted by rule, and the request goes to the orchestrator, which decides it.
-func ruleGrant(view View, fail Action) (Action, bool) {
-	var grant []string
-	for _, file := range fail.NeedsFiles {
-		if slices.Contains(view.Task.Files, file) || slices.Contains(grant, file) {
-			continue
-		}
-		if grantRefusal(file, view.Task, nil) != "" || slices.Contains(view.Task.Refused, file) {
-			return Action{}, false
-		}
-		grant = append(grant, file)
-	}
-	if len(grant) == 0 {
-		return Action{}, false
-	}
-	next := view.Task.Build
-	next.Rerun++
-	next.NoVerdicts = ""
-	next.Step = ""
-	next.Failure = "you returned needs_context for files outside your list, and these are now yours: " +
-		strings.Join(grant, ", ") + ". Your earlier work is in this worktree; continue from it."
-	return Action{Kind: ActGrant, Next: next, NeedsFiles: grant, Reason: fail.Reason}, true
 }

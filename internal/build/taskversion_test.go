@@ -2,7 +2,6 @@ package build
 
 import (
 	"encoding/json"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -280,44 +279,6 @@ func TestTaskVersionOrchestratorGrantStoresAVersionWithItsFilesStepReasonAndTime
 	}
 	if !got.Created.Equal(passClock()) {
 		t.Errorf("Created = %v, want the runner's clock %v", got.Created, passClock())
-	}
-}
-
-// TestTaskVersionRuleGrantStoresAVersionWithItsReasonAndTimeAndNoDecision: a needs_context for a free file that orreryd
-// grants by rule stores a grant version with no decision, from the implementer's step, with orreryd's reason and the
-// runner's clock, and the epic's decisions are unchanged.
-func TestTaskVersionRuleGrantStoresAVersionWithItsReasonAndTimeAndNoDecision(t *testing.T) {
-	t.Parallel()
-	f := newPassFixture(t)
-	guardStartImplementer(f)
-	step := passStep(StageImplement, 1, 0)
-	f.steps.rows[step] = store.StepRow{
-		ID: step, End: endReturned, Status: "needs_context",
-		Result: `{"status":"needs_context","summary":"stuck","needs_files":["internal/other/a.go"]}`,
-	}
-	decisions := f.epic().Decisions
-	f.pass()
-	task := f.task()
-	if len(task.Versions) != 1 {
-		t.Fatalf("Versions = %+v, want the one version the grant stored", task.Versions)
-	}
-	got := task.Versions[0]
-	if got.Version != 2 || got.Source != store.SourceGrant || got.Decision != "" || got.Step != step {
-		t.Errorf("version = %+v, want version 2 of a grant with no decision at %s", got, step)
-	}
-	const reason = "you returned needs_context for files outside your list, and these are now yours: " +
-		"internal/other/a.go. Your earlier work is in this worktree; continue from it."
-	if got.Reason != reason {
-		t.Errorf("Reason = %q, want orreryd's %q", got.Reason, reason)
-	}
-	if want := []string{"files"}; !slices.Equal(got.Changed(), want) {
-		t.Errorf("Changed() = %v, want %v", got.Changed(), want)
-	}
-	if !got.Created.Equal(passClock()) {
-		t.Errorf("Created = %v, want the runner's clock %v", got.Created, passClock())
-	}
-	if after := f.epic().Decisions; !reflect.DeepEqual(after, decisions) {
-		t.Errorf("decisions = %+v, want them unchanged from %+v", after, decisions)
 	}
 }
 
