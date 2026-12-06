@@ -10,7 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/planner"
@@ -188,9 +187,9 @@ const watchVerdictKind = "monitor"
 
 // watchLines returns the Watch section of the implementer step step that a request names: its start, end and wall time;
 // its commits from the base, as a count with the newest few subjects, read from tree (the Worktree section's read); the
-// reason of its end when that end is an escalation, which holds the long commands and the rest of the watch evidence;
-// and each monitor verdict stored on it with its trip, verdict and doing line. A part with nothing says None., and a
-// request with no step has no lines.
+// watch evidence of its escalation, held or ended escalated (escalationOf), which holds the long commands and the rest
+// of the watch evidence; and each monitor verdict stored on it with its trip, verdict and doing line. A part with
+// nothing says None., and a request with no step has no lines.
 func watchLines(step *store.StepRow, tree worktreeState) []string {
 	if step == nil {
 		return nil
@@ -216,8 +215,8 @@ func watchLines(step *store.StepRow, tree worktreeState) []string {
 			fmt.Sprintf("Commits from the base: %d, newest first", len(tree.log)), subjects)...)
 	}
 	escalation := noneText
-	if step.End == enginehost.EndEscalated && step.Reason != "" {
-		escalation = step.Reason
+	if reason := escalationOf(step); reason != "" {
+		escalation = reason
 	}
 	lines = append(lines, "Escalation: "+escalation)
 	var verdicts []string

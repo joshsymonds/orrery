@@ -66,6 +66,32 @@ func TestStepWatchEscalateMovesToOrchestrate(t *testing.T) {
 	}
 }
 
+// TestStepWatchEscalateHeldStepIsARequest checks that an implementer step its watch holds on an escalation, with no end
+// yet, is a request as an escalated end is: the build moves to orchestrate keeping the step, and the request reads as
+// `escalated: <evidence>` from the evidence the hold keeps. A step with no end and no hold keeps running, so the build
+// waits on it.
+func TestStepWatchEscalateHeldStepIsARequest(t *testing.T) {
+	t.Parallel()
+	build := store.TaskBuild{
+		Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, Step: "impl-step", RedRun: "red-run",
+	}
+	running := &store.StepRow{ID: "impl-step"}
+	if got := Decide(View{Epic: decideEpic, Step: running, Task: escalateTask(build)}); got.Kind != ActNone {
+		t.Fatalf("running step decision = %+v, want the build to wait", got)
+	}
+	held := &store.StepRow{ID: "impl-step", LoopEscalated: escalateReason}
+	got := Decide(View{Epic: decideEpic, Step: held, Task: escalateTask(build)})
+	want := build
+	want.Stage = StageOrchestrate
+	if got.Kind != ActMove || !reflect.DeepEqual(got.Next, want) {
+		t.Fatalf("held step decision = %+v, want a move to orchestrate keeping the try as %+v", got, want)
+	}
+	request := requestText(View{Epic: decideEpic, Returned: held, Task: escalateTask(got.Next)})
+	if wantText := "escalated: " + escalateReason; request != wantText {
+		t.Errorf("request = %q, want %q", request, wantText)
+	}
+}
+
 // TestStepWatchEscalateRerunRuling checks that an orchestrator's rerun carried out on an escalated request starts a new
 // implementer step, and that WatchEscalation tells that step the decision and its reason.
 func TestStepWatchEscalateRerunRuling(t *testing.T) {

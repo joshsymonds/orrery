@@ -12,9 +12,17 @@ import (
 )
 
 // execute carries out action for the task of view in epic, and reports whether the store or a start changed. A write
-// or start that fails is logged and reports false, so the task waits for the next pass. An ActBackoff changes nothing
-// and arms the wake of the epic for when its wait ends (wakeAfter).
+// or start that fails is logged and reports false, so the task waits for the next pass. An action that ends the step
+// its escalation holds (EndStep) ends it first, with Steps.EndEscalated, and an end that fails is logged and reports
+// false, so nothing is stored and the task waits for the next pass. An ActBackoff changes nothing and arms the wake of
+// the epic for when its wait ends (wakeAfter).
 func (r *Runner) execute(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+	if action.EndStep != "" {
+		if err := r.steps.EndEscalated(ctx, action.EndStep); err != nil {
+			r.report(ctx, epic.ID, view.Task.Seq, "end escalated step", err)
+			return false
+		}
+	}
 	switch action.Kind {
 	case ActBackoff:
 		r.wakeAfter(epic.ID, view.Task.Seq, action.Wait)
@@ -39,6 +47,8 @@ func (r *Runner) execute(ctx context.Context, epic store.EpicRow, view View, act
 		return r.grant(ctx, epic, view, action)
 	case ActDecide:
 		return r.decide(ctx, epic, view, action)
+	case ActResumeHeld:
+		return r.resumeEscalated(ctx, epic, view, action)
 	case ActAsk:
 		return r.ask(ctx, epic, view, action)
 	case ActResume:
@@ -425,6 +435,25 @@ func (r *Runner) decide(ctx context.Context, epic store.EpicRow, view View, acti
 		ctx, epic.ID, seq, view.Task.Build, action.Next, action.Version, *action.Decision, r.now(),
 	)
 	return r.written(ctx, epic.ID, seq, "carry out decision", err)
+}
+
+// resumeEscalated carries out an orchestrator's ruling that resumes the implementer step action names, which its
+// escalation holds: the step is sent action's Reason as its engine nudge, when the hold still stands (StepHeld), and
+// then the build is stored back on implement under the same step and rerun, with the decision recorded
+// (store.Store.RerunTask). The ruling changes no spec, so the store stores no version. A nudge the engine refuses is
+// logged and stores nothing, so the task waits for the next pass.
+func (r *Runner) resumeEscalated(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+	seq := view.Task.Seq
+	if action.StepHeld {
+		if err := r.steps.ResumeEscalated(ctx, action.ID, action.Reason); err != nil {
+			r.report(ctx, epic.ID, seq, "resume escalated step", err)
+			return false
+		}
+	}
+	err := r.store.RerunTask(
+		ctx, epic.ID, seq, view.Task.Build, action.Next, store.TaskVersionInput{}, *action.Decision, r.now(),
+	)
+	return r.written(ctx, epic.ID, seq, "resume escalated step", err)
 }
 
 // ask opens the owner question an orchestrator's ask names, with the tell that carries it, holds the build on it and
