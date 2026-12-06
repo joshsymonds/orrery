@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -58,14 +59,15 @@ func stepGitResolve(ctx context.Context, host hostexec.Host, dir, rev string) (s
 	return stepGit(ctx, host, dir, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
 }
 
-// commitChecks returns the four checks on a done return, in order: head, ancestry, clean, owned. Each check only
-// reads the repository on host.
+// commitChecks returns the four checks on a done return, in order: head, ancestry, clean, owned. The owned check also
+// accepts the declared paths, the ones the return names in its declared_files list with a reason (see
+// stepDeclaredPaths). Each check only reads the repository on host.
 func commitChecks(
-	ctx context.Context, host hostexec.Host, dir, start, commit string, owned []string,
+	ctx context.Context, host hostexec.Host, dir, start, commit string, owned []string, declared ...string,
 ) []stepCheck {
 	return append(
 		commitChecksWithoutOwned(ctx, host, dir, start, commit),
-		stepGitOwnedCheck(ctx, host, dir, start, commit, owned),
+		stepGitOwnedCheck(ctx, host, dir, start, commit, owned, declared),
 	)
 }
 
@@ -139,11 +141,47 @@ func stepGitCleanCheck(ctx context.Context, host hostexec.Host, dir string) step
 	return stepCheck{Name: stepGitCleanName, Detail: stepGitListPaths("working tree has changes: ", dirty)}
 }
 
+// stepGitDeclaredFilesKey is the key of the done return's list of files the step changed outside its owned files. Each
+// entry is an object with a path and a reason (see stepDeclaredPaths).
+const stepGitDeclaredFilesKey = "declared_files"
+
+// stepGitDeclaredFile is one entry of a done return's declared_files list.
+type stepGitDeclaredFile struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// stepDeclaredPaths returns the paths value, a done return, declares in its declared_files list: each entry that is an
+// object with a non-blank path and a non-blank reason. A value with no declared_files key, a key that is not a list, an
+// entry that is not an object, and an entry with a blank path or reason declare nothing.
+func stepDeclaredPaths(value json.RawMessage) []string {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(value, &fields); err != nil {
+		return nil
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(fields[stepGitDeclaredFilesKey], &entries); err != nil {
+		return nil
+	}
+	var paths []string
+	for _, entry := range entries {
+		var file stepGitDeclaredFile
+		if err := json.Unmarshal(entry, &file); err != nil {
+			continue
+		}
+		if strings.TrimSpace(file.Path) != "" && strings.TrimSpace(file.Reason) != "" {
+			paths = append(paths, file.Path)
+		}
+	}
+	return paths
+}
+
 // stepGitOwnedCheck passes when every path changed from start to commit is owned: equal to an entry of owned, or under
-// an entry that ends in "/", which owns every path below that directory. An entry without the slash owns that exact path
-// only. Without rename detection git reports both the old and the new side of a rename, so both are checked.
+// an entry that ends in "/", which owns every path below that directory. An entry without the slash owns that exact
+// path only. A path that is not owned passes when it is among declared, the paths the done return declares with a
+// reason. Without rename detection git reports both the old and the new side of a rename, so both are checked.
 func stepGitOwnedCheck(
-	ctx context.Context, host hostexec.Host, dir, start, commit string, owned []string,
+	ctx context.Context, host hostexec.Host, dir, start, commit string, owned, declared []string,
 ) stepCheck {
 	from, err := stepGitResolve(ctx, host, dir, start)
 	if err != nil {
@@ -166,19 +204,36 @@ func stepGitOwnedCheck(
 			allowed[p] = true
 		}
 	}
-	var outside []string
-	for _, p := range strings.Split(out, "\x00") {
-		if p != "" && !allowed[p] && !underOwnedDir(p, dirs) {
-			outside = append(outside, p)
+	declaredSet := make(map[string]bool, len(declared))
+	for _, name := range declared {
+		declaredSet[name] = true
+	}
+	var outside, accepted []string
+	for _, changed := range strings.Split(out, "\x00") {
+		if changed == "" || allowed[changed] || underOwnedDir(changed, dirs) {
+			continue
 		}
+		if declaredSet[changed] {
+			accepted = append(accepted, changed)
+			continue
+		}
+		outside = append(outside, changed)
 	}
 	if len(outside) == 0 {
-		return stepCheck{Name: stepGitOwnedName, OK: true, Detail: "every changed path is owned"}
+		if len(accepted) == 0 {
+			return stepCheck{Name: stepGitOwnedName, OK: true, Detail: "every changed path is owned"}
+		}
+		return stepCheck{
+			Name:   stepGitOwnedName,
+			OK:     true,
+			Detail: stepGitListPaths("every changed path is owned or declared in declared_files: ", accepted),
+		}
 	}
 	detail := stepGitListPaths("changed paths outside owned: ", outside)
 	return stepCheck{
-		Name:   stepGitOwnedName,
-		Detail: detail + "; take those files out of the commit, and the work in the worktree is kept",
+		Name: stepGitOwnedName,
+		Detail: detail + "; take those files out of the commit or declare each in declared_files with its reason, " +
+			"and the work in the worktree is kept",
 	}
 }
 

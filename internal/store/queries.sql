@@ -464,7 +464,7 @@ WHERE id = ?;
 UPDATE steps
 SET loop_round = ?, loop_failures = ?, loop_nudge = ?, loop_owner_nudge = ?, loop_nudged = ?, loop_held = ?,
     loop_judged = ?, loop_limited = ?, loop_limit_kind = ?, loop_limit_resets = ?, loop_gate_from = ?,
-    loop_stage = ?, loop_stage_from = ?
+    loop_stage = ?, loop_stage_from = ?, loop_escalated = ?
 WHERE id = ?;
 
 -- name: UpdateStepGate :exec
@@ -1147,6 +1147,9 @@ UPDATE epic_tasks SET needs_files = sqlc.arg(needs_files) WHERE epic = sqlc.arg(
 
 -- name: SetEpicTaskGateChanges :exec
 UPDATE epic_tasks SET gate_changes = sqlc.arg(gate_changes) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
+
+-- name: SetEpicTaskDeclaredFiles :exec
+UPDATE epic_tasks SET declared_files = sqlc.arg(declared_files) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
 -- name: SetEpicTaskFault :exec
 UPDATE epic_tasks SET fault = sqlc.arg(fault) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
@@ -2939,6 +2942,17 @@ SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
 WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1;
+
+-- name: MeasuredDurations :many
+SELECT g.kind, g.argv, g.run_usec FROM gate_costs g
+WHERE g.project = ?1 AND g.killed = 0 AND g.run_usec > 0
+  AND g.id = (
+    SELECT l.id FROM gate_costs l
+    WHERE l.project = g.project AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
+    ORDER BY l.ended DESC, l.id DESC
+    LIMIT 1
+  )
+ORDER BY g.ended DESC, g.id DESC;
 
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)

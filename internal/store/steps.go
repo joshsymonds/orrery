@@ -36,6 +36,9 @@ type StepCheck struct {
 	// Log is the file a failed gate check's output was kept in, under the gate state directory. Any other check has none.
 	Log  string    `json:"log,omitempty"`
 	Cost *GateCost `json:"cost,omitempty"`
+	// KeyLines are the key lines of a gate check's whole output, as keylines.Cap holds them, which its tails may have cut.
+	// A check stored before they were kept has none.
+	KeyLines []string `json:"keyLines,omitempty"`
 }
 
 // StepLoopFailure is one round a step's loop sent back for its failed checks: the round's number, its repeat key, which
@@ -166,7 +169,8 @@ const (
 // whether it is limited, the kind of limit and the time it resets, zero when the reset is unknown, and the time an
 // agent gate step's limit counts from after a resume from a usage limit or its test runs, zero when it counts from the
 // step's start. It
-// also sets the stage the step's loop is in and the time that stage started, zero when the start is unknown. It sets
+// also sets the stage the step's loop is in and the time that stage started, zero when the start is unknown. Escalated
+// is the watch evidence a step held by an escalation keeps, "" when the step is not held by one. It sets
 // every loop column, so a field left at its zero value is stored as zero. A limit with a known reset also stores
 // the step's due row in the same write, unless the step has ended or already has a due row for that reset or a later
 // one.
@@ -185,6 +189,7 @@ type StepLoop struct {
 	GateFrom    time.Time
 	Stage       string
 	StageFrom   time.Time
+	Escalated   string
 }
 
 // StepGate sets a step's gate: the grant it holds, its holder and the round it holds in. An empty Holder clears all
@@ -274,6 +279,7 @@ type StepRow struct {
 	LoopGateFrom    time.Time
 	LoopStage       string
 	LoopStageFrom   time.Time
+	LoopEscalated   string
 	Caller          string
 	Lines           StepLines
 	Host            string
@@ -385,7 +391,7 @@ func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, no
 		LoopRound: int64(op.Round), LoopFailures: failures, LoopNudge: op.Nudge,
 		LoopOwnerNudge: op.OwnerNudge, LoopNudged: op.Nudged, LoopHeld: op.Held, LoopJudged: judged,
 		LoopLimited: op.Limited, LoopLimitKind: op.LimitKind, LoopLimitResets: resets, LoopGateFrom: gateFrom,
-		LoopStage: op.Stage, LoopStageFrom: stageFrom, ID: op.ID,
+		LoopStage: op.Stage, LoopStageFrom: stageFrom, LoopEscalated: op.Escalated, ID: op.ID,
 	}); err != nil {
 		return fmt.Errorf("update loop of step %s: %w", op.ID, err)
 	}
@@ -777,9 +783,9 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		LoopLimitResets: limitResets,
 		LoopGateFrom:    gateFrom,
 		LoopStage:       row.LoopStage,
-		LoopStageFrom:   stageFrom,
-		Caller:          row.Caller,
-		Host:            row.Host, TriageGate: row.TriageGate != 0,
+		LoopStageFrom:   stageFrom, LoopEscalated: row.LoopEscalated,
+		Caller: row.Caller,
+		Host:   row.Host, TriageGate: row.TriageGate != 0,
 		Lines: StepLines{
 			Counted: row.LinesCounted != 0, Files: row.LinesFiles, Added: row.LinesAdded, Removed: row.LinesRemoved,
 		},

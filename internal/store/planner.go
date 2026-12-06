@@ -75,34 +75,36 @@ type EpicTurn struct {
 // its build names, nil when it names none or when the run is not current with Evidence. Batch is the path of the
 // integrate run that claimed the task, "" while none has. NeedsFiles are the paths beyond its owned Files that its
 // implementer named when it failed, in the order it named them. GateChanges are the gate-needed changes its
-// implementers declared with a commit the guard passed, one per file in the order first declared. Notes are the notes
-// its build holds, in the order they were recorded. Refused are the paths
+// implementers declared with a commit the guard passed, one per file in the order first declared. DeclaredFiles are the
+// files its implementers declared beyond its owned Files, with the reason each needs it, in the order declared. Notes
+// are the notes its build holds, in the order they were recorded. Refused are the paths
 // an orchestrator decision refused on the task, which no rule grant gives the task again until a decision adds them.
 // Kind is the task's kind, "" for an ordinary task or TaskKindDesign. Revises is the seq of the design task the task
 // revises, 0 for none. SplitFrom is the seq of the task this task was split from, 0 for none. Fault is the
 // infrastructure failure its build last reran its unit for, free, the zero TaskFault for none. Park is the task's park,
 // the zero TaskPark for a task that is not parked.
 type EpicTask struct {
-	Seq          int64
-	Turn         int64
-	Title        string
-	Deliverable  string
-	Files        []string
-	Requirements []string
-	Contributes  []string
-	TestChanges  []string
-	Gate         string
-	Evidence     evidence.Item
-	Status       string
-	Build        TaskBuild
-	Reviews      []TaskReview
-	Red          *EvidenceRun
-	Green        *EvidenceRun
-	Batch        string
-	NeedsFiles   []string
-	GateChanges  []GateChange
-	Notes        []string
-	Refused      []string
+	Seq           int64
+	Turn          int64
+	Title         string
+	Deliverable   string
+	Files         []string
+	Requirements  []string
+	Contributes   []string
+	TestChanges   []string
+	Gate          string
+	Evidence      evidence.Item
+	Status        string
+	Build         TaskBuild
+	Reviews       []TaskReview
+	Red           *EvidenceRun
+	Green         *EvidenceRun
+	Batch         string
+	NeedsFiles    []string
+	GateChanges   []GateChange
+	DeclaredFiles []DeclaredFile
+	Notes         []string
+	Refused       []string
 	// Version is the number of the task's current version: its highest applied version, or 1 when none is applied. The
 	// Deliverable, TestChanges, Gate and Evidence above are the current version's.
 	Version int64
@@ -406,6 +408,10 @@ func taskOf(
 	if err != nil {
 		return EpicTask{}, fmt.Errorf("task %d gate changes: %w", stored.Seq, err)
 	}
+	declaredFiles, err := decodeList[DeclaredFile](stored.DeclaredFiles)
+	if err != nil {
+		return EpicTask{}, fmt.Errorf("task %d declared files: %w", stored.Seq, err)
+	}
 	dependsOn, err := decodeSeqs(stored.DependsOn)
 	if err != nil {
 		return EpicTask{}, fmt.Errorf("task %d depends on: %w", stored.Seq, err)
@@ -423,7 +429,7 @@ func taskOf(
 		Files: files, Requirements: requirements, Contributes: contributes, TestChanges: testChanges,
 		Gate: stored.Gate, Evidence: item,
 		Status: stored.Status, Build: buildOf(stored), Reviews: reviews, Batch: stored.Batch,
-		NeedsFiles: needsFiles, GateChanges: gateChanges, Notes: notes,
+		NeedsFiles: needsFiles, GateChanges: gateChanges, DeclaredFiles: declaredFiles, Notes: notes,
 		Refused: refused, Version: 1, Versions: versions, Generation: stored.Generation, DependsOn: dependsOn,
 		Kind: stored.Kind, Revises: stored.Revises, SplitFrom: stored.SplitFrom, Fault: fault,
 		Park: TaskPark{Class: ParkClass(stored.ParkClass), Reason: stored.Park, Wake: stored.ParkWake},

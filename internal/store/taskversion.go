@@ -76,6 +76,18 @@ func (task EpicTask) Checking() (TaskVersion, bool) {
 	return TaskVersion{}, false
 }
 
+// RunItem returns the evidence item a run of the task in phase is held to: in phase red while the task has a checking
+// version, the item of that version, which its red run judges, and otherwise the task's current item. A checking
+// version is in force for its red run alone, so the green run and the reproduction are held to the current item, the
+// one the implementer works to, until that red run settles the version. The engine starts a run under this item and
+// reads it back against it, so a run it started is never read as stale.
+func (task EpicTask) RunItem(phase string) evidence.Item {
+	if version, ok := task.Checking(); ok && phase == evidence.PhaseRed && version.Evidence != nil {
+		return *version.Evidence
+	}
+	return task.Evidence
+}
+
 // Source returns the source of the task's current spec version: the source of its last applied version in Versions, and
 // SourcePlanner when none is applied. A checking or refused version does not count.
 func (task EpicTask) Source() string {
@@ -155,7 +167,8 @@ func (in TaskVersionInput) changesFiles() bool {
 // appendTaskVersion stores in as the next version of task seq of epic, in the caller's write, applied by the epic
 // decision decision, or by none when decision is empty. The version stores the task's whole file list after it, as
 // TaskVersionInput describes. A version that changes the evidence is stored checking, unsettled, and leaves the task's
-// files as they are until SettleTaskVersion settles it applied. Every other version is applied and settled at at, and
+// files as they are until SettleTaskVersion settles it applied. It supersedes any version of the task still checking,
+// which is settled refused in the same write (supersedeChecking). Every other version is applied and settled at at, and
 // changes the task's files in this write: it deletes its Remove files and adds its Files after the task's last file. It
 // writes nothing when in changes no field. An input that removes a file the task does not own, or leaves the task no
 // files, is an error that writes nothing.
@@ -176,6 +189,11 @@ func appendTaskVersion(
 		return fmt.Errorf("read versions of task %d of epic %s: %w", seq, epic, err)
 	}
 	state, settled := storedState(in, at)
+	if state == VersionChecking {
+		if supersedeErr := supersedeChecking(ctx, queries, epic, seq, highest+1, at); supersedeErr != nil {
+			return supersedeErr
+		}
+	}
 	params := sqlcgen.InsertEpicTaskVersionParams{
 		Epic: epic, Task: seq, Version: highest + 1, Source: in.Source, Decision: decision, Step: in.Step,
 		Reason: in.Reason, State: state, Created: at.Unix(), Settled: settled,
@@ -209,6 +227,35 @@ func appendTaskVersion(
 	}
 	if err = queries.InsertEpicTaskVersion(ctx, params); err != nil {
 		return fmt.Errorf("insert version %d of task %d of epic %s: %w", params.Version, seq, epic, err)
+	}
+	return nil
+}
+
+// supersedeChecking settles each version of task seq of epic that is still checking as refused, superseded by version
+// number, at at, in the caller's write. Version number sets evidence of its own, so it is the version in force, and the
+// red run that settles it judges its item: an older checking version left as it was would hold Checking, and so the
+// task's red run, for an item no try works to any more.
+func supersedeChecking(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	seq, number int64,
+	at time.Time,
+) error {
+	rows, err := queries.ListEpicTaskVersions(ctx, epic)
+	if err != nil {
+		return fmt.Errorf("read versions of epic %s: %w", epic, err)
+	}
+	for _, row := range rows {
+		if row.Task != seq || row.State != VersionChecking {
+			continue
+		}
+		if _, err = queries.SettleEpicTaskVersion(ctx, sqlcgen.SettleEpicTaskVersionParams{
+			State: VersionRefused, Refusal: fmt.Sprintf("superseded by version %d", number), Settled: at.Unix(),
+			Epic: epic, Task: seq, Version: row.Version,
+		}); err != nil {
+			return fmt.Errorf("supersede version %d of task %d of epic %s: %w", row.Version, seq, epic, err)
+		}
 	}
 	return nil
 }

@@ -2,9 +2,11 @@ package build
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/guard"
@@ -81,7 +83,8 @@ func (r *Runner) startStep(ctx context.Context, epic store.EpicRow, view View, a
 // implementer agent in the task's implement worktree (ImplementWorktree), added on a new task branch (TaskBranchRef) at
 // the task's base when it does not exist and kept as it is when it does, so a later attempt or rerun continues from the
 // earlier work on its branch. The step is checked from the task's base, with the brief, the task's files, and the
-// command gate the epic names for the task. A gate that is an agent gate is an error. The step is unjudged: its done
+// command gate the epic names for the task, and the previous implementer step's summary and the orchestrator's answer
+// to it (previousAttempt). A gate that is an agent gate is an error. The step is unjudged: its done
 // return is judged by the build's own units, green and the review gates, which read the whole change, so no Haiku judge
 // reads it first. A try the orchestrator writes (store.RungOrchestrator, as its kind is stored) is the orchestrator's own
 // writing attempt under the task's files, gate and reviews, so it runs the attempt agent, or the implementer's when the
@@ -120,7 +123,11 @@ func (r *Runner) implementerStart(
 	}
 	red, redLog, redStderr := r.redEvidence(ctx, task)
 	known, knownErr := r.store.KnownFailures(ctx, knownFailureQuery(epic, task))
-	prompt := Brief(epic, task, gate, red, redLog, redStderr, task.Build.Failure) + "\n" +
+	previous, err := r.previousAttempt(ctx, epic, task)
+	if err != nil {
+		return enginehost.StepStart{}, err
+	}
+	prompt := BriefAfter(epic, task, gate, red, redLog, redStderr, task.Build.Failure, previous) + "\n" +
 		knownFailuresBlock(known, knownErr)
 	return enginehost.StepStart{
 		ID:          id,
@@ -138,6 +145,78 @@ func (r *Runner) implementerStart(
 		Task:        taskLabel(task.Seq),
 		Purpose:     fmt.Sprintf("Implement %s: %s.", taskLabel(task.Seq), task.Title),
 	}, nil
+}
+
+// previousAttempt returns what the brief of an implementer step of task in epic carries of the implementer step before
+// it: its summary (previousReturn) and the orchestrator's answer to it (answerTo). The step is read by the id
+// previousStepID names. A first attempt names none, and so does a step that is not an implementer's or has not ended,
+// which gives the zero PreviousAttempt.
+func (r *Runner) previousAttempt(
+	ctx context.Context, epic store.EpicRow, task store.EpicTask,
+) (PreviousAttempt, error) {
+	id := previousStepID(epic.ID, task)
+	if id == "" {
+		return PreviousAttempt{}, nil
+	}
+	row, err := r.steps.Status(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNoStep):
+		return PreviousAttempt{}, nil
+	case err != nil:
+		return PreviousAttempt{}, fmt.Errorf("read previous step %s: %w", id, err)
+	case row.Schema != ImplementerSchema || row.End == "":
+		return PreviousAttempt{}, nil
+	}
+	return PreviousAttempt{Summary: previousReturn(row), Answer: answerTo(epic, task, row)}, nil
+}
+
+// previousStepID returns the id of the implementer step before the one task's build is on, or "" when the build names
+// none. A build rerun within its try (Rerun above 0) follows the step one rerun before at the same attempt: each
+// decision or fault that reruns it answered that step, and the rerun is one more than it had. A build that has not
+// rerun on a try after the first follows the step whose failure moved it onto that try, which the try's rung stores as
+// its step (store.StartTry copies it from the try the failure ended). The first try's rung names no step.
+func previousStepID(epic string, task store.EpicTask) string {
+	build := task.Build
+	if build.Rerun > 0 {
+		return StepID(unitScope(epic, task), task.Seq, StageImplement, build.Attempt, build.Rerun-1, 0, 0)
+	}
+	try := store.RungOf(build)
+	for _, stored := range task.Rungs {
+		if stored.Rung == try {
+			return stored.Step
+		}
+	}
+	return ""
+}
+
+// previousReturn returns what the brief says the implementer step row returned: the summary of its kept return when
+// that reads, and otherwise its end and its reason, as `<end>: <reason>`, or its end alone when it has no reason.
+func previousReturn(row store.StepRow) string {
+	if ret, ok := parseImplementerReturn(row.Result); ok && ret.Summary != "" {
+		return ret.Summary
+	}
+	if row.Reason == "" {
+		return row.End
+	}
+	return row.End + ": " + row.Reason
+}
+
+// answerTo returns the text of the latest request decision epic recorded on task, when that decision was recorded at or
+// after the implementer step row ended, and "" otherwise: when the step drew no decision, the answer is an older
+// decision on an earlier step. A decision and a step's end are both dated to the second, so a decision recorded in the
+// second the step ended is after it.
+func answerTo(epic store.EpicRow, task store.EpicTask, row store.StepRow) string {
+	prefix := taskLabel(task.Seq) + "-request-"
+	for _, decision := range slices.Backward(epic.Decisions) {
+		if !strings.HasPrefix(decision.ID, prefix) {
+			continue
+		}
+		if decision.Time.Before(row.Ended) {
+			return ""
+		}
+		return decision.Text
+	}
+	return ""
 }
 
 // tryKind returns the kind the task's current try is stored under, which names who writes it, or "" when the try has no

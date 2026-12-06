@@ -76,6 +76,34 @@ func TestOrchestratorWatchShowsTheEscalatedStepInTheRequestPrompt(t *testing.T) 
 	}
 }
 
+// TestOrchestratorWatchShowsTheHeldEscalation: the prompt of a request whose implementer step its escalation holds has
+// the hold's watch evidence as its Escalation, while the step has no end yet: its end and wall time say None., as they
+// do for a step that has not ended.
+func TestOrchestratorWatchShowsTheHeldEscalation(t *testing.T) {
+	t.Parallel()
+	f, _ := watchFixture(t)
+	const evidence = "long commands: go test ./internal/build ran 6m10s; no commit since the first"
+	started := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	row := store.StepRow{ID: "i1", Schema: ImplementerSchema, LoopEscalated: evidence, Started: started}
+	got, err := f.runner.orchestratorPrompt(
+		context.Background(), hostexec.NewLocal(), f.epic(), View{Task: f.task(), Returned: &row}, nil,
+	)
+	if err != nil {
+		t.Fatalf("orchestratorPrompt: %v", err)
+	}
+	want := "\n## Watch\n" + strings.Join([]string{
+		"Started: 2026-12-04T09:00:00Z",
+		"Ended: None.",
+		"Wall time: None.",
+		"Commits from the base: 0, newest first: None.",
+		"Escalation: " + evidence,
+		"Monitor verdicts: None.",
+	}, "\n") + "\n\n## Requested files\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("prompt lacks the held step's Watch section %q:\n%s", want, got)
+	}
+}
+
 // TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave: a step that did not end escalated gives None. for its
 // escalation even when its end has a reason, and a step with no commits, no start or end and no monitor verdict gives
 // None. for each of those parts. A request with no step has a Watch section of None. alone.
@@ -114,17 +142,21 @@ func TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave(t *testing.T) {
 }
 
 // TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch: the role text puts the epic's speed first,
-// says which steps churn and that a churning step is cut and re-specified by a re_brief or a fail, and says an
-// unchanged rerun answers an escalation only when the Watch section shows the step converging or waiting on a normal
-// command, with its reason saying which.
+// says which steps churn, that a long command is judged against the measured durations and the earlier rulings the
+// Watch section gives, and that a churning step is cut and re-specified by a re_brief or a fail, and says an unchanged
+// rerun answers an escalation only when the Watch section shows the step converging or waiting on a normal command,
+// with its reason saying which.
 func TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
 		"The epic's speed comes first.",
 		"The Watch section gives the step's start, end and wall time, its commits from the base, the long commands and " +
 			"the watch's evidence of an escalation, and each monitor verdict on the step with its trip and doing line.",
-		"Churning means a long time, few or no commits, repeated commands or tests, or commands that run over a few " +
-			"minutes.",
+		"When this repository has measured its commands, the Watch section gives the measured run time of each, and " +
+			"when the epic has ruled on escalated requests, it gives those rulings.",
+		"Churning means a long time, few or no commits, or repeated commands or tests.",
+		"A long command is judged against the Watch section's measured durations and earlier rulings: a command near " +
+			"what this repository measured for it is normal.",
 		"A step that the Watch section shows churning is cut and re-specified: by a re_brief that narrows the task",
 		"or by a fail that hands the task to the planner to split it.",
 		"An escalation is a request whose implementer step the step watch stopped:",

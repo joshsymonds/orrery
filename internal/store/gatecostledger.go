@@ -22,6 +22,33 @@ type GateCostRun struct {
 	Ended         time.Time
 }
 
+// MeasuredDuration is the measured run time of one command of a project's gate runs: its kind, its argv, and the
+// wall-clock run time in microseconds of its latest run that was not killed and has a measured run time.
+type MeasuredDuration struct {
+	Kind    string
+	Argv    []string
+	RunUsec int64
+}
+
+// MeasuredDurations returns, for each distinct kind and argv of project's gate runs, the run time of its latest run that
+// was not killed and has a measured run time, latest by ended and then by id. The durations are newest first, by the
+// end of the run each one is, with no cap on their count.
+func (s *Store) MeasuredDurations(ctx context.Context, project string) ([]MeasuredDuration, error) {
+	rows, err := sqlcgen.New(s.read).MeasuredDurations(ctx, project)
+	if err != nil {
+		return nil, fmt.Errorf("measured durations in project %s: %w", project, err)
+	}
+	durations := make([]MeasuredDuration, 0, len(rows))
+	for _, row := range rows {
+		argv, decodeErr := decodeList[string](row.Argv)
+		if decodeErr != nil {
+			return nil, fmt.Errorf("argv of measured duration in project %s: %w", project, decodeErr)
+		}
+		durations = append(durations, MeasuredDuration{Kind: row.Kind, Argv: argv, RunUsec: row.RunUsec})
+	}
+	return durations, nil
+}
+
 // RecordGateCost stores run in the ledger of gate runs.
 func (s *Store) RecordGateCost(ctx context.Context, run GateCostRun) error {
 	argv, err := encodeList(run.Argv)

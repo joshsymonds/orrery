@@ -39,8 +39,7 @@ func redCheckRerun(t *testing.T) string {
 }
 
 // addCheckingRun stores the red run id as ended at the base, judged under redCheckItem with verdict and a capture that
-// exited 0. The fixture's Evidence starts runs under the task's own item, so a red run judging a checking version is
-// stored here.
+// exited 0, as the engine stores the red run that judges a checking version, without a pass starting it first.
 func addCheckingRun(f *passFixture, id, verdict string) {
 	f.t.Helper()
 	at := passClock()

@@ -65,9 +65,9 @@ func briefGate() gates.Gate {
 }
 
 // briefRules is the line every brief gives about files beyond the list.
-const briefRules = "Do not edit any other file. When the work needs a file that is not in this list, stop and return " +
-	"needs_context with each such path in needs_files. orreryd gives you every path no other task owns and sends you " +
-	"back to this same worktree with your work kept.\n"
+const briefRules = "Change every file the Deliverable needs, including one beyond this list. Declare each file beyond " +
+	"this list that you change in your return's declared_files, with the reason your work needs it: the file then " +
+	"becomes this task's own.\n"
 
 // briefGuardAndGate are the guard line and the gate line for briefGate, then the line on a gate-needed change.
 const briefGuardAndGate = "Outside those test changes, orreryd's guard refuses a commit that changes a file a capture " +
@@ -83,8 +83,8 @@ const briefGuardAndGate = "Outside those test changes, orreryd's guard refuses a
 	"a declared gate-needed change in scope when the gate needs it and it is no larger than that need, and an " +
 	"undeclared change the Deliverable does not ask for fails review. The guard still judges a gate-needed change: " +
 	"it refuses a changed capture file, and a removed test, a lowered assertion or an added skip goes to the floor " +
-	"reviewer. For a gate-needed change in a file outside the owned files, return needs_context naming the file in " +
-	"needs_files, with the reason in summary.\n"
+	"reviewer. For a gate-needed change in a file outside the owned files, declare that file in declared_files with " +
+	"its reason, as the owned files rule says.\n"
 
 // reviewDeclared heads the declared gate-needed changes in the prompts of a task's reviewers and verifiers.
 const reviewDeclared = "Gate-needed changes the implementer declared (each is in scope, though the Deliverable does not " +
@@ -96,10 +96,10 @@ const reviewDeclared = "Gate-needed changes the implementer declared (each is in
 const (
 	headLines     = 2
 	standingLines = 7
-	closingLines  = 4
+	closingLines  = 5
 )
 
-// briefClose is the first two lines of the closing of a brief for a task at base. The last four lines are asserted line
+// briefClose is the first two lines of the closing of a brief for a task at base. The last five lines are asserted line
 // by line by TestBriefCarriesTaskAndStandingRules.
 func briefClose(base string) string {
 	return "This worktree keeps any earlier work on this task. Read `git status` and `git log --oneline " + base +
@@ -118,7 +118,7 @@ func briefLines(t *testing.T, got string) []string {
 	return lines
 }
 
-// briefRest returns the brief without its standing rules and its last four lines, each line followed by a newline. It
+// briefRest returns the brief without its standing rules and its last five lines, each line followed by a newline. It
 // cuts by position, never by text.
 func briefRest(t *testing.T, got string) string {
 	t.Helper()
@@ -543,7 +543,7 @@ func TestBriefCarriesTaskAndStandingRules(t *testing.T) {
 				{Path: "internal/build/brief_test.go", Reason: "the change moves this test's expected text"},
 			}
 			got := Brief(briefEpic(), task, briefGate(), store.EvidenceRun{}, nil, nil, "")
-			want := "the owned files, return needs_context naming the file in needs_files, with the reason in summary.\n" +
+			want := "as the owned files rule says.\n" +
 				"Gate-needed changes declared on this task so far:\n" +
 				"- internal/enginehost/record.go: check_changed fails on a -race report\n" +
 				"- internal/build/brief_test.go: the change moves this test's expected text\n" +
@@ -571,18 +571,26 @@ func TestBriefCarriesTaskAndStandingRules(t *testing.T) {
 		t.Parallel()
 		lines := briefLines(t, fixtureBrief())
 		assertLinesAt(t, lines, len(lines)-closingLines+2,
-			"needs_context means the work needs files or facts you do not have, named in needs_files or in summary. "+
+			"needs_context means the work needs facts you do not have, named in summary. "+
 				"blocked means the task cannot be done as written. Return one of them, with the reason in summary, when you "+
 				"cannot finish.")
 	})
-	const takenOut = "the brief says files outside the owned files may be taken out or returned as needs_context"
-	t.Run(takenOut, func(t *testing.T) {
+	t.Run("the brief says to put anything asked in question", func(t *testing.T) {
 		t.Parallel()
 		lines := briefLines(t, fixtureBrief())
 		assertLinesAt(t, lines, len(lines)-closingLines+3,
-			"A commit that changes a file outside the owned files is sent back: take that file out of the commit, or "+
-				"return needs_context naming it. When the work needs files beyond the owned list, return needs_context and "+
-				"name each one in needs_files.")
+			"Anything you ask, a decision you cannot make yourself or a proposed design you want confirmed, goes in "+
+				"question, whatever your status. The orchestrator decides the question before your commit is checked, so a "+
+				"return with a question is not guarded.")
+	})
+	const takenOut = "the brief says files outside the owned files may be taken out or declared in declared_files"
+	t.Run(takenOut, func(t *testing.T) {
+		t.Parallel()
+		lines := briefLines(t, fixtureBrief())
+		assertLinesAt(t, lines, len(lines)-closingLines+4,
+			"A commit that changes a file outside the owned files and not declared in declared_files "+
+				"is sent back: take that file out of the commit, or declare it in declared_files "+
+				"with its reason.")
 	})
 }
 

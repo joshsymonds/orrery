@@ -305,6 +305,12 @@ type stepRun struct {
 	// held is set when a hold lands. A held run checks nothing and arms no timer, and its turn ends are no round.
 	// Run sets it and Steps.Held reads it.
 	held atomic.Bool
+	// escalated is the watch evidence an escalate verdict held the run with, and "" when no escalation holds it (see
+	// watchEscalate). It is stored as the loop's Escalated, and a restart reads it back with the hold.
+	escalated string
+	// heldEndSig is signaled once a held run's turn end has been handled, so a ResumeEscalated waiting for that end is
+	// woken (see signalHeldEnd).
+	heldEndSig chan struct{}
 	// wakes is a one-slot channel Event signals after it hands an event to the watch, so the loop re-arms its deadline.
 	wakes chan struct{}
 	// doingWake is a one-slot channel Event signals once it has noted a top-level tool call's doing line, so the loop
@@ -370,6 +376,7 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 		runDone:       make(chan struct{}),
 		calls:         make(chan stepOwnerCall),
 		gateStart:     make(chan struct{}),
+		heldEndSig:    make(chan struct{}, 1),
 		wakes:         make(chan struct{}, 1),
 		doingWake:     make(chan struct{}, 1),
 	}
@@ -586,6 +593,7 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	r.judged = row.LoopJudged
 	r.gateFrom = row.LoopGateFrom
 	r.held.Store(row.LoopHeld)
+	r.escalated = row.LoopEscalated
 	// A pending nudge is the interrupt of the running turn, so the turn's periodic check is off until its end.
 	nudging := !restore.Found && row.LoopNudge != ""
 	r.watch.restore(row.LoopNudged, !restore.Found, nudging)
@@ -676,13 +684,13 @@ func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	if r.held.Load() {
 		if owner == "" {
 			r.heldEnded = true
+			r.signalHeldEnd()
 			if nudge != "" {
 				r.saveLoop(ctx)
 			}
 			return true
 		}
-		r.held.Store(false)
-		r.heldEnded = false
+		r.unhold()
 		return r.continueWith(ctx, StepPrompt{Text: joinNudges(nudge, owner), Sender: store.PromptSenderOwner})
 	}
 	if owner != "" {
@@ -721,8 +729,7 @@ func (r *stepRun) limitTurn(ctx context.Context) (limited, goOn bool) {
 		r.limitKind, r.limitResets = row.Kind, row.ResetsAt
 	}
 	r.nudge = ""
-	r.held.Store(false)
-	r.heldEnded = false
+	r.unhold()
 	r.setStage(store.StepStageLimited)
 	if err = r.writer.Commit(ctx, r.id, r.loopState()); err != nil {
 		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("record limit of step %s: %v", r.id, err))
@@ -782,7 +789,8 @@ func (r *stepRun) wakeCaller() {
 
 // loopState returns the loop state the run stores: its round and the rounds it sent back that a failed round is compared
 // with, the nudges pending for the next turn end, whether the watch has a nudge open, whether the run is held, the trees
-// of the done returns the judge found unmet, its usage limit, and its stage with the time the stage started.
+// of the done returns the judge found unmet, its usage limit, its stage with the time the stage started, and the evidence
+// of the escalation that holds it.
 func (r *stepRun) loopState() store.StepLoop {
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
@@ -797,7 +805,7 @@ func (r *stepRun) loopStateLocked() store.StepLoop {
 		OwnerNudge: joinNudges(r.ownerNudge, r.afterRound),
 		Nudged:     r.watch.nudgeIsOpen(), Held: r.held.Load(), Judged: slices.Clone(r.judged),
 		Limited: r.limited, LimitKind: r.limitKind, LimitResets: r.limitResets, GateFrom: r.gateFrom,
-		Stage: r.stage, StageFrom: r.stageFrom,
+		Stage: r.stage, StageFrom: r.stageFrom, Escalated: r.escalated,
 	}
 }
 
@@ -922,7 +930,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		if head.Status == r.doneValue && r.writing {
 			commit = r.stepLoopCommit(ctx, head.Commit)
 			var ok bool
-			if checks, gateDir, note, ok = r.writingChecks(ctx, round, commit, checks); !ok {
+			if checks, gateDir, note, ok = r.writingChecks(ctx, round, commit, value, checks); !ok {
 				return false
 			}
 			lines = r.countLinesOf(ctx, commit)
@@ -1062,22 +1070,23 @@ func stepLoopReturnRecord(round int, failures []string) store.StepCheck {
 	}
 }
 
-// doneChecks appends the checks of a writing step's done return to checks, and returns the holder directory of the
-// gate it ran, which the caller clears once the return is stored, or at once when the checks fail. The commit checks
-// run first: the four of commitChecks, or without the owned check when the step is unowned. The gate runs only when
-// they all pass and a gate is set. A gate that cannot run is an error:
-// errGateLost when its outcome is lost, and errGateDetach when it is left running under its holder. The gate's check
-// opens with the record of its run, stepGateRecord. The step row stores the gate's grant, holder and round before the
-// gate launches. runDoneGate re-adopts a gate the restored row stores as running in this round. It returns the note a
-// triage ruling carries into the round's send-back, empty when no triage ruled (see runGateRound).
-func (r *stepRun) doneChecks(ctx context.Context, round int, commit string,
+// doneChecks appends the checks of a writing step's done return value to checks, and returns the holder directory of
+// the gate it ran, which the caller clears once the return is stored, or at once when the checks fail. The commit
+// checks run first: the four of commitChecks, whose owned check also accepts the paths value declares in
+// declared_files, or without the owned check when the step is unowned. The gate runs only when they all pass and a gate
+// is set. A gate that cannot run is an error: errGateLost when its outcome is lost, and errGateDetach when it is left
+// running under its holder. The gate's check opens with the record of its run, stepGateRecord. The step row stores the
+// gate's grant, holder and round before the gate launches. runDoneGate re-adopts a gate the restored row stores as
+// running in this round. It returns the note a triage ruling carries into the round's send-back, empty when no triage
+// ruled (see runGateRound).
+func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, value json.RawMessage,
 	checks []store.StepCheck) ([]store.StepCheck, string, string, error) {
 	passed := true
 	var ran []stepCheck
 	if r.unowned {
 		ran = commitChecksWithoutOwned(ctx, r.host, r.dir, r.start, commit)
 	} else {
-		ran = commitChecks(ctx, r.host, r.dir, r.start, commit, r.owned)
+		ran = commitChecks(ctx, r.host, r.dir, r.start, commit, r.owned, stepDeclaredPaths(value)...)
 	}
 	for _, c := range ran {
 		checks = append(checks, stepLoopRecord(round, c))
@@ -1231,15 +1240,15 @@ func (r *stepRun) keepGateLog(ctx context.Context, round int, result gateResult)
 	return path, nil
 }
 
-// writingChecks runs the done checks of a writing step's return with doneChecks. A failed run ends the step: errGateLost
-// ends it engine_restarted, errGateUngranted ends it failed naming the grant fault, since the gate's pool grant ended
-// before or while it ran, and any other error ends it failed. errGateDetach ends nothing: the gate runs on under its
-// holder, so the step is left open for re-adoption, with no end stored and no session stopped, and the holder's
-// directory is not cleared. It returns the checks, the gate's holder directory, the note a triage ruling carries into the
-// round's send-back, and whether the run goes on.
-func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
+// writingChecks runs the done checks of a writing step's return value with doneChecks. A failed run ends the step:
+// errGateLost ends it engine_restarted, errGateUngranted ends it failed naming the grant fault, since the gate's pool
+// grant ended before or while it ran, and any other error ends it failed. errGateDetach ends nothing: the gate runs on
+// under its holder, so the step is left open for re-adoption, with no end stored and no session stopped, and the
+// holder's directory is not cleared. It returns the checks, the gate's holder directory, the note a triage ruling
+// carries into the round's send-back, and whether the run goes on.
+func (r *stepRun) writingChecks(ctx context.Context, round int, commit string, value json.RawMessage,
 	checks []store.StepCheck) ([]store.StepCheck, string, string, bool) {
-	checks, gateDir, note, err := r.doneChecks(ctx, round, commit, checks)
+	checks, gateDir, note, err := r.doneChecks(ctx, round, commit, value, checks)
 	switch {
 	case errors.Is(err, errGateDetach):
 		return checks, "", "", false
@@ -1355,15 +1364,17 @@ func stepLoopRecord(round int, c stepCheck) store.StepCheck {
 // memory cap killed, when it killed any. An exit of store.EnvironmentExit says what that exit means by convention, so
 // the session reads that the gate blamed its environment rather than the change, and that returning again runs it
 // again. Its Stdout and Stderr keep the newest stepGateCheckTail bytes of the gate's two streams apart (see
-// stepCheckTail). Its Cost is the gate's measured cost, nil when it was not measured.
+// stepCheckTail). Its KeyLines are the key lines of the gate's whole output (gateResult.KeyLines). Its Cost is the
+// gate's measured cost, nil when it was not measured.
 func stepLoopGateCheck(round int, result gateResult, limit time.Duration) store.StepCheck {
 	check := store.StepCheck{
-		Round:  round,
-		Name:   stepLoopGateName,
-		OK:     !result.TimedOut && result.Exit == 0,
-		Stdout: stepCheckTail(result.Stdout),
-		Stderr: stepCheckTail(result.Stderr),
-		Cost:   result.Cost,
+		Round:    round,
+		Name:     stepLoopGateName,
+		OK:       !result.TimedOut && result.Exit == 0,
+		Stdout:   stepCheckTail(result.Stdout),
+		Stderr:   stepCheckTail(result.Stderr),
+		KeyLines: result.KeyLines,
+		Cost:     result.Cost,
 	}
 	switch {
 	case result.TimedOut:
@@ -1426,7 +1437,10 @@ func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck
 		}
 		r.failures = append(r.failures, store.StepLoopFailure{Round: round, Key: key, Lines: lines})
 	}
-	prompt := StepPrompt{Text: r.sendBackText(failures, moved, note), Sender: store.PromptSenderEngine, Round: round}
+	prompt := StepPrompt{
+		Text:   r.sendBackText(failures, moved, note, keptLogChecks(checks)),
+		Sender: store.PromptSenderEngine, Round: round,
+	}
 	return r.continueStep(ctx, prompt) == nil
 }
 
@@ -1441,7 +1455,8 @@ func stepLoopRoundChecks(checks []store.StepCheck, round int) []store.StepCheck 
 	return out
 }
 
-// stepLoopFailures names each failed check with its detail, and with the stdout and stderr tails it kept, each labeled.
+// stepLoopFailures names each failed check with its detail, then with the key lines of its whole output when it kept
+// any, labeled, and then with the stdout and stderr tails it kept, each labeled.
 func stepLoopFailures(checks []store.StepCheck) []string {
 	var failures []string
 	for _, check := range checks {
@@ -1449,6 +1464,9 @@ func stepLoopFailures(checks []store.StepCheck) []string {
 			continue
 		}
 		failure := check.Name + ": " + check.Detail
+		if len(check.KeyLines) > 0 {
+			failure += "; key lines of the whole output: " + strings.Join(check.KeyLines, "\n")
+		}
 		if tail := strings.TrimSpace(check.Stdout); tail != "" {
 			failure += "; stdout tail: " + tail
 		}

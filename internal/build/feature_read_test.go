@@ -80,8 +80,8 @@ func featureReadFinding() store.TaskFinding {
 	}
 }
 
-// featureReadStore is a Store with no runs and no steps, which are the two reads the orchestrator's start makes of it.
-// Any other method panics on the nil Store it embeds.
+// featureReadStore is a Store with no runs, no steps and no measured durations, which are the reads the orchestrator's
+// start makes of it. Any other method panics on the nil Store it embeds.
 type featureReadStore struct{ Store }
 
 // NodeRuns returns no runs.
@@ -94,6 +94,12 @@ func (featureReadStore) LabelledSteps(context.Context, string, string) ([]store.
 
 // StepNodeChecks returns no checks: the review step ran no test runs.
 func (featureReadStore) StepNodeChecks(context.Context, string) ([]store.NodeCheck, error) {
+	return nil, nil
+}
+
+// MeasuredDurations returns no durations: the repository has run no gate yet, and the orchestrator's start reads them
+// for the Watch section.
+func (featureReadStore) MeasuredDurations(context.Context, string) ([]store.MeasuredDuration, error) {
 	return nil, nil
 }
 
