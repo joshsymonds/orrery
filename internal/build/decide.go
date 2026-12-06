@@ -315,10 +315,7 @@ func decideImplement(view View) Action {
 		if !ok {
 			return silentSpend(view, endText(step))
 		}
-		return Action{
-			Kind: ActGuard, Next: finishedBuild(view, ret),
-			GateChanges: mergeGateChanges(view.Task.GateChanges, ret.GateChanges),
-		}
+		return finishedAction(view, ret)
 	case endReturned:
 		return decideReturned(view, step)
 	case endChecksFailed:
@@ -356,6 +353,23 @@ func finishedBuild(view View, ret implementerReturn) store.TaskBuild {
 	return build
 }
 
+// finishedAction returns the action for a finished implementer's return ret: the guard of its commit, which stores
+// the build with the gate-needed changes and the declared files the return adds, and grants the declared files the
+// task does not own (declaredGrant). When the task may not own one of the declared files, the try ends with the
+// refusal (declaredRefusal), and the commit is not guarded.
+func finishedAction(view View, ret implementerReturn) Action {
+	declared := mergeDeclaredFiles(nil, ret.DeclaredFiles)
+	if refusal := declaredRefusal(view.Task, declared); refusal != "" {
+		return spend(view, refusal)
+	}
+	return Action{
+		Kind: ActGuard, Next: finishedBuild(view, ret),
+		GateChanges: mergeGateChanges(view.Task.GateChanges, ret.GateChanges),
+		Declared:    mergeDeclaredFiles(view.Task.DeclaredFiles, ret.DeclaredFiles),
+		Version:     declaredGrant(view, declared),
+	}
+}
+
 // mergeGateChanges returns the gate-needed changes a task declared before, with declared merged in: a declared file the
 // task had not declared is added after them, in declared order, and one it had declared keeps its place and takes the
 // new reason. A declared change with a blank path or reason declares nothing. It returns nil when declared adds or
@@ -382,6 +396,84 @@ func mergeGateChanges(before, declared []store.GateChange) []store.GateChange {
 		return nil
 	}
 	return merged
+}
+
+// mergeDeclaredFiles returns the files beyond its owned list a task declared before, with declared merged in, as
+// mergeGateChanges merges gate changes: a declared file the task had not declared is added after them, in declared
+// order, and one it had declared keeps its place and takes the new reason. A declared file with a blank path or reason
+// declares nothing. It returns nil when declared adds or changes nothing, so the guard's write stores the build alone.
+func mergeDeclaredFiles(before, declared []store.DeclaredFile) []store.DeclaredFile {
+	merged := slices.Clone(before)
+	changed := false
+	for _, file := range declared {
+		file.Path, file.Reason = strings.TrimSpace(file.Path), strings.TrimSpace(file.Reason)
+		if file.Path == "" || file.Reason == "" {
+			continue
+		}
+		i := slices.IndexFunc(merged, func(held store.DeclaredFile) bool { return held.Path == file.Path })
+		switch {
+		case i < 0:
+			merged = append(merged, file)
+			changed = true
+		case merged[i].Reason != file.Reason:
+			merged[i].Reason = file.Reason
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return merged
+}
+
+// declaredRefusal returns why task may not own one of declared, the declared files of a return as mergeDeclaredFiles
+// gives them, or "" when it may. A file the task already owns is not refused. A file grantRefusal refuses, or one an
+// orchestrator decision refused on the task, is: the try ends with a text that names each refused file and what the
+// implementer can do instead, so the commit is not guarded.
+func declaredRefusal(task store.EpicTask, declared []store.DeclaredFile) string {
+	var refusals []string
+	for _, file := range declared {
+		if slices.Contains(task.Files, file.Path) {
+			continue
+		}
+		if reason := grantRefusal(file.Path, task, nil); reason != "" {
+			refusals = append(refusals, reason)
+		} else if slices.Contains(task.Refused, file.Path) {
+			refusals = append(refusals, file.Path+" was refused on the task by an orchestrator decision")
+		}
+	}
+	if len(refusals) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(
+		"%s implementer declared files the task may not own: %s; take those files out of the commit, and the work in "+
+			"the worktree is kept",
+		taskLabel(task.Seq), strings.Join(refusals, "; "),
+	)
+}
+
+// declaredGrant returns the grant of the declared files task does not own: a version, from the implementer's step, that
+// adds each of them, with each file's declared reason named in its reason, and no epic decision. It returns the zero
+// version when the task owns every declared file.
+func declaredGrant(view View, declared []store.DeclaredFile) store.TaskVersionInput {
+	var files, named []string
+	for _, file := range declared {
+		if slices.Contains(view.Task.Files, file.Path) {
+			continue
+		}
+		files = append(files, file.Path)
+		named = append(named, file.Path+": "+file.Reason)
+	}
+	if len(files) == 0 {
+		return store.TaskVersionInput{}
+	}
+	return store.TaskVersionInput{
+		Source: store.SourceGrant, Step: view.Task.Build.Step, Files: files,
+		Reason: fmt.Sprintf(
+			"%s implementer declared files beyond its owned files, and the task owns them now: %s",
+			taskLabel(view.Task.Seq), strings.Join(named, "; "),
+		),
+	}
 }
 
 // decideReturned returns the action for an implementer step that ended returned. A return that does not parse gives no
