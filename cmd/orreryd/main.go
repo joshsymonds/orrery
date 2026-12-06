@@ -258,6 +258,9 @@ type options struct {
 	// each hosts.toml host's Exec, by the host's name, in place of the host itself (see wrapHost). Production leaves
 	// it nil.
 	hostWrap func(name string, host hostexec.Host) hostexec.Host
+	// plannerWrap is a test seam: it wraps the store the planner's turns settle through, given the Hosts the pass's
+	// components are given (passHosts), in place of the store itself (see plannerStoreOf). Production leaves it nil.
+	plannerWrap func(st planner.Store, hosts hostexec.Hosts) planner.Store
 	// nodeClock is a test seam: the clock that each fleethost.Host of a hosts.toml host times its holder and retry waits
 	// on (fleethost.Config.Clock), in place of holder.SystemClock. It is the holder clock of those hosts only, and nothing
 	// else reads it. Production leaves it nil.
@@ -1309,7 +1312,8 @@ func startSessions(
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
-			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts), stateDir,
+			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts),
+			opts.plannerStoreOf(st, host.passHosts), stateDir,
 			host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
 		host.wakeOnTake(ctx, opts, st, logger)
@@ -2019,6 +2023,7 @@ func (h *sessionHost) startFlow(
 	flowTicks string,
 	getenv func(string) string,
 	resolve planner.Resolver,
+	plannerStore planner.Store,
 	stateDir string,
 	hosts hostexec.Hosts,
 	controller string,
@@ -2027,7 +2032,7 @@ func (h *sessionHost) startFlow(
 	owned *ownedRelay,
 ) {
 	plannerRun := planner.New(planner.Config{
-		Store:      st,
+		Store:      plannerStore,
 		Steps:      h.steps,
 		Agent:      func() (string, error) { return roles.Agent(getenv, "planner") },
 		Logger:     logger,
@@ -2417,6 +2422,15 @@ func (opts options) wrapHost(name string, host hostexec.Host) hostexec.Host {
 		return host
 	}
 	return opts.hostWrap(name, host)
+}
+
+// plannerStoreOf returns the store the planner's turns settle through: st, or st as the plannerWrap seam wraps it over
+// hosts. startSessions passes it to startFlow with the Hosts the pass's components are given.
+func (opts options) plannerStoreOf(st *store.Store, hosts hostexec.Hosts) planner.Store {
+	if opts.plannerWrap == nil {
+		return st
+	}
+	return opts.plannerWrap(st, hosts)
 }
 
 // startCallerEvents runs h.callerEvents until shutdown, on one goroutine. Its Run makes one round at its start, then
