@@ -1285,7 +1285,10 @@ func startSessions(
 		host.startBroker(ctx, hostName, st, logger)
 		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under. The node
 		// checks are the first component the pass reaches, so they are given the one value every such component gets.
-		host.newNodeChecks(st, stateDir, opts, childEnviron, host.passHostsOf(ctx, logger, hosts), hostName, logger)
+		host.newNodeChecks(
+			st, stateDir, opts, childEnviron, host.passHostsOf(ctx, logger, hosts), hostName,
+			hostLoadOf(opts.orrery, remotes), logger,
+		)
 		steps := host.newSteps(
 			st, opts, stateDir, childEnviron, haiku, hostName, host.passHosts, placement, remotes, getenv,
 			logger,
@@ -1304,7 +1307,9 @@ func startSessions(
 		host.reconcile(ctx, logger, opts.holdReconcile, opts.flight, opts.flightNow)
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
-		host.startEvidence(ctx, st, stateDir, opts, childEnviron, host.passHosts, logger)
+		host.startEvidence(
+			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(opts.orrery, remotes), logger,
+		)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(opts.orrery, remotes), getenv, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
@@ -1804,6 +1809,7 @@ func (h *sessionHost) startEvidence(
 	opts options,
 	environ []string,
 	hosts hostexec.Hosts,
+	hostLoad func(context.Context, string) (node.Load, error),
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
@@ -1826,7 +1832,7 @@ func (h *sessionHost) startEvidence(
 	})
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
-	h.buildCaptures(st, stateDir, opts, environ, hosts, logger)
+	h.buildCaptures(st, stateDir, opts, environ, hosts, hostLoad, logger)
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}
@@ -1862,6 +1868,7 @@ func (h *sessionHost) buildCaptures(
 	opts options,
 	environ []string,
 	hosts hostexec.Hosts,
+	hostLoad func(context.Context, string) (node.Load, error),
 	logger *slog.Logger,
 ) {
 	h.captures = enginehost.NewCaptures(enginehost.CapturesConfig{
@@ -1876,6 +1883,7 @@ func (h *sessionHost) buildCaptures(
 		GateStateDir: filepath.Join(stateDir, "gates"),
 		GateScope:    opts.holderScope,
 		Logger:       logger,
+		HostLoad:     hostLoad,
 	})
 	h.captureWorktrees.Store(h.captures)
 }
@@ -1969,8 +1977,9 @@ func (h *sessionHost) newSteps(
 // gates under stateDir/gates. Its gates run in environ, under the holder scope and its memory cap that opts name, and
 // the systemd-run of the holder scope runs each test run in its sandbox. Its
 // checks run on the hosts of their epics or steps, which hosts resolves, and a check on the controller runs on
-// hostName, the controller's own. It takes up no check: resumeNodeChecks does, once the steps are reconciled. The steps
-// are built over it, so an agent gate step runs its test runs on it.
+// hostName, the controller's own. Each check's gate reads the load of its host through hostLoad for its process run. It
+// takes up no check: resumeNodeChecks does, once the steps are reconciled. The steps are built over it, so an agent gate
+// step runs its test runs on it.
 func (h *sessionHost) newNodeChecks(
 	st *store.Store,
 	stateDir string,
@@ -1978,6 +1987,7 @@ func (h *sessionHost) newNodeChecks(
 	environ []string,
 	hosts hostexec.Hosts,
 	hostName string,
+	hostLoad func(context.Context, string) (node.Load, error),
 	logger *slog.Logger,
 ) {
 	h.checks = enginehost.NewNodeChecks(enginehost.NodeChecksConfig{
@@ -1991,6 +2001,7 @@ func (h *sessionHost) newNodeChecks(
 		GateStateDir: filepath.Join(stateDir, "gates"),
 		GateScope:    opts.holderScope,
 		Logger:       logger,
+		HostLoad:     hostLoad,
 	})
 }
 

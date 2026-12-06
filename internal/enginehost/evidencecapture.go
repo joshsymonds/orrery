@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -40,6 +41,10 @@ type evidenceCapture struct {
 	gateScope    string
 	blobs        evidenceBlobs
 	ledger       GateCostLedger
+	// load reads a host's one-minute load for a capture's process run, and now is the clock its run is read from. A nil
+	// load records no host load, and a nil now is time.Now (see gateLedger).
+	load func(ctx context.Context, host string) (node.Load, error)
+	now  func() time.Time
 	// turns serializes the adds and removals of the worktrees the captures share (see captureTurns).
 	turns  *captureTurns
 	logger *slog.Logger
@@ -131,6 +136,7 @@ func (c evidenceCapture) run(
 		launched = true
 		return nil
 	})
+	gate.Run.Revision = revision
 	result, err := runGrantedGate(ctx, c.pools, req, gate)
 	if errors.Is(err, errGateDetach) {
 		// The gate keeps running under its holder in worktree, so the worktree is left as it is.
@@ -185,7 +191,9 @@ func (c evidenceCapture) readoptIn(
 	req, err := c.readoptRequest(ctx, repo, revision, worktree, id, item)
 	var result gateResult
 	if err == nil {
-		result, err = readoptGrantedGate(ctx, c.pools, req, c.captureGate(worktree, id, item, nil), grant)
+		gate := c.captureGate(worktree, id, item, nil)
+		gate.Run.Revision = revision
+		result, err = readoptGrantedGate(ctx, c.pools, req, gate, grant)
 	}
 	switch {
 	case errors.Is(err, errGateDetach):
@@ -240,7 +248,8 @@ func (c evidenceCapture) captureGrantRequest(
 }
 
 // captureGate returns the gate that runs item's capture in worktree as run id. Its stdout and stderr tails are 1 MiB
-// each, and its limit is the item's limit in seconds.
+// each, and its limit is the item's limit in seconds. Its process run names the capture's epic and its output, the
+// evidence capture id; its caller names the revision the capture runs at.
 func (c evidenceCapture) captureGate(
 	worktree, id string,
 	item evidence.Item,
@@ -257,7 +266,8 @@ func (c evidenceCapture) captureGate(
 		Scope:    c.gateScope,
 		Started:  started,
 		Tail:     c.tail(),
-		Ledger:   gateLedger{ledger: c.ledger, logger: c.logger},
+		Ledger:   gateLedger{ledger: c.ledger, load: c.load, logger: c.logger, now: c.now},
+		Run:      store.ProcessRun{Epic: c.epic, Output: "evidence capture " + id},
 	}
 }
 

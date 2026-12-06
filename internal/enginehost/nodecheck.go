@@ -12,6 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -40,6 +41,8 @@ type NodeCheckStore interface {
 // absolute path of the systemd-run that runs each test run, a check of a step, in its sandbox (testRunSandboxArgv);
 // with none, a test run does not run, and says why. A nil Now is time.Now, and a nil Logger discards. After returns the channel a failed write of a check's end waits on
 // before it is tried again, and nil is time.After.
+// HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process run each check's gate enters; a
+// nil HostLoad records no host load.
 type NodeChecksConfig struct {
 	Store        NodeCheckStore
 	Hosts        hostexec.Hosts
@@ -53,6 +56,7 @@ type NodeChecksConfig struct {
 	Now          func() time.Time
 	Logger       *slog.Logger
 	After        func(time.Duration) <-chan time.Time
+	HostLoad     func(ctx context.Context, host string) (node.Load, error)
 }
 
 // NodeChecks runs gate and command checks, and the test runs agent gates ask for. Each check is stored once under its
@@ -72,6 +76,7 @@ type NodeChecks struct {
 	hosts        hostexec.Hosts
 	controller   string
 	sandbox      string
+	hostLoad     func(ctx context.Context, host string) (node.Load, error)
 
 	mu      sync.Mutex
 	closed  bool
@@ -113,6 +118,7 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		hosts:        hosts,
 		controller:   cfg.Controller,
 		sandbox:      cfg.Sandbox,
+		hostLoad:     cfg.HostLoad,
 		cancels:      map[string]context.CancelCauseFunc{},
 		ends:         map[string]chan struct{}{},
 	}
@@ -432,7 +438,8 @@ func (n *NodeChecks) request(
 
 // gate returns the gate that runs check in worktree. Its limit is the check's limit in seconds, and it keeps the newest
 // store.NodeOutputMax bytes of each of its stdout and stderr, which is all the store keeps of them, and the key lines of
-// its whole output, which its holder reads as the output streams.
+// its whole output, which its holder reads as the output streams. Its process run names check's epic, the step that asked
+// for it, its revision and its output, the node check's id.
 func (n *NodeChecks) gate(
 	worktree string, check store.NodeCheck, started func(ctx context.Context, grant, holder string) error,
 ) gateRun {
@@ -447,7 +454,10 @@ func (n *NodeChecks) gate(
 		Scope:    n.gateScope,
 		Started:  started,
 		Tail:     store.NodeOutputMax,
-		Ledger:   gateLedger{ledger: n.store, logger: n.logger},
+		Ledger:   gateLedger{ledger: n.store, load: n.hostLoad, logger: n.logger, now: n.now},
+		Run: store.ProcessRun{
+			Epic: check.Epic, Step: check.Step, Revision: check.Revision, Output: "node check " + check.ID,
+		},
 	}
 }
 
