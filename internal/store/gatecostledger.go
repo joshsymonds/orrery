@@ -22,22 +22,17 @@ type GateCostRun struct {
 	Ended         time.Time
 }
 
-// RecordGateCost stores run in the ledger of gate runs.
+// RecordGateCost stores run in the ledger of gate runs, as a process run of its project's repository.
 func (s *Store) RecordGateCost(ctx context.Context, run GateCostRun) error {
-	argv, err := encodeList(run.Argv)
-	if err != nil {
-		return fmt.Errorf("argv of gate run in project %s: %w", run.Project, err)
+	killed := run.Killed
+	cost := run.Cost
+	if _, err := s.RecordProcessRun(ctx, ProcessRun{
+		Kind: run.Kind, Repository: run.Project, Argv: run.Argv, Cost: &cost, RunUsec: run.RunUsec, Killed: &killed,
+		Ended: run.Ended,
+	}); err != nil {
+		return fmt.Errorf("record gate run in project %s: %w", run.Project, err)
 	}
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if insertErr := queries.InsertGateCost(ctx, sqlcgen.InsertGateCostParams{
-			Project: run.Project, Kind: run.Kind, Argv: argv, CpuUsec: run.Cost.CPUUsec,
-			PeakBytes: run.Cost.PeakBytes, RunUsec: run.RunUsec, Killed: boolInt(run.Killed),
-			Ended: run.Ended.Unix(),
-		}); insertErr != nil {
-			return fmt.Errorf("insert gate run in project %s: %w", run.Project, insertErr)
-		}
-		return nil
-	})
+	return nil
 }
 
 // ExpectedGateCost returns the cost and the wall-clock run time in microseconds a gate of project, of kind, that runs
@@ -53,7 +48,7 @@ func (s *Store) ExpectedGateCost(
 		return GateCost{}, 0, false, fmt.Errorf("argv of expected gate cost in project %s: %w", project, err)
 	}
 	stored, err := sqlcgen.New(s.read).ExpectedGateCost(ctx, sqlcgen.ExpectedGateCostParams{
-		Project: project, Argv: encoded, Kind: kind,
+		Repository: project, Argv: encoded, Kind: kind,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return GateCost{}, 0, false, nil
@@ -61,7 +56,7 @@ func (s *Store) ExpectedGateCost(
 	if err != nil {
 		return GateCost{}, 0, false, fmt.Errorf("expected gate cost in project %s: %w", project, err)
 	}
-	return GateCost{CPUUsec: stored.CpuUsec, PeakBytes: stored.PeakBytes}, stored.RunUsec, true, nil
+	return GateCost{CPUUsec: stored.CpuUsec.Int64, PeakBytes: stored.PeakBytes.Int64}, stored.RunUsec, true, nil
 }
 
 // GrantGranted returns when the live grant with id was granted, which is where a gate re-adopted under that grant
