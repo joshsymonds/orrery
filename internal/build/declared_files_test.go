@@ -109,7 +109,8 @@ func TestDeclaredFilesMergedAcrossReturns(t *testing.T) {
 	if !reflect.DeepEqual(task.DeclaredFiles, want) {
 		t.Errorf("declared files = %v, want %v", task.DeclaredFiles, want)
 	}
-	if files := []string{"thing.go", guardTestFile, "helper.go", "third.go", "new.go"}; !slices.Equal(task.Files, files) {
+	files := []string{"thing.go", guardTestFile, "helper.go", "third.go", "new.go"}
+	if !slices.Equal(task.Files, files) {
 		t.Errorf("files = %v, want %v", task.Files, files)
 	}
 	// Only new.go is granted: helper.go is already the task's, so the second return grants one version.
