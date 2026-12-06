@@ -2936,6 +2936,17 @@ WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1;
 
+-- name: MeasuredDurations :many
+SELECT g.kind, g.argv, g.run_usec FROM gate_costs g
+WHERE g.project = ?1 AND g.killed = 0 AND g.run_usec > 0
+  AND g.id = (
+    SELECT l.id FROM gate_costs l
+    WHERE l.project = g.project AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
+    ORDER BY l.ended DESC, l.id DESC
+    LIMIT 1
+  )
+ORDER BY g.ended DESC, g.id DESC;
+
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)
 ON CONFLICT (host) DO UPDATE SET heard = excluded.heard, heartbeat = excluded.heartbeat;

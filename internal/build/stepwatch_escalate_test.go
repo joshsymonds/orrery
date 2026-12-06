@@ -30,10 +30,12 @@ func escalateEpic(decisions []store.EpicDecision, tasks ...store.EpicTask) store
 	return store.EpicRow{ID: decideEpic, Tasks: tasks, Decisions: decisions}
 }
 
-// fakeEscalationStore is an EscalationStore that holds one epic, or fails every read with err.
+// fakeEscalationStore is an EscalationStore that holds one epic and the measured durations of its project, or fails
+// every read with err.
 type fakeEscalationStore struct {
-	epic store.EpicRow
-	err  error
+	epic      store.EpicRow
+	durations []store.MeasuredDuration
+	err       error
 }
 
 func (s fakeEscalationStore) Epic(_ context.Context, id string) (store.EpicRow, error) {
@@ -44,6 +46,18 @@ func (s fakeEscalationStore) Epic(_ context.Context, id string) (store.EpicRow, 
 		return store.EpicRow{}, fmt.Errorf("epic %s: %w", id, store.ErrNoEpic)
 	}
 	return s.epic, nil
+}
+
+func (s fakeEscalationStore) MeasuredDurations(_ context.Context, _ string) ([]store.MeasuredDuration, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.durations, nil
+}
+
+// escalateProject names every epic's project as the one project the escalation tests read durations of.
+func escalateProject(context.Context, store.EpicRow) (string, error) {
+	return "orrery", nil
 }
 
 // TestStepWatchEscalateMovesToOrchestrate checks that an implementer step ending escalated is a request: the build moves
@@ -102,7 +116,9 @@ func TestStepWatchEscalateRerunRuling(t *testing.T) {
 		[]store.EpicDecision{{Seq: 1, ID: decided.Decision.ID, Text: decided.Decision.Text, Time: escalateAt(1)}},
 		escalateTask(rerun),
 	)
-	got, err := WatchEscalation(fakeEscalationStore{epic: epic})(context.Background(), decideEpic, "T3", stepID)
+	got, err := WatchEscalation(fakeEscalationStore{epic: epic}, escalateProject)(
+		context.Background(), decideEpic, "T3", stepID,
+	)
 	if err != nil {
 		t.Fatalf("WatchEscalation: %v", err)
 	}
@@ -112,8 +128,8 @@ func TestStepWatchEscalateRerunRuling(t *testing.T) {
 	}
 }
 
-// TestStepWatchEscalateRulingsSinceTry checks that the rulings a step is told are the escalated requests' decisions the
-// current try carried out, oldest first: not those of an earlier try, a plain request, or another task's.
+// TestStepWatchEscalateRulingsSinceTry checks that the rulings a step is told are the decisions carried out on every
+// escalated request of the epic, oldest first, of every try and every task: not those on a plain request.
 func TestStepWatchEscalateRulingsSinceTry(t *testing.T) {
 	t.Parallel()
 	task := escalateTask(store.TaskBuild{
@@ -131,14 +147,17 @@ func TestStepWatchEscalateRulingsSinceTry(t *testing.T) {
 		{Seq: 5, ID: "T4-request-1", Text: "T4 rerun (escalated): another task", Time: escalateAt(12)},
 		{Seq: 6, ID: "T3-request-5", Text: "T3 re_brief (escalated): second of try two", Time: escalateAt(13)},
 	}
-	got, err := WatchEscalation(fakeEscalationStore{epic: escalateEpic(decisions, task)})(
+	got, err := WatchEscalation(fakeEscalationStore{epic: escalateEpic(decisions, task)}, escalateProject)(
 		context.Background(), decideEpic, "T3", "impl-step-2",
 	)
 	if err != nil {
 		t.Fatalf("WatchEscalation: %v", err)
 	}
 	want := enginehost.StepEscalation{Offered: true, Rulings: []string{
+		"T3 rerun (escalated): in try one",
+		"T3 fail (escalated): ended try one",
 		"T3 rerun (escalated): first of try two",
+		"T4 rerun (escalated): another task",
 		"T3 re_brief (escalated): second of try two",
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -212,7 +231,7 @@ func TestStepWatchEscalateOffered(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := fakeEscalationStore{epic: escalateEpic(nil, tc.task)}
-			got, err := WatchEscalation(fake)(context.Background(), tc.epic, tc.label, tc.step)
+			got, err := WatchEscalation(fake, escalateProject)(context.Background(), tc.epic, tc.label, tc.step)
 			if err != nil {
 				t.Fatalf("WatchEscalation: %v", err)
 			}
@@ -227,7 +246,7 @@ func TestStepWatchEscalateOffered(t *testing.T) {
 func TestStepWatchEscalateStoreError(t *testing.T) {
 	t.Parallel()
 	failed := errors.New("epic store closed")
-	_, err := WatchEscalation(fakeEscalationStore{err: failed})(
+	_, err := WatchEscalation(fakeEscalationStore{err: failed}, escalateProject)(
 		context.Background(), decideEpic, "T3", "impl-step",
 	)
 	if !errors.Is(err, failed) {

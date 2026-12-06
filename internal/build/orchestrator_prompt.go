@@ -53,7 +53,8 @@ func (r *Runner) orchestratorPrompt(
 	}
 	tree := readWorktree(ctx, host, path, task.Build.Base)
 	planner.WriteSection(&out, "Worktree", tree.lines())
-	planner.WriteSection(&out, "Watch", watchLines(view.Returned, tree))
+	watch := append(watchLines(view.Returned, tree), r.watchMeasuredLines(ctx, host, epic)...)
+	planner.WriteSection(&out, "Watch", watch)
 	var asked []string
 	if view.Returned != nil {
 		ret, _ := parseImplementerReturn(view.Returned.Result)
@@ -236,6 +237,41 @@ func watchLines(step *store.StepRow, tree worktreeState) []string {
 		verdicts = append(verdicts, line)
 	}
 	return append(lines, planner.ListLines("Monitor verdicts", verdicts)...)
+}
+
+// watchMeasuredLines returns the lines the Watch section adds to watchLines: the measured run time of each command of
+// the epic's project, the latest run of each, newest first, and the epic's rulings on escalated requests, oldest first,
+// each as a `- ` line under its label. A part with nothing has no lines, so a Watch section with neither is the one
+// watchLines gives. A part that cannot be read has the one line that says why.
+func (r *Runner) watchMeasuredLines(ctx context.Context, host hostexec.Host, epic store.EpicRow) []string {
+	var lines []string
+	project, err := projectOn(ctx, host, epic, r.getenv)
+	var durations []store.MeasuredDuration
+	if err == nil {
+		durations, err = r.store.MeasuredDurations(ctx, project)
+	}
+	switch {
+	case err != nil:
+		lines = append(lines, unreadDurations(err))
+	case len(durations) > 0:
+		lines = append(lines, planner.ListLines(
+			"Measured durations, the latest run of each command this repository has run, newest first",
+			bulleted(durationLines(durations)))...)
+	}
+	if rulings := escalationRulings(epic); len(rulings) > 0 {
+		lines = append(lines, planner.ListLines(
+			"Earlier rulings on escalated requests, oldest first", bulleted(rulings))...)
+	}
+	return lines
+}
+
+// bulleted returns each line of lines prefixed with `- `.
+func bulleted(lines []string) []string {
+	items := make([]string, 0, len(lines))
+	for _, line := range lines {
+		items = append(items, "- "+line)
+	}
+	return items
 }
 
 // noneText is what a part of the Watch section says when it has nothing.
