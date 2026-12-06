@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="example.test/orrery/internal/alpha" tests="6" failures="1" errors="1" skipped="1" time="0.861">
+    <testcase classname="example.test/orrery/internal/alpha" name="TestAdd" time="0.001"></testcase>
+    <testcase classname="example.test/orrery/internal/alpha" name="TestParse" time="0.26">
+      <failure message="got 3, want 2" type="assertion">parse_test.go:14: got 3, want 2</failure>
+    </testcase>
+    <testcase classname="example.test/orrery/internal/alpha" name="TestParse/empty" time="0"></testcase>
+    <testcase classname="example.test/orrery/internal/alpha" name="TestSkipped" time="0">
+      <skipped message="needs a database"/>
+    </testcase>
+    <testcase classname="example.test/orrery/internal/alpha" name="TestCrash" time="0.1">
+      <error message="panic: boom" type="panic">goroutine 1 [running]</error>
+    </testcase>
+  </testsuite>
+  <testsuite name="example.test/orrery/internal/beta" tests="2" time="3.75">
+    <testcase name="TestBeta" time="2.5"></testcase>
+    <testcase classname="example.test/orrery/internal/gamma" name="TestGamma" time="1.25"></testcase>
+  </testsuite>
+</testsuites>
