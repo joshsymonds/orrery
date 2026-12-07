@@ -89,12 +89,12 @@ func runCostEnd(t *testing.T, s *store.Store, checks *fakeChecks, check store.No
 	}
 }
 
-// runCostPassed returns the tests of a passing run of the test gate: TestSlow for slow and TestSteady for steady, both in
+// runCostPassed returns the tests of a passing run of the test gate: TestSlow at slow, and TestSteady at 10 seconds, both in
 // package p.
-func runCostPassed(slow, steady time.Duration) []store.ProcessRunTest {
+func runCostPassed(slow time.Duration) []store.ProcessRunTest {
 	return []store.ProcessRunTest{
 		{Name: "TestSlow", Package: "p", Duration: slow, Outcome: store.TestPassed},
-		{Name: "TestSteady", Package: "p", Duration: steady, Outcome: store.TestPassed},
+		{Name: "TestSteady", Package: "p", Duration: 10 * time.Second, Outcome: store.TestPassed},
 	}
 }
 
@@ -137,19 +137,19 @@ type runCostSeeded struct {
 // run of its Done gate check holds TestSlow at 30 seconds, and TestSteady at 10 seconds as it was.
 func runCostSeed(t *testing.T, s *store.Store, repo string) runCostSeeded {
 	t.Helper()
-	slow := []time.Duration{8, 12, 9, 11, 10, 8, 12, 9, 11, 10}
+	slow := []int{8, 12, 9, 11, 10, 8, 12, 9, 11, 10}
 	seeded := runCostSeeded{history: make([]int64, 0, len(slow))}
 	for i, seconds := range slow {
 		id := runCostRecord(t, s, repo, runCostOtherEpic, "", int64(i),
-			runCostPassed(seconds*time.Second, 10*time.Second))
+			runCostPassed(time.Duration(seconds)*time.Second))
 		seeded.history = append(seeded.history, id)
 	}
-	runCostRecord(t, s, repo, runEpic, "", 20, runCostPassed(60*time.Second, 10*time.Second))
-	runCostRecord(t, s, repo, runEpic, "", 21, runCostPassed(60*time.Second, 10*time.Second))
+	runCostRecord(t, s, repo, runEpic, "", 20, runCostPassed(60*time.Second))
+	runCostRecord(t, s, repo, runEpic, "", 21, runCostPassed(60*time.Second))
 	seeded.base = runCostRecord(t, s, repo, runEpic, "node check "+runCostBaseID, 30,
-		runCostPassed(10*time.Second, 10*time.Second))
+		runCostPassed(10*time.Second))
 	seeded.candidate = runCostRecord(t, s, repo, runEpic, "node check "+runCostDoneID, 100,
-		runCostPassed(30*time.Second, 10*time.Second))
+		runCostPassed(30*time.Second))
 	return seeded
 }
 
