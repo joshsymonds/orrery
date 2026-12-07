@@ -3329,6 +3329,33 @@ func (q *Queries) GetHeadlineDueSession(ctx context.Context, id string) (GetHead
 	return i, err
 }
 
+const getHostCall = `-- name: GetHostCall :one
+SELECT epic, seq, call, "key", host, started_at, ended_at, outcome, detail, result FROM epic_host_calls WHERE epic = ?1 AND seq = ?2
+`
+
+type GetHostCallParams struct {
+	Epic string
+	Seq  int64
+}
+
+func (q *Queries) GetHostCall(ctx context.Context, arg GetHostCallParams) (EpicHostCall, error) {
+	row := q.db.QueryRowContext(ctx, getHostCall, arg.Epic, arg.Seq)
+	var i EpicHostCall
+	err := row.Scan(
+		&i.Epic,
+		&i.Seq,
+		&i.Call,
+		&i.Key,
+		&i.Host,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Outcome,
+		&i.Detail,
+		&i.Result,
+	)
+	return i, err
+}
+
 const getHostCallResult = `-- name: GetHostCallResult :one
 SELECT epic, seq, call, "key", host, started_at, ended_at, outcome, detail, result FROM epic_host_calls
 WHERE epic = ?1 AND key = ?2 AND outcome = 'done'
@@ -17201,6 +17228,49 @@ func (q *Queries) ListUnhostedHolds(ctx context.Context) ([]ListUnhostedHoldsRow
 	for rows.Next() {
 		var i ListUnhostedHoldsRow
 		if err := rows.Scan(&i.Member, &i.Since); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnjudgedEpicRuns = `-- name: ListUnjudgedEpicRuns :many
+SELECT r.id, r.item, r.phase, r.revision
+FROM evidence_runs r
+WHERE r.epic = ? AND r.state = 'judging' AND NOT EXISTS (
+    SELECT 1 FROM steps s WHERE s.id = r.judge_step AND s.end_value = '')
+ORDER BY r.created, r.id
+`
+
+type ListUnjudgedEpicRunsRow struct {
+	ID       string
+	Item     string
+	Phase    string
+	Revision string
+}
+
+func (q *Queries) ListUnjudgedEpicRuns(ctx context.Context, epic string) ([]ListUnjudgedEpicRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnjudgedEpicRuns, epic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnjudgedEpicRunsRow
+	for rows.Next() {
+		var i ListUnjudgedEpicRunsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Item,
+			&i.Phase,
+			&i.Revision,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

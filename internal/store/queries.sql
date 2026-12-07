@@ -1644,6 +1644,13 @@ WHERE r.epic = ? AND r.state = 'waiting' AND r.source = 'captured' AND r.created
     SELECT 1 FROM evidence_gatherers g WHERE g.epic = r.epic AND g.ended = 0)
 ORDER BY r.created, r.id;
 
+-- name: ListUnjudgedEpicRuns :many
+SELECT r.id, r.item, r.phase, r.revision
+FROM evidence_runs r
+WHERE r.epic = ? AND r.state = 'judging' AND NOT EXISTS (
+    SELECT 1 FROM steps s WHERE s.id = r.judge_step AND s.end_value = '')
+ORDER BY r.created, r.id;
+
 -- name: UpsertEvidenceGathererFailure :exec
 INSERT INTO evidence_gatherer_failures (epic, at, reason) VALUES (?, ?, ?)
 ON CONFLICT (epic) DO UPDATE SET at = excluded.at, reason = excluded.reason;
@@ -3100,6 +3107,9 @@ SELECT * FROM epic_host_calls WHERE outcome = '' ORDER BY epic, seq;
 
 -- name: GetOpenHostCall :one
 SELECT * FROM epic_host_calls WHERE epic = sqlc.arg(epic) AND outcome = '' ORDER BY seq DESC LIMIT 1;
+
+-- name: GetHostCall :one
+SELECT * FROM epic_host_calls WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
 -- name: GetHostCallResult :one
 SELECT * FROM epic_host_calls

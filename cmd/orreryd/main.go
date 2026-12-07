@@ -2037,8 +2037,8 @@ func (h *sessionHost) resumeNodeChecks(ctx context.Context, logger *slog.Logger)
 // each epic with pending triggers through a turn that starts no step. Each planned task's gate and judge are resolved
 // by resolve. The build runner moves the builds the flow gives it through the steps and the evidence runner. The check,
 // evidence and agent nodes of the flow run on the node checks, the evidence runner and the steps, and read the
-// environment through getenv. With a
-// router, the attention loop runs under the same context and routes the epics that need their owner through it,
+// environment through getenv. The evidence runner is the flow's Judges too, so the stall check takes up a judging run
+// nothing judges. With a router, the attention loop runs under the same context and routes the epics that need their owner through it,
 // passing at each value of attentionTicks when it is not nil. With flowTicks set, the flow passes at start and once per
 // SIGUSR1, and logs each pass to the file flowTicks names (flowSeam). Without flowTicks, each wake passes the flow too:
 // a store write that moves an epic, a step end or hold of an epic, and a freed step slot that refused an epic
@@ -2103,6 +2103,7 @@ func (h *sessionHost) startFlow(
 		Reviewers:  interpret.NewEpicReviewers(),
 		Ending:     st,
 		Gatherers:  h.gatherers,
+		Judges:     h.evidence,
 		StateDir:   stateDir,
 		Hosts:      hosts,
 		Controller: controller,
