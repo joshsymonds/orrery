@@ -219,7 +219,7 @@ func (s *Steps) readoptHostState(row store.StepRow, host hostexec.Host) func(con
 			if err != nil {
 				return stepHostState{}, err
 			}
-			grant.Epic, grant.Ref = row.Epic, row.ID
+			grant.Epic, grant.Ref, grant.Task = row.Epic, row.ID, row.Task
 			state.grant = grant
 		}
 		if s.readoptCheck != nil {

@@ -1,6 +1,21 @@
 package enginehost
 
-import "context"
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/runinfo"
+)
+
+// liveRunInterval is how often the watch of a registered gate reads its run-info file while the gate reports no
+// machine.
+const liveRunInterval = 30 * time.Second
 
 // LiveRun is what the engine knows of a run that is live on its host now: Grant is the grant the run holds, Host is the
 // host it runs on, and Dir is the directory it runs in. Machine is the machine it reported, empty until it reports one.
@@ -14,15 +29,27 @@ type LiveRun struct {
 	KeyLines []string
 }
 
+// liveRunEntry is a gate registered in a LiveRuns: its LiveRun, the hostexec.Host it runs on, and stop, which closes
+// when the gate is unregistered and ends its watch.
+type liveRunEntry struct {
+	LiveRun
+	exec hostexec.Host
+	stop chan struct{}
+}
+
 // LiveRuns keeps the runs that are live on the engine's hosts, so that the exceptional-run watch can read each one's
-// newest output as it runs. It passes the machine a run reports to the report function it was made with.
+// newest output as it runs. It passes the machine a run reports to the report function it was made with. Each gate is
+// registered by its grant while it runs (see register), and its watch reports the machine its run-info file names.
 type LiveRuns struct {
 	report func(grant, machine string)
+
+	mu   sync.Mutex
+	runs map[string]*liveRunEntry
 }
 
 // NewLiveRuns returns a LiveRuns that calls report with the grant and the machine of each run that reports its machine.
 func NewLiveRuns(report func(grant, machine string)) *LiveRuns {
-	return &LiveRuns{report: report}
+	return &LiveRuns{report: report, runs: map[string]*liveRunEntry{}}
 }
 
 // Live returns the live run that holds grant, and whether one does. It reads the run's newest output and its key lines
@@ -30,4 +57,105 @@ func NewLiveRuns(report func(grant, machine string)) *LiveRuns {
 func (*LiveRuns) Live(_ context.Context, _ string) (LiveRun, bool) {
 	// Stub: no run is live until the exceptional-run watch is built.
 	return LiveRun{}, false
+}
+
+// watchLive registers the gate of grant, which runs on host, named hostName, in its holder directory dir, with run.Live
+// (see LiveRuns.register), and returns the func that unregisters it. A gate with no Live registers nothing.
+func (run gateRun) watchLive(ctx context.Context, grant, hostName string, host hostexec.Host, dir string) func() {
+	entry := liveRunEntry{LiveRun: LiveRun{Grant: grant, Host: hostName, Dir: dir}, exec: host}
+	return run.Live.register(ctx, entry, run.After, run.Ledger.log())
+}
+
+// register registers run while its gate runs and starts its watch, and the returned func unregisters it and ends the
+// watch. While the registered gate reports no machine, the watch reads the run-info file in its holder directory each
+// liveRunInterval of after, and the first machine the file names is recorded on the registration and reported once,
+// after which the watch ends. A failed read or parse other than a missing file is logged to logger. A nil LiveRuns
+// registers nothing, and the returned func does nothing.
+func (l *LiveRuns) register(
+	ctx context.Context,
+	run liveRunEntry,
+	after func(time.Duration) <-chan time.Time,
+	logger *slog.Logger,
+) func() {
+	if l == nil {
+		return func() {}
+	}
+	if after == nil {
+		after = time.After
+	}
+	entry := &run
+	entry.stop = make(chan struct{})
+	l.mu.Lock()
+	l.runs[run.Grant] = entry
+	l.mu.Unlock()
+	go l.watch(ctx, entry, after, logger)
+	return func() { l.unregister(entry) }
+}
+
+// unregister removes run from the registrations and ends its watch. A run that is no longer registered under its grant
+// is left as it is, so each registration is unregistered once.
+func (l *LiveRuns) unregister(run *liveRunEntry) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.runs[run.Grant] == run {
+		delete(l.runs, run.Grant)
+		close(run.stop)
+	}
+}
+
+// watch reads run's run-info file each tick of after until the file names a machine or run is unregistered. The machine
+// found is recorded and reported once, and a machine found after run was unregistered is not reported.
+func (l *LiveRuns) watch(
+	ctx context.Context,
+	run *liveRunEntry,
+	after func(time.Duration) <-chan time.Time,
+	logger *slog.Logger,
+) {
+	for {
+		select {
+		case <-run.stop:
+			return
+		case <-after(liveRunInterval):
+		}
+		machine := liveRunMachine(ctx, run, logger)
+		if machine == "" {
+			continue
+		}
+		if l.recordMachine(run, machine) {
+			l.report(run.Grant, machine)
+		}
+		return
+	}
+}
+
+// recordMachine records machine on run's registration, and reports whether run is still registered under its grant.
+func (l *LiveRuns) recordMachine(run *liveRunEntry, machine string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.runs[run.Grant] != run {
+		return false
+	}
+	run.Machine = machine
+	return true
+}
+
+// liveRunMachine returns the machine the run-info file in run's holder directory names, or "" when the file is not
+// there yet or names none. A read or parse that fails is logged, and reads as naming none: the next tick reads it
+// again.
+func liveRunMachine(ctx context.Context, run *liveRunEntry, logger *slog.Logger) string {
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	defer cancel()
+	data, err := run.exec.ReadFile(readCtx, filepath.Join(run.Dir, gateRunInfoName))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			logger.WarnContext(ctx, "live run info not read", "dir", run.Dir, "err", err)
+		}
+		return ""
+	}
+	info, err := runinfo.Parse(data)
+	if err != nil {
+		logger.WarnContext(ctx, "live run info not parsed", "dir", run.Dir, "err", err)
+		return ""
+	}
+	return info.Machine
 }

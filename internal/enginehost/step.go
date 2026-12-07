@@ -1016,7 +1016,7 @@ func (s *Steps) resolveStepGate(
 	if err != nil {
 		return stepGate{}, err
 	}
-	grant.Epic, grant.Ref = start.Epic, start.ID
+	grant.Epic, grant.Ref, grant.Task = start.Epic, start.ID, start.Task
 	return stepGate{
 		argv: resolved.Argv, limit: resolved.Limit, name: start.GateName, source: resolved.Source,
 		needs: stepNeeds(resolved.Needs), grant: grant,
@@ -1058,7 +1058,7 @@ func (s *Steps) dataCommandGate(
 	if err != nil {
 		return stepGate{}, err
 	}
-	grant.Epic, grant.Ref = start.Epic, start.ID
+	grant.Epic, grant.Ref, grant.Task = start.Epic, start.ID, start.Task
 	return stepGate{
 		argv: gate.Argv, limit: gate.Limit, name: gate.Name, source: stepGateSourceData,
 		needs: stepNeeds(gate.Needs), grant: grant,
@@ -1094,6 +1094,8 @@ func dataAgentGate(start StepStart) (stepGate, error) {
 }
 
 // stepGrant returns the grant request a step gate runs under in workspace, of kind grants.KindStepGate (see gateGrant).
+// The request names workspace as the repository the gate belongs to: a step's workspace is its repository, which a
+// read-only step's worktree is cut from.
 func stepGrant(
 	ctx context.Context,
 	hostName string,
@@ -1103,7 +1105,12 @@ func stepGrant(
 	needs []grants.Need,
 	getenv func(string) string,
 ) (grants.Request, error) {
-	return gateGrant(ctx, grants.KindStepGate, hostName, host, workspace, gateName, argv, needs, getenv)
+	req, err := gateGrant(ctx, grants.KindStepGate, hostName, host, workspace, gateName, argv, needs, getenv)
+	if err != nil {
+		return grants.Request{}, err
+	}
+	req.Repository = workspace
+	return req, nil
 }
 
 // gateGrant returns the grant request of kind a gate runs under in workspace: the project and the pool definitions

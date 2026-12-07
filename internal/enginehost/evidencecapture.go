@@ -55,6 +55,9 @@ type evidenceCapture struct {
 	hostName string
 	// epic is the epic the capture runs for, which its grant requests name as their epic. It is set with forEpic.
 	epic string
+	// task is the label T<n> of the task the capture runs for, which its grant requests name as their task, and empty for
+	// a capture that runs for none. It is set with forTask.
+	task string
 	// logTail is the number of newest output bytes a capture keeps, and the size at which a log read back counts as
 	// cut, in place of evidenceCaptureLogTail when it is not zero. Tests set it to keep their logs small.
 	logTail int
@@ -95,6 +98,13 @@ func (c evidenceCapture) forEpic(epic string) evidenceCapture {
 	return c
 }
 
+// forTask returns the capture that runs for task, the label T<n> of a task, whose grant requests name task as their
+// task. An empty task is a capture that runs for none.
+func (c evidenceCapture) forTask(task string) evidenceCapture {
+	c.task = task
+	return c
+}
+
 // hostOf returns the Host the capture runs on, the one set with on. It is never the local host by default: a capture runs
 // on the host its epic is stored on, so it is set before the capture runs.
 func (c evidenceCapture) hostOf() hostexec.Host {
@@ -120,7 +130,7 @@ func (c evidenceCapture) run(
 	if err := captureReset(ctx, c.hostOf(), worktree, revision, item.Artifacts); err != nil {
 		return c.end(ctx, worktree, item, nil, captureNotStarted(err)), nil
 	}
-	req, err := c.captureGrantRequest(ctx, worktree, id, item)
+	req, err := c.captureRequest(ctx, repo, worktree, id, item)
 	if err != nil {
 		return c.end(ctx, worktree, item, nil, captureNotStarted(err)), nil
 	}
@@ -213,7 +223,7 @@ func (c evidenceCapture) readoptRequest(
 	if err := c.turns.addWorktree(ctx, c.hostOf(), repo, revision, worktree); err != nil {
 		return grants.Request{}, err
 	}
-	return c.captureGrantRequest(ctx, worktree, id, item)
+	return c.captureRequest(ctx, repo, worktree, id, item)
 }
 
 // readoptLost ends the capture of a gate that readoptIn cannot re-adopt, so the gate is lost at a restart. Nothing reads its
@@ -229,9 +239,22 @@ func (c evidenceCapture) readoptLost(
 	return captureFinished(c.endAt(ctx, repo, worktree, item, nil, store.LostAtRestart, own), err)
 }
 
+// captureRequest returns the grant request run id's capture queues in worktree, a worktree of the repository repo, as
+// captureGrantRequest does, and names repo as the request's repository.
+func (c evidenceCapture) captureRequest(
+	ctx context.Context, repo, worktree, id string, item evidence.Item,
+) (grants.Request, error) {
+	req, err := c.captureGrantRequest(ctx, worktree, id, item)
+	if err != nil {
+		return grants.Request{}, err
+	}
+	req.Repository = repo
+	return req, nil
+}
+
 // captureGrantRequest returns the grant request run id's capture queues in worktree: one member of the default gate pool.
 // Its pools are read through the capture's host, and the request names that host, as set with onHost, as its host. It
-// names the capture's epic, as set with forEpic, and the capture id, id, as its unit.
+// names the capture's epic, as set with forEpic, its task, as set with forTask, and the capture id, id, as its unit.
 func (c evidenceCapture) captureGrantRequest(
 	ctx context.Context, worktree, id string, item evidence.Item,
 ) (grants.Request, error) {
@@ -243,7 +266,7 @@ func (c evidenceCapture) captureGrantRequest(
 	if err != nil {
 		return grants.Request{}, err
 	}
-	req.Epic, req.Ref = c.epic, id
+	req.Epic, req.Ref, req.Task = c.epic, id, c.task
 	return req, nil
 }
 

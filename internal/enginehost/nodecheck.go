@@ -21,11 +21,13 @@ import (
 var errNodeChecksClosed = errors.New("node checks runner is closed")
 
 // NodeCheckStore is the store NodeChecks records its checks in. *store.Store satisfies it. OpenNodeChecks lists the
-// checks a restart takes up. Epic and EpicHost place an epic's check, and Step places a step's check.
+// checks a restart takes up. Epic and EpicHost place an epic's check, Step places a step's check, and NodeRuns lists
+// the node runs of an epic, which name the task a check at a node run's path runs for.
 type NodeCheckStore interface {
 	GateCostLedger
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
+	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	AddNodeCheck(ctx context.Context, check store.NodeCheck, at time.Time) error
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
 	OpenNodeChecks(ctx context.Context) ([]store.NodeCheck, error)
@@ -356,7 +358,7 @@ func (n *NodeChecks) run(
 		}
 		check.Argv = testRunSandboxArgv(sandbox)
 	}
-	req, err := n.request(ctx, host, hostName, worktree, check)
+	req, err := n.checkRequest(ctx, host, hostName, repo, worktree, check)
 	if err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}
@@ -414,7 +416,8 @@ func (n *NodeChecks) notStarted(
 
 // request returns the grant request check queues in worktree: the pools its needs name, or one member of the default gate
 // pool when it names none. Its pools are read through host, the host the check runs on, and the request names that
-// host, by hostName, the name it is stored under, as its host. It names the check's epic and the check's id as its unit.
+// host, by hostName, the name it is stored under, as its host. It names the check's epic, the check's id as its unit,
+// and the task it runs for (see checkTask). checkRequest names the repository too.
 func (n *NodeChecks) request(
 	ctx context.Context, host hostexec.Host, hostName, worktree string, check store.NodeCheck,
 ) (grants.Request, error) {
@@ -432,8 +435,51 @@ func (n *NodeChecks) request(
 	if err != nil {
 		return grants.Request{}, err
 	}
-	req.Epic, req.Ref = check.Epic, check.ID
+	task, err := n.checkTask(ctx, check)
+	if err != nil {
+		return grants.Request{}, err
+	}
+	req.Epic, req.Ref, req.Task = check.Epic, check.ID, task
 	return req, nil
+}
+
+// checkRequest returns the grant request check queues in worktree, as request does, which names repo, the repository
+// the check runs in (see checkRepository), as its repository.
+func (n *NodeChecks) checkRequest(
+	ctx context.Context, host hostexec.Host, hostName, repo, worktree string, check store.NodeCheck,
+) (grants.Request, error) {
+	req, err := n.request(ctx, host, hostName, worktree, check)
+	if err != nil {
+		return grants.Request{}, err
+	}
+	req.Repository = repo
+	return req, nil
+}
+
+// checkTask returns the label T<n> of the task check runs for: the task of its step's row when it names a step, and
+// otherwise the task of the node run at its path, read from the node runs of its epic. It is "" when that names no
+// task, which a check of a node run that names none, or of no stored node run, does.
+func (n *NodeChecks) checkTask(ctx context.Context, check store.NodeCheck) (string, error) {
+	if check.Step != "" {
+		row, err := n.store.Step(ctx, check.Step)
+		if err != nil {
+			return "", fmt.Errorf("task of node check %s: step %s: %w", check.ID, check.Step, err)
+		}
+		return row.Task, nil
+	}
+	if check.Path == "" {
+		return "", nil
+	}
+	runs, err := n.store.NodeRuns(ctx, check.Epic)
+	if err != nil {
+		return "", fmt.Errorf("task of node check %s: node runs of epic %s: %w", check.ID, check.Epic, err)
+	}
+	for _, run := range runs {
+		if run.Path == check.Path && run.Task != 0 {
+			return fmt.Sprintf("T%d", run.Task), nil
+		}
+	}
+	return "", nil
 }
 
 // gate returns the gate that runs check in worktree. Its limit is the check's limit in seconds, and it keeps the newest

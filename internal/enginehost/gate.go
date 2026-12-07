@@ -64,6 +64,10 @@ type gateRun struct {
 	Ledger   gateLedger
 	Run      store.ProcessRun
 	Gate     string
+	// Live, when set, is the LiveRuns the gate is registered in while it runs, and After is the timer its watch waits its
+	// ticks on, time.After when nil (see LiveRuns.register). Production's nil Live registers nothing.
+	Live  *LiveRuns
+	After func(d time.Duration) <-chan time.Time
 	// launched is a test seam: when set, it runs once Launch has attached the gate's holder, just before the gate is
 	// watched, so a test acts on the watched gate. Production leaves it nil.
 	launched func()
@@ -455,6 +459,8 @@ func gateAttempt(
 		return gateResult{}, nil, err
 	}
 	req.Holder = plan.dir
+	req.Limit = run.Limit
+	req.Workspace = run.Dir
 	call := startGateCall(ctx, pools, req, run.Scope != "")
 	held, err := call.await(ctx)
 	if err != nil {
@@ -468,6 +474,7 @@ func gateAttempt(
 			return gateResult{}, nil, errors.Join(fmt.Errorf("enginehost: start gate: %w", err), call.release())
 		}
 	}
+	defer run.watchLive(ctx, held.ID, req.Host, plan.host, plan.dir)()
 	plan.report = prepareGateReport(ctx, run)
 	plan.hostLoadStart = run.Ledger.hostLoad(ctx, req.Host)
 	return gateHeld(ctx, call, held, plan, run)
@@ -603,6 +610,7 @@ func readoptGrantedGateEnd(
 	}
 	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below.
 	plan.started = readoptStarted(ctx, run.Ledger, grantID)
+	defer run.watchLive(ctx, grantID, req.Host, plan.host, plan.dir)()
 	plan.report = gateDeclared(ctx, run)
 	process, err := plan.host.Reattach(ctx, plan.dir, run.Scope)
 	switch {
