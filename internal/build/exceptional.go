@@ -2,22 +2,629 @@ package build
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/planner"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/taskspec"
 )
 
-// errExceptionalNotBuilt is what Runner.Exceptional returns until the exceptional-run watch is built.
-var errExceptionalNotBuilt = errors.New("exceptional run ruling is not built yet")
+// exceptionalRole is the role text of an exceptional-run ruling step: the read-only step that rules on one long run of
+// a task, and whose choice the engine carries out.
+//
+//go:embed exceptional.md
+var exceptionalRole string
 
-// *Runner carries out the rulings on exceptional runs.
-var _ enginehost.ExceptionalTasks = (*Runner)(nil)
+// exceptionalPoll is how long a ruling waits between reads of its step while the step runs.
+const exceptionalPoll = 5 * time.Second
 
-// Exceptional asks the planner what to do with run, which has passed one of its exceptional points, and carries out the
-// ruling it returns: the run goes on, reruns on its host or on the host the ruling names, or its task goes back to the
-// implementer. The ruling is carried out through the Runner's run control, and only the choices the run offers are
-// carried out.
-func (r *Runner) Exceptional(_ context.Context, _ enginehost.ExceptionalRun) error {
-	// Stub: no ruling is asked for or carried out until the exceptional-run watch is built.
-	return errExceptionalNotBuilt
+// exceptionalMaxCheckSeconds is the longest delay a let_run can name: the whole seconds a time.Duration holds.
+const exceptionalMaxCheckSeconds = math.MaxInt64 / int64(time.Second)
+
+// exceptionalRuling is a ruling on a grant's run that is under way. done closes once the ruling is carried out, and err
+// is what carrying it out returned.
+type exceptionalRuling struct {
+	done chan struct{}
+	err  error
+}
+
+// exceptionalReturn is a ruling step's return as the step gives it: the choice and the arguments of the choice it
+// names.
+type exceptionalReturn struct {
+	Choice           enginehost.ExceptionalChoice `json:"choice"`
+	Reason           string                       `json:"reason"`
+	NextCheckSeconds int64                        `json:"nextCheckSeconds"`
+	Host             string                       `json:"host"`
+}
+
+// Exceptional rules on run, a granted run that has passed one of its exceptional points. It starts one read-only step
+// under the orchestrator role's agent (the planner's when the role file names none) in the epic's repository at its
+// stored base, waits for the step to end, and carries out the choice the step returns. The schema offers only the
+// choices run offers, with send_back offered only for a run of a task. A let_run, rerun or move is carried out through
+// the run control, and a send_back stops the run and ends its task's try, handing the task to the planner with the
+// reason. Each ruling is recorded as an epic decision (rulingID) naming the run, the choice and the reason. A step that
+// ends with no choice is recorded the same way, as no choice with why, and nothing is stopped. A call for a grant whose
+// ruling is under way waits for that ruling and returns its error, so one step rules on the run.
+func (r *Runner) Exceptional(ctx context.Context, run enginehost.ExceptionalRun) error {
+	if r.runs == nil {
+		return errors.New("no run control is configured, so no ruling on an exceptional run can be carried out")
+	}
+	grant := run.Run.Grant
+	ruling, claimed := r.claimRuling(grant)
+	if !claimed {
+		select {
+		case <-ruling.done:
+			return ruling.err
+		case <-ctx.Done():
+			return fmt.Errorf("wait for the ruling on run %s: %w", grant, ctx.Err())
+		}
+	}
+	ruling.err = r.rule(ctx, run)
+	r.releaseRuling(grant)
+	close(ruling.done)
+	return ruling.err
+}
+
+// claimRuling returns the ruling on grant and whether the caller claims it. The first call for a grant claims it and
+// starts its step; a call while that ruling is under way gets the same ruling and does not claim it.
+func (r *Runner) claimRuling(grant string) (*exceptionalRuling, bool) {
+	r.rulingMu.Lock()
+	defer r.rulingMu.Unlock()
+	if ruling, under := r.rulings[grant]; under {
+		return ruling, false
+	}
+	ruling := &exceptionalRuling{done: make(chan struct{})}
+	r.rulings[grant] = ruling
+	return ruling, true
+}
+
+// releaseRuling forgets the ruling on grant, once it is carried out, so a later call for the grant starts a new one.
+func (r *Runner) releaseRuling(grant string) {
+	r.rulingMu.Lock()
+	defer r.rulingMu.Unlock()
+	delete(r.rulings, grant)
+}
+
+// rule starts the ruling step on run, waits for it to end, and carries out the choice its return makes, or records that
+// it made none. It returns an error when the step cannot start or its end cannot be read, or when the choice or its
+// record cannot be written.
+func (r *Runner) rule(ctx context.Context, run enginehost.ExceptionalRun) error {
+	epic, task, err := r.rulingEpic(ctx, run)
+	if err != nil {
+		return err
+	}
+	offered, err := offeredChoices(run, task != nil)
+	if err != nil {
+		return err
+	}
+	id, err := r.startRuling(ctx, epic, task, run, offered)
+	if err != nil {
+		return err
+	}
+	row, err := r.awaitStep(ctx, id)
+	if err != nil {
+		return err
+	}
+	ret, why := rulingOfStep(row)
+	// The step ran for as long as it took, so the epic and the run's task are read as they stand now.
+	epic, task, err = r.rulingEpic(ctx, run)
+	if err != nil {
+		return err
+	}
+	decision := store.TaskDecision{ID: rulingID(epic, run)}
+	if why != "" {
+		decision.Text = noChoiceText(run, why)
+		return r.recordRuling(ctx, epic.ID, decision)
+	}
+	decision.Text = rulingText(run, ret)
+	if err = r.carryRuling(run.Run.Grant, ret); err != nil {
+		return fmt.Errorf("carry out the ruling on run %s: %w", run.Run.Grant, err)
+	}
+	if ret.Choice == enginehost.ExceptionalSendBack {
+		return r.sendBack(ctx, epic, task, decision, ret.Reason)
+	}
+	return r.recordRuling(ctx, epic.ID, decision)
+}
+
+// rulingEpic returns the epic run is for as the store holds it, and the task of that epic run is for, nil when it is
+// for none. A run that belongs to no epic has no step to rule with, and a run whose task the epic does not hold is an
+// error.
+func (r *Runner) rulingEpic(
+	ctx context.Context, run enginehost.ExceptionalRun,
+) (store.EpicRow, *store.EpicTask, error) {
+	if run.Run.Epic == "" {
+		return store.EpicRow{}, nil, fmt.Errorf("run %s belongs to no epic, so no step rules on it", run.Run.Grant)
+	}
+	epic, err := r.store.Epic(ctx, run.Run.Epic)
+	if err != nil {
+		return store.EpicRow{}, nil, fmt.Errorf("read epic %s: %w", run.Run.Epic, err)
+	}
+	if run.Run.Task == "" {
+		return epic, nil, nil
+	}
+	for i := range epic.Tasks {
+		if taskLabel(epic.Tasks[i].Seq) == run.Run.Task {
+			return epic, &epic.Tasks[i], nil
+		}
+	}
+	return store.EpicRow{}, nil, fmt.Errorf(
+		"run %s is for task %s, which epic %s does not hold", run.Run.Grant, run.Run.Task, run.Run.Epic,
+	)
+}
+
+// offeredChoices returns the choices a ruling on run may make, in the order run gives them. A send_back is offered only
+// when the run is for a task, since only a task's try can end. A choice run does not name among the four is an error,
+// and so is a run that offers none, since its ruling would have no choice to return.
+func offeredChoices(run enginehost.ExceptionalRun, hasTask bool) ([]enginehost.ExceptionalChoice, error) {
+	var offered []enginehost.ExceptionalChoice
+	for _, choice := range run.Choices {
+		switch choice {
+		case enginehost.ExceptionalSendBack:
+			if !hasTask {
+				continue
+			}
+		case enginehost.ExceptionalLetRun, enginehost.ExceptionalRerun, enginehost.ExceptionalMove:
+		default:
+			return nil, fmt.Errorf("choice %q of run %s is not an exceptional choice", choice, run.Run.Grant)
+		}
+		if !slices.Contains(offered, choice) {
+			offered = append(offered, choice)
+		}
+	}
+	if len(offered) == 0 {
+		return nil, fmt.Errorf("run %s offers no choice, so no ruling is asked for it", run.Run.Grant)
+	}
+	return offered, nil
+}
+
+// startRuling starts the ruling step on run, which offers the choices offered, and returns its id. The step runs the
+// orchestrator's agent, or the planner's when the role file names none, read-only at the epic's stored base in the
+// epic's repository, with the prompt, a schema that offers only offered, and the check of its return.
+func (r *Runner) startRuling(
+	ctx context.Context, epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
+	offered []enginehost.ExceptionalChoice,
+) (string, error) {
+	agent, err := roles.AgentOr(r.getenv, roleOrchestrator, rolePlanner)
+	if err != nil {
+		return "", fmt.Errorf("ruling agent of run %s: %w", run.Run.Grant, err)
+	}
+	schema, err := exceptionalSchema(offered)
+	if err != nil {
+		return "", err
+	}
+	prompt, err := exceptionalPrompt(epic, task, run, offered, r.now())
+	if err != nil {
+		return "", fmt.Errorf("prompt of the ruling on run %s: %w", run.Run.Grant, err)
+	}
+	id, err := r.steps.Start(ctx, enginehost.StepStart{
+		Agent:       agent,
+		ReadOnly:    true,
+		Workspace:   epic.Repository,
+		Revision:    epic.StoredBase,
+		Prompt:      prompt,
+		Schema:      schema,
+		ReturnCheck: exceptionalCheck(run, offered, r.hosts),
+		DoneValue:   statusDone,
+		Unjudged:    true,
+		Epic:        epic.ID,
+		Task:        run.Run.Task,
+		Purpose:     fmt.Sprintf("Rule on the exceptional run %s.", run.Run.Grant),
+	})
+	if err != nil {
+		return "", fmt.Errorf("start the ruling on run %s: %w", run.Run.Grant, err)
+	}
+	return id, nil
+}
+
+// awaitStep returns the row of step id once it ends. While the step runs, each read of it is followed by a wait of
+// exceptionalPoll through the Runner's afterFunc. It fails when ctx ends first, or when the step has no row.
+func (r *Runner) awaitStep(ctx context.Context, id string) (store.StepRow, error) {
+	for {
+		row, err := r.steps.Status(ctx, id)
+		if err != nil {
+			return store.StepRow{}, fmt.Errorf("read ruling step %s: %w", id, err)
+		}
+		if row.End != "" {
+			return row, nil
+		}
+		woke := make(chan struct{})
+		r.afterFunc(exceptionalPoll, func() { close(woke) })
+		select {
+		case <-ctx.Done():
+			return store.StepRow{}, fmt.Errorf("wait for ruling step %s: %w", id, ctx.Err())
+		case <-woke:
+		}
+	}
+}
+
+// exceptionalCheck returns the return check of a ruling on run that offers offered, which refuses a return that is not
+// a ruling the run offers (exceptionalRefusals).
+func exceptionalCheck(
+	run enginehost.ExceptionalRun, offered []enginehost.ExceptionalChoice, hosts hostexec.Hosts,
+) func(json.RawMessage) []string {
+	return func(value json.RawMessage) []string {
+		ret, err := decodeExceptionalReturn(value)
+		if err != nil {
+			return []string{err.Error()}
+		}
+		return exceptionalRefusals(ret, run, offered, hosts)
+	}
+}
+
+// exceptionalRefusals returns the reasons ret is not a ruling on run that offers offered: a choice that is not offered,
+// a reason that is empty, a let_run that names no delay above zero, or a move that names no host, names the run's own
+// host, or names a host the Runner does not resolve. It returns nil when ret is a ruling the run offers.
+func exceptionalRefusals(
+	ret exceptionalReturn, run enginehost.ExceptionalRun, offered []enginehost.ExceptionalChoice, hosts hostexec.Hosts,
+) []string {
+	if !slices.Contains(offered, ret.Choice) {
+		return []string{fmt.Sprintf("choice %q is not one the run offers", ret.Choice)}
+	}
+	var refusals []string
+	if strings.TrimSpace(ret.Reason) == "" {
+		refusals = append(refusals, "reason is empty")
+	}
+	switch ret.Choice {
+	case enginehost.ExceptionalLetRun:
+		if ret.NextCheckSeconds <= 0 || ret.NextCheckSeconds > exceptionalMaxCheckSeconds {
+			refusals = append(refusals, fmt.Sprintf(
+				"let_run names nextCheckSeconds %d, which is not above zero and at most %d",
+				ret.NextCheckSeconds, exceptionalMaxCheckSeconds,
+			))
+		}
+	case enginehost.ExceptionalMove:
+		refusals = append(refusals, moveRefusals(ret.Host, run.Host, hosts)...)
+	case enginehost.ExceptionalRerun, enginehost.ExceptionalSendBack:
+		// Neither names an argument, so a reason is all either needs.
+	}
+	return refusals
+}
+
+// moveRefusals returns why host, the host a move names, is not a host a run on runHost can move to: no host is named,
+// it is the run's own host, or the Runner's hosts does not resolve it. It returns nil when host is one the run can move
+// to.
+func moveRefusals(host, runHost string, hosts hostexec.Hosts) []string {
+	if host == "" {
+		return []string{"move names no host"}
+	}
+	if host == runHost {
+		return []string{fmt.Sprintf("move names host %s, which is the run's own host", host)}
+	}
+	if _, err := hosts.Host(host); err != nil {
+		return []string{fmt.Sprintf("move names host %s, which orreryd does not resolve", host)}
+	}
+	return nil
+}
+
+// carryRuling carries out ret, the ruling on the run granted as grant, through the run control: let_run looks at the
+// run again after its delay, rerun stops it to run again on its own host, move stops it to run again on the host ret
+// names, and send_back ends it for good.
+func (r *Runner) carryRuling(grant string, ret exceptionalReturn) error {
+	var err error
+	switch ret.Choice {
+	case enginehost.ExceptionalLetRun:
+		err = r.runs.LookAgain(grant, time.Duration(ret.NextCheckSeconds)*time.Second)
+	case enginehost.ExceptionalRerun:
+		err = r.runs.StopRun(grants.RunStop{Grant: grant, Reason: ret.Reason})
+	case enginehost.ExceptionalMove:
+		err = r.runs.StopRun(grants.RunStop{Grant: grant, Host: ret.Host, Reason: ret.Reason})
+	case enginehost.ExceptionalSendBack:
+		err = r.runs.StopRun(grants.RunStop{Grant: grant, End: true, Reason: ret.Reason})
+	default:
+		return fmt.Errorf("choice %q has no carry-out", ret.Choice)
+	}
+	if err != nil {
+		return fmt.Errorf("the run control refused %s: %w", ret.Choice, err)
+	}
+	return nil
+}
+
+// sendBack ends the try of task, whose run was ruled sent back, as the orchestrator's fail decision ends one (ActFail
+// with MovedByFailDecision): the try fails with reason, the task is handed to the planner with it, and decision is
+// written with the try. The view is read with no branch tip, since only Decide reads the tip and a fail does not reach
+// it.
+func (r *Runner) sendBack(
+	ctx context.Context, epic store.EpicRow, task *store.EpicTask, decision store.TaskDecision, reason string,
+) error {
+	if task == nil {
+		return errors.New("the run has no task to send back")
+	}
+	view, err := r.view(ctx, epic, *task, "")
+	if err != nil {
+		return fmt.Errorf("read %s to send it back: %w", taskLabel(task.Seq), err)
+	}
+	action := Action{
+		Kind: ActFail, Reason: reason, Park: reason, Decision: &decision,
+		Move: store.RungMove{MovedBy: store.MovedByFailDecision},
+	}
+	if !r.fail(ctx, epic, view, action) {
+		return fmt.Errorf("send back %s: its try did not end, as the log says", taskLabel(task.Seq))
+	}
+	return nil
+}
+
+// recordRuling writes decision as a decision of epic, which moves no task.
+func (r *Runner) recordRuling(ctx context.Context, epic string, decision store.TaskDecision) error {
+	if err := r.store.RecordDecision(ctx, epic, decision, r.now()); err != nil {
+		return fmt.Errorf("record the ruling %s of epic %s: %w", decision.ID, epic, err)
+	}
+	return nil
+}
+
+// rulingID returns the id of the decision that records a ruling on run: the run's task label and the number of the
+// ruling, one more than the rulings the epic's decisions already hold for that task, as T<n>-run-<k>. A run for no task
+// is numbered as run-<k>.
+func rulingID(epic store.EpicRow, run enginehost.ExceptionalRun) string {
+	prefix := "run"
+	if run.Run.Task != "" {
+		prefix = run.Run.Task + "-run"
+	}
+	next := int64(1)
+	for _, decision := range epic.Decisions {
+		rest, found := strings.CutPrefix(decision.ID, prefix+"-")
+		if !found {
+			continue
+		}
+		if k, err := strconv.ParseInt(rest, 10, 64); err == nil && k >= next {
+			next = k + 1
+		}
+	}
+	return prefix + "-" + strconv.FormatInt(next, 10)
+}
+
+// rulingText returns the text of the decision that records ruling on run: the run, its command, what the choice does
+// and the reason.
+func rulingText(run enginehost.ExceptionalRun, ret exceptionalReturn) string {
+	return fmt.Sprintf(
+		"The ruling on run %s (%s): %s. %s",
+		run.Run.Grant,
+		commandText(run),
+		choiceText(ret),
+		ret.Reason,
+	)
+}
+
+// choiceText returns what the choice ret makes does, in the words of a decision.
+func choiceText(ret exceptionalReturn) string {
+	switch ret.Choice {
+	case enginehost.ExceptionalLetRun:
+		return fmt.Sprintf("it goes on, to be looked at again in %s", time.Duration(ret.NextCheckSeconds)*time.Second)
+	case enginehost.ExceptionalRerun:
+		return "it is stopped and reruns on its own host"
+	case enginehost.ExceptionalMove:
+		return "it is stopped and reruns on host " + ret.Host
+	case enginehost.ExceptionalSendBack:
+		return "it is stopped, and its task is sent back to the planner"
+	}
+	return string(ret.Choice)
+}
+
+// noChoiceText returns the text of the decision that records a ruling on run that made no choice, because why: nothing
+// is stopped.
+func noChoiceText(run enginehost.ExceptionalRun, why string) string {
+	return fmt.Sprintf(
+		"The ruling on run %s (%s) made no choice, so nothing is stopped: %s",
+		run.Run.Grant,
+		commandText(run),
+		why,
+	)
+}
+
+// rulingOfStep returns the return of the ruling step row, and "" as the reason when the step made a choice. A step that
+// ended with an end other than done, or whose return does not decode, made no choice, and the reason says why.
+func rulingOfStep(row store.StepRow) (exceptionalReturn, string) {
+	if row.End != endDone {
+		why := "the step ended " + row.End
+		if row.Reason != "" {
+			why += ": " + row.Reason
+		}
+		return exceptionalReturn{}, why
+	}
+	ret, err := decodeExceptionalReturn([]byte(row.Result))
+	if err != nil {
+		return exceptionalReturn{}, "its return does not decode: " + err.Error()
+	}
+	return ret, ""
+}
+
+// decodeExceptionalReturn decodes a ruling step's return from raw JSON.
+func decodeExceptionalReturn(raw []byte) (exceptionalReturn, error) {
+	var ret exceptionalReturn
+	if err := json.Unmarshal(raw, &ret); err != nil {
+		return exceptionalReturn{}, fmt.Errorf("ruling return: %w", err)
+	}
+	return ret, nil
+}
+
+// exceptionalSchemaText is the schema a ruling's return follows. Its %s is the JSON array of the choices the ruling
+// offers.
+const exceptionalSchemaText = `{"type":"object","additionalProperties":false,"required":["status","choice","reason"],` +
+	`"properties":{` +
+	`"status":{"type":"string","enum":["done"],"description":"done, once the choice is returned"},` +
+	`"choice":{"type":"string","enum":%s,"description":"the choice carried out on the run"},` +
+	`"reason":{"type":"string","description":"why the run is ruled on so, which is recorded as the epic's decision"},` +
+	`"nextCheckSeconds":{"type":"integer",` +
+	`"description":"for let_run: the seconds until the run is looked at again, above zero"},` +
+	`"host":{"type":"string","description":"for move: the host the run reruns on, which is not its own"}}}`
+
+// exceptionalSchema returns the schema a ruling's return follows, which offers only the choices offered.
+func exceptionalSchema(offered []enginehost.ExceptionalChoice) (string, error) {
+	choices := make([]string, 0, len(offered))
+	for _, choice := range offered {
+		choices = append(choices, string(choice))
+	}
+	enum, err := json.Marshal(choices)
+	if err != nil {
+		return "", fmt.Errorf("ruling schema: %w", err)
+	}
+	return fmt.Sprintf(exceptionalSchemaText, enum), nil
+}
+
+// exceptionalPrompt renders the prompt of the ruling on run, of epic and task (nil when the run is for no task),
+// offering offered: the role text, then the sections Task, Run, History, Newest output, Key lines, Host load and
+// Choices, each under a `## ` heading and None. when it has no lines (planner.WriteSection).
+func exceptionalPrompt(
+	epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
+	offered []enginehost.ExceptionalChoice, now time.Time,
+) (string, error) {
+	var out strings.Builder
+	out.WriteString(strings.TrimRight(exceptionalRole, "\n") + "\n")
+	taskLines, err := exceptionalTaskLines(task)
+	if err != nil {
+		return "", err
+	}
+	planner.WriteSection(&out, "Task", taskLines)
+	planner.WriteSection(&out, "Run", runLines(epic, run, now))
+	planner.WriteSection(&out, "History", historyLines(run.History))
+	planner.WriteSection(&out, "Newest output", newestLines(run.Newest))
+	planner.WriteSection(&out, "Key lines", run.KeyLines)
+	planner.WriteSection(&out, "Host load", loadLines(run))
+	planner.WriteSection(&out, "Choices", []string{"Offered: " + choiceList(offered)})
+	return out.String(), nil
+}
+
+// exceptionalTaskLines returns the spec of task for a ruling: its title, the spec version lines, its Deliverable, its
+// files, its gate and its evidence item. A run for no task says so.
+func exceptionalTaskLines(task *store.EpicTask) ([]string, error) {
+	if task == nil {
+		return []string{"None: the run is for no task of its epic."}, nil
+	}
+	item, err := json.Marshal(task.Evidence)
+	if err != nil {
+		return nil, fmt.Errorf("encode evidence of %s: %w", taskLabel(task.Seq), err)
+	}
+	lines := []string{fmt.Sprintf("%s: %s", taskLabel(task.Seq), task.Title)}
+	lines = append(lines, taskspec.Lines(*task)...)
+	return append(lines,
+		"Deliverable: "+task.Deliverable,
+		"Files: "+listText(task.Files),
+		"Gate: "+task.Gate,
+		"Evidence item: "+string(item),
+	), nil
+}
+
+// runLines returns the Run section: the run's epic, grant, host, machine, repository and workspace, its command, its
+// mark, its purpose, when it started and how long it has run, its limit, its exceptional points and its normal run
+// time.
+func runLines(epic store.EpicRow, run enginehost.ExceptionalRun, now time.Time) []string {
+	since := run.Run.Since
+	return []string{
+		"Epic: " + epic.ID,
+		"Grant: " + run.Run.Grant,
+		"Host: " + run.Host,
+		"Machine: " + valueOrNone(run.Run.Machine),
+		"Repository: " + valueOrNone(run.Run.Repository),
+		"Workspace: " + valueOrNone(run.Run.Workspace),
+		"Command: " + valueOrNone(commandText(run)),
+		"Mark: " + markText(run.Run.Mark),
+		"Purpose: " + valueOrNone(run.Purpose),
+		fmt.Sprintf("Started %s, running for %s", since.Format(time.RFC3339), now.Sub(since).Round(time.Second)),
+		"Limit: " + durationOrNone(run.Run.Limit),
+		fmt.Sprintf("Failure point %s after its start, disaster point %s after its start",
+			durationOrNone(run.Run.Point), durationOrNone(run.Run.Disaster)),
+		"Normal run time: " + normalText(run.Run.Normal, run.Run.NormalRuns),
+	}
+}
+
+// historyLines returns one line for each past run of the run's command, newest first, as history holds them.
+func historyLines(history []store.ProcessRun) []string {
+	lines := make([]string, 0, len(history))
+	for _, past := range history {
+		outcome := "no exit recorded"
+		if past.Exit != nil {
+			outcome = fmt.Sprintf("exit %d", *past.Exit)
+		}
+		if past.Killed != nil && *past.Killed {
+			outcome += ", killed"
+		}
+		lines = append(lines, fmt.Sprintf(
+			"- started %s on %s, ran %s, %s",
+			past.Started.Format(
+				time.RFC3339,
+			),
+			valueOrNone(past.Host),
+			time.Duration(past.RunUsec)*time.Microsecond,
+			outcome,
+		))
+	}
+	return lines
+}
+
+// newestLines returns the newest line the run printed, or nothing when it has printed none.
+func newestLines(newest string) []string {
+	if newest == "" {
+		return nil
+	}
+	return []string{newest}
+}
+
+// loadLines returns the load of the run's host, or the reason it could not be read.
+func loadLines(run enginehost.ExceptionalRun) []string {
+	if run.LoadErr != "" {
+		return []string{"The load of " + run.Host + " could not be read: " + run.LoadErr}
+	}
+	return []string{
+		fmt.Sprintf("%s: load %.1f%%, memory %.1f%%", run.Host, run.Load.LoadPercent, run.Load.MemoryPercent),
+	}
+}
+
+// choiceList returns the choices offered, in their order, joined with commas.
+func choiceList(offered []enginehost.ExceptionalChoice) string {
+	names := make([]string, 0, len(offered))
+	for _, choice := range offered {
+		names = append(names, string(choice))
+	}
+	return strings.Join(names, ", ")
+}
+
+// commandText returns the command the run runs, its argv joined with spaces.
+func commandText(run enginehost.ExceptionalRun) string {
+	return strings.Join(run.Run.Command, " ")
+}
+
+// markText returns what the run's mark says of it, and none when it has none.
+func markText(mark grants.RunMark) string {
+	switch mark {
+	case grants.MarkFailure:
+		return "failure, past its failure point"
+	case grants.MarkDisaster:
+		return "disaster, past its disaster point"
+	}
+	return valueOrNone(string(mark))
+}
+
+// normalText returns the normal run time of the run's command and how many runs that median is read from.
+func normalText(normal time.Duration, runs int) string {
+	if normal == 0 {
+		return "none recorded"
+	}
+	return fmt.Sprintf("%s, the median of %d runs of this command", normal, runs)
+}
+
+// valueOrNone returns text, or noneText when it is empty.
+func valueOrNone(text string) string {
+	if text == "" {
+		return noneText
+	}
+	return text
+}
+
+// durationOrNone returns d as text, or noneText when it is zero.
+func durationOrNone(d time.Duration) string {
+	if d == 0 {
+		return noneText
+	}
+	return d.String()
 }
