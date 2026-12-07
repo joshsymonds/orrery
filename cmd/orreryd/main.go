@@ -167,6 +167,7 @@ type options struct {
 	sessionShell    string
 	holderScope     string
 	judgeDelay      time.Duration           // the --judge-delay test seam's wait, route.JudgeDelay by default
+	judgeTimeout    time.Duration           // the --judge-timeout test seam's bound, route.JudgeTimeout by default
 	storeBusy       time.Duration           // the --store-busy-timeout test seam's wait, store.BusyTimeout by default
 	metricsListen   string                  // the --metrics-listen address, "" when unset
 	relayListen     string                  // the --relay-listen address, "" when unset
@@ -557,10 +558,14 @@ func routeJudgeDelay(d time.Duration) time.Duration {
 	return d
 }
 
-// checkLimits refuses a negative --judge-delay or --store-busy-timeout, each as a usage error.
-func checkLimits(judgeDelay, storeBusy time.Duration) error {
+// checkLimits refuses a negative --judge-delay or --store-busy-timeout, and a --judge-timeout that is not positive, each
+// as a usage error.
+func checkLimits(judgeDelay, judgeTimeout, storeBusy time.Duration) error {
 	if judgeDelay < 0 {
 		return usagef("--judge-delay must not be negative, got %v", judgeDelay)
+	}
+	if judgeTimeout <= 0 {
+		return usagef("--judge-timeout must be positive, got %v", judgeTimeout)
 	}
 	if storeBusy < 0 {
 		return usagef("--store-busy-timeout must not be negative, got %v", storeBusy)
@@ -592,6 +597,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	relayAt := flags.Int64("relay-at", 0, "test seam: unix seconds the notice relay's watching checks read as now")
 	hostName := flags.String("host", "", "test seam: host name in place of the machine's")
 	judgeDelay := flags.Duration("judge-delay", route.JudgeDelay, "test seam: wait of a done before its judge")
+	judgeTimeout := flags.Duration("judge-timeout", route.JudgeTimeout, "test seam: bound of a done's judge")
 	storeBusy := flags.Duration("store-busy-timeout", store.BusyTimeout,
 		"test seam: how long a store write waits for the write lock")
 	if err := flags.Parse(args); err != nil {
@@ -606,7 +612,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	if *claude == "" {
 		return options{}, usagef("--claude is empty")
 	}
-	if err := checkLimits(*judgeDelay, *storeBusy); err != nil {
+	if err := checkLimits(*judgeDelay, *judgeTimeout, *storeBusy); err != nil {
 		return options{}, err
 	}
 	if err := checkFlagValues(*dueAt, *relayAt, *gateway); err != nil {
@@ -641,6 +647,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 		sessionShell:  *sessionShell,
 		holderScope:   *holderScope,
 		judgeDelay:    *judgeDelay,
+		judgeTimeout:  *judgeTimeout,
 		storeBusy:     *storeBusy,
 		metricsListen: *metricsListen,
 		relayListen:   *relayListen,
@@ -744,15 +751,16 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	viewing := newViewTracker(time.Now)
 	home := getenv("HOME")
 	hub := newRelay(routeConfig(serveRouteInputs{
-		Host:       host,
-		Now:        time.Now,
-		JudgeDelay: routeJudgeDelay(opts.judgeDelay),
-		Desk:       desk,
-		Phone:      notices,
-		Pages:      pages,
-		Subscribed: hasSubscription(store),
-		Log:        noticeLog,
-		Logger:     logger,
+		Host:         host,
+		Now:          time.Now,
+		JudgeDelay:   routeJudgeDelay(opts.judgeDelay),
+		JudgeTimeout: opts.judgeTimeout,
+		Desk:         desk,
+		Phone:        notices,
+		Pages:        pages,
+		Subscribed:   hasSubscription(store),
+		Log:          noticeLog,
+		Logger:       logger,
 	}, viewing), serveRelay(opts, home, logger))
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
@@ -3161,33 +3169,35 @@ func newDoneJudge(claude string, models map[string]string) *donejudge.Judge {
 
 // serveRouteInputs is what serve gives routeConfig besides the viewing tracker.
 type serveRouteInputs struct {
-	Host       string
-	JudgeDelay time.Duration
-	Now        func() time.Time
-	After      func(d time.Duration, f func()) (stop func() bool)
-	Desk       route.DeskSink
-	Phone      route.PhoneSink
-	Pages      route.PageSink
-	Subscribed func() (bool, error)
-	Log        route.Recorder
-	Logger     *slog.Logger
+	Host         string
+	JudgeDelay   time.Duration
+	JudgeTimeout time.Duration
+	Now          func() time.Time
+	After        func(d time.Duration, f func()) (stop func() bool)
+	Desk         route.DeskSink
+	Phone        route.PhoneSink
+	Pages        route.PageSink
+	Subscribed   func() (bool, error)
+	Log          route.Recorder
+	Logger       *slog.Logger
 }
 
 // routeConfig returns the route.Config that serve builds its router from. Its Viewing check is viewing.viewed, so a
 // notice whose key the page views is held. serve and the viewing tests both build the router through it.
 func routeConfig(in serveRouteInputs, viewing *viewTracker) route.Config {
 	return route.Config{
-		Host:       in.Host,
-		Now:        in.Now,
-		After:      in.After,
-		JudgeDelay: in.JudgeDelay,
-		Desk:       in.Desk,
-		Phone:      in.Phone,
-		Pages:      in.Pages,
-		Viewing:    viewing.viewed,
-		Subscribed: in.Subscribed,
-		Log:        in.Log,
-		Logger:     in.Logger,
+		Host:         in.Host,
+		Now:          in.Now,
+		After:        in.After,
+		JudgeDelay:   in.JudgeDelay,
+		JudgeTimeout: in.JudgeTimeout,
+		Desk:         in.Desk,
+		Phone:        in.Phone,
+		Pages:        in.Pages,
+		Viewing:      viewing.viewed,
+		Subscribed:   in.Subscribed,
+		Log:          in.Log,
+		Logger:       in.Logger,
 	}
 }
 

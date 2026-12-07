@@ -523,7 +523,7 @@ orrery serve --listen 127.0.0.1:8080 --allow-login user@example.test
 ### orreryd
 
 ```
-orreryd [-L NAME | -S PATH] [--socket PATH] [--claude PATH] [--summary-model CONTEXT=MODEL]... [--push-host HOST]... [--sessions] [--session-shell PATH] [--holder-scope PATH] [--metrics-listen ADDR] [--gateway URL] [--flow-ticks PATH] [--judge-delay DURATION] [--due-at SECONDS] [--host NAME]
+orreryd [-L NAME | -S PATH] [--socket PATH] [--claude PATH] [--summary-model CONTEXT=MODEL]... [--push-host HOST]... [--sessions] [--session-shell PATH] [--holder-scope PATH] [--metrics-listen ADDR] [--gateway URL] [--flow-ticks PATH] [--judge-delay DURATION] [--judge-timeout DURATION] [--due-at SECONDS] [--host NAME]
 ```
 
 - `-L`, `-S`, and `--socket` work as they do for `orrery`.
@@ -542,6 +542,7 @@ orreryd [-L NAME | -S PATH] [--socket PATH] [--claude PATH] [--summary-model CON
 - `--host NAME` is a test seam. With it, `orreryd` uses NAME as the machine's host name where it would read it. The controller's one name is the top-level name of `hosts.toml` when the file sets one, and this host name otherwise (`cmd/orreryd.controllerHost`, `cmd/orreryd.hostName`). That one name is the `host` of each desk line, the notices, the grants broker's host and the host each row of the controller's machine is stored under. Without the flag, the host name is the machine's.
 - `--due-at SECONDS` is a test seam. With it, the due pass that resumes limited steps reads the time as the unix second SECONDS, so a step whose reset is after it is never due, whatever the date. Without it, or with zero, the due pass reads the system clock. A negative value exits 2 (`cmd/orreryd.unixClock`, `cmd/orreryd.checkClockSeams`, `cmd/orreryd.sessionHost.startDue`).
 - `--judge-delay DURATION` is a test seam. It replaces the 10-second wait of an unwatched pane's `done` before its judge (see [Notice routing](#notice-routing)) with DURATION, a Go duration of zero or more; zero judges at once. Without it, the wait is 10 seconds (`route.JudgeDelay`, `route.Config.JudgeDelay`, `route.NoJudgeDelay`). A negative value exits 2.
+- `--judge-timeout DURATION` is a test seam. It replaces the 15-second bound on a `done`'s judge, past which the judge is late and the notice is routed as needed with the reason `judge late` (see [Notice routing](#notice-routing)), with DURATION, a Go duration greater than zero. Without it, the bound is 15 seconds (`route.JudgeTimeout`, `route.Config.JudgeTimeout`). A value that is not positive exits 2.
 
 `orreryd` binds only `sessions.sock` among its unix sockets, and only with `--sessions`. It binds no daemon socket, no hook socket and no `notices.sock`: the controller's machine runs its own `orrery node`, which binds those beside `sessions.sock`'s directory and dials `sessions.sock` directly (see [Host protocol](#host-protocol)). Its TCP listeners are the loopback listener that `--metrics-listen` adds, which serves `/metrics` and `POST /alerts` ([Metrics](#metrics), [Alert intake](#alert-intake)), and the relay that serves the `hosts.toml` hosts' nodes. The desk stream is served by each machine's node on `notices.sock`, as [Desk stream](#desk-stream) describes.
 
