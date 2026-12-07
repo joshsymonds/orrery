@@ -2973,6 +2973,18 @@ WHERE g.repository = ?1 AND g.killed = 0 AND g.run_usec > 0
   )
 ORDER BY g.ended DESC, g.id DESC;
 
+-- name: NewestPassingRunTimes :many
+SELECT run_usec FROM process_runs
+WHERE repository = sqlc.arg(repository) AND kind = sqlc.arg(kind) AND command_key = sqlc.arg(command_key)
+    AND machine = sqlc.arg(machine) AND exit = 0 AND killed = 0 AND run_usec > 0
+ORDER BY ended DESC, id DESC
+LIMIT sqlc.arg(count);
+
+-- name: ListCommandRuns :many
+SELECT * FROM process_runs WHERE repository = sqlc.arg(repository) AND command_key = sqlc.arg(command_key)
+ORDER BY ended DESC, id DESC
+LIMIT sqlc.arg(count);
+
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)
 ON CONFLICT (host) DO UPDATE SET heard = excluded.heard, heartbeat = excluded.heartbeat;
