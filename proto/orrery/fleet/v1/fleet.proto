@@ -1402,6 +1402,9 @@ message PaneSend {
 
   // When it was sent, in unix seconds.
   int64 at = 3;
+
+  // The id of the ClientMessage the send carries, or empty for a send that carries none.
+  string message = 4;
 }
 
 // WatchDeskRequest opens the desk stream. It has no fields.
