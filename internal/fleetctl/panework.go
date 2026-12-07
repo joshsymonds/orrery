@@ -151,6 +151,52 @@ func (k *Keeper) Send(
 	return strconv.FormatInt(itemID, 10), result == nil, result, nil
 }
 
+// SendMessage queues work, a send_text or send_keys Work for host, as the Work of the client message message, which client
+// sent. It answers with the id of the item it queued and whether host holds an open Take as it queues. It does not wait for
+// host: the Result of the item reaches Config.PaneResult when host reports it, and a failed Result also reaches
+// Config.Undelivered. A message whose work is already set queues nothing, and answers with the item that is its work, however
+// often it is sent.
+func (k *Keeper) SendMessage(
+	ctx context.Context,
+	message, client, host string,
+	work *fleetv1.Work,
+) (int64, bool, error) {
+	kind, body, err := encodeWork(work)
+	if err != nil {
+		return 0, false, fmt.Errorf("send message %s to %s: %w", message, host, err)
+	}
+	if !messageSendKind(kind) {
+		return 0, false, fmt.Errorf("send message %s to %s: %s is not a pane send", message, host, kindName(kind))
+	}
+	var send *store.MessageSend
+	if kind == fleetv1.WorkKind_WORK_KIND_SEND_TEXT {
+		text := work.GetSendText()
+		send = &store.MessageSend{Pane: text.GetPane(), Text: text.GetText(), Client: client}
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	id, queued, err := k.cfg.Store.QueueMessageWork(ctx, message, host, kind, body, k.cfg.Now(), send)
+	if err != nil {
+		return 0, false, fmt.Errorf("send message %s to %s: %w", message, host, err)
+	}
+	if queued {
+		k.signalTakeLocked(host)
+	}
+	return id, k.takes[host] != nil, nil
+}
+
+// OpenTake reports whether host holds an open Take. It takes only the Keeper's lock and does no I/O.
+func (k *Keeper) OpenTake(host string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.takes[host] != nil
+}
+
+// messageSendKind reports whether kind is the kind of a Work a SendMessage queues: a send_text or a send_keys.
+func messageSendKind(kind fleetv1.WorkKind) bool {
+	return kind == fleetv1.WorkKind_WORK_KIND_SEND_TEXT || kind == fleetv1.WorkKind_WORK_KIND_SEND_KEYS
+}
+
 // Watch streams the deltas of req for a pane on host to send, one delta at a time, in the order the host reported them. The
 // watch is queued whether or not host holds an open Take, and whether or not it is behind. It holds the watch open until ctx
 // ends, the host's stream ends, or send fails, and answers with send's error when send fails. A delta the host reports is

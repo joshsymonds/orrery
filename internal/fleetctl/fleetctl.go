@@ -42,8 +42,10 @@ func Online(heard, now time.Time) bool {
 // send whose landing failed after its caller was answered queued: the host, the Work and the Result the host gave it.
 // A nil Undelivered calls nothing. Owned receives each Result that settles a Work a drive owns, when no caller in this
 // process waits on the Work: the host, the Owner the Work was queued under, and the Work and the Result the host gave
-// it. A nil Owned calls nothing. After is the timer of CallTimeout, and a nil After is time.After. Logger receives what
-// the Keeper logs.
+// it. A nil Owned calls nothing. PaneResult receives each Result that settles a pane message's Work, which SendMessage
+// queued: the host, the item's id and the Result the host gave it, whether the controller that queued it is still running
+// or has restarted since. A nil PaneResult calls nothing. After is the timer of CallTimeout, and a nil After is time.After.
+// Logger receives what the Keeper logs.
 type Config struct {
 	Store       *store.Store
 	Hosts       []string
@@ -51,6 +53,7 @@ type Config struct {
 	Transitions func(host string, event node.PaneEvent)
 	Undelivered func(host string, work *fleetv1.Work, result *fleetv1.Result)
 	Owned       func(host string, owner Owner, work *fleetv1.Work, result *fleetv1.Result)
+	PaneResult  func(host string, id int64, result *fleetv1.Result)
 	After       func(time.Duration) <-chan time.Time
 	Logger      *slog.Logger
 }
