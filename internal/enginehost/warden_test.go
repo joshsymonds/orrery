@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -30,7 +31,7 @@ func wardenTestQueue() []string {
 
 // wardenFakeBroker is the broker of the warden tests: a host's running and waiting requests, the queue in order, the
 // checks the warden asks for, and the rulings and looks it is asked for. Reorder moves the waiting requests as the
-// broker does.
+// broker does. A refuse set makes StopRun and LookAgain fail with it, recording nothing.
 type wardenFakeBroker struct {
 	mu      sync.Mutex
 	running []grants.BoardRun
@@ -38,6 +39,7 @@ type wardenFakeBroker struct {
 	checks  []time.Duration
 	stops   []grants.RunStop
 	looks   []wardenLookAgain
+	refuse  error
 }
 
 // wardenLookAgain is one LookAgain the warden's broker was asked for: the grant it names and the delay.
@@ -46,20 +48,40 @@ type wardenLookAgain struct {
 	after time.Duration
 }
 
-// StopRun records the ruling it is given and returns nil.
+// StopRun records the ruling it is given and returns nil, or the refusal set.
 func (b *wardenFakeBroker) StopRun(stop grants.RunStop) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.refuse != nil {
+		return b.refuse
+	}
 	b.stops = append(b.stops, stop)
 	return nil
 }
 
-// LookAgain records the look it is asked for and returns nil.
+// LookAgain records the look it is asked for and returns nil, or the refusal set.
 func (b *wardenFakeBroker) LookAgain(grant string, after time.Duration) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.refuse != nil {
+		return b.refuse
+	}
 	b.looks = append(b.looks, wardenLookAgain{grant: grant, after: after})
 	return nil
+}
+
+// stopped returns the rulings the broker was given to stop runs with, in order.
+func (b *wardenFakeBroker) stopped() []grants.RunStop {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.stops)
+}
+
+// looked returns the looks the broker was asked for, in order.
+func (b *wardenFakeBroker) looked() []wardenLookAgain {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.looks)
 }
 
 // Board returns the board of host as the fake holds it.
@@ -422,6 +444,7 @@ func newWardenTest(t *testing.T) (*Warden, *wardenTestFakes) {
 		After:  func(time.Duration) <-chan time.Time { return make(chan time.Time) },
 		Tasks:  f.tasks,
 		Live:   f.live,
+		Hosts:  hostexec.Map{"box": hostexec.NewLocal(), "other": hostexec.NewLocal()},
 	})
 	return w, f
 }

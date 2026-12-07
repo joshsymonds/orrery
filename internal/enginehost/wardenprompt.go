@@ -51,6 +51,12 @@ which asks for a check of this host after that many seconds (0 asks for none). A
 - wait: keep the queue as it is.
 - tell: words, one notice for the owner, for what is the owner's call. The engine sends the owner the words and this
   board.
+- let_run: run, the grant of an exceptional run listed above, and nextCheckSeconds, above zero, after which the run is
+  looked at again. The run goes on until then.
+- rerun: run, the grant of an exceptional run listed above, and reason. The engine stops the run to rerun it on its own
+  host.
+- move: run, the grant of an exceptional run listed above, and host, the other host the run reruns on, and reason. The
+  engine stops the run to rerun it on that host.
 `
 
 // WardenPrompt returns the prompt of one warden step, written from in. It holds the warden's role, the board of the
