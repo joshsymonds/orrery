@@ -13,8 +13,8 @@ import (
 )
 
 // TestAdmissionQueueShownStatusCarriesTheWaitersAndHosts checks that the Pools answer carries a waiter's reason and
-// expected cost, and each host's last sample: when it was taken, whether it was read and why not, its memory and
-// pressure, and the gate slice's share of the CPU.
+// expected cost, and each host's last sample: when it was taken, whether it was read, and why and since when not, its
+// memory and pressure, and the gate slice's share of the CPU.
 func TestAdmissionQueueShownStatusCarriesTheWaitersAndHosts(t *testing.T) {
 	t.Parallel()
 	fake := newFakePools(nil)
@@ -39,7 +39,10 @@ func TestAdmissionQueueShownStatusCarriesTheWaitersAndHosts(t *testing.T) {
 				},
 				GateSliceCPUPercent: 12.5,
 			},
-			{Host: "desk", At: time.Unix(1700000500, 0), Unread: "host desk has no state"},
+			{
+				Host: "desk", At: time.Unix(1700000500, 0), Unread: "host desk has no state",
+				UnreadSince: time.Unix(1700000400, 0),
+			},
 		},
 	}
 	client := newPoolsClient(t, startPoolsServer(t, fake))
@@ -62,7 +65,7 @@ func TestAdmissionQueueShownStatusCarriesTheWaitersAndHosts(t *testing.T) {
 				MemAvailableBytes: 4 << 30, MemTotalBytes: 8 << 30, Cpus: 4, GateSliceCpuPercent: 12.5,
 				GateSliceMemoryBytes: 512 << 20,
 			},
-			{Host: "desk", SampledAt: 1700000500, Unread: "host desk has no state"},
+			{Host: "desk", SampledAt: 1700000500, Unread: "host desk has no state", UnreadSince: 1700000400},
 		},
 	}
 	if !proto.Equal(resp.Msg, want) {

@@ -3,19 +3,21 @@ package grants
 import "time"
 
 // WakeReason is a fact that wakes the warden: a host with requests waiting and nothing running on it, a running request
-// that is behind what it was expected to cost, a check that WardenCheck asked for, or a granted run past one of its
-// exceptional points.
+// that is behind what it was expected to cost, a check that WardenCheck asked for, a granted run past one of its
+// exceptional points, or a request waiting on a host whose state cannot be read.
 type WakeReason string
 
 // The reasons a warden wake names. WakeNothingRuns is a host with requests waiting and none running on it.
 // WakeBehindForecast is a running request that has taken longer than its expectation says it should. WakeCheck is a
 // check that WardenCheck asked for, once its delay has passed. WakeExceptional is a granted run that has passed its
-// failure point or its disaster point, as ExceptionalPoints gives them.
+// failure point or its disaster point, as ExceptionalPoints gives them. WakeHostUnread is a request that waits because
+// its host's state cannot be read, once two samples of the host taken while it waited have failed in a row.
 const (
 	WakeNothingRuns    WakeReason = "nothing runs"
 	WakeBehindForecast WakeReason = "behind forecast"
 	WakeCheck          WakeReason = "check"
 	WakeExceptional    WakeReason = "exceptional run"
+	WakeHostUnread     WakeReason = "host unread"
 )
 
 // WardenWake is one wake of the warden for Host, at At. Reasons holds the reasons that fired, and Why holds one line per

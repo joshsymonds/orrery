@@ -103,3 +103,29 @@ func TestWardenBoardUnreadLoadSaysWhy(t *testing.T) {
 		t.Errorf("prompt gives a load although it was not read:\n%s", prompt)
 	}
 }
+
+// TestUnreadHostWaitBoardSaysSinceWhenAndWhy checks that a host whose state reads have failed is written with since when
+// they have failed, for how long, and the last one's error, in place of its readings, and that a host not yet sampled
+// says so.
+func TestUnreadHostWaitBoardSaysSinceWhenAndWhy(t *testing.T) {
+	t.Parallel()
+	in := wardenTestInput("")
+	at := in.Board.At
+	in.Board.Sample = grants.HostSample{
+		Host: "box", At: at, Unread: "agent does not serve op host-state", UnreadSince: at.Add(-45 * time.Minute),
+	}
+	prompt := WardenPrompt(in)
+	want := "Host state not read: reads have failed since 2026-11-30T11:15:00Z, for 45m0s, the last with: " +
+		"agent does not serve op host-state.\n"
+	if !strings.Contains(prompt, want) {
+		t.Errorf("prompt does not say since when the host is unread, and why, as %q:\n%s", want, prompt)
+	}
+	if strings.Contains(prompt, "Gate slice:") {
+		t.Errorf("prompt gives the host's readings although they were not read:\n%s", prompt)
+	}
+
+	in.Board.Sample = grants.HostSample{}
+	if prompt = WardenPrompt(in); !strings.Contains(prompt, "Host state not sampled yet.\n") {
+		t.Errorf("prompt does not say the host is not sampled yet:\n%s", prompt)
+	}
+}

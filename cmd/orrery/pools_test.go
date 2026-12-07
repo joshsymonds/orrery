@@ -165,6 +165,23 @@ func TestAdmissionQueueShownUnreadHostSaysWhy(t *testing.T) {
 	}
 }
 
+// TestUnreadHostWaitPoolsShowsHowLongAHostIsUnread shows a host whose reads have failed since unread_since with how
+// long they have failed, counted to now, and the last one's error.
+func TestUnreadHostWaitPoolsShowsHowLongAHostIsUnread(t *testing.T) {
+	resp := &v1.PoolsStatusResponse{Hosts: []*v1.HostSample{{
+		Host:        "vermissian",
+		SampledAt:   poolsTestNow().Add(-5 * time.Second).Unix(),
+		Read:        false,
+		Unread:      "agent does not serve op host-state",
+		UnreadSince: poolsTestNow().Add(-45 * time.Minute).Unix(),
+	}}}
+	out, _ := runPoolsAgainst(t, resp)
+	want := "  vermissian  sampled 5s ago  not read for 45m0s: agent does not serve op host-state"
+	if !hasLine(strings.Split(out, "\n"), want) {
+		t.Errorf("stdout %q does not show vermissian as %q", out, want)
+	}
+}
+
 // TestAdmissionQueueShownEmptyQueueAndNoHostsSaysSo says there is no request waiting and no host sampled when the
 // status has neither.
 func TestAdmissionQueueShownEmptyQueueAndNoHostsSaysSo(t *testing.T) {

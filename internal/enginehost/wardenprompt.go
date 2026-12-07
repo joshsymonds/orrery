@@ -76,7 +76,7 @@ func WardenPrompt(in WardenPromptInput) string {
 }
 
 // wardenBoardText returns the board of the host of in: its running and waiting requests, then the host's state and
-// load.
+// load. A host whose state was not read says since when its reads have failed, for how long, and the last one's error.
 func wardenBoardText(in WardenPromptInput) string {
 	board := in.Board
 	var out strings.Builder
@@ -104,7 +104,8 @@ func wardenBoardText(in WardenPromptInput) string {
 			wardenAgeText(board.At, wait.Since), wait.Reason)
 	}
 	sample := board.Sample
-	if sample.Read {
+	switch {
+	case sample.Read:
 		state := sample.State
 		pressure := "pressure not read"
 		if state.PressureRead {
@@ -116,8 +117,11 @@ func wardenBoardText(in WardenPromptInput) string {
 		fmt.Fprintf(&out, "Gate slice: %s of %s memory, %.1f%% of %d CPUs (%.1f CPUs).\n",
 			wardenBytesText(float64(state.GateSliceMemory)), wardenBytesText(float64(state.MemTotal)),
 			sample.GateSliceCPUPercent, state.CPUs, gateCPUs)
-	} else {
-		fmt.Fprintf(&out, "Host state not read: %s.\n", sample.Unread)
+	case sample.At.IsZero():
+		out.WriteString("Host state not sampled yet.\n")
+	default:
+		fmt.Fprintf(&out, "Host state not read: reads have failed since %s, for %s, the last with: %s.\n",
+			sample.UnreadSince.UTC().Format(time.RFC3339), wardenAgeText(board.At, sample.UnreadSince), sample.Unread)
 	}
 	if in.LoadErr != "" {
 		fmt.Fprintf(&out, "Load: not read: %s.\n", in.LoadErr)

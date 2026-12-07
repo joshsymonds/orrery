@@ -104,7 +104,8 @@ func (b *Broker) wardenLocked() {
 }
 
 // wardenHostLocked settles the facts of host at now: it counts progress, wakes the warden for the facts that hold and
-// have not fired since the last progress, and keeps the behind-forecast timer armed.
+// have not fired since the last progress, and for the requests that wait on host's unread state and have not woken it
+// for the host's present run of failed samples, and keeps the behind-forecast timer armed.
 func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time) {
 	b.progressLocked(host, granted)
 	view := b.wardenViewLocked(host, granted)
@@ -123,10 +124,53 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 	for _, reason := range reasons {
 		b.markFiredLocked(host, reason)
 	}
+	if woken := b.unreadWaitsLocked(host, view); len(woken) > 0 {
+		reasons = append(reasons, WakeHostUnread)
+		why = append(why, unreadWhy(host, b.samples[host], woken, now))
+	}
 	if len(reasons) > 0 {
 		b.wakeLocked(WardenWake{Host: host, At: now, Reasons: reasons, Why: why})
 	}
 	b.forecastLocked(host, view, now)
+}
+
+// unreadWaitsLocked returns the requests of view that wait on host because its state cannot be read, and that have not
+// woken the warden for the host's present run of failed samples. Such a request waits with the reason WaitHostUnread,
+// and the host's last two samples failed, both taken since the request queued, so a single failed sample wakes no one.
+// Each request returned is recorded as woken for that run, so it wakes the warden once for it. A sample that reads ends
+// the run, and the request is admitted as Plan judges it; a later run of failures wakes it afresh. There is no count of
+// wakes and no limit on the wait: what to do about it is the warden's to judge.
+func (b *Broker) unreadWaitsLocked(host string, view wardenView) []*waiter {
+	sample, ok := b.samples[host]
+	if !ok || sample.read || sample.unreadBefore.IsZero() {
+		return nil
+	}
+	var woken []*waiter
+	for _, waiting := range view.waits {
+		if waiting.reason != WaitHostUnread || sample.unreadBefore.Before(waiting.queuedAt) ||
+			waiting.unreadWoken[host].Equal(sample.unreadSince) {
+			continue
+		}
+		if waiting.unreadWoken == nil {
+			waiting.unreadWoken = make(map[string]time.Time)
+		}
+		waiting.unreadWoken[host] = sample.unreadSince
+		woken = append(woken, waiting)
+	}
+	return woken
+}
+
+// unreadWhy is the Why line of the host-unread fact on host at now, from the host's last sample: since when the reads
+// of its state have failed and the error the last one failed with, then each request of woken, with what it runs for
+// and how long it has waited.
+func unreadWhy(host string, sample hostSample, woken []*waiter, now time.Time) string {
+	waited := make([]string, 0, len(woken))
+	for _, waiting := range woken {
+		waited = append(waited, fmt.Sprintf("%s has waited %v", describeRequest(waiting), now.Sub(waiting.queuedAt)))
+	}
+	return fmt.Sprintf("host unread on %s: reads of its state have failed for %v, since %s, the last with: %s; "+
+		"nothing that needs it is admitted until a read succeeds; %s", host, now.Sub(sample.unreadSince),
+		sample.unreadSince.UTC().Format(time.RFC3339), sample.unread, strings.Join(waited, "; "))
 }
 
 // progressLocked compares the granted runs on host with the runs at the last settle. A run admitted or ended on host is
@@ -415,7 +459,8 @@ func describeRequests(queued []*waiter) string {
 	return strings.Join(names, "; ")
 }
 
-// describeRequest names a request for a Why line: its id, what it runs for, and why it waits.
+// describeRequest names a request for a Why line: its id, what it runs for (its project, its kind, and its epic, unit
+// and task when it has them), and why it waits.
 func describeRequest(queued *waiter) string {
 	parts := []string{queued.req.Project, string(queued.req.Kind)}
 	if queued.req.Epic != "" {
@@ -423,6 +468,9 @@ func describeRequest(queued *waiter) string {
 	}
 	if queued.req.Ref != "" {
 		parts = append(parts, "unit "+queued.req.Ref)
+	}
+	if queued.req.Task != "" {
+		parts = append(parts, "task "+queued.req.Task)
 	}
 	if queued.reason != "" {
 		parts = append(parts, "waiting on "+string(queued.reason))
