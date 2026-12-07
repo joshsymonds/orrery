@@ -3,12 +3,16 @@ syntax = "proto3";
 package orrery.engine.v1;
 
 import "orrery/v1/inbox.proto";
+import "orrery/v1/orrery.proto";
 
 // Devices serves the device registry of the client inbox on orreryd's private socket, mode 0600, and never on the
 // public orrery serve API. The socket carries no login, so each request names the login and the device it is for.
 service Devices {
   // Register records a device that signs in to the inbox, as orrery.v1's Devices.Register does.
   rpc Register(DevicesRegisterRequest) returns (DevicesRegisterResponse);
+
+  // Report records a device's presence report, as orrery.v1 Presence.Report carries it.
+  rpc Report(DevicesReportRequest) returns (DevicesReportResponse);
 }
 
 // Inbox serves the client inbox on orreryd's private socket, mode 0600, and never on the public orrery serve API. The
@@ -44,6 +48,21 @@ message DevicesRegisterResponse {
   // The orrery.v1 response of the same call.
   orrery.v1.DevicesRegisterResponse response = 1;
 }
+
+// DevicesReportRequest records a device's presence report, for a login.
+message DevicesReportRequest {
+  // The Tailscale login of the user the call is for.
+  string login = 1;
+
+  // The id of the device the call is for.
+  string device = 2;
+
+  // The orrery.v1 request of the same call.
+  orrery.v1.PresenceReportRequest request = 3;
+}
+
+// DevicesReportResponse is the reply to a Report. It has no fields.
+message DevicesReportResponse {}
 
 // InboxTakeRequest asks for the inbox items after a sequence number, for a login.
 message InboxTakeRequest {
