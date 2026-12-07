@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
@@ -80,32 +79,27 @@ func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
 	}
 	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
-	data, err := exec.ReadFile(readCtx, filepath.Join(run.Dir, holder.LiveFileName))
+	live, err := hostexec.ReadLive(readCtx, exec, run.Dir)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			logger.WarnContext(ctx, "live run output not read", "dir", run.Dir, "err", err)
 		}
 		return run, true
 	}
-	live, err := holder.ParseLive(data)
-	if err != nil {
-		logger.WarnContext(ctx, "live run output not parsed", "dir", run.Dir, "err", err)
-		return run, true
-	}
-	run.Newest = liveNewest(live)
+	run.Newest = liveNewest(live.Stdout, live.Stderr)
 	run.KeyLines = live.KeyLines
 	return run, true
 }
 
-// liveNewest returns the newest output of live: its stdout tail, then its stderr tail, each headed by a line that names
+// liveNewest returns the newest output of a run: its stdout tail, then its stderr tail, each headed by a line that names
 // its stream. A tail that is empty is left out with its header.
-func liveNewest(live holder.LiveOutput) string {
+func liveNewest(stdout, stderr string) string {
 	var sections []string
-	if live.Stdout != "" {
-		sections = append(sections, "stdout:\n"+live.Stdout)
+	if stdout != "" {
+		sections = append(sections, "stdout:\n"+stdout)
 	}
-	if live.Stderr != "" {
-		sections = append(sections, "stderr:\n"+live.Stderr)
+	if stderr != "" {
+		sections = append(sections, "stderr:\n"+stderr)
 	}
 	return strings.Join(sections, "\n")
 }
