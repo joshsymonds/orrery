@@ -541,7 +541,12 @@ func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
 			t.Fatalf("read %s work of %s: %v", kind, controllerNodeName, err)
 		}
 		if len(items) != 0 {
-			t.Errorf("%d %s work of %s left in the inbox after its Result, want none", len(items), kind, controllerNodeName)
+			t.Errorf(
+				"%d %s work of %s left in the inbox after its Result, want none",
+				len(items),
+				kind,
+				controllerNodeName,
+			)
 		}
 	}
 }
