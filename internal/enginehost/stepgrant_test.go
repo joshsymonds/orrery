@@ -99,6 +99,8 @@ func TestStepsStartNamedGateCarriesItsGrant(t *testing.T) {
 		Command:   []string{shell, "-c", "exit 0"},
 		Kind:      grants.KindStepGate,
 		Ref:       id,
+
+		Repository: linked,
 	}
 	if !reflect.DeepEqual(run.grant, want) {
 		t.Fatalf("run grant = %+v, want %+v", run.grant, want)

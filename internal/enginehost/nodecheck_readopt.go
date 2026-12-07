@@ -175,7 +175,7 @@ func (n *NodeChecks) readoptRequest(
 	if err := captureEnsureWorktree(ctx, host, repo, check.Revision, worktree); err != nil {
 		return grants.Request{}, err
 	}
-	return n.request(ctx, host, hostName, worktree, check)
+	return n.checkRequest(ctx, host, hostName, repo, worktree, check)
 }
 
 // readoptLost ends check, whose gate cannot be readopted because of cause, as lost at a restart. Nothing reads its
