@@ -146,4 +146,42 @@ func TestExceptionalRunChoicesMoveOfferedByGateCallers(t *testing.T) {
 			t.Errorf("the gate of the %s has no Move, so a ruling cannot move it", name)
 		}
 	}
+
+	// A step re-adopted after a restart has the Steps' hosts and roots, as a fresh step has, so its done gate moves to a
+	// named host too.
+	t.Run("re-adopted step's done gate moves to the named host", func(t *testing.T) {
+		_, stepRepo, stepFirst := moveTestRepo(t)
+		rootB := t.TempDir()
+		hostB := rootedGitHost{rootedHost{Host: hostexec.NewLocal(), roots: []string{rootB}}}
+		steps := &Steps{
+			store:        readoptTurnStore{},
+			hosts:        hostexec.Map{"a": from, "b": hostB},
+			roots:        map[string]hostrepo.RootLister{"b": moveTestRoots{rootB}},
+			gateStateDir: filepath.Join(rootB, "state"),
+			now:          now,
+		}
+		row := store.StepRow{
+			ID: "0123456789abcdef0123456789abcdef", Host: "a", Workspace: stepRepo, Revision: stepFirst,
+			Gate: []string{"/bin/true"},
+		}
+		run, err := steps.readoptRun(t.Context(), row)
+		if err != nil {
+			t.Fatalf("readoptRun of a writing step: %v", err)
+		}
+		run.roundCommit = stepFirst
+		doneGate := run.doneGateRun(1)
+		if doneGate.Move == nil {
+			t.Fatal("the done gate of a re-adopted step has no Move, so a ruling cannot move it")
+		}
+		moved, err := doneGate.Move(t.Context(), "b")
+		if err != nil {
+			t.Fatalf("Move to host b: %v", err)
+		}
+		if !strings.HasPrefix(moved.Dir, rootB+string(filepath.Separator)) {
+			t.Fatalf("the worktree %s is not under host b's root %s", moved.Dir, rootB)
+		}
+		if err = moved.Remove(t.Context()); err != nil {
+			t.Fatalf("Remove: %v", err)
+		}
+	})
 }
