@@ -1637,6 +1637,20 @@ WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) 
     WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
 ORDER BY r.created, r.id;
 
+-- name: ListWaitingBriefsPastFailedStart :many
+SELECT r.id, r.item, r.phase, r.revision, f.at AS failed_at, f.reason AS failure
+FROM evidence_runs r JOIN evidence_gatherer_failures f ON f.epic = r.epic
+WHERE r.epic = ? AND r.state = 'waiting' AND r.source = 'captured' AND r.created < f.at AND NOT EXISTS (
+    SELECT 1 FROM evidence_gatherers g WHERE g.epic = r.epic AND g.ended = 0)
+ORDER BY r.created, r.id;
+
+-- name: UpsertEvidenceGathererFailure :exec
+INSERT INTO evidence_gatherer_failures (epic, at, reason) VALUES (?, ?, ?)
+ON CONFLICT (epic) DO UPDATE SET at = excluded.at, reason = excluded.reason;
+
+-- name: DeleteEvidenceGathererFailure :exec
+DELETE FROM evidence_gatherer_failures WHERE epic = ?;
+
 -- name: ListOpenBriefsOfCapture :many
 SELECT * FROM evidence_runs
 WHERE id IN (SELECT b.run FROM evidence_capture_briefs b WHERE b.capture = ?) AND state IN ('waiting', 'gathering')

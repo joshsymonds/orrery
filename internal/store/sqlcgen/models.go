@@ -1226,6 +1226,12 @@ type EvidenceGatherer struct {
 	EndReason string
 }
 
+type EvidenceGathererFailure struct {
+	Epic   string
+	At     int64
+	Reason string
+}
+
 type EvidenceRun struct {
 	ID          string
 	Epic        string

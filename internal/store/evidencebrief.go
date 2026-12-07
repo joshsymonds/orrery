@@ -703,7 +703,8 @@ func (s *Store) EpicsWithWaitingBriefs(ctx context.Context) ([]string, error) {
 
 // StartEvidenceGatherer records step as the next gatherer of epic, started at at, in one write. It numbers the gatherer
 // after the epic's last one. An epic with a running gatherer is ErrGathererRunning and records nothing. Every waiting
-// run of the epic moves to gathering, held by step.
+// run of the epic moves to gathering, held by step, and the failed start recorded for the epic, if any
+// (RecordGathererStartFailure), is removed, since a gatherer has now started.
 func (s *Store) StartEvidenceGatherer(ctx context.Context, epic, step string, at time.Time) (EvidenceGatherer, error) {
 	var gatherer EvidenceGatherer
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -721,6 +722,9 @@ func (s *Store) StartEvidenceGatherer(ctx context.Context, epic, step string, at
 			return fmt.Errorf("insert gatherer %s of epic %s: %w", step, epic, err)
 		}
 		gatherer = gathererOf(stored)
+		if err = queries.DeleteEvidenceGathererFailure(ctx, epic); err != nil {
+			return fmt.Errorf("clear failed gatherer start of epic %s: %w", epic, err)
+		}
 		open, err := queries.ListOpenEvidenceBriefs(ctx, epic)
 		if err != nil {
 			return fmt.Errorf("list open briefs of epic %s: %w", epic, err)
@@ -739,6 +743,21 @@ func (s *Store) StartEvidenceGatherer(ctx context.Context, epic, step string, at
 		return EvidenceGatherer{}, err
 	}
 	return gatherer, nil
+}
+
+// RecordGathererStartFailure records in one write that a start of epic's evidence gatherer failed at at, for reason,
+// in place of any failed start recorded for the epic before. The record stands until a gatherer of the epic starts
+// (StartEvidenceGatherer), and the stall check reads each captured run of the epic that waits from before it, while no
+// gatherer of the epic runs, as one nothing works on (see UnservedRun).
+func (s *Store) RecordGathererStartFailure(ctx context.Context, epic, reason string, at time.Time) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if err := queries.UpsertEvidenceGathererFailure(ctx, sqlcgen.UpsertEvidenceGathererFailureParams{
+			Epic: epic, At: at.Unix(), Reason: reason,
+		}); err != nil {
+			return fmt.Errorf("record failed gatherer start of epic %s: %w", epic, err)
+		}
+		return nil
+	})
 }
 
 // TakeEvidenceBrief makes step the gatherer of the waiting run, which moves to gathering. A run that is not waiting is

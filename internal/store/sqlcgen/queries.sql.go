@@ -1171,6 +1171,15 @@ func (q *Queries) DeleteEpicTaskRequirements(ctx context.Context, arg DeleteEpic
 	return err
 }
 
+const deleteEvidenceGathererFailure = `-- name: DeleteEvidenceGathererFailure :exec
+DELETE FROM evidence_gatherer_failures WHERE epic = ?
+`
+
+func (q *Queries) DeleteEvidenceGathererFailure(ctx context.Context, epic string) error {
+	_, err := q.db.ExecContext(ctx, deleteEvidenceGathererFailure, epic)
+	return err
+}
+
 const deleteGrant = `-- name: DeleteGrant :exec
 DELETE FROM grants WHERE id = ?
 `
@@ -17734,6 +17743,53 @@ func (q *Queries) ListUntitledEngineSessions(ctx context.Context) ([]ListUntitle
 	return items, nil
 }
 
+const listWaitingBriefsPastFailedStart = `-- name: ListWaitingBriefsPastFailedStart :many
+SELECT r.id, r.item, r.phase, r.revision, f.at AS failed_at, f.reason AS failure
+FROM evidence_runs r JOIN evidence_gatherer_failures f ON f.epic = r.epic
+WHERE r.epic = ? AND r.state = 'waiting' AND r.source = 'captured' AND r.created < f.at AND NOT EXISTS (
+    SELECT 1 FROM evidence_gatherers g WHERE g.epic = r.epic AND g.ended = 0)
+ORDER BY r.created, r.id
+`
+
+type ListWaitingBriefsPastFailedStartRow struct {
+	ID       string
+	Item     string
+	Phase    string
+	Revision string
+	FailedAt int64
+	Failure  string
+}
+
+func (q *Queries) ListWaitingBriefsPastFailedStart(ctx context.Context, epic string) ([]ListWaitingBriefsPastFailedStartRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWaitingBriefsPastFailedStart, epic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingBriefsPastFailedStartRow
+	for rows.Next() {
+		var i ListWaitingBriefsPastFailedStartRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Item,
+			&i.Phase,
+			&i.Revision,
+			&i.FailedAt,
+			&i.Failure,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markAllNoticeHistoryRead = `-- name: MarkAllNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
 `
@@ -21403,6 +21459,22 @@ func (q *Queries) UpsertEpicSession(ctx context.Context, arg UpsertEpicSessionPa
 		arg.At,
 		arg.Creator,
 	)
+	return err
+}
+
+const upsertEvidenceGathererFailure = `-- name: UpsertEvidenceGathererFailure :exec
+INSERT INTO evidence_gatherer_failures (epic, at, reason) VALUES (?, ?, ?)
+ON CONFLICT (epic) DO UPDATE SET at = excluded.at, reason = excluded.reason
+`
+
+type UpsertEvidenceGathererFailureParams struct {
+	Epic   string
+	At     int64
+	Reason string
+}
+
+func (q *Queries) UpsertEvidenceGathererFailure(ctx context.Context, arg UpsertEvidenceGathererFailureParams) error {
+	_, err := q.db.ExecContext(ctx, upsertEvidenceGathererFailure, arg.Epic, arg.At, arg.Reason)
 	return err
 }
 

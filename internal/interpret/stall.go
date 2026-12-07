@@ -201,11 +201,11 @@ func (r *Runner) parkStall(
 // step labeled with the epic, whatever its task label, so the step of a task integrator, a build, an evidence judge, a
 // planner turn or a conversation's start for the epic counts, and the evidence runs read are every run of the epic,
 // current or not, that something works on (store.Underway). A run that nothing works on, a brief held by a gatherer
-// that has ended with no capture in flight for it (store.UnservedRun), is not under way, so it leaves the epic idle and
-// the stall's cause names it. It has no pending planner action and no open question, and it has no pending trigger
-// while a plan run is running. A step at stage limited has not ended, so it is running; a step that ended keeps its
-// stage, so the stage is not read. An epic whose open tasks all wait on their own task parks is not idle (see
-// awaitingTaskParks).
+// that has ended with no capture in flight for it, or one that waits from before the epic's last failed gatherer start
+// while no gatherer runs (store.UnservedRun), is not under way, so it leaves the epic idle and the stall's cause names
+// it. It has no pending planner action and no open question, and it has no pending trigger while a plan run is
+// running. A step at stage limited has not ended, so it is running; a step that ended keeps its stage, so the stage is
+// not read. An epic whose open tasks all wait on their own task parks is not idle (see awaitingTaskParks).
 func stallIdle(flow store.EpicFlow, amending bool) bool {
 	epic := flow.Epic
 	if !mayStall(epic) || amending || flow.Waiting {
@@ -348,10 +348,44 @@ func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string
 	return cause.String(), nil
 }
 
-// unservedLines returns the lines of a stall cause that name the evidence runs nothing works on: a heading, then one
-// line for each run with its item, phase and commit, the gatherer that held it and how that gatherer ended, cut to its
-// first line. None gives no lines.
+// unservedLines returns the lines of a stall cause that name the evidence runs nothing works on: the gathering runs an
+// ended gatherer holds (heldLines), then the runs that wait for a gatherer that failed to start (waitingLines). None
+// gives no lines.
 func unservedLines(runs []store.UnservedRun) []string {
+	var held, waiting []store.UnservedRun
+	for _, run := range runs {
+		if run.Waiting {
+			waiting = append(waiting, run)
+			continue
+		}
+		held = append(held, run)
+	}
+	return append(heldLines(held), waitingLines(waiting)...)
+}
+
+// waitingLines returns the lines of a stall cause that name the runs that wait for a gatherer: a heading, then one line
+// for each run with its item, phase and commit, and when the epic's last gatherer start failed and why, cut to its first
+// line. None gives no lines.
+func waitingLines(runs []store.UnservedRun) []string {
+	if len(runs) == 0 {
+		return nil
+	}
+	lines := []string{
+		"evidence runs that wait for a gatherer: the last start of a gatherer for the epic failed after " +
+			"each was filed, no gatherer has started since, and the gatherers try the start again:",
+	}
+	for _, run := range runs {
+		lines = append(lines, fmt.Sprintf("- %s (%s, %s, at %s): the start failed at %s: %s",
+			run.ID, run.Item, run.Phase, run.Revision, run.StartFailed.UTC().Format(time.RFC3339),
+			firstLine(run.StartFailure)))
+	}
+	return lines
+}
+
+// heldLines returns the lines of a stall cause that name the gathering runs nothing works on: a heading, then one line
+// for each run with its item, phase and commit, the gatherer that held it and how that gatherer ended, cut to its first
+// line. None gives no lines.
+func heldLines(runs []store.UnservedRun) []string {
 	if len(runs) == 0 {
 		return nil
 	}

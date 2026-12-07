@@ -1,8 +1,12 @@
 package enginehost
 
 import (
+	"context"
+	"errors"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -128,4 +132,116 @@ func TestGathererRiskSettledUndeliveredCaptureNoLongerPassesTheBar(t *testing.T)
 		t.Fatalf("capture %s is delivered, want its end undelivered", capture)
 	}
 	gathererRiskBarNames(t, st, "the capture settled and not delivered", gathererDeliversUnserved)
+}
+
+// gathererRiskSteps is the EvidenceSteps of the start retry test. Start fails the first failures starts, then returns
+// the step's id, and sends each start on starts. Subscribe sends the ids on subs and returns a subscription no end
+// reaches, so a started gatherer runs until its loop is closed.
+type gathererRiskSteps struct {
+	mu       sync.Mutex
+	failures int
+	starts   chan StepStart
+	subs     chan []string
+}
+
+// Start sends start on starts, and fails while failures remain.
+func (s *gathererRiskSteps) Start(_ context.Context, start StepStart) (string, error) {
+	s.mu.Lock()
+	fail := s.failures > 0
+	if fail {
+		s.failures--
+	}
+	s.mu.Unlock()
+	s.starts <- start
+	if fail {
+		return "", errors.New("agent evidence-agent is not installed")
+	}
+	return start.ID, nil
+}
+
+// Subscribe sends ids on subs and returns a subscription no end reaches.
+func (s *gathererRiskSteps) Subscribe(_ context.Context, ids []string) (*StepSubscription, error) {
+	s.subs <- ids
+	return NewStepSubscription(ids), nil
+}
+
+// gathererRiskTimers is the NewTimer of the start retry test: each timer sends its duration on armed, and fires when
+// the test sends on fire.
+type gathererRiskTimers struct {
+	armed chan time.Duration
+	fire  chan time.Time
+}
+
+// newTimer sends d on armed and returns the channel the test fires.
+func (f gathererRiskTimers) newTimer(d time.Duration) (<-chan time.Time, func() bool) {
+	f.armed <- d
+	return f.fire, func() bool { return true }
+}
+
+// TestGathererRiskFailedStartIsRetriedOnTheTimer wakes an epic with a waiting brief whose first gatherer start fails.
+// The loop does not end: the failure is recorded, so the epic's flow holds the brief as waiting for a gatherer that
+// failed to start, and the loop arms its timer for gathererStartRetry. When the timer fires, the start is tried again
+// and succeeds, the brief is taken, and the recorded failure is gone. The test waits only on the fakes' signals and
+// on the loop's return, which fails it at once when the loop drops the epic.
+func TestGathererRiskFailedStartIsRetriedOnTheTimer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, base := captureTestRepo(t)
+	st := epicTestStore(t)
+	gathererTestEpicIn(t, st, repo, base)
+	gathererTestAddBrief(t, st, "brief-1", base, []string{"/bin/sh", "-c", "cat marker"})
+	steps := &gathererRiskSteps{failures: 1, starts: make(chan StepStart, 4), subs: make(chan []string, 4)}
+	timers := gathererRiskTimers{armed: make(chan time.Duration, 4), fire: make(chan time.Time)}
+	failedAt := time.Unix(1700000100, 0)
+	g := NewGatherers(GatherersConfig{
+		Store: st, Steps: steps, Deliver: (&captureTestDeliveries{}).deliver,
+		Getenv: gathererTestGetenv(t, gathererTestRoles), NewTimer: timers.newTimer,
+		Now: func() time.Time { return failedAt },
+	})
+	t.Cleanup(g.Close)
+	loopsEnded := make(chan struct{})
+
+	g.Wake(ctx, gathererTestEpic)
+	go func() {
+		g.drives.Wait()
+		close(loopsEnded)
+	}()
+	first := <-steps.starts
+	var armed time.Duration
+	select {
+	case armed = <-timers.armed:
+	case <-loopsEnded:
+		t.Fatal("the loop ended after the failed start, want it to arm its timer and try again")
+	}
+	if armed != gathererStartRetry {
+		t.Fatalf("timer armed for %v, want gathererStartRetry, %v", armed, gathererStartRetry)
+	}
+	flow, err := st.EpicFlow(ctx, gathererTestEpic)
+	if err != nil {
+		t.Fatalf("EpicFlow: %v", err)
+	}
+	want := []store.UnservedRun{{
+		ID: "brief-1", Item: "R1", Phase: "red", Revision: base, Waiting: true, StartFailed: failedAt,
+		StartFailure: "start gatherer of epic " + gathererTestEpic + ": agent evidence-agent is not installed",
+	}}
+	if !reflect.DeepEqual(flow.Underway.Unserved, want) {
+		t.Fatalf("unserved after the failed start = %+v, want %+v", flow.Underway.Unserved, want)
+	}
+
+	timers.fire <- failedAt
+	second := <-steps.starts
+	if second.ID != first.ID {
+		t.Fatalf("retried start = %s, want the same gatherer step %s", second.ID, first.ID)
+	}
+	if ids := <-steps.subs; !slices.Equal(ids, []string{second.ID}) {
+		t.Fatalf("watched %v, want the started gatherer %s", ids, second.ID)
+	}
+	run, err := st.EvidenceRun(ctx, "brief-1")
+	if err != nil || run.State != store.RunGathering || run.Gatherer != second.ID {
+		t.Fatalf("brief = %s held by %q, %v; want it gathering for %s", run.State, run.Gatherer, err, second.ID)
+	}
+	flow, err = st.EpicFlow(ctx, gathererTestEpic)
+	if err != nil || len(flow.Underway.Unserved) != 0 {
+		t.Fatalf("unserved after the retried start = %+v, %v; want none", flow.Underway.Unserved, err)
+	}
 }
