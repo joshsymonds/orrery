@@ -272,11 +272,12 @@ func stopBounded(ctx context.Context, sock string, due <-chan time.Time) error {
 	return conn.closeAfter(fmt.Errorf("holder: stop %s: no answer: %w", sock, context.Cause(answerCtx)))
 }
 
-// killUnattachable SIGKILLs the holder of dir and the child it started, when the session lock is still held. A holder of
-// this wire is named by the pids record it wrote, and killUnattachable does nothing when the lock is free, when dir holds no
-// pids record, or when /proc does not confirm the recorded start of the holder, so it signals no process that the record
-// does not name. A holder of another wire is found from the live system by killOtherWire, since its record is not one this
-// build can read.
+// killUnattachable SIGKILLs the holder of dir and the child it started, when the session lock is still held, and returns
+// once both have stopped. A holder of this wire is named by the pids record it wrote, and killUnattachable does nothing
+// when the lock is free, when dir holds no pids record, or when /proc does not confirm the recorded start of the holder,
+// so it signals no process that the record does not name. A killed holder frees its session lock while it exits, before
+// /proc shows it stopped, so the wait is on /proc, not on the lock. A holder of another wire is found from the live
+// system by killOtherWire, since its record is not one this build can read.
 func killUnattachable(ctx context.Context, dir string) error {
 	lockPath := filepath.Join(dir, LockName)
 	held, err := lockHeld(lockPath)
@@ -304,11 +305,15 @@ func killUnattachable(ctx context.Context, dir string) error {
 	if err = syscall.Kill(pids.Holder, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return fmt.Errorf("holder: kill holder %d: %w", pids.Holder, err)
 	}
-	return stopRecordedChild(ctx, dir)
+	if childErr := stopRecordedChild(ctx, dir); childErr != nil {
+		return childErr
+	}
+	return awaitProcsStopped(ctx, []procRef{{pid: pids.Holder, start: pids.HolderStart}})
 }
 
 // killOtherWire SIGKILLs the live holder that holds the session lock at lockPath, and the child that holder started, and
-// returns once that child has stopped. It is for a holder of another wire, whose records this build cannot decode, so it
+// returns once both have stopped: a killed holder frees its lock while it exits, before /proc shows it stopped, so a
+// caller that waited on the lock alone could find it still running. It is for a holder of another wire, whose records this build cannot decode, so it
 // reads nothing in the holder's directory. The holder is the process lockHolder names, and the child is each process whose
 // parent is the holder. Only those processes are signaled. The children are found, and their starts read, before the
 // holder is killed, since a child of a dead holder has a new parent and can no longer be named.
@@ -345,7 +350,7 @@ func killOtherWire(ctx context.Context, lockPath string) error {
 	if err = syscall.Kill(holder, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return fmt.Errorf("holder: kill holder %d: %w", holder, err)
 	}
-	return awaitProcsStopped(ctx, children)
+	return awaitProcsStopped(ctx, append(children, procRef{pid: holder, start: holderStart}))
 }
 
 // lockHeld reports whether the session lock at path is held. A lock that is free is taken and released again. A lock
