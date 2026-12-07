@@ -3267,6 +3267,11 @@ INSERT INTO conversation_acks (device, conversation, transcript, seq, at) VALUES
 -- name: GetConversationAck :one
 SELECT * FROM conversation_acks WHERE device = ? AND conversation = ? AND transcript = ?;
 
+-- name: UpsertConversationAck :exec
+INSERT INTO conversation_acks (device, conversation, transcript, seq, at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (device, conversation, transcript) DO UPDATE SET seq = excluded.seq, at = excluded.at
+WHERE excluded.seq > conversation_acks.seq;
+
 -- name: SetNoticeHistoryAlert :exec
 UPDATE notice_history SET alert_id = sqlc.arg(alert_id), user = sqlc.arg(user), quiet = sqlc.arg(quiet)
 WHERE id = sqlc.arg(id);
