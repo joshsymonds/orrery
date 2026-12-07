@@ -97,9 +97,7 @@ func (s *Store) QueueWorkSettling(
 			if resultErr != nil {
 				return fmt.Errorf("result of superseded item %d: %w", superseded, resultErr)
 			}
-			if _, settleErr := queries.SettleInboxItem(ctx, sqlcgen.SettleInboxItemParams{
-				Settled: now.Unix(), Result: result, Host: host, ID: superseded,
-			}); settleErr != nil {
+			if _, settleErr := settleInboxItem(ctx, queries, host, superseded, result, now); settleErr != nil {
 				return fmt.Errorf("settle superseded item %d: %w", superseded, settleErr)
 			}
 		}
@@ -215,22 +213,50 @@ func (s *Store) ClaimWork(ctx context.Context, host string, ids []int64, now tim
 	return items, nil
 }
 
-// SettleWork records result as the Result of item id in host's inbox, settled at now. The bool reports whether this
-// call settled the item: it is false when the item was already settled or host does not hold it.
+// SettleWork records result as the Result of item id in host's inbox, settled at now. A git or file item is deleted in
+// the same write rather than kept (see settleInboxItem). The bool reports whether this call settled the item: it is false
+// when the item was already settled or host does not hold it.
 func (s *Store) SettleWork(ctx context.Context, host string, id int64, result []byte, now time.Time) (bool, error) {
-	var rows int64
+	var settled bool
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		var settleErr error
-		rows, settleErr = queries.SettleInboxItem(ctx, sqlcgen.SettleInboxItemParams{
-			Settled: now.Unix(), Result: result, Host: host, ID: id,
-		})
-		if settleErr != nil {
-			return fmt.Errorf("settle inbox item: %w", settleErr)
-		}
-		return nil
+		settled, settleErr = settleInboxItem(ctx, queries, host, id, result, now)
+		return settleErr
 	})
 	if err != nil {
 		return false, fmt.Errorf("settle work %d of %s: %w", id, host, err)
+	}
+	return settled, nil
+}
+
+// settleInboxItem settles item id of host with result, at settled, in the write queries runs in, and reports whether this
+// call settled it. A git or file item is deleted instead of settled: its Result is handed on from memory, and nothing reads
+// the row after it settles, so keeping it would only leave it for the retention prune. The delete is in the same write, and
+// it leaves a settled item alone, as the settle does. Every other item is settled and kept for the prune.
+func settleInboxItem(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	host string,
+	id int64,
+	result []byte,
+	settled time.Time,
+) (bool, error) {
+	cleared, err := queries.DeleteClearedInboxItem(ctx, sqlcgen.DeleteClearedInboxItemParams{
+		Host: host, ID: id,
+		GitKind:  int64(fleetv1.WorkKind_WORK_KIND_GIT),
+		FileKind: int64(fleetv1.WorkKind_WORK_KIND_FILE),
+	})
+	if err != nil {
+		return false, fmt.Errorf("clear inbox item: %w", err)
+	}
+	if cleared > 0 {
+		return true, nil
+	}
+	rows, err := queries.SettleInboxItem(ctx, sqlcgen.SettleInboxItemParams{
+		Settled: settled.Unix(), Result: result, Host: host, ID: id,
+	})
+	if err != nil {
+		return false, fmt.Errorf("settle inbox item: %w", err)
 	}
 	return rows > 0, nil
 }
@@ -274,13 +300,11 @@ func (s *Store) SettleWorks(ctx context.Context, settles []Settle) ([]Settled, e
 			if convErr != nil {
 				return fmt.Errorf("read inbox item %d of %s: %w", settle.ID, settle.Host, convErr)
 			}
-			rows, settleErr := queries.SettleInboxItem(ctx, sqlcgen.SettleInboxItemParams{
-				Settled: settle.At.Unix(), Result: settle.Result, Host: settle.Host, ID: settle.ID,
-			})
+			settled, settleErr := settleInboxItem(ctx, queries, settle.Host, settle.ID, settle.Result, settle.At)
 			if settleErr != nil {
 				return fmt.Errorf("settle inbox item %d of %s: %w", settle.ID, settle.Host, settleErr)
 			}
-			results = append(results, Settled{Item: item, Settled: rows > 0})
+			results = append(results, Settled{Item: item, Settled: settled})
 		}
 		return nil
 	})
