@@ -41,30 +41,44 @@ SELECT CAST(COALESCE(MIN(seq), 0) AS INTEGER) AS seq FROM events;
 -- name: EventPageAfter :many
 SELECT seq, session_id, kind, at, payload, write_id, answered FROM events WHERE seq > ? ORDER BY seq LIMIT ?;
 
--- name: PruneEvents :exec
-DELETE FROM events WHERE events.at < ? AND events.seq < (SELECT MAX(newest.seq) FROM events AS newest);
+-- name: PruneEvents :execrows
+DELETE FROM events WHERE events.seq IN (
+    SELECT pruned.seq FROM events AS pruned
+    WHERE pruned.at < sqlc.arg(cutoff) AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+    LIMIT sqlc.arg(batch)
+);
+
+-- name: ListStaleEngineSessionIDs :many
+SELECT sessions.id FROM sessions
+WHERE sessions.kind = 'engine'
+  AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
+  AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
+ORDER BY sessions.id;
 
 -- name: DeleteStaleEngineText :exec
 DELETE FROM engine_text
-WHERE session_id IN (
+WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
+  AND session_id IN (
     SELECT sessions.id FROM sessions
     WHERE sessions.kind = 'engine'
       AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
       AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
-);
+  );
 
 -- name: DeleteStaleEnginePromptFailures :exec
 DELETE FROM engine_prompt_failed
-WHERE session_id IN (
+WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
+  AND session_id IN (
     SELECT sessions.id FROM sessions
     WHERE sessions.kind = 'engine'
       AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
       AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
-);
+  );
 
 -- name: DeleteStaleEngineSessions :exec
 DELETE FROM sessions
-WHERE sessions.kind = 'engine'
+WHERE sessions.id IN (SELECT value FROM json_each(sqlc.arg(ids)))
+  AND sessions.kind = 'engine'
   AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
   AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)));
 
@@ -3029,8 +3043,12 @@ SELECT * FROM host_inbox WHERE settled IS NULL ORDER BY host, id;
 -- name: ListUnsettledInboxAllByID :many
 SELECT * FROM host_inbox WHERE settled IS NULL ORDER BY id;
 
--- name: PruneSettledInbox :exec
-DELETE FROM host_inbox WHERE settled IS NOT NULL AND settled < sqlc.arg(cutoff);
+-- name: PruneSettledInbox :execrows
+DELETE FROM host_inbox WHERE host_inbox.id IN (
+    SELECT settled_items.id FROM host_inbox AS settled_items
+    WHERE settled_items.settled IS NOT NULL AND settled_items.settled < sqlc.arg(cutoff)
+    LIMIT sqlc.arg(batch)
+);
 
 -- name: InsertHostCall :one
 INSERT INTO epic_host_calls (epic, seq, call, key, host, started_at)

@@ -18,9 +18,14 @@ const (
 	EventSessionRemoved = "session_removed"
 )
 
-// EventRetention is how long SyncServer keeps events; older events are pruned, except the newest, so the largest
-// seq the log has stored is never lost.
+// EventRetention is how long the store keeps events: Prune deletes older events, except the newest, so the largest seq
+// the log has stored is never lost.
 const EventRetention = 14 * 24 * time.Hour
+
+// pruneBatch is the most rows one write of the prune deletes from events or settled inbox items, and the most stale
+// engine sessions one write of the prune removes with their rows (see prune). Each batch is its own write transaction,
+// so no write holds the writer for more than one batch.
+const pruneBatch = 500
 
 // removedPayload is the fixed payload of a session_removed event.
 const removedPayload = "{}"
@@ -119,12 +124,10 @@ func (s *Store) SyncPane(ctx context.Context, server string, pane Pane, now time
 	})
 }
 
-// SyncServer syncs every pane of one tmux server under host, removes the rows of host on that server whose id is
-// absent from panes, prunes events older than EventRetention, except the newest event, and removes each engine session
-// that has no event at or after the same cutoff, with its unfinished text. A live engine session, as SetEngineLive
-// reports, is kept with its text. The removal appends no event. Rows of other hosts, and of other servers, are kept.
+// SyncServer syncs every pane of one tmux server under host, and removes the rows of host on that server whose id is
+// absent from panes, with one session_removed event each. Rows of other hosts, and of other servers, are kept. It does
+// not prune: Prune does, from the tidy, so a sync writes the rows of its own panes and nothing else.
 func (s *Store) SyncServer(ctx context.Context, host, server string, panes []Pane, now time.Time) error {
-	live := s.engineLiveIDs()
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		present := make(map[string]bool, len(panes))
 		for _, pane := range panes {
@@ -150,53 +153,136 @@ func (s *Store) SyncServer(ctx context.Context, host, server string, panes []Pan
 				return appendErr
 			}
 		}
-		return pruneRetention(ctx, queries, now, live)
+		return nil
 	})
 }
 
-// Prune runs the retention prune of SyncServer without a pane sync: it prunes events older than EventRetention, except
-// the newest, and the inbox items settled before the same cutoff, and removes each engine session with no event at or
-// after the cutoff and no live id, with its unfinished text. orreryd calls it on its own timer, since no tmux tidy runs
-// the prune any more.
+// Prune is the retention prune, which orreryd's tidy runs on its timer. It deletes events older than EventRetention,
+// except the newest, and the inbox items settled before the same cutoff. It removes each engine session with no event
+// at or after the cutoff and no live id, with its unfinished text and failure markers. An inbox item that no Result has
+// settled is never pruned. The deletes run in batches of pruneBatch rows (see prune).
 func (s *Store) Prune(ctx context.Context, now time.Time) error {
-	live := s.engineLiveIDs()
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		return pruneRetention(ctx, queries, now, live)
-	})
+	return s.prune(ctx, now, pruneBatch, nil)
 }
 
-// pruneRetention prunes events older than EventRetention and the inbox items settled before the same cutoff, then
-// removes each engine session with no event at or after the same cutoff and no id in live, with its unfinished text and
-// failure markers. An inbox item that no Result has settled is never pruned.
-func pruneRetention(ctx context.Context, queries *sqlcgen.Queries, now time.Time, live []string) error {
+// prune is Prune with batch rows to a write. afterCandidates, when set, runs once after the stale engine sessions are
+// read and before any of them is deleted. It is the seam a test uses to change a candidate between its read and its
+// delete (see PruneInBatches).
+//
+// The events are deleted in batches, each batch its own write, until a batch deletes fewer than batch rows; the settled
+// inbox items likewise. The stale engine sessions are read on the read pool first, so a prune that finds none makes no
+// write for them. Each batch of them is then deleted in a write of its own (deleteStaleEngine).
+func (s *Store) prune(ctx context.Context, now time.Time, batch int, afterCandidates func()) error {
+	if batch < 1 {
+		return fmt.Errorf("prune batch of %d rows: must be at least 1", batch)
+	}
 	cutoff := now.Add(-EventRetention).Unix()
-	if err := queries.PruneEvents(ctx, cutoff); err != nil {
+	limit := int64(batch)
+	if err := s.pruneBatches(ctx, limit, func(queries *sqlcgen.Queries) (int64, error) {
+		return queries.PruneEvents(ctx, sqlcgen.PruneEventsParams{Cutoff: cutoff, Batch: limit})
+	}); err != nil {
 		return fmt.Errorf("prune events: %w", err)
 	}
-	if err := queries.PruneSettledInbox(ctx, cutoff); err != nil {
+	if err := s.pruneBatches(ctx, limit, func(queries *sqlcgen.Queries) (int64, error) {
+		return queries.PruneSettledInbox(ctx, sqlcgen.PruneSettledInboxParams{Cutoff: cutoff, Batch: limit})
+	}); err != nil {
 		return fmt.Errorf("prune settled inbox items: %w", err)
 	}
-	liveJSON, err := json.Marshal(live)
+	return s.pruneStaleEngine(ctx, cutoff, batch, afterCandidates)
+}
+
+// pruneBatches runs del in a write of its own, again and again, until a write deletes fewer than batch rows. A write
+// that fails ends the loop with its error.
+func (s *Store) pruneBatches(ctx context.Context, batch int64, del func(*sqlcgen.Queries) (int64, error)) error {
+	for {
+		var deleted int64
+		if err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+			n, err := del(queries)
+			deleted = n
+			return err
+		}); err != nil {
+			return err
+		}
+		if deleted < batch {
+			return nil
+		}
+	}
+}
+
+// pruneStaleEngine removes each engine session with no event at or after cutoff and no live id, with its engine_text
+// and engine_prompt_failed rows. The candidates are read once, on the read pool, and afterCandidates runs after that
+// read. The candidates are then deleted batch by batch, each batch in its own write (deleteStaleEngine). A prune that
+// finds no candidate makes no write for them.
+func (s *Store) pruneStaleEngine(ctx context.Context, cutoff int64, batch int, afterCandidates func()) error {
+	live, err := s.liveArg()
 	if err != nil {
-		return fmt.Errorf("encode live engine sessions: %w", err)
+		return err
 	}
-	// Engine text and failure markers go first: their deletes select engine sessions that the session delete removes.
-	if err = queries.DeleteStaleEngineText(ctx, sqlcgen.DeleteStaleEngineTextParams{
-		Cutoff: cutoff, Live: string(liveJSON),
-	}); err != nil {
-		return fmt.Errorf("delete stale engine text: %w", err)
+	candidates, err := sqlcgen.New(s.read).ListStaleEngineSessionIDs(ctx, sqlcgen.ListStaleEngineSessionIDsParams{
+		Cutoff: cutoff, Live: live,
+	})
+	if err != nil {
+		return fmt.Errorf("list stale engine sessions: %w", err)
 	}
-	if err = queries.DeleteStaleEnginePromptFailures(ctx, sqlcgen.DeleteStaleEnginePromptFailuresParams{
-		Cutoff: cutoff, Live: string(liveJSON),
-	}); err != nil {
-		return fmt.Errorf("delete stale engine prompt failures: %w", err)
+	if afterCandidates != nil {
+		afterCandidates()
 	}
-	if err = queries.DeleteStaleEngineSessions(ctx, sqlcgen.DeleteStaleEngineSessionsParams{
-		Cutoff: cutoff, Live: string(liveJSON),
-	}); err != nil {
-		return fmt.Errorf("delete stale engine sessions: %w", err)
+	return s.deleteStaleEngineBatches(ctx, cutoff, candidates, batch)
+}
+
+// deleteStaleEngineBatches deletes the candidates batch at a time, each batch in its own write (deleteStaleEngine).
+func (s *Store) deleteStaleEngineBatches(ctx context.Context, cutoff int64, candidates []string, batch int) error {
+	for start := 0; start < len(candidates); start += batch {
+		end := min(start+batch, len(candidates))
+		if err := s.deleteStaleEngine(ctx, cutoff, candidates[start:end]); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// deleteStaleEngine deletes the engine sessions ids in one write: the engine_text and engine_prompt_failed rows of each,
+// then its sessions row. Each statement re-checks in its own SQL that the session still has no event at or after cutoff
+// and is not live. The live ids are read for this batch, before its write, so a session that became live after the
+// candidate read is kept, and one that gained an event is kept by the statements' own check.
+func (s *Store) deleteStaleEngine(ctx context.Context, cutoff int64, ids []string) error {
+	idsJSON, err := json.Marshal(ids)
+	if err != nil {
+		return fmt.Errorf("encode stale engine sessions: %w", err)
+	}
+	live, err := s.liveArg()
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		// Engine text and failure markers go first: their deletes select engine sessions that the session delete removes.
+		if err = queries.DeleteStaleEngineText(ctx, sqlcgen.DeleteStaleEngineTextParams{
+			Cutoff: cutoff, Live: live, Ids: string(idsJSON),
+		}); err != nil {
+			return fmt.Errorf("delete stale engine text: %w", err)
+		}
+		if err = queries.DeleteStaleEnginePromptFailures(ctx, sqlcgen.DeleteStaleEnginePromptFailuresParams{
+			Cutoff: cutoff, Live: live, Ids: string(idsJSON),
+		}); err != nil {
+			return fmt.Errorf("delete stale engine prompt failures: %w", err)
+		}
+		if err = queries.DeleteStaleEngineSessions(ctx, sqlcgen.DeleteStaleEngineSessionsParams{
+			Cutoff: cutoff, Live: live, Ids: string(idsJSON),
+		}); err != nil {
+			return fmt.Errorf("delete stale engine sessions: %w", err)
+		}
+		return nil
+	})
+}
+
+// liveArg returns the ids of the live engine sessions, as SetEngineLive gives them, as the JSON array the prune's
+// statements take. It reads them at the call, so each batch sees the sessions live when it runs.
+func (s *Store) liveArg() (string, error) {
+	data, err := json.Marshal(s.engineLiveIDs())
+	if err != nil {
+		return "", fmt.Errorf("encode live engine sessions: %w", err)
+	}
+	return string(data), nil
 }
 
 // syncPane upserts one pane's row and appends its events. A new row appends session_added, then one

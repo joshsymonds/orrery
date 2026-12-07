@@ -72,9 +72,9 @@ type Store struct {
 	accountAdded atomic.Pointer[func(account string)]
 }
 
-// SetEngineLive sets the function that SyncServer's prune calls, once per run, for the ids of the engine
-// sessions that are live. The prune keeps those sessions and their engine text. It is safe to call while
-// SyncServer runs on other goroutines.
+// SetEngineLive sets the function that Prune calls for the ids of the engine sessions that are live, each time it reads
+// them: before its candidate read, and again before each batch of its deletes. The prune keeps those sessions and their
+// engine text. It is safe to call while Prune runs on other goroutines.
 func (s *Store) SetEngineLive(live func() []string) {
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
