@@ -23,7 +23,8 @@ type ToldMark struct {
 // exactly one of DesignEpic, DesignContract, DesignQuestion and DesignStep, and none of the others. Host is the orrery
 // name of the pane's host, set with Pane and only with Pane. Time is the unix second the notice was recorded. Due is the
 // unix millisecond its phase timer runs out, 0 for none. Phase and SourceKind are stored as given; the store does not
-// interpret them. A non-nil Told is not stored: PutNotice applies it, and the rows Notices returns carry none.
+// interpret them. AlertID is the id of the alert the notice is about, empty for none. A non-nil Told is not stored:
+// PutNotice applies it, and the rows Notices returns carry none.
 type NoticeRow struct {
 	ID             int64
 	Host           string
@@ -44,6 +45,7 @@ type NoticeRow struct {
 	DesignContract string
 	DesignQuestion string
 	DesignStep     string
+	AlertID        string
 	Told           *ToldMark
 }
 
