@@ -59,7 +59,7 @@ func (s *Store) PutNotice(ctx context.Context, row NoticeRow) error {
 			Due: row.Due, DelayServed: row.DelayServed, WatchLogged: row.WatchLogged, SourceKind: row.SourceKind,
 			Source: row.Source, Silent: row.Silent, Epic: row.Epic, Host: row.Host,
 			Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
-			DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
+			DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep, AlertID: row.AlertID,
 		}); err != nil {
 			return fmt.Errorf("put notice %d: %w", row.ID, err)
 		}
@@ -138,7 +138,7 @@ func (s *Store) Notices(ctx context.Context) ([]NoticeRow, error) {
 			Phase: row.Phase, Due: row.Due, DelayServed: row.DelayServed, WatchLogged: row.WatchLogged,
 			SourceKind: row.SourceKind, Source: row.Source, Silent: row.Silent, Epic: row.Epic,
 			Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
-			DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
+			DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep, AlertID: row.AlertID,
 		})
 	}
 	return out, nil
