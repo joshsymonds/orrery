@@ -126,8 +126,9 @@ func (n *NodeChecks) readoptUnlaunched(ctx context.Context, host hostexec.Host, 
 	n.drive(ctx, repo, check)
 }
 
-// readoptGranted readopts the gate of check under its stored grant on host, and records its end as drive does (see
-// record). A gate that detaches again records nothing, so the next restart readopts it.
+// readoptGranted readopts the gate of check under its stored grant on host, and records its end as drive does: with the
+// Go module path of repo on host as the end's module (RepositoryModule), and the end stored (see drive and record). A gate
+// that detaches again records nothing, so the next restart readopts it.
 func (n *NodeChecks) readoptGranted(
 	ctx context.Context, host hostexec.Host, hostName, repo string, check store.NodeCheck,
 ) {
@@ -136,6 +137,9 @@ func (n *NodeChecks) readoptGranted(
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
 		return
 	}
+	// The check has ended, so its module is read even when ctx has ended, as drive reads it: a read cut short would store
+	// no module for a repository that has one.
+	end.Module = RepositoryModule(context.WithoutCancel(ctx), host, repo)
 	n.record(ctx, check.ID, end)
 }
 
