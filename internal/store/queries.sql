@@ -3007,6 +3007,9 @@ SELECT * FROM host_inbox WHERE host = ? AND kind = ? ORDER BY id;
 -- name: MarkInboxTaken :exec
 UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ?;
 
+-- name: ClaimInboxItem :exec
+UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ? AND taken IS NULL AND settled IS NULL;
+
 -- name: SettleInboxItem :execrows
 UPDATE host_inbox SET settled = ?, result = ? WHERE host = ? AND id = ? AND settled IS NULL;
 
