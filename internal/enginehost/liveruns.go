@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,11 +31,13 @@ type LiveRun struct {
 }
 
 // liveRunEntry is a gate registered in a LiveRuns: its LiveRun, the hostexec.Host it runs on, and stop, which closes
-// when the gate is unregistered and ends its watch.
+// when the gate is unregistered and ends its watch. logger is the logger the registration was made with, which logs the
+// reads Live makes of the run's live file.
 type liveRunEntry struct {
 	LiveRun
-	exec hostexec.Host
-	stop chan struct{}
+	exec   hostexec.Host
+	stop   chan struct{}
+	logger *slog.Logger
 }
 
 // LiveRuns keeps the runs that are live on the engine's hosts, so that the exceptional-run watch can read each one's
@@ -53,10 +56,52 @@ func NewLiveRuns(report func(grant, machine string)) *LiveRuns {
 }
 
 // Live returns the live run that holds grant, and whether one does. It reads the run's newest output and its key lines
-// as they stand when the call is made.
-func (*LiveRuns) Live(_ context.Context, _ string) (LiveRun, bool) {
-	// Stub: no run is live until the exceptional-run watch is built.
-	return LiveRun{}, false
+// as they stand when the call is made, from the live file in the run's holder directory. A grant no gate registered is
+// not live. A live file that is missing, or that fails to read or parse, is logged unless it is missing, and the run is
+// live with no output.
+func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
+	if l == nil {
+		return LiveRun{}, false
+	}
+	l.mu.Lock()
+	entry, ok := l.runs[grant]
+	var run LiveRun
+	var exec hostexec.Host
+	var logger *slog.Logger
+	if ok {
+		run = entry.LiveRun
+		exec = entry.exec
+		logger = entry.logger
+	}
+	l.mu.Unlock()
+	if !ok {
+		return LiveRun{}, false
+	}
+	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
+	defer cancel()
+	live, err := hostexec.ReadLive(readCtx, exec, run.Dir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			logger.WarnContext(ctx, "live run output not read", "dir", run.Dir, "err", err)
+		}
+		return run, true
+	}
+	run.Newest = liveNewest(live.Stdout, live.Stderr)
+	run.KeyLines = live.KeyLines
+	return run, true
+}
+
+// liveNewest returns the newest output of a run: its stdout tail, then its stderr tail, each headed by a line that names
+// its stream. A tail that is empty is left out with its header.
+func liveNewest(stdout, stderr string) string {
+	var sections []string
+	if stdout != "" {
+		sections = append(sections, "stdout:\n"+stdout)
+	}
+	if stderr != "" {
+		sections = append(sections, "stderr:\n"+stderr)
+	}
+	return strings.Join(sections, "\n")
 }
 
 // watchLive registers the gate of grant, which runs on host, named hostName, in its holder directory dir, with run.Live
@@ -83,8 +128,12 @@ func (l *LiveRuns) register(
 	if after == nil {
 		after = time.After
 	}
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	entry := &run
 	entry.stop = make(chan struct{})
+	entry.logger = logger
 	l.mu.Lock()
 	l.runs[run.Grant] = entry
 	l.mu.Unlock()
