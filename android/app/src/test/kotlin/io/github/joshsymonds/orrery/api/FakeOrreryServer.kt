@@ -57,6 +57,34 @@ sealed interface Reply {
 
     /** A Connect server stream: each of [messages] as a message envelope, then the stream ends with [end]. */
     class Stream(val messages: List<MessageLite>, val end: StreamEnd) : Reply
+
+    /** A Connect server stream the test feeds while it is open: see [LiveStream]. */
+    class Live(val stream: LiveStream) : Reply
+}
+
+/**
+ * A server stream the test feeds while it is open, from [FakeOrreryServer.live]: each message [push]ed goes out as the
+ * stream's next envelope, and [end] or [fail] ends it. Until it ends, the stream only waits for its client, as a held
+ * stream does.
+ */
+class LiveStream {
+    /** What the stream sends next: a message, or the [StreamEnd.Clean] or [StreamEnd.Error] that ends it. */
+    internal val outbound = LinkedBlockingQueue<Any>()
+
+    /** Sends [message] as the stream's next message. */
+    fun push(message: MessageLite) {
+        outbound.add(message)
+    }
+
+    /** Ends the stream without error. */
+    fun end() {
+        outbound.add(StreamEnd.Clean)
+    }
+
+    /** Ends the stream with the Connect error [code] and [message]. */
+    fun fail(code: Code, message: String = "") {
+        outbound.add(StreamEnd.Error(code, message))
+    }
 }
 
 /** How a [Reply.Stream] ends. */
@@ -169,6 +197,13 @@ class FakeOrreryServer : AutoCloseable {
         routes[procedure] = script
     }
 
+    /** Answers [procedure] with a stream the test feeds, and returns the [LiveStream] the test pushes into. */
+    fun live(procedure: String): LiveStream {
+        val stream = LiveStream()
+        route(procedure) { Reply.Live(stream) }
+        return stream
+    }
+
     /**
      * Closes the server. Closing a test's last open server ends the test's work first: it waits, the server still
      * answering, for the test's BackgroundWork to finish, and fails naming any the test left running.
@@ -220,6 +255,7 @@ class FakeOrreryServer : AutoCloseable {
                 send(exchange, reply.code.httpStatus(), "application/json", json.toString().toByteArray(Charsets.UTF_8))
             }
             is Reply.Stream -> stream(exchange, reply, holding)
+            is Reply.Live -> feed(exchange, reply.stream, holding)
         }
     }
 
@@ -250,6 +286,44 @@ class FakeOrreryServer : AutoCloseable {
                 }
                 StreamEnd.Held -> holdUntilClientCloses(exchange, body, ByteArray(0), holding)
                 is StreamEnd.HeldWith -> holdUntilClientCloses(exchange, body, end.keepalive.toByteArray(), holding)
+            }
+        }
+    }
+
+    /**
+     * Answers 200 with a stream the test feeds: each message pushed into [stream] goes out as it is pushed, until the test
+     * ends it or its client closes the connection. Its headers say it holds, so it is not work in flight.
+     */
+    private fun feed(exchange: HttpExchange, stream: LiveStream, holding: AtomicBoolean) {
+        exchange.responseHeaders.add("Content-Type", STREAM_CONTENT_TYPE)
+        exchange.responseHeaders.add(FAKE_STREAM_HEADER, STREAM_HOLDS)
+        exchange.sendResponseHeaders(200, 0)
+        exchange.responseBody.use { body ->
+            // Once its headers are out, the stream only waits for the test: no longer work in flight.
+            if (holding.compareAndSet(false, true)) busy.decrementAndGet()
+            val port = exchange.remoteAddress.port
+            try {
+                while (true) {
+                    when (val next = stream.outbound.poll(HELD_STREAM_INTERVAL_MILLIS, TimeUnit.MILLISECONDS)) {
+                        null -> if (!Quiescence.clientConnectionOpen(port)) return
+                        is MessageLite -> body.writeEnvelope(ENVELOPE_MESSAGE_FLAG, next.toByteArray())
+                        StreamEnd.Clean -> {
+                            body.writeEnvelope(ENVELOPE_END_FLAG, "{}".toByteArray(Charsets.UTF_8))
+                            return
+                        }
+                        is StreamEnd.Error -> {
+                            val json = JSONObject().put(
+                                "error",
+                                JSONObject().put("code", next.code.codeName).put("message", next.message),
+                            )
+                            body.writeEnvelope(ENVELOPE_END_FLAG, json.toString().toByteArray(Charsets.UTF_8))
+                            return
+                        }
+                        else -> error("a live stream sends messages and its ends, not $next")
+                    }
+                }
+            } catch (e: IOException) {
+                // The client closed the connection, so the stream ends with it, as a held stream's does.
             }
         }
     }

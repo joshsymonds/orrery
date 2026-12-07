@@ -142,7 +142,7 @@ fun Dock(
                     val answer = callOrNull { client.sendKeys(id, paneHost, listOf(ESCAPE), null) }
                     note = when (answer) {
                         null -> INTERRUPT_FAILED
-                        KeysResult.Queued -> DockLines.queued
+                        is KeysResult.Queued -> DockLines.queued
                         KeysResult.Sent, KeysResult.PromptChanged -> null
                     }
                 }

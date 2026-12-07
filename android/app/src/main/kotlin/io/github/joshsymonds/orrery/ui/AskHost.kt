@@ -195,7 +195,7 @@ private fun keyOf(target: AskTarget): String = when (target) {
 /** Sends the answer: a pane's digit with its question hash, a session's option by its label. True when the server took it. */
 private fun answerCall(client: OrreryClient, target: AskTarget, n: Int): Boolean = when (target) {
     is PaneTarget -> when (client.sendKeys(target.id, target.host, listOf("$n"), target.questionHash)) {
-        KeysResult.Sent, KeysResult.Queued -> true
+        KeysResult.Sent, is KeysResult.Queued -> true
         KeysResult.PromptChanged -> false
     }
     is HeadlessTarget -> {
