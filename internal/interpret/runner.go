@@ -148,6 +148,7 @@ type Store interface {
 	EndOpenHostCalls(ctx context.Context, reason string, at time.Time) error
 	LedgerRepository(ctx context.Context, epic string) (string, error)
 	OpenFailureItems(ctx context.Context, repository string) ([]store.FailureItem, error)
+	ReleaseOrphanedBriefs(ctx context.Context, epic string) ([]store.EvidenceRun, error)
 }
 
 // Checks runs the check of a gate or command node run under a holder, once per id. *enginehost.NodeChecks satisfies it.
@@ -164,6 +165,12 @@ type Evidence interface {
 	) (store.EvidenceRun, error)
 }
 
+// Gatherers is woken for an epic whose gathering runs the stall check sent back to waiting, so a gatherer takes them.
+// *enginehost.Gatherers satisfies it.
+type Gatherers interface {
+	Wake(ctx context.Context, epic string)
+}
+
 // Steps starts the read-only step of an agent node run. *enginehost.Steps satisfies it.
 type Steps interface {
 	Start(ctx context.Context, start enginehost.StepStart) (string, error)
@@ -171,9 +178,10 @@ type Steps interface {
 
 // The enginehost services satisfy the interfaces a Config takes for them.
 var (
-	_ Checks   = (*enginehost.NodeChecks)(nil)
-	_ Evidence = (*enginehost.Evidence)(nil)
-	_ Steps    = (*enginehost.Steps)(nil)
+	_ Checks    = (*enginehost.NodeChecks)(nil)
+	_ Evidence  = (*enginehost.Evidence)(nil)
+	_ Gatherers = (*enginehost.Gatherers)(nil)
+	_ Steps     = (*enginehost.Steps)(nil)
 )
 
 // Planner is the planner the interpreter passes plan runs to and waits on at shutdown.
@@ -215,6 +223,9 @@ type Config struct {
 	Reviewers Reviewers
 	Ending    Ending
 	StateDir  string
+	// Gatherers is woken for an epic whose gathering runs nothing works on the stall check sends back to waiting (see
+	// Runner.releaseHeld). A nil Gatherers sends none back, since nothing would take them, so the stall names them.
+	Gatherers Gatherers
 	// Hosts resolves each epic's Host to the host its repository work runs on, which the build functions the Runner calls
 	// are given. A nil Hosts is hostexec.LocalHosts.
 	Hosts hostexec.Hosts
@@ -256,6 +267,7 @@ type Runner struct {
 	steps      Steps
 	reviewers  Reviewers
 	ending     Ending
+	gatherers  Gatherers
 	stateDir   string
 	hosts      hostexec.Hosts
 	controller string
@@ -307,8 +319,8 @@ const builtinEpic = "epic"
 func New(cfg Config) *Runner {
 	runner := &Runner{
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
-		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir,
-		hosts: cfg.Hosts, controller: cfg.Controller,
+		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, gatherers: cfg.Gatherers,
+		stateDir: cfg.StateDir, hosts: cfg.Hosts, controller: cfg.Controller,
 		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
 		kinds: map[string]kinds.Kind{

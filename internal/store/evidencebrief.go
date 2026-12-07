@@ -891,6 +891,35 @@ func (s *Store) UnservedBriefsOf(ctx context.Context, step string) ([]EvidenceRu
 	return runs, nil
 }
 
+// ReleaseOrphanedBriefs sends the gathering runs of epic that nothing works on back to waiting with no gatherer, in one
+// write, and returns them as stored, in the order they were filed. Those are the runs UnservedRun names as held: each
+// is held by a gatherer whose end is recorded, or by a step no gatherer is recorded under, and no capture in flight
+// answers it (ListUnservedEpicBriefs). The gatherer that held each stays among the run's earlier gatherers, with how it
+// ended, so the next gatherer reads that in the run's history (see BriefHistory). No current path leaves such a run, so
+// this is a backstop: no planner action moves a gathering run, and the gatherers take a waiting one.
+func (s *Store) ReleaseOrphanedBriefs(ctx context.Context, epic string) ([]EvidenceRun, error) {
+	var released []EvidenceRun
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		rows, err := queries.ListUnservedEpicBriefs(ctx, epic)
+		if err != nil {
+			return fmt.Errorf("list unserved briefs of epic %s: %w", epic, err)
+		}
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			if releaseErr := releaseBrief(ctx, queries, row.ID); releaseErr != nil {
+				return releaseErr
+			}
+			ids = append(ids, row.ID)
+		}
+		released, err = briefsOf(ctx, queries, ids)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return released, nil
+}
+
 // gathererProgressed reports whether the gatherer stored as row made progress: it reported progress, or a capture was
 // started for its step.
 func gathererProgressed(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.EvidenceGatherer) (bool, error) {

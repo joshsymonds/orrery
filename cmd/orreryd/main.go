@@ -2067,6 +2067,7 @@ func (h *sessionHost) startFlow(
 		Steps:      h.steps,
 		Reviewers:  interpret.NewEpicReviewers(),
 		Ending:     st,
+		Gatherers:  h.gatherers,
 		StateDir:   stateDir,
 		Hosts:      hosts,
 		Controller: controller,

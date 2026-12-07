@@ -67,7 +67,9 @@ func (r *Runner) passStalls(ctx context.Context, candidates []stallable) {
 // so the next pass gives the plan run its turn. An epic that holds a standing wait is not idle, so it gets neither
 // trigger nor park: the wait is what it waits on, and once the wait ends the next pass judges it as any other idle epic.
 // An epic with no park in its slot whose open tasks are all held parked on their own task parks is waiting on the
-// planner's answer to those parks, so it is not idle either, on any pass (awaitingTaskParks).
+// planner's answer to those parks, so it is not idle either, on any pass (awaitingTaskParks). An idle epic that holds a
+// gathering run nothing works on has those runs sent back to its gatherers instead (releaseHeld), when the Runner has
+// gatherers to wake, and is not judged for a stall in that pass.
 // amending reports whether one of the epic's amendments is checking or capturing. An epic with a host call under way is
 // not judged at all: it waits on that call, and the call's end decides it (see driveHost). The call is read before the
 // flow, so a call that ended has its work's writes in the flow read after it.
@@ -90,7 +92,39 @@ func (r *Runner) stallCheck(ctx context.Context, candidate stallable, amending b
 	if !stallIdle(flow, amending) {
 		return nil
 	}
+	if r.gatherers != nil && slices.ContainsFunc(flow.Underway.Unserved, heldGathering) {
+		return r.releaseHeld(ctx, epic)
+	}
 	return r.stallOf(ctx, flow)
+}
+
+// heldGathering reports whether run, a run nothing works on, is a gathering run an ended gatherer holds, not one that
+// waits.
+func heldGathering(run store.UnservedRun) bool {
+	return !run.Waiting
+}
+
+// releaseHeld sends the gathering runs of epic that nothing works on back to waiting
+// (store.Store.ReleaseOrphanedBriefs) and wakes the epic's gatherers, which take them. No planner action writes a
+// gathering run, so a stall that named them would wake the planner for a move it does not have. The gatherer that held
+// each stays in the run's history with how it ended, which the next gatherer reads. The epic is not judged for a stall
+// in this pass: its runs now wait for the gatherer the wake starts, so they are under way, and a later pass reads them
+// as waiting for a gatherer, which a failed start makes idle and names in the stall cause (see waitingLines).
+func (r *Runner) releaseHeld(ctx context.Context, epic string) error {
+	released, err := r.store.ReleaseOrphanedBriefs(ctx, epic)
+	if err != nil {
+		return fmt.Errorf("send the gathering runs of epic %s back to waiting: %w", epic, err)
+	}
+	if len(released) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(released))
+	for _, run := range released {
+		ids = append(ids, run.ID)
+	}
+	r.logger.WarnContext(ctx, "gathering runs nothing worked on sent back to waiting", "epic", epic, "runs", ids)
+	r.gatherers.Wake(ctx, epic)
+	return nil
 }
 
 // stallOf judges the idle epic whose rows are flow, as stallCheck gives.
