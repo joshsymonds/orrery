@@ -91,15 +91,15 @@ func (w *sessionWatch) older(
 // answered as a failed session read is.
 func olderAnswer(
 	ctx context.Context,
-	w *sessionWatch,
+	watch *sessionWatch,
 	newest []keptItem,
 	more bool,
 ) ([]*v1.ConversationItem, int64, bool, error) {
 	items, oldest := olderItems(newest)
-	if err := withStepFacts(ctx, w.reader, items); err != nil {
+	if err := withStepFacts(ctx, watch.reader, items); err != nil {
 		return nil, 0, false, sessionReadError(err)
 	}
-	if err := withClientMessages(ctx, w.reader, w.id, items); err != nil {
+	if err := withClientMessages(ctx, watch.reader, watch.id, items); err != nil {
 		return nil, 0, false, sessionReadError(err)
 	}
 	return items, oldest, more, nil

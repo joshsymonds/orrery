@@ -40,9 +40,9 @@ func insertClientMessages(t *testing.T, path string, messages ...clientMessage) 
 		}
 	})
 	for n, m := range messages {
-		if _, err := db.ExecContext(t.Context(),
-			`INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work)
-			 VALUES (?, 'device-1', ?, ?, ?, x'', ?, 'sent', ?, '', '', NULL)`,
+		query := `INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, ` +
+			`state_at, code, reason, work) VALUES (?, 'device-1', ?, ?, ?, x'', ?, 'sent', ?, '', '', NULL)`
+		if _, err := db.ExecContext(t.Context(), query,
 			m.id, n+1, m.kind, m.target, eventAt, eventAt,
 		); err != nil {
 			t.Fatalf("insert client message %s: %v", m.id, err)
@@ -83,6 +83,7 @@ func TestSessionPromptItemCarriesMessage(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	t.Run("WatchConversation", func(t *testing.T) {
+		t.Parallel()
 		stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 10))
 		if got := stream.next(t).GetItems(); !sameItems(got, want) {
 			t.Fatalf("WatchConversation items = %v, want %v", got, want)
@@ -90,6 +91,7 @@ func TestSessionPromptItemCarriesMessage(t *testing.T) {
 	})
 
 	t.Run("Older", func(t *testing.T) {
+		t.Parallel()
 		resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
 			Id: eventEngine, Before: math.MaxInt64, Limit: 10,
 		}))
