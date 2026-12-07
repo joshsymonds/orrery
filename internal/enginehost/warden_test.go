@@ -199,10 +199,19 @@ func (o *wardenFakeOwner) told() []wardenTell {
 }
 
 // wardenFakeStore is the store of the warden tests: each epic is in a repository at a stored base, on the host
-// epic-box, and holds no open step. It records the command runs it is asked for, and holds none.
+// epic-box, and holds no open step. It records the command runs it is asked for, and returns the history seeded for
+// each command key, newest first, up to the limit asked.
 type wardenFakeStore struct {
 	mu       sync.Mutex
 	commands []wardenCommandRuns
+	history  map[string][]store.ProcessRun
+}
+
+// seed sets the history CommandRuns returns for commandKey to runs, newest first.
+func (s *wardenFakeStore) seed(commandKey string, runs ...store.ProcessRun) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.history[commandKey] = runs
 }
 
 // wardenCommandRuns is one CommandRuns the warden's store was asked for: the repository, the command key and the limit.
@@ -227,14 +236,51 @@ func (*wardenFakeStore) OpenSteps(context.Context) ([]store.StepRow, error) {
 	return nil, nil
 }
 
-// CommandRuns records the command runs it is asked for and returns none.
+// CommandRuns records the command runs it is asked for, and returns the history seeded for the key, up to limit.
 func (s *wardenFakeStore) CommandRuns(
 	_ context.Context, repository, commandKey string, limit int,
 ) ([]store.ProcessRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.commands = append(s.commands, wardenCommandRuns{repository: repository, commandKey: commandKey, limit: limit})
-	return nil, nil
+	runs := s.history[commandKey]
+	return slices.Clone(runs[:min(limit, len(runs))]), nil
+}
+
+// wardenFakeLive holds the live runs of the warden tests, by grant: the newest line and key lines each reports. A grant
+// with no entry is no live run.
+type wardenFakeLive struct {
+	mu   sync.Mutex
+	runs map[string]LiveRun
+}
+
+// Live returns the live run that holds grant, as the fake holds it.
+func (l *wardenFakeLive) Live(_ context.Context, grant string) (LiveRun, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	run, ok := l.runs[grant]
+	return run, ok
+}
+
+// wardenFakeTasks records the exceptional runs the warden hands to their tasks' orchestrators.
+type wardenFakeTasks struct {
+	mu   sync.Mutex
+	runs []ExceptionalRun
+}
+
+// Exceptional records the run it is handed and rules on nothing.
+func (t *wardenFakeTasks) Exceptional(_ context.Context, run ExceptionalRun) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.runs = append(t.runs, run)
+	return nil
+}
+
+// handed returns the exceptional runs handed to the tasks, in order.
+func (t *wardenFakeTasks) handed() []ExceptionalRun {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Clone(t.runs)
 }
 
 // wardenFakeSteps is the steps of the warden tests. A started step ends with the row queued for it, or with the row the
@@ -316,11 +362,14 @@ func wardenDoneRow(result string) store.StepRow {
 
 // wardenTestFakes are the fakes a warden under test acts on and reads from.
 type wardenTestFakes struct {
-	broker    *wardenFakeBroker
-	captures  *wardenFakeCaptures
-	gatherers *wardenFakeGatherers
-	owner     *wardenFakeOwner
-	steps     *wardenFakeSteps
+	broker      *wardenFakeBroker
+	captures    *wardenFakeCaptures
+	gatherers   *wardenFakeGatherers
+	owner       *wardenFakeOwner
+	steps       *wardenFakeSteps
+	wardenStore *wardenFakeStore
+	live        *wardenFakeLive
+	tasks       *wardenFakeTasks
 }
 
 // newWardenTest returns a warden over fakes whose host box has a capture running for epic-a, and requests req-1
@@ -350,10 +399,13 @@ func newWardenTest(t *testing.T) (*Warden, *wardenTestFakes) {
 				},
 			},
 		},
-		captures:  &wardenFakeCaptures{},
-		gatherers: &wardenFakeGatherers{},
-		owner:     &wardenFakeOwner{},
-		steps:     newWardenFakeSteps(),
+		captures:    &wardenFakeCaptures{},
+		gatherers:   &wardenFakeGatherers{},
+		owner:       &wardenFakeOwner{},
+		steps:       newWardenFakeSteps(),
+		wardenStore: &wardenFakeStore{history: map[string][]store.ProcessRun{}},
+		live:        &wardenFakeLive{runs: map[string]LiveRun{}},
+		tasks:       &wardenFakeTasks{},
 	}
 	w := NewWarden(WardenConfig{
 		Broker:    f.broker,
@@ -361,13 +413,15 @@ func newWardenTest(t *testing.T) (*Warden, *wardenTestFakes) {
 		Gatherers: f.gatherers,
 		Owner:     f.owner,
 		Steps:     f.steps,
-		Store:     &wardenFakeStore{},
+		Store:     f.wardenStore,
 		HostLoad: func(context.Context, string) (node.Load, error) {
 			return node.Load{LoadPercent: 150, MemoryPercent: 50}, nil
 		},
 		Getenv: wardenTestGetenv(t),
 		Now:    wardenTestTime,
 		After:  func(time.Duration) <-chan time.Time { return make(chan time.Time) },
+		Tasks:  f.tasks,
+		Live:   f.live,
 	})
 	return w, f
 }

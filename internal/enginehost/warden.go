@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -91,11 +92,18 @@ type WardenStore interface {
 	CommandRuns(ctx context.Context, repository, commandKey string, limit int) ([]store.ProcessRun, error)
 }
 
+// WardenLive is the part of the live runs the warden reads a granted run's newest output and key lines from: Live
+// returns the live run that holds grant, and whether one does. *LiveRuns satisfies it.
+type WardenLive interface {
+	Live(ctx context.Context, grant string) (LiveRun, bool)
+}
+
 // WardenConfig is what a Warden runs with. Broker, Captures, Gatherers, Owner, Steps and Store are the parts it acts on
 // and reads from. HostLoad reads the load of a host, and Getenv reads an environment variable. Now stamps the wake that
 // starts a step after wakes merged while one ran, and After returns the channel a subscription that failed is tried
-// again after, nil being time.After. Logger receives the warden's messages. Tasks carries out the rulings on
-// exceptional runs, Live reads the runs live on the hosts, and Hosts resolves the host names a move may name.
+// again after, nil being time.After. Logger receives the warden's messages. Tasks carries out the rulings on exceptional
+// runs that name a task, Live reads the runs live on the hosts, and Hosts resolves the host names a move may name. A nil
+// Live reads no run as live, and a nil Tasks rules on no run that names a task.
 type WardenConfig struct {
 	Broker    WardenBroker
 	Captures  WardenCaptures
@@ -109,7 +117,7 @@ type WardenConfig struct {
 	After     func(time.Duration) <-chan time.Time
 	Logger    *slog.Logger
 	Tasks     ExceptionalTasks
-	Live      *LiveRuns
+	Live      WardenLive
 	Hosts     hostexec.Hosts
 }
 
@@ -329,9 +337,12 @@ func mergeWardenWakes(wakes []grants.WardenWake, now time.Time) grants.WardenWak
 }
 
 // runWake starts the warden's step for wake on host, with last as the outcome of the host's last choice, and carries
-// out its return. A wake with no epic waiting starts no step. A step that does not start keeps its failure as the
-// outcome.
+// out its return. An exceptional wake first hands its runs that name a task to their orchestrators, synchronously. A wake
+// with no epic waiting starts no step. A step that does not start keeps its failure as the outcome.
 func (w *Warden) runWake(ctx context.Context, host string, wake grants.WardenWake, last string) {
+	if wakeHas(wake, grants.WakeExceptional) {
+		w.handExceptional(ctx, host, w.read(ctx, host))
+	}
 	step, err := w.start(ctx, host, wake, last)
 	if err != nil {
 		w.logFailure(ctx, err, "start warden step", "host", host)
@@ -347,38 +358,40 @@ func (w *Warden) runWake(ctx context.Context, host string, wake grants.WardenWak
 	w.carry(ctx, host, step)
 }
 
-// start starts the warden's step for wake on host, in the repository of the epic of the host's longest-waiting request,
-// at that epic's stored base, on that epic's host. It returns the step's id, or "" when no request with an epic waits,
-// so there is no repository to read.
+// stepSite is where a warden step runs: the repository it reads, the revision it reads at, which is empty for HEAD, and
+// the host it runs on.
+type stepSite struct {
+	workspace string
+	revision  string
+	host      string
+}
+
+// start starts the warden's step for wake on host, at the site stepSite gives it, and returns the step's id, or "" when
+// the wake starts no step. The prompt holds the marked runs the warden rules on host.
 func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake, last string) (string, error) {
 	in := w.read(ctx, host)
-	epic, ok := wardenEpic(in.Board)
-	if !ok {
-		w.cfg.Logger.InfoContext(ctx, "warden wake with no epic waiting, so no step starts", "host", host)
-		return "", nil
-	}
-	row, err := w.cfg.Store.Epic(ctx, epic)
-	if err != nil {
-		return "", fmt.Errorf("epic %s of the warden of host %s: %w", epic, host, err)
-	}
-	epicHost, err := w.cfg.Store.EpicHost(ctx, epic)
-	if err != nil {
-		return "", fmt.Errorf("host of epic %s: %w", epic, err)
+	site, ok, err := w.stepSite(ctx, host, in.Board, wake)
+	if err != nil || !ok {
+		return "", err
 	}
 	agent, err := roles.AgentOr(w.cfg.Getenv, wardenAgentRole, wardenAgentFallback)
 	if err != nil {
 		return "", fmt.Errorf("agent of the warden: %w", err)
 	}
-	revision := row.StoredBase
-	if revision == "" {
-		revision = row.Base
-	}
 	in.Wake = wake
 	in.Last = last
+	in.Exceptional = w.ruledExceptional(ctx, host, in)
 	step, err := w.cfg.Steps.Start(ctx, StepStart{
-		Agent: agent, Prompt: WardenPrompt(in), Schema: wardenSchema, Workspace: row.Repository, Revision: revision,
-		ReadOnly: true, Task: wardenTaskPrefix + host, Host: epicHost, ReturnCheck: wardenReturnCheck(in.Board),
-		Unjudged: true,
+		Agent:       agent,
+		Prompt:      WardenPrompt(in),
+		Schema:      wardenSchema,
+		Workspace:   site.workspace,
+		Revision:    site.revision,
+		ReadOnly:    true,
+		Task:        wardenTaskPrefix + host,
+		Host:        site.host,
+		ReturnCheck: wardenReturnCheck(in.Board),
+		Unjudged:    true,
 	})
 	if err != nil {
 		if step == "" {
@@ -387,6 +400,78 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 		w.cfg.Logger.WarnContext(ctx, "warden step started with an error", "host", host, "step", step, "err", err)
 	}
 	return step, nil
+}
+
+// stepSite returns where the step for wake on host runs, and false when the wake starts no step. An exceptional wake with
+// a run the warden rules starts the step in that run's repository, whether or not a request waits: at the stored base
+// and on the host of the run's epic when it has one, and otherwise at HEAD on host. Any other wake starts its step in the
+// repository of the epic of the longest-waiting request, and starts none when no waiting request has an epic. An
+// exceptional wake with nothing for the warden to rule, and no other reason, starts none: the run it was woken for is
+// its task's to rule.
+func (w *Warden) stepSite(
+	ctx context.Context, host string, board grants.Board, wake grants.WardenWake,
+) (stepSite, bool, error) {
+	if wakeHas(wake, grants.WakeExceptional) {
+		if ruled := ruledRuns(board); len(ruled) > 0 {
+			site, err := w.runSite(ctx, host, ruled[0])
+			if err != nil {
+				return stepSite{}, false, err
+			}
+			return site, true, nil
+		}
+		if !slices.ContainsFunc(wake.Reasons, func(reason grants.WakeReason) bool {
+			return reason != grants.WakeExceptional
+		}) {
+			w.cfg.Logger.InfoContext(ctx, "exceptional wake with nothing to rule, so no step starts", "host", host)
+			return stepSite{}, false, nil
+		}
+	}
+	epic, ok := wardenEpic(board)
+	if !ok {
+		w.cfg.Logger.InfoContext(ctx, "warden wake with no epic waiting, so no step starts", "host", host)
+		return stepSite{}, false, nil
+	}
+	site, err := w.epicSite(ctx, host, epic)
+	if err != nil {
+		return stepSite{}, false, err
+	}
+	return site, true, nil
+}
+
+// runSite returns the site of the step that rules run, a run on host that no task rules: in the run's repository, at the
+// stored base of its epic on the epic's host when it has an epic, and otherwise at HEAD on host.
+func (w *Warden) runSite(ctx context.Context, host string, run grants.BoardRun) (stepSite, error) {
+	if run.Epic == "" {
+		return stepSite{workspace: run.Repository, host: host}, nil
+	}
+	site, err := w.epicSite(ctx, host, run.Epic)
+	if err != nil {
+		return stepSite{}, err
+	}
+	site.workspace = run.Repository
+	return site, nil
+}
+
+// epicSite returns the site of a step of epic on host: the epic's repository, at its stored base, on the epic's host.
+func (w *Warden) epicSite(ctx context.Context, host, epic string) (stepSite, error) {
+	row, err := w.cfg.Store.Epic(ctx, epic)
+	if err != nil {
+		return stepSite{}, fmt.Errorf("epic %s of the warden of host %s: %w", epic, host, err)
+	}
+	epicHost, err := w.cfg.Store.EpicHost(ctx, epic)
+	if err != nil {
+		return stepSite{}, fmt.Errorf("host of epic %s: %w", epic, err)
+	}
+	revision := row.StoredBase
+	if revision == "" {
+		revision = row.Base
+	}
+	return stepSite{workspace: row.Repository, revision: revision, host: epicHost}, nil
+}
+
+// wakeHas reports whether wake has reason among its reasons.
+func wakeHas(wake grants.WardenWake, reason grants.WakeReason) bool {
+	return slices.Contains(wake.Reasons, reason)
 }
 
 // read reads the board of host and its load, which the warden's prompt and its owner notices hold. A load that cannot
