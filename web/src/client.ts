@@ -1,10 +1,12 @@
-import { createClient, type Interceptor, type Transport } from "@connectrpc/connect";
+import { Code, ConnectError, createClient, type Interceptor, type Transport } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 
+import { type DeviceIdentity, pageDevice, register } from "./device";
 import { Accounts, Routes } from "./gen/orrery/v1/accounts_pb";
 import { Contracts } from "./gen/orrery/v1/contracts_pb";
 import { Designs } from "./gen/orrery/v1/designs_pb";
 import { Epics, Evidence, Steps } from "./gen/orrery/v1/epics_pb";
+import { Devices, Inbox } from "./gen/orrery/v1/inbox_pb";
 import { Notices } from "./gen/orrery/v1/notice_pb";
 import { Control, Events, Host, Panes, Picker, Presence, Sessions } from "./gen/orrery/v1/orrery_pb";
 import { Usage } from "./gen/orrery/v1/usage_pb";
@@ -19,19 +21,45 @@ const addClientHeader: Interceptor = (next) => (req) => {
   return next(req);
 };
 
+// The header a call names its device in, as internal/clientinbox.HeaderDevice gives it.
+const deviceHeader = "X-Orrery-Device";
+
+// addDeviceHeader names device on every call. A call that serve refuses as unauthenticated, because the device it names
+// is not registered, registers the device again and is retried once; a second refusal is the call's error. A Register
+// call is never retried, so a refused registration is the answer it gets.
+function addDeviceHeader(device: DeviceIdentity, registerDevice: () => Promise<void>): Interceptor {
+  return (next) => async (req) => {
+    req.header.set(deviceHeader, device.id);
+    try {
+      return await next(req);
+    } catch (error) {
+      if (req.service.typeName === Devices.typeName || ConnectError.from(error).code !== Code.Unauthenticated) {
+        throw error;
+      }
+    }
+    await registerDevice();
+    return next(req);
+  };
+}
+
 export interface TransportOptions {
   // The server every call goes to. Defaults to the page's own origin.
   baseUrl?: string;
   // Replaces the global fetch, so a test can answer calls without a network.
   fetch?: typeof globalThis.fetch;
+  // The device every call names. Defaults to this page's device, as pageDevice gives it.
+  device?: DeviceIdentity;
 }
 
 export function createTransport(options: TransportOptions = {}): Transport {
-  return createConnectTransport({
+  const device = options.device ?? pageDevice();
+  // The retry registers through this transport, so the transport is named before the interceptor that uses it runs.
+  const transport: Transport = createConnectTransport({
     baseUrl: options.baseUrl ?? window.location.origin,
     fetch: options.fetch,
-    interceptors: [addClientHeader],
+    interceptors: [addClientHeader, addDeviceHeader(device, () => register(createClient(Devices, transport), device))],
   });
+  return transport;
 }
 
 export function createClients(transport: Transport) {
@@ -52,5 +80,7 @@ export function createClients(transport: Transport) {
     accounts: createClient(Accounts, transport),
     routes: createClient(Routes, transport),
     usage: createClient(Usage, transport),
+    devices: createClient(Devices, transport),
+    inbox: createClient(Inbox, transport),
   };
 }
