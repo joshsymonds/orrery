@@ -150,6 +150,7 @@ func TestExceptionalRunChoicesMoveOfferedByGateCallers(t *testing.T) {
 	// A step re-adopted after a restart has the Steps' hosts and roots, as a fresh step has, so its done gate moves to a
 	// named host too.
 	t.Run("re-adopted step's done gate moves to the named host", func(t *testing.T) {
+		t.Parallel()
 		_, stepRepo, stepFirst := moveTestRepo(t)
 		rootB := t.TempDir()
 		hostB := rootedGitHost{rootedHost{Host: hostexec.NewLocal(), roots: []string{rootB}}}
