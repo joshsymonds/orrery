@@ -1429,58 +1429,64 @@ func (q *Queries) DeleteSessionCronJobs(ctx context.Context, session string) (in
 
 const deleteStaleEnginePromptFailures = `-- name: DeleteStaleEnginePromptFailures :exec
 DELETE FROM engine_prompt_failed
-WHERE session_id IN (
+WHERE session_id IN (SELECT value FROM json_each(?1))
+  AND session_id IN (
     SELECT sessions.id FROM sessions
     WHERE sessions.kind = 'engine'
-      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?1)
-      AND sessions.id NOT IN (SELECT value FROM json_each(?2))
-)
+      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?2)
+      AND sessions.id NOT IN (SELECT value FROM json_each(?3))
+  )
 `
 
 type DeleteStaleEnginePromptFailuresParams struct {
+	Ids    interface{}
 	Cutoff int64
 	Live   interface{}
 }
 
 func (q *Queries) DeleteStaleEnginePromptFailures(ctx context.Context, arg DeleteStaleEnginePromptFailuresParams) error {
-	_, err := q.db.ExecContext(ctx, deleteStaleEnginePromptFailures, arg.Cutoff, arg.Live)
+	_, err := q.db.ExecContext(ctx, deleteStaleEnginePromptFailures, arg.Ids, arg.Cutoff, arg.Live)
 	return err
 }
 
 const deleteStaleEngineSessions = `-- name: DeleteStaleEngineSessions :exec
 DELETE FROM sessions
-WHERE sessions.kind = 'engine'
-  AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?1)
-  AND sessions.id NOT IN (SELECT value FROM json_each(?2))
+WHERE sessions.id IN (SELECT value FROM json_each(?1))
+  AND sessions.kind = 'engine'
+  AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?2)
+  AND sessions.id NOT IN (SELECT value FROM json_each(?3))
 `
 
 type DeleteStaleEngineSessionsParams struct {
+	Ids    interface{}
 	Cutoff int64
 	Live   interface{}
 }
 
 func (q *Queries) DeleteStaleEngineSessions(ctx context.Context, arg DeleteStaleEngineSessionsParams) error {
-	_, err := q.db.ExecContext(ctx, deleteStaleEngineSessions, arg.Cutoff, arg.Live)
+	_, err := q.db.ExecContext(ctx, deleteStaleEngineSessions, arg.Ids, arg.Cutoff, arg.Live)
 	return err
 }
 
 const deleteStaleEngineText = `-- name: DeleteStaleEngineText :exec
 DELETE FROM engine_text
-WHERE session_id IN (
+WHERE session_id IN (SELECT value FROM json_each(?1))
+  AND session_id IN (
     SELECT sessions.id FROM sessions
     WHERE sessions.kind = 'engine'
-      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?1)
-      AND sessions.id NOT IN (SELECT value FROM json_each(?2))
-)
+      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?2)
+      AND sessions.id NOT IN (SELECT value FROM json_each(?3))
+  )
 `
 
 type DeleteStaleEngineTextParams struct {
+	Ids    interface{}
 	Cutoff int64
 	Live   interface{}
 }
 
 func (q *Queries) DeleteStaleEngineText(ctx context.Context, arg DeleteStaleEngineTextParams) error {
-	_, err := q.db.ExecContext(ctx, deleteStaleEngineText, arg.Cutoff, arg.Live)
+	_, err := q.db.ExecContext(ctx, deleteStaleEngineText, arg.Ids, arg.Cutoff, arg.Live)
 	return err
 }
 
@@ -16017,6 +16023,42 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 	return items, nil
 }
 
+const listStaleEngineSessionIDs = `-- name: ListStaleEngineSessionIDs :many
+SELECT sessions.id FROM sessions
+WHERE sessions.kind = 'engine'
+  AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?1)
+  AND sessions.id NOT IN (SELECT value FROM json_each(?2))
+ORDER BY sessions.id
+`
+
+type ListStaleEngineSessionIDsParams struct {
+	Cutoff int64
+	Live   interface{}
+}
+
+func (q *Queries) ListStaleEngineSessionIDs(ctx context.Context, arg ListStaleEngineSessionIDsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listStaleEngineSessionIDs, arg.Cutoff, arg.Live)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStandingEpicWaits = `-- name: ListStandingEpicWaits :many
 SELECT epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, checks, wakes, seen, state, ended, ended_by, deadline_question FROM epic_waits WHERE state = 'standing' ORDER BY epic
 `
@@ -17890,13 +17932,25 @@ func (q *Queries) PrepareEpicSyncRun(ctx context.Context, arg PrepareEpicSyncRun
 	return result.RowsAffected()
 }
 
-const pruneEvents = `-- name: PruneEvents :exec
-DELETE FROM events WHERE events.at < ? AND events.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+const pruneEvents = `-- name: PruneEvents :execrows
+DELETE FROM events WHERE events.seq IN (
+    SELECT pruned.seq FROM events AS pruned
+    WHERE pruned.at < ?1 AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+    LIMIT ?2
+)
 `
 
-func (q *Queries) PruneEvents(ctx context.Context, at int64) error {
-	_, err := q.db.ExecContext(ctx, pruneEvents, at)
-	return err
+type PruneEventsParams struct {
+	Cutoff int64
+	Batch  int64
+}
+
+func (q *Queries) PruneEvents(ctx context.Context, arg PruneEventsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneEvents, arg.Cutoff, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const pruneHostHealth = `-- name: PruneHostHealth :exec
@@ -17908,13 +17962,25 @@ func (q *Queries) PruneHostHealth(ctx context.Context, received int64) error {
 	return err
 }
 
-const pruneSettledInbox = `-- name: PruneSettledInbox :exec
-DELETE FROM host_inbox WHERE settled IS NOT NULL AND settled < ?1
+const pruneSettledInbox = `-- name: PruneSettledInbox :execrows
+DELETE FROM host_inbox WHERE host_inbox.id IN (
+    SELECT settled_items.id FROM host_inbox AS settled_items
+    WHERE settled_items.settled IS NOT NULL AND settled_items.settled < ?1
+    LIMIT ?2
+)
 `
 
-func (q *Queries) PruneSettledInbox(ctx context.Context, cutoff interface{}) error {
-	_, err := q.db.ExecContext(ctx, pruneSettledInbox, cutoff)
-	return err
+type PruneSettledInboxParams struct {
+	Cutoff interface{}
+	Batch  int64
+}
+
+func (q *Queries) PruneSettledInbox(ctx context.Context, arg PruneSettledInboxParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneSettledInbox, arg.Cutoff, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const raiseNoticeIDFloor = `-- name: RaiseNoticeIDFloor :exec
