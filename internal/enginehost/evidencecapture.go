@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -50,6 +51,10 @@ type evidenceCapture struct {
 	// turns serializes the adds and removals of the worktrees the captures share (see captureTurns).
 	turns  *captureTurns
 	logger *slog.Logger
+	// hosts resolves the names a capture's gate that a ruling moves is moved to, and roots holds the roots of each of
+	// those hosts (see gateMoveReady).
+	hosts hostexec.Hosts
+	roots map[string]hostrepo.RootLister
 	// host is the Host the capture's git, worktrees, gate and artifact reads run on: the host its epic is stored on. It is
 	// set with on, and a capture run without one has no Host to run on (see hostOf).
 	host hostexec.Host
@@ -139,16 +144,16 @@ func (c evidenceCapture) run(
 	// launched is set once the grant holds and started returns nil. From then the gate may run, so a gate that ends with its
 	// context did not finish, where one that never launched did not start.
 	launched := false
-	gate := c.captureGate(worktree, id, item, func(gateCtx context.Context, grant, holder string) error {
-		if started != nil {
-			if startErr := started(gateCtx, grant, holder); startErr != nil {
-				return startErr
+	gate := c.captureRunGate(
+		repo, revision, worktree, id, item, func(gateCtx context.Context, grant, holder string) error {
+			if started != nil {
+				if startErr := started(gateCtx, grant, holder); startErr != nil {
+					return startErr
+				}
 			}
-		}
-		launched = true
-		return nil
-	})
-	gate.Run.Revision = revision
+			launched = true
+			return nil
+		})
 	result, err := runGrantedGate(ctx, c.pools, req, gate)
 	if errors.Is(err, errGateDetach) {
 		// The gate keeps running under its holder in worktree, so the worktree is left as it is.
@@ -203,8 +208,7 @@ func (c evidenceCapture) readoptIn(
 	req, err := c.readoptRequest(ctx, repo, revision, worktree, id, item)
 	var result gateResult
 	if err == nil {
-		gate := c.captureGate(worktree, id, item, nil)
-		gate.Run.Revision = revision
+		gate := c.captureRunGate(repo, revision, worktree, id, item, nil)
 		result, err = readoptGrantedGate(ctx, c.pools, req, gate, grant)
 	}
 	switch {
@@ -295,6 +299,20 @@ func (c evidenceCapture) captureGate(
 		Live:     c.live,
 		Run:      store.ProcessRun{Epic: c.epic, Output: "evidence capture " + id},
 	}
+}
+
+// captureRunGate returns the gate that runs item's capture in worktree, a worktree of repo at revision, as run id:
+// captureGate gives it, with its process run naming revision, and with the Move that moves it to another host at
+// revision (see gateMoveOf).
+func (c evidenceCapture) captureRunGate(
+	repo, revision, worktree, id string,
+	item evidence.Item,
+	started func(ctx context.Context, grant, holder string) error,
+) gateRun {
+	gate := c.captureGate(worktree, id, item, started)
+	gate.Run.Revision = revision
+	gate.Move = gateMoveOf(c.hosts, c.roots, c.hostOf(), item.Capture, repo, revision, c.gateStateDir)
+	return gate
 }
 
 // end keeps what a gate that ran left from worktree, then clears the gate's holder directory, on every path. result is the

@@ -14,6 +14,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -105,7 +106,8 @@ type CaptureSteps interface {
 // duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Now is time.Now, and a nil Logger
 // discards.
 // HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process run each capture's gate enters;
-// a nil HostLoad records no host load.
+// a nil HostLoad records no host load. Roots holds the roots of each host, by the host's name, under which a capture's
+// gate that a ruling moves to that host readies its checkout (see gateMoveReady); a host Roots lacks is not moved to.
 type CapturesConfig struct {
 	Store        CaptureStore
 	Steps        CaptureSteps
@@ -123,7 +125,8 @@ type CapturesConfig struct {
 	HostLoad     func(ctx context.Context, host string) (node.Load, error)
 	// Live is the LiveRuns each capture's gate is registered in while it runs (see gateRun.Live). A nil Live registers
 	// none.
-	Live *LiveRuns
+	Live  *LiveRuns
+	Roots map[string]hostrepo.RootLister
 }
 
 // Captures runs the commands that CaptureEvidence asks for, records each as a capture, and tells the step that asked for it
@@ -191,6 +194,8 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			live:         cfg.Live,
 			logger:       logger,
 			now:          now,
+			hosts:        hosts,
+			roots:        cfg.Roots,
 		},
 		turns:    turns,
 		hosts:    hosts,

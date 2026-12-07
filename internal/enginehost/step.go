@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/stamp"
@@ -286,6 +287,9 @@ type StepsConfig struct {
 	HostLoad func(ctx context.Context, host string) (node.Load, error)
 	// Live is the LiveRuns each step's gate is registered in while it runs (see gateRun.Live). A nil Live registers none.
 	Live *LiveRuns
+	// Roots holds the roots of each host, by the host's name, under which a step gate that a ruling moves to that host
+	// readies its checkout (see gateMoveReady). A host Roots lacks is not moved to.
+	Roots map[string]hostrepo.RootLister
 }
 
 // StepAdopter is what Readopt registers each open step with, and what Reconcile asks whether the step is live. Manager
@@ -329,6 +333,7 @@ type Steps struct {
 	placement    HostPlacer
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
 	live         *LiveRuns
+	roots        map[string]hostrepo.RootLister
 
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
@@ -392,6 +397,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		placement:    cfg.Placement,
 		hostLoad:     cfg.HostLoad,
 		live:         cfg.Live,
+		roots:        cfg.Roots,
 		loops:        map[string]context.CancelFunc{},
 		causes:       map[string]context.CancelCauseFunc{},
 		runs:         map[string]*stepRun{},
@@ -512,6 +518,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		hostName:   hostName,
 		hostLoad:   s.hostLoad,
 		live:       s.live,
+		hosts:      s.hosts, roots: s.roots,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.

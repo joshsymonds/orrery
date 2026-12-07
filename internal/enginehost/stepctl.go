@@ -189,6 +189,8 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		hostName:   row.Host,
 		hostLoad:   s.hostLoad,
 		live:       s.live,
+		hosts:      s.hosts,
+		roots:      s.roots,
 	}
 	folder := readoptPlace(&cfg, row, host)
 	cfg.hostState = s.readoptHostState(row, host)

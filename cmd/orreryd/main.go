@@ -1209,7 +1209,7 @@ func startSessions(
 		// checks are the first component the pass reaches, so they are given the one value every such component gets.
 		host.newNodeChecks(
 			st, stateDir, opts, childEnviron, host.passHostsOf(ctx, logger, hosts), hostName,
-			hostLoadOf(remotes), logger,
+			hostLoadOf(remotes), rootListers(remotes), logger,
 		)
 		steps := host.newSteps(
 			st, opts, stateDir, childEnviron, haiku, hostName, host.passHosts, placement, remotes, getenv,
@@ -1230,7 +1230,7 @@ func startSessions(
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
 		host.startEvidence(
-			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(remotes), logger,
+			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(remotes), rootListers(remotes), logger,
 		)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, logger)
 		evidence = host.evidence
@@ -1768,6 +1768,7 @@ func (h *sessionHost) startEvidence(
 	environ []string,
 	hosts hostexec.Hosts,
 	hostLoad func(context.Context, string) (node.Load, error),
+	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
@@ -1790,7 +1791,7 @@ func (h *sessionHost) startEvidence(
 	})
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
-	h.buildCaptures(st, stateDir, opts, environ, hosts, hostLoad, logger)
+	h.buildCaptures(st, stateDir, opts, environ, hosts, hostLoad, roots, logger)
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}
@@ -1827,6 +1828,7 @@ func (h *sessionHost) buildCaptures(
 	environ []string,
 	hosts hostexec.Hosts,
 	hostLoad func(context.Context, string) (node.Load, error),
+	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
 ) {
 	h.captures = enginehost.NewCaptures(enginehost.CapturesConfig{
@@ -1843,6 +1845,7 @@ func (h *sessionHost) buildCaptures(
 		Logger:       logger,
 		HostLoad:     hostLoad,
 		Live:         h.live,
+		Roots:        roots,
 	})
 	h.captureWorktrees.Store(h.captures)
 }
@@ -1932,6 +1935,7 @@ func (h *sessionHost) newSteps(
 		GateTriage: triage,
 		Host:       hostName, Hosts: hosts, Placement: placement,
 		HostLoad: hostLoadOf(remotes), Live: h.live,
+		Roots: rootListers(remotes),
 	})
 	triage.SetSteps(steps)
 	return steps
@@ -1952,6 +1956,7 @@ func (h *sessionHost) newNodeChecks(
 	hosts hostexec.Hosts,
 	hostName string,
 	hostLoad func(context.Context, string) (node.Load, error),
+	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
 ) {
 	h.checks = enginehost.NewNodeChecks(enginehost.NodeChecksConfig{
@@ -1967,6 +1972,7 @@ func (h *sessionHost) newNodeChecks(
 		Logger:       logger,
 		HostLoad:     hostLoad,
 		Live:         h.live,
+		Roots:        roots,
 	})
 }
 
