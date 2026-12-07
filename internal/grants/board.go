@@ -39,9 +39,13 @@ func (b *Broker) runningOnLocked(host string) []BoardRun {
 			continue
 		}
 		current, seen := b.scopeMemoryLocked(host, run.req.Holder)
+		watch := run.watch
 		runs = append(runs, BoardRun{
-			Grant: id, Epic: run.req.Epic, Ref: run.req.Ref, Project: run.req.Project, Kind: run.req.Kind,
+			Grant: id, Epic: run.req.Epic, Ref: run.req.Ref, Project: run.req.Project, Task: run.req.Task,
+			Repository: run.req.Repository, Workspace: run.req.Workspace, Kind: run.req.Kind,
 			Command: run.req.Command, Expected: run.expected, Current: current, CurrentSeen: seen, Since: run.grantedAt,
+			Limit: run.req.Limit, Machine: watch.machine, Normal: watch.normal, NormalRuns: watch.runs,
+			Point: watch.failure, Disaster: watch.disaster, Mark: watch.mark,
 		})
 	}
 	return runs

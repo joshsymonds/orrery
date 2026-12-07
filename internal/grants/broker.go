@@ -189,6 +189,8 @@ type Broker struct {
 	expect func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
 	// sampleHost reads the state of a host, and nil means the broker reads no host state (see admitKind).
 	sampleHost func(ctx context.Context, host string) (HostState, error)
+	// normal reads the normal run time of a run, and nil means no run is watched (see exceptional.go).
+	normal func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
 
 	// commands counts the member commands, host samples and warden wakes in flight, which Close waits for.
 	commands sync.WaitGroup
@@ -342,6 +344,8 @@ type waiter struct {
 	unattached  bool
 	// watchStop ends the exit watch of a detached grant or a requeued request, and is nil when no watch runs.
 	watchStop func()
+	// watch is the exceptional-run watch of the grant the request holds, started afresh at each grant (see exceptional.go).
+	watch watchedRun
 }
 
 // storedPool is a pool definition as a grant row records it. Its JSON names are the ones a restore reads back.
@@ -385,6 +389,7 @@ func NewBroker(cfg Config) *Broker {
 		holderAlive: cfg.HolderAlive, watchClient: cfg.WatchClient, watchHolder: cfg.WatchHolder,
 		afterFunc:  cfg.AfterFunc,
 		expect:     cfg.Expect,
+		normal:     cfg.Normal,
 		sampleHost: cfg.Sample,
 		hosts:      cfg.Hosts,
 		done:       make(chan struct{}),
@@ -1098,23 +1103,45 @@ func (b *Broker) StopRun(ruling RunStop) error {
 	return nil
 }
 
-// LookAgain makes the watch look at the granted run grant again once the delay after has passed, so that the run's
-// exceptional points are judged afresh then. It returns ErrNotRunning when no granted run has the grant id.
-func (b *Broker) LookAgain(_ string, _ time.Duration) error {
-	// Stub: no look is armed until the exceptional-run watch is built.
-	return errExceptionalNotBuilt
+// LookAgain arms a wake of the warden for the granted run grant after the delay after, whatever its mark, so the run is
+// looked at again then. It returns ErrNotRunning, wrapped with the grant id, when no granted run has the grant id, and
+// ErrClosed after Close.
+func (b *Broker) LookAgain(grant string, after time.Duration) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return ErrClosed
+	}
+	run := b.holderLocked(grant)
+	if run == nil {
+		return fmt.Errorf("grant %s: %w", grant, ErrNotRunning)
+	}
+	now := b.now()
+	run.watch.lookAt = now.Add(after)
+	b.armExceptionalLocked(b.exceptionalDueLocked(), now)
+	return nil
 }
 
 // ReportMachine records machine as the machine the granted run grant says it runs on, so that the run's BoardRun names
-// that machine from then on.
-func (b *Broker) ReportMachine(_, _ string) {
-	// Stub: no machine is recorded until the exceptional-run watch is built.
+// that machine from then on. A run with a Kind has its normal run time read again for that machine, and its points are
+// judged afresh once that read ends. It does nothing for a grant that is not granted, or after Close.
+func (b *Broker) ReportMachine(grant, machine string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	run := b.holderLocked(grant)
+	if b.closed || run == nil {
+		return
+	}
+	run.watch.machine = machine
+	if b.normal != nil && run.req.Kind != "" {
+		b.readNormalLocked(context.Background(), run)
+	}
 }
 
 // Close stops the broker: calls still blocked return ErrClosed, stored grants stay for the next broker, the exit
 // watches of detached grants and requeued requests stop, an armed store retry, every armed status deadline and the armed
-// sample and the armed warden timers stop, and Close waits for the member commands, host samples and warden wakes in
-// flight to end.
+// sample and the armed warden timers stop, and Close waits for the member commands, host samples, normal reads and warden
+// wakes in flight to end.
 func (b *Broker) Close() {
 	b.mu.Lock()
 	if b.closed {
@@ -1301,7 +1328,8 @@ func (b *Broker) useLocked(def pools.Pool) {
 // statuses that waiting requests need, then grants the requests Plan grants, prepares the members Plan reserves, sets
 // the status deadlines the waiting requests need, and forgets the pools nothing uses. Plan judges the requests on the
 // host samples and the settling runs. It arms a retry when a grant is left ending, then wakes the warden for the facts
-// that hold (see wardenLocked), and then samples the hosts (see sampleLocked). It does nothing once the broker is closed.
+// that hold (see wardenLocked), judges the granted runs at their exceptional points (see judgeExceptionalLocked), and
+// then samples the hosts (see sampleLocked). It does nothing once the broker is closed.
 func (b *Broker) settleLocked(ctx context.Context) {
 	if b.closed {
 		return
@@ -1320,6 +1348,7 @@ func (b *Broker) settleLocked(ctx context.Context) {
 	b.forgetLocked()
 	b.armEndingRetryLocked()
 	b.wardenLocked()
+	b.judgeExceptionalLocked(b.now())
 	b.sampleLocked(ctx)
 }
 
@@ -1726,10 +1755,14 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 	queued.grant = &Grant{ID: id, Members: assignment.Members, Expected: queued.expected}
 	queued.grantedAt = granted
 	queued.clientStart = clientStart
+	queued.watch = watchedRun{}
 	queued.stop = make(chan struct{})
 	queued.requeued = make(chan struct{})
 	b.attached[id] = queued
 	b.dequeueLocked(queued)
+	if b.normal != nil && queued.req.Kind != "" {
+		b.readNormalLocked(ctx, queued)
+	}
 	close(queued.decided)
 }
 

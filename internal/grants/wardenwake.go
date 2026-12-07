@@ -10,16 +10,17 @@ import (
 
 // wardenState is what the broker keeps for the warden of each host: the granted runs on each host at the last settle,
 // the facts that woke the warden and wait for progress, and the timers armed for the behind-forecast fact and the named
-// checks.
+// checks. exceptional is the one timer of the exceptional-run watch, nil when none is armed.
 type wardenState struct {
-	runs      map[string]map[string]bool
-	fired     map[string]map[WakeReason]bool
-	forecasts map[string]*wardenArm
-	checks    map[string]*wardenArm
+	runs        map[string]map[string]bool
+	fired       map[string]map[WakeReason]bool
+	forecasts   map[string]*wardenArm
+	checks      map[string]*wardenArm
+	exceptional *wardenArm
 }
 
 // wardenArm is one armed timer of the warden. stop ends it, as the stop of the timer it was armed on does. due is when
-// a forecast timer fires, and after is the delay a named check was asked for.
+// a forecast or exceptional timer fires, and after is the delay a named check was asked for.
 type wardenArm struct {
 	stop  func() bool
 	due   time.Time
@@ -200,6 +201,7 @@ func (b *Broker) stopWardenLocked() {
 	for host := range b.warden.checks {
 		stopArmLocked(b.warden.checks, host)
 	}
+	b.stopExceptionalLocked()
 }
 
 // stopArmLocked stops the timer armed for host in arms, if one is, and forgets it.
@@ -208,6 +210,126 @@ func stopArmLocked(arms map[string]*wardenArm, host string) {
 		arm.stop()
 		delete(arms, host)
 	}
+}
+
+// judgeExceptionalLocked judges each granted run at now, then arms the one timer for the earliest instant a run next comes
+// due. Each granted run is judged by judgeRunLocked.
+func (b *Broker) judgeExceptionalLocked(now time.Time) {
+	for _, grant := range b.grantedLocked() {
+		b.judgeRunLocked(grant, now)
+	}
+	b.armExceptionalLocked(b.exceptionalDueLocked(), now)
+}
+
+// judgeRunLocked judges the granted run at now. A look LookAgain asked for that has fallen due is taken, and it wakes the
+// warden once, unless a mark the run takes wakes it already.
+func (b *Broker) judgeRunLocked(grant grantRun, now time.Time) {
+	watch := &grant.run.watch
+	looked := !watch.lookAt.IsZero() && !now.Before(watch.lookAt)
+	if looked {
+		watch.lookAt = time.Time{}
+	}
+	if marked := b.markPointsLocked(grant, now); !marked && looked {
+		b.wakeExceptionalLocked(grant, now)
+	}
+}
+
+// markPointsLocked marks the granted run at now for each point it has passed: MarkFailure for the failure point, if the
+// run is unmarked, and MarkDisaster for the disaster point. Each mark wakes the warden once, with the mark then set. It
+// reports whether it marked the run.
+func (b *Broker) markPointsLocked(grant grantRun, now time.Time) bool {
+	run := grant.run
+	watch := &run.watch
+	marked := false
+	if watch.failure > 0 && watch.mark == "" && !now.Before(run.grantedAt.Add(watch.failure)) {
+		watch.mark = MarkFailure
+		b.wakeExceptionalLocked(grant, now)
+		marked = true
+	}
+	if watch.disaster > 0 && watch.mark != MarkDisaster && !now.Before(run.grantedAt.Add(watch.disaster)) {
+		watch.mark = MarkDisaster
+		b.wakeExceptionalLocked(grant, now)
+		marked = true
+	}
+	return marked
+}
+
+// wakeExceptionalLocked wakes the warden for the host of the granted run grant, with WakeExceptional and the line that says
+// why. A broker with no Config.Wake wakes no one.
+func (b *Broker) wakeExceptionalLocked(grant grantRun, now time.Time) {
+	if b.wake == nil {
+		return
+	}
+	why := exceptionalWhy(grant.id, grant.run, b.machineOfLocked(grant.run), now)
+	b.wakeLocked(WardenWake{
+		Host: b.hostOr(grant.run.req.Host), At: now, Reasons: []WakeReason{WakeExceptional}, Why: []string{why},
+	})
+}
+
+// exceptionalDueLocked returns the earliest instant a granted run next comes due: its failure point while it is unmarked,
+// its disaster point while it is not marked MarkDisaster, or the look LookAgain asked for. It is zero when none is due.
+func (b *Broker) exceptionalDueLocked() time.Time {
+	var due time.Time
+	for _, grant := range b.grantedLocked() {
+		run := grant.run
+		watch := &run.watch
+		if watch.failure > 0 && watch.mark == "" {
+			due = soonest(due, run.grantedAt.Add(watch.failure))
+		}
+		if watch.disaster > 0 && watch.mark != MarkDisaster {
+			due = soonest(due, run.grantedAt.Add(watch.disaster))
+		}
+		if !watch.lookAt.IsZero() {
+			due = soonest(due, watch.lookAt)
+		}
+	}
+	return due
+}
+
+// soonest returns the earlier of due and at, where a zero due is no instant.
+func soonest(due, at time.Time) time.Time {
+	if due.IsZero() || at.Before(due) {
+		return at
+	}
+	return due
+}
+
+// armExceptionalLocked arms the one timer of the exceptional-run watch for due, the instant a run next comes due, which is
+// after now. A timer already armed for due stays armed, and a zero due stops the armed timer and arms none.
+func (b *Broker) armExceptionalLocked(due, now time.Time) {
+	if arm := b.warden.exceptional; arm != nil && arm.due.Equal(due) {
+		return
+	}
+	b.stopExceptionalLocked()
+	if due.IsZero() {
+		return
+	}
+	arm := &wardenArm{due: due}
+	arm.stop = b.afterFunc(due.Sub(now), func() { b.fireExceptional(arm) })
+	b.warden.exceptional = arm
+}
+
+// stopExceptionalLocked stops the armed timer of the exceptional-run watch, if one is armed.
+func (b *Broker) stopExceptionalLocked() {
+	if arm := b.warden.exceptional; arm != nil {
+		arm.stop()
+		b.warden.exceptional = nil
+	}
+}
+
+// fireExceptional runs when the armed timer of the exceptional-run watch fires. It clears the timer if arm is still the
+// broker's, then judges the granted runs at the time it fires. Nothing happens once the broker is closed.
+func (b *Broker) fireExceptional(arm *wardenArm) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.warden.exceptional != arm {
+		return
+	}
+	b.warden.exceptional = nil
+	if b.closed {
+		return
+	}
+	b.judgeExceptionalLocked(b.now())
 }
 
 // grantedLocked returns the granted runs: the attached grants, then the detached ones, each in grant id order.
