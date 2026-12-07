@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -25,7 +26,8 @@ func GapList(review store.Review, tasks []store.EpicTask) []Gap {
 // and then each ledger finding's gaps in ledger order. A finding gives its undetermined verifier, and, when it is
 // confirmed and no closure closed it, the gap of its latest closure: an undetermined one names its round, and an open
 // one, or none when no round ran, gives the number of rounds it stayed open. An undetermined closure that a later
-// round's closure settled is no gap, since the later closure is the finding's state.
+// round's closure settled is no gap, since the later closure is the finding's state. A finding of the cost reviewer
+// gives no gap at all.
 func reviewGaps(review store.Review) []Gap {
 	var gaps []Gap
 	if review.Frozen == "" {
@@ -41,6 +43,10 @@ func reviewGaps(review store.Review) []Gap {
 	}
 	open := OpenFindings(review, int64(len(review.Rounds))+1)
 	for _, finding := range review.Ledger {
+		if finding.Reviewer == runcost.ReviewerName {
+			// A cost ruling is never a gap, open or undetermined: the epic may end with it recorded (costRulingLines).
+			continue
+		}
 		if finding.Result == reviewResultUndetermined {
 			gaps = append(gaps, Gap{
 				Key:    "verify:" + finding.ID,

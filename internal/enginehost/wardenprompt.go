@@ -16,14 +16,16 @@ const (
 )
 
 // WardenPromptInput is what WardenPrompt writes a warden step's prompt from. Board is the host's board as the step reads
-// it, and Load is the host's load, with LoadErr saying why the load could not be read. Wake is the wake that started the
-// step, and Last is what the warden's previous step decided, when it has one.
+// it, and Load is the host's load, with LoadErr saying why the load could not be read. Exceptional holds the marked runs
+// with no task that the step rules on. Wake is the wake that started the step, and Last is what the warden's previous
+// step decided, when it has one.
 type WardenPromptInput struct {
-	Board   grants.Board
-	Load    node.Load
-	LoadErr string
-	Wake    grants.WardenWake
-	Last    string
+	Board       grants.Board
+	Load        node.Load
+	LoadErr     string
+	Exceptional []ExceptionalRun
+	Wake        grants.WardenWake
+	Last        string
 }
 
 // wardenRole opens a warden prompt. Its one %s is the host.
@@ -49,15 +51,22 @@ which asks for a check of this host after that many seconds (0 asks for none). A
 - wait: keep the queue as it is.
 - tell: words, one notice for the owner, for what is the owner's call. The engine sends the owner the words and this
   board.
+- let_run: run, the grant of an exceptional run listed above, and nextCheckSeconds, above zero, after which the run is
+  looked at again. The run goes on until then.
+- rerun: run, the grant of an exceptional run listed above, and reason. The engine stops the run to rerun it on its own
+  host.
+- move: run, the grant of an exceptional run listed above, and host, the other host the run reruns on, and reason. The
+  engine stops the run to rerun it on that host.
 `
 
 // WardenPrompt returns the prompt of one warden step, written from in. It holds the warden's role, the board of the
-// host, why the step woke, what the previous step decided when there is one, and the choices. It holds no epic's
-// history: a step judges from the board alone.
+// host, the marked runs the step rules on, why the step woke, what the previous step decided when there is one, and the
+// choices. It holds no epic's history: a step judges from the board and those runs alone.
 func WardenPrompt(in WardenPromptInput) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, wardenRole, in.Board.Host)
 	out.WriteString(wardenBoardText(in))
+	out.WriteString(wardenExceptionalText(in.Board.At, in.Exceptional))
 	out.WriteString(wardenWakeText(in.Wake))
 	if in.Last != "" {
 		fmt.Fprintf(&out, "\nYour last step decided: %s\n", in.Last)
@@ -117,6 +126,127 @@ func wardenBoardText(in WardenPromptInput) string {
 			in.Load.LoadPercent, in.Load.MemoryPercent)
 	}
 	return out.String()
+}
+
+// wardenExceptionalText returns the marked runs the step rules on, read at at. For each run it holds the grant and mark,
+// what the run is for, its machine, its normal time and points, how long it has run, its command's history, its newest
+// output and key lines, and the choices it may take. It returns "" when the step rules on no run.
+func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
+	if len(runs) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "\nExceptional runs you rule on (%d): each has passed an exceptional point and has no task.\n",
+		len(runs))
+	for _, ex := range runs {
+		run := ex.Run
+		fmt.Fprintf(&out, "- Grant %s, mark %s: %s.\n", run.Grant, run.Mark, ex.Purpose)
+		fmt.Fprintf(&out, "  %s; %s; failure point %s, disaster point %s; running %s.\n",
+			wardenMachineText(run.Machine), wardenNormalText(run), wardenPointText(run.Point),
+			wardenPointText(run.Disaster), wardenAgeText(at, run.Since))
+		out.WriteString(wardenHistoryText(ex))
+		fmt.Fprintf(&out, "  Newest output: %s.\n", wardenNewestText(ex.Newest))
+		out.WriteString(wardenKeyLinesText(ex.KeyLines))
+		fmt.Fprintf(&out, "  Choices it may take: %s.\n", wardenChoiceNames(ex.Choices))
+	}
+	return out.String()
+}
+
+// wardenMachineText returns the machine a run reported, or that none was reported.
+func wardenMachineText(machine string) string {
+	if machine == "" {
+		return "machine not reported"
+	}
+	return "machine " + machine
+}
+
+// wardenNormalText returns the normal run time of run and how many runs it is read from, or that it is unmeasured.
+func wardenNormalText(run grants.BoardRun) string {
+	if run.Normal <= 0 || run.NormalRuns <= 0 {
+		return "normal time unmeasured"
+	}
+	return fmt.Sprintf("normal %s from %d runs", wardenDuration(run.Normal), run.NormalRuns)
+}
+
+// wardenPointText returns an exceptional point as an offset from the run's start, or none when the run has no point.
+func wardenPointText(point time.Duration) string {
+	if point <= 0 {
+		return epicReasonNone
+	}
+	return wardenDuration(point)
+}
+
+// wardenNewestText returns the newest line a run printed, quoted, or none when it has printed no line.
+func wardenNewestText(newest string) string {
+	if newest == "" {
+		return epicReasonNone
+	}
+	return fmt.Sprintf("%q", newest)
+}
+
+// wardenHistoryText returns the history of the command of ex: its past runs, newest first, each with when it started,
+// its exit, how long it ran, its machine and whether it was killed. It says why the history was not read when it was not.
+func wardenHistoryText(ex ExceptionalRun) string {
+	if ex.HistoryErr != "" {
+		return fmt.Sprintf("  History not read: %s.\n", ex.HistoryErr)
+	}
+	if len(ex.History) == 0 {
+		return "  History: no past run of this command.\n"
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "  History of this command, newest first (%d):\n", len(ex.History))
+	for _, past := range ex.History {
+		fmt.Fprintf(&out, "  - started %s, %s, ran %s, %s%s\n", wardenStartedText(past.Started),
+			wardenExitText(past.Exit), wardenDuration(time.Duration(past.RunUsec)*time.Microsecond),
+			wardenMachineText(past.Machine), wardenKilledText(past.Killed))
+	}
+	return out.String()
+}
+
+// wardenStartedText returns when a past run started, or unknown when the store does not know.
+func wardenStartedText(started time.Time) string {
+	if started.IsZero() {
+		return "unknown"
+	}
+	return started.UTC().Format(time.RFC3339)
+}
+
+// wardenExitText returns the exit code of a past run, or that it is unknown.
+func wardenExitText(exit *int) string {
+	if exit == nil {
+		return "exit unknown"
+	}
+	return fmt.Sprintf("exit %d", *exit)
+}
+
+// wardenKilledText returns ", killed" for a past run that was killed, and nothing otherwise.
+func wardenKilledText(killed *bool) string {
+	if killed != nil && *killed {
+		return ", killed"
+	}
+	return ""
+}
+
+// wardenKeyLinesText returns the key lines of a run, one each, or that it has none.
+func wardenKeyLinesText(lines []string) string {
+	if len(lines) == 0 {
+		return "  Key lines: none.\n"
+	}
+	var out strings.Builder
+	out.WriteString("  Key lines:\n")
+	for _, line := range lines {
+		fmt.Fprintf(&out, "  - %s\n", line)
+	}
+	return out.String()
+}
+
+// wardenChoiceNames returns the names of the choices a run may take, in order.
+func wardenChoiceNames(choices []ExceptionalChoice) string {
+	names := make([]string, len(choices))
+	for i, choice := range choices {
+		names[i] = string(choice)
+	}
+	return strings.Join(names, ", ")
 }
 
 // wardenWakeText returns why the step woke: the reasons that fired and one line per fact that fired.

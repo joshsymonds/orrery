@@ -1906,6 +1906,81 @@ func (q *Queries) FreezeEpicNodeRun(ctx context.Context, arg FreezeEpicNodeRunPa
 	return result.RowsAffected()
 }
 
+const gateHistory = `-- name: GateHistory :many
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs
+WHERE repository = ?1 AND kind IN ('step gate', 'node check') AND exit = 0
+    AND COALESCE(killed, 0) = 0 AND epic <> ?2 AND command_key = ?3
+    AND CASE WHEN machine <> '' THEN machine ELSE host END = ?4
+ORDER BY ended DESC, id DESC
+LIMIT ?5
+`
+
+type GateHistoryParams struct {
+	Repository string
+	Epic       string
+	CommandKey string
+	Machine    string
+	MaxRuns    int64
+}
+
+func (q *Queries) GateHistory(ctx context.Context, arg GateHistoryParams) ([]ProcessRun, error) {
+	rows, err := q.db.QueryContext(ctx, gateHistory,
+		arg.Repository,
+		arg.Epic,
+		arg.CommandKey,
+		arg.Machine,
+		arg.MaxRuns,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProcessRun
+	for rows.Next() {
+		var i ProcessRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Repository,
+			&i.Epic,
+			&i.Task,
+			&i.Step,
+			&i.Gate,
+			&i.Round,
+			&i.Host,
+			&i.Argv,
+			&i.Command,
+			&i.CommandKey,
+			&i.Workspace,
+			&i.Revision,
+			&i.Started,
+			&i.Ended,
+			&i.RunUsec,
+			&i.Exit,
+			&i.Killed,
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.HostLoadStart,
+			&i.HostLoadEnd,
+			&i.Machine,
+			&i.MachineInstance,
+			&i.MachineLoadStart,
+			&i.MachineLoadEnd,
+			&i.Output,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAccountDefault = `-- name: GetAccountDefault :one
 SELECT account FROM account_default WHERE id = 1
 `
@@ -2033,6 +2108,48 @@ func (q *Queries) GetAlertAck(ctx context.Context, arg GetAlertAckParams) (Alert
 		&i.Device,
 		&i.Delivered,
 		&i.Seen,
+	)
+	return i, err
+}
+
+const getCheckRun = `-- name: GetCheckRun :one
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE output = ?1
+ORDER BY COALESCE(ended, started) DESC, id DESC
+LIMIT 1
+`
+
+func (q *Queries) GetCheckRun(ctx context.Context, output string) (ProcessRun, error) {
+	row := q.db.QueryRowContext(ctx, getCheckRun, output)
+	var i ProcessRun
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Repository,
+		&i.Epic,
+		&i.Task,
+		&i.Step,
+		&i.Gate,
+		&i.Round,
+		&i.Host,
+		&i.Argv,
+		&i.Command,
+		&i.CommandKey,
+		&i.Workspace,
+		&i.Revision,
+		&i.Started,
+		&i.Ended,
+		&i.RunUsec,
+		&i.Exit,
+		&i.Killed,
+		&i.CpuUsec,
+		&i.PeakBytes,
+		&i.HostLoadStart,
+		&i.HostLoadEnd,
+		&i.Machine,
+		&i.MachineInstance,
+		&i.MachineLoadStart,
+		&i.MachineLoadEnd,
+		&i.Output,
 	)
 	return i, err
 }
@@ -2793,6 +2910,17 @@ func (q *Queries) GetEpicReview(ctx context.Context, epic string) (EpicReview, e
 	row := q.db.QueryRowContext(ctx, getEpicReview, epic)
 	var i EpicReview
 	err := row.Scan(&i.Epic, &i.Frozen, &i.Clean)
+	return i, err
+}
+
+const getEpicReviewSlowdowns = `-- name: GetEpicReviewSlowdowns :one
+SELECT epic, revision, slowdowns FROM epic_review_slowdowns WHERE epic = ?
+`
+
+func (q *Queries) GetEpicReviewSlowdowns(ctx context.Context, epic string) (EpicReviewSlowdown, error) {
+	row := q.db.QueryRowContext(ctx, getEpicReviewSlowdowns, epic)
+	var i EpicReviewSlowdown
+	err := row.Scan(&i.Epic, &i.Revision, &i.Slowdowns)
 	return i, err
 }
 
@@ -8431,6 +8559,70 @@ func (q *Queries) ListClosureVerdicts(ctx context.Context) ([]ClosureVerdict, er
 			&i.Closed,
 			&i.Why,
 			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCommandRuns = `-- name: ListCommandRuns :many
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE repository = ?1 AND command_key = ?2
+ORDER BY ended DESC, id DESC
+LIMIT ?3
+`
+
+type ListCommandRunsParams struct {
+	Repository string
+	CommandKey string
+	Count      int64
+}
+
+func (q *Queries) ListCommandRuns(ctx context.Context, arg ListCommandRunsParams) ([]ProcessRun, error) {
+	rows, err := q.db.QueryContext(ctx, listCommandRuns, arg.Repository, arg.CommandKey, arg.Count)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProcessRun
+	for rows.Next() {
+		var i ProcessRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Repository,
+			&i.Epic,
+			&i.Task,
+			&i.Step,
+			&i.Gate,
+			&i.Round,
+			&i.Host,
+			&i.Argv,
+			&i.Command,
+			&i.CommandKey,
+			&i.Workspace,
+			&i.Revision,
+			&i.Started,
+			&i.Ended,
+			&i.RunUsec,
+			&i.Exit,
+			&i.Killed,
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.HostLoadStart,
+			&i.HostLoadEnd,
+			&i.Machine,
+			&i.MachineInstance,
+			&i.MachineLoadStart,
+			&i.MachineLoadEnd,
+			&i.Output,
 		); err != nil {
 			return nil, err
 		}
@@ -18050,6 +18242,51 @@ func (q *Queries) NewestEventSeq(ctx context.Context) (int64, error) {
 	return seq, err
 }
 
+const newestPassingRunTimes = `-- name: NewestPassingRunTimes :many
+SELECT run_usec FROM process_runs
+WHERE repository = ?1 AND kind = ?2 AND command_key = ?3
+    AND machine = ?4 AND exit = 0 AND killed = 0 AND run_usec > 0
+ORDER BY ended DESC, id DESC
+LIMIT ?5
+`
+
+type NewestPassingRunTimesParams struct {
+	Repository string
+	Kind       string
+	CommandKey string
+	Machine    string
+	Count      int64
+}
+
+func (q *Queries) NewestPassingRunTimes(ctx context.Context, arg NewestPassingRunTimesParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, newestPassingRunTimes,
+		arg.Repository,
+		arg.Kind,
+		arg.CommandKey,
+		arg.Machine,
+		arg.Count,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var run_usec int64
+		if err := rows.Scan(&run_usec); err != nil {
+			return nil, err
+		}
+		items = append(items, run_usec)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextAccountGroupPosition = `-- name: NextAccountGroupPosition :one
 SELECT CAST(COALESCE(MAX(position) + 1, 0) AS INTEGER) FROM account_groups
 `
@@ -21096,6 +21333,22 @@ func (q *Queries) UpsertEngineText(ctx context.Context, arg UpsertEngineTextPara
 		arg.Kind,
 		arg.Text,
 	)
+	return err
+}
+
+const upsertEpicReviewSlowdowns = `-- name: UpsertEpicReviewSlowdowns :exec
+INSERT INTO epic_review_slowdowns (epic, revision, slowdowns) VALUES (?, ?, ?)
+ON CONFLICT (epic) DO UPDATE SET revision = excluded.revision, slowdowns = excluded.slowdowns
+`
+
+type UpsertEpicReviewSlowdownsParams struct {
+	Epic      string
+	Revision  string
+	Slowdowns string
+}
+
+func (q *Queries) UpsertEpicReviewSlowdowns(ctx context.Context, arg UpsertEpicReviewSlowdownsParams) error {
+	_, err := q.db.ExecContext(ctx, upsertEpicReviewSlowdowns, arg.Epic, arg.Revision, arg.Slowdowns)
 	return err
 }
 

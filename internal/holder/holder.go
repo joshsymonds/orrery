@@ -253,6 +253,11 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 		defer close(watching)
 		h.watchDir()
 	}()
+	publishing := make(chan struct{})
+	go func() {
+		defer close(publishing)
+		h.publishLive()
+	}()
 
 	select {
 	case <-h.child.Done():
@@ -261,6 +266,8 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 	}
 	<-h.child.Done()
 	<-watching
+	// The last live write ends before the exit record is written, so no live write follows the record.
+	<-publishing
 
 	exit := h.withMemoryKills(h.child.Exit(h.exitReason()))
 	exit = h.withGateCost(exit)
@@ -340,6 +347,34 @@ func (h *holder) watchDir() {
 			h.cfg.Logger.Warn("holder: directory removed or replaced; stopping the child", "dir", h.cfg.Dir)
 			h.requestStop()
 			return
+		}
+	}
+}
+
+// publishLive writes a running gate child's output to LiveFileName in the holder's directory once each liveEvery on the
+// holder's clock, until the child ends. A write is made only while the directory is the holder's own, so a directory
+// that is gone or replaced never gets this holder's file. A write that fails is logged, and the child runs on. A child
+// that is no gate publishes nothing.
+func (h *holder) publishLive() {
+	if !h.child.gate {
+		return
+	}
+	for {
+		select {
+		case <-h.child.Done():
+			return
+		case at := <-h.cfg.Clock.After(liveEvery):
+			select {
+			case <-h.child.Done():
+				return
+			default:
+			}
+			if !h.ownsDir() {
+				continue
+			}
+			if err := writeLive(h.cfg.Dir, h.child.live(at)); err != nil {
+				h.cfg.Logger.Warn("holder: write live output", "dir", h.cfg.Dir, "err", err)
+			}
 		}
 	}
 }

@@ -6,9 +6,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/planner"
+	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -199,6 +201,61 @@ func TestClosurePromptNamesEachEarlierUndeterminedRoundAndItsReason(t *testing.T
 	}, "\n")
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("closure prompt\n got:\n%s\nwant it to end with:\n%s", got, want)
+	}
+}
+
+// TestClosurePromptGivesACostRulingItsRecordedDurations: the closure of a cost ruling reads the slowdowns listed at its
+// revision, one line each, or that none is listed; the closure of any other finding reads no durations at all.
+func TestClosurePromptGivesACostRulingItsRecordedDurations(t *testing.T) {
+	t.Parallel()
+	ruling := rpFinding()
+	ruling.ID, ruling.Reviewer = "run_cost-1", runcost.ReviewerName
+	slowdown := runcost.Slowdown{
+		Gate: "lint", Package: "p", Test: "TestSlow", Candidate: runcost.Sample{Duration: 18 * time.Second},
+		Mean: 10 * time.Second, Deviation: 1500 * time.Millisecond, Added: 8 * time.Second,
+	}
+	gateSlowdown := runcost.Slowdown{
+		Gate: "lint", Candidate: runcost.Sample{Duration: 70 * time.Second},
+		Mean: 60 * time.Second, Deviation: 2 * time.Second, Added: 10 * time.Second,
+	}
+	tests := []struct {
+		name      string
+		finding   store.LedgerFinding
+		slowdowns []runcost.Slowdown
+		want      string
+	}{
+		{
+			name:      "listed slowdowns of a cost ruling",
+			finding:   ruling,
+			slowdowns: []runcost.Slowdown{slowdown, gateSlowdown},
+			want: strings.Join([]string{
+				"Recorded durations at rev222:",
+				"- test TestSlow in p, run by gate lint: candidate 18.0 s, history mean 10.0 s, deviation 1.5 s, " +
+					"seconds added 8.0 s",
+				"- gate lint: candidate 70.0 s, history mean 60.0 s, deviation 2.0 s, seconds added 10.0 s",
+				"Return exactly one result, for run_cost-1.",
+			}, "\n"),
+		},
+		{
+			name:    "a cost ruling at a revision that lists none",
+			finding: ruling,
+			want:    "no slowdown is listed at rev222\nReturn exactly one result, for run_cost-1.",
+		},
+		{
+			name:      "a finding of another reviewer",
+			finding:   rpFinding(),
+			slowdowns: []runcost.Slowdown{slowdown},
+			want:      "Confirmation: brief.go:42 drops R2\nReturn exactly one result, for correctness-2.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := closureStart(rpEpic(), "frozen111", "rev222", tt.finding, "step-9", "verifier", tt.slowdowns...)
+			if !strings.HasSuffix(got.Prompt, tt.want) {
+				t.Fatalf("closure prompt\n got:\n%s\nwant it to end with:\n%s", got.Prompt, tt.want)
+			}
+		})
 	}
 }
 

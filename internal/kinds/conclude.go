@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -21,17 +22,19 @@ const ActGapRound ActionKind = "gap_round"
 type Conclude struct{}
 
 // Decide ends the epic passed, or asks for a gap round. With no gap in GapList of the review and the epic's tasks, its
-// phase is clean, with the stored base. Otherwise a gap is live unless the latest succeeded turn declared it. A live gap
-// is due a planner turn when it has had none, or when the epic has moved since its last turn, or a kick came since then
-// (gapDue). While a due gap is live the run gives a gap round of the due gaps, in GapList order, and a paused or parked
-// epic gives none. A live gap that is not due rests the epic in review, and the run gives none: the stall check judges
-// the epic. Once no gap is live, its phase is ended_with_gaps, and its output and question are GapEnding's. Either
-// output then names each finding an owner's answer closed (Decided).
+// phase is clean, with the stored base, and its output names the cost rulings still open (costRulingLines). Otherwise a
+// gap is live unless the latest succeeded turn declared it. A live gap is due a planner turn when it has had none, or
+// when the epic has moved since its last turn, or a kick came since then (gapDue). While a due gap is live the run
+// gives a gap round of the due gaps, in GapList order, and a paused or parked epic gives none. A live gap that is not
+// due rests the epic in review, and the run gives none: the stall check judges the epic. Once no gap is live, its phase
+// is ended_with_gaps, and its output and question are GapEnding's. Either output then names each finding an owner's
+// answer closed (Decided).
 func (Conclude) Decide(_ Node, rows Rows) Action {
 	gaps, decided := GapList(rows.Review, rows.Epic.Tasks), Decided(rows.Review)
 	if len(gaps) == 0 {
 		lines := append([]string{fmt.Sprintf("epic %s ended clean at %s", rows.Epic.ID, rows.Epic.StoredBase)},
 			decidedLines(decided)...)
+		lines = append(lines, costRulingLines(rows.Review)...)
 		return Action{Kind: ActEnd, Outcome: outcomePassed, Phase: phaseClean, Output: strings.Join(lines, "\n")}
 	}
 	live := liveGaps(gaps, rows)
@@ -194,11 +197,31 @@ func TaskGaps(tasks []store.EpicTask) []string {
 	return gapReasons(taskGaps(tasks))
 }
 
+// costRulingOffer ends the ledger line of each open cost ruling: the planner plans a task that cuts the added time, or
+// none, and the epic releases with the ruling recorded.
+const costRulingOffer = "; a cost ruling: plan a task that cuts the added time, or plan none and the epic releases " +
+	"with this ruling recorded"
+
+// costRulingLines returns the lines that record the cost rulings the epic releases open with: a `Cost rulings released
+// open:` line, then one `- <id>: <claim>` line per cost ruling still open in review, or none when there is none.
+func costRulingLines(review store.Review) []string {
+	var lines []string
+	for _, finding := range OpenFindings(review, int64(len(review.Rounds))+1) {
+		if finding.Reviewer == runcost.ReviewerName {
+			lines = append(lines, fmt.Sprintf("- %s: %s", finding.ID, finding.Claim))
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return append([]string{"Cost rulings released open:"}, lines...)
+}
+
 // LedgerCause returns the cause the ledger trigger of a correction round gives the planner. Its first line names the
-// round. Each line after it is an open finding the round corrects, with its fields. Then each review gap of GapList
-// that is not an open one follows as `gap <key>: <reason>`. A round with no open finding but a gap says that the gaps
-// are to reconcile. A round with neither says that no finding was confirmed in round 1, and that none is open in a
-// later round.
+// round. Each line after it is an open finding the round corrects, with its fields, and a cost ruling's line ends with
+// costRulingOffer. Then each review gap of GapList that is not an open one follows as `gap <key>: <reason>`. A round
+// with no open finding but a gap says that the gaps are to reconcile. A round with neither says that no finding was
+// confirmed in round 1, and that none is open in a later round.
 func LedgerCause(review store.Review, round int64) string {
 	open := OpenFindings(review, round)
 	var gaps []Gap
@@ -219,11 +242,15 @@ func LedgerCause(review store.Review, round int64) string {
 	} else {
 		lines = []string{fmt.Sprintf("ledger round %d: open findings to correct", round)}
 		for _, finding := range open {
-			lines = append(lines, fmt.Sprintf(
+			line := fmt.Sprintf(
 				"%s (%s): claim: %s; citation: %s; location: %s; evidence: %s; reason: %s",
 				finding.ID, finding.Reviewer, finding.Claim, finding.Citation, finding.Location, finding.Evidence,
 				finding.Reason,
-			))
+			)
+			if finding.Reviewer == runcost.ReviewerName {
+				line += costRulingOffer
+			}
+			lines = append(lines, line)
 		}
 	}
 	for _, gap := range gaps {

@@ -12,6 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -21,11 +22,13 @@ import (
 var errNodeChecksClosed = errors.New("node checks runner is closed")
 
 // NodeCheckStore is the store NodeChecks records its checks in. *store.Store satisfies it. OpenNodeChecks lists the
-// checks a restart takes up. Epic and EpicHost place an epic's check, and Step places a step's check.
+// checks a restart takes up. Epic and EpicHost place an epic's check, Step places a step's check, and NodeRuns lists
+// the node runs of an epic, which name the task a check at a node run's path runs for.
 type NodeCheckStore interface {
 	GateCostLedger
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
+	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	AddNodeCheck(ctx context.Context, check store.NodeCheck, at time.Time) error
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
 	OpenNodeChecks(ctx context.Context) ([]store.NodeCheck, error)
@@ -42,7 +45,8 @@ type NodeCheckStore interface {
 // with none, a test run does not run, and says why. A nil Now is time.Now, and a nil Logger discards. After returns the channel a failed write of a check's end waits on
 // before it is tried again, and nil is time.After.
 // HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process run each check's gate enters; a
-// nil HostLoad records no host load.
+// nil HostLoad records no host load. Roots holds the roots of each host, by the host's name, under which a check's gate
+// that a ruling moves to that host readies its checkout (see gateMoveReady); a host Roots lacks is not moved to.
 type NodeChecksConfig struct {
 	Store        NodeCheckStore
 	Hosts        hostexec.Hosts
@@ -57,6 +61,9 @@ type NodeChecksConfig struct {
 	Logger       *slog.Logger
 	After        func(time.Duration) <-chan time.Time
 	HostLoad     func(ctx context.Context, host string) (node.Load, error)
+	// Live is the LiveRuns each check's gate is registered in while it runs (see gateRun.Live). A nil Live registers none.
+	Live  *LiveRuns
+	Roots map[string]hostrepo.RootLister
 }
 
 // NodeChecks runs gate and command checks, and the test runs agent gates ask for. Each check is stored once under its
@@ -74,9 +81,11 @@ type NodeChecks struct {
 	logger       *slog.Logger
 	after        func(time.Duration) <-chan time.Time
 	hosts        hostexec.Hosts
+	roots        map[string]hostrepo.RootLister
 	controller   string
 	sandbox      string
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
+	live         *LiveRuns
 
 	mu      sync.Mutex
 	closed  bool
@@ -116,9 +125,11 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		logger:       logger,
 		after:        after,
 		hosts:        hosts,
+		roots:        cfg.Roots,
 		controller:   cfg.Controller,
 		sandbox:      cfg.Sandbox,
 		hostLoad:     cfg.HostLoad,
+		live:         cfg.Live,
 		cancels:      map[string]context.CancelCauseFunc{},
 		ends:         map[string]chan struct{}{},
 	}
@@ -361,14 +372,14 @@ func (n *NodeChecks) run(
 		}
 		check.Argv = testRunSandboxArgv(sandbox)
 	}
-	req, err := n.request(ctx, host, hostName, worktree, check)
+	req, err := n.checkRequest(ctx, host, hostName, repo, worktree, check)
 	if err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}
 	// launched is set once the grant holds and is recorded. From then the gate may run, so a gate that ends with its context
 	// did not finish, where one that never launched did not start.
 	launched := false
-	gate := n.gate(worktree, check, func(gateCtx context.Context, grant, holder string) error {
+	gate := n.checkGate(host, repo, worktree, check, func(gateCtx context.Context, grant, holder string) error {
 		// A refused record is tried again until it lands, since a gate whose grant is unrecorded does not launch. Each try
 		// runs on gateCtx, so a cut ends the record unmade and the check is left for a restart.
 		if recordErr := n.retry(gateCtx, "node check grant", check.ID,
@@ -379,7 +390,6 @@ func (n *NodeChecks) run(
 		launched = true
 		return nil
 	})
-	gate.Host = host
 	result, err := runGrantedGate(ctx, n.pools, req, gate)
 	if errors.Is(err, errGateDetach) {
 		// The gate keeps running under its holder in worktree, so neither is removed: a restart re-adopts the gate.
@@ -419,7 +429,8 @@ func (n *NodeChecks) notStarted(
 
 // request returns the grant request check queues in worktree: the pools its needs name, or one member of the default gate
 // pool when it names none. Its pools are read through host, the host the check runs on, and the request names that
-// host, by hostName, the name it is stored under, as its host. It names the check's epic and the check's id as its unit.
+// host, by hostName, the name it is stored under, as its host. It names the check's epic, the check's id as its unit,
+// and the task it runs for (see checkTask). checkRequest names the repository too.
 func (n *NodeChecks) request(
 	ctx context.Context, host hostexec.Host, hostName, worktree string, check store.NodeCheck,
 ) (grants.Request, error) {
@@ -437,8 +448,51 @@ func (n *NodeChecks) request(
 	if err != nil {
 		return grants.Request{}, err
 	}
-	req.Epic, req.Ref = check.Epic, check.ID
+	task, err := n.checkTask(ctx, check)
+	if err != nil {
+		return grants.Request{}, err
+	}
+	req.Epic, req.Ref, req.Task = check.Epic, check.ID, task
 	return req, nil
+}
+
+// checkRequest returns the grant request check queues in worktree, as request does, which names repo, the repository
+// the check runs in (see checkRepository), as its repository.
+func (n *NodeChecks) checkRequest(
+	ctx context.Context, host hostexec.Host, hostName, repo, worktree string, check store.NodeCheck,
+) (grants.Request, error) {
+	req, err := n.request(ctx, host, hostName, worktree, check)
+	if err != nil {
+		return grants.Request{}, err
+	}
+	req.Repository = repo
+	return req, nil
+}
+
+// checkTask returns the label T<n> of the task check runs for: the task of its step's row when it names a step, and
+// otherwise the task of the node run at its path, read from the node runs of its epic. It is "" when that names no
+// task, which a check of a node run that names none, or of no stored node run, does.
+func (n *NodeChecks) checkTask(ctx context.Context, check store.NodeCheck) (string, error) {
+	if check.Step != "" {
+		row, err := n.store.Step(ctx, check.Step)
+		if err != nil {
+			return "", fmt.Errorf("task of node check %s: step %s: %w", check.ID, check.Step, err)
+		}
+		return row.Task, nil
+	}
+	if check.Path == "" {
+		return "", nil
+	}
+	runs, err := n.store.NodeRuns(ctx, check.Epic)
+	if err != nil {
+		return "", fmt.Errorf("task of node check %s: node runs of epic %s: %w", check.ID, check.Epic, err)
+	}
+	for _, run := range runs {
+		if run.Path == check.Path && run.Task != 0 {
+			return fmt.Sprintf("T%d", run.Task), nil
+		}
+	}
+	return "", nil
 }
 
 // gate returns the gate that runs check in worktree. Its limit is the check's limit in seconds, and it keeps the newest
@@ -460,10 +514,23 @@ func (n *NodeChecks) gate(
 		Started:  started,
 		Tail:     store.NodeOutputMax,
 		Ledger:   gateLedger{ledger: n.store, load: n.hostLoad, logger: n.logger, now: n.now},
+		Live:     n.live,
 		Run: store.ProcessRun{
 			Epic: check.Epic, Step: check.Step, Revision: check.Revision, Output: "node check " + check.ID,
 		},
 	}
+}
+
+// checkGate returns the gate that runs check in worktree on host, as gate does, for a check that runs at repo. Its Move
+// moves the gate to another host at the check's revision, from host (see gateMoveOf).
+func (n *NodeChecks) checkGate(
+	host hostexec.Host, repo, worktree string, check store.NodeCheck,
+	started func(ctx context.Context, grant, holder string) error,
+) gateRun {
+	gate := n.gate(worktree, check, started)
+	gate.Host = host
+	gate.Move = gateMoveOf(n.hosts, n.roots, host, check.Argv, repo, check.Revision, n.gateStateDir)
+	return gate
 }
 
 // end removes worktree on host and clears holder on every path, and returns how the check ended: the outcome of result

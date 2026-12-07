@@ -10,9 +10,9 @@ import (
 
 // TestClientInboxSchemaMigration checks 00202_client_inbox.sql, which adds the client inbox's seven tables, the partial
 // index on device_inbox, and the columns it adds to notice_history, pending_notices and pane_sends. The rows are seeded
-// with SQL at version 200, before the migration. Its Up creates the tables empty and adds the columns, so each seeded
-// row keeps its values and reads the defaults of the new columns. Its Down restores the schema of version 200, and the
-// seeded rows read back as they were. Each subtest opens its own store at version 200, so the subtests run in parallel.
+// with SQL at version 201, before the migration. Its Up creates the tables empty and adds the columns, so each seeded
+// row keeps its values and reads the defaults of the new columns. Its Down restores the schema of version 201, and the
+// seeded rows read back as they were. Each subtest opens its own store at version 201, so the subtests run in parallel.
 func TestClientInboxSchemaMigration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -45,10 +45,10 @@ func TestClientInboxSchemaMigration(t *testing.T) {
 		"pane_sends":      {""},
 	}
 
-	// openAt200 returns a store at version 200 holding the seeded rows, and the provider that moves it.
-	openAt200 := func(t *testing.T) (*Store, *goose.Provider) {
+	// openAt201 returns a store at version 201 holding the seeded rows, and the provider that moves it.
+	openAt201 := func(t *testing.T) (*Store, *goose.Provider) {
 		t.Helper()
-		s, provider := storeAtVersion(t, 200)
+		s, provider := storeAtVersion(t, 201)
 		for _, seed := range []struct {
 			stmt string
 			args []any
@@ -109,7 +109,7 @@ func TestClientInboxSchemaMigration(t *testing.T) {
 
 	t.Run("Up keeps each seeded row's values", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt200(t)
+		s, provider := openAt201(t)
 		before, after := upOne(t, s, provider)
 		for _, table := range seededTables {
 			for i, row := range before[table] {
@@ -123,7 +123,7 @@ func TestClientInboxSchemaMigration(t *testing.T) {
 
 	t.Run("Up gives each seeded row the defaults of the new columns", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt200(t)
+		s, provider := openAt201(t)
 		before, after := upOne(t, s, provider)
 		for table, want := range addedDefaults {
 			for i, row := range before[table] {
@@ -137,7 +137,7 @@ func TestClientInboxSchemaMigration(t *testing.T) {
 
 	t.Run("Up creates each new table", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt200(t)
+		s, provider := openAt201(t)
 		upOne(t, s, provider)
 		names := tableNames(t, s)
 		for _, table := range newTables {
@@ -149,7 +149,7 @@ func TestClientInboxSchemaMigration(t *testing.T) {
 
 	t.Run("Up adds each named column", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt200(t)
+		s, provider := openAt201(t)
 		upOne(t, s, provider)
 		for table, columns := range namedColumns {
 			have := map[string]bool{}
@@ -166,7 +166,7 @@ func TestClientInboxSchemaMigration(t *testing.T) {
 
 	t.Run("Up adds the device_inbox_device_id index", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt200(t)
+		s, provider := openAt201(t)
 		upOne(t, s, provider)
 		var table, sql string
 		if err := s.db.QueryRow(
@@ -184,7 +184,7 @@ func TestClientInboxSchemaMigration(t *testing.T) {
 
 	t.Run("Up leaves each new table empty", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt200(t)
+		s, provider := openAt201(t)
 		upOne(t, s, provider)
 		for _, table := range newTables {
 			if got := rowsOf(t, s.db.DB, table); len(got) != 0 {
@@ -193,22 +193,22 @@ func TestClientInboxSchemaMigration(t *testing.T) {
 		}
 	})
 
-	t.Run("Down restores the version 200 schema", func(t *testing.T) {
+	t.Run("Down restores the version 201 schema", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt200(t)
+		s, provider := openAt201(t)
 		schemaBefore := schemaRows(t, s)
 		upOne(t, s, provider)
 		if _, err := provider.Down(ctx); err != nil {
 			t.Fatalf("Down of 00202: %v", err)
 		}
 		if got := schemaRows(t, s); !reflect.DeepEqual(got, schemaBefore) {
-			t.Errorf("sqlite_master after Down = %v, want the version 200 schema %v", got, schemaBefore)
+			t.Errorf("sqlite_master after Down = %v, want the version 201 schema %v", got, schemaBefore)
 		}
 	})
 
 	t.Run("Down keeps each seeded row's values", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt200(t)
+		s, provider := openAt201(t)
 		before, _ := upOne(t, s, provider)
 		if _, err := provider.Down(ctx); err != nil {
 			t.Fatalf("Down of 00202: %v", err)

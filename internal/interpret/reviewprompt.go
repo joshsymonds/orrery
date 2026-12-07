@@ -10,6 +10,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/planner"
+	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -76,9 +77,11 @@ func epicVerifierStart(
 
 // closureStart returns the start of the closure verifier step id for finding, a confirmed ledger finding, at revision,
 // the corrected revision the closure round runs at. The step runs agent read-only at revision, with the closure schema
-// and its return check. Its Task label is set by the caller.
+// and its return check. Its Task label is set by the caller. slowdowns are the recorded durations a cost ruling's
+// closure reads at revision (closurePrompt); a finding of another reviewer takes none.
 func closureStart(
 	epic store.EpicRow, frozen, revision string, finding store.LedgerFinding, id, agent string,
+	slowdowns ...runcost.Slowdown,
 ) enginehost.StepStart {
 	return enginehost.StepStart{
 		ID:          id,
@@ -87,7 +90,7 @@ func closureStart(
 		Revision:    revision,
 		Agent:       agent,
 		Schema:      ClosureSchema,
-		Prompt:      closurePrompt(epic, frozen, revision, finding),
+		Prompt:      closurePrompt(epic, frozen, revision, finding, slowdowns),
 		ReturnCheck: closureCheck,
 		DoneValue:   "done",
 		Epic:        epic.ID,
@@ -97,9 +100,11 @@ func closureStart(
 
 // closurePrompt renders the prompt of the closure verifier for finding of epic: the role, the range the change spans
 // from frozen to revision, the owner decisions of epic, the finding with its claim, citation, location, evidence,
-// verify-by step and the confirmation that stood at the freeze, and each earlier round whose closure left the finding
-// undetermined (closureUndeterminedLines).
-func closurePrompt(epic store.EpicRow, frozen, revision string, finding store.LedgerFinding) string {
+// verify-by step and the confirmation that stood at the freeze, each earlier round whose closure left the finding
+// undetermined (closureUndeterminedLines), and, for a cost ruling, the durations at revision (closureDurationLines).
+func closurePrompt(
+	epic store.EpicRow, frozen, revision string, finding store.LedgerFinding, slowdowns []runcost.Slowdown,
+) string {
 	decisions := planner.DecisionLines(epic, 0)
 	if len(decisions) == 0 {
 		decisions = []string{"- none"}
@@ -119,6 +124,7 @@ func closurePrompt(epic store.EpicRow, frozen, revision string, finding store.Le
 			"Confirmation: " + finding.Reason,
 		},
 		closureUndeterminedLines(finding),
+		closureDurationLines(finding, revision, slowdowns),
 		[]string{"Return exactly one result, for " + finding.ID + "."},
 	)
 	return closureRole() + "\n" + strings.Join(body, "\n")
@@ -143,6 +149,35 @@ func closureUndeterminedLines(finding store.LedgerFinding) []string {
 		return nil
 	}
 	return append([]string{"Earlier closure rounds left this finding undetermined:"}, lines...)
+}
+
+// closureDurationLines returns the lines that give a cost ruling's closure the durations its gate and tests have at
+// revision: a heading line, then one line per slowdown (costDurationLine), or the line that no slowdown is listed. A
+// finding of another reviewer gives none.
+func closureDurationLines(finding store.LedgerFinding, revision string, slowdowns []runcost.Slowdown) []string {
+	if finding.Reviewer != runcost.ReviewerName {
+		return nil
+	}
+	if len(slowdowns) == 0 {
+		return []string{"no slowdown is listed at " + revision}
+	}
+	lines := []string{"Recorded durations at " + revision + ":"}
+	for _, slowdown := range slowdowns {
+		lines = append(lines, costDurationLine(slowdown))
+	}
+	return lines
+}
+
+// costDurationLine returns the line that gives one slowdown to a closure: what it measures, its candidate seconds, its
+// history mean and deviation, and the seconds it adds.
+func costDurationLine(slowdown runcost.Slowdown) string {
+	name := "gate " + slowdown.Gate
+	if slowdown.Test != "" {
+		name = fmt.Sprintf("test %s in %s, run by gate %s", slowdown.Test, slowdown.Package, slowdown.Gate)
+	}
+	return fmt.Sprintf("- %s: candidate %s s, history mean %s s, deviation %s s, seconds added %s s",
+		name, costSeconds(slowdown.Candidate.Duration), costSeconds(slowdown.Mean),
+		costSeconds(slowdown.Deviation), costSeconds(slowdown.Added))
 }
 
 // closureCheck is the return check of a closure verifier step. It refuses a return that does not hold exactly one result,

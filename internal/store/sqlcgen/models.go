@@ -849,6 +849,12 @@ type EpicReviewRound struct {
 	Outcome  string
 }
 
+type EpicReviewSlowdown struct {
+	Epic      string
+	Revision  string
+	Slowdowns string
+}
+
 type EpicReviewVerdict struct {
 	Epic     string
 	Position int64

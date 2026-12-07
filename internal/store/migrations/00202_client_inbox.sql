@@ -105,7 +105,7 @@ ALTER TABLE pane_sends ADD COLUMN message TEXT NOT NULL DEFAULT '';
 
 -- +goose Down
 -- The client inbox's tables and index go, and the columns it added to notice_history, pending_notices and pane_sends are
--- dropped, restoring the schema of version 200.
+-- dropped, restoring the schema of version 201.
 DROP INDEX device_inbox_device_id;
 DROP TABLE conversation_acks;
 DROP TABLE alert_pushes;

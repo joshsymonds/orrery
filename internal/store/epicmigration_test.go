@@ -186,6 +186,8 @@ func epicTableColumns() map[string][]string {
 		"epic_seen":          {"epic", "at"},
 		// The node run each park question names, from 00071_park_question_runs.sql.
 		"epic_park_question_runs": {"epic", "question", "path"},
+		// The slowdowns an epic's review stored at its freeze, from 00201_review_slowdowns.sql.
+		"epic_review_slowdowns": {"epic", "revision", "slowdowns"},
 		// R2: the actions a planner turn returned, from 00049_planner_actions.sql. park, the planner park an action
 		// answers, is 00051_park_bound.sql. requirement and item, what an amend_evidence action asks for, are
 		// 00052_evidence_amendments.sql. deliverable, what a change_approach action asks for, is 00070_task_ladder.sql.

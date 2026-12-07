@@ -9,6 +9,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -23,11 +24,15 @@ const (
 )
 
 // prepareReview freezes the review of epic at its candidate, or at its stored base when it has none, which gives the review
-// run at act's path that revision and sets the epic reviewing.
+// run at act's path that revision and sets the epic reviewing. The slowdowns of the epic at that revision are stored for
+// the review before it freezes (recordSlowdowns).
 func (r *Runner) prepareReview(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	base, err := reviewRevisionOf(epic)
 	if err != nil {
 		return err
+	}
+	if slowdownErr := r.recordSlowdowns(ctx, epic, base); slowdownErr != nil {
+		return slowdownErr
 	}
 	if err = r.store.FreezeReview(ctx, epic.ID, act.Path, act.Run.Attempt, base, at); err != nil {
 		return fmt.Errorf("freeze review of epic %s: %w", epic.ID, err)
@@ -112,13 +117,16 @@ func (r *Runner) startReviewUnits(ctx context.Context, epic store.EpicRow, act A
 
 // reviewUnitStart returns the step of unit, a unit of the review or closure run act is, before its id and labels are set. A
 // reviewer's step is the reviewers' step at the frozen revision, which is act's run revision, over the change from the
-// epic's base. A verifier's step runs over the base to that revision. A closure verifier's
-// step runs over the frozen revision to the closure run's revision.
+// epic's base, and the cost reviewer's is its own (costReviewerStart). A verifier's step runs over the base to that revision.
+// A closure verifier's step runs over the frozen revision to the closure run's revision.
 func (r *Runner) reviewUnitStart(
 	ctx context.Context, epic store.EpicRow, act Action, unit kinds.Unit,
 ) (enginehost.StepStart, error) {
 	switch {
 	case strings.HasPrefix(unit.Part, reviewerPart):
+		if unit.Reviewer == runcost.ReviewerName {
+			return r.costReviewerStart(ctx, epic, act.Run.Revision)
+		}
 		var doneGates, baseRun []store.NodeCheck
 		if setsGateOutput(epic, unit.Reviewer) {
 			var err error
@@ -143,18 +151,33 @@ func (r *Runner) reviewUnitStart(
 		}
 		return epicVerifierStart(epic, epic.Base, act.Run.Revision, unit.Finding, runs, unit.ID, agent), nil
 	case strings.HasPrefix(unit.Part, closePart):
-		frozen, err := r.frozenRevision(ctx, epic.ID)
-		if err != nil {
-			return enginehost.StepStart{}, err
-		}
-		agent, err := r.verifierAgent()
-		if err != nil {
-			return enginehost.StepStart{}, err
-		}
-		return closureStart(epic, frozen, act.Run.Revision, unit.Finding, unit.ID, agent), nil
+		return r.closureUnitStart(ctx, epic, act, unit)
 	default:
 		return enginehost.StepStart{}, fmt.Errorf("unit %q has no step to start", unit.Part)
 	}
+}
+
+// closureUnitStart returns the step of a closure verifier unit of act, a closure run at its revision, over the change from
+// the frozen revision. A cost ruling's closure is given the slowdowns epic lists at that revision (slowdownsAt), the
+// durations its verifier reads.
+func (r *Runner) closureUnitStart(
+	ctx context.Context, epic store.EpicRow, act Action, unit kinds.Unit,
+) (enginehost.StepStart, error) {
+	frozen, err := r.frozenRevision(ctx, epic.ID)
+	if err != nil {
+		return enginehost.StepStart{}, err
+	}
+	agent, err := r.verifierAgent()
+	if err != nil {
+		return enginehost.StepStart{}, err
+	}
+	var slowdowns []runcost.Slowdown
+	if unit.Finding.Reviewer == runcost.ReviewerName {
+		if slowdowns, err = r.slowdownsAt(ctx, epic, act.Run.Revision); err != nil {
+			return enginehost.StepStart{}, fmt.Errorf("slowdowns of epic %s at %s: %w", epic.ID, act.Run.Revision, err)
+		}
+	}
+	return closureStart(epic, frozen, act.Run.Revision, unit.Finding, unit.ID, agent, slowdowns...), nil
 }
 
 // setsGateOutput reports whether the reviewer named name among epic's reviewers sets gate_output. A name epic does not
