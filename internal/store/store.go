@@ -53,6 +53,10 @@ type Store struct {
 	liveMu     sync.Mutex
 	engineLive func() []string
 
+	// observer is the CallObserver WithCallObserver set, nil when none is set. runWrite reports each write to it. The
+	// read pool reports its calls through its own report.
+	observer CallObserver
+
 	// callerEvent is the hook OnCallerEvent sets, nil when none is set.
 	callerEvent atomic.Pointer[func()]
 	// epicsChanged is the hook OnEpicsChanged sets, nil when none is set.
@@ -236,6 +240,8 @@ type openConfig struct {
 	busyTimeout time.Duration
 	logger      *slog.Logger
 	slowCounted func(context.Context)
+	// observer is the CallObserver WithCallObserver sets, nil when none is set.
+	observer CallObserver
 	// connectGate and closeWaiting are the trackedConnector's gate and waiting. They are for tests and nil otherwise.
 	connectGate  func(context.Context)
 	closeWaiting func()
@@ -263,6 +269,12 @@ func WithLogger(logger *slog.Logger) Option {
 // warning (see WithLogger).
 func WithSlowCallCounter(counted func(context.Context)) Option {
 	return func(c *openConfig) { c.slowCounted = counted }
+}
+
+// WithCallObserver sets o, which the store calls for each read and write, so a test can count, hold and fail them (see
+// CallObserver). Without it nothing is reported and no observer is called. It is for tests.
+func WithCallObserver(o CallObserver) Option {
+	return func(c *openConfig) { c.observer = o }
 }
 
 // withCallClock sets the clock store calls are timed on, in place of time.Now. It is for tests.
@@ -340,11 +352,16 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if slow.logger == nil {
 		slow.logger = slog.New(slog.DiscardHandler)
 	}
+	var readReport func(Call)
+	if cfg.observer != nil {
+		readReport = cfg.observer.Read
+	}
 	opened := &Store{
 		db:            &pool{DB: db, slow: slow},
 		connector:     connector,
-		read:          &pool{DB: readDB, slow: slow},
+		read:          &pool{DB: readDB, slow: slow, report: readReport},
 		readConnector: readConnector,
+		observer:      cfg.observer,
 	}
 	if !cfg.migrationsOnly {
 		if err = opened.makeFresh(ctx); err != nil {
