@@ -1003,6 +1003,31 @@ func (q *Queries) DeleteAccountPin(ctx context.Context, dir string) (int64, erro
 	return result.RowsAffected()
 }
 
+const deleteClearedInboxItem = `-- name: DeleteClearedInboxItem :execrows
+DELETE FROM host_inbox WHERE host = ?1 AND id = ?2 AND settled IS NULL
+    AND kind IN (?3, ?4)
+`
+
+type DeleteClearedInboxItemParams struct {
+	Host     string
+	ID       int64
+	GitKind  int64
+	FileKind int64
+}
+
+func (q *Queries) DeleteClearedInboxItem(ctx context.Context, arg DeleteClearedInboxItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteClearedInboxItem,
+		arg.Host,
+		arg.ID,
+		arg.GitKind,
+		arg.FileKind,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteContractDraft = `-- name: DeleteContractDraft :exec
 DELETE FROM contract_drafts WHERE id = ?
 `

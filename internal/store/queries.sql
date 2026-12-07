@@ -3027,6 +3027,10 @@ UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ? AND taken IS NULL AND 
 -- name: SettleInboxItem :execrows
 UPDATE host_inbox SET settled = ?, result = ? WHERE host = ? AND id = ? AND settled IS NULL;
 
+-- name: DeleteClearedInboxItem :execrows
+DELETE FROM host_inbox WHERE host = sqlc.arg(host) AND id = sqlc.arg(id) AND settled IS NULL
+    AND kind IN (sqlc.arg(git_kind), sqlc.arg(file_kind));
+
 -- name: GetInboxItem :one
 SELECT * FROM host_inbox WHERE host = ? AND id = ?;
 
