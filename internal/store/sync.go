@@ -319,7 +319,7 @@ func (s *Store) writeDB(ctx context.Context, fn func(db sqlcgen.DBTX) error) err
 		timer.finish(ctx)
 		return fmt.Errorf("open store connection: %w", err)
 	}
-	done, runErr := runWrite(ctx, conn, fn)
+	done, runErr := runWrite(ctx, conn, s.observer, fn)
 	err = errors.Join(runErr, conn.Close())
 	timer.finish(ctx)
 	if runErr == nil && done.epicEvent {
@@ -348,8 +348,11 @@ type writeDone struct {
 // recordSession); before the commit, the write moves the revision of each of those epics by one (epicMoves.flush), in
 // the same transaction, and reads the sessions those rows name, and the steerer of each epic it moved
 // (epicMoves.flushSessions). It reports what the write did, which is set only when runWrite returns nil.
+//
+// When observer is set, each statement of the write is reported to it before it runs, and the write is reported to its
+// Commit once the flushes ran, before COMMIT (see CallObserver).
 func runWrite(
-	ctx context.Context, conn *sql.Conn, fn func(db sqlcgen.DBTX) error,
+	ctx context.Context, conn *sql.Conn, observer CallObserver, fn func(db sqlcgen.DBTX) error,
 ) (done writeDone, err error) {
 	moves, err := movesOf(conn)
 	if err != nil {
@@ -359,19 +362,29 @@ func runWrite(
 		return writeDone{}, fmt.Errorf("begin store write: %w", err)
 	}
 	moves.arm()
-	statements := &writeConn{conn: conn}
+	statements := &writeConn{conn: conn, observer: observer}
 	defer func() { err = errors.Join(err, statements.close()) }()
 	if err = fn(statements); err != nil {
 		moves.disarm()
-		return writeDone{}, errors.Join(err, rollback(ctx, conn))
+		return writeDone{}, errors.Join(statements.refusal(err), rollback(ctx, conn))
 	}
 	moved, err := moves.flush(ctx, statements)
 	if err != nil {
-		return writeDone{}, errors.Join(err, rollback(ctx, conn))
+		return writeDone{}, errors.Join(statements.refusal(err), rollback(ctx, conn))
 	}
 	session, err := moves.flushSessions(ctx, statements, moved)
 	if err != nil {
-		return writeDone{}, errors.Join(err, rollback(ctx, conn))
+		return writeDone{}, errors.Join(statements.refusal(err), rollback(ctx, conn))
+	}
+	// A refused statement may have returned an error its caller ignored, so the write fails here all the same.
+	if statements.refused != nil {
+		return writeDone{}, errors.Join(statements.refused, rollback(ctx, conn))
+	}
+	if observer != nil {
+		call := Call{Write: true, Queries: statements.queries}
+		if err = observer.Commit(ctx, call); err != nil {
+			return writeDone{}, errors.Join(fmt.Errorf("commit store write refused: %w", err), rollback(ctx, conn))
+		}
 	}
 	if _, err = conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return writeDone{}, errors.Join(fmt.Errorf("commit store write: %w", err), rollback(ctx, conn))
@@ -432,6 +445,43 @@ type writeConn struct {
 	// each once, in the order they first ran. housekeepSeen holds the same marks.
 	housekeep     []housekeepMark
 	housekeepSeen map[housekeepMark]bool
+	// observer is the store's CallObserver, nil when none is set. When it is set, queries holds the names of the
+	// statements that ran in this write, in order, and refused is the error the observer refused a statement with.
+	observer CallObserver
+	queries  []string
+	refused  error
+}
+
+// refusedRowQuery is the query a refused QueryRowContext runs in place of its statement: it returns no row and touches
+// no table, so the write fails with the refusal rather than with a row's error.
+const refusedRowQuery = "SELECT 1 WHERE 0"
+
+// observe reports the statement of query to the observer before it runs, and returns the error the observer refused it
+// with, wrapped. Once a statement is refused every later one is refused too, and the observer is not called again. It
+// does nothing when no observer is set.
+func (w *writeConn) observe(ctx context.Context, query string) error {
+	if w.observer == nil {
+		return nil
+	}
+	if w.refused != nil {
+		return w.refused
+	}
+	name := statementName(query)
+	if err := w.observer.Statement(ctx, name); err != nil {
+		w.refused = fmt.Errorf("store statement %s refused: %w", name, err)
+		return w.refused
+	}
+	w.queries = append(w.queries, name)
+	return nil
+}
+
+// refusal returns the refusal of a statement when the observer refused one, and err otherwise. A caller whose statement
+// was refused gets the refusal in place of the error the statement's caller made of it.
+func (w *writeConn) refusal(err error) error {
+	if w.refused != nil {
+		return w.refused
+	}
+	return err
 }
 
 // writeStatement is a statement a writeConn prepared. The writeConn owns it, and its close closes the statement.
@@ -457,6 +507,9 @@ func (w *writeConn) prepared(ctx context.Context, query string) (writeStatement,
 
 // ExecContext runs query with args as its prepared statement.
 func (w *writeConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if err := w.observe(ctx, query); err != nil {
+		return nil, err
+	}
 	st, err := w.prepared(ctx, query)
 	if err != nil {
 		return nil, err
@@ -488,6 +541,9 @@ func (w *writeConn) recordHousekeep(mark housekeepMark) {
 
 // QueryContext runs query with args as its prepared statement.
 func (w *writeConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if err := w.observe(ctx, query); err != nil {
+		return nil, err
+	}
 	st, err := w.prepared(ctx, query)
 	if err != nil {
 		return nil, err
@@ -500,8 +556,12 @@ func (w *writeConn) QueryContext(ctx context.Context, query string, args ...any)
 }
 
 // QueryRowContext runs query with args as its prepared statement. A query that cannot be prepared runs on the connection
-// unprepared, so its row carries the error.
+// unprepared, so its row carries the error. A query the observer refuses does not run: its row is empty, and the write
+// fails with the refusal (see refusal).
 func (w *writeConn) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if err := w.observe(ctx, query); err != nil {
+		return w.conn.QueryRowContext(ctx, refusedRowQuery)
+	}
 	st, err := w.prepared(ctx, query)
 	if err != nil {
 		return w.conn.QueryRowContext(ctx, query, args...)
