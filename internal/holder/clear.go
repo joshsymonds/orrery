@@ -342,7 +342,7 @@ func killUnattachable(ctx context.Context, dir string) error {
 // parent is the holder. Only those processes are signaled. The children are found, and their starts read, before the
 // holder is killed, since a child of a dead holder has a new parent and can no longer be named.
 func killOtherWire(ctx context.Context, lockPath string) error {
-	holder, err := lockHolder(lockPath)
+	holder, err := awaitLockHolder(ctx, lockPath, SystemClock{}, lockHolder)
 	if err != nil || holder == 0 {
 		return err
 	}
