@@ -219,6 +219,10 @@ func (s *Store) ProcessRun(ctx context.Context, id int64) (ProcessRun, []Process
 // normalRunSample is how many of the newest passing runs NormalRunTime takes its median from.
 const normalRunSample = 30
 
+// middlePair is how many middle values a median of an even count is the mean of: a pair. It is also the divisor that
+// tells an even count from an odd one.
+const middlePair = 2
+
 // NormalRunTime returns the normal run time of the runs of kind that share commandKey in repository and ran on machine:
 // the median of the run times of the newest normalRunSample of them that passed, with exit 0, were not killed and have
 // a measured run time. The count is how many runs that median is read from. With an even count the median is the mean
@@ -237,11 +241,11 @@ func (s *Store) NormalRunTime(
 		return 0, 0, nil
 	}
 	slices.Sort(usecs)
-	middle := count / 2
-	if count%2 == 1 {
+	middle := count / middlePair
+	if count%middlePair == 1 {
 		return time.Duration(usecs[middle]) * time.Microsecond, count, nil
 	}
-	return time.Duration(usecs[middle-1]+usecs[middle]) * time.Microsecond / 2, count, nil
+	return time.Duration(usecs[middle-1]+usecs[middle]) * time.Microsecond / middlePair, count, nil
 }
 
 // CommandRuns returns at most limit process runs of repository whose command key is commandKey, of any kind, newest

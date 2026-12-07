@@ -8,14 +8,16 @@ import (
 )
 
 // exceptionalBase is when the runs these tests record begin; each run ends a whole number of minutes after it.
-var exceptionalBase = time.UnixMilli(1700000000000)
+func exceptionalBase() time.Time {
+	return time.UnixMilli(1700000000000)
+}
 
 // exceptionalRun returns a step gate run of go test ./... in repository, on machine, in a workspace, that ended minute
 // minutes after exceptionalBase, ran for usec microseconds and exited with exit, killed or not.
 func exceptionalRun(repository, machine string, minute int, usec int64, exit int, killed bool) ProcessRun {
 	return ProcessRun{
 		Kind: ProcessRunStepGate, Repository: repository, Machine: machine, Argv: []string{"go", "test", "./..."},
-		Workspace: "/work/orrery", Ended: exceptionalBase.Add(time.Duration(minute) * time.Minute), RunUsec: usec,
+		Workspace: "/work/orrery", Ended: exceptionalBase().Add(time.Duration(minute) * time.Minute), RunUsec: usec,
 		Exit: ptrTo(exit), Killed: ptrTo(killed),
 	}
 }
@@ -30,8 +32,8 @@ func recordExceptional(t *testing.T, s *Store, run ProcessRun) int64 {
 	return id
 }
 
-// TestExceptionalRunWakesNormalRunTimeMedianOfNewestThirtyPassing checks that NormalRunTime reads the median of the newest
-// thirty passing runs of the same kind, command and machine, and ignores older runs and the failed, killed and
+// TestExceptionalRunWakesNormalRunTimeMedianOfNewestThirtyPassing checks that NormalRunTime reads the median of the
+// newest thirty passing runs of the same kind, command and machine, and ignores older runs and the failed, killed and
 // unmatched runs that are newer than all of them.
 func TestExceptionalRunWakesNormalRunTimeMedianOfNewestThirtyPassing(t *testing.T) {
 	t.Parallel()
@@ -42,8 +44,8 @@ func TestExceptionalRunWakesNormalRunTimeMedianOfNewestThirtyPassing(t *testing.
 	for i := range 35 {
 		recordExceptional(t, s, exceptionalRun("orrery", "vermissian", i, int64(i+1)*1_000_000, 0, false))
 	}
-	// Newer than every passing run, and each a distortion if it were counted: failed, killed, run in no time, on another
-	// machine, in another repository, of another kind and of another command.
+	// Newer than every passing run, and each a distortion if it were counted: failed, killed, run in no time, on
+	// another machine, in another repository, of another kind and of another command.
 	const huge = 1_000_000_000
 	recordExceptional(t, s, exceptionalRun("orrery", "vermissian", 100, huge, 1, false))
 	recordExceptional(t, s, exceptionalRun("orrery", "vermissian", 101, huge, 0, true))
@@ -66,9 +68,9 @@ func TestExceptionalRunWakesNormalRunTimeMedianOfNewestThirtyPassing(t *testing.
 	}
 }
 
-// TestExceptionalRunWakesNormalRunTimeCountsFewRuns checks that NormalRunTime reads a median of the runs it has when it has
-// fewer than thirty, with the mean of the two middle run times when their count is even, and that it reads zero and zero
-// when it has none.
+// TestExceptionalRunWakesNormalRunTimeCountsFewRuns checks that NormalRunTime reads a median of the runs it has when it
+// has fewer than thirty, with the mean of the two middle run times when their count is even, and that it reads zero and
+// zero when it has none.
 func TestExceptionalRunWakesNormalRunTimeCountsFewRuns(t *testing.T) {
 	t.Parallel()
 	t.Run("four passing runs give the mean of the middle two", func(t *testing.T) {
@@ -117,26 +119,28 @@ func TestExceptionalRunWakesNormalRunTimeCountsFewRuns(t *testing.T) {
 }
 
 // TestExceptionalRunChoicesCommandRunsByCommandText checks that CommandRuns reads the runs of a command text in every
-// worktree of a repository, of any kind, newest first and at most the limit, and not the runs of another repository's or
-// another command's.
+// worktree of a repository, of any kind, newest first and at most the limit, and not the runs of another repository's
+// or another command's.
 func TestExceptionalRunChoicesCommandRunsByCommandText(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
-	inWorkspace := func(run ProcessRun, workspace string) ProcessRun {
+	// inWorkspace returns the passing go test run that ended minute minutes after the base, in the workspace given.
+	inWorkspace := func(minute int, workspace string) ProcessRun {
+		run := exceptionalRun("orrery", "vermissian", minute, 1_000_000, 0, false)
 		run.Workspace = workspace
 		return run
 	}
-	// The same command text in three worktrees of orrery, one of them an implementer's command, whose Command is the text
-	// itself, ended in order by minute. Another command and another repository's run of the same text are newer still.
-	first := recordExceptional(t, s, inWorkspace(exceptionalRun("orrery", "vermissian", 0, 1_000_000, 0, false), "/work/a"))
-	second := recordExceptional(t, s, inWorkspace(exceptionalRun("orrery", "vermissian", 1, 1_000_000, 0, false), "/work/b"))
+	// The same command text in three worktrees of orrery, one of them an implementer's command, whose Command is the
+	// text itself, ended in order by minute. Another command and another repository's run of the same text are newer.
+	first := recordExceptional(t, s, inWorkspace(0, "/work/a"))
+	second := recordExceptional(t, s, inWorkspace(1, "/work/b"))
 	implementer := ProcessRun{
 		Kind: ProcessRunImplementerCommand, Repository: "orrery", Machine: "vermissian", Command: "go test ./...",
-		Workspace: "/work/c", Ended: exceptionalBase.Add(2 * time.Minute), RunUsec: 1_000_000,
+		Workspace: "/work/c", Ended: exceptionalBase().Add(2 * time.Minute), RunUsec: 1_000_000,
 	}
 	third := recordExceptional(t, s, implementer)
-	fourth := recordExceptional(t, s, inWorkspace(exceptionalRun("orrery", "vermissian", 3, 1_000_000, 0, false), "/work/a"))
+	fourth := recordExceptional(t, s, inWorkspace(3, "/work/a"))
 	otherCommand := exceptionalRun("orrery", "vermissian", 4, 1_000_000, 0, false)
 	otherCommand.Argv = []string{"make", "check"}
 	recordExceptional(t, s, otherCommand)
