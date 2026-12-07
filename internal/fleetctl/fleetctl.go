@@ -73,6 +73,11 @@ type Keeper struct {
 	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
 	// cannot both queue it.
 	queueMu sync.Mutex
+	// settleMu guards settleQueue, the Results waiting to be settled in arrival order, and settling, which is set while a
+	// write of them runs or is handed on to the next. See settleQueued.
+	settleMu    sync.Mutex
+	settleQueue []*settleReq
+	settling    bool
 	// reports serializes the reports a host sends, so a pane report that reads a host's stored heartbeat is not
 	// overwritten by a heartbeat stored meanwhile.
 	reports sync.Mutex
