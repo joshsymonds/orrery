@@ -165,7 +165,7 @@ func wardenNormalText(run grants.BoardRun) string {
 // wardenPointText returns an exceptional point as an offset from the run's start, or none when the run has no point.
 func wardenPointText(point time.Duration) string {
 	if point <= 0 {
-		return "none"
+		return epicReasonNone
 	}
 	return wardenDuration(point)
 }
@@ -173,7 +173,7 @@ func wardenPointText(point time.Duration) string {
 // wardenNewestText returns the newest line a run printed, quoted, or none when it has printed no line.
 func wardenNewestText(newest string) string {
 	if newest == "" {
-		return "none"
+		return epicReasonNone
 	}
 	return fmt.Sprintf("%q", newest)
 }

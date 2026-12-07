@@ -382,9 +382,16 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 	in.Last = last
 	in.Exceptional = w.ruledExceptional(ctx, host, in)
 	step, err := w.cfg.Steps.Start(ctx, StepStart{
-		Agent: agent, Prompt: WardenPrompt(in), Schema: wardenSchema, Workspace: site.workspace, Revision: site.revision,
-		ReadOnly: true, Task: wardenTaskPrefix + host, Host: site.host, ReturnCheck: wardenReturnCheck(in.Board),
-		Unjudged: true,
+		Agent:       agent,
+		Prompt:      WardenPrompt(in),
+		Schema:      wardenSchema,
+		Workspace:   site.workspace,
+		Revision:    site.revision,
+		ReadOnly:    true,
+		Task:        wardenTaskPrefix + host,
+		Host:        site.host,
+		ReturnCheck: wardenReturnCheck(in.Board),
+		Unjudged:    true,
 	})
 	if err != nil {
 		if step == "" {

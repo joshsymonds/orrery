@@ -105,7 +105,7 @@ func exceptionalPurpose(run grants.BoardRun) string {
 // orNone returns s, or "none" when s is empty.
 func orNone(s string) string {
 	if s == "" {
-		return "none"
+		return epicReasonNone
 	}
 	return s
 }
@@ -161,16 +161,19 @@ func (w *Warden) handExceptional(ctx context.Context, host string, in WardenProm
 				"host", host, "grant", run.Grant, "task", run.Task)
 			continue
 		}
-		if err := w.cfg.Tasks.Exceptional(ctx, w.exceptionalRun(ctx, host, in, run)); err != nil {
-			w.logFailure(ctx, err, "hand exceptional run to its task", "host", host, "grant", run.Grant, "task", run.Task)
+		ex := w.exceptionalRun(ctx, host, in, run)
+		if err := w.cfg.Tasks.Exceptional(ctx, ex); err != nil {
+			w.logFailure(ctx, err, "hand exceptional run to its task",
+				"host", host, "grant", run.Grant, "task", run.Task)
 		}
 	}
 }
 
 // ruledExceptional returns the runs of in's board the warden rules, each built as its ruling reads it.
 func (w *Warden) ruledExceptional(ctx context.Context, host string, in WardenPromptInput) []ExceptionalRun {
-	var runs []ExceptionalRun
-	for _, run := range ruledRuns(in.Board) {
+	ruled := ruledRuns(in.Board)
+	runs := make([]ExceptionalRun, 0, len(ruled))
+	for _, run := range ruled {
 		runs = append(runs, w.exceptionalRun(ctx, host, in, run))
 	}
 	return runs

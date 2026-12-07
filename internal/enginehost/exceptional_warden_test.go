@@ -22,13 +22,27 @@ func TestExceptionalRunWakesHandsTaskRunToOrchestrator(t *testing.T) {
 	at := wardenTestTime()
 	command := []string{"gradle", "test"}
 	const workspace = "/repos/epic-a/work"
-	f.broker.running = []grants.BoardRun{{
-		Grant: "g-task", Epic: "epic-a", Task: "T2", Ref: "cap-1", Project: "/repos/epic-a", Repository: "/repos/epic-a",
-		Workspace: workspace, Kind: grants.KindCapture, Command: command, Since: at.Add(-10 * time.Minute),
-		Normal: 4 * time.Minute, NormalRuns: 12, Point: 8 * time.Minute, Disaster: 24 * time.Minute,
-		Machine: "m1", Mark: grants.MarkFailure,
-	}}
-	var seeded []store.ProcessRun
+	f.broker.running = []grants.BoardRun{
+		{
+			Grant:      "g-task",
+			Epic:       "epic-a",
+			Task:       "T2",
+			Ref:        "cap-1",
+			Project:    "/repos/epic-a",
+			Repository: "/repos/epic-a",
+			Workspace:  workspace,
+			Kind:       grants.KindCapture,
+			Command:    command,
+			Since:      at.Add(-10 * time.Minute),
+			Normal:     4 * time.Minute,
+			NormalRuns: 12,
+			Point:      8 * time.Minute,
+			Disaster:   24 * time.Minute,
+			Machine:    "m1",
+			Mark:       grants.MarkFailure,
+		},
+	}
+	seeded := make([]store.ProcessRun, 0, 12)
 	for i := range 12 {
 		seeded = append(seeded, store.ProcessRun{
 			ID: int64(100 - i), Kind: store.ProcessRunCapture, RunUsec: int64(i+1) * 1000000,
@@ -39,7 +53,10 @@ func TestExceptionalRunWakesHandsTaskRunToOrchestrator(t *testing.T) {
 		Grant: "g-task", Host: "box", Newest: "compiling module 4 of 9", KeyLines: []string{"running :test"},
 	}
 
-	w.Wake(t.Context(), wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-task passed its failure point"))
+	w.Wake(
+		t.Context(),
+		wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-task passed its failure point"),
+	)
 	w.drives.Wait()
 
 	handed := f.tasks.handed()
@@ -99,7 +116,10 @@ func TestExceptionalRunWakesWardenRulesRunWithoutTask(t *testing.T) {
 	}
 	f.steps.queue(wardenDoneRow(exceptionalWaitReturn))
 
-	w.Wake(t.Context(), wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-warden passed its failure point"))
+	w.Wake(
+		t.Context(),
+		wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-warden passed its failure point"),
+	)
 	w.drives.Wait()
 
 	started := f.steps.stepStarts()
@@ -138,7 +158,10 @@ func TestExceptionalRunWakesStepInRunRepositoryWithNoEpic(t *testing.T) {
 	}}
 	f.steps.queue(wardenDoneRow(exceptionalWaitReturn))
 
-	w.Wake(t.Context(), wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-release passed its disaster point"))
+	w.Wake(
+		t.Context(),
+		wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-release passed its disaster point"),
+	)
 	w.drives.Wait()
 
 	started := f.steps.stepStarts()
@@ -177,7 +200,11 @@ func TestExceptionalRunWakesNoRunRuledByBoth(t *testing.T) {
 		},
 	}
 	f.live.runs["g-task"] = LiveRun{Grant: "g-task", Newest: "task run output", KeyLines: []string{"task key line"}}
-	f.live.runs["g-warden"] = LiveRun{Grant: "g-warden", Newest: "warden run output", KeyLines: []string{"warden key line"}}
+	f.live.runs["g-warden"] = LiveRun{
+		Grant:    "g-warden",
+		Newest:   "warden run output",
+		KeyLines: []string{"warden key line"},
+	}
 	f.steps.queue(wardenDoneRow(exceptionalWaitReturn))
 
 	w.Wake(t.Context(), wardenTestWake(grants.WakeExceptional, "exceptional run on box: two runs passed a point"))
