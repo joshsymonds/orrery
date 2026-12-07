@@ -334,7 +334,7 @@ CREATE TABLE epic_node_checks (
     stderr TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '', cpu_usec INTEGER, peak_bytes INTEGER, gate TEXT NOT NULL DEFAULT '');
+, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '', cpu_usec INTEGER, peak_bytes INTEGER, gate TEXT NOT NULL DEFAULT '', module TEXT NOT NULL DEFAULT '');
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
     alert TEXT PRIMARY KEY,
@@ -1480,6 +1480,12 @@ CREATE TABLE process_run_tests (
     duration_usec INTEGER NOT NULL,
     outcome TEXT NOT NULL CHECK (outcome IN ('pass', 'fail', 'skip'))
 );
+CREATE TABLE epic_review_slowdowns (
+    epic TEXT PRIMARY KEY,
+    revision TEXT NOT NULL,
+    slowdowns TEXT NOT NULL
+);
+CREATE INDEX process_runs_repository_command_key ON process_runs (repository, command_key);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1578,6 +1584,8 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (184,19
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (185,197,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (186,198,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (187,199,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (188,200,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (189,201,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);

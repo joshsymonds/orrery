@@ -120,6 +120,9 @@ type Store interface {
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	StepNodeChecks(ctx context.Context, step string) ([]store.NodeCheck, error)
+	GateHistory(ctx context.Context, query store.GateHistoryQuery) ([]store.RecordedRun, error)
+	CheckRun(ctx context.Context, check string) (store.RecordedRun, bool, error)
+	SetReviewSlowdowns(ctx context.Context, epic, revision, slowdowns string) error
 	HeldEpics(ctx context.Context) ([]store.HeldEpic, error)
 	StartHeldEpic(ctx context.Context, epic, base, why string, at time.Time) error
 	AskHeldEpic(ctx context.Context, epic string, read store.HeldQuestion, text string, at time.Time) error
@@ -720,7 +723,10 @@ func (r *Runner) decide(
 		}
 	}
 	if r.reviewers != nil {
-		rows.Reviewers = r.reviewers.Epic(read.Epic)
+		rows.Reviewers, err = reviewersWithCost(r.reviewers.Epic(read.Epic), read.Review)
+		if err != nil {
+			return store.EpicFlow{}, nil, false, fmt.Errorf("reviewers of epic %s: %w", epic, err)
+		}
 	}
 	return read, Decide(flow, rows, r.kinds), true, nil
 }

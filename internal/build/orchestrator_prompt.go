@@ -331,10 +331,11 @@ func requestedLines(
 			paths = append(paths, path)
 		}
 	}
+	existing := existsAtBase(ctx, host, repo, task.Build.Base, paths)
 	lines := make([]string, 0, len(paths))
-	for _, path := range paths {
+	for i, path := range paths {
 		exists := "new at the base"
-		if _, err := runGit(ctx, host, repo, "cat-file", "-e", task.Build.Base+":"+path); err == nil {
+		if existing[i] {
 			exists = "exists at the base"
 		}
 		origin := "changed outside the task's files"
@@ -345,6 +346,50 @@ func requestedLines(
 	}
 	return lines
 }
+
+// existsAtBase reports, for each of paths, whether it exists at base in repo on host. It asks in one git call for all
+// of them: `git cat-file --batch-check -z` gets each `<base>:<path>` NUL-terminated and answers each in input order,
+// with the object's line, `<oid> <type> <size>`, for a path that exists, or `<name> missing` for one that does not. A
+// failed call leaves every path new, as a failed `cat-file -e` for each path would.
+func existsAtBase(ctx context.Context, host hostexec.Host, repo, base string, paths []string) []bool {
+	exists := make([]bool, len(paths))
+	var names []byte
+	var asked []int
+	for i, path := range paths {
+		// A NUL ends a name for git, and per-path cat-file could never take such a path either, so it is not asked.
+		if strings.Contains(path, "\x00") {
+			continue
+		}
+		asked = append(asked, i)
+		names = append(names, base+":"+path+"\x00"...)
+	}
+	if len(asked) == 0 {
+		return exists
+	}
+	out, err := host.Git(ctx, hostexec.GitCall{
+		Dir: repo, Args: []string{"cat-file", "--batch-check", "-z"}, Stdin: names,
+	})
+	if err != nil {
+		return exists
+	}
+	// A path's answer is either its own name with " missing", which git echoes exactly, or one line for its object. The
+	// echoed name is matched, not the line count, so a path with a newline in it still lines up with its answer.
+	answers := string(out)
+	for _, i := range asked {
+		missing := base + ":" + paths[i] + " missing\n"
+		if strings.HasPrefix(answers, missing) {
+			answers = answers[len(missing):]
+			continue
+		}
+		var line string
+		line, answers, _ = strings.Cut(answers, "\n")
+		exists[i] = len(strings.Fields(line)) == objectFields
+	}
+	return exists
+}
+
+// objectFields is how many fields the answer for an object has in `git cat-file --batch-check`: its oid, type and size.
+const objectFields = 3
 
 // peerLines returns the Tasks section: each other open task and each accepted task not yet integrated, with its unit,
 // title, the lines naming its spec version when it is past version 1 (taskspec.Lines), its deliverable, files or

@@ -645,6 +645,7 @@ type EpicNodeCheck struct {
 	CpuUsec      sql.NullInt64
 	PeakBytes    sql.NullInt64
 	Gate         string
+	Module       string
 }
 
 type EpicNodeRun struct {
@@ -790,6 +791,12 @@ type EpicReviewRound struct {
 	Revision string
 	Tasks    string
 	Outcome  string
+}
+
+type EpicReviewSlowdown struct {
+	Epic      string
+	Revision  string
+	Slowdowns string
 }
 
 type EpicReviewVerdict struct {

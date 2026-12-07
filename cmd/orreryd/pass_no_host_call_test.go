@@ -502,14 +502,14 @@ func passedRun(runs []store.NodeRun, path string) bool {
 	return false
 }
 
-// TestPassMakesNoHostCallWired checks that the interpreter's pass makes no host call, as orreryd wires it. The Hosts of
+// TestPassNoHostCallWired checks that the interpreter's pass makes no host call, as orreryd wires it. The Hosts of
 // the interpreter, its builder, steps, planner, reviewers, evidence and node checks are wrapped with
 // hostexec.GuardPass, which logs each host call a pass makes, and the test's own recorder sees each one too. Three fake
 // hosts sit behind a real Keeper: one is heard with no open Take, one reports a protocol behind the controller's, and
 // one has an open Take that never answers a git. Each waits on its own host call without a pass call, the controller's
 // epics advance in the same passes, and each host call runs its epic on once it completes. The last subtest makes a
 // call of the pass through the Hosts the components are given, which both the guard and the recorder must report.
-func TestPassMakesNoHostCallWired(t *testing.T) {
+func TestPassNoHostCallWired(t *testing.T) {
 	rig := startPassRig(t)
 
 	t.Run("no_call_from_the_pass", func(t *testing.T) {

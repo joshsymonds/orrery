@@ -65,10 +65,10 @@ argv = ["scripts/gate-remote.sh"]
 note = "Send heavy captures to box unless its state is down: module-wide Go tests (go test over many packages or ./...), web-check and Android tests. Run single-package or narrow Go tests locally."
 state = ["scripts/gate-remote.sh", "state"]
 
-# orrery's own test_parsimony reviewer. Its prompt is the role file beside it, which reads the gate output its stage
-# keeps (gate_output) for the test budget lines of scripts/test-budget.sh. Its first seven must_nots repeat orrery's
-# test_parsimony defaults word for word, and its eighth reads the gate output: a layer's must_not replaces the one
-# below it, so the list is repeated here whole.
+# orrery's own test_parsimony reviewer. Its prompt is the role file beside it. It keeps the seven former defaults, which
+# repeat orrery's test_parsimony defaults word for word, since a layer's must_not replaces the one below it. It reads the
+# gate output its stage keeps (gate_output) for its upkeep report on the test budget lines of scripts/test-budget.sh.
+# Test CPU cost is judged by the run_cost reviewer, not here.
 [[reviewers]]
 name = "test_parsimony"
 stage = ["epic"]
@@ -84,5 +84,4 @@ must_not = [
     "The change adds an unjustified golden suite.",
     "The change adds a test that asserts wall-clock timing.",
     "The change adds a test that checks model output deterministically.",
-    "The change adds or changes tests that push a package's test CPU cost well over its cost at the epic's base (the test-budget lines of the base and candidate gate output), or, with no base output, over its budget (a test-budget line of the candidate's output), or a test whose own run is slow (seconds, not milliseconds), without a stated reason in the task.",
 ]
