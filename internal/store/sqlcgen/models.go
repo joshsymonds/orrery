@@ -150,6 +150,9 @@ type ClientMessage struct {
 	Code      string
 	Reason    string
 	Work      interface{}
+	Queued    int64
+	Begun     interface{}
+	Told      int64
 }
 
 type ClosureVerdict struct {

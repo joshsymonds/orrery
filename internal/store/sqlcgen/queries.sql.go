@@ -2171,7 +2171,7 @@ func (q *Queries) GetClaudeSessionDirectory(ctx context.Context, claudeSession s
 }
 
 const getClientMessage = `-- name: GetClientMessage :one
-SELECT id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work FROM client_messages WHERE id = ?
+SELECT id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work, queued, begun, told FROM client_messages WHERE id = ?
 `
 
 func (q *Queries) GetClientMessage(ctx context.Context, id string) (ClientMessage, error) {
@@ -2190,6 +2190,9 @@ func (q *Queries) GetClientMessage(ctx context.Context, id string) (ClientMessag
 		&i.Code,
 		&i.Reason,
 		&i.Work,
+		&i.Queued,
+		&i.Begun,
+		&i.Told,
 	)
 	return i, err
 }

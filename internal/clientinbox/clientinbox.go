@@ -73,3 +73,10 @@ type Queue interface {
 	// Listen calls listener with each acknowledgement and the items it covered. stop ends the listening.
 	Listen(listener func(Acked)) (stop func())
 }
+
+// Receipts knows the current receipt of each client message a device sent, so a Take can render a receipt item, whose
+// Item names the message's id.
+type Receipts interface {
+	// Receipt returns the current receipt of the client message id.
+	Receipt(ctx context.Context, id string) (*orreryv1.MessageReceipt, error)
+}

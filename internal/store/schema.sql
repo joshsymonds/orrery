@@ -1519,7 +1519,7 @@ CREATE TABLE client_messages (
     state_at INTEGER NOT NULL,
     code TEXT NOT NULL DEFAULT '',
     reason TEXT NOT NULL DEFAULT '',
-    work INTEGER NULL,
+    work INTEGER NULL, queued INTEGER NOT NULL DEFAULT 0, begun INTEGER NULL, told INTEGER NOT NULL DEFAULT 1,
     UNIQUE (device, device_seq)
 );
 CREATE TABLE alert_acks (
@@ -1647,6 +1647,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (188,20
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (189,201,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (190,202,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (191,203,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
