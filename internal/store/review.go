@@ -99,7 +99,22 @@ func readReview(ctx context.Context, queries *sqlcgen.Queries, epic string) (Rev
 	if review.Holds, err = readReviewHolds(ctx, queries, epic); err != nil {
 		return Review{}, err
 	}
+	if review.Slowdowns, err = readReviewSlowdowns(ctx, queries, epic); err != nil {
+		return Review{}, err
+	}
 	return review, nil
+}
+
+// readReviewSlowdowns returns the encoded slowdowns stored for epic's review, "" when none are stored.
+func readReviewSlowdowns(ctx context.Context, queries *sqlcgen.Queries, epic string) (string, error) {
+	stored, err := queries.GetEpicReviewSlowdowns(ctx, epic)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get slowdowns of epic %s: %w", epic, err)
+	}
+	return stored.Slowdowns, nil
 }
 
 // readReviewVerdicts returns the verdicts of epic as queries read them, by position.
@@ -231,6 +246,14 @@ func frozenRevision(ctx context.Context, queries *sqlcgen.Queries, epic, revisio
 }
 
 // SetReviewSlowdowns stores the encoded list for epic's review at revision, replacing any earlier one.
-func (s *Store) SetReviewSlowdowns(_ context.Context, _, _, _ string) error {
-	return errors.New("not built")
+func (s *Store) SetReviewSlowdowns(ctx context.Context, epic, revision, slowdowns string) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		err := queries.UpsertEpicReviewSlowdowns(ctx, sqlcgen.UpsertEpicReviewSlowdownsParams{
+			Epic: epic, Revision: revision, Slowdowns: slowdowns,
+		})
+		if err != nil {
+			return fmt.Errorf("set slowdowns of epic %s: %w", epic, err)
+		}
+		return nil
+	})
 }
