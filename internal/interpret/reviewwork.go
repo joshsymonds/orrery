@@ -23,10 +23,14 @@ const (
 )
 
 // prepareReview freezes the review of epic at its candidate, or at its stored base when it has none, which gives the review
-// run at act's path that revision and sets the epic reviewing.
+// run at act's path that revision and sets the epic reviewing. The slowdowns of the epic at that revision are stored for
+// the review before it freezes (recordSlowdowns).
 func (r *Runner) prepareReview(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	base, err := reviewRevisionOf(epic)
 	if err != nil {
+		return err
+	}
+	if err = r.recordSlowdowns(ctx, epic, base); err != nil {
 		return err
 	}
 	if err = r.store.FreezeReview(ctx, epic.ID, act.Path, act.Run.Attempt, base, at); err != nil {
