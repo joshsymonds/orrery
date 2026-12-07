@@ -21283,6 +21283,31 @@ func (q *Queries) UpsertContractWorking(ctx context.Context, arg UpsertContractW
 	return err
 }
 
+const upsertConversationAck = `-- name: UpsertConversationAck :exec
+INSERT INTO conversation_acks (device, conversation, transcript, seq, at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (device, conversation, transcript) DO UPDATE SET seq = excluded.seq, at = excluded.at
+WHERE excluded.seq > conversation_acks.seq
+`
+
+type UpsertConversationAckParams struct {
+	Device       string
+	Conversation string
+	Transcript   string
+	Seq          int64
+	At           int64
+}
+
+func (q *Queries) UpsertConversationAck(ctx context.Context, arg UpsertConversationAckParams) error {
+	_, err := q.db.ExecContext(ctx, upsertConversationAck,
+		arg.Device,
+		arg.Conversation,
+		arg.Transcript,
+		arg.Seq,
+		arg.At,
+	)
+	return err
+}
+
 const upsertEngineRateLimit = `-- name: UpsertEngineRateLimit :exec
 INSERT INTO engine_rate_limits (session_id, status, kind, resets_at, at) VALUES (?, ?, ?, ?, ?)
 ON CONFLICT (session_id)
