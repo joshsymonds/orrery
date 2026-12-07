@@ -9,6 +9,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -116,13 +117,16 @@ func (r *Runner) startReviewUnits(ctx context.Context, epic store.EpicRow, act A
 
 // reviewUnitStart returns the step of unit, a unit of the review or closure run act is, before its id and labels are set. A
 // reviewer's step is the reviewers' step at the frozen revision, which is act's run revision, over the change from the
-// epic's base. A verifier's step runs over the base to that revision. A closure verifier's
-// step runs over the frozen revision to the closure run's revision.
+// epic's base, and the cost reviewer's is its own (costReviewerStart). A verifier's step runs over the base to that revision.
+// A closure verifier's step runs over the frozen revision to the closure run's revision.
 func (r *Runner) reviewUnitStart(
 	ctx context.Context, epic store.EpicRow, act Action, unit kinds.Unit,
 ) (enginehost.StepStart, error) {
 	switch {
 	case strings.HasPrefix(unit.Part, reviewerPart):
+		if unit.Reviewer == runcost.ReviewerName {
+			return r.costReviewerStart(ctx, epic, act.Run.Revision)
+		}
 		var doneGates, baseRun []store.NodeCheck
 		if setsGateOutput(epic, unit.Reviewer) {
 			var err error
