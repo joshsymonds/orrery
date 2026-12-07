@@ -120,6 +120,13 @@ type watchToolRun struct {
 	end      string
 }
 
+// watchBashCall is an open main-conversation Bash call that has run past watchToolLong: how long it has run, and its input,
+// which is empty until the call's block has finished.
+type watchBashCall struct {
+	ran   time.Duration
+	input string
+}
+
 // watchLine is one finished block or notice as recent renders it: when it finished and its cut text.
 type watchLine struct {
 	at   time.Time
@@ -592,6 +599,23 @@ func (w *stepWatch) toolLog(at time.Time) string {
 		return fmt.Sprintf("No main-conversation tool call has run past %s.", watchToolLong)
 	}
 	return strings.TrimSuffix(out.String(), "\n")
+}
+
+// longBashCalls returns the open main-conversation Bash calls that have run past watchToolLong at a clock reading,
+// earliest-started first.
+func (w *stepWatch) longBashCalls(at time.Time) []watchBashCall {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var calls []watchBashCall
+	for _, id := range w.openIDs() {
+		call := w.calls[id]
+		ran := at.Sub(call.at)
+		if call.name != implementerBashTool || ran <= watchToolLong {
+			continue
+		}
+		calls = append(calls, watchBashCall{ran: ran, input: call.input})
+	}
+	return calls
 }
 
 // modelTime returns the model time the step has used, as of the last reading.

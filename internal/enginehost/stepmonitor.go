@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/haikuprompt"
@@ -78,16 +79,16 @@ const stepMonitorEscalateBullet = "- " + watchVerdictEscalate + ": the step stop
 	"orchestrator with this evidence. Give it only as the paragraph after the nudges says.\n"
 
 // stepMonitorEscalatePolicy says when a step offered escalate is given it: a long-running command is compared with the
-// measured command durations and the rulings, and escalated only when it runs well past its measured duration or a
-// ruling shows the orchestrator cut such a command before. Churn is defined by time with few or no commits and
-// repeated commands or tests.
+// measured command durations and the rulings, and with its earlier runs, and escalated only when it runs well past its
+// measured duration or a ruling shows the orchestrator cut such a command before. Churn is defined by time with few or no
+// commits and repeated commands or tests.
 const stepMonitorEscalatePolicy = "For this implementer step, a long-running command is not churn for its length " +
 	"alone. Compare it with what this repository measured for such a command, and with the rulings on the task, which " +
-	"measured_durations and rulings give. Give escalate for it only when it runs well past that measured duration, or " +
-	"when a ruling shows the orchestrator cut such a command before. Churn is a long stretch of time with few or no " +
-	"commits, or repeated commands or tests: rewriting or restating the same work, or rerunning the same failing or " +
-	"hanging tests. For churn, and for such a command, give escalate with no nudge first: the orchestrator decides what " +
-	"the step does next.\n"
+	"measured_durations and rulings give. Its earlier runs, which command_history gives, are compared with it too. " +
+	"Give escalate for it only when it runs well past that measured duration, or when a ruling shows the orchestrator " +
+	"cut such a command before. Churn is a long stretch of time with few or no commits, or repeated commands or tests: " +
+	"rewriting or restating the same work, or rerunning the same failing or hanging tests. For churn, and for such a " +
+	"command, give escalate with no nudge first: the orchestrator decides what the step does next.\n"
 
 // stepMonitorInstructionEscalate closes the input of a step offered escalate: its verdicts name escalate, and it says
 // when to give it.
@@ -129,10 +130,11 @@ func stepMonitorDurations(durations []string) string {
 // stepMonitorParts is the material of one monitor call, a text per part: why is the trip's sentence, wall the step's
 // wall time since it started, work its commits and diff stat since its start, nudges its earlier nudges with what a
 // looping or wedged verdict does now, verdicts the monitor's earlier verdicts on it, tools its long main-conversation
-// tool calls, durations the repository's measured command durations, rulings the rulings on its task, rounds the rounds
-// sent back since it last passed its checks, and recent its recent events.
+// tool calls, history the earlier runs of the commands of its open long Bash calls, durations the repository's measured
+// command durations, rulings the rulings on its task, rounds the rounds sent back since it last passed its checks, and
+// recent its recent events.
 type stepMonitorParts struct {
-	why, wall, work, nudges, verdicts, tools, durations, rulings, rounds, recent string
+	why, wall, work, nudges, verdicts, tools, history, durations, rulings, rounds, recent string
 
 	// offered is whether the step is offered escalate, which picks the instruction that closes the input.
 	offered bool
@@ -147,6 +149,7 @@ func (p stepMonitorParts) tagged() []haikuprompt.Part {
 		{Tag: "earlier_nudges", Text: p.nudges},
 		{Tag: "earlier_verdicts", Text: p.verdicts},
 		{Tag: "long_tool_calls", Text: p.tools},
+		{Tag: "command_history", Text: p.history},
 		{Tag: "measured_durations", Text: p.durations},
 		{Tag: "rulings", Text: p.rulings},
 		{Tag: "rounds", Text: p.rounds},
@@ -236,6 +239,22 @@ func stepMonitorRounds(failures []store.StepLoopFailure) string {
 		fmt.Fprintf(&out, "round %d failed: %s", failure.Round, strings.Join(failure.Lines, "; "))
 	}
 	return out.String()
+}
+
+// stepMonitorRunLine renders an earlier run of a command at a clock reading, as one line: its kind and how long ago it
+// started, how long it ran, its exit, whether it was killed and its machine. An exit or a killed flag the run does not
+// record reads as unknown.
+func stepMonitorRunLine(run store.ProcessRun, at time.Time) string {
+	exit, killed := "unknown", "unknown"
+	if run.Exit != nil {
+		exit = fmt.Sprint(*run.Exit)
+	}
+	if run.Killed != nil {
+		killed = fmt.Sprint(*run.Killed)
+	}
+	ran := (time.Duration(run.RunUsec) * time.Microsecond).Round(time.Second)
+	return fmt.Sprintf("%s ago, kind %s: ran %s, exit %s, killed %s, on machine %s.",
+		max(at.Sub(run.Started), 0).Round(time.Second), run.Kind, ran, exit, killed, orNone(run.Machine))
 }
 
 // parseStepMonitor reads the monitor's reply. It returns the verdict and the doing line, trimmed, reduced to its first

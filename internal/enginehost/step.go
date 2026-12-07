@@ -182,7 +182,8 @@ type StepGateVerdict struct {
 // the rate limits their sessions were rejected with, the running steps a caller started, the listings of the steps a
 // caller started, the sessions row a caller names, which Start checks a caller against before it stores a step, and the
 // host the stored epic a step starts under lives on. It also stores a step's purpose once, when the step has none (see
-// SetStepPurpose). *store.Store satisfies it.
+// SetStepPurpose), and reads the newest runs of a command in a repository, which the step watch shows its monitor (see
+// watchJudge). *store.Store satisfies it.
 type StepStore interface {
 	GateCostLedger
 	Step(ctx context.Context, id string) (store.StepRow, error)
@@ -198,6 +199,7 @@ type StepStore interface {
 	CallerStepListings(ctx context.Context, caller, epic string) ([]store.StepListing, error)
 	CallerSession(ctx context.Context, caller store.EpicCaller) (string, bool, error)
 	EpicHost(ctx context.Context, epic string) (string, error)
+	CommandRuns(ctx context.Context, repository, commandKey string, limit int) ([]store.ProcessRun, error)
 }
 
 // EndEscalated is the end a step stopped by an escalate verdict is stored with. Its reason holds the watch evidence the
