@@ -18,7 +18,7 @@ import (
 )
 
 // Notification is one pane event sent to every registered subscription. Options are the option labels in answer
-// order, so option n is key n. Request is the headless request's id.
+// order, so option n is key n. Request is the headless request's id. ID is the alert id, carried only when set.
 type Notification struct {
 	Pane, Host, Project      string
 	Session                  string
@@ -26,6 +26,7 @@ type Notification struct {
 	Alert                    string
 	Block                    string
 	BlockRef                 string
+	ID                       string
 	State                    protocol.State
 	Summary, Label, Question string
 	Options                  []string
@@ -40,9 +41,11 @@ type Notification struct {
 
 // Clear tells the app that a pane, session, epic or alert was seen at Seen (unix seconds), so notices at or before it
 // can be removed. Pane is set for a pane clear, Session for a session clear, Epic for an epic clear and Alert for an
-// alert clear. The design fields are carried only when set, as Notification's are.
+// alert clear. ID is the alert id, carried only when set. The design fields are carried only when set, as
+// Notification's are.
 type Clear struct {
 	Host, Pane, Session, Epic, Alert string
+	ID                               string
 	Seen                             int64
 
 	Design, DesignEpic, DesignContract, DesignQuestion, DesignStep string
@@ -56,6 +59,7 @@ const (
 	keySession      = "session"
 	keyEpic         = "epic"
 	keyAlert        = "alert"
+	keyID           = "id"
 	keyBlock        = "block"
 	keyBlockRef     = "block_ref"
 	keyState        = "state"
@@ -121,6 +125,40 @@ func (p *Publisher) PublishClear(ctx context.Context, cleared Clear) error {
 	return p.publishPayload(ctx, func() ([]byte, error) { return clearPayload(cleared) })
 }
 
+// Subscriptions returns every stored subscription, as the store lists them.
+func (p *Publisher) Subscriptions() ([]Subscription, error) {
+	return p.store.List()
+}
+
+// PublishTo encrypts note for sub alone and POSTs it to sub's endpoint, with the same headers and failure counting
+// as Publish. It returns nil only on a 2xx reply, so nil means the push relay accepted the notification.
+func (p *Publisher) PublishTo(ctx context.Context, sub Subscription, note Notification) error {
+	payload, err := boundedPayload(note)
+	if err != nil {
+		return err
+	}
+	return p.postTo(ctx, sub, payload)
+}
+
+// PublishClearTo encrypts the clear cleared for sub alone and POSTs it to sub's endpoint, with the same headers and
+// failure counting as PublishClear. It returns nil only on a 2xx reply.
+func (p *Publisher) PublishClearTo(ctx context.Context, sub Subscription, cleared Clear) error {
+	payload, err := clearPayload(cleared)
+	if err != nil {
+		return err
+	}
+	return p.postTo(ctx, sub, payload)
+}
+
+// postTo encrypts payload for sub and POSTs the body to sub's endpoint.
+func (p *Publisher) postTo(ctx context.Context, sub Subscription, payload []byte) error {
+	body, err := encryptFor(sub, payload)
+	if err != nil {
+		return fmt.Errorf("encrypt push notification: %w", err)
+	}
+	return p.post(ctx, sub.Endpoint, body)
+}
+
 // publishPayload builds the payload with build, encrypts it for every stored subscription, and POSTs each body.
 // build runs only when a subscription exists, so an empty store posts nothing and never fails on a payload.
 func (p *Publisher) publishPayload(ctx context.Context, build func() ([]byte, error)) error {
@@ -153,9 +191,9 @@ func (p *Publisher) publishPayload(ctx context.Context, build func() ([]byte, er
 }
 
 // clearPayload returns the JSON payload for cleared. The pane key is present only when cleared.Pane is set, the
-// session key only when cleared.Session is set, the epic key only when cleared.Epic is set, and the alert key only
-// when cleared.Alert is set. The design keys are present only when their fields are set. A clear carries no notice
-// keys.
+// session key only when cleared.Session is set, the epic key only when cleared.Epic is set, the alert key only
+// when cleared.Alert is set, and the id key only when cleared.ID is set. The design keys are present only when their
+// fields are set. A clear carries no notice keys.
 func clearPayload(cleared Clear) ([]byte, error) {
 	fields := map[string]string{
 		keyKind: kindClear,
@@ -173,6 +211,9 @@ func clearPayload(cleared Clear) ([]byte, error) {
 	}
 	if cleared.Alert != "" {
 		fields[keyAlert] = cleared.Alert
+	}
+	if cleared.ID != "" {
+		fields[keyID] = cleared.ID
 	}
 	maps.Copy(fields, designKeys(cleared.Design, cleared.DesignEpic, cleared.DesignContract,
 		cleared.DesignQuestion, cleared.DesignStep))
@@ -194,7 +235,7 @@ var errPayloadTooLarge = fmt.Errorf(
 // is then cut first and the summary second, from their full text. The question_hash always covers the full
 // question. The request key is present only when note.Request is set, and it is kept in every cut. The time key
 // is always present. The session key is present only when note.Session is set, the epic key only when note.Epic
-// is set, the alert key only when note.Alert is set, the block key only
+// is set, the alert key only when note.Alert is set, the id key only when note.ID is set, the block key only
 // when note.Block is set, the block_ref key only when note.BlockRef is set, and the silent key only when
 // note.Silent is set. The design keys are present only when their fields are set. A payload that does not fit even
 // with no options, an empty question and an empty summary is an error.
@@ -265,6 +306,9 @@ func cutPayload(note Notification) ([]byte, error) {
 		}
 		if note.Alert != "" {
 			fields[keyAlert] = note.Alert
+		}
+		if note.ID != "" {
+			fields[keyID] = note.ID
 		}
 		if note.Block != "" {
 			fields[keyBlock] = note.Block
