@@ -192,8 +192,8 @@ func TestFollowCursorBatchedOncePerFlush(t *testing.T) {
 		{consumed: 8 * reads, replayFrom: 0, applied: 2},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the cursors stored are %+v, want %+v: %d offsets in two flushes must make one cursor write each", got, want,
-			reads)
+		t.Fatalf("the cursors stored are %+v, want %+v: %d offsets in two flushes must make one cursor write each",
+			got, want, reads)
 	}
 }
 

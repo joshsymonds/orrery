@@ -452,16 +452,16 @@ func NewManager(cfg Config) *Manager {
 // to the session, which stores its cursor once the output it covers is stored (see session.Session.StoreConsumed). A session the
 // Manager does not hold has no process to take them.
 func (m *Manager) flushedConsumed(_ context.Context, stored []store.EngineConsumed) {
-	for _, c := range stored {
-		sess := m.consumerOf(c.ID)
+	for _, offset := range stored {
+		sess := m.consumerOf(offset.ID)
 		if sess == nil {
 			continue
 		}
 		var replayFrom int64
-		if c.ReplayFrom != nil {
-			replayFrom = *c.ReplayFrom
+		if offset.ReplayFrom != nil {
+			replayFrom = *offset.ReplayFrom
 		}
-		sess.StoreConsumed(c.Consumed, replayFrom)
+		sess.StoreConsumed(offset.Consumed, replayFrom)
 	}
 }
 

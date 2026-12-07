@@ -450,25 +450,14 @@ func (w *Writer) flush(ctx context.Context) bool {
 
 	w.mu.Lock()
 	w.inFlight = false
-	for _, e := range dropped {
-		w.settleLocked(e)
+	for _, queued := range dropped {
+		w.settleLocked(queued)
 	}
 	var stored []store.EngineConsumed
 	if err != nil {
-		w.queue = append(batch, w.queue...)
-		if !w.failing {
-			w.logger.WarnContext(ctx, "engine store write failed; ops kept for retry", "ops", len(batch), "err", err)
-		}
-		w.failing = true
+		w.keepLocked(ctx, batch, err)
 	} else {
-		if w.failing {
-			w.logger.InfoContext(ctx, "engine store write recovered", "ops", len(batch))
-		}
-		w.failing = false
-		for _, e := range batch {
-			w.settleLocked(e)
-		}
-		stored = flushedConsumed(batch)
+		stored = w.storedLocked(ctx, batch)
 	}
 	if err == nil || len(dropped) > 0 {
 		close(w.changed)
@@ -483,6 +472,28 @@ func (w *Writer) flush(ctx context.Context) bool {
 	return err != nil
 }
 
+// keepLocked puts batch back at the front of the queue, to be sent again, after the store refused it with err. The caller holds mu.
+func (w *Writer) keepLocked(ctx context.Context, batch []entry, err error) {
+	w.queue = append(batch, w.queue...)
+	if !w.failing {
+		w.logger.WarnContext(ctx, "engine store write failed; ops kept for retry", "ops", len(batch), "err", err)
+	}
+	w.failing = true
+}
+
+// storedLocked settles the ops of batch, which the store has stored, and returns the consumed offsets they leave (see
+// flushedConsumed). The caller holds mu.
+func (w *Writer) storedLocked(ctx context.Context, batch []entry) []store.EngineConsumed {
+	if w.failing {
+		w.logger.InfoContext(ctx, "engine store write recovered", "ops", len(batch))
+	}
+	w.failing = false
+	for _, queued := range batch {
+		w.settleLocked(queued)
+	}
+	return flushedConsumed(batch)
+}
+
 // flushedConsumed returns the EngineConsumed that batch leaves stored for each session that it stores one for: the later
 // Consumed, and the later ReplayFrom that is set, merged as coalesceConsumedLocked merges them. An EngineAdd or EngineLaunch
 // of a session resets its offset, so an offset that batch stored before it is not returned. Sessions are listed in the order
@@ -491,19 +502,19 @@ func flushedConsumed(batch []entry) []store.EngineConsumed {
 	var ids []string
 	named := map[string]bool{}
 	merged := map[string]*store.EngineConsumed{}
-	for _, e := range batch {
-		switch op := e.op.(type) {
+	for _, queued := range batch {
+		switch op := queued.op.(type) {
 		case store.EngineAdd, store.EngineLaunch:
-			delete(merged, e.id)
+			delete(merged, queued.id)
 		case store.EngineConsumed:
-			if !named[e.id] {
-				named[e.id] = true
-				ids = append(ids, e.id)
+			if !named[queued.id] {
+				named[queued.id] = true
+				ids = append(ids, queued.id)
 			}
-			cur := merged[e.id]
+			cur := merged[queued.id]
 			if cur == nil {
-				cur = &store.EngineConsumed{ID: e.id}
-				merged[e.id] = cur
+				cur = &store.EngineConsumed{ID: queued.id}
+				merged[queued.id] = cur
 			}
 			cur.Consumed = op.Consumed
 			if op.ReplayFrom != nil {

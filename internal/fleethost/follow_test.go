@@ -104,6 +104,16 @@ type storedConsumer interface {
 	StoreConsumed(consumed, replayFrom int64)
 }
 
+// storeConsumed calls StoreConsumed on process, as a Writer flush calls it, and fails the test for a process without it.
+func storeConsumed(t *testing.T, process any, consumed, replayFrom int64) {
+	t.Helper()
+	storer, ok := process.(storedConsumer)
+	if !ok {
+		t.Fatalf("process %T does not store its consumed offset", process)
+	}
+	storer.StoreConsumed(consumed, replayFrom)
+}
+
 // requireOnce checks that lines hold each byte of the stream once and in order: the first line starts at from, each line starts
 // where the one before it ended, and the last line ends at total.
 func requireOnce(t *testing.T, lines []session.Line, from, total int64) {
@@ -276,7 +286,7 @@ func TestSessionOutputPushedCursor(t *testing.T) {
 	// A Writer flush stores the offset of the bytes read, with the replay-from, once the output they lead to is stored, so the
 	// test stores them the same way.
 	const segment = 4 << 20
-	process.(storedConsumer).StoreConsumed(bigLine+1, segment)
+	storeConsumed(t, process, bigLine+1, segment)
 
 	dir := filepath.Join(fleet.StateDirs["b"], "holders", id)
 	for {

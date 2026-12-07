@@ -87,13 +87,12 @@ func TestStoreConsumedHoldsCursorThatRestartsPushes(t *testing.T) {
 	if n, err := process.Stdout().Read(buf); err != nil || n != len(data) {
 		t.Fatalf("read the feed: %d bytes, %v; want %d bytes", n, err, len(data))
 	}
-	stored := process.(storedConsumer)
 	// The reads are at 10, and the flush stores 5 with a replay-from of 5: the cursor would restart the pushes, so it is held.
-	stored.StoreConsumed(5, 5)
+	storeConsumed(t, process, 5, 5)
 	// The flush stores 10 with a replay-from of 5: the cursor is not equal, so it is stored.
-	stored.StoreConsumed(10, 5)
+	storeConsumed(t, process, 10, 5)
 	// The flush stores 10 with a replay-from of 10, which the reads are not past: it is stored.
-	stored.StoreConsumed(10, 10)
+	storeConsumed(t, process, 10, 10)
 	want := []cursorRecord{{consumed: 0, replayFrom: 0}, {consumed: 10, replayFrom: 5}, {consumed: 10, replayFrom: 10}}
 	keeper.mu.Lock()
 	defer keeper.mu.Unlock()

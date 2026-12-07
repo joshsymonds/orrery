@@ -151,7 +151,7 @@ func TestSessionOutputPushedReattachBelowConsumed(t *testing.T) {
 	requireSeqLines(t, first.Stdout(), 1, part/8)
 	// A Writer flush stores the offset of the bytes read once the output they lead to is stored, so the cursor of the read is stored
 	// the same way, and its ack reaches the holder.
-	first.(storedConsumer).StoreConsumed(part, 0)
+	storeConsumed(t, first, part, 0)
 	// Every cursor is answered once its ack has gone to the holder. The sync write is answered only after the holder has taken the
 	// frames sent before it, so the holder has recorded the acks of those cursors before the write returns.
 	fleet.AwaitCursorsAnswered(t, "b")
@@ -169,9 +169,8 @@ func TestSessionOutputPushedReattachBelowConsumed(t *testing.T) {
 	detachAtCleanup(t, second)
 	// The reattached process's reads are stored as they go, as the Writer flushes store them, so the holder's consumed offset
 	// keeps up with them and the child is not stopped at the cap.
-	secondStored := second.(storedConsumer)
 	if got := requireSeqLinesStoring(t, second.Stdout(), 1, reattachLines, func(offset int64) {
-		secondStored.StoreConsumed(offset, 0)
+		storeConsumed(t, second, offset, 0)
 	}); got != total {
 		t.Fatalf("read %d bytes of the child's output, want %d", got, total)
 	}
