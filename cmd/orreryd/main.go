@@ -1001,6 +1001,14 @@ type sessionHost struct {
 	// startWarden). wardenWake hands the broker's wakes to it.
 	warden     *enginehost.Warden
 	wardenWake wardenWakeRelay
+	// exceptionalTasks hands the exceptional runs the warden rules on that name a task to the build runner (see
+	// exceptionalTasksRelay), which startFlow sets once it builds the runner.
+	exceptionalTasks exceptionalTasksRelay
+	// controllerHosts holds the hosts the controller resolves, which the warden's moves name (see startWarden).
+	controllerHosts hostexec.Hosts
+	// live is the LiveRuns the steps', node checks' and captures' gates register in while they run, and the warden reads
+	// (see startBroker). Each run's machine is reported to the broker.
+	live *enginehost.LiveRuns
 
 	// fleetHosts holds the fleethost.Host of each hosts.toml host by name, whose host state the grants broker samples (see
 	// startBroker).
@@ -1165,6 +1173,7 @@ func startSessions(
 	// resolves its host through hosts. Each hosts.toml host's name resolves to its Exec, which its remote host serves, so
 	// work whose host is that name runs on that machine.
 	hosts, remotes := routedHosts(ctx, opts, hostName, getenv, logger)
+	host.controllerHosts = hosts
 	placement, err := hostPlacement(hostName, getenv, remotes)
 	if err != nil {
 		return nil, err
@@ -1567,7 +1576,9 @@ func (h *sessionHost) reconcile(
 // are served; the broker is still closed at shutdown, since its restore may have started member commands. The broker
 // closes as soon as ctx ends: the signal that ends ctx also starts Serve's shutdown, whose Close after shutdownWait
 // cancels each held Acquire, and an Acquire canceled while the broker is open ends its grant. The broker's warden wakes
-// go to h.wardenWake, which holds them until startWarden sets the warden they reach.
+// go to h.wardenWake, which holds them until startWarden sets the warden they reach. The broker's normal run times are
+// read from st (see normalRunTime), and h.live, which reports each registered run's machine to the broker, is built
+// with it.
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
 		Host:    hostName,
@@ -1594,8 +1605,10 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 				PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, RunUsec: runUsec, Measured: true,
 			}, nil
 		},
-		Wake: func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
+		Wake:   func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
+		Normal: normalRunTime(st),
 	})
+	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {
 		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", err)
@@ -1612,6 +1625,16 @@ func grantHosts(remotes map[string]*fleethost.Host) map[string]grants.HostProces
 		hosts[name] = host
 	}
 	return hosts
+}
+
+// normalRunTime returns the Normal the grants broker reads a run's normal run time with: the median run time of the
+// past runs of the query's command on the query's machine, read from st (see store.NormalRunTime). The runs are of the
+// kind their gate records them as (see enginehost.ProcessRunKind), in the query's project.
+func normalRunTime(st *store.Store) func(context.Context, grants.NormalQuery) (time.Duration, int, error) {
+	return func(ctx context.Context, q grants.NormalQuery) (time.Duration, int, error) {
+		kind := enginehost.ProcessRunKind(q.Kind, q.Argv)
+		return st.NormalRunTime(ctx, q.Project, kind, store.CommandKey(q.Argv, q.Workspace), q.Machine)
+	}
 }
 
 // stopBroker closes the broker, which waits for its member commands to end. Each Acquire the broker is blocking returns
@@ -1819,6 +1842,7 @@ func (h *sessionHost) buildCaptures(
 		GateScope:    opts.holderScope,
 		Logger:       logger,
 		HostLoad:     hostLoad,
+		Live:         h.live,
 	})
 	h.captureWorktrees.Store(h.captures)
 }
@@ -1827,7 +1851,9 @@ func (h *sessionHost) buildCaptures(
 // load of each host and getenv the environment its role file is read from. Its owner is router, so each tell routes one
 // notice (see wardenOwner). It takes up the warden steps a previous run left (see Warden.Resume), a failure to do so is
 // logged and serving goes on, and then the broker's wakes that waited reach it (see wardenWakeRelay). The warden is built
-// after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown.
+// after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown. It
+// hands the exceptional runs that name a task to h.exceptionalTasks, which waits for the build runner, reads the live
+// runs from h.live, and resolves the hosts its moves name through h.controllerHosts.
 func (h *sessionHost) startWarden(
 	ctx context.Context,
 	st *store.Store,
@@ -1847,6 +1873,9 @@ func (h *sessionHost) startWarden(
 		HostLoad:  hostLoad,
 		Getenv:    getenv,
 		Logger:    logger,
+		Tasks:     &h.exceptionalTasks,
+		Live:      h.live,
+		Hosts:     h.controllerHosts,
 	})
 	if err := h.warden.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
@@ -1902,7 +1931,7 @@ func (h *sessionHost) newSteps(
 		Upkeep:     st,
 		GateTriage: triage,
 		Host:       hostName, Hosts: hosts, Placement: placement,
-		HostLoad: hostLoadOf(remotes),
+		HostLoad: hostLoadOf(remotes), Live: h.live,
 	})
 	triage.SetSteps(steps)
 	return steps
@@ -1937,6 +1966,7 @@ func (h *sessionHost) newNodeChecks(
 		GateScope:    opts.holderScope,
 		Logger:       logger,
 		HostLoad:     hostLoad,
+		Live:         h.live,
 	})
 }
 
@@ -1996,7 +2026,10 @@ func (h *sessionHost) startFlow(
 		Hosts:    hosts,
 		Logger:   logger,
 		Wake:     h.flowWake.Wake,
+		Runs:     h.broker,
 	})
+	// The warden's exceptional runs that name a task wait for this runner, which carries out their rulings.
+	h.exceptionalTasks.set(buildRun)
 	var flowCtx context.Context
 	flowCtx, h.stopFlow = context.WithCancel(ctx)
 	ticks, passed := flowSeam(flowCtx, flowTicks, logger)

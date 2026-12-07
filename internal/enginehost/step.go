@@ -284,6 +284,8 @@ type StepsConfig struct {
 	// HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process runs a task's implementer
 	// enters (see implementerCommands). A nil HostLoad records no host load.
 	HostLoad func(ctx context.Context, host string) (node.Load, error)
+	// Live is the LiveRuns each step's gate is registered in while it runs (see gateRun.Live). A nil Live registers none.
+	Live *LiveRuns
 }
 
 // StepAdopter is what Readopt registers each open step with, and what Reconcile asks whether the step is live. Manager
@@ -326,6 +328,7 @@ type Steps struct {
 	hosts        hostexec.Hosts
 	placement    HostPlacer
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
+	live         *LiveRuns
 
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
@@ -388,6 +391,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		hosts:        cfg.Hosts,
 		placement:    cfg.Placement,
 		hostLoad:     cfg.HostLoad,
+		live:         cfg.Live,
 		loops:        map[string]context.CancelFunc{},
 		causes:       map[string]context.CancelCauseFunc{},
 		runs:         map[string]*stepRun{},
@@ -507,6 +511,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		triage:     s.gateTriage,
 		hostName:   hostName,
 		hostLoad:   s.hostLoad,
+		live:       s.live,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.

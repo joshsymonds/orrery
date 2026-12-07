@@ -45,6 +45,8 @@ type evidenceCapture struct {
 	// load records no host load, and a nil now is time.Now (see gateLedger).
 	load func(ctx context.Context, host string) (node.Load, error)
 	now  func() time.Time
+	// live is the LiveRuns each capture's gate is registered in while it runs (see gateRun.Live), and nil registers none.
+	live *LiveRuns
 	// turns serializes the adds and removals of the worktrees the captures share (see captureTurns).
 	turns  *captureTurns
 	logger *slog.Logger
@@ -290,6 +292,7 @@ func (c evidenceCapture) captureGate(
 		Started:  started,
 		Tail:     c.tail(),
 		Ledger:   gateLedger{ledger: c.ledger, load: c.load, logger: c.logger, now: c.now},
+		Live:     c.live,
 		Run:      store.ProcessRun{Epic: c.epic, Output: "evidence capture " + id},
 	}
 }

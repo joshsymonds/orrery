@@ -121,6 +121,9 @@ type CapturesConfig struct {
 	Logger       *slog.Logger
 	NewTimer     func(time.Duration) (<-chan time.Time, func() bool)
 	HostLoad     func(ctx context.Context, host string) (node.Load, error)
+	// Live is the LiveRuns each capture's gate is registered in while it runs (see gateRun.Live). A nil Live registers
+	// none.
+	Live *LiveRuns
 }
 
 // Captures runs the commands that CaptureEvidence asks for, records each as a capture, and tells the step that asked for it
@@ -185,6 +188,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			turns:        turns,
 			ledger:       cfg.Store,
 			load:         cfg.HostLoad,
+			live:         cfg.Live,
 			logger:       logger,
 			now:          now,
 		},
