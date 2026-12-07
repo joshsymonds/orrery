@@ -442,7 +442,40 @@ func NewManager(cfg Config) *Manager {
 	if manager.logger == nil {
 		manager.logger = slog.New(slog.DiscardHandler)
 	}
+	if manager.writer != nil {
+		manager.writer.setReport(manager.flushedConsumed)
+	}
 	return manager
+}
+
+// flushedConsumed is the Writer's report of the consumed offsets a flush stored. It hands each session's offset and replay-from
+// to the session, which stores its cursor once the output it covers is stored (see session.Session.StoreConsumed). A session the
+// Manager does not hold has no process to take them.
+func (m *Manager) flushedConsumed(_ context.Context, stored []store.EngineConsumed) {
+	for _, c := range stored {
+		sess := m.consumerOf(c.ID)
+		if sess == nil {
+			continue
+		}
+		var replayFrom int64
+		if c.ReplayFrom != nil {
+			replayFrom = *c.ReplayFrom
+		}
+		sess.StoreConsumed(c.Consumed, replayFrom)
+	}
+}
+
+// consumerOf returns the session of id that holds a process to store a cursor on: a running session, one that is stopping, or a
+// drained one that is kept. It returns nil when the Manager holds none of them.
+func (m *Manager) consumerOf(id string) *session.Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, held := range []map[string]*liveSession{m.sessions, m.stopping, m.kept} {
+		if live := held[id]; live != nil && live.sess != nil {
+			return live.sess
+		}
+	}
+	return nil
 }
 
 // remoteLocks returns a new lock for each host of hosts, by name, that does not keep its holders' spools here (see

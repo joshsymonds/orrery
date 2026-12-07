@@ -76,6 +76,12 @@ type fakeFollow struct {
 	feed   *fakeFeed
 	result *fleetv1.Result
 	done   chan struct{}
+	// agent is the node that runs the follow. started is set by the follow's first push, which the node makes once its tender runs.
+	// Until then the cursors the Keeper stores wait in early, and the first push answers them in order. The host's inbox answers a
+	// cursor queued behind its follow the same way, once the node has taken the follow.
+	agent   *node.Agent
+	started bool
+	early   []*fleetv1.Cursor
 }
 
 // fakeFeed is one registration of a fake follow: the pushes it has not been read, and the offset of the next push it takes.
@@ -210,7 +216,9 @@ func (k *fakeKeeper) Follow(ctx context.Context, _ string, work *fleetv1.Work) (
 	}
 	k.followSeq++
 	followCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	f := &fakeFollow{id: strconv.Itoa(k.followSeq), session: session, cancel: cancel, done: make(chan struct{})}
+	f := &fakeFollow{
+		id: strconv.Itoa(k.followSeq), session: session, cancel: cancel, done: make(chan struct{}), agent: k.agent,
+	}
 	f.cond = sync.NewCond(&f.mu)
 	k.follows[f.id] = f
 	k.followed++
@@ -234,15 +242,54 @@ func (k *fakeKeeper) Feed(_ string, id string, from int64) fleethost.FollowFeed 
 	return f.register(from)
 }
 
-// Cursor stores the cursor of follow on the node, which acks the holder.
+// Cursor stores the cursor of follow on the node, which acks the holder. A cursor stored before the follow's node has pushed is
+// answered by its first push (see fakeFollow.answerEarly).
 func (k *fakeKeeper) Cursor(ctx context.Context, _, follow string, consumed, replayFrom int64) error {
-	res := k.agent.Answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_Cursor{Cursor: &fleetv1.Cursor{
-		Follow: follow, Consumed: consumed, ReplayFrom: replayFrom,
-	}}})
+	cursor := &fleetv1.Cursor{Follow: follow, Consumed: consumed, ReplayFrom: replayFrom}
+	k.mu.Lock()
+	f := k.follows[follow]
+	k.mu.Unlock()
+	if f != nil && f.deferCursor(cursor) {
+		return nil
+	}
+	res := k.agent.Answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_Cursor{Cursor: cursor}})
 	if !res.GetOk() {
 		return fmt.Errorf("fake keeper: cursor of follow %s: %s", follow, res.GetDetail())
 	}
 	return nil
+}
+
+// deferCursor keeps cursor to answer at the follow's first push, and reports whether it did. A follow that has pushed answers
+// its cursors at once.
+func (f *fakeFollow) deferCursor(cursor *fleetv1.Cursor) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.started {
+		return false
+	}
+	f.early = append(f.early, cursor)
+	return true
+}
+
+// answerEarly answers the cursors that were stored before the follow's first push, in order, and then marks the follow started,
+// so each later cursor is answered at once. The node has its tender running by the first push, so each cursor reaches the
+// tender that follows it, as the inbox delivers it once the node has taken the follow. A cursor the node refuses fails the push.
+func (f *fakeFollow) answerEarly(ctx context.Context) error {
+	for {
+		f.mu.Lock()
+		if len(f.early) == 0 {
+			f.started = true
+			f.mu.Unlock()
+			return nil
+		}
+		cursor := f.early[0]
+		f.early = f.early[1:]
+		f.mu.Unlock()
+		res := f.agent.Answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_Cursor{Cursor: cursor}})
+		if !res.GetOk() {
+			return fmt.Errorf("fake keeper: cursor of follow %s: %s", cursor.GetFollow(), res.GetDetail())
+		}
+	}
 }
 
 // settled reports whether the follow has settled. The caller holds the Keeper's mu.
@@ -285,7 +332,10 @@ func (f *fakeFollow) register(from int64) *fakeFeed {
 
 // push takes one push of the node's stdout. A push with no feed registered is held, and a push past the feed's next offset is
 // answered with that offset, so the node pushes from it again.
-func (f *fakeFollow) push(_ context.Context, out *fleetv1.Output) (*fleetv1.ReportResponse, error) {
+func (f *fakeFollow) push(ctx context.Context, out *fleetv1.Output) (*fleetv1.ReportResponse, error) {
+	if err := f.answerEarly(ctx); err != nil {
+		return nil, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	feed := f.feed

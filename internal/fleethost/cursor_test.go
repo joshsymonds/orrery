@@ -77,6 +77,14 @@ func appendSeqLine(out []byte, n int) []byte {
 // those lines, in order and each once. It reads them in blocks, so no test holds the whole output.
 func requireSeqLines(t *testing.T, r io.Reader, first, last int) int64 {
 	t.Helper()
+	return requireSeqLinesStoring(t, r, first, last, nil)
+}
+
+// requireSeqLinesStoring is requireSeqLines, which also calls stored after each block with the offset the reads have reached. A
+// Writer flush stores the offset of the output its reads return, so a test that reads past the holder's stdout cap stores it the
+// same way, or the holder stops the child at the cap. A nil stored stores nothing.
+func requireSeqLinesStoring(t *testing.T, r io.Reader, first, last int, stored func(offset int64)) int64 {
+	t.Helper()
 	const blockLines = 4096
 	var total int64
 	for n := first; n <= last; n += blockLines {
@@ -93,6 +101,9 @@ func requireSeqLines(t *testing.T, r io.Reader, first, last int) int64 {
 			t.Fatalf("the output from line %d after %d bytes is %q, want %q", n, total, got, want)
 		}
 		total += int64(len(want))
+		if stored != nil {
+			stored(total)
+		}
 	}
 	return total
 }
@@ -138,6 +149,9 @@ func TestSessionOutputPushedReattachBelowConsumed(t *testing.T) {
 	}
 	const part = 1 << 20
 	requireSeqLines(t, first.Stdout(), 1, part/8)
+	// A Writer flush stores the offset of the bytes read once the output they lead to is stored, so the cursor of the read is stored
+	// the same way, and its ack reaches the holder.
+	first.(storedConsumer).StoreConsumed(part, 0)
 	// Every cursor is answered once its ack has gone to the holder. The sync write is answered only after the holder has taken the
 	// frames sent before it, so the holder has recorded the acks of those cursors before the write returns.
 	fleet.AwaitCursorsAnswered(t, "b")
@@ -153,7 +167,12 @@ func TestSessionOutputPushedReattachBelowConsumed(t *testing.T) {
 		t.Fatalf("Reattach at offset 0: %v", err)
 	}
 	detachAtCleanup(t, second)
-	if got := requireSeqLines(t, second.Stdout(), 1, reattachLines); got != total {
+	// The reattached process's reads are stored as they go, as the Writer flushes store them, so the holder's consumed offset
+	// keeps up with them and the child is not stopped at the cap.
+	secondStored := second.(storedConsumer)
+	if got := requireSeqLinesStoring(t, second.Stdout(), 1, reattachLines, func(offset int64) {
+		secondStored.StoreConsumed(offset, 0)
+	}); got != total {
 		t.Fatalf("read %d bytes of the child's output, want %d", got, total)
 	}
 	// The reattached process joins the live follow rather than queueing another. Its cursor's ack is not refused, so the follow
