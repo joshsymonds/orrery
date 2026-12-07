@@ -86,7 +86,7 @@ class HostsDroidOfflinePresenceTest {
 
             val result = OrreryClient(server.baseUrl).sendKeys("%3", HOST, listOf("1"), null)
 
-            assertEquals(KeysResult.Queued, result)
+            assertEquals(KeysResult.Queued(""), result)
         }
     }
 

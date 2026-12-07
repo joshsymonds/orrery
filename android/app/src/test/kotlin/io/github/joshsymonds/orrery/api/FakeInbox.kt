@@ -1,0 +1,111 @@
+package io.github.joshsymonds.orrery.api
+
+import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertCleared
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.Device
+import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
+import java.util.concurrent.CopyOnWriteArrayList
+
+private const val DEVICES_REGISTER = "/orrery.v1.Devices/Register"
+private const val INBOX_TAKE = "/orrery.v1.Inbox/Take"
+private const val INBOX_ACK = "/orrery.v1.Inbox/Ack"
+private const val INBOX_SEND = "/orrery.v1.Inbox/Send"
+private const val EVENTS_WATCH = "/orrery.v1.Events/Watch"
+private const val PRESENCE_REPORT = "/orrery.v1.Presence/Report"
+
+/**
+ * The inbox procedures of a [FakeOrreryServer], scripted. Devices.Register, Inbox.Send, Inbox.Ack and Presence.Report
+ * record each request, and each answers as the server would; Inbox.Take and Events.Watch are live streams the test
+ * pushes into, with [take] and [watch].
+ */
+class FakeInbox(server: FakeOrreryServer) {
+    private val registrations = CopyOnWriteArrayList<DevicesRegisterRequest>()
+    private val sends = CopyOnWriteArrayList<ClientMessage>()
+    private val acks = CopyOnWriteArrayList<InboxAckRequest>()
+    private val reports = CopyOnWriteArrayList<PresenceReportRequest>()
+
+    @Volatile private var receiptFor: (ClientMessage) -> MessageReceiptProto = { message ->
+        MessageReceiptProto.newBuilder().setId(message.id).setState(ReceiptStateProto.RECEIPT_STATE_SENT).build()
+    }
+
+    /** The Devices.Register requests the server has received, in order. */
+    val registered: List<DevicesRegisterRequest> get() = registrations.toList()
+
+    /** The client messages the server has received through Inbox.Send, in order. */
+    val sent: List<ClientMessage> get() = sends.toList()
+
+    /** The Inbox.Ack requests the server has received, in order. */
+    val acked: List<InboxAckRequest> get() = acks.toList()
+
+    /** The Presence.Report requests the server has received, in order. */
+    val reported: List<PresenceReportRequest> get() = reports.toList()
+
+    /** The Inbox.Take stream: the items and keepalives the test pushes, and the end it ends. */
+    val take = server.live(INBOX_TAKE)
+
+    /** The Events.Watch stream: the events the test pushes, and the end it ends. */
+    val watch = server.live(EVENTS_WATCH)
+
+    init {
+        server.route(DEVICES_REGISTER) { request ->
+            val message = DevicesRegisterRequest.parseFrom(request.body)
+            registrations.add(message)
+            val device = Device.newBuilder()
+                .setId(message.id)
+                .setKind(message.kind)
+                .setName(message.name)
+                .setPush(message.push)
+                .build()
+            Reply.Message(DevicesRegisterResponse.newBuilder().setDevice(device).build(), 0L)
+        }
+        server.route(INBOX_SEND) { request ->
+            val message = InboxSendRequest.parseFrom(request.body).message
+            sends.add(message)
+            Reply.Message(InboxSendResponse.newBuilder().setReceipt(receiptFor(message)).build(), 0L)
+        }
+        server.route(INBOX_ACK) { request ->
+            acks.add(InboxAckRequest.parseFrom(request.body))
+            Reply.Message(InboxAckResponse.getDefaultInstance(), 0L)
+        }
+        server.route(PRESENCE_REPORT) { request ->
+            reports.add(PresenceReportRequest.parseFrom(request.body))
+            Reply.Message(PresenceReportResponse.getDefaultInstance(), 0L)
+        }
+    }
+
+    /** Answers each Inbox.Send with the receipt [answer] chooses for its message. Unset, a message is answered as sent. */
+    fun answerSends(answer: (ClientMessage) -> MessageReceiptProto) {
+        receiptFor = answer
+    }
+
+    /** Pushes an alert raised or changed, at [seq], into the Inbox.Take stream. */
+    fun pushAlert(seq: Long, alert: Alert) {
+        take.push(InboxTakeResponse.newBuilder().setSeq(seq).setAlert(alert).build())
+    }
+
+    /** Pushes an alert cleared, at [seq], into the Inbox.Take stream. */
+    fun pushCleared(seq: Long, cleared: AlertCleared) {
+        take.push(InboxTakeResponse.newBuilder().setSeq(seq).setCleared(cleared).build())
+    }
+
+    /** Pushes the receipt of a message the device sent, at [seq], into the Inbox.Take stream. */
+    fun pushReceipt(seq: Long, receipt: MessageReceiptProto) {
+        take.push(InboxTakeResponse.newBuilder().setSeq(seq).setReceipt(receipt).build())
+    }
+
+    /** Pushes a keepalive, at [seq], into the Inbox.Take stream: no item is waiting. */
+    fun pushKeepalive(seq: Long) {
+        take.push(InboxTakeResponse.newBuilder().setSeq(seq).setNone(true).build())
+    }
+}

@@ -17,6 +17,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.Alert as AlertProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
@@ -45,11 +46,16 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsSetAsideRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsShownRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsStrikeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ControlClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage as ClientMessageProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationAck as ConversationAckProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeviceKind
+import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design as DesignProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignApproach as DesignApproachProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignChoice as DesignChoiceProto
@@ -108,6 +114,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsRetryRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsStopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsUnarchiveRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.EventsClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceArtifact as EvidenceArtifactProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceArtifactRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceClient
@@ -117,11 +124,17 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest as OpenRequestProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeResponse as InboxTakeResponseProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListedNotice as ListedNoticeProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesListRequest
@@ -144,9 +157,12 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsFreeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsHoldRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsStatusRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PushClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage as QueuedMessageProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RecordMaker as RecordMakerProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.RenameRequest
@@ -182,16 +198,21 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotal as UsageSess
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -204,6 +225,9 @@ import kotlin.time.Duration
 private const val TIMEOUT_MS = 10_000
 private const val CLIENT_HEADER = "orrery-android"
 private val CLIENT_HEADERS: Map<String, List<String>> = mapOf("X-Orrery-Client" to listOf(CLIENT_HEADER))
+
+/** The header that names the device a request is from, by the id the device minted. A client that names no device sends none. */
+private const val DEVICE_HEADER = "X-Orrery-Device"
 
 /** The choice an answer to a question names when the owner types the answer rather than picking a declared option. */
 private const val CHOICE_OTHER = "other"
@@ -366,6 +390,8 @@ data class ConversationItem(
      * from an older server.
      */
     val parent: String = "",
+    /** The id of the ClientMessage that sent a `prompt` item, or "" on other kinds, when none was sent, or from an older server. */
+    val message: String = "",
 )
 
 /**
@@ -1211,10 +1237,50 @@ sealed interface SteerResult {
 sealed interface KeysResult {
     data object Sent : KeysResult
 
-    /** The server accepted the keys, but the host was not connected or did not answer, so they wait in its inbox. */
-    data object Queued : KeysResult
+    /**
+     * The server accepted the keys, but the host was not connected or did not answer, so they wait in its inbox.
+     * [messageId] is the id of the inbox message the keys went as, or "" when they went straight to the pane.
+     */
+    data class Queued(val messageId: String) : KeysResult
     data object PromptChanged : KeysResult
 }
+
+/** A device's ack of its place in a conversation: the pane and host, or the session alone, and the item it has read to. */
+data class ConversationAck(
+    val pane: String,
+    val host: String,
+    val session: String,
+    val transcript: String,
+    val seq: Long,
+)
+
+/** An alert of the client inbox, as Inbox.Take sends it. */
+data class InboxAlert(
+    val id: String,
+    val key: String,
+    val state: String,
+    val title: String,
+    val body: String,
+    val block: String,
+    val message: Long,
+    val time: Long,
+    val quiet: Boolean,
+    val seen: Long,
+)
+
+/** An item of the client inbox: its sequence number and what it is. */
+data class InboxItem(val seq: Long, val entry: InboxEntry)
+
+/** What an inbox item is: an alert raised or changed, an alert cleared, the receipt of a message, or a keepalive. */
+sealed interface InboxEntry {
+    data class Alert(val alert: InboxAlert) : InboxEntry
+    data class Cleared(val id: String, val reason: String, val seen: Long) : InboxEntry
+    data class Receipt(val receipt: MessageReceipt) : InboxEntry
+    data object Keepalive : InboxEntry
+}
+
+/** An event of the Events stream: its seq, the session it is about, and the case of its payload. */
+data class OrreryEvent(val seq: Long, val sessionId: String, val payload: WatchResponse.EventCase)
 
 /** The server answered a call with the Connect [code]. [message] is its message, or the code name when it has none. */
 class OrreryCallException(val code: Code, message: String) : IOException(message)
@@ -1250,8 +1316,13 @@ class OrreryClient(
     private val pickerReadTimeoutMillis: Int = 90_000,
     private val streamReadTimeoutMillis: Int = 10_000,
     private val standardReadTimeoutMillis: Int = TIMEOUT_MS,
+    /** The device this client names on every call, in the X-Orrery-Device header, or null for none. */
+    internal val device: ClientDevice? = null,
 ) {
     private val root = baseUrl.removeSuffix("/")
+
+    /** The client-message receipts of this client: sends, the wait for a final receipt, and the receipts later on. */
+    val receipts: Receipts = Receipts(this)
 
     /** Each tier's read timeout, by tier, so the tests can check the defaults without waiting them out. */
     @VisibleForTesting
@@ -1268,6 +1339,7 @@ class OrreryClient(
         .eventListenerFactory(eventListenerFactory)
         .connectTimeout(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .retryOnConnectionFailure(false)
+        .addInterceptor { chain -> chain.proceed(chain.request().withDeviceHeader()) }
         .addNetworkInterceptor { chain ->
             try {
                 chain.proceed(chain.request())
@@ -1307,6 +1379,10 @@ class OrreryClient(
         val accounts = AccountsClient(protocol)
         val routes = RoutesClient(protocol)
         val usage = UsageClient(protocol)
+        val devices = DevicesClient(protocol)
+        val inbox = InboxClient(protocol)
+        val events = EventsClient(protocol)
+        val presence = PresenceClient(protocol)
     }
 
     /**
@@ -1925,7 +2001,8 @@ class OrreryClient(
             .build()
         return try {
             val answer = call(write = true) { standard.panes.sendKeys(request, CLIENT_HEADERS) }
-            if (answer.queued) KeysResult.Queued else KeysResult.Sent
+            // The keys go straight to the pane, so the answer names no inbox message.
+            if (answer.queued) KeysResult.Queued(messageId = "") else KeysResult.Sent
         } catch (e: OrreryCallException) {
             if (e.code == Code.ABORTED) KeysResult.PromptChanged else throw e
         }
@@ -3033,6 +3110,7 @@ class OrreryClient(
             designWhat = design.what,
             designIds = design.idsList.toList(),
             parent = parent,
+            message = message,
         )
 
     private fun StepFactsProto.toStepFacts(): StepFacts =
@@ -3133,6 +3211,154 @@ class OrreryClient(
             kind = kind,
             text = text,
         )
+
+    /** Records the device this client names with the server, with its push endpoint, or "" for none. */
+    fun registerDevice(push: String) {
+        val named = namedDevice()
+        val request = DevicesRegisterRequest.newBuilder()
+            .setId(named.id)
+            .setKind(DeviceKind.DEVICE_KIND_ANDROID)
+            .setName(named.name)
+            .setPush(push)
+            .build()
+        call(write = true) { standard.devices.register(request, CLIENT_HEADERS) }
+    }
+
+    /** Sends [message] as an inbox message, and returns its receipt in the state it had reached when the server answered. */
+    fun sendInboxMessage(message: ClientMessageProto): MessageReceipt {
+        val request = InboxSendRequest.newBuilder().setMessage(message).build()
+        return call(write = true) { standard.inbox.send(request, CLIENT_HEADERS) }.receipt.toMessageReceipt()
+    }
+
+    /**
+     * The inbox items after [after], as a stream in sequence order. The stream sends a keepalive when no item waits, and
+     * ends when the device or the server goes; a failure is thrown as a call's failure is.
+     */
+    fun takeInbox(after: Long): Flow<InboxItem> {
+        val request = InboxTakeRequest.newBuilder().setAfter(after).build()
+        return serverFlow({ streaming.inbox.take(CLIENT_HEADERS) }, request) { it.toInboxItem() }
+    }
+
+    /** Acks the inbox items through [through], and the place the device has read each conversation to. */
+    fun ackInbox(through: Long, conversations: List<ConversationAck>) {
+        val request = InboxAckRequest.newBuilder()
+            .setThrough(through)
+            .addAllConversations(conversations.map { it.toConversationAckProto() })
+            .build()
+        call(write = true) { standard.inbox.ack(request, CLIENT_HEADERS) }
+    }
+
+    /** The events with a seq after [after], as a stream in seq order, until the server or this client goes. */
+    fun watchEvents(after: Long): Flow<OrreryEvent> {
+        val request = WatchRequest.newBuilder().setAfter(after).build()
+        return serverFlow({ streaming.events.watch(CLIENT_HEADERS) }, request) { it.toOrreryEvent() }
+    }
+
+    /** Reports how long ago the device's newest input was, by its own clock, and whether the app is in the foreground. */
+    fun reportPresence(inputAgeMillis: Long, foreground: Boolean) {
+        val request = PresenceReportRequest.newBuilder()
+            .setInputAgeMs(inputAgeMillis)
+            .setForeground(foreground)
+            .build()
+        call(write = true) { standard.presence.report(request, CLIENT_HEADERS) }
+    }
+
+    /** The newest event seq the tracked sessions reflect, from Sessions.List; 0 when the server has no session list. */
+    fun sessionsSeq(): Long {
+        val response = try {
+            call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }
+        } catch (e: OrreryCallException) {
+            if (e.code in ABSENT_LIST) return 0L else throw e
+        }
+        return response.seq
+    }
+
+    /** The device this client names, for the calls that name one: a client without a device has none to name. */
+    private fun namedDevice(): ClientDevice = checkNotNull(device) { "this client names no device" }
+
+    /** This request with the X-Orrery-Device header of the device this client names, or unchanged when it names none. */
+    private fun Request.withDeviceHeader(): Request =
+        device?.let { newBuilder().header(DEVICE_HEADER, it.id).build() } ?: this
+
+    /**
+     * Opens the server stream [open], sends it [request], and emits each message as [toItem] maps it, in order. The stream
+     * closes with the flow, and a failure is thrown as a call's failure is.
+     */
+    private fun <Req : Any, Resp : Any, T : Any> serverFlow(
+        open: suspend () -> ServerOnlyStreamInterface<Req, Resp>,
+        request: Req,
+        toItem: (Resp) -> T,
+    ): Flow<T> = flow {
+        val stream = open()
+        val responses = stream.responseChannel()
+        // The finally also covers the send, so a cancel or a failure while the request is sent closes the stream.
+        try {
+            withContext(Dispatchers.IO) { stream.sendAndClose(request) }.onFailure {
+                throw if (it is IllegalStateException) closedFailure(responses) else streamFailure(it)
+            }
+            for (message in responses) {
+                emit(toItem(message))
+            }
+        } catch (e: ConnectException) {
+            throw failure(e, write = false)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { responses.cancel() }
+        }
+    }
+
+    private fun InboxTakeResponseProto.toInboxItem(): InboxItem =
+        InboxItem(
+            seq = seq,
+            entry = when (itemCase) {
+                InboxTakeResponseProto.ItemCase.ALERT -> InboxEntry.Alert(alert.toInboxAlert())
+                InboxTakeResponseProto.ItemCase.CLEARED ->
+                    InboxEntry.Cleared(id = cleared.id, reason = cleared.reason, seen = cleared.seen)
+                InboxTakeResponseProto.ItemCase.RECEIPT -> InboxEntry.Receipt(receipt.toMessageReceipt())
+                InboxTakeResponseProto.ItemCase.NONE, InboxTakeResponseProto.ItemCase.ITEM_NOT_SET -> InboxEntry.Keepalive
+            },
+        )
+
+    private fun AlertProto.toInboxAlert(): InboxAlert =
+        InboxAlert(
+            id = id,
+            key = key,
+            state = state,
+            title = title,
+            body = body,
+            block = block,
+            message = message,
+            time = time,
+            quiet = quiet,
+            seen = seen,
+        )
+
+    private fun MessageReceiptProto.toMessageReceipt(): MessageReceipt =
+        MessageReceipt(
+            id = id,
+            state = state.toReceiptState(),
+            code = code,
+            reason = reason,
+            queued = queued,
+        )
+
+    private fun ReceiptStateProto.toReceiptState(): ReceiptState = when (this) {
+        ReceiptStateProto.RECEIPT_STATE_SENT -> ReceiptState.SENT
+        ReceiptStateProto.RECEIPT_STATE_DELIVERED -> ReceiptState.DELIVERED
+        ReceiptStateProto.RECEIPT_STATE_FAILED -> ReceiptState.FAILED
+        else -> ReceiptState.UNSPECIFIED
+    }
+
+    private fun ConversationAck.toConversationAckProto(): ConversationAckProto =
+        ConversationAckProto.newBuilder()
+            .setPane(pane)
+            .setHost(host)
+            .setSession(session)
+            .setTranscript(transcript)
+            .setSeq(seq)
+            .build()
+
+    private fun WatchResponse.toOrreryEvent(): OrreryEvent =
+        OrreryEvent(seq = seq, sessionId = sessionId, payload = eventCase)
 
     /**
      * Runs one Connect call and returns its message, or throws the exception its failure describes.

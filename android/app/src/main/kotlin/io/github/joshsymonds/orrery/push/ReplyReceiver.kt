@@ -107,7 +107,7 @@ class ReplyReceiver : BroadcastReceiver() {
             return Shown(NOT_SENT, ANSWER_NOT_REACHED)
         }
         return when (client.sendKeys(pane, intent.getStringExtra(EXTRA_HOST).orEmpty(), listOf(key), questionHash)) {
-            KeysResult.Sent, KeysResult.Queued -> null
+            KeysResult.Sent, is KeysResult.Queued -> null
             KeysResult.PromptChanged -> Shown(NOT_ANSWERED, PROMPT_CHANGED)
         }
     }
