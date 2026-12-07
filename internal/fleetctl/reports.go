@@ -123,8 +123,8 @@ func (k *Keeper) paneReport(ctx context.Context, host string, report *fleetv1.Pa
 	return storeErr
 }
 
-// storePane stores pane, of host, in the host's stored heartbeat, heard now, and then as the pane's row. The listing
-// replaces the entry whose orrery id is snapshot's, or gains the pane when no entry has that id. A host that has never
+// storePane stores pane, of host, in the host's stored heartbeat, heard now, and then as the pane's row. In the listing
+// the pane replaces the entries it supersedes (see replacePane), or is added when it supersedes none. A host that has never
 // reported starts a heartbeat whose listing is the pane alone. Such a listing carries no protocol that a heartbeat of the
 // host reported, so it holds the protocol at ProtocolVersion: a pane report never makes a host behind, and the host's first
 // heartbeat sets its real protocol.
@@ -211,20 +211,29 @@ func (k *Keeper) storedBehind(ctx context.Context, host string) (uint32, bool, e
 	return hb.GetProtocol(), hb.GetProtocol() != ProtocolVersion, nil
 }
 
-// replacePane returns panes with each entry whose orrery id is id replaced by pane, or with pane added at the end when
-// no entry has that id.
+// replacePane returns panes with pane in place of every entry it supersedes: each entry whose orrery id is id, and each
+// entry with no orrery id whose tmux pane id is pane's. A heartbeat lists every pane of the host's tmux server, so it
+// can list a pane before the node has minted the pane's orrery id, with no id and no server; the pane's first update
+// mints the id, and its report then names that same pane. pane takes the place of the first entry it supersedes, and
+// is added at the end when it supersedes none.
 func replacePane(panes []*fleetv1.HostPane, id string, pane *fleetv1.HostPane) []*fleetv1.HostPane {
-	replaced := false
-	for i, entry := range panes {
-		if entry.GetPane().GetOrreryId() == id {
-			panes[i] = pane
-			replaced = true
+	out := make([]*fleetv1.HostPane, 0, len(panes)+1)
+	placed := false
+	for _, entry := range panes {
+		entryID := entry.GetPane().GetOrreryId()
+		if entryID != id && (entryID != "" || entry.GetPane().GetId() != pane.GetPane().GetId()) {
+			out = append(out, entry)
+			continue
+		}
+		if !placed {
+			out = append(out, pane)
+			placed = true
 		}
 	}
-	if !replaced {
-		panes = append(panes, pane)
+	if !placed {
+		out = append(out, pane)
 	}
-	return panes
+	return out
 }
 
 // syncListing syncs the pane rows of host to listing. Each server the listing names is synced with its panes, and then
