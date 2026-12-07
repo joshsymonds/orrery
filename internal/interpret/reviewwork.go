@@ -151,18 +151,33 @@ func (r *Runner) reviewUnitStart(
 		}
 		return epicVerifierStart(epic, epic.Base, act.Run.Revision, unit.Finding, runs, unit.ID, agent), nil
 	case strings.HasPrefix(unit.Part, closePart):
-		frozen, err := r.frozenRevision(ctx, epic.ID)
-		if err != nil {
-			return enginehost.StepStart{}, err
-		}
-		agent, err := r.verifierAgent()
-		if err != nil {
-			return enginehost.StepStart{}, err
-		}
-		return closureStart(epic, frozen, act.Run.Revision, unit.Finding, unit.ID, agent), nil
+		return r.closureUnitStart(ctx, epic, act, unit)
 	default:
 		return enginehost.StepStart{}, fmt.Errorf("unit %q has no step to start", unit.Part)
 	}
+}
+
+// closureUnitStart returns the step of a closure verifier unit of act, a closure run at its revision, over the change from
+// the frozen revision. A cost ruling's closure is given the slowdowns epic lists at that revision (slowdownsAt), the
+// durations its verifier reads.
+func (r *Runner) closureUnitStart(
+	ctx context.Context, epic store.EpicRow, act Action, unit kinds.Unit,
+) (enginehost.StepStart, error) {
+	frozen, err := r.frozenRevision(ctx, epic.ID)
+	if err != nil {
+		return enginehost.StepStart{}, err
+	}
+	agent, err := r.verifierAgent()
+	if err != nil {
+		return enginehost.StepStart{}, err
+	}
+	var slowdowns []runcost.Slowdown
+	if unit.Finding.Reviewer == runcost.ReviewerName {
+		if slowdowns, err = r.slowdownsAt(ctx, epic, act.Run.Revision); err != nil {
+			return enginehost.StepStart{}, fmt.Errorf("slowdowns of epic %s at %s: %w", epic.ID, act.Run.Revision, err)
+		}
+	}
+	return closureStart(epic, frozen, act.Run.Revision, unit.Finding, unit.ID, agent, slowdowns...), nil
 }
 
 // setsGateOutput reports whether the reviewer named name among epic's reviewers sets gate_output. A name epic does not
