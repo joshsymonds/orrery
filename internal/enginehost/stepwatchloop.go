@@ -212,7 +212,8 @@ func (r *stepRun) commandHistoryOf(ctx context.Context, at time.Time, repository
 		return fmt.Sprintf("A Bash call has run %s; its command could not be read: %v.", ran, err)
 	}
 	header := fmt.Sprintf("Command %q has run %s.", watchCut(command), ran)
-	runs, err := r.store.CommandRuns(ctx, repository, store.CommandKey([]string{command}, r.dir), exceptionalHistoryRuns)
+	key := store.CommandKey([]string{command}, r.dir)
+	runs, err := r.store.CommandRuns(ctx, repository, key, exceptionalHistoryRuns)
 	if err != nil {
 		return fmt.Sprintf("%s Its earlier runs in %s could not be read: %v.", header, repository, err)
 	}

@@ -241,11 +241,14 @@ func stepMonitorRounds(failures []store.StepLoopFailure) string {
 	return out.String()
 }
 
+// stepMonitorUnknown is what an exit or a killed flag a run does not record reads as.
+const stepMonitorUnknown = "unknown"
+
 // stepMonitorRunLine renders an earlier run of a command at a clock reading, as one line: its kind and how long ago it
 // started, how long it ran, its exit, whether it was killed and its machine. An exit or a killed flag the run does not
-// record reads as unknown.
+// record reads as stepMonitorUnknown.
 func stepMonitorRunLine(run store.ProcessRun, at time.Time) string {
-	exit, killed := "unknown", "unknown"
+	exit, killed := stepMonitorUnknown, stepMonitorUnknown
 	if run.Exit != nil {
 		exit = fmt.Sprint(*run.Exit)
 	}

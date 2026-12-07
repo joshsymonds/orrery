@@ -119,7 +119,7 @@ func bashCommand(input json.RawMessage) (string, error) {
 		Command string `json:"command"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
-		return "", err
+		return "", fmt.Errorf("bash call input: %w", err)
 	}
 	return in.Command, nil
 }

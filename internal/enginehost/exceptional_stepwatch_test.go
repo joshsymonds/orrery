@@ -97,8 +97,9 @@ func TestExceptionalRunChoicesStepWatchNoHistoryForNewCommand(t *testing.T) {
 	}}
 	cfg := stepRunConfig{store: fake, dir: dir, grant: grants.Request{Project: "orrery"}}
 	input := exceptionalMonitorInput(t, cfg, `{"command":"go build ./..."}`)
-	watchLoopWantContains(t, input,
-		"<command_history>\nCommand \"go build ./...\" has run 3m0s. It has no earlier run in orrery.\n</command_history>")
+	want := "<command_history>\nCommand \"go build ./...\" has run 3m0s. It has no earlier run in orrery.\n" +
+		"</command_history>"
+	watchLoopWantContains(t, input, want)
 }
 
 // The history is not available for a step with no store or whose repository is not known yet, and a failed read says why.
