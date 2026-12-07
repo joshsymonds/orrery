@@ -111,6 +111,124 @@ func (s *Store) QueueWorkSettling(
 	return id, nil
 }
 
+// ErrUnknownMessage reports a QueueMessageWork for a client message that no client_messages row holds. A refused queue
+// writes nothing.
+var ErrUnknownMessage = errors.New("unknown client message")
+
+// MessageSend is the pane send that a send_text Work of a client message records: the pane it is sent to, its text, and
+// the client that sent it.
+type MessageSend struct {
+	Pane, Text, Client string
+}
+
+// QueueMessageWork queues work of kind for host as the Work of the client message message, in one write. It adds the item
+// to host's inbox, untaken and unsettled as QueueWork's item is, sets the message's work to the item's id, and, when send is
+// not nil, records send as a pane send to host at now, with its message set to message. A message whose work is already set
+// queues nothing: it returns the id that is set, with queued false, however often the message is sent. It returns an error
+// that matches ErrUnknownMessage when no client message holds message, and one that matches ErrEmptyPaneSend when send, or
+// host, names an empty pane, text or client. A refused queue writes nothing.
+func (s *Store) QueueMessageWork(
+	ctx context.Context,
+	message, host string,
+	kind fleetv1.WorkKind,
+	work []byte,
+	now time.Time,
+	send *MessageSend,
+) (int64, bool, error) {
+	if err := checkMessageSend(host, send); err != nil {
+		return 0, false, fmt.Errorf("send of message %s to %s: %w", message, host, err)
+	}
+	var id int64
+	queued := false
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		row, getErr := queries.GetClientMessage(ctx, message)
+		if errors.Is(getErr, sql.ErrNoRows) {
+			return fmt.Errorf("message %s: %w", message, ErrUnknownMessage)
+		}
+		if getErr != nil {
+			return fmt.Errorf("read message %s: %w", message, getErr)
+		}
+		set, isSet, workErr := setWorkOf(row)
+		if workErr != nil {
+			return fmt.Errorf("work of message %s: %w", message, workErr)
+		}
+		if isSet {
+			id = set
+			return nil
+		}
+		itemID, insertErr := queries.InsertInboxItem(ctx, insertInboxParams(host, kind, WorkOwner{}, work, now))
+		if insertErr != nil {
+			return fmt.Errorf("insert inbox item: %w", insertErr)
+		}
+		if setErr := queries.SetClientMessageWork(ctx, sqlcgen.SetClientMessageWorkParams{
+			Work: itemID, ID: message,
+		}); setErr != nil {
+			return fmt.Errorf("set work of message %s: %w", message, setErr)
+		}
+		if send != nil {
+			if sendErr := insertMessageSend(ctx, queries, message, host, send, now); sendErr != nil {
+				return sendErr
+			}
+		}
+		id, queued = itemID, true
+		return nil
+	})
+	if err != nil {
+		return 0, false, fmt.Errorf("queue work of message %s for %s: %w", message, host, err)
+	}
+	return id, queued, nil
+}
+
+// checkMessageSend returns an ErrEmptyPaneSend error when send is not nil and names an empty host, pane, text or client.
+func checkMessageSend(host string, send *MessageSend) error {
+	if send != nil && (host == "" || send.Pane == "" || send.Text == "" || send.Client == "") {
+		return ErrEmptyPaneSend
+	}
+	return nil
+}
+
+// setWorkOf returns the inbox item that the client message row names as its work, and whether it names one.
+func setWorkOf(row sqlcgen.ClientMessage) (int64, bool, error) {
+	if row.Work == nil {
+		return 0, false, nil
+	}
+	id, ok := row.Work.(int64)
+	if !ok {
+		return 0, false, fmt.Errorf("work holds %T, want int64", row.Work)
+	}
+	return id, true, nil
+}
+
+// insertMessageSend records send as a pane send to host at now, with its message set to message, in the write queries runs in.
+func insertMessageSend(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	message, host string,
+	send *MessageSend,
+	now time.Time,
+) error {
+	if err := queries.InsertMessagePaneSend(ctx, sqlcgen.InsertMessagePaneSendParams{
+		Host: host, Pane: send.Pane, Text: capText(send.Text, maxPaneSendText),
+		Client: capText(send.Client, maxPaneSendClient), At: now.Unix(), Message: message,
+	}); err != nil {
+		return fmt.Errorf("record send of message %s to pane %s: %w", message, send.Pane, err)
+	}
+	return nil
+}
+
+// MessageOfWork returns the id of the client message whose work is the inbox item id, and whether a message's work is that
+// item. It reads on the store's read connection.
+func (s *Store) MessageOfWork(ctx context.Context, id int64) (string, bool, error) {
+	message, err := sqlcgen.New(s.read).GetClientMessageOfWork(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read the message of work %d: %w", id, err)
+	}
+	return message, true, nil
+}
+
 // insertInboxParams returns the row of an inbox item of host, of kind and owned by owner, queued at now. The owner's
 // columns are NULL when owner names no row.
 func insertInboxParams(

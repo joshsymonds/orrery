@@ -2194,6 +2194,17 @@ func (q *Queries) GetClientMessage(ctx context.Context, id string) (ClientMessag
 	return i, err
 }
 
+const getClientMessageOfWork = `-- name: GetClientMessageOfWork :one
+SELECT id FROM client_messages WHERE work = ?1
+`
+
+func (q *Queries) GetClientMessageOfWork(ctx context.Context, work interface{}) (string, error) {
+	row := q.db.QueryRowContext(ctx, getClientMessageOfWork, work)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getClosureEngineSession = `-- name: GetClosureEngineSession :one
 SELECT state, changed FROM sessions WHERE id = ? AND kind = 'engine'
 `
@@ -7097,6 +7108,31 @@ func (q *Queries) InsertLLMAccount(ctx context.Context, arg InsertLLMAccountPara
 		arg.Created,
 		arg.Kind,
 		arg.Seat,
+	)
+	return err
+}
+
+const insertMessagePaneSend = `-- name: InsertMessagePaneSend :exec
+INSERT INTO pane_sends (host, pane, text, client, at, message) VALUES (?, ?, ?, ?, ?, ?)
+`
+
+type InsertMessagePaneSendParams struct {
+	Host    string
+	Pane    string
+	Text    string
+	Client  string
+	At      int64
+	Message string
+}
+
+func (q *Queries) InsertMessagePaneSend(ctx context.Context, arg InsertMessagePaneSendParams) error {
+	_, err := q.db.ExecContext(ctx, insertMessagePaneSend,
+		arg.Host,
+		arg.Pane,
+		arg.Text,
+		arg.Client,
+		arg.At,
+		arg.Message,
 	)
 	return err
 }
@@ -19376,6 +19412,20 @@ type SetAccountGroupPositionParams struct {
 
 func (q *Queries) SetAccountGroupPosition(ctx context.Context, arg SetAccountGroupPositionParams) error {
 	_, err := q.db.ExecContext(ctx, setAccountGroupPosition, arg.Position, arg.ID)
+	return err
+}
+
+const setClientMessageWork = `-- name: SetClientMessageWork :exec
+UPDATE client_messages SET work = ?1 WHERE id = ?2
+`
+
+type SetClientMessageWorkParams struct {
+	Work interface{}
+	ID   string
+}
+
+func (q *Queries) SetClientMessageWork(ctx context.Context, arg SetClientMessageWorkParams) error {
+	_, err := q.db.ExecContext(ctx, setClientMessageWork, arg.Work, arg.ID)
 	return err
 }
 

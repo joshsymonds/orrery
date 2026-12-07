@@ -310,15 +310,17 @@ func sendItem(host string, item store.InboxItem, send func(*fleetv1.TakeResponse
 }
 
 // orphan is a Result that settled an item no caller in this process waits on: the item, and the Result that settled it.
-// undeliver is set for a send whose Result failed, which Config.Undelivered receives.
+// undeliver is set for a send whose Result failed, which Config.Undelivered receives. message is set for the work of a pane
+// message, which Config.PaneResult receives.
 type orphan struct {
 	item      store.InboxItem
 	result    *fleetv1.Result
 	undeliver bool
+	message   bool
 }
 
-// notify hands each orphan to Config.Undelivered when it is a failed send, and to Config.Owned when its item is owned. Each is
-// called with no lock held.
+// notify hands each orphan to Config.Undelivered when it is a failed send, to Config.Owned when its item is owned, and to
+// Config.PaneResult when it is a pane message's work. Each is called with no lock held.
 func (k *Keeper) notify(host string, orphans []orphan) error {
 	var errs []error
 	for _, entry := range orphans {
@@ -333,8 +335,24 @@ func (k *Keeper) notify(host string, orphans []orphan) error {
 		if owner, owned := ownerOfItem(entry.item); owned && k.cfg.Owned != nil {
 			k.cfg.Owned(host, owner, work, entry.result)
 		}
+		if entry.message && k.cfg.PaneResult != nil {
+			k.cfg.PaneResult(host, entry.item.ID, entry.result)
+		}
 	}
 	return errors.Join(errs...)
+}
+
+// isMessageWork reports whether item is the work of a pane message that SendMessage queued: a send_text or send_keys that a
+// client message names.
+func (k *Keeper) isMessageWork(ctx context.Context, item store.InboxItem) (bool, error) {
+	if !messageSendKind(item.Kind) {
+		return false, nil
+	}
+	_, isMessage, err := k.cfg.Store.MessageOfWork(ctx, item.ID)
+	if err != nil {
+		return false, fmt.Errorf("read the message of work %d of %s: %w", item.ID, item.Host, err)
+	}
+	return isMessage, nil
 }
 
 // settle records the Result of one Work of host, which settles the item it names. A Result that names no unsettled item of host
@@ -377,6 +395,10 @@ func (k *Keeper) settleResult(
 		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", host, "id", id)
 		return nil, nil
 	}
+	message, err := k.isMessageWork(ctx, item)
+	if err != nil {
+		return nil, err
+	}
 	settled, err := k.cfg.Store.SettleWork(ctx, host, id, body, k.cfg.Now())
 	if err != nil {
 		return nil, fmt.Errorf("settle work %d of %s: %w", id, host, err)
@@ -392,7 +414,9 @@ func (k *Keeper) settleResult(
 	if k.finishFeedLocked(host, id, result) {
 		return nil, nil
 	}
-	orphans := []orphan{{item: item, result: result, undeliver: !result.GetOk() && sendKind(item.Kind)}}
+	orphans := []orphan{{
+		item: item, result: result, undeliver: !result.GetOk() && sendKind(item.Kind), message: message,
+	}}
 	if item.Kind == kindCancel {
 		target, targetErr := k.cancelTargetLocked(ctx, host, items, item)
 		if targetErr != nil {

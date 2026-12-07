@@ -2086,6 +2086,9 @@ UPDATE put_off_questions SET host = sqlc.arg(host) WHERE kind = 'pane' AND host 
 -- name: InsertPaneSend :exec
 INSERT INTO pane_sends (host, pane, text, client, at) VALUES (?, ?, ?, ?, ?);
 
+-- name: InsertMessagePaneSend :exec
+INSERT INTO pane_sends (host, pane, text, client, at, message) VALUES (?, ?, ?, ?, ?, ?);
+
 -- name: ListPaneSends :many
 SELECT * FROM pane_sends WHERE host = sqlc.arg(host) AND pane = sqlc.arg(pane)
     AND at >= sqlc.arg(from_at) AND at <= sqlc.arg(to_at)
@@ -3248,6 +3251,12 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetClientMessage :one
 SELECT * FROM client_messages WHERE id = ?;
+
+-- name: SetClientMessageWork :exec
+UPDATE client_messages SET work = sqlc.arg(work) WHERE id = sqlc.arg(id);
+
+-- name: GetClientMessageOfWork :one
+SELECT id FROM client_messages WHERE work = sqlc.arg(work);
 
 -- name: InsertAlertAck :exec
 INSERT INTO alert_acks (alert, device, delivered, seen) VALUES (?, ?, ?, ?);
