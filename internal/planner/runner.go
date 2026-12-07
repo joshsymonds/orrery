@@ -191,7 +191,7 @@ func (r *Runner) WaitTurns() {
 // pass carries out every pending action, then decides each epic with pending triggers that open reports true for, or
 // each such epic when open is nil. A park action claims a turn for the epic in its own goroutine and frees it with the
 // park reason, decided under the planner park the epic held, and a claim action claims a turn for the epic in its own
-// goroutine. agent is read once per pass.
+// goroutine. Each turn runs on hostexec.LeavePass of ctx, so its work is not the pass's. agent is read once per pass.
 func (r *Runner) pass(ctx context.Context, open func(epic string) bool) {
 	r.carryOutActions(ctx)
 	states, err := r.store.PlanStates(ctx)
@@ -210,10 +210,10 @@ func (r *Runner) pass(ctx context.Context, open func(epic string) bool) {
 		switch action.Kind {
 		case ActionPark:
 			r.turns.Add(1)
-			go r.parkTurn(ctx, state.Epic, action.Reason, state.PlannerPark)
+			go r.parkTurn(hostexec.LeavePass(ctx), state.Epic, action.Reason, state.PlannerPark)
 		case ActionClaim:
 			r.turns.Add(1)
-			go r.runTurn(ctx, state.Epic, agent)
+			go r.runTurn(hostexec.LeavePass(ctx), state.Epic, agent)
 		default:
 		}
 	}

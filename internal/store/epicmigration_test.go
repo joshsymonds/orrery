@@ -149,6 +149,8 @@ func epicTableColumns() map[string][]string {
 			"cpu_usec", "peak_bytes",
 			// gate, the name of the gate a check runs, is 00199_node_check_gate.sql.
 			"gate",
+			// The Go module path the check ended with, from 00200_node_check_module.sql.
+			"module",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
@@ -184,7 +186,7 @@ func epicTableColumns() map[string][]string {
 		"epic_seen":          {"epic", "at"},
 		// The node run each park question names, from 00071_park_question_runs.sql.
 		"epic_park_question_runs": {"epic", "question", "path"},
-		// The slowdowns an epic's review stored at its freeze, from 00200_review_slowdowns.sql.
+		// The slowdowns an epic's review stored at its freeze, from 00201_review_slowdowns.sql.
 		"epic_review_slowdowns": {"epic", "revision", "slowdowns"},
 		// R2: the actions a planner turn returned, from 00049_planner_actions.sql. park, the planner park an action
 		// answers, is 00051_park_bound.sql. requirement and item, what an amend_evidence action asks for, are

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/cli"
@@ -86,10 +87,14 @@ func newNodeAgentWakes(
 		Scope:    scope,
 		CronHook: true,
 	})
+	holdersDir, err := holder.HoldersDir(getenv)
+	if err != nil {
+		t.Fatalf("holders directory: %v", err)
+	}
 	// The sessions host detaches its sessions when it closes, so a holder the node started can outlive the test's
 	// sessions. This cleanup stops those holders. It is registered after the cleanups a test registers before building
 	// its node, so it runs before them, such as the removal of the test's TempDir.
-	t.Cleanup(func() { stopNodeHolders(t, holders) })
+	t.Cleanup(func() { stopNodeHolders(t, holders, holdersDir) })
 	agent, err := node.NewAgent(node.AgentConfig{
 		Holders:  holders,
 		StateDir: stateDir,
@@ -108,8 +113,10 @@ const nodeHoldersStopWait = 30 * time.Second
 
 // stopNodeHolders stops the holder of each session that holders lists under its state directory, which is every holder
 // the node started on this machine. Stop returns nil for a session that already ended, so each error is a holder that
-// did not stop.
-func stopNodeHolders(t *testing.T, holders *holderhost.Local) {
+// did not stop. Stop returns once the session lock is free, which can come before the holder's process has exited, so
+// each stopped holder and the child its pids record are waited on until the kernel reports them exited. holdersDir is
+// the holders directory the sessions lie under.
+func stopNodeHolders(t *testing.T, holders *holderhost.Local, holdersDir string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), nodeHoldersStopWait)
 	defer cancel()
@@ -118,10 +125,101 @@ func stopNodeHolders(t *testing.T, holders *holderhost.Local) {
 		t.Errorf("list the holders of the test node: %v", err)
 		return
 	}
+	deadline, _ := ctx.Deadline()
 	for _, id := range ids {
+		dir, err := holder.SessionDir(holdersDir, id)
+		if err != nil {
+			t.Errorf("session directory of session %s of the test node: %v", id, err)
+			continue
+		}
+		// watched holds a pidfd for each process of the session that its pids record names and that Running confirms
+		// before the stop. A session with no pids record, or a process already gone, watches none.
+		var watched []nodeProc
+		pids, err := holder.ReadPids(dir)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			t.Errorf("read the pids of session %s of the test node: %v", id, err)
+		default:
+			for _, p := range []struct {
+				what  string
+				pid   int
+				start string
+			}{
+				{what: "holder", pid: pids.Holder, start: pids.HolderStart},
+				{what: "child", pid: pids.Child, start: pids.ChildStart},
+			} {
+				// The pidfd is opened before the Running check, so it names the process that check saw.
+				fd, err := unix.PidfdOpen(p.pid, 0)
+				if errors.Is(err, unix.ESRCH) {
+					continue
+				}
+				if err != nil {
+					t.Errorf("open a pidfd for the %s %d of session %s of the test node: %v", p.what, p.pid, id, err)
+					continue
+				}
+				running, err := holder.Running(p.pid, p.start)
+				if err != nil {
+					t.Errorf("read the state of the %s %d of session %s of the test node: %v", p.what, p.pid, id, err)
+				}
+				if err != nil || !running {
+					closeNodeFd(t, fd, p.what, p.pid, id)
+					continue
+				}
+				watched = append(watched, nodeProc{what: p.what, pid: p.pid, fd: fd})
+			}
+		}
 		if err := holders.Stop(ctx, id); err != nil {
 			t.Errorf("stop the holder of session %s of the test node: %v", id, err)
 		}
+		for _, p := range watched {
+			awaitNodeExit(t, id, p, deadline)
+		}
+	}
+}
+
+// nodeProc is a process of a test node's session that stopNodeHolders waits on: the holder or the child its pids record
+// names. fd is the pidfd that names the process, and the caller of awaitNodeExit closes it.
+type nodeProc struct {
+	what string
+	pid  int
+	fd   int
+}
+
+// awaitNodeExit waits until the process of p has exited: it polls p's pidfd for POLLIN, restarting a poll an interrupt
+// ends, under deadline. A process that has not exited by then is reported, and p's pidfd is closed either way.
+func awaitNodeExit(t *testing.T, id string, p nodeProc, deadline time.Time) {
+	t.Helper()
+	defer closeNodeFd(t, p.fd, p.what, p.pid, id)
+	fds := []unix.PollFd{{Fd: int32(p.fd), Events: unix.POLLIN}}
+	for {
+		left := max(time.Until(deadline).Milliseconds(), 0)
+		n, err := unix.Poll(fds, int(left))
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			t.Errorf("wait for the %s %d of session %s of the test node: %v", p.what, p.pid, id, err)
+			return
+		}
+		if n > 0 {
+			return
+		}
+		if time.Until(deadline) <= 0 {
+			t.Errorf(
+				"the %s %d of session %s of the test node has not exited by the stop's deadline",
+				p.what, p.pid, id,
+			)
+			return
+		}
+	}
+}
+
+// closeNodeFd closes the pidfd of the process what pid of session id, and reports a close that fails.
+func closeNodeFd(t *testing.T, fd int, what string, pid int, id string) {
+	t.Helper()
+	if err := unix.Close(fd); err != nil {
+		t.Errorf("close the pidfd of the %s %d of session %s of the test node: %v", what, pid, id, err)
 	}
 }
 

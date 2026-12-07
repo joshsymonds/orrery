@@ -30,6 +30,10 @@ func TestProcessRunTestsNodeCheckGate(t *testing.T) {
 	if _, err := provider.UpByOne(ctx); err != nil {
 		t.Fatalf("migrate up to version 199: %v", err)
 	}
+	// The store's queries read every column of the newest schema, so the later migrations run before the check is read.
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("migrate up past version 199: %v", err)
+	}
 	old, err := s.NodeCheck(ctx, "old")
 	if err != nil {
 		t.Fatalf("NodeCheck old: %v", err)

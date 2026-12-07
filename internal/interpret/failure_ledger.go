@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -30,6 +29,7 @@ func baseCostFailures(rows kinds.Rows, path string) []store.FailureRecord {
 		recs = append(recs, store.FailureRecord{
 			Epic: rows.Epic.ID, Source: check.ID, Commit: check.Revision, Ruling: store.FailureRulingBase,
 			KeyLines: strings.Join(check.KeyLines, "\n"), Identity: kinds.SignIdentity(check, rows.Epic.DoneGates[0]),
+			Module: check.Module,
 		})
 	}
 	return recs
@@ -69,7 +69,7 @@ func (r *Runner) recordTriageFailure(
 	item, identity := kinds.TriageIdentity(check, row, open, gate)
 	r.recordFailure(ctx, store.FailureRecord{
 		Epic: epic.ID, Source: check.ID, Commit: check.Revision, Ruling: triage.Verdict,
-		KeyLines: strings.Join(check.KeyLines, "\n"), Item: item, Identity: identity,
+		KeyLines: strings.Join(check.KeyLines, "\n"), Item: item, Identity: identity, Module: check.Module,
 	}, at)
 }
 
@@ -80,31 +80,11 @@ func (r *Runner) recordFailures(ctx context.Context, recs []store.FailureRecord,
 	}
 }
 
-// recordFailure records one occurrence rec describes in the ledger at at, with the Go module path of its epic's
-// repository as its Module (epicModule). A write that fails is logged, and the pass goes on as it would with no ledger.
+// recordFailure records one occurrence rec describes in the ledger at at, as rec gives it, its Module included. It makes
+// no host call: the module of a check's repository is read when the check ends (enginehost.NodeChecks.drive). A write
+// that fails is logged, and the pass goes on as it would with no ledger.
 func (r *Runner) recordFailure(ctx context.Context, rec store.FailureRecord, at time.Time) {
-	rec.Module = r.epicModule(ctx, rec.Epic)
 	if err := r.store.RecordFailure(ctx, rec, at); err != nil {
 		r.logger.ErrorContext(ctx, "record a failure in the ledger", "epic", rec.Epic, "source", rec.Source, "err", err)
 	}
-}
-
-// epicModule returns the Go module path of the repository of epic, read on the epic's host, which keys the packages of
-// the failures the epic records. It is empty when epic is empty, when the epic or its host cannot be read (logged), or
-// when the repository has no readable go.mod.
-func (r *Runner) epicModule(ctx context.Context, epic string) string {
-	if epic == "" {
-		return ""
-	}
-	row, err := r.store.Epic(ctx, epic)
-	if err != nil {
-		r.logger.ErrorContext(ctx, "read an epic of a failure's module", "epic", epic, "err", err)
-		return ""
-	}
-	host, err := r.hostOf(row)
-	if err != nil {
-		r.logger.ErrorContext(ctx, "read the host of a failure's module", "epic", epic, "err", err)
-		return ""
-	}
-	return enginehost.RepositoryModule(ctx, host, row.Repository)
 }

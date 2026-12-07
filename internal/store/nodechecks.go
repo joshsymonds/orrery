@@ -79,6 +79,8 @@ func EnvironmentRepeatedRun(run, earlier EvidenceRun) bool {
 // key lines of the whole output, as keylines.Cap holds them. OnController runs the check on the controller's own host,
 // and false runs it on the host its epic lives on. Cost is what the check's run measured, nil when it was not measured.
 // Gate is the name of the gate the check runs, empty for a check that runs no gate, as a command does.
+// Module is the Go module path of the repository the check ran in, read on its host once the check ended, and empty
+// when that repository has no readable go.mod and while the check runs.
 type NodeCheck struct {
 	ID, Epic, Step, Path   string
 	Revision               string
@@ -94,11 +96,13 @@ type NodeCheck struct {
 	OnController           bool
 	Cost                   *GateCost
 	Gate                   string
+	Module                 string
 }
 
 // NodeCheckEnd is how a running check ended: its exit, whether it timed out, the reason it did not run, its stdout and
 // stderr, the key lines of its whole output, which keep the lines about where it ran and how it failed that its tails
-// may have cut off, and what its run measured, nil when it was not measured.
+// may have cut off, what its run measured, nil when it was not measured, and the Go module path of its repository, empty
+// when it has none.
 type NodeCheckEnd struct {
 	Exit     int
 	TimedOut bool
@@ -107,6 +111,7 @@ type NodeCheckEnd struct {
 	Stderr   string
 	KeyLines []string
 	Cost     *GateCost
+	Module   string
 }
 
 // AddNodeCheck stores check as a running check created at at, or, when check.NotRun is set, as a check ended at at for
@@ -153,7 +158,8 @@ func (s *Store) SetNodeCheckGrant(ctx context.Context, id, grant, holder string)
 
 // EndNodeCheck ends the running check with id at the second at, with end, in one write. Stdout and stderr are cut to
 // their newest NodeOutputMax bytes, and the key lines are held to the caps keylines.Cap gives and stored as JSON. Cost
-// is stored with them, NULL when nil. A check that is not running is left as it is, so a repeat changes nothing.
+// is stored with them, NULL when nil, and so is end's module. A check that is not running is left as it is, so a repeat
+// changes nothing.
 func (s *Store) EndNodeCheck(ctx context.Context, id string, end NodeCheckEnd, at time.Time) error {
 	lines, err := encodeList(keylines.Cap(end.KeyLines))
 	if err != nil {
@@ -164,7 +170,7 @@ func (s *Store) EndNodeCheck(ctx context.Context, id string, end NodeCheckEnd, a
 		if endErr := queries.EndEpicNodeCheck(ctx, sqlcgen.EndEpicNodeCheckParams{
 			Exit: int64(end.Exit), TimedOut: boolInt(end.TimedOut), NotRun: end.NotRun,
 			Stdout: tailBytes(end.Stdout, NodeOutputMax), Stderr: tailBytes(end.Stderr, NodeOutputMax),
-			KeyLines: lines, CpuUsec: cpuUsec, PeakBytes: peakBytes, Ended: at.Unix(), ID: id,
+			KeyLines: lines, CpuUsec: cpuUsec, PeakBytes: peakBytes, Module: end.Module, Ended: at.Unix(), ID: id,
 		}); endErr != nil {
 			return fmt.Errorf("end node check %s: %w", id, endErr)
 		}
@@ -217,8 +223,8 @@ func readNodeChecks(ctx context.Context, queries *sqlcgen.Queries, epic string) 
 	return convertInOrder(stored, nodeCheckOf)
 }
 
-// nodeCheckOf returns the check a stored row holds, its argv, needs and key lines decoded. Ended is zero while the check
-// runs.
+// nodeCheckOf returns the check a stored row holds, its argv, needs and key lines decoded, and its module as stored. Ended
+// is zero while the check runs.
 func nodeCheckOf(stored sqlcgen.EpicNodeCheck) (NodeCheck, error) {
 	argv, err := decodeList[string](stored.Argv)
 	if err != nil {
@@ -238,6 +244,7 @@ func nodeCheckOf(stored sqlcgen.EpicNodeCheck) (NodeCheck, error) {
 		Exit: int(stored.Exit), TimedOut: stored.TimedOut != 0, NotRun: stored.NotRun, Stdout: stored.Stdout,
 		Stderr: stored.Stderr, KeyLines: lines, Created: time.Unix(stored.Created, 0),
 		OnController: stored.OnController != 0, Cost: costOf(stored.CpuUsec, stored.PeakBytes), Gate: stored.Gate,
+		Module: stored.Module,
 	}
 	if stored.Ended != 0 {
 		check.Ended = time.Unix(stored.Ended, 0)
