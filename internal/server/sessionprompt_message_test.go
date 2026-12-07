@@ -59,12 +59,13 @@ func TestSessionPromptItemCarriesMessage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
+	prompt := func(text, promptID string) store.EngineOp {
+		return store.EnginePrompt{ID: eventEngine, Text: text, PromptID: promptID, Sender: store.PromptSenderOwner}
+	}
 	applyEngineOps(t, s,
-		store.EnginePrompt{ID: eventEngine, Text: "fix the bug", PromptID: messagePrompt, Sender: store.PromptSenderOwner},
-		store.EnginePrompt{ID: eventEngine, Text: "check it", PromptID: sayPrompt, Sender: store.PromptSenderOwner},
-		store.EnginePrompt{
-			ID: eventEngine, Text: "elsewhere", PromptID: elsewherePrompt, Sender: store.PromptSenderOwner,
-		},
+		prompt("fix the bug", messagePrompt),
+		prompt("check it", sayPrompt),
+		prompt("elsewhere", elsewherePrompt),
 	)
 	insertClientMessages(t, path,
 		clientMessage{id: messagePrompt, kind: "say", target: eventEngine},
