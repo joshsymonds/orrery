@@ -331,7 +331,7 @@ func TestSyncServerLeavesEngineRowsOfTheDefaultServer(t *testing.T) {
 	}
 }
 
-func TestSyncServerPrunesEventsOlderThanRetention(t *testing.T) {
+func TestPruneRemovesEventsOlderThanRetention(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
@@ -357,6 +357,9 @@ func TestSyncServerPrunesEventsOlderThanRetention(t *testing.T) {
 		{ID: "orrery-new", Pane: "%3", Fields: Fields{State: "working"}},
 	}, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
+	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune: %v", err)
 	}
 
 	events := eventsOf(t, s)
