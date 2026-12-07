@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -58,7 +59,12 @@ func TestContinueRespawnsReleasedStepInItsSession(t *testing.T) {
 	}
 	requireGone(t, pid)
 
-	if err := m.Continue(t.Context(), stepA, StepPrompt{Text: "again", Sender: store.PromptSenderOwner}); err != nil {
+	if err := m.continueWithFiles(
+		t.Context(),
+		stepA,
+		StepPrompt{Text: "again", Sender: store.PromptSenderOwner},
+		hostexec.NewLocal(),
+	); err != nil {
 		t.Fatalf("Continue of a released step: %v", err)
 	}
 	history := waitHistory(

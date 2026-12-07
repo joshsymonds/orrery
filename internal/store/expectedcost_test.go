@@ -17,12 +17,11 @@ func ledgerRecord(
 	t *testing.T, s *Store, project, kind string, argv []string, cpu, peak int64, killed bool, offset int64,
 ) {
 	t.Helper()
-	run := GateCostRun{
-		Project: project, Kind: kind, Argv: argv, Cost: GateCost{CPUUsec: cpu, PeakBytes: peak},
-		Killed: killed, Ended: ledgerTime(offset),
-	}
-	if err := s.RecordGateCost(context.Background(), run); err != nil {
-		t.Fatalf("RecordGateCost %s %s %v: %v", project, kind, argv, err)
+	cost := GateCost{CPUUsec: cpu, PeakBytes: peak}
+	if _, err := s.RecordProcessRun(context.Background(), ProcessRun{
+		Kind: kind, Repository: project, Argv: argv, Cost: &cost, Killed: &killed, Ended: ledgerTime(offset),
+	}); err != nil {
+		t.Fatalf("RecordProcessRun %s %s %v: %v", project, kind, argv, err)
 	}
 }
 

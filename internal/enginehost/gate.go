@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,13 +13,20 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/redact"
+	"github.com/joshsymonds/orrery/internal/runinfo"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/testreport"
 )
 
 // gateHoldersName is the subdirectory of a gate's state directory that holds the holder directories, as the gate's Host
 // lays them out.
 const gateHoldersName = "holders"
+
+// gateRunInfoName is the file in a gate's holder directory that the gate's run writes its machine information to, which
+// the gate's environment names in runinfo.Env.
+const gateRunInfoName = "run-info"
 
 // gateStateDirName is the directory under os.TempDir that holds a gate's holders when its run names no state directory.
 const gateStateDirName = "orrery-gates"
@@ -36,9 +44,11 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // systemd-run scope the holder runs in. Started, when set, is called once the grant holds, with the grant's id and the
 // holder directory, before the gate launches; its error releases the grant and launches nothing. Tail is the number of
 // newest bytes the gate keeps of each of its stdout and stderr, and zero keeps gateTailDefault. Ledger is where the
-// gate's end is entered when it ends on its own with a measured cost, with the run time its clock gives, and the zero
-// gateLedger enters nothing. Base is the commit a step gate's checks diff from, which becomes ORRERY_GATE_BASE in the
-// gate's environment; empty adds none.
+// gate's end is entered when it ends on its own, as the process run Run completes, and the zero gateLedger enters
+// nothing. Run is the identity the caller knows of the gate's process run: its epic, task, step, gate, round, revision
+// and output. Base is the commit a step gate's checks diff from, which becomes ORRERY_GATE_BASE in the gate's
+// environment; empty adds none. Gate is the name of the gate the run is, which the project file of Dir may declare a
+// test report for (see gateDeclared); empty for a run with no name, which declares none.
 type gateRun struct {
 	Argv     []string
 	Dir      string
@@ -52,6 +62,8 @@ type gateRun struct {
 	Started  func(ctx context.Context, grantID, dir string) error
 	Tail     int
 	Ledger   gateLedger
+	Run      store.ProcessRun
+	Gate     string
 	// launched is a test seam: when set, it runs once Launch has attached the gate's holder, just before the gate is
 	// watched, so a test acts on the watched gate. Production leaves it nil.
 	launched func()
@@ -66,32 +78,42 @@ type gateRun struct {
 // directory keeps the gate's exit record until its caller clears it. A cap's kills are also the last line of Stderr, as
 // the holder records them. A gate whose holder an older orrery ran has no key lines. Cost is nil unless the gate ended on
 // its own and its exit record measured it, so a gate that did not end on its own reads as not measured. started is when
-// the gate started running under its grant, and zero when that is not known, which reads as unmeasured run time.
+// the gate started running under its grant, and zero when that is not known, which reads as unmeasured run time. Run is
+// the id of the process run the gate's end entered, and zero when none was: the gate did not end on its own, or its write
+// failed. hostLoadStart is the engine host's load read just before the gate launched, nil when it was not read. report
+// is the test report the gate's declaration names, and the zero Declaration when the gate declares none.
 type gateResult struct {
-	Exit        int
-	TimedOut    bool
-	MemoryKills int
-	Cost        *store.GateCost
-	Stdout      string
-	Stderr      string
-	KeyLines    []string
-	Members     []grants.Member
-	Holder      string
-	started     time.Time
+	Exit          int
+	TimedOut      bool
+	MemoryKills   int
+	Cost          *store.GateCost
+	Stdout        string
+	Stderr        string
+	KeyLines      []string
+	Members       []grants.Member
+	Holder        string
+	Run           int64
+	started       time.Time
+	hostLoadStart *float64
+	report        testreport.Declaration
 }
 
-// GateCostLedger is the ledger of gate runs that orreryd enters each gate's end in, and the store of the grants the
-// gates hold, which a re-adopted gate's run time is measured from. The stores the engine's gates run under satisfy it.
+// GateCostLedger is the ledger of process runs that orreryd enters each gate's end in, with the tests a gate's declared
+// report names, and the store of the grants the gates hold, which a re-adopted gate's run time is measured from. The
+// stores the engine's gates run under satisfy it.
 type GateCostLedger interface {
-	RecordGateCost(ctx context.Context, run store.GateCostRun) error
+	RecordProcessRun(ctx context.Context, run store.ProcessRun) (int64, error)
+	RecordProcessRunTests(ctx context.Context, run int64, tests []store.ProcessRunTest) error
 	GrantGranted(ctx context.Context, id string) (time.Time, error)
 }
 
-// gateLedger is where a gate's end is entered: ledger, which takes the run of a gate that ends on its own with a
-// measured cost, and logger, which a failed write is logged to. now is the clock a run's start and end are read from,
-// and time.Now when nil. The zero gateLedger enters nothing, and a nil logger discards.
+// gateLedger is where a gate's end is entered: ledger, which takes the process run of a gate that ends on its own, load,
+// which reads a host's one-minute load as a percent of its CPUs, and logger, which a failed write or read is logged to.
+// now is the clock a run's start and end are read from, and time.Now when nil. The zero gateLedger enters nothing, and a
+// nil logger discards. A nil load records no host load.
 type gateLedger struct {
 	ledger GateCostLedger
+	load   func(ctx context.Context, host string) (node.Load, error)
 	logger *slog.Logger
 	now    func() time.Time
 }
@@ -120,27 +142,94 @@ func gateRunUsec(started, ended time.Time) int64 {
 	return ended.Sub(started).Microseconds()
 }
 
-// record enters the gate that ran under req and ended with result in the ledger, when the gate ended on its own with a
-// measured cost. The entry holds req's project, kind and argv, the cost, the run time from the gate's start under its
-// grant to its end, whether the gate was killed at its limit or its scope's memory cap killed any of its processes, and
-// when it ended. A failed write is logged and changes nothing about the gate's outcome.
-func (l gateLedger) record(ctx context.Context, req grants.Request, result gateResult) {
-	if l.ledger == nil || result.Cost == nil {
+// record enters the gate that ran as run under req, and ended with result, in the ledger, when the gate ended on its own.
+// The entry is run.Run completed with what the gate knows: its kind, which is a release step when its argv is one, and
+// otherwise req's kind; req's project, its epic when run.Run names none, its host and its argv; the gate's directory as
+// its workspace; the start under its grant and the end, which the ledger's clock gives, with the run time between them;
+// the exit; whether the gate was killed at its limit or its scope's memory cap killed any of its processes; the cost,
+// nil when the record measured none; and the engine host's load at the start and at the end. The machine is the one the
+// run reported in its run-info file (see reportedMachine), and the engine host when it reported none. A failed write is
+// logged and changes nothing about the gate's outcome. It returns the id of the run entered, or zero when none was.
+func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request, result gateResult) int64 {
+	if l.ledger == nil {
+		return 0
+	}
+	ctx = context.WithoutCancel(ctx)
+	ended := l.clock()
+	entry := run.Run
+	entry.Kind = string(req.Kind)
+	if releaseStepArgv(req.Command) {
+		entry.Kind = store.ProcessRunReleaseStep
+	}
+	entry.Repository = req.Project
+	if entry.Epic == "" {
+		entry.Epic = req.Epic
+	}
+	entry.Host = req.Host
+	entry.Argv = req.Command
+	entry.Workspace = run.Dir
+	entry.Started = result.started
+	entry.Ended = ended
+	entry.RunUsec = gateRunUsec(result.started, ended)
+	exit := result.Exit
+	entry.Exit = &exit
+	killed := result.TimedOut || result.MemoryKills > 0
+	entry.Killed = &killed
+	entry.Cost = result.Cost
+	entry.HostLoadStart = result.hostLoadStart
+	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
+	entry.Machine = req.Host
+	l.reportedMachine(ctx, run.Host, result.Holder, &entry)
+	id, err := l.ledger.RecordProcessRun(ctx, entry)
+	if err != nil {
+		l.log().WarnContext(ctx, "gate run not recorded", "project", req.Project, "kind", entry.Kind, "err", err)
+		return 0
+	}
+	return id
+}
+
+// reportedMachine sets entry's machine from the run-info file the gate's run wrote in its holder directory dir on host.
+// The file names the machine, its instance and the machine's loads at the start and at the end. A missing file, or one
+// that names no machine, leaves entry as it is: the engine host the run ran on, with no instance and no loads. A file
+// that does not parse is logged and read the same way, and a failed read of it is logged too, unless the file is missing.
+func (l gateLedger) reportedMachine(ctx context.Context, host hostexec.Host, dir string, entry *store.ProcessRun) {
+	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
+	defer cancel()
+	data, err := host.ReadFile(readCtx, filepath.Join(dir, gateRunInfoName))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			l.log().WarnContext(ctx, "gate run info not read", "dir", dir, "err", err)
+		}
 		return
 	}
-	ended := l.clock()
-	run := store.GateCostRun{
-		Project: req.Project,
-		Kind:    string(req.Kind),
-		Argv:    req.Command,
-		Cost:    *result.Cost,
-		RunUsec: gateRunUsec(result.started, ended),
-		Killed:  result.TimedOut || result.MemoryKills > 0,
-		Ended:   ended,
+	info, err := runinfo.Parse(data)
+	if err != nil {
+		l.log().WarnContext(ctx, "gate run info not parsed", "dir", dir, "err", err)
+		return
 	}
-	if err := l.ledger.RecordGateCost(context.WithoutCancel(ctx), run); err != nil {
-		l.log().WarnContext(ctx, "gate cost not recorded", "project", req.Project, "kind", req.Kind, "err", err)
+	if info.Machine == "" {
+		return
 	}
+	entry.Machine = info.Machine
+	entry.MachineInstance = info.Instance
+	entry.MachineLoadStart = info.LoadStart
+	entry.MachineLoadEnd = info.LoadEnd
+}
+
+// hostLoad reads the one-minute load of host through the ledger's load func, as a percent of its CPUs. It returns nil when
+// the ledger enters no run or has no load func, and when the read fails: the failed read is logged and changes nothing
+// about the gate's outcome.
+func (l gateLedger) hostLoad(ctx context.Context, host string) *float64 {
+	if l.ledger == nil || l.load == nil {
+		return nil
+	}
+	got, err := l.load(ctx, host)
+	if err != nil {
+		l.log().WarnContext(ctx, "gate host load not read", "host", host, "err", err)
+		return nil
+	}
+	percent := got.LoadPercent
+	return &percent
 }
 
 // readoptStarted returns when the grant grantID was granted, which is where a re-adopted gate's run time starts. It
@@ -205,7 +294,8 @@ const (
 func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request, run gateRun) (gateResult, error) {
 	result, err := runGrantedGateAttempts(ctx, pools, req, run)
 	if err == nil {
-		run.Ledger.record(ctx, req, result)
+		result.Run = run.Ledger.record(ctx, run, req, result)
+		recordGateReport(ctx, run, result)
 	}
 	return result, err
 }
@@ -236,15 +326,19 @@ func runGrantedGateAttempts(
 // gatePlan is where an attempt's gate runs: the Host it runs on, its session, the holder directory that serves the
 // session, the state directory that holds the holder directory, the absolute path of the program, and the number of
 // newest bytes the gate keeps of each of its stdout and stderr. started is when the gate launched under its grant, and
-// it is zero until gateHeld launches the gate.
+// it is zero until gateHeld launches the gate. hostLoadStart is the engine host's load read just before the launch, and
+// nil when it was not read. report is the test report the gate declares, read before the launch (see
+// prepareGateReport).
 type gatePlan struct {
-	host     hostexec.Host
-	stateDir string
-	session  string
-	dir      string
-	program  string
-	tail     int
-	started  time.Time
+	host          hostexec.Host
+	stateDir      string
+	session       string
+	dir           string
+	program       string
+	tail          int
+	started       time.Time
+	hostLoadStart *float64
+	report        testreport.Declaration
 }
 
 // planGate returns where the attempt for run runs. A run that names no session gets a fresh one.
@@ -374,6 +468,8 @@ func gateAttempt(
 			return gateResult{}, nil, errors.Join(fmt.Errorf("enginehost: start gate: %w", err), call.release())
 		}
 	}
+	plan.report = prepareGateReport(ctx, run)
+	plan.hostLoadStart = run.Ledger.hostLoad(ctx, req.Host)
 	return gateHeld(ctx, call, held, plan, run)
 }
 
@@ -396,6 +492,8 @@ func gateHeld(
 	})
 	defer stopLaunch()
 	plan.started = run.Ledger.clock()
+	runInfo := filepath.Join(plan.dir, gateRunInfoName)
+	env := gateReportEnviron(gateEnviron(run.Environ, run.Base, runInfo), plan.report)
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:       run.Scope,
 		StateDir:    plan.stateDir,
@@ -403,7 +501,7 @@ func gateHeld(
 		Path:        plan.program,
 		Args:        run.Argv[1:],
 		Dir:         run.Dir,
-		Env:         gateEnviron(run.Environ, run.Base),
+		Env:         env,
 		Limit:       run.Limit,
 		LimitSignal: run.limitSignal,
 		Tail:        plan.tail,
@@ -481,7 +579,8 @@ func readoptGrantedGate(
 ) (gateResult, error) {
 	result, err := readoptGrantedGateEnd(ctx, pools, req, run, grantID)
 	if err == nil {
-		run.Ledger.record(ctx, req, result)
+		result.Run = run.Ledger.record(ctx, run, req, result)
+		recordGateReport(ctx, run, result)
 	}
 	return result, err
 }
@@ -504,6 +603,7 @@ func readoptGrantedGateEnd(
 	}
 	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below.
 	plan.started = readoptStarted(ctx, run.Ledger, grantID)
+	plan.report = gateDeclared(ctx, run)
 	process, err := plan.host.Reattach(ctx, plan.dir, run.Scope)
 	switch {
 	case err == nil:
@@ -679,15 +779,17 @@ func gateEndedOnItsOwn(exit hostexec.Exit) bool {
 // listed credential. Its Cost is the cost the record gave, when the gate ended on its own and the record measured one.
 func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateResult {
 	result := gateResult{
-		Exit:        exit.Code,
-		TimedOut:    exit.Reason == hostexec.ReasonLimit,
-		MemoryKills: exit.MemoryKills,
-		Stdout:      gateRedactTail(exit.Stdout, plan.tail),
-		Stderr:      gateRedactTail(exit.Stderr, plan.tail),
-		KeyLines:    gateRedactLines(exit.KeyLines),
-		Members:     held.Members,
-		Holder:      plan.dir,
-		started:     plan.started,
+		Exit:          exit.Code,
+		TimedOut:      exit.Reason == hostexec.ReasonLimit,
+		MemoryKills:   exit.MemoryKills,
+		Stdout:        gateRedactTail(exit.Stdout, plan.tail),
+		Stderr:        gateRedactTail(exit.Stderr, plan.tail),
+		KeyLines:      gateRedactLines(exit.KeyLines),
+		Members:       held.Members,
+		Holder:        plan.dir,
+		started:       plan.started,
+		hostLoadStart: plan.hostLoadStart,
+		report:        plan.report,
 	}
 	if gateEndedOnItsOwn(exit) && exit.Cost != nil {
 		result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
@@ -879,14 +981,15 @@ func gateGrantGone(ctx context.Context, call *gateCall) error {
 	return nil
 }
 
-// gateEnviron returns environ without the TMUX, TMUX_PANE and ORRERY_GATE_BASE entries, then with ORRERY_GATE_BASE=base
-// when base is not empty. The variable comes only from base, so a gate never runs with a value orreryd's own
-// environment carries. An empty base leaves the gate with no ORRERY_GATE_BASE.
-func gateEnviron(environ []string, base string) []string {
-	kept := make([]string, 0, len(environ)+1)
+// gateEnviron returns environ without the TMUX, TMUX_PANE, ORRERY_GATE_BASE and ORRERY_RUN_INFO entries, then with
+// ORRERY_GATE_BASE=base when base is not empty, and with ORRERY_RUN_INFO=runInfo, the file the gate's run writes its
+// machine information to. Those variables come only from base and runInfo, so a gate never runs with a value orreryd's
+// own environment carries. An empty base leaves the gate with no ORRERY_GATE_BASE.
+func gateEnviron(environ []string, base, runInfo string) []string {
+	kept := make([]string, 0, len(environ)+2)
 	for _, entry := range environ {
 		name, _, _ := strings.Cut(entry, "=")
-		if name == "TMUX" || name == "TMUX_PANE" || name == "ORRERY_GATE_BASE" {
+		if name == "TMUX" || name == "TMUX_PANE" || name == "ORRERY_GATE_BASE" || name == runinfo.Env {
 			continue
 		}
 		kept = append(kept, entry)
@@ -894,5 +997,5 @@ func gateEnviron(environ []string, base string) []string {
 	if base != "" {
 		kept = append(kept, "ORRERY_GATE_BASE="+base)
 	}
-	return kept
+	return append(kept, runinfo.Env+"="+runInfo)
 }

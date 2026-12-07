@@ -31,7 +31,7 @@ func TestRenameConversationPane(t *testing.T) {
 	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, renameOrreryID); err != nil {
 		t.Fatalf("SetPaneOption(%s): %v", protocol.OptionID, err)
 	}
-	handler := newHandler(t, tmux)
+	handler := hostPanesHandler(tmux)
 
 	_, err := panesClient(t, handler).Rename(t.Context(),
 		connect.NewRequest(&orreryv1.PanesRenameRequest{Pane: pane, Title: renameSpelled}))
@@ -60,7 +60,7 @@ func TestRenameConversationPaneNoOrreryID(t *testing.T) {
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, "plain", longCommand)
 	pane := paneID(t, tmux, "plain")
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	_, err := client.Rename(t.Context(),
 		connect.NewRequest(&orreryv1.PanesRenameRequest{Pane: pane, Title: renameSpelled}))
@@ -85,7 +85,7 @@ func TestRenameConversationBlankTitle(t *testing.T) {
 	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, renameOrreryID); err != nil {
 		t.Fatalf("SetPaneOption(%s): %v", protocol.OptionID, err)
 	}
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	for _, title := range []string{"", " \t\n "} {
 		_, err := client.Rename(t.Context(), connect.NewRequest(&orreryv1.PanesRenameRequest{Pane: pane, Title: title}))
@@ -111,7 +111,7 @@ func TestRenameConversationTitleBounds(t *testing.T) {
 	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, renameOrreryID); err != nil {
 		t.Fatalf("SetPaneOption(%s): %v", protocol.OptionID, err)
 	}
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	// é is two bytes and one rune, so 120 of them are 240 bytes: the bound counts runes.
 	longest := strings.Repeat("é", 120)

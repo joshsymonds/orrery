@@ -14,19 +14,39 @@ import (
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Fleet is what the Fleet and Hosts services serve on a host. Router is the notice router that ReportSeen records each
-// seen pane on, and Desk is the desk hub that WatchDesk streams the desk's lines from. Keeper is the controller's
-// record that Take, Report and the Hosts RPCs answer from, and Work is the controller's pane work that the Hosts Call,
-// Send and Watch RPCs run through. A nil Router refuses ReportSeen as unavailable, a nil Desk refuses WatchDesk as
-// unavailable, a nil Keeper refuses Take, Report and the Hosts RPCs as unavailable, and a nil Work refuses the Hosts
-// Call, Send and Watch RPCs as unavailable.
+// seen pane on, and Reports is the sink that ReportRead and ReportInput record each read and input on. Sends is the
+// store reader that PaneSends reads each host's sends from. Desk is the desk hub that WatchDesk streams the desk's
+// lines from. Keeper is the controller's record that Take, Report and the Hosts RPCs answer from, and Work is the
+// controller's pane work that the Hosts Call, Send and Watch RPCs run through. A nil Router refuses ReportSeen as
+// unavailable, a nil Reports refuses ReportRead and ReportInput as unavailable, a nil Sends refuses PaneSends as
+// unavailable, a nil Desk refuses WatchDesk as unavailable, a nil Keeper refuses Take, Report and the Hosts RPCs as
+// unavailable, and a nil Work refuses the Hosts Call, Send and Watch RPCs as unavailable.
 type Fleet struct {
-	Router Router
-	Desk   *deskstream.Hub
-	Keeper Keeper
-	Work   PaneWork
+	Router  Router
+	Reports ReportSink
+	Sends   PaneSendReader
+	Desk    *deskstream.Hub
+	Keeper  Keeper
+	Work    PaneWork
+}
+
+// PaneSendReader is the store reader that the PaneSends RPC reads each host's sends from, such as *store.Reader.
+type PaneSendReader interface {
+	// PaneSends returns the sends to pane of host whose time is in [from, to], oldest first. It returns an error that
+	// matches store.ErrUnavailable when the store cannot be read.
+	PaneSends(ctx context.Context, host, pane string, from, to int64) ([]store.PaneSend, error)
+}
+
+// ReportSink is what the ReportRead and ReportInput RPCs record each report on, such as the controller's notice router.
+type ReportSink interface {
+	// Read records that the pane key names was read at unix seconds read.
+	Read(ctx context.Context, key notice.Key, read int64)
+	// Input records that host had input at unix seconds input, with the view key the web view views it with.
+	Input(ctx context.Context, host string, input int64, view protocol.ViewKey)
 }
 
 // Keeper is what the Take and Report RPCs and the Hosts RPCs call: the controller's record of its hosts and of the
@@ -68,6 +88,12 @@ type PaneWork interface {
 // routerUnavailableMessage is the message ReportSeen is refused with when there is no notice router.
 const routerUnavailableMessage = "notice router unavailable"
 
+// reportsUnavailableMessage is the message ReportRead and ReportInput are refused with when there is no report sink.
+const reportsUnavailableMessage = "report sink unavailable"
+
+// sendsUnavailableMessage is the message PaneSends is refused with when there is no sends reader.
+const sendsUnavailableMessage = "pane sends unavailable"
+
 // deskUnavailableMessage is the message WatchDesk is refused with when there is no desk hub.
 const deskUnavailableMessage = "desk unavailable"
 
@@ -102,6 +128,72 @@ func (s *fleetService) ReportSeen(
 	}
 	s.fleet.Router.Seen(ctx, notice.Key{Pane: req.Msg.GetPane(), Host: host}, req.Msg.GetSeen())
 	return connect.NewResponse(&fleetv1.ReportSeenResponse{}), nil
+}
+
+// ReportRead records that the caller's host read the pane at the request's read time. The caller's host is the one in
+// the Orrery-Host header, as ReportSeen takes it.
+func (s *fleetService) ReportRead(
+	ctx context.Context,
+	req *connect.Request[fleetv1.ReportReadRequest],
+) (*connect.Response[fleetv1.ReportReadResponse], error) {
+	if s.fleet == nil || s.fleet.Reports == nil {
+		return nil, refuseFleet(connect.CodeUnavailable, reportsUnavailableMessage)
+	}
+	host := req.Header().Get(protocol.HeaderHost)
+	if host == "" {
+		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+	}
+	s.fleet.Reports.Read(ctx, notice.Key{Pane: req.Msg.GetPane(), Host: host}, req.Msg.GetRead())
+	return connect.NewResponse(&fleetv1.ReportReadResponse{}), nil
+}
+
+// ReportInput records that the caller's host had input at the request's input time, with the view key the request names.
+// The caller's host is the one in the Orrery-Host header, as ReportSeen takes it.
+func (s *fleetService) ReportInput(
+	ctx context.Context,
+	req *connect.Request[fleetv1.ReportInputRequest],
+) (*connect.Response[fleetv1.ReportInputResponse], error) {
+	if s.fleet == nil || s.fleet.Reports == nil {
+		return nil, refuseFleet(connect.CodeUnavailable, reportsUnavailableMessage)
+	}
+	host := req.Header().Get(protocol.HeaderHost)
+	if host == "" {
+		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+	}
+	view := protocol.ViewKey{
+		Pane:    req.Msg.GetViewPane(),
+		Session: req.Msg.GetViewSession(),
+		Epic:    req.Msg.GetViewEpic(),
+	}
+	s.fleet.Reports.Input(ctx, host, req.Msg.GetInput(), view)
+	return connect.NewResponse(&fleetv1.ReportInputResponse{}), nil
+}
+
+// PaneSends answers the sends the caller's host recorded to the pane in the request's range, oldest first. The caller's
+// host is the one in the Orrery-Host header, as ReportSeen takes it. A store that cannot be read is unavailable.
+func (s *fleetService) PaneSends(
+	ctx context.Context,
+	req *connect.Request[fleetv1.PaneSendsRequest],
+) (*connect.Response[fleetv1.PaneSendsResponse], error) {
+	if s.fleet == nil || s.fleet.Sends == nil {
+		return nil, refuseFleet(connect.CodeUnavailable, sendsUnavailableMessage)
+	}
+	host := req.Header().Get(protocol.HeaderHost)
+	if host == "" {
+		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+	}
+	sends, err := s.fleet.Sends.PaneSends(ctx, host, req.Msg.GetPane(), req.Msg.GetFrom(), req.Msg.GetTo())
+	if errors.Is(err, store.ErrUnavailable) {
+		return nil, refuseFleet(connect.CodeUnavailable, err.Error())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("pane sends of %s: %w", host, err)
+	}
+	resp := &fleetv1.PaneSendsResponse{Sends: make([]*fleetv1.PaneSend, 0, len(sends))}
+	for _, send := range sends {
+		resp.Sends = append(resp.Sends, &fleetv1.PaneSend{Text: send.Text, Client: send.Client, At: send.At})
+	}
+	return connect.NewResponse(resp), nil
 }
 
 // Take streams the work the keeper queues for the caller's host, one Work to each message, until the caller goes. The

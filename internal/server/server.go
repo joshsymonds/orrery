@@ -29,9 +29,7 @@ import (
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/ledger"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
@@ -93,12 +91,6 @@ var errMalformedPaneID = errors.New("malformed pane id")
 
 // errPaneNotFound reports a well-formed pane ID that tmux does not list.
 var errPaneNotFound = errors.New("pane not found")
-
-// hostResponse is the host's name and the stats hostAnswer returns.
-type hostResponse struct {
-	Host  string            `json:"host"`
-	Stats []hoststatus.Stat `json:"stats"`
-}
 
 // StepClient is the part of orreryd's Steps service serve uses. It has no StartStep, so serve cannot start a step.
 type StepClient interface {
@@ -176,11 +168,6 @@ type Config struct {
 	Tmux *tmuxctl.Client
 	// Push holds the push subscriptions Push.Register and Push.Unregister write.
 	Push *push.Store
-	// HostStatus runs the host status command behind Host.Status, or is nil when serve has no command.
-	HostStatus *hoststatus.Runner
-	// LocalLoad reads the load of this controller's own host, which Host.Status answers as the controller's entry, or is
-	// nil for hostload.Local.
-	LocalLoad func() (node.Load, error)
 	// Sessions reads the store behind the Sessions and Events Connect APIs, the turn ends of Panes, the sessions
 	// of Epics.Get, and the reports of each hosts.toml host that Panes.List, Host.Status and Picker.Propose answer from,
 	// or is nil when there is no store reader: Sessions and Events answer unavailable, Panes report no turn ends,
@@ -250,12 +237,6 @@ type Config struct {
 	// Now returns the current time, which dates the expiry of each picker token and the retention window of
 	// ListHeadless, or is nil for time.Now.
 	Now func() time.Time
-	// ReportSeen receives the pane and the seen time it holds after each Panes.MarkSeen succeeds, or is nil to
-	// report nothing.
-	ReportSeen cli.SeenReporter
-	// ReportRead receives the pane and the read time after each Panes.Conversation or Panes.Screen answers, dated by
-	// Now, or is nil to report nothing.
-	ReportRead ReadReporter
 	// ReportInput receives the unix seconds of each input Presence.Report dates by Now, or is nil to report
 	// nothing.
 	ReportInput InputReporter
@@ -280,11 +261,6 @@ func New(cfg Config) (http.Handler, error) {
 	cfg = withDefaults(cfg)
 	sendTimeout, conversationKeepalive := cfg.EventSendTimeout, cfg.ConversationKeepalive
 
-	goals := conversation.NewGoals()
-	newest := conversation.NewNewest()
-	queues := conversation.NewQueues()
-	textLocks := &paneLocks{locks: make(map[string]*sync.Mutex)}
-	seenLocks := &paneLocks{locks: make(map[string]*sync.Mutex)}
 	mux := http.NewServeMux()
 	now := cfg.Now
 	tokens := &pickerTokens{entries: make(map[string]pickerEntry)}
@@ -314,21 +290,18 @@ func New(cfg Config) (http.Handler, error) {
 	if paneSendErrs == nil {
 		paneSendErrs = os.Stderr
 	}
-	local := newPanesServer(
-		hostName, cfg.Tmux, cfg.Sessions, newest, goals, queues, textLocks, seenLocks, cfg.ReportSeen, cfg.ReportRead,
-		cfg.PaneSends, paneSendErrs, now, changes, cfg.NewTimer, conversationKeepalive, sendTimeout, cfg.Shutdown,
-	).withHosts(cfg.Hosts)
-	panesPath, panesService := newPanesRouter(local, hostName, cfg.Hosts, cfg.Fleet, cfg.HandlerOptions...)
-	mux.Handle(panesPath, panesService)
-	hostPath, hostService := newHostHandler(
-		cfg.HostStatus, cfg.Web, hostName, cfg.Sessions, now, cfg.LocalLoad, cfg.Hosts, cfg.HandlerOptions...,
+	panesPath, panesService := newPanesRouter(
+		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, cfg.PaneSends, paneSendErrs, sendTimeout, cfg.Shutdown,
+		cfg.HandlerOptions...,
 	)
+	mux.Handle(panesPath, panesService)
+	hostPath, hostService := newHostHandler(cfg.Web, hostName, cfg.Sessions, now, cfg.Hosts, cfg.HandlerOptions...)
 	mux.Handle(hostPath, hostService)
 	presencePath := registerPresence(mux, cfg.ReportInput, now, cfg.HandlerOptions...)
 	pushPath, pushService := newPushHandler(cfg.Push, cfg.HandlerOptions...)
 	mux.Handle(pushPath, pushService)
 	pickerPath, pickerService := newPickerHandler(
-		cfg.Picker, tokens, cfg.Tmux, cfg.Sessions, now, cfg.HostName, cfg.Hosts, cfg.LocalLoad, cfg.HandlerOptions...,
+		cfg.Picker, tokens, cfg.Tmux, cfg.Fleet, cfg.Sessions, now, hostName, cfg.Hosts, cfg.HandlerOptions...,
 	)
 	mux.Handle(pickerPath, pickerService)
 	if cfg.Web != nil {
@@ -684,24 +657,6 @@ func paneNewestReply(newest *conversation.Newest, listed tmuxctl.Listed) (int64,
 		return 0, fmt.Errorf("server: newest reply of pane %s: %w", listed.ID, err)
 	}
 	return at, nil
-}
-
-// hostAnswer returns the host's name and the stats runner gives. A nil runner is a
-// routeError with 404, the message http.NotFound writes. A failed command or invalid stats is 502, and a hostname
-// failure is internal.
-func hostAnswer(ctx context.Context, runner *hoststatus.Runner) (hostResponse, error) {
-	if runner == nil {
-		return hostResponse{}, routeError{status: http.StatusNotFound, message: "404 page not found"}
-	}
-	stats, err := runner.Stats(ctx)
-	if err != nil {
-		return hostResponse{}, routeError{status: http.StatusBadGateway, message: "host status unavailable"}
-	}
-	host, err := os.Hostname()
-	if err != nil {
-		return hostResponse{}, internalError(err)
-	}
-	return hostResponse{Host: host, Stats: stats}, nil
 }
 
 // screenFlags returns the capture-pane arguments for a screen query, and false when ansi or history is not a

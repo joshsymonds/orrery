@@ -27,35 +27,35 @@ type PaneSend struct {
 	At           int64
 }
 
-// RecordPaneSend stores one text that client sent to pane at at. The text is cut to 4096 bytes and the client to 64
-// bytes, each at a UTF-8 rune start. An empty pane, text or client is ErrEmptyPaneSend, and a refused send writes
-// nothing. Nothing prunes a send.
-func (s *Store) RecordPaneSend(ctx context.Context, pane, text, client string, at time.Time) error {
-	if pane == "" || text == "" || client == "" {
-		return fmt.Errorf("send to pane %q from client %q: %w", pane, client, ErrEmptyPaneSend)
+// RecordPaneSend stores one text that client sent to pane of host at at. The text is cut to 4096 bytes and the client
+// to 64 bytes, each at a UTF-8 rune start. An empty host, pane, text or client is ErrEmptyPaneSend, and a refused send
+// writes nothing. Nothing prunes a send.
+func (s *Store) RecordPaneSend(ctx context.Context, host, pane, text, client string, at time.Time) error {
+	if host == "" || pane == "" || text == "" || client == "" {
+		return fmt.Errorf("send to pane %q of host %q from client %q: %w", pane, host, client, ErrEmptyPaneSend)
 	}
 	text = capText(text, maxPaneSendText)
 	client = capText(client, maxPaneSendClient)
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := queries.InsertPaneSend(ctx, sqlcgen.InsertPaneSendParams{
-			Pane: pane, Text: text, Client: client, At: at.Unix(),
+			Host: host, Pane: pane, Text: text, Client: client, At: at.Unix(),
 		}); err != nil {
-			return fmt.Errorf("record send to pane %s: %w", pane, err)
+			return fmt.Errorf("record send to pane %s of host %s: %w", pane, host, err)
 		}
 		return nil
 	})
 }
 
-// PaneSends returns the sends to pane whose time is in [from, to], ordered by time and then by the order they were
-// recorded in. It does the read in one read transaction on a connection it opens and closes. It returns an error that
-// matches ErrUnavailable when the file is missing or the database is busy. It never creates the file and never writes
-// the database.
-func (r *Reader) PaneSends(ctx context.Context, pane string, from, to int64) ([]PaneSend, error) {
+// PaneSends returns the sends to pane of host whose time is in [from, to], ordered by time and then by the order they
+// were recorded in. A send to the same pane of another host is not returned. It does the read in one read transaction
+// on a connection it opens and closes. It returns an error that matches ErrUnavailable when the file is missing or the
+// database is busy. It never creates the file and never writes the database.
+func (r *Reader) PaneSends(ctx context.Context, host, pane string, from, to int64) ([]PaneSend, error) {
 	db, closeDB, err := r.database()
 	if err != nil {
 		return nil, err
 	}
-	sends, err := readPaneSends(ctx, db, pane, from, to)
+	sends, err := readPaneSends(ctx, db, host, pane, from, to)
 	if closeErr := closeDB(); closeErr != nil {
 		err = errors.Join(err, fmt.Errorf("close store reader: %w", closeErr))
 	}
@@ -68,13 +68,15 @@ func (r *Reader) PaneSends(ctx context.Context, pane string, from, to int64) ([]
 	return sends, nil
 }
 
-// readPaneSends runs the listing of the sends to pane in one read transaction.
-func readPaneSends(ctx context.Context, db *sql.DB, pane string, from, to int64) ([]PaneSend, error) {
+// readPaneSends runs the listing of the sends to pane of host in one read transaction.
+func readPaneSends(ctx context.Context, db *sql.DB, host, pane string, from, to int64) ([]PaneSend, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("begin store read: %w", err)
 	}
-	rows, err := sqlcgen.New(tx).ListPaneSends(ctx, sqlcgen.ListPaneSendsParams{Pane: pane, FromAt: from, ToAt: to})
+	rows, err := sqlcgen.New(tx).ListPaneSends(ctx, sqlcgen.ListPaneSendsParams{
+		Host: host, Pane: pane, FromAt: from, ToAt: to,
+	})
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("list pane sends: %w", err), tx.Rollback())
 	}

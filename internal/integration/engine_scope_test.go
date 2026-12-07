@@ -139,7 +139,9 @@ func TestEngineHolderScopeSigkillReadoptsAskedQuestion(t *testing.T) {
 	f.waitForHistory(t, id, func(h store.EngineHistory) bool {
 		return h.State == "waiting" && h.Question == "Which color?"
 	})
-	wantExit(t, f.orrery(t, "session", "answer", id, "ask-1", "red"), 0)
+	// The stored question reads waiting before the restart re-adopts the session, so the answer is retried until the
+	// restarted orreryd holds it, which its controller's node being heard sets off. A held question takes the answer.
+	wantExit(t, f.untilHeld(t, "session", "answer", id, "ask-1", "red"), 0)
 	f.waitForBlock(t, id, "fake answered 1")
 	f.stopSession(t, id, dir)
 	wantExit(t, restarted.stop(t), 0)

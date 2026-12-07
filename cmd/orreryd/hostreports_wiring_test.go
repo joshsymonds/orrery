@@ -10,6 +10,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // waitingPaneReport returns the report of host's pane %3, which moves from working to waiting. The pane's texts name
@@ -56,6 +58,41 @@ func TestHostReportsTransitionReachesHub(t *testing.T) {
 
 	if _, err := keeper.Report(ctx, noticeHostA, waitingPaneReport(noticeHostA)); err != nil {
 		t.Fatalf("Report of %s: %v", noticeHostA, err)
+	}
+	hub.router.Wait()
+	wantDesk(t, sinks, waitingDesk(noticeHostA))
+	if got := sinks.activeTimers(route.Escalation); got != 1 {
+		t.Errorf("escalations waiting = %d, want 1: the notice of %s's pane is held", got, noticeHostA)
+	}
+}
+
+// TestHostReportsTransitionReachesHubWhenStoreFails checks that a pane report of host a whose store write fails still
+// routes its transition: the node does not retry a failed report, so the notice is routed once here, and the store
+// error goes back to the node, which the next heartbeat's rows then repair.
+func TestHostReportsTransitionReachesHubWhenStoreFails(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	sinks := newPaneSinks(noticeHostStart, true)
+	sender := &recordSender{}
+	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
+	hub := newNoticeHostRelay(t, sinks, notices)
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	storetest.Seed(t, path)
+	st, err := store.Open(ctx, path, storetest.NoSync())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	noHosts := func(string) string { return "" }
+	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts)
+	if err != nil {
+		t.Fatalf("newHostKeeper: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	if _, err := keeper.Report(ctx, noticeHostA, waitingPaneReport(noticeHostA)); err == nil {
+		t.Fatalf("Report of %s with its store closed: no error, want the store error", noticeHostA)
 	}
 	hub.router.Wait()
 	wantDesk(t, sinks, waitingDesk(noticeHostA))

@@ -64,7 +64,7 @@ func (r reattachRig) managerLogging(t *testing.T, logger *slog.Logger) *Manager 
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
 	}
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   r.claude,
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},

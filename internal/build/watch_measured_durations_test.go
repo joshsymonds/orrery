@@ -109,11 +109,12 @@ func TestWatchMeasuredDurationsInTheOrchestratorPrompt(t *testing.T) {
 		t.Fatalf("pools.Load: %v", err)
 	}
 	ended := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
-	if err = f.store.RecordGateCost(ctx, store.GateCostRun{
-		Project: project, Kind: "capture", Argv: []string{"go", "test", "./internal/build"},
-		RunUsec: 90_000_000, Ended: ended,
+	killed := false
+	if _, err = f.store.RecordProcessRun(ctx, store.ProcessRun{
+		Repository: project, Kind: "capture", Argv: []string{"go", "test", "./internal/build"},
+		Cost: &store.GateCost{}, RunUsec: 90_000_000, Killed: &killed, Ended: ended,
 	}); err != nil {
-		t.Fatalf("RecordGateCost: %v", err)
+		t.Fatalf("RecordProcessRun: %v", err)
 	}
 	epic := f.epic()
 	epic.Decisions = []store.EpicDecision{

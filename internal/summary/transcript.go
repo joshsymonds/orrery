@@ -3,6 +3,8 @@ package summary
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,6 +62,12 @@ type transcriptBook struct {
 	prompts   int
 }
 
+// FileReader reads the whole file at a path. A hostexec.Files is one, so a transcript on another host is read through
+// that host.
+type FileReader interface {
+	ReadFile(ctx context.Context, path string) ([]byte, error)
+}
+
 // ReadExcerpt reads a Claude Code session transcript and renders the summarizer input from its last
 // exchanges and lastAssistantMessage. Transcript lines that are not valid JSON are skipped.
 func ReadExcerpt(transcriptPath, lastAssistantMessage string) (Excerpt, error) {
@@ -69,10 +77,29 @@ func ReadExcerpt(transcriptPath, lastAssistantMessage string) (Excerpt, error) {
 	}
 	defer file.Close()
 
+	return excerptOf(file, lastAssistantMessage)
+}
+
+// ReadExcerptVia reads the transcript at transcriptPath through files, and renders the excerpt as ReadExcerpt does. The
+// whole file is read at once.
+func ReadExcerptVia(
+	ctx context.Context, files FileReader, transcriptPath, lastAssistantMessage string,
+) (Excerpt, error) {
+	data, err := files.ReadFile(ctx, filepath.Clean(transcriptPath))
+	if err != nil {
+		return Excerpt{}, fmt.Errorf("read transcript: %w", err)
+	}
+
+	return excerptOf(bytes.NewReader(data), lastAssistantMessage)
+}
+
+// excerptOf folds the transcript lines that reader holds into a book, and renders the excerpt of the book and
+// lastAssistantMessage.
+func excerptOf(reader io.Reader, lastAssistantMessage string) (Excerpt, error) {
 	var book transcriptBook
-	reader := bufio.NewReader(file)
+	lines := bufio.NewReader(reader)
 	for {
-		line, readErr := reader.ReadBytes('\n')
+		line, readErr := lines.ReadBytes('\n')
 		book.addLine(line)
 		if errors.Is(readErr, io.EOF) {
 			break

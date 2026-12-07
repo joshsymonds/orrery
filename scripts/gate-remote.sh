@@ -96,6 +96,11 @@
 #   ORRERY_GATE_STOP_SECS  seconds a stop of the run waits for the box to answer (default 20; 0 waits without a bound)
 #   ORRERY_GATE_REMOTE=0   never use the box
 #   ORRERY_GATE_BASE       when set, passed to the command on the box, which sees the same value; none when unset
+#   ORRERY_RUN_INFO        file the run writes before its command starts: machine=, instance= and load_start=, then
+#                          load_end= when the command ends; a box's machine is orrery-gate/<nproc>, a run here's is
+#                          <hostname>/<nproc>; a file that cannot be written is said so, and the run goes on
+#   ORRERY_GATE_REPORT     path, relative to the work tree, of a file the command leaves in the box's checkout: a box
+#                          run copies it back to the same path here after the command ends; a missing file copies none
 #
 # Exit codes: the command's status, wherever it ran, also when its connections dropped while the box stayed up and the
 # run was collected after a reconnect. 75 is an environment result, and the line before it says which: the box went
@@ -209,6 +214,76 @@ load_line() {
     printf 'load %s %s %s, nproc %s' "$one" "$five" "$fifteen" "$(nproc)"
 }
 
+# Run info (ORRERY_RUN_INFO): the file the run's machine, instance and loads go to. run_info_file is set once the start
+# is written, and run_info_box is the destination the run ran on (empty for a run here), which read the load at the end.
+run_info_file=""
+run_info_box=""
+
+# load_percent <one-minute load> <cpus>: the load as a percent, the load average over the CPUs times 100, as
+# internal/hostload.Read computes it, with two decimals. It fails when a value is not a number.
+load_percent() {
+    LC_ALL=C awk -v avg="$1" -v cpus="$2" 'BEGIN {
+        if (avg !~ /^[0-9]+(\.[0-9]+)?$/ || cpus !~ /^[1-9][0-9]*$/) exit 1
+        printf "%.2f\n", avg / cpus * 100
+    }'
+}
+
+# box_load: the script the box runs to read its one-minute load average and nproc, printed as "<load> <nproc>".
+box_load() {
+    cat <<'EOF'
+read -r one _ </proc/loadavg && echo "$one $(nproc)"
+EOF
+}
+
+# here_load: this machine's one-minute load average and nproc, as box_load prints them.
+here_load() {
+    local one _
+    read -r one _ </proc/loadavg || return 1
+    echo "$one $(nproc)"
+}
+
+# run_info_begin <machine> <instance> <one-minute load> <cpus> <box or empty>: writes the run info before the command
+# starts. A file that cannot be written is said so, and the run goes on without one.
+run_info_begin() {
+    [ -n "${ORRERY_RUN_INFO:-}" ] || return 0
+    local start
+    start="$(load_percent "$3" "$4")" || {
+        echo "gate-remote: no load to write to $ORRERY_RUN_INFO; the run goes on" >&2
+        return 0
+    }
+    if printf 'machine=%s\ninstance=%s\nload_start=%s\n' "$1" "$2" "$start" >"$ORRERY_RUN_INFO" 2>/dev/null; then
+        run_info_file="$ORRERY_RUN_INFO"
+        run_info_box="$5"
+    else
+        echo "gate-remote: cannot write the run info to $ORRERY_RUN_INFO; the run goes on" >&2
+    fi
+}
+
+# run_info_here: the run info of a run here, with its load from /proc/loadavg.
+run_info_here() {
+    local pair one cpus host
+    pair="$(here_load)" || return 0
+    read -r one cpus <<<"$pair" || return 0
+    host="$(uname -n)"
+    run_info_begin "$host/$cpus" "$host" "$one" "$cpus" ""
+}
+
+# run_info_end: appends load_end once the command has ended, read from the box it ran on or from this machine. Nothing
+# is appended when the box no longer answers.
+run_info_end() {
+    [ -n "$run_info_file" ] || return 0
+    local pair="" one cpus end
+    if [ -n "$run_info_box" ]; then
+        pair="$("${ssh_cmd[@]}" "$run_info_box" "$(box_load)" </dev/null 2>/dev/null)" || pair=""
+    else
+        pair="$(here_load)" || pair=""
+    fi
+    read -r one cpus <<<"$pair" || return 0
+    end="$(load_percent "$one" "$cpus")" || return 0
+    printf 'load_end=%s\n' "$end" >>"$run_info_file" 2>/dev/null \
+        || echo "gate-remote: cannot append the load to $run_info_file" >&2
+}
+
 started=0
 finished() {
     echo "gate-remote: $(printf '%q ' "${@:3}")exited $1 after $(($(date +%s) - started))s $2" >&2
@@ -224,10 +299,12 @@ run_here() {
         prefix=(/tmp/claude-1000/heavy)
     fi
     echo "gate-remote: running $(printf '%q ' "$@")here ($reason; $(load_line))" >&2
+    run_info_here
     local status=0
     started="$(date +%s)"
     "${prefix[@]}" "$@" || status=$?
     finished "$status" here "$@"
+    run_info_end
     exit "$status"
 }
 
@@ -640,6 +717,16 @@ stop_collecting() {
     trap - TERM INT HUP
 }
 
+# bring_report: copies ORRERY_GATE_REPORT, a path relative to the work tree, from the box's checkout to the same path
+# here. A file the box does not have copies nothing; a copy that fails is said so, and the exit stays the command's.
+bring_report() {
+    [ -n "${ORRERY_GATE_REPORT:-}" ] || return 0
+    local ssh_line
+    ssh_line="$(printf '%q ' "${ssh_cmd[@]}")"
+    rsync -aR --ignore-missing-args -e "$ssh_line" "$dest:$remote/./$ORRERY_GATE_REPORT" ./ </dev/null \
+        || echo "gate-remote: could not bring $ORRERY_GATE_REPORT back from $dest" >&2
+}
+
 run_remote() {
     local top head origin_main launch round
     if ! top="$(git rev-parse --show-toplevel 2>/dev/null)"; then
@@ -702,12 +789,13 @@ run_remote() {
         "${ORRERY_GATE_FULL_SLOTS:-}" "${ORRERY_GATE_LIGHT_SLOTS:-}" "$origin_main" "$head" "$@")"
 
     echo "gate-remote: running $(printf '%q ' "$@")on $dest (load $one $five $fifteen, nproc $cpus)" >&2
+    run_info_begin "orrery-gate/$cpus" "${dest##*@}" "$one" "$cpus" "$dest"
     started="$(date +%s)"
     # A signal while the run is collected ends its connections and stops the run on the box, as the connection's end
     # stopped it when the run lived and died with its connection.
-    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; exit 143' TERM
-    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; exit 130' INT
-    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; exit 129' HUP
+    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; run_info_end; exit 143' TERM
+    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; run_info_end; exit 130' INT
+    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; run_info_end; exit 129' HUP
     local launched=0 deadline=0 delay=1 now begun shown connected out_state err_state record="" state
     while :; do
         begun="$(clock_now)"
@@ -738,6 +826,7 @@ run_remote() {
             if [ "$out_state" = unknown ] || [ "$err_state" = unknown ]; then
                 stop_collecting
                 echo "gate-remote: $dest no longer knows the run (its checkout was removed or replaced); environment result, not a test failure (exit $environment_exit)" >&2
+                run_info_end
                 exit "$environment_exit"
             fi
             # Both logs were followed until the run ended; the next connection reads its record.
@@ -770,6 +859,7 @@ run_remote() {
                 echo "gate-remote: $dest went away after the command started (a spot interruption or the box ended); environment result, not a test failure (exit $environment_exit)" >&2
                 start_wake
             fi
+            run_info_end
             exit "$environment_exit"
         fi
         clock_wait "$((delay < deadline - now ? delay : deadline - now))"
@@ -782,6 +872,7 @@ run_remote() {
         "")
             stop_remote
             echo "gate-remote: the run on $dest ended without recording its exit (it was killed there); environment result, not a test failure (exit $environment_exit)" >&2
+            run_info_end
             exit "$environment_exit"
             ;;
         setup)
@@ -794,6 +885,8 @@ run_remote() {
             ;;
     esac
     finished "$record" "on $dest" "$@"
+    bring_report
+    run_info_end
     exit "$record"
 }
 

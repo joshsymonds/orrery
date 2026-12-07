@@ -12,7 +12,7 @@ func TestServePanesArchivePaneRow(t *testing.T) {
 	taggedPane := startTurnPane(t, tmux, "archive-tagged", archiveTaggedSession)
 	plainPane := startTurnPane(t, tmux, "archive-plain", "")
 
-	listed := listPanes(t, newHandler(t, tmux))
+	listed := hostPanesList(t, tmux)
 	if len(listed) != 2 {
 		t.Fatalf("got %d panes, want 2", len(listed))
 	}

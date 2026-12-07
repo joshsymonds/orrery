@@ -140,6 +140,7 @@ func startLimitProbeWiringHost(t *testing.T, gateway string, rec *limitProbeWiri
 		probeNow:     rec.clock.now,
 		probeExec:    rec.exec,
 	}
+	opts.fleet = controllerNodeFleet(t, st, limitProbeWiringHost, opts, getenv)
 	host, err := startSessions(
 		t.Context(), opts, limitProbeWiringHost, st, newRecordingRouter(), nil,
 		slog.New(slog.NewTextHandler(logs, nil)), getenv,

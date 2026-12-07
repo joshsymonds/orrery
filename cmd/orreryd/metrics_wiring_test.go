@@ -184,6 +184,7 @@ func TestSessionsHandoffsMetricsToWriter(t *testing.T) {
 	provider, daemon := metricsWiringDaemon(t)
 	opts := evidenceWiringOptions(t)
 	opts.metrics = daemon
+	opts.fleet = controllerNodeFleet(t, st, evidenceWiringHost, opts, getenv)
 	host, err := startSessions(
 		ctx, opts, evidenceWiringHost, st, &recordingRouter{}, nil,
 		slog.New(slog.DiscardHandler), getenv,

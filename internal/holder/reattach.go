@@ -67,7 +67,8 @@ var ErrNoAnswer = errors.New("holder: no answer in time")
 // stdin. The controller speaks version on the hello and the attach, so the holder must speak version or one less.
 //
 // ErrGone means no holder holds the session's lock: the dir is missing, or the lock is free, as it is once a holder has
-// ended, whether or not its socket still exists. Any other failure to attach a live holder wraps ErrUnattachable.
+// ended, whether or not its socket still exists. A holder whose exit is written and whose socket is gone has ended too, and
+// is ErrGone even while another observer holds its lock. Any other failure to attach a live holder wraps ErrUnattachable.
 //
 // The holder is not the caller's child, so the Process learns the holder's end from the session lock: once the lock is
 // free, the exit record is read for Wait and Stderr. Its fallback Stop is Stop on dir.
@@ -119,27 +120,27 @@ func reattach(
 	// call that stops it.
 	holderWire, err := readWire(dir)
 	if err != nil {
-		return nil, nil, failedAttach(lock, err)
+		return nil, nil, failedAttach(dir, lock, err)
 	}
 	if holderWire != WireVersion {
 		versionErr := &VersionError{Session: filepath.Base(dir), Holder: holderWire, Controller: version}
-		return nil, nil, failedAttach(lock, versionErr)
+		return nil, nil, failedAttach(dir, lock, versionErr)
 	}
 	sock, err := SocketPath(dir)
 	if err != nil {
-		return nil, nil, failedAttach(lock, err)
+		return nil, nil, failedAttach(dir, lock, err)
 	}
 	// The scope is the one this holder's launch named, which its directory's nonce gives, so it is read before the attach.
 	scope, err := readScopeStopper(dir, settings.scope)
 	if err != nil {
-		return nil, nil, failedAttach(lock, err)
+		return nil, nil, failedAttach(dir, lock, err)
 	}
 	conn, attached, err := attachBounded(ctx, sock, replayFrom, version, settings.attachTimeout)
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		err = fmt.Errorf("%w: %w", ErrNoAnswer, err)
 	}
 	if err != nil {
-		return nil, nil, failedAttach(lock, err)
+		return nil, nil, failedAttach(dir, lock, err)
 	}
 	held := watchHolder(dir, lock)
 	// The scope is stopped once the holder ends, long after the attach, so its stop does not end with ctx.
@@ -152,10 +153,12 @@ func unattachable(cause error) error {
 	return fmt.Errorf("%w: %w", ErrUnattachable, cause)
 }
 
-// failedAttach returns the error for an attach of the holder whose session lock lock holds the open file of, which failed
-// with cause, and closes lock. The lock decides it: a lock free by now means the holder has ended, so the error is
-// ErrGone; a lock still held means a live holder that cannot be attached.
-func failedAttach(lock *os.File, cause error) error {
+// failedAttach returns the error for an attach of the holder in dir, whose session lock lock holds the open file of, which
+// failed with cause, and closes lock. A lock free by now means the holder has ended, so the error is ErrGone. A lock still
+// held is not proof of a live holder, since every observer of a holder takes the lock to probe it, and a holder that has
+// ended keeps it held for as long as such a probe runs. So a holder whose exit is written and whose socket is gone has
+// ended, and is ErrGone too. Any other lock still held is a live holder that cannot be attached.
+func failedAttach(dir string, lock *os.File, cause error) error {
 	free, probeErr := tryLock(lock)
 	closeErr := lock.Close()
 	switch {
@@ -163,9 +166,36 @@ func failedAttach(lock *os.File, cause error) error {
 		return unattachable(errors.Join(cause, probeErr, closeErr))
 	case free:
 		return errors.Join(ErrGone, closeErr)
+	}
+	ended, endedErr := endedHolder(dir)
+	switch {
+	case endedErr != nil:
+		return unattachable(errors.Join(cause, endedErr, closeErr))
+	case ended:
+		return errors.Join(ErrGone, closeErr)
 	default:
 		return unattachable(errors.Join(cause, closeErr))
 	}
+}
+
+// endedHolder reports whether the holder in dir has ended, as its files show it without its session lock: it has written
+// its exit record, and its socket is gone. A holder writes its exit record before it closes its listener, which removes the
+// socket, so both hold once it has ended. A holder whose socket is still there has not closed its listener, and a holder
+// with no exit record has not ended, whatever its socket.
+func endedHolder(dir string) (bool, error) {
+	sock, err := SocketPath(dir)
+	if err != nil {
+		return false, err
+	}
+	_, err = os.Lstat(sock)
+	switch {
+	case err == nil:
+		return false, nil
+	case !errors.Is(err, fs.ErrNotExist):
+		return false, fmt.Errorf("holder: inspect socket %s: %w", sock, err)
+	}
+	_, found, err := readGoneExit(dir)
+	return found, err
 }
 
 // tryLock takes the session lock that lock holds the open file of, when no other open file holds it, and reports whether

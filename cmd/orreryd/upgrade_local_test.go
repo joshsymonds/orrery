@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -185,18 +186,20 @@ func openUpgradeStore(t *testing.T, path string) (*store.Store, func() error) {
 // calls its Local makes, and wrapped names each host its hostexec.Map was given, so the test sees that no hosts.toml
 // host is among them.
 type upgradeController struct {
-	host    *sessionHost
-	stop    func() error
-	local   *hostexectest.Recorder
-	wrapped []string
+	host     *sessionHost
+	stop     func() error
+	stopNode func()
+	local    *hostexectest.Recorder
+	wrapped  []string
 }
 
 // startUpgradeController starts the controller over st, with the flags of an orreryd whose hosts file names no host,
 // and its socket under root. Its holders run under the fake systemd-run at scope, as an orreryd run under
-// --holder-scope has them, so its shutdown detaches each session rather than stopping it. Its stop ends it, once, and
-// the test's cleanup ends it too if it still runs.
+// --holder-scope has them, so its shutdown detaches each session rather than stopping it. The node agent of the
+// controller's machine, agent, takes the controller's Works over st, as the machine's one node does across an upgrade.
+// Its stop ends it, once, and the test's cleanup ends it too if it still runs. Its stopNode ends the node's Take on st.
 func startUpgradeController(
-	t *testing.T, getenv func(string) string, st *store.Store, root, scope string,
+	t *testing.T, getenv func(string) string, st *store.Store, root, scope string, agent *node.Agent,
 ) *upgradeController {
 	t.Helper()
 	opts, err := parseFlags([]string{
@@ -216,6 +219,10 @@ func startUpgradeController(
 		}
 		return rec
 	}
+	keeper := newTestKeeper(st, []string{upgradeHost}, routingNow, idleClock{}.After)
+	reportHeartbeat(t, keeper, upgradeHost)
+	c.stopNode = runAgentOn(t, keeper, upgradeHost, agent)
+	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper}
 	host, err := startSessions(t.Context(), opts, upgradeHost, st, &recordingRouter{}, nil,
 		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
@@ -279,7 +286,10 @@ func TestUpgradeKeepsLocalWork(t *testing.T) {
 	if err := st.AddGrant(ctx, upgradeGrantRow(t, eventWakeShell(t))); err != nil {
 		t.Fatalf("AddGrant: %v", err)
 	}
-	before := startUpgradeController(t, getenv, st, root, scope)
+	// One node serves both controllers, as the controller's machine runs one node across an upgrade: its holders lie under
+	// the state directory, and its Take is on whichever Keeper the store of the running orreryd gives it.
+	agent := newNodeAgent(t, eventWakeShell(t), eventWakeClaude(t), scope, getenv)
+	before := startUpgradeController(t, getenv, st, root, scope, agent)
 	if _, err := before.host.steps.Start(ctx, upgradeStart(upgradeStepID, repo, base)); err != nil {
 		t.Fatalf("start step %s before the upgrade: %v", upgradeStepID, err)
 	}
@@ -290,6 +300,7 @@ func TestUpgradeKeepsLocalWork(t *testing.T) {
 	if err := before.stop(); err != nil {
 		t.Fatalf("stop controller before the upgrade: %v", err)
 	}
+	before.stopNode()
 	if err := closeStore(); err != nil {
 		t.Fatalf("close store before the upgrade: %v", err)
 	}
@@ -297,7 +308,7 @@ func TestUpgradeKeepsLocalWork(t *testing.T) {
 	// The upgraded orreryd starts over the same store and state directory, with no hosts file, so the only host is the
 	// controller's own.
 	st, _ = openUpgradeStore(t, path)
-	after := startUpgradeController(t, getenv, st, root, scope)
+	after := startUpgradeController(t, getenv, st, root, scope, agent)
 	if !slices.Equal(after.wrapped, []string{upgradeHost}) {
 		t.Fatalf("the upgraded controller reaches hosts %v, want only %q", after.wrapped, upgradeHost)
 	}

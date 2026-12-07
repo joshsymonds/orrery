@@ -14,20 +14,28 @@ import (
 func TestHolderLivesWhileItsLockIsHeld(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if holderLives(dir) {
+	live := func() bool {
+		t.Helper()
+		alive, err := holder.Live(dir)
+		if err != nil {
+			t.Fatalf("holder.Live(%s): %v", dir, err)
+		}
+		return alive
+	}
+	if live() {
 		t.Fatal("a dir with no lock file counts as a running holder")
 	}
 	lock, err := holder.Lock(filepath.Join(dir, holder.LockName))
 	if err != nil {
 		t.Fatalf("take the session lock: %v", err)
 	}
-	if !holderLives(dir) {
+	if !live() {
 		t.Fatal("a holder that holds its lock and has not written its pids record yet counts as gone")
 	}
 	if err = lock.Close(); err != nil {
 		t.Fatalf("free the session lock: %v", err)
 	}
-	if holderLives(dir) {
+	if live() {
 		t.Fatal("a dir whose lock is free counts as a running holder")
 	}
 }

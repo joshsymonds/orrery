@@ -22,6 +22,18 @@ service Fleet {
   // followed by digits.
   rpc ReportSeen(ReportSeenRequest) returns (ReportSeenResponse);
 
+  // ReportRead records that the caller's host read the tmux pane at unix seconds read. The pane is a tmux pane id, %
+  // followed by digits.
+  rpc ReportRead(ReportReadRequest) returns (ReportReadResponse);
+
+  // ReportInput records that the caller's host had input at unix seconds input, and the key of what the web view views
+  // with it.
+  rpc ReportInput(ReportInputRequest) returns (ReportInputResponse);
+
+  // PaneSends answers the sends the controller recorded to the tmux pane of the caller's host, in the range of unix
+  // seconds from to to, oldest first. The caller's host is the one in the Orrery-Host header, as ReportSeen takes it.
+  rpc PaneSends(PaneSendsRequest) returns (PaneSendsResponse);
+
   // WatchDesk streams the desk's notice lines: first a hello line naming the host, then a notice line for each notice
   // posted while the stream is open. The stream ends when the agent stops.
   rpc WatchDesk(WatchDeskRequest) returns (stream WatchDeskResponse);
@@ -177,6 +189,10 @@ message Work {
     // Cursor tells the host how much of the follow's stdout the controller has consumed, and the stdout offset that the
     // follow's pushes start at from then on.
     Cursor cursor = 40;
+
+    // OpenPane asks the host to carry out one picker action on its own tmux, as the picker's Run carries out an action on the
+    // controller's. The host answers with the session and pane the action reached.
+    OpenPane open_pane = 41;
   }
 
   // Field 36 and the name withdraw were the Withdraw field, which Cancel replaces.
@@ -324,6 +340,9 @@ enum WorkKind {
 
   // The kind of cursor.
   WORK_KIND_CURSOR = 40;
+
+  // The kind of open_pane.
+  WORK_KIND_OPEN_PANE = 41;
 
   // The value 36 and the name WORK_KIND_WITHDRAW were the kind of withdraw, which cancel replaces.
   reserved 36;
@@ -673,6 +692,64 @@ message Cursor {
   int64 replay_from = 3;
 }
 
+// OpenPane names the picker action an open_pane Work carries out on the host's own tmux. When action is unset and session
+// is set, the host runs no action: it looks up the active pane of session, the retry of an action that already ran.
+message OpenPane {
+  // The action, as the picker's token holds it on the controller.
+  OpenAction action = 1;
+
+  // The session whose active pane is looked up when no action is given.
+  string session = 2;
+}
+
+// OpenKind is the kind of a picker action.
+enum OpenKind {
+  OPEN_KIND_UNSPECIFIED = 0;
+  // Jump switches to an existing pane.
+  OPEN_KIND_JUMP = 1;
+  // Pane opens a new pane in a directory, with an optional prompt.
+  OPEN_KIND_PANE = 2;
+  // Resume resumes a Claude session.
+  OPEN_KIND_RESUME = 3;
+  // Continue continues the most recent Claude session in a directory.
+  OPEN_KIND_CONTINUE = 4;
+  // Fresh starts a new Claude session in a directory.
+  OPEN_KIND_FRESH = 5;
+}
+
+// OpenAction is one picker action. Kind is jump, pane, resume, continue or fresh, and each kind takes the fields it names:
+// jump takes pane, pane, continue and fresh take dir, pane takes dir and prompt, and resume takes dir and session.
+message OpenAction {
+  // The kind of action.
+  OpenKind kind = 1;
+
+  // The tmux pane id a jump switches to.
+  string pane = 2;
+
+  // The directory a new Claude pane opens in.
+  string dir = 3;
+
+  // The first prompt of a new Claude pane, or "" for none.
+  string prompt = 4;
+
+  // The Claude session ID a resume action resumes.
+  string session = 5;
+}
+
+// OpenAnswer answers an open_pane Work with the session and pane the action reached. Pane is the pane that the action opened
+// or jumped to, or the session's active pane when the action named none. Acted is set once the action has run, even when
+// the pane lookup then failed, so that a retry looks the pane up alone.
+message OpenAnswer {
+  // The session the action reached.
+  string session = 1;
+
+  // The tmux pane id the action reached.
+  string pane = 2;
+
+  // Whether the action ran.
+  bool acted = 3;
+}
+
 // ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
 // Result of one Work.
 message ReportRequest {
@@ -851,6 +928,12 @@ message PaneTransition {
   // The state the pane is in after the change.
   PaneState to_state = 10;
 
+  // Whether a client of the pane's tmux server showed the pane with recent input when the pane went done.
+  bool viewed = 11;
+
+  // Why that check failed, or empty when it did not.
+  string view_error = 12;
+
   // Field 1 and the name from were the state the pane was in before the change as a string, which from_state replaces.
   // Field 2 and the name to were the state the pane is in after the change as a string, which to_state replaces.
   reserved 1, 2;
@@ -964,6 +1047,9 @@ message Result {
 
     // Write answers a write Work with whether the holder had already applied the write.
     WriteAnswer write = 28;
+
+    // OpenPane answers an open_pane Work with the session and pane the picker action reached.
+    OpenAnswer open_pane = 29;
   }
 
   reserved 24;
@@ -1257,6 +1343,66 @@ message ReportSeenRequest {
 
 // ReportSeenResponse is the reply to a ReportSeen. It has no fields.
 message ReportSeenResponse {}
+
+// ReportReadRequest names the tmux pane the caller's host read, and when.
+message ReportReadRequest {
+  // The tmux pane id, % followed by digits.
+  string pane = 1;
+
+  // When the pane was read, in unix seconds.
+  int64 read = 2;
+}
+
+// ReportReadResponse is the reply to a ReportRead. It has no fields.
+message ReportReadResponse {}
+
+// ReportInputRequest names when the caller's host had input, and the key of what the web view views with it.
+message ReportInputRequest {
+  // When the input was made, in unix seconds.
+  int64 input = 1;
+
+  // The tmux pane the web view views, or empty when it views no pane.
+  string view_pane = 2;
+
+  // The session the web view views, or empty when it views no session.
+  string view_session = 3;
+
+  // The epic the web view views, or empty when it views no epic.
+  string view_epic = 4;
+}
+
+// ReportInputResponse is the reply to a ReportInput. It has no fields.
+message ReportInputResponse {}
+
+// PaneSendsRequest names the tmux pane whose sends are read, and the range of unix seconds they are read in.
+message PaneSendsRequest {
+  // The tmux pane id, % followed by digits.
+  string pane = 1;
+
+  // The first second of the range, in unix seconds.
+  int64 from = 2;
+
+  // The last second of the range, in unix seconds.
+  int64 to = 3;
+}
+
+// PaneSendsResponse is the reply to a PaneSends: the sends to the pane in the range, oldest first.
+message PaneSendsResponse {
+  // The sends to the pane in the range, oldest first.
+  repeated PaneSend sends = 1;
+}
+
+// PaneSend is one text sent to a pane: the text, the client that sent it, and the time it was sent in unix seconds.
+message PaneSend {
+  // The text that was sent.
+  string text = 1;
+
+  // The client that sent it.
+  string client = 2;
+
+  // When it was sent, in unix seconds.
+  int64 at = 3;
+}
 
 // WatchDeskRequest opens the desk stream. It has no fields.
 message WatchDeskRequest {}

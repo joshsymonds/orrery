@@ -52,7 +52,7 @@ func newHostRoutingFixture(t *testing.T) hostRoutingFixture {
 	b := holderhost.NewLocal(holderhost.LocalConfig{
 		Shell: sh, Claude: fakeClaudePath(t), Environ: rig.environ, StateDir: stateB, CronHook: true,
 	})
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell: sh, Claude: fakeClaudePath(t), Environ: rig.environ, StateDir: rig.root, HostName: "a",
 		Hosts: map[string]holderhost.Host{"b": b}, Writer: writer, Now: fixedClock, AfterFunc: stepHostNoTimer,
 		Notifier: &fakeSink{}, Store: rig.store, HolderScope: fakeSystemdRunPath(t),

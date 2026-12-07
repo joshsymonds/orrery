@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -205,6 +206,11 @@ type stepRunConfig struct {
 	stateDir   string
 	scope      string
 
+	// hostName is the name of host, the host the step runs on as its row names it. hostLoad reads a host's load for the
+	// process runs the step's implementer enters (see implementerCommands); a nil hostLoad records no host load.
+	hostName string
+	hostLoad func(ctx context.Context, host string) (node.Load, error)
+
 	// restore, when set, is the state a re-adopted step resumes from. run takes it up before it takes any return or
 	// exit.
 	restore *stepRestore
@@ -245,6 +251,9 @@ type stepRun struct {
 
 	// watch decides the step's backstops from every event the run is handed.
 	watch *stepWatch
+	// implementers enters the step's long top-level Bash calls as process runs, from every event the run is handed (see
+	// implementerCommands).
+	implementers *implementerCommands
 	// started is the clock reading the run was built at. An agent gate step's limit counts its wall time from it, or
 	// from gateFrom once set.
 	started time.Time
@@ -285,6 +294,9 @@ type stepRun struct {
 	// round is the number of the step's latest stored round. A turn end that is no continuation is the next round, which
 	// judge checks, and it becomes round once its return is stored, so round is always the round the store holds.
 	round int
+	// roundCommit is the commit the round whose gate runs checks, which the gate's process run names as its revision.
+	// It is set by runGateRound before the round's gate runs (see runDoneGate).
+	roundCommit string
 	// stage is the stage the loop is in, and stageFrom the clock reading it started at. setStage moves both, and every
 	// loop-state write stores them.
 	stage     string
@@ -367,6 +379,7 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 	return &stepRun{
 		stepRunConfig: cfg,
 		watch:         newStepWatch(start, cfg.modelLimit),
+		implementers:  newImplementerCommands(cfg),
 		started:       start,
 		stage:         store.StepStageTurn,
 		stageFrom:     start,
@@ -384,16 +397,20 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 
 // Event hands an event the session recorded to the watch, with the clock's reading now, and notes an assistant message
 // that carries the rate limit error for the next turn end. A top-level tool call's doing line is noted for the loop to
-// write (see noteDoing). It signals the loop to re-arm its deadline, since the event may bring a check earlier. It
-// never blocks.
+// write (see noteDoing). A top-level Bash call of a task's writing step is read for its process run here (see
+// implementerCommands), so a call's start reads the host load and a long call's end writes the store before Event
+// returns. It signals the loop to re-arm its deadline, since the event may bring a check earlier. It does not wait on the
+// loop.
 func (r *stepRun) Event(event session.Event) {
+	at := r.now()
 	if ev, ok := event.(session.AssistantError); ok && ev.Error == apiErrorRateLimit {
 		r.rateLimit.Store(true)
 	}
 	if block, ok := event.(session.Block); ok && block.Kind == session.BlockToolCall && block.ParentToolUseID == "" {
 		r.noteDoing(stepDoingWords(block, r.dir))
 	}
-	r.watch.event(r.now(), event)
+	r.watch.event(at, event)
+	r.implementers.event(at, event)
 	select {
 	case r.wakes <- struct{}{}:
 	default:
@@ -1111,6 +1128,7 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 // run's check. The holder of each run is cleared before the next, since every run is served under the same session name.
 // A run that cannot be read is an error, with the holder directory it left for the caller to clear.
 func (r *stepRun) runGateRound(ctx context.Context, round int, commit string) (store.StepCheck, string, string, error) {
+	r.roundCommit = commit
 	for {
 		// A failed run returns the zero gateResult, so there is no holder to clear.
 		result, err := r.runDoneGate(ctx, round)
@@ -1272,12 +1290,19 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string, v
 // that gate is not run again. A gate that exits store.EnvironmentExit is not run again here: its check fails as a
 // failed gate's does, with what that exit says in its detail (stepLoopGateCheck), and the session that owns the return
 // decides whether to return again, which runs the gate again. A gate that is not re-adopted runs under a new grant, and
-// its Started stores that grant, holder and the gate stage before the gate launches.
+// its Started stores that grant, holder and the gate stage before the gate launches. The gate's process run names the
+// step, its task and gate, the round, the commit the round checks (roundCommit) and the step's check of the round, and
+// the step's host load is read through hostLoad. A re-adopted gate is entered the same way.
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
 	run := gateRun{
 		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
-		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope,
-		Tail: stepGateLogTail, Ledger: gateLedger{ledger: r.store, logger: r.logger},
+		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
+		Tail:   stepGateLogTail,
+		Ledger: gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},
+		Run: store.ProcessRun{
+			Epic: r.epic, Task: r.task, Step: r.id, Gate: r.gateName, Round: round, Revision: r.roundCommit,
+			Output: fmt.Sprintf("step %s check %s round %d", r.id, stepLoopGateName, round),
+		},
 	}
 	if restored := r.resumeGate; restored.Holder != "" && restored.Round == round {
 		r.resumeGate = store.StepGate{}
@@ -1496,6 +1521,7 @@ func (r *stepRun) restoreHostState(ctx context.Context) bool {
 	}
 	r.hostState = nil
 	r.grant, r.returnCheck = state.grant, state.returnCheck
+	r.implementers.setProject(ctx, state.grant.Project)
 	return true
 }
 
@@ -1527,6 +1553,7 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 	r.once.Do(func() {
 		acted = true
 		defer close(r.ended)
+		r.implementers.abandon(ctx)
 		// The end clears a design step's doing line in the same ordered batch, ahead of the end itself.
 		ops := append(r.endDoing(), stepEnd)
 		if err := r.writer.Commit(ctx, r.id, ops...); err != nil {

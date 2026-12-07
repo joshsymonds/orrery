@@ -393,7 +393,8 @@ func TestStdinWriteOnceTender(t *testing.T) {
 }
 
 // TestStdinWriteSettledForgotten settles a write once its Result is reported, and acks the holder with a cursor after that. The
-// holder forgets the id, so the same id written again is applied, and the child echoes it a second time.
+// holder forgets the id, but the node does not write the same id again: a write under it is answered as a duplicate, and the child
+// echoes nothing for it.
 func TestStdinWriteSettledForgotten(t *testing.T) {
 	local, stateDir := followLocal(t, echoScript)
 	agent := newKeptAgent(t, local, stateDir)
@@ -409,10 +410,13 @@ func TestStdinWriteSettledForgotten(t *testing.T) {
 	if res := call(t, agent, cursorWork(0, 0)); !res.GetOk() {
 		t.Fatalf("cursor: %v", res)
 	}
-	if res := call(t, agent, writeWork("w1", "one\n")); !res.GetOk() || res.GetWrite().GetDuplicate() {
-		t.Fatalf("write after the settle = %v, want ok and not a duplicate", res)
+	if res := call(t, agent, writeWork("w1", "one\n")); !res.GetOk() || !res.GetWrite().GetDuplicate() {
+		t.Fatalf("write after the settle = %v, want ok and a duplicate", res)
 	}
-	echo.awaitStdout(t, "ready\none\none\n")
+	if res := call(t, agent, writeWork("w2", "two\n")); !res.GetOk() || res.GetWrite().GetDuplicate() {
+		t.Fatalf("write of two = %v, want ok and not a duplicate", res)
+	}
+	echo.awaitStdout(t, "ready\none\ntwo\n")
 	stopSession(t, agent, "settled")
 	if res := <-done; !res.GetOk() || !exitStopped(res.GetFollow()) {
 		t.Fatalf("follow = %v, want ok with the exit record of a stopped child", res)
@@ -553,4 +557,41 @@ func TestFollowCursorAndWriteWithoutFollow(t *testing.T) {
 		t.Fatalf("cursor for no follow = %v, want ok", res)
 	}
 	wantCode(t, call(t, agent, writeWork("w1", "one\n")), fleetv1.ResultCode_RESULT_CODE_NOT_FOUND)
+}
+
+// takeLaterLock makes the lock file of the holder in dir one that the test holds, as the lock of a later holder of the
+// session would be: the file is replaced by a new one that holds the session's lock until the test ends.
+func takeLaterLock(t *testing.T, dir string) {
+	t.Helper()
+	next := filepath.Join(dir, "later.lock")
+	lock, err := holder.Lock(next)
+	if err != nil {
+		t.Fatalf("take a later holder's lock: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := lock.Close(); err != nil {
+			t.Errorf("release the later holder's lock: %v", err)
+		}
+	})
+	if err = os.Rename(next, filepath.Join(dir, holder.LockName)); err != nil {
+		t.Fatalf("replace the holder's lock with the later one: %v", err)
+	}
+}
+
+// TestHolderEndFollowSettlesUnderLaterLock follows a gate whose holder's directory is taken over by a later holder: the
+// holder's lock file is replaced by one a later holder holds, so the holder stops its child and ends. The follow settles
+// with the holder's exit record while that later lock is held, rather than waiting on it to be released.
+func TestHolderEndFollowSettlesUnderLaterLock(t *testing.T) {
+	agent, dirs := startV2Agent(t)
+	g := newV2Gate(t)
+	const session = "taken-over"
+	v2Launch(t, agent, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
+	g.awaitStarted(t)
+
+	dir := v2HolderDir(dirs.state, session)
+	takeLaterLock(t, dir)
+	res := <-runFollow(t, agent, gateFollowWork(dir), &followPushes{})
+	if !res.GetOk() || !res.GetFollow().GetWritten() {
+		t.Fatalf("follow under a later holder's lock = %v, want ok with the holder's exit record", res)
+	}
 }

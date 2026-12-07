@@ -1,14 +1,14 @@
 package main
 
 import (
-	"encoding/json"
-	"net"
 	"net/http"
-	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/deskstream"
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // Synthetic values only. The alert, its summary and the webhook's other fields are invented.
@@ -41,19 +41,15 @@ func TestAlertsPostReachesDeskAsOneNotice(t *testing.T) {
 	t.Parallel()
 	addr, socket, release := metricsWiringHeld(t, "")
 	close(release)
+	// The session socket binds once reconcile is released, after the metrics listener.
+	waittest.Until(t, nil, "the session socket listens", func() bool { return sessionSocketUp(socket) })
 
-	conn, err := net.Dial("unix", deskstream.SocketPath(socket))
-	if err != nil {
-		t.Fatalf("dial desk stream: %v", err)
+	desk := deskWatch(t, socket)
+	if !desk.Receive() {
+		t.Fatalf("no desk hello line: %v", desk.Err())
 	}
-	t.Cleanup(func() { _ = conn.Close() })
-	decoder := json.NewDecoder(conn)
-	var hello deskstream.Line
-	if err := decoder.Decode(&hello); err != nil {
-		t.Fatalf("read desk hello: %v", err)
-	}
-	if hello.Kind != deskstream.KindHello {
-		t.Fatalf("first desk line kind = %q, want %q", hello.Kind, deskstream.KindHello)
+	if got := desk.Msg().GetLineKind(); got != fleetv1.DeskLineKind_DESK_LINE_KIND_HELLO {
+		t.Fatalf("first desk line kind = %v, want hello", got)
 	}
 
 	client := &http.Client{}
@@ -73,18 +69,17 @@ func TestAlertsPostReachesDeskAsOneNotice(t *testing.T) {
 		t.Fatalf("POST /alerts status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
 
-	var line map[string]any
-	if err := decoder.Decode(&line); err != nil {
-		t.Fatalf("read desk notice: %v", err)
+	if !desk.Receive() {
+		t.Fatalf("no desk notice line: %v", desk.Err())
 	}
-	want := map[string]any{
-		"kind":  deskstream.KindNotice,
-		"host":  hello.Host,
-		"title": alertsWiringName,
-		"body":  alertsWiringSummary,
+	want := &fleetv1.WatchDeskResponse{
+		LineKind: fleetv1.DeskLineKind_DESK_LINE_KIND_NOTICE,
+		Host:     desk.Msg().GetHost(),
+		Title:    alertsWiringName,
+		Body:     alertsWiringSummary,
 	}
-	if !reflect.DeepEqual(line, want) {
-		t.Errorf("desk notice line = %v, want exactly %v", line, want)
+	if !proto.Equal(desk.Msg(), want) {
+		t.Errorf("desk notice line = %v, want exactly %v", desk.Msg(), want)
 	}
 
 	families := metricsWiringFamilies(t, addr)

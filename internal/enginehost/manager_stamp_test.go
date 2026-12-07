@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -47,7 +48,7 @@ func stampTestManager(t *testing.T, environ []string) (*Manager, string) {
 	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:   sh,
 		Claude:  fakeClaudePath(t),
 		Environ: environ,
@@ -132,7 +133,7 @@ func TestStepInLinkedWorktreeOfStampedCheckoutPassesStampSettings(t *testing.T) 
 	m, path := stampTestManager(t, []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home})
 	obs := &stepObserver{}
 
-	err := m.StartStep(t.Context(), StepSession{
+	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: linked, Prompt: "hi", Agent: "reviewer", Schema: stepSchema, Observer: obs,
 	})
 	if err != nil {

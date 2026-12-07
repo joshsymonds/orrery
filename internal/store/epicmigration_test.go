@@ -147,6 +147,8 @@ func epicTableColumns() map[string][]string {
 			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller", "step",
 			// cpu_usec and peak_bytes, the gate's cost, are 00165_gate_cost.sql.
 			"cpu_usec", "peak_bytes",
+			// gate, the name of the gate a check runs, is 00199_node_check_gate.sql.
+			"gate",
 			// The Go module path the check ended with, from 00200_node_check_module.sql.
 			"module",
 		},

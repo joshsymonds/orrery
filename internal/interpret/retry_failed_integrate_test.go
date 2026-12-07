@@ -41,6 +41,7 @@ func retryFailedIntegrateDoneGateRerunsOnCandidateAndAdvancesBranch(images *worl
 		wantGate := store.NodeCheck{
 			ID: workID(t, w.s, integrateBatch, "done 1"), Epic: runEpic, Path: integrateBatch, Revision: candidate,
 			Argv: []string{"./bin/lint"}, Limit: 60, Needs: []store.EpicGateNeed{{Pool: "lint", Count: 2}},
+			Gate: "lint",
 		}
 		if got := w.fakes.checks.calls; len(got) != 2 || !reflect.DeepEqual(got[1], wantGate) {
 			t.Fatalf("checks run = %+v, want the failed gate then the rerun %+v", got, wantGate)

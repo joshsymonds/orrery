@@ -58,6 +58,10 @@ const sectionRelease = "release"
 // reads, so pools leaves it alone.
 const sectionMigrations = "migrations"
 
+// sectionReports is the top-level table of a project file that declares each gate's test report, which
+// internal/testreport reads, so pools leaves it alone.
+const sectionReports = "reports"
+
 // poolFile is one [pools.NAME] table as the file spells it. Whether a key is present is read from the metadata,
 // since a zero value cannot tell a missing key from one set to zero.
 type poolFile struct {
@@ -110,7 +114,8 @@ func Parse(path string, data []byte) ([]Pool, error) {
 // host. The [gates] table of a project file and every key under it belong to internal/gates, and the [[reviewers]]
 // tables and every key under them belong to internal/reviewers, so they pass here; a gates key that is not a table is
 // refused. The [release] and [migrations] tables and every key under them belong to internal/enginehost, which reads
-// them, so they pass here too.
+// them, so they pass here too, and so does the [reports] table with every key under it, which internal/testreport
+// reads.
 func checkKeys(md toml.MetaData) error {
 	for _, key := range md.Keys() {
 		switch {
@@ -118,7 +123,9 @@ func checkKeys(md toml.MetaData) error {
 			if t := md.Type(sectionGates); t != "" && t != "Hash" {
 				return fmt.Errorf("%s must be a table, not %s", sectionGates, t)
 			}
-		case slices.Contains([]string{sectionGates, sectionReviewers, sectionRelease, sectionMigrations}, key[0]):
+		case slices.Contains([]string{
+			sectionGates, sectionReviewers, sectionRelease, sectionMigrations, sectionReports,
+		}, key[0]):
 		case len(key) == 1 && key[0] == sectionPools:
 		case len(key) == 2 && key[0] == sectionPools:
 			if !poolNamePattern.MatchString(key[1]) {

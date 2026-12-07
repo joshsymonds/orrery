@@ -1292,6 +1292,69 @@ func (q *Queries) DeletePutOffQuestion(ctx context.Context, arg DeletePutOffQues
 	return err
 }
 
+const deleteRenamedDuplicateGrantMembers = `-- name: DeleteRenamedDuplicateGrantMembers :exec
+DELETE FROM grant_members WHERE grant_members.host = ?1
+    AND EXISTS (SELECT 1 FROM grant_members AS named WHERE named.host = ?2 AND named.member = grant_members.member)
+`
+
+type DeleteRenamedDuplicateGrantMembersParams struct {
+	FromHost string
+	ToHost   string
+}
+
+func (q *Queries) DeleteRenamedDuplicateGrantMembers(ctx context.Context, arg DeleteRenamedDuplicateGrantMembersParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRenamedDuplicateGrantMembers, arg.FromHost, arg.ToHost)
+	return err
+}
+
+const deleteRenamedDuplicateHolds = `-- name: DeleteRenamedDuplicateHolds :exec
+DELETE FROM holds WHERE holds.host = ?1
+    AND EXISTS (SELECT 1 FROM holds AS named WHERE named.host = ?2 AND named.member = holds.member)
+`
+
+type DeleteRenamedDuplicateHoldsParams struct {
+	FromHost string
+	ToHost   string
+}
+
+func (q *Queries) DeleteRenamedDuplicateHolds(ctx context.Context, arg DeleteRenamedDuplicateHoldsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRenamedDuplicateHolds, arg.FromHost, arg.ToHost)
+	return err
+}
+
+const deleteRenamedDuplicatePushes = `-- name: DeleteRenamedDuplicatePushes :exec
+DELETE FROM pushed_notices WHERE pushed_notices.host = ?1
+    AND EXISTS (SELECT 1 FROM pushed_notices AS named WHERE named.host = ?2
+        AND named.pane = pushed_notices.pane AND named.session = pushed_notices.session)
+`
+
+type DeleteRenamedDuplicatePushesParams struct {
+	FromHost string
+	ToHost   string
+}
+
+func (q *Queries) DeleteRenamedDuplicatePushes(ctx context.Context, arg DeleteRenamedDuplicatePushesParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRenamedDuplicatePushes, arg.FromHost, arg.ToHost)
+	return err
+}
+
+const deleteRenamedDuplicatePutOffs = `-- name: DeleteRenamedDuplicatePutOffs :exec
+DELETE FROM put_off_questions WHERE put_off_questions.host = ?1
+    AND EXISTS (SELECT 1 FROM put_off_questions AS named WHERE named.host = ?2
+        AND named.kind = put_off_questions.kind AND named.session_id = put_off_questions.session_id
+        AND named.question = put_off_questions.question)
+`
+
+type DeleteRenamedDuplicatePutOffsParams struct {
+	FromHost string
+	ToHost   string
+}
+
+func (q *Queries) DeleteRenamedDuplicatePutOffs(ctx context.Context, arg DeleteRenamedDuplicatePutOffsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRenamedDuplicatePutOffs, arg.FromHost, arg.ToHost)
+	return err
+}
+
 const deleteRouteBindings = `-- name: DeleteRouteBindings :exec
 DELETE FROM route_bindings
 `
@@ -1744,26 +1807,27 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 }
 
 const expectedGateCost = `-- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
-WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+SELECT cpu_usec, peak_bytes, run_usec FROM process_runs
+WHERE repository = ?1 AND killed = 0 AND cpu_usec IS NOT NULL AND kind IN ('capture', 'node check', 'step gate')
+    AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1
 `
 
 type ExpectedGateCostParams struct {
-	Project string
-	Argv    string
-	Kind    string
+	Repository string
+	Argv       string
+	Kind       string
 }
 
 type ExpectedGateCostRow struct {
-	CpuUsec   int64
-	PeakBytes int64
+	CpuUsec   sql.NullInt64
+	PeakBytes sql.NullInt64
 	RunUsec   int64
 }
 
 func (q *Queries) ExpectedGateCost(ctx context.Context, arg ExpectedGateCostParams) (ExpectedGateCostRow, error) {
-	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Project, arg.Argv, arg.Kind)
+	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Repository, arg.Argv, arg.Kind)
 	var i ExpectedGateCostRow
 	err := row.Scan(&i.CpuUsec, &i.PeakBytes, &i.RunUsec)
 	return i, err
@@ -2484,7 +2548,7 @@ func (q *Queries) GetEpicHost(ctx context.Context, id string) (string, error) {
 }
 
 const getEpicNodeCheck = `-- name: GetEpicNodeCheck :one
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, module FROM epic_node_checks WHERE id = ?
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module FROM epic_node_checks WHERE id = ?
 `
 
 func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeCheck, error) {
@@ -2513,6 +2577,7 @@ func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeChec
 		&i.Step,
 		&i.CpuUsec,
 		&i.PeakBytes,
+		&i.Gate,
 		&i.Module,
 	)
 	return i, err
@@ -3395,6 +3460,46 @@ func (q *Queries) GetPlannerActionPark(ctx context.Context, arg GetPlannerAction
 	var park int64
 	err := row.Scan(&park)
 	return park, err
+}
+
+const getProcessRun = `-- name: GetProcessRun :one
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE id = ?
+`
+
+func (q *Queries) GetProcessRun(ctx context.Context, id int64) (ProcessRun, error) {
+	row := q.db.QueryRowContext(ctx, getProcessRun, id)
+	var i ProcessRun
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Repository,
+		&i.Epic,
+		&i.Task,
+		&i.Step,
+		&i.Gate,
+		&i.Round,
+		&i.Host,
+		&i.Argv,
+		&i.Command,
+		&i.CommandKey,
+		&i.Workspace,
+		&i.Revision,
+		&i.Started,
+		&i.Ended,
+		&i.RunUsec,
+		&i.Exit,
+		&i.Killed,
+		&i.CpuUsec,
+		&i.PeakBytes,
+		&i.HostLoadStart,
+		&i.HostLoadEnd,
+		&i.Machine,
+		&i.MachineInstance,
+		&i.MachineLoadStart,
+		&i.MachineLoadEnd,
+		&i.Output,
+	)
+	return i, err
 }
 
 const getPromptWrite = `-- name: GetPromptWrite :one
@@ -5013,8 +5118,8 @@ func (q *Queries) InsertEpicLedgerFinding(ctx context.Context, arg InsertEpicLed
 
 const insertEpicNodeCheck = `-- name: InsertEpicNodeCheck :exec
 INSERT INTO epic_node_checks (id, epic, step, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
-    on_controller)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    on_controller, gate)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING
 `
 
@@ -5032,6 +5137,7 @@ type InsertEpicNodeCheckParams struct {
 	Created      int64
 	Ended        int64
 	OnController int64
+	Gate         string
 }
 
 func (q *Queries) InsertEpicNodeCheck(ctx context.Context, arg InsertEpicNodeCheckParams) error {
@@ -5049,6 +5155,7 @@ func (q *Queries) InsertEpicNodeCheck(ctx context.Context, arg InsertEpicNodeChe
 		arg.Created,
 		arg.Ended,
 		arg.OnController,
+		arg.Gate,
 	)
 	return err
 }
@@ -6344,35 +6451,6 @@ func (q *Queries) InsertFollowInboxItem(ctx context.Context, arg InsertFollowInb
 	return id, err
 }
 
-const insertGateCost = `-- name: InsertGateCost :exec
-INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type InsertGateCostParams struct {
-	Project   string
-	Kind      string
-	Argv      string
-	CpuUsec   int64
-	PeakBytes int64
-	RunUsec   int64
-	Killed    int64
-	Ended     int64
-}
-
-func (q *Queries) InsertGateCost(ctx context.Context, arg InsertGateCostParams) error {
-	_, err := q.db.ExecContext(ctx, insertGateCost,
-		arg.Project,
-		arg.Kind,
-		arg.Argv,
-		arg.CpuUsec,
-		arg.PeakBytes,
-		arg.RunUsec,
-		arg.Killed,
-		arg.Ended,
-	)
-	return err
-}
-
 const insertGateTriage = `-- name: InsertGateTriage :exec
 INSERT INTO gate_triages (epic, check_id, path, step, verdict, evidence, citation, reason, created)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -6680,10 +6758,11 @@ func (q *Queries) InsertNoticeHistory(ctx context.Context, arg InsertNoticeHisto
 }
 
 const insertPaneSend = `-- name: InsertPaneSend :exec
-INSERT INTO pane_sends (pane, text, client, at) VALUES (?, ?, ?, ?)
+INSERT INTO pane_sends (host, pane, text, client, at) VALUES (?, ?, ?, ?, ?)
 `
 
 type InsertPaneSendParams struct {
+	Host   string
 	Pane   string
 	Text   string
 	Client string
@@ -6692,6 +6771,7 @@ type InsertPaneSendParams struct {
 
 func (q *Queries) InsertPaneSend(ctx context.Context, arg InsertPaneSendParams) error {
 	_, err := q.db.ExecContext(ctx, insertPaneSend,
+		arg.Host,
 		arg.Pane,
 		arg.Text,
 		arg.Client,
@@ -6835,6 +6915,102 @@ func (q *Queries) InsertProbeDueResume(ctx context.Context, arg InsertProbeDueRe
 		arg.Told,
 		arg.Account,
 		arg.Chain,
+	)
+	return err
+}
+
+const insertProcessRun = `-- name: InsertProcessRun :one
+INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
+    revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
+    machine_instance, machine_load_start, machine_load_end, output)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id
+`
+
+type InsertProcessRunParams struct {
+	Kind             string
+	Repository       string
+	Epic             string
+	Task             string
+	Step             string
+	Gate             string
+	Round            int64
+	Host             string
+	Argv             string
+	Command          string
+	CommandKey       string
+	Workspace        string
+	Revision         string
+	Started          sql.NullInt64
+	Ended            sql.NullInt64
+	RunUsec          int64
+	Exit             sql.NullInt64
+	Killed           sql.NullInt64
+	CpuUsec          sql.NullInt64
+	PeakBytes        sql.NullInt64
+	HostLoadStart    sql.NullFloat64
+	HostLoadEnd      sql.NullFloat64
+	Machine          string
+	MachineInstance  string
+	MachineLoadStart sql.NullFloat64
+	MachineLoadEnd   sql.NullFloat64
+	Output           string
+}
+
+func (q *Queries) InsertProcessRun(ctx context.Context, arg InsertProcessRunParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertProcessRun,
+		arg.Kind,
+		arg.Repository,
+		arg.Epic,
+		arg.Task,
+		arg.Step,
+		arg.Gate,
+		arg.Round,
+		arg.Host,
+		arg.Argv,
+		arg.Command,
+		arg.CommandKey,
+		arg.Workspace,
+		arg.Revision,
+		arg.Started,
+		arg.Ended,
+		arg.RunUsec,
+		arg.Exit,
+		arg.Killed,
+		arg.CpuUsec,
+		arg.PeakBytes,
+		arg.HostLoadStart,
+		arg.HostLoadEnd,
+		arg.Machine,
+		arg.MachineInstance,
+		arg.MachineLoadStart,
+		arg.MachineLoadEnd,
+		arg.Output,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertProcessRunTest = `-- name: InsertProcessRunTest :exec
+INSERT INTO process_run_tests (run, name, package, duration_usec, outcome) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertProcessRunTestParams struct {
+	Run          int64
+	Name         string
+	Package      string
+	DurationUsec int64
+	Outcome      string
+}
+
+func (q *Queries) InsertProcessRunTest(ctx context.Context, arg InsertProcessRunTestParams) error {
+	_, err := q.db.ExecContext(ctx, insertProcessRunTest,
+		arg.Run,
+		arg.Name,
+		arg.Package,
+		arg.DurationUsec,
+		arg.Outcome,
 	)
 	return err
 }
@@ -9937,7 +10113,7 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 }
 
 const listEpicNodeChecks = `-- name: ListEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, module FROM epic_node_checks WHERE epic = ? ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module FROM epic_node_checks WHERE epic = ? ORDER BY created, id
 `
 
 func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNodeCheck, error) {
@@ -9972,6 +10148,7 @@ func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNo
 			&i.Step,
 			&i.CpuUsec,
 			&i.PeakBytes,
+			&i.Gate,
 			&i.Module,
 		); err != nil {
 			return nil, err
@@ -13626,7 +13803,7 @@ func (q *Queries) ListOpenEpicAmendments(ctx context.Context) ([]EpicAmendment, 
 }
 
 const listOpenEpicNodeChecks = `-- name: ListOpenEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, module FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
 `
 
 func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, error) {
@@ -13661,6 +13838,7 @@ func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, 
 			&i.Step,
 			&i.CpuUsec,
 			&i.PeakBytes,
+			&i.Gate,
 			&i.Module,
 		); err != nil {
 			return nil, err
@@ -14366,18 +14544,25 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]Step, error) {
 }
 
 const listPaneSends = `-- name: ListPaneSends :many
-SELECT id, pane, text, client, at FROM pane_sends WHERE pane = ?1 AND at >= ?2 AND at <= ?3
+SELECT id, pane, text, client, at, host FROM pane_sends WHERE host = ?1 AND pane = ?2
+    AND at >= ?3 AND at <= ?4
 ORDER BY at, id
 `
 
 type ListPaneSendsParams struct {
+	Host   string
 	Pane   string
 	FromAt int64
 	ToAt   int64
 }
 
 func (q *Queries) ListPaneSends(ctx context.Context, arg ListPaneSendsParams) ([]PaneSend, error) {
-	rows, err := q.db.QueryContext(ctx, listPaneSends, arg.Pane, arg.FromAt, arg.ToAt)
+	rows, err := q.db.QueryContext(ctx, listPaneSends,
+		arg.Host,
+		arg.Pane,
+		arg.FromAt,
+		arg.ToAt,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -14391,6 +14576,7 @@ func (q *Queries) ListPaneSends(ctx context.Context, arg ListPaneSendsParams) ([
 			&i.Text,
 			&i.Client,
 			&i.At,
+			&i.Host,
 		); err != nil {
 			return nil, err
 		}
@@ -14672,6 +14858,96 @@ func (q *Queries) ListPredecessorStates(ctx context.Context, contract string) ([
 			&i.StateAt,
 			&i.EpicPhase,
 			&i.PhaseAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProcessRunTests = `-- name: ListProcessRunTests :many
+SELECT run, name, package, duration_usec, outcome FROM process_run_tests WHERE run = ? ORDER BY duration_usec DESC, name
+`
+
+func (q *Queries) ListProcessRunTests(ctx context.Context, run int64) ([]ProcessRunTest, error) {
+	rows, err := q.db.QueryContext(ctx, listProcessRunTests, run)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProcessRunTest
+	for rows.Next() {
+		var i ProcessRunTest
+		if err := rows.Scan(
+			&i.Run,
+			&i.Name,
+			&i.Package,
+			&i.DurationUsec,
+			&i.Outcome,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProcessRuns = `-- name: ListProcessRuns :many
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE ?1 = '' OR repository = ?1
+ORDER BY COALESCE(ended, started) DESC, id DESC
+`
+
+func (q *Queries) ListProcessRuns(ctx context.Context, dollar_1 interface{}) ([]ProcessRun, error) {
+	rows, err := q.db.QueryContext(ctx, listProcessRuns, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProcessRun
+	for rows.Next() {
+		var i ProcessRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Repository,
+			&i.Epic,
+			&i.Task,
+			&i.Step,
+			&i.Gate,
+			&i.Round,
+			&i.Host,
+			&i.Argv,
+			&i.Command,
+			&i.CommandKey,
+			&i.Workspace,
+			&i.Revision,
+			&i.Started,
+			&i.Ended,
+			&i.RunUsec,
+			&i.Exit,
+			&i.Killed,
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.HostLoadStart,
+			&i.HostLoadEnd,
+			&i.Machine,
+			&i.MachineInstance,
+			&i.MachineLoadStart,
+			&i.MachineLoadEnd,
+			&i.Output,
 		); err != nil {
 			return nil, err
 		}
@@ -15978,7 +16254,7 @@ func (q *Queries) ListStepFacts(ctx context.Context, ids []string) ([]ListStepFa
 }
 
 const listStepNodeChecks = `-- name: ListStepNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, module FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id
 `
 
 func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNodeCheck, error) {
@@ -16013,6 +16289,7 @@ func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNo
 			&i.Step,
 			&i.CpuUsec,
 			&i.PeakBytes,
+			&i.Gate,
 			&i.Module,
 		); err != nil {
 			return nil, err
@@ -17200,11 +17477,12 @@ func (q *Queries) MaxTurnActionPark(ctx context.Context, arg MaxTurnActionParkPa
 }
 
 const measuredDurations = `-- name: MeasuredDurations :many
-SELECT g.kind, g.argv, g.run_usec FROM gate_costs g
-WHERE g.project = ?1 AND g.killed = 0 AND g.run_usec > 0
+SELECT g.kind, g.argv, g.run_usec FROM process_runs g
+WHERE g.repository = ?1 AND g.killed = 0 AND g.run_usec > 0
+  AND g.kind IN ('capture', 'node check', 'step gate', 'release step')
   AND g.id = (
-    SELECT l.id FROM gate_costs l
-    WHERE l.project = g.project AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
+    SELECT l.id FROM process_runs l
+    WHERE l.repository = g.repository AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
     ORDER BY l.ended DESC, l.id DESC
     LIMIT 1
   )
@@ -17217,8 +17495,8 @@ type MeasuredDurationsRow struct {
 	RunUsec int64
 }
 
-func (q *Queries) MeasuredDurations(ctx context.Context, project string) ([]MeasuredDurationsRow, error) {
-	rows, err := q.db.QueryContext(ctx, measuredDurations, project)
+func (q *Queries) MeasuredDurations(ctx context.Context, repository string) ([]MeasuredDurationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, measuredDurations, repository)
 	if err != nil {
 		return nil, err
 	}
@@ -17355,6 +17633,18 @@ UPDATE put_off_questions SET host = ?1 WHERE kind = 'pane' AND host = ''
 
 func (q *Queries) NameUnhostedPanePutOffs(ctx context.Context, host string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, nameUnhostedPanePutOffs, host)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const nameUnhostedPaneSends = `-- name: NameUnhostedPaneSends :execrows
+UPDATE pane_sends SET host = ?1 WHERE host = ''
+`
+
+func (q *Queries) NameUnhostedPaneSends(ctx context.Context, host string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, nameUnhostedPaneSends, host)
 	if err != nil {
 		return 0, err
 	}
@@ -17838,6 +18128,108 @@ func (q *Queries) RenameAccountGroup(ctx context.Context, arg RenameAccountGroup
 	return err
 }
 
+const renameDesignHosts = `-- name: RenameDesignHosts :execrows
+UPDATE designs SET host = ?1 WHERE host = ?2
+`
+
+type RenameDesignHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameDesignHosts(ctx context.Context, arg RenameDesignHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameDesignHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameEpicHostCalls = `-- name: RenameEpicHostCalls :execrows
+UPDATE epic_host_calls SET host = ?1 WHERE host = ?2
+`
+
+type RenameEpicHostCallsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameEpicHostCalls(ctx context.Context, arg RenameEpicHostCallsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameEpicHostCalls, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameEpicHosts = `-- name: RenameEpicHosts :execrows
+UPDATE epics SET host = ?1 WHERE host = ?2
+`
+
+type RenameEpicHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameEpicHosts(ctx context.Context, arg RenameEpicHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameEpicHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameGrantHosts = `-- name: RenameGrantHosts :execrows
+UPDATE grants SET host = ?1 WHERE host = ?2
+`
+
+type RenameGrantHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameGrantHosts(ctx context.Context, arg RenameGrantHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameGrantHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameGrantMembers = `-- name: RenameGrantMembers :execrows
+UPDATE grant_members SET host = ?1 WHERE host = ?2
+`
+
+type RenameGrantMembersParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameGrantMembers(ctx context.Context, arg RenameGrantMembersParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameGrantMembers, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameHolds = `-- name: RenameHolds :execrows
+UPDATE holds SET host = ?1 WHERE host = ?2
+`
+
+type RenameHoldsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameHolds(ctx context.Context, arg RenameHoldsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameHolds, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const renameLLMAccount = `-- name: RenameLLMAccount :execrows
 UPDATE llm_accounts SET name = ? WHERE id = ?
 `
@@ -17855,6 +18247,91 @@ func (q *Queries) RenameLLMAccount(ctx context.Context, arg RenameLLMAccountPara
 	return result.RowsAffected()
 }
 
+const renameNoticeHistory = `-- name: RenameNoticeHistory :execrows
+UPDATE notice_history SET host = ?1 WHERE host = ?2
+`
+
+type RenameNoticeHistoryParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameNoticeHistory(ctx context.Context, arg RenameNoticeHistoryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameNoticeHistory, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renamePaneSendHosts = `-- name: RenamePaneSendHosts :execrows
+UPDATE pane_sends SET host = ?1 WHERE host = ?2
+`
+
+type RenamePaneSendHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenamePaneSendHosts(ctx context.Context, arg RenamePaneSendHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renamePaneSendHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renamePendingNotices = `-- name: RenamePendingNotices :execrows
+UPDATE pending_notices SET host = ?1 WHERE host = ?2
+`
+
+type RenamePendingNoticesParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenamePendingNotices(ctx context.Context, arg RenamePendingNoticesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renamePendingNotices, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renamePushedNotices = `-- name: RenamePushedNotices :execrows
+UPDATE pushed_notices SET host = ?1 WHERE host = ?2
+`
+
+type RenamePushedNoticesParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenamePushedNotices(ctx context.Context, arg RenamePushedNoticesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renamePushedNotices, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renamePutOffs = `-- name: RenamePutOffs :execrows
+UPDATE put_off_questions SET host = ?1 WHERE host = ?2
+`
+
+type RenamePutOffsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenamePutOffs(ctx context.Context, arg RenamePutOffsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renamePutOffs, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const renameSession = `-- name: RenameSession :execrows
 UPDATE sessions SET title = ? WHERE id = ? AND kind = 'engine'
 `
@@ -17866,6 +18343,40 @@ type RenameSessionParams struct {
 
 func (q *Queries) RenameSession(ctx context.Context, arg RenameSessionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, renameSession, arg.Title, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameSessionHosts = `-- name: RenameSessionHosts :execrows
+UPDATE sessions SET host = ?1 WHERE host = ?2
+`
+
+type RenameSessionHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameSessionHosts(ctx context.Context, arg RenameSessionHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameSessionHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameStepHosts = `-- name: RenameStepHosts :execrows
+UPDATE steps SET host = ?1 WHERE host = ?2
+`
+
+type RenameStepHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameStepHosts(ctx context.Context, arg RenameStepHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameStepHosts, arg.ToHost, arg.FromHost)
 	if err != nil {
 		return 0, err
 	}

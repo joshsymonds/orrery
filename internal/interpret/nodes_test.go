@@ -606,7 +606,7 @@ func TestPassCarriesOutNodeWorkOnce(t *testing.T) {
 	wantChecks := []store.NodeCheck{
 		{
 			ID: lint, Epic: runEpic, Path: "lint", Revision: base, Argv: []string{"./bin/lint"}, Limit: 60,
-			Needs: []store.EpicGateNeed{{Pool: "lint", Count: 2}},
+			Needs: []store.EpicGateNeed{{Pool: "lint", Count: 2}}, Gate: "lint",
 		},
 		{
 			ID: tests, Epic: runEpic, Path: "tests", Revision: head, Argv: []string{"./bin/tests", "-v"}, Limit: 30,

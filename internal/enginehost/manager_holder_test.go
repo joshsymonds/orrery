@@ -141,7 +141,7 @@ func newHolderManager(t *testing.T, scope, stateDir string, environ ...string) (
 	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:       sh,
 		Claude:      fakeClaudePath(t),
 		Environ:     append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}, environ...),

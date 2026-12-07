@@ -72,7 +72,7 @@ func newRigManager(t *testing.T, rig stepsRig, writer *Writer) *Manager {
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
 	}
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:       sh,
 		Claude:      fakeClaudePath(t),
 		Environ:     rig.environ,

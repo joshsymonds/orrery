@@ -54,7 +54,7 @@ func newTestManager(t *testing.T, claude string) (*Manager, string) {
 	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:   sh,
 		Claude:  claude,
 		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
@@ -306,6 +306,8 @@ func TestSeenMarksStartedSession(t *testing.T) {
 	}
 }
 
+// A missing directory is not refused here: no host's directory is stat'ed on this machine, so a start into one
+// is handed to its host, which fails its launch (see TestControllerRunsNodeManagerDirNotStatted).
 func TestStartRefusesBadInputAndStoresNothing(t *testing.T) {
 	m, path := newTestManager(t, fakeClaudePath(t))
 	cases := []struct {
@@ -314,7 +316,6 @@ func TestStartRefusesBadInputAndStoresNothing(t *testing.T) {
 		prompt string
 		want   error
 	}{
-		{name: "missing directory", dir: filepath.Join(t.TempDir(), "missing"), prompt: "hi", want: ErrBadDir},
 		{name: "relative directory", dir: "relative/dir", prompt: "hi", want: ErrBadDir},
 		{name: "empty prompt", dir: t.TempDir(), prompt: "", want: ErrEmptyPrompt},
 	}

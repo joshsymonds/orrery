@@ -266,6 +266,10 @@ type orreryProcess struct {
 	waitErr error
 	asked   atomic.Bool
 	mayExit bool
+	// node is the controller's node beside an orreryd, which runs the pane summaries and notices that the orreryd's
+	// panes produce. It is nil for any other process, and for an orreryd whose start found a node an earlier start of the
+	// test had launched.
+	node *orreryProcess
 }
 
 // stopIfFailed ends the test at once when it has already failed. Every wait that polls with no deadline of its own
@@ -314,12 +318,139 @@ func startExitingOrreryd(t *testing.T, env []string, args ...string) *orreryProc
 }
 
 // runsUntilStopped reports whether the built binary name, run with args, serves until its test stops it, so that an exit
-// before then fails the test: orreryd, and orrery serve.
+// before then fails the test: orreryd, orrery serve, and the orrery node beside an orreryd.
 func runsUntilStopped(name string, args []string) bool {
-	return name == "orreryd" || (name == "orrery" && slices.Contains(args, "serve"))
+	return name == "orreryd" || (name == "orrery" && (slices.Contains(args, "serve") || slices.Contains(args, "node")))
 }
 
-// startProcess starts the built binary name with args and env. mayExit is whether it may exit before the test asks.
+// startNodeBeside starts the controller's node that serves the daemon socket, unless a node already serves it, and returns
+// the node it started, or nil when one already served it. A node outlives an orreryd restart, as the controller's node
+// does in production, so a restarted orreryd finds the node its first start launched. The node runs as the controller's
+// machine runs it: orrery node --controller testHost
+// --session-socket sessions.sock --root <the test's directory> (see nodeRoots), with the tmux server and daemon socket of
+// args and the environment of the orreryd,
+// except NOTIFY_SOCKET, which would make the node notify the test's systemd. orreryd binds no hook socket and no notices
+// socket, so the node binds both, and the hooks, seen marks and desk of the controller's machine reach orreryd through
+// it. With --sessions the node starts once sessions.sock listens: the node dials it, and orreryd writes the Gradle
+// environment before it listens. SHELL is the daemon's --session-shell, or /bin/sh when args name none, since the node
+// requires SHELL to be absolute and starts its sessions with it. The node's summaries
+// and holders run claude from its PATH, as the controller's machine does, so when args name a --claude, the node's PATH
+// leads with a claude that runs that binary.
+func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, args []string) *orreryProcess {
+	t.Helper()
+	if nodeServes(t, socket) {
+		return nil
+	}
+	if slices.Contains(args, "--sessions") {
+		daemon.waitForListener(t, protocol.SessionSocketPath(socket))
+	}
+	var nodeArgs []string
+	for _, flag := range []string{"-L", "-S"} {
+		if value := flagValue(args, flag); value != "" {
+			nodeArgs = append(nodeArgs, flag, value)
+		}
+	}
+	nodeArgs = append(nodeArgs, "--socket", socket, "node", "--controller", testHost,
+		"--session-socket", protocol.SessionSocketPath(socket))
+	nodeArgs = append(nodeArgs, nodeRoots(env)...)
+	// The node runs the holders of the controller's sessions, so it runs them under the scope the daemon was given, as
+	// the controller's node does with the daemon's --holder-scope.
+	if scope := flagValue(args, "--holder-scope"); scope != "" {
+		nodeArgs = append(nodeArgs, "--holder-scope", scope)
+	}
+	sessionShell := "/bin/sh"
+	if shell := flagValue(args, "--session-shell"); shell != "" {
+		sessionShell = shell
+	}
+	nodeEnv := append(withoutEnv(env, "NOTIFY_SOCKET"), "SHELL="+sessionShell)
+	if claude := flagValue(args, "--claude"); claude != "" {
+		shimDir := t.TempDir()
+		exectest.WriteFile(t, filepath.Join(shimDir, "claude"), []byte("#!/bin/sh\nexec '"+claude+"' \"$@\"\n"), 0o700)
+		path := shimDir + string(os.PathListSeparator) + envLookup(env)("PATH")
+		nodeEnv = append(withoutEnv(nodeEnv, "PATH"), "PATH="+path)
+	}
+	node := launchProcess(t, "orrery", nodeEnv, false, nodeArgs...)
+	node.waitForListener(t, socket)
+	return node
+}
+
+// nodeRoots returns the --root flags that give the node the directory the test's repositories and worktrees lie in: the
+// parent of the environment's HOME, which the fixtures make a directory of the test's own (engineFixture's HOME is a
+// directory directly under the fixture root that holds the repositories). A production controller's node is given the
+// roots of its repositories (nix/home-manager.nix node.roots), and the node admits git, files and gates only under its
+// roots, so a test's controller work is refused without one. Nothing is given when HOME is unset or relative.
+func nodeRoots(env []string) []string {
+	home := envLookup(env)("HOME")
+	if !filepath.IsAbs(home) {
+		return nil
+	}
+	return []string{"--root", filepath.Dir(home)}
+}
+
+// nodeServes reports whether a node already serves the daemon socket. Only the controller's node binds that socket, so a
+// dial that connects reaches a live node, and a socket a dead node left behind refuses the dial.
+func nodeServes(t *testing.T, socket string) bool {
+	t.Helper()
+	conn, err := net.Dial("unix", socket)
+	if err != nil {
+		return false
+	}
+	if closeErr := conn.Close(); closeErr != nil {
+		t.Fatalf("close probe connection: %v", closeErr)
+	}
+	return true
+}
+
+// daemonSocketOf returns the daemon socket that an orreryd started with args and env serves, as protocol.SocketPath
+// resolves it.
+func daemonSocketOf(t *testing.T, args, env []string) string {
+	t.Helper()
+	socket, err := protocol.SocketPath(flagValue(args, "--socket"), envLookup(env))
+	if err != nil {
+		t.Fatalf("daemon socket of orreryd %v: %v", args, err)
+	}
+	return socket
+}
+
+// flagValue returns the value that follows flag in args, or "" when args do not name it.
+func flagValue(args []string, flag string) string {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == flag {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// envLookup returns the value of the variable key in env, the last one that env sets, as a process started with env
+// reads it.
+func envLookup(env []string) func(string) string {
+	return func(key string) string {
+		value := ""
+		for _, entry := range env {
+			if v, ok := strings.CutPrefix(entry, key+"="); ok {
+				value = v
+			}
+		}
+		return value
+	}
+}
+
+// withoutEnv returns env without the entries of the variable name.
+func withoutEnv(env []string, name string) []string {
+	var out []string
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, name+"=") {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// startProcess starts the built binary name with args and env and kills it at cleanup if it is still running. mayExit is
+// whether it may exit before the test asks. An orreryd that is not expected to exit gets the controller's node beside it,
+// which the test ends after the orreryd. An orreryd that exits before the test asks it to fails the test from its
+// watcher, and the test's next poll ends it (see stopIfFailed).
 func startProcess(t *testing.T, name string, env []string, mayExit bool, args ...string) *orreryProcess {
 	t.Helper()
 	if name == "orreryd" {
@@ -327,6 +458,36 @@ func startProcess(t *testing.T, name string, env []string, mayExit bool, args ..
 		// machine's own name.
 		args = append([]string{"--host", testHost}, args...)
 	}
+	var socket string
+	var node *orreryProcess
+	if name == "orreryd" && !mayExit {
+		socket = daemonSocketOf(t, args, env)
+		// Registered before the orreryd's own cleanup, so the cleanups run in the other order: the orreryd ends first, and
+		// then the node this start launched, which outlives the orreryd beside it. A start that found a node launches none.
+		t.Cleanup(func() {
+			if node != nil {
+				terminate(node)
+			}
+		})
+	}
+	p := launchProcess(t, name, env, mayExit, args...)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("%s log: %s", name, p.logPath)
+		}
+	})
+	t.Cleanup(func() { terminate(p) })
+	if socket != "" {
+		node = startNodeBeside(t, p, socket, env, args)
+		p.node = node
+	}
+	return p
+}
+
+// launchProcess starts the built binary name with args and env, and registers no cleanup: its caller ends it. mayExit is
+// whether it may exit before the test asks.
+func launchProcess(t *testing.T, name string, env []string, mayExit bool, args ...string) *orreryProcess {
+	t.Helper()
 	p := &orreryProcess{
 		name:    name,
 		cmd:     exec.Command(filepath.Join(os.Getenv(binDirEnv), name), args...),
@@ -352,12 +513,6 @@ func startProcess(t *testing.T, name string, env []string, mayExit bool, args ..
 		}
 		close(p.done)
 	}()
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("%s log: %s", name, p.logPath)
-		}
-	})
-	t.Cleanup(func() { terminate(p) })
 	return p
 }
 
@@ -1267,13 +1422,13 @@ func hasPair(args []string, flag, value string) bool {
 	return false
 }
 
-// assertSummaryRun fails unless the fake claude run got --model exampleModel, the session's base URL, and the
-// summarizer sentinel.
-func assertSummaryRun(t *testing.T, run string) {
+// assertSummaryRun fails unless the fake claude run got --model model, the session's base URL, and the summarizer
+// sentinel.
+func assertSummaryRun(t *testing.T, run, model string) {
 	t.Helper()
 	args := readLines(t, filepath.Join(run, "args"))
-	if !hasPair(args, "--model", exampleModel) {
-		t.Fatalf("claude argv %q, want --model %s", args, exampleModel)
+	if !hasPair(args, "--model", model) {
+		t.Fatalf("claude argv %q, want --model %s", args, model)
 	}
 	env := readLines(t, filepath.Join(run, "env"))
 	for _, want := range []string{
@@ -1301,8 +1456,8 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 	socket := filepath.Join(dir, "orreryd.sock")
 
 	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+t.TempDir(), "HOME="+dir),
-		"-L", name, "--socket", socket, "--judge-delay", judgeDelay,
-		"--claude", fakeClaude, "--summary-model", exampleContextName+"="+exampleModel)
+		append(sessionFlags(t), "-L", name, "--socket", socket, "--judge-delay", judgeDelay,
+			"--claude", fakeClaude, "--summary-model", exampleContextName+"="+exampleModel)...)
 	daemon.waitForListener(t, socket)
 	notices := startNoticeReader(t, scrubbedEnv(), socket)
 
@@ -1315,7 +1470,8 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 	if len(runs) != 1 {
 		t.Fatalf("finished claude runs %v, want exactly one", runs)
 	}
-	assertSummaryRun(t, runs[0])
+	// The node runs the pane's summaries with no --summary-model mapping, as every host's node does, so the default model.
+	assertSummaryRun(t, runs[0], protocol.DefaultSummaryModel)
 
 	session.appendTranscript(t, toolUseLine(t, "toolu_example", "example-tool", map[string]any{"command": "example"}))
 	session.setStatus(t, paneregistry.StatusWaiting, paneregistry.WaitingPermission)
@@ -1349,14 +1505,24 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 		toolUseLine(t, "toolu_sentinel", "example-sentinel-tool", map[string]any{"command": "example"}))
 	sentinel.setStatus(t, paneregistry.StatusWaiting, paneregistry.WaitingPermission)
 	waitForOption(t, daemon, client, sentinelPane, protocol.OptionState, string(protocol.StateWaiting))
+	// The pane's state is written before its transition reaches orreryd, so the sentinel's question is awaited on the
+	// stream rather than stopping orreryd at the state. It is the first notice after the done: a summarizer's leaked
+	// notice, read first, would come before it and fail this check.
+	sentinelQuestion := nextNotice(t, notices)
+	if sentinelQuestion.state != string(protocol.StateWaiting) || sentinelQuestion.title != exampleTitle ||
+		!strings.Contains(sentinelQuestion.body, "example-sentinel-tool") {
+		t.Fatalf(
+			"notice after the done %+v, want the sentinel question, state waiting, title %q",
+			sentinelQuestion,
+			exampleTitle,
+		)
+	}
 
 	// orreryd writes every queued notice to its open streams before it exits, so once the stream has ended the reader
-	// holds every notice the run produced, whatever the order of their bodies.
+	// holds every notice the run produced.
 	wantExit(t, daemon.stop(t), 0)
-	got := notices.finish(t)
-	if len(got) != 1 || got[0].state != string(protocol.StateWaiting) || got[0].title != exampleTitle ||
-		!strings.Contains(got[0].body, "example-sentinel-tool") {
-		t.Fatalf("notices after the summarizer and sentinel sessions %+v, want exactly the sentinel question", got)
+	if got := notices.finish(t); len(got) != 0 {
+		t.Fatalf("notices after the sentinel question %+v, want none", got)
 	}
 }
 
@@ -1366,6 +1532,18 @@ func writeFile(t *testing.T, path, content string, perm os.FileMode) {
 	// Many of the files are programs a test runs, so each is written as exectest writes one: no parallel test's fork
 	// can hold it open for writing when it is exec'd (ETXTBSY).
 	exectest.WriteFile(t, path, []byte(content), perm)
+}
+
+// sessionFlags returns the flags that enable the session service of an orreryd a test starts. Panes reach orreryd only
+// through the controller's node, which reports them and reads the desk through sessions.sock, so a test that drives
+// hooks and expects their notices, summaries or desk streams starts its orreryd with these.
+func sessionFlags(t *testing.T) []string {
+	t.Helper()
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatalf("find sh: %v", err)
+	}
+	return []string{"--sessions", "--session-shell", shell}
 }
 
 // startSummaryDaemon starts orreryd on a socket in a fresh directory, with script as the summarizer's claude binary,
@@ -1378,8 +1556,8 @@ func startSummaryDaemon(t *testing.T, server, script string) (*orreryProcess, st
 	socket := filepath.Join(dir, "orreryd.sock")
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's.
 	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+dir, "HOME="+dir),
-		"-L", server, "--socket", socket, "--judge-delay", judgeDelay,
-		"--claude", fakeClaude, "--summary-model", exampleContextName+"="+exampleModel)
+		slices.Concat([]string{"-L", server, "--socket", socket, "--judge-delay", judgeDelay,
+			"--claude", fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel}, sessionFlags(t))...)
 	daemon.waitForListener(t, socket)
 	return daemon, socket, dir
 }
@@ -1404,9 +1582,9 @@ func TestOrrerydForgetsPaneOnSessionEnd(t *testing.T) {
 	waitForOption(t, daemon, client, pane, protocol.OptionState, "")
 
 	writeFile(t, filepath.Join(dir, summaryReleaseFile), "", 0o600)
-	// Once orreryd has logged that it dropped the run's reply, the run can write nothing, and the Stop's request went
-	// with the SessionEnd, so no later run writes either.
-	daemon.waitForForgottenRun(t, client, pane)
+	// Once the controller's node has logged that it dropped the run's reply, the run can write nothing, and the Stop's
+	// request went with the SessionEnd, so no later run writes either. The node runs the pane's summaries, not orreryd.
+	daemon.node.waitForForgottenRun(t, client, pane)
 	for _, option := range []string{protocol.OptionSummary, protocol.OptionLabel} {
 		requireOption(t, client, pane, option, "")
 	}
@@ -3342,8 +3520,9 @@ func registerPush(t *testing.T, stateHome string, endpoints ...*pushEndpoint) {
 }
 
 // startPushDaemon starts orreryd for server with the fake claude script, the push store under stateHome, and
-// SSL_CERT_FILE trusting the certificate of ep's server. extra is passed as more flags. It waits for the listener and
-// returns the daemon and socket.
+// SSL_CERT_FILE trusting the certificate of ep's server, with the session service on (sessionFlags), since the pushes
+// it tests are sent for the panes the controller's node reports. extra is passed as more flags. It waits for the
+// listener and returns the daemon and socket.
 func startPushDaemon(
 	t *testing.T,
 	server, dir, stateHome string,
@@ -3360,7 +3539,7 @@ func startPushDaemon(
 	args := slices.Concat([]string{
 		"-L", server, "--socket", socket, "--judge-delay", judgeDelay, "--claude", fakeClaude,
 		"--summary-model", exampleContextName + "=" + exampleModel, "--push-host", "127.0.0.1",
-	}, extra)
+	}, sessionFlags(t), extra)
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's, whose live sessions would
 	// otherwise bind this server's panes.
 	daemon := startBinary(t, "orreryd",
@@ -3598,15 +3777,17 @@ func (p *orreryProcess) serveAddr(t *testing.T) string {
 // startServe starts the built orrery serving the API for tmux server name, with one --allow-login per login and
 // XDG_STATE_HOME under stateHome, on a port of its own choosing (see serveAddr). It returns the process and the
 // address serve bound.
-func startServe(t *testing.T, stateHome, name string, logins ...string) (*orreryProcess, string) {
+// startServe starts orrery serve for tmux server name, with the store under stateHome, the hosts file under configHome,
+// and the controller's orreryd on socket, which serve's panes reach through its session socket.
+func startServe(t *testing.T, stateHome, configHome, socket, name string, logins ...string) (*orreryProcess, string) {
 	t.Helper()
 	loginFlags := make([]string, 0, 2*len(logins))
 	for _, login := range logins {
 		loginFlags = append(loginFlags, "--allow-login", login)
 	}
-	args := slices.Concat([]string{"-L", name, "serve", "--listen", loopbackListen(t), "--push-host", servePushHost},
-		loginFlags)
-	p := startBinary(t, "orrery", scrubbedEnv("XDG_STATE_HOME="+stateHome), args...)
+	args := slices.Concat([]string{"-L", name, "--socket", socket, "serve", "--listen", loopbackListen(t),
+		"--push-host", servePushHost}, loginFlags)
+	p := startBinary(t, "orrery", scrubbedEnv("XDG_STATE_HOME="+stateHome, "XDG_CONFIG_HOME="+configHome), args...)
 	addr := p.serveAddr(t)
 	return p, addr
 }
@@ -3710,7 +3891,9 @@ func assertServeAPI(t *testing.T, base, pane string) {
 	wantStatus(t, apiDo(t, http.MethodGet, listPath, "", noLogin), http.StatusForbidden)
 	wantStatus(t, apiDo(t, http.MethodGet, listPath, "", guardHeaders(strangerLogin)), http.StatusForbidden)
 
-	screen, err := panes.Screen(ctx, withHeaders(&orreryv1.ScreenRequest{Pane: pane}, guardHeaders(exampleLogin)))
+	// A pane call names the host the listing gave the pane, which for the controller's own pane is testHost.
+	screen, err := panes.Screen(ctx, withHeaders(&orreryv1.ScreenRequest{Pane: pane, Host: testHost},
+		guardHeaders(exampleLogin)))
 	if err != nil {
 		t.Fatalf("Panes.Screen: %v", err)
 	}
@@ -3749,14 +3932,59 @@ func assertServeWrites(t *testing.T, base, stateHome string) {
 	}
 }
 
+// startControllerDaemon starts orreryd on a socket in dir, for tmux server server with its store under stateHome, and
+// returns it with its socket. startProcess starts the controller's node beside it, so the controller's panes reach the
+// store and its calls reach the node, as they do on the controller's machine.
+func startControllerDaemon(t *testing.T, server, dir, stateHome string) (*orreryProcess, string) {
+	t.Helper()
+	fakeClaude := filepath.Join(dir, "fake-claude.sh")
+	writeFile(t, fakeClaude, fakeClaudeScript, 0o700)
+	socket := filepath.Join(dir, "orreryd.sock")
+	args := slices.Concat([]string{"-L", server, "--socket", socket, "--claude", fakeClaude}, sessionFlags(t))
+	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir), args...)
+	daemon.waitForListener(t, socket)
+	return daemon, socket
+}
+
+// waitForServePane waits until serve lists pane for exampleLogin, which it does once the controller's node has reported
+// the pane to the store.
+func waitForServePane(t *testing.T, base, pane string) {
+	t.Helper()
+	panes := orreryv1connect.NewPanesClient(&http.Client{}, base)
+	ticker := time.NewTicker(pollEvery)
+	defer ticker.Stop()
+	for {
+		stopIfFailed(t)
+		listed, err := panes.List(t.Context(), withHeaders(&orreryv1.PanesListRequest{}, guardHeaders(exampleLogin)))
+		if err != nil {
+			t.Fatalf("Panes.List for %s: %v", exampleLogin, err)
+		}
+		for _, got := range listed.Msg.GetPanes() {
+			if got.GetId() == pane {
+				return
+			}
+		}
+		<-ticker.C
+	}
+}
+
 func TestServeServesAPIOnLoopback(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "echo example-screen; sleep 300")
 	waitForScreen(t, client, pane, "example-screen")
 	stateHome := t.TempDir()
-	daemon, addr := startServe(t, stateHome, name, exampleLogin, otherLogin)
+	// serve names its controller by the hosts file's name, which is the name the controller's orreryd and node carry.
+	configHome := t.TempDir()
+	hostsDir := filepath.Join(configHome, "orrery")
+	if err := os.Mkdir(hostsDir, 0o700); err != nil {
+		t.Fatalf("make hosts directory: %v", err)
+	}
+	writeFile(t, filepath.Join(hostsDir, "hosts.toml"), "name = \""+testHost+"\"\n", 0o600)
+	_, socket := startControllerDaemon(t, name, t.TempDir(), stateHome)
+	daemon, addr := startServe(t, stateHome, configHome, socket, name, exampleLogin, otherLogin)
 
+	waitForServePane(t, "http://"+addr, pane)
 	assertServeAPI(t, "http://"+addr, pane)
 	assertServeWrites(t, "http://"+addr, stateHome)
 	out := daemon.stop(t)

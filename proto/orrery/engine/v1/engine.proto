@@ -274,6 +274,9 @@ message PaneSendsRecordRequest {
 
   // The client that sent the text, such as orrery-android. Empty means none.
   string client = 3;
+
+  // The orrery name of the host whose pane the text went to.
+  string host = 4;
 }
 
 // PaneSendsRecordResponse acknowledges a record. It has no fields.

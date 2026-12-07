@@ -36,7 +36,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/help"
 	"github.com/joshsymonds/orrery/internal/hook"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/picker"
@@ -186,13 +185,16 @@ subcommands:
                                                 move a ledger item to STATE with WORDS, its fixing EPIC and its
                                                 maker: owner_serve, owner_conversation with --quote, or conversation
                                                 with --reason; print its new state, fixing epic and maker
+  runs [--repository PATH]                      list the process runs, newest first, each under its repository, or only
+                                                the runs of the repository PATH
+  runs show ID                                  print a process run's fields, then its tests, longest first
   holder --session NAME [--state-dir DIR] -- PATH [ARGS...]
                                                 run PATH as one session's held child and serve its holder socket
                                                 until the child ends
   holder --session NAME [--state-dir DIR] --gate-limit SECONDS [--gate-tail BYTES] -- PATH [ARGS...]
                                                 run PATH as a gate: no stdin, stdout/stderr tails, stopped at SECONDS
   serve --listen ADDR --allow-login LOGIN [--allow-login LOGIN]... [--push-host HOST]...
-        [--host-status-cmd PATH] [--metrics-listen ADDR] [--fleet-secret FILE]
+        [--metrics-listen ADDR] [--fleet-secret FILE]
                                                 serve the HTTP API on a loopback address until SIGINT or SIGTERM
                                                 with --metrics-listen, also /metrics on a second loopback address
                                                 with --fleet-secret, the file holding the secret each hosts.toml agent takes
@@ -202,6 +204,10 @@ subcommands:
         [--holder-scope PATH]
                                                 run the host of the controller NAME, which takes its work through the
                                                 relay at HOST:PORT with the fleet secret in PATH, until SIGINT or SIGTERM
+  node --controller NAME --session-socket PATH [--root DIR]... [--holder-scope PATH]
+                                                run the host of the controller NAME on the controller's own machine,
+                                                which takes its work through the controller's sessions.sock at PATH,
+                                                an absolute path, until SIGINT or SIGTERM
   release-step KIND -candidate SHA [FLAGS] [-- RUN...]
                                                 orreryd's: carry out the release step KIND (push-main, tag or
                                                 command) at SHA in this worktree; exits 0 only when its
@@ -350,7 +356,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract", cronVerb:
 		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName:
+	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName, runsName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
@@ -387,7 +393,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", failuresName, "debug":
+	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", failuresName, runsName, "debug":
 		return true
 	}
 	return false
@@ -488,10 +494,10 @@ func (c unreachableCrons) CronCall(
 }
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// pools reads orreryd's pool status, routes imports a routes file, failures reads or sets the failure ledger, and
-// evidence runs an item's evidence or reads it back. gateway and node are not among those: gateway serves the Claude
-// traffic gateway itself, and node runs the host itself. Both are dispatched here only to keep dispatch under its
-// complexity limit.
+// pools reads orreryd's pool status, routes imports a routes file, failures reads or sets the failure ledger, runs
+// reads the process run record, and evidence runs an item's evidence or reads it back. gateway and node are not among
+// those: gateway serves the Claude traffic gateway itself, and node runs the host itself. Both are dispatched here only
+// to keep dispatch under its complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,
@@ -516,6 +522,8 @@ func orreryCommand(
 		return runNode(ctx, opts, args, stderr, getenv)
 	case failuresName:
 		return runFailures(ctx, opts, args, stdout, stderr, getenv)
+	case runsName:
+		return runRuns(ctx, opts, args, stdout, stderr, getenv)
 	default:
 		return runEvidence(ctx, opts, args, stdout, stderr, getenv)
 	}
@@ -718,14 +726,6 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 	var pushHosts listFlag
 	flags.Var(&pushHosts, "push-host", "push relay host a subscription may name, repeatable")
 	fleetSecret := flags.String("fleet-secret", "", "file that holds the fleet secret of the hosts.toml agents")
-	var hostStatus *hoststatus.Runner
-	flags.Func("host-status-cmd", "absolute path of the command Host.Status runs", func(value string) error {
-		if !filepath.IsAbs(value) {
-			return errors.New("host status command must be an absolute path")
-		}
-		hostStatus = hoststatus.New(value, time.Now, hoststatus.CommandLimit)
-		return nil
-	})
 	if err := flags.Parse(args); err != nil {
 		return usagef("serve: %w", err)
 	}
@@ -759,14 +759,12 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 		return err
 	}
 	shutdown := make(chan struct{})
-	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push, cfg.HostStatus = handlerOptions, logins, tmux, pushStore, hostStatus
+	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push = handlerOptions, logins, tmux, pushStore
 	cfg.Sessions, cfg.Shutdown, cfg.Home = sessions, shutdown, home
 	if err := setServeHosts(&cfg, getenv, *fleetSecret); err != nil {
 		return err
 	}
 	cfg.Picker = servePickerConfig(tmux, getenv)
-	cfg.ReportSeen = seenReporter(opts.daemonSocket, getenv)
-	cfg.ReportRead = readReporter(opts.daemonSocket, getenv)
 	cfg.ReportInput = inputReporter(opts.daemonSocket, getenv)
 	cfg.Web = webui.FS()
 	cfg.Ledger = serveUsageLedger(getenv)
@@ -929,26 +927,6 @@ func seenReporter(flagSocket string, getenv func(string) string) cli.SeenReporte
 	}
 	return func(pane string, seen int64) error {
 		return hook.ReportSeen(socket, pane, seen)
-	}
-}
-
-// readReporter returns the reporter that tells the daemon socket protocol.SocketPath resolves that the phone read a
-// pane at a time. It returns nil when no socket resolves, so the read still answers. A failed report is written to
-// standard error and never fails the read.
-func readReporter(flagSocket string, getenv func(string) string) server.ReadReporter {
-	return readReporterTo(flagSocket, getenv, os.Stderr)
-}
-
-// readReporterTo is readReporter with the writer that receives each failed report.
-func readReporterTo(flagSocket string, getenv func(string) string, errs io.Writer) server.ReadReporter {
-	socket, err := protocol.SocketPath(flagSocket, getenv)
-	if err != nil {
-		return nil
-	}
-	return func(pane string, at int64) {
-		if err := hook.ReportRead(socket, pane, at); err != nil {
-			fmt.Fprintf(errs, "orrery serve: report read: %v\n", err)
-		}
 	}
 }
 

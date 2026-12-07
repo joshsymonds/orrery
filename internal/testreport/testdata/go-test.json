@@ -1,0 +1,25 @@
+{"Time":"2026-12-05T10:00:00.000000001Z","Action":"start","Package":"example.test/orrery/internal/alpha"}
+{"Time":"2026-12-05T10:00:00.100000001Z","Action":"run","Package":"example.test/orrery/internal/alpha","Test":"TestAdd"}
+{"Time":"2026-12-05T10:00:00.100000002Z","Action":"output","Package":"example.test/orrery/internal/alpha","Test":"TestAdd","Output":"=== RUN   TestAdd\n"}
+{"Time":"2026-12-05T10:00:00.101000001Z","Action":"pass","Package":"example.test/orrery/internal/alpha","Test":"TestAdd","Elapsed":0.001}
+{"Time":"2026-12-05T10:00:00.102000001Z","Action":"run","Package":"example.test/orrery/internal/alpha","Test":"TestParse"}
+{"Time":"2026-12-05T10:00:00.102000002Z","Action":"run","Package":"example.test/orrery/internal/alpha","Test":"TestParse/empty"}
+{"Time":"2026-12-05T10:00:00.102000003Z","Action":"pass","Package":"example.test/orrery/internal/alpha","Test":"TestParse/empty","Elapsed":0}
+{"Time":"2026-12-05T10:00:00.103000001Z","Action":"run","Package":"example.test/orrery/internal/alpha","Test":"TestParse/bad_input"}
+{"Time":"2026-12-05T10:00:00.103000002Z","Action":"output","Package":"example.test/orrery/internal/alpha","Test":"TestParse/bad_input","Output":"    parse_test.go:14: got 3, want 2\n"}
+{"Time":"2026-12-05T10:00:00.353000001Z","Action":"fail","Package":"example.test/orrery/internal/alpha","Test":"TestParse/bad_input","Elapsed":0.25}
+{"Time":"2026-12-05T10:00:00.354000001Z","Action":"fail","Package":"example.test/orrery/internal/alpha","Test":"TestParse","Elapsed":0.26}
+# example.test/orrery/internal/beta [build output interleaved with the events]
+{"Time":"2026-12-05T10:00:00.400000001Z","Action":"run","Package":"example.test/orrery/internal/alpha","Test":"TestSkipped"}
+{"Time":"2026-12-05T10:00:00.400000002Z","Action":"output","Package":"example.test/orrery/internal/alpha","Test":"TestSkipped","Output":"    skip_test.go:9: needs a database\n"}
+{"Time":"2026-12-05T10:00:00.400000003Z","Action":"skip","Package":"example.test/orrery/internal/alpha","Test":"TestSkipped","Elapsed":0}
+{"Time":"2026-12-05T10:00:00.401000001Z","Action":"run","Package":"example.test/orrery/internal/alpha","Test":"TestHangs"}
+{"Time":"2026-12-05T10:00:00.401000002Z","Action":"output","Package":"example.test/orrery/internal/alpha","Test":"TestHangs","Output":"=== RUN   TestHangs\n"}
+internal/beta/beta.go:3:2: vet: unreachable code
+{"Time":"2026-12-05T10:00:00.500000001Z","Action":"output","Package":"example.test/orrery/internal/alpha","Output":"PASS\n"}
+{"Time":"2026-12-05T10:00:00.500000002Z","Action":"pass","Package":"example.test/orrery/internal/alpha","Elapsed":0.5}
+{"Time":"2026-12-05T10:00:00.600000001Z","Action":"start","Package":"example.test/orrery/internal/beta"}
+{"Time":"2026-12-05T10:00:00.600000002Z","Action":"run","Package":"example.test/orrery/internal/beta","Test":"TestBeta"}
+{"Time":"2026-12-05T10:00:03.100000001Z","Action":"pass","Package":"example.test/orrery/internal/beta","Test":"TestBeta","Elapsed":2.5}
+{"Time":"2026-12-05T10:00:03.100000002Z","Action":"output","Package":"example.test/orrery/internal/beta","Output":"FAIL\n"}
+{"Time":"2026-12-05T10:00:03.200000001Z","Action":"fail","Package":"example.test/orrery/internal/beta","Elapsed":2.6}

@@ -376,7 +376,8 @@ func kindName(kind fleetv1.WorkKind) string {
 func callKind(kind fleetv1.WorkKind) bool {
 	switch kind {
 	case fleetv1.WorkKind_WORK_KIND_SCREEN, fleetv1.WorkKind_WORK_KIND_CONVERSATION, fleetv1.WorkKind_WORK_KIND_OLDER,
-		fleetv1.WorkKind_WORK_KIND_PULL_QUEUED, fleetv1.WorkKind_WORK_KIND_CHECK_FOLDER:
+		fleetv1.WorkKind_WORK_KIND_PULL_QUEUED, fleetv1.WorkKind_WORK_KIND_CHECK_FOLDER,
+		fleetv1.WorkKind_WORK_KIND_OPEN_PANE:
 		return true
 	default:
 		return false

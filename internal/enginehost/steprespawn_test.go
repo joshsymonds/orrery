@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/agents"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -27,7 +28,7 @@ func newStepIdleManager(t *testing.T, sink NoticeSink) (*Manager, string, *idleC
 // testStep returns a step session for id in dir that runs the reviewer agent with stepSchema. Its ops write the steps row
 // the respawn reads its agent and schema from, as the step run does.
 func testStep(id, dir string) StepSession {
-	return StepSession{
+	return StepSession{Files: hostexec.NewLocal(),
 		ID: id, Dir: dir, Prompt: "hi", Agent: "reviewer", Schema: stepSchema,
 		Ops: []store.EngineOp{store.StepAdd{ID: id, Agent: "reviewer", Prompt: "hi", Schema: stepSchema}},
 	}
@@ -50,7 +51,7 @@ func TestInlineAgentStepStartsAndRespawnsWithAgentsFlags(t *testing.T) {
 	t.Parallel()
 	m, path, clock := newStepIdleManager(t, &fakeSink{})
 	dir := t.TempDir()
-	err := m.StartStep(t.Context(), StepSession{
+	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: dir, Prompt: "hi", Agent: inlineAgentName, Agents: inlineAgentsJSON, Schema: stepSchema,
 		Ops: []store.EngineOp{store.StepAdd{
 			ID: stepA, Agent: inlineAgentName, Agents: inlineAgentsJSON, Prompt: "hi", Schema: stepSchema,
@@ -102,7 +103,7 @@ func TestStepWithMalformedAgentsIsRefusedWithNothingStored(t *testing.T) {
 	// the JSON keeps the start from running.
 	for _, agents := range []string{`not json`, `["reviewer"]`, `{"reviewer":"not an object"}`, `null`} {
 		dir := t.TempDir()
-		err := m.StartStep(t.Context(), StepSession{
+		err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 			ID: stepA, Dir: dir, Prompt: "hi", Agent: "reviewer", Agents: agents, Schema: stepSchema,
 			Ops: []store.EngineOp{store.StepAdd{
 				ID: stepA, Agent: "reviewer", Agents: agents, Prompt: "hi", Schema: stepSchema,
@@ -190,7 +191,9 @@ func TestContinueRespawnsIdleStoppedStepWithStoredLaunch(t *testing.T) {
 	m.checkIdle(t.Context())
 	requireGone(t, pid)
 
-	if err := m.Continue(t.Context(), stepA, StepPrompt{Text: "again", Sender: store.PromptSenderOwner}); err != nil {
+	if err := m.continueWithFiles(
+		t.Context(), stepA, StepPrompt{Text: "again", Sender: store.PromptSenderOwner}, hostexec.NewLocal(),
+	); err != nil {
 		t.Fatalf("Continue of an idle-stopped step: %v", err)
 	}
 	history := waitHistory(
@@ -251,7 +254,9 @@ func TestRespawnedStepHandsItsTurnToTheObserverItStartedWith(t *testing.T) {
 		t.Fatalf("hand-offs before the respawn = %d, want 1", got)
 	}
 
-	if err := m.Continue(t.Context(), stepA, StepPrompt{Text: "again", Sender: store.PromptSenderOwner}); err != nil {
+	if err := m.continueWithFiles(
+		t.Context(), stepA, StepPrompt{Text: "again", Sender: store.PromptSenderOwner}, hostexec.NewLocal(),
+	); err != nil {
 		t.Fatalf("Continue of a stopped step: %v", err)
 	}
 	waitHistory(t, engineOf(m), path, stepA, "the respawned step's reply done", func(h store.EngineHistory) bool {
@@ -361,7 +366,7 @@ func TestRespawnOfStepWhoseAgentNoLongerResolvesFailsBeforeClaude(t *testing.T) 
 		t.Fatalf("remove the step's agent: %v", err)
 	}
 
-	err := m.Continue(t.Context(), stepA, StepPrompt{Text: "again"})
+	err := m.continueWithFiles(t.Context(), stepA, StepPrompt{Text: "again"}, hostexec.NewLocal())
 	if !errors.Is(err, agents.ErrUnresolved) {
 		t.Fatalf("Continue with the agent gone: err = %v, want it to match %v", err, agents.ErrUnresolved)
 	}

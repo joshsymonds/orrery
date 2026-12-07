@@ -269,6 +269,25 @@ func (r nodeAgentRun) fireHeartbeat(t *testing.T) {
 	r.ctl.awaitReport(t, r.served, func(req *fleetv1.ReportRequest) bool { return req.GetHeartbeat() != nil })
 }
 
+// awaitNodeHeard fires the node's next heartbeat, and waits until the controller has stored it and holds the node's Take
+// open. A host call made before that finds a host the controller has never heard, and so is not answered. The Take is
+// waited on through the Keeper's Ready signal, which closes at each change in whether the host is ready to take work.
+func (r nodeAgentRun) awaitNodeHeard(t *testing.T) {
+	t.Helper()
+	r.fireHeartbeat(t)
+	for {
+		ready, changed := r.ctl.keeper.Ready(nodeAgentHost)
+		if ready {
+			return
+		}
+		select {
+		case <-changed:
+		case <-r.served:
+			t.Fatal("orrery node returned before the controller held its Take open")
+		}
+	}
+}
+
 // startNodeAgent runs orrery node as agent b of a controller of its own, with one --root for each of roots, and returns
 // once the controller can call it. Its state directory is a directory of the test's own, and its holders run the fake
 // claude. The node runs until the test ends.
@@ -494,6 +513,7 @@ func TestNodeAgentServeReportsLoadAndFolders(t *testing.T) {
 func TestNodeAgentServeWakesAPane(t *testing.T) {
 	server, pane := nodeAgentTmux(t)
 	agent := startNodeAgent(t, server)
+	agent.awaitNodeHeard(t)
 	woke, err := agent.host.WakePane(t.Context(), server.Column(), pane, "wake up")
 	if err != nil {
 		t.Fatalf("wake pane: %v", err)

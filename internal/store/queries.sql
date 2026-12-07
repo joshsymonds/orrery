@@ -1756,8 +1756,8 @@ UPDATE due_resumes SET state = 'done' WHERE kind = ? AND target = ?;
 
 -- name: InsertEpicNodeCheck :exec
 INSERT INTO epic_node_checks (id, epic, step, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
-    on_controller)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    on_controller, gate)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: GetEpicNodeCheck :one
@@ -2077,11 +2077,18 @@ DELETE FROM put_off_questions WHERE kind = 'pane' AND host = ''
 UPDATE put_off_questions SET host = sqlc.arg(host) WHERE kind = 'pane' AND host = '';
 
 -- name: InsertPaneSend :exec
-INSERT INTO pane_sends (pane, text, client, at) VALUES (?, ?, ?, ?);
+INSERT INTO pane_sends (host, pane, text, client, at) VALUES (?, ?, ?, ?, ?);
 
 -- name: ListPaneSends :many
-SELECT * FROM pane_sends WHERE pane = sqlc.arg(pane) AND at >= sqlc.arg(from_at) AND at <= sqlc.arg(to_at)
+SELECT * FROM pane_sends WHERE host = sqlc.arg(host) AND pane = sqlc.arg(pane)
+    AND at >= sqlc.arg(from_at) AND at <= sqlc.arg(to_at)
 ORDER BY at, id;
+
+-- name: NameUnhostedPaneSends :execrows
+UPDATE pane_sends SET host = sqlc.arg(host) WHERE host = '';
+
+-- name: RenamePaneSendHosts :execrows
+UPDATE pane_sends SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
 
 -- name: UpsertClosureVerdict :exec
 INSERT INTO closure_verdicts (session_id, changed, closed, why, at) VALUES (?, ?, ?, ?, ?)
@@ -2927,21 +2934,40 @@ ORDER BY design, epic, contract, question, step;
 INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
 
--- name: InsertGateCost :exec
-INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+-- name: InsertProcessRun :one
+INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
+    revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
+    machine_instance, machine_load_start, machine_load_end, output)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id;
+
+-- name: GetProcessRun :one
+SELECT * FROM process_runs WHERE id = ?;
+
+-- name: ListProcessRuns :many
+SELECT * FROM process_runs WHERE ?1 = '' OR repository = ?1
+ORDER BY COALESCE(ended, started) DESC, id DESC;
+
+-- name: InsertProcessRunTest :exec
+INSERT INTO process_run_tests (run, name, package, duration_usec, outcome) VALUES (?, ?, ?, ?, ?);
+
+-- name: ListProcessRunTests :many
+SELECT * FROM process_run_tests WHERE run = ? ORDER BY duration_usec DESC, name;
 
 -- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
-WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+SELECT cpu_usec, peak_bytes, run_usec FROM process_runs
+WHERE repository = ?1 AND killed = 0 AND cpu_usec IS NOT NULL AND kind IN ('capture', 'node check', 'step gate')
+    AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1;
 
 -- name: MeasuredDurations :many
-SELECT g.kind, g.argv, g.run_usec FROM gate_costs g
-WHERE g.project = ?1 AND g.killed = 0 AND g.run_usec > 0
+SELECT g.kind, g.argv, g.run_usec FROM process_runs g
+WHERE g.repository = ?1 AND g.killed = 0 AND g.run_usec > 0
+  AND g.kind IN ('capture', 'node check', 'step gate', 'release step')
   AND g.id = (
-    SELECT l.id FROM gate_costs l
-    WHERE l.project = g.project AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
+    SELECT l.id FROM process_runs l
+    WHERE l.repository = g.repository AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
     ORDER BY l.ended DESC, l.id DESC
     LIMIT 1
   )
@@ -3110,3 +3136,58 @@ ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id
 -- name: ListOpenFailureItemsByOccurrences :many
 SELECT * FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open'
 ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
+
+-- name: RenameEpicHosts :execrows
+UPDATE epics SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameStepHosts :execrows
+UPDATE steps SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameDesignHosts :execrows
+UPDATE designs SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameSessionHosts :execrows
+UPDATE sessions SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameEpicHostCalls :execrows
+UPDATE epic_host_calls SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameGrantHosts :execrows
+UPDATE grants SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: DeleteRenamedDuplicateHolds :exec
+DELETE FROM holds WHERE holds.host = sqlc.arg(from_host)
+    AND EXISTS (SELECT 1 FROM holds AS named WHERE named.host = sqlc.arg(to_host) AND named.member = holds.member);
+
+-- name: RenameHolds :execrows
+UPDATE holds SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: DeleteRenamedDuplicateGrantMembers :exec
+DELETE FROM grant_members WHERE grant_members.host = sqlc.arg(from_host)
+    AND EXISTS (SELECT 1 FROM grant_members AS named WHERE named.host = sqlc.arg(to_host) AND named.member = grant_members.member);
+
+-- name: RenameGrantMembers :execrows
+UPDATE grant_members SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenamePendingNotices :execrows
+UPDATE pending_notices SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameNoticeHistory :execrows
+UPDATE notice_history SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: DeleteRenamedDuplicatePushes :exec
+DELETE FROM pushed_notices WHERE pushed_notices.host = sqlc.arg(from_host)
+    AND EXISTS (SELECT 1 FROM pushed_notices AS named WHERE named.host = sqlc.arg(to_host)
+        AND named.pane = pushed_notices.pane AND named.session = pushed_notices.session);
+
+-- name: RenamePushedNotices :execrows
+UPDATE pushed_notices SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: DeleteRenamedDuplicatePutOffs :exec
+DELETE FROM put_off_questions WHERE put_off_questions.host = sqlc.arg(from_host)
+    AND EXISTS (SELECT 1 FROM put_off_questions AS named WHERE named.host = sqlc.arg(to_host)
+        AND named.kind = put_off_questions.kind AND named.session_id = put_off_questions.session_id
+        AND named.question = put_off_questions.question);
+
+-- name: RenamePutOffs :execrows
+UPDATE put_off_questions SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);

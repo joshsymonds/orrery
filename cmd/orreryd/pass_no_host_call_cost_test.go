@@ -77,8 +77,9 @@ func createPassCostEpic(t *testing.T, st *store.Store, repo, base string, create
 }
 
 // startPassCostRig stores the controller epic passCostEpic, then starts the controller over the guarded Hosts of
-// startSessions, with the pass's host calls recorded, and its guard's log kept. It has no remote host and no Keeper,
-// so the only host is the controller's. Its clock never fires, so no node wait runs on a real clock. Its epic is
+// startSessions, with the pass's host calls recorded, and its guard's log kept. It has no remote host, and its Keeper
+// hears only the controller, whose node answers its Works (controllerNodeFleet), so the only host is the controller's.
+// Its clock never fires, so no node wait runs on a real clock. Its epic is
 // stored before the sessions start, so the start passes it.
 func startPassCostRig(t *testing.T) *passRig {
 	t.Helper()
@@ -93,6 +94,7 @@ func startPassCostRig(t *testing.T) *passRig {
 		nodeClock: newRestartClock(make(chan struct{}, 1)),
 		hostWrap:  rig.recorder.wrap,
 	}
+	opts.fleet = controllerNodeFleet(t, st, passWiringController, opts, getenv)
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
 	host, err := startSessions(t.Context(), opts, passWiringController, st, &recordingRouter{}, nil, logger, getenv)
 	if err != nil {

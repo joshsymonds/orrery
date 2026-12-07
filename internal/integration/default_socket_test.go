@@ -114,8 +114,8 @@ func (f *defaultFixture) startDaemon(t *testing.T) *orreryProcess {
 	claude := filepath.Join(f.dir, "fake-claude.sh")
 	writeFile(t, claude, fakeClaudeScript, 0o700)
 	env := defaultSocketEnv(f.tmuxTmp, "XDG_STATE_HOME="+f.stateHome, "HOME="+f.dir)
-	daemon := startBinary(t, "orreryd", env,
-		"--socket", f.daemonSocket, "--claude", claude, "--summary-model", exampleContextName+"="+exampleModel)
+	daemon := startBinary(t, "orreryd", env, append(sessionFlags(t),
+		"--socket", f.daemonSocket, "--claude", claude, "--summary-model", exampleContextName+"="+exampleModel)...)
 	daemon.waitForListener(t, f.daemonSocket)
 	return daemon
 }
@@ -169,25 +169,15 @@ func waitForState(t *testing.T, db *sql.DB, id string, want protocol.State) sqlc
 	}
 }
 
-func TestDefaultSocketStartupRow(t *testing.T) {
-	t.Parallel()
-	f := newDefaultFixture(t)
-	daemon := f.startDaemon(t)
-
-	_, _, row := f.waitForStartupRow(t, daemon)
-	if row.Pane != f.pane {
-		t.Fatalf("row pane = %q, want %q", row.Pane, f.pane)
-	}
-}
-
 func TestDefaultSocketOneRow(t *testing.T) {
 	t.Parallel()
 	f := newDefaultFixture(t)
 	daemon := f.startDaemon(t)
-	db, id, _ := f.waitForStartupRow(t, daemon)
 
+	// A pane gets its id when a session in it reports, so the session starts before the row is waited for.
 	session := startClaudeSession(t, f.client, f.dir, f.pane, f.project)
 	session.submitPrompt(t)
+	db, id, _ := f.waitForStartupRow(t, daemon)
 	waitForState(t, db, id, protocol.StateWorking)
 	// The summary run that working starts writes into f.dir; it must finish before the test's directories are removed.
 	waitForFinishedRuns(t, f.dir, 1)

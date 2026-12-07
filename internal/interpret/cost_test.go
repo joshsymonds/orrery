@@ -73,6 +73,7 @@ func TestCostCheckRunsFirstDoneGate(t *testing.T) {
 	want := []store.NodeCheck{{
 		ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
 		Argv: []string{"./bin/tests", "-v"}, Limit: 120, Needs: []store.EpicGateNeed{{Pool: "tests", Count: 1}},
+		Gate: "tests",
 	}}
 	if !reflect.DeepEqual(fakes.checks.calls, want) {
 		t.Errorf("check calls = %+v, want %+v", fakes.checks.calls, want)
@@ -97,6 +98,7 @@ func TestReviewersHaveNoRepository_BaseGateRunsForAGateOutputReviewerAtAnyStage(
 	want := []store.NodeCheck{{
 		ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
 		Argv: []string{"./bin/tests", "-v"}, Limit: 120, Needs: []store.EpicGateNeed{{Pool: "tests", Count: 1}},
+		Gate: "tests",
 	}}
 	if !reflect.DeepEqual(fakes.checks.calls, want) {
 		t.Errorf("check calls = %+v, want %+v", fakes.checks.calls, want)

@@ -36,7 +36,7 @@ func newHostsManager(t *testing.T, claude string) (m *Manager, path, stateA, sta
 	s, storePath := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
-	m = NewManager(Config{
+	m = newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   claude,
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},

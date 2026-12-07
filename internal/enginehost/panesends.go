@@ -14,7 +14,7 @@ import (
 
 // PaneSendRecorder is the store the PaneSends service records each send in. *store.Store satisfies it.
 type PaneSendRecorder interface {
-	RecordPaneSend(ctx context.Context, pane, text, client string, at time.Time) error
+	RecordPaneSend(ctx context.Context, host, pane, text, client string, at time.Time) error
 }
 
 // paneSendService implements the PaneSends RPCs over sends, stamping each send with now. A nil sends refuses every RPC
@@ -24,8 +24,8 @@ type paneSendService struct {
 	now   func() time.Time
 }
 
-// Record stores the text the request's client sent pane, stamped with now. A pane that is not a % then digits, or an
-// empty text or client, is refused as InvalidArgument and nothing is stored.
+// Record stores the text the request's client sent pane of the request's host, stamped with now. A pane that is not a %
+// then digits, or an empty host, text or client, is refused as InvalidArgument and nothing is stored.
 func (s paneSendService) Record(
 	ctx context.Context,
 	req *connect.Request[v1.PaneSendsRecordRequest],
@@ -33,19 +33,22 @@ func (s paneSendService) Record(
 	if s.sends == nil {
 		return nil, paneSendsUnavailable()
 	}
-	pane, text, client := req.Msg.GetPane(), req.Msg.GetText(), req.Msg.GetClient()
-	if err := checkPaneSend(pane, text, client); err != nil {
+	host, pane, text, client := req.Msg.GetHost(), req.Msg.GetPane(), req.Msg.GetText(), req.Msg.GetClient()
+	if err := checkPaneSend(host, pane, text, client); err != nil {
 		return nil, err
 	}
-	if err := s.sends.RecordPaneSend(ctx, pane, text, client, s.now()); err != nil {
+	if err := s.sends.RecordPaneSend(ctx, host, pane, text, client, s.now()); err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeInternal, err))
 	}
 	return connect.NewResponse(&v1.PaneSendsRecordResponse{}), nil
 }
 
-// checkPaneSend returns the refusal for a pane that is not a % followed by digits, or a text or client that is empty.
-func checkPaneSend(pane, text, client string) error {
+// checkPaneSend returns the refusal for a host that is empty, a pane that is not a % followed by digits, or a text or
+// client that is empty.
+func checkPaneSend(host, pane, text, client string) error {
 	switch {
+	case host == "":
+		return invalidPaneSend(errors.New("the host is empty"))
 	case !validPaneID(pane):
 		return invalidPaneSend(fmt.Errorf("pane %q is not a %% followed by digits", pane))
 	case text == "":
