@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/stamp"
@@ -284,6 +285,9 @@ type StepsConfig struct {
 	// HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process runs a task's implementer
 	// enters (see implementerCommands). A nil HostLoad records no host load.
 	HostLoad func(ctx context.Context, host string) (node.Load, error)
+	// Roots holds the roots of each host, by the host's name, under which a step gate that a ruling moves to that host
+	// readies its checkout (see gateMoveReady). A host Roots lacks is not moved to.
+	Roots map[string]hostrepo.RootLister
 }
 
 // StepAdopter is what Readopt registers each open step with, and what Reconcile asks whether the step is live. Manager
@@ -326,6 +330,7 @@ type Steps struct {
 	hosts        hostexec.Hosts
 	placement    HostPlacer
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
+	roots        map[string]hostrepo.RootLister
 
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
@@ -388,6 +393,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		hosts:        cfg.Hosts,
 		placement:    cfg.Placement,
 		hostLoad:     cfg.HostLoad,
+		roots:        cfg.Roots,
 		loops:        map[string]context.CancelFunc{},
 		causes:       map[string]context.CancelCauseFunc{},
 		runs:         map[string]*stepRun{},
@@ -507,6 +513,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		triage:     s.gateTriage,
 		hostName:   hostName,
 		hostLoad:   s.hostLoad,
+		hosts:      s.hosts,
+		roots:      s.roots,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.

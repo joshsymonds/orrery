@@ -19,6 +19,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -210,6 +211,10 @@ type stepRunConfig struct {
 	// process runs the step's implementer enters (see implementerCommands); a nil hostLoad records no host load.
 	hostName string
 	hostLoad func(ctx context.Context, host string) (node.Load, error)
+	// hosts resolves the names a gate that a ruling moves is moved to, and roots holds the roots of each of those hosts
+	// (see gateMoveReady). A nil hosts resolves every name to the local host.
+	hosts hostexec.Hosts
+	roots map[string]hostrepo.RootLister
 
 	// restore, when set, is the state a re-adopted step resumes from. run takes it up before it takes any return or
 	// exit.
@@ -1294,16 +1299,7 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string, v
 // step, its task and gate, the round, the commit the round checks (roundCommit) and the step's check of the round, and
 // the step's host load is read through hostLoad. A re-adopted gate is entered the same way.
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
-	run := gateRun{
-		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
-		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
-		Tail:   stepGateLogTail,
-		Ledger: gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},
-		Run: store.ProcessRun{
-			Epic: r.epic, Task: r.task, Step: r.id, Gate: r.gateName, Round: round, Revision: r.roundCommit,
-			Output: fmt.Sprintf("step %s check %s round %d", r.id, stepLoopGateName, round),
-		},
-	}
+	run := r.doneGateRun(round)
 	if restored := r.resumeGate; restored.Holder != "" && restored.Round == round {
 		r.resumeGate = store.StepGate{}
 		run.Name = filepath.Base(restored.Holder)
@@ -1317,6 +1313,23 @@ func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error
 		return r.commitGateStart(ctx, gate)
 	}
 	return runGrantedGate(ctx, r.pools, r.grant, run)
+}
+
+// doneGateRun returns the gate run that runDoneGate runs for round, before the run is told whether it re-adopts a
+// restored gate. Its Move moves the gate to another host at the round's commit, from the step's own checkout (see
+// gateMoveOf).
+func (r *stepRun) doneGateRun(round int) gateRun {
+	return gateRun{
+		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
+		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
+		Tail:   stepGateLogTail,
+		Ledger: gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},
+		Move:   gateMoveOf(r.hosts, r.roots, r.host, r.gate, r.dir, r.roundCommit, r.stateDir),
+		Run: store.ProcessRun{
+			Epic: r.epic, Task: r.task, Step: r.id, Gate: r.gateName, Round: round, Revision: r.roundCommit,
+			Output: fmt.Sprintf("step %s check %s round %d", r.id, stepLoopGateName, round),
+		},
+	}
 }
 
 // stepGateSession returns the session the gate of the step with id runs under: the id with "-gate" added.

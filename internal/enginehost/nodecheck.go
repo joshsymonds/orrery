@@ -12,6 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -44,7 +45,8 @@ type NodeCheckStore interface {
 // with none, a test run does not run, and says why. A nil Now is time.Now, and a nil Logger discards. After returns the channel a failed write of a check's end waits on
 // before it is tried again, and nil is time.After.
 // HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process run each check's gate enters; a
-// nil HostLoad records no host load.
+// nil HostLoad records no host load. Roots holds the roots of each host, by the host's name, under which a check's gate
+// that a ruling moves to that host readies its checkout (see gateMoveReady); a host Roots lacks is not moved to.
 type NodeChecksConfig struct {
 	Store        NodeCheckStore
 	Hosts        hostexec.Hosts
@@ -59,6 +61,7 @@ type NodeChecksConfig struct {
 	Logger       *slog.Logger
 	After        func(time.Duration) <-chan time.Time
 	HostLoad     func(ctx context.Context, host string) (node.Load, error)
+	Roots        map[string]hostrepo.RootLister
 }
 
 // NodeChecks runs gate and command checks, and the test runs agent gates ask for. Each check is stored once under its
@@ -76,6 +79,7 @@ type NodeChecks struct {
 	logger       *slog.Logger
 	after        func(time.Duration) <-chan time.Time
 	hosts        hostexec.Hosts
+	roots        map[string]hostrepo.RootLister
 	controller   string
 	sandbox      string
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
@@ -118,6 +122,7 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		logger:       logger,
 		after:        after,
 		hosts:        hosts,
+		roots:        cfg.Roots,
 		controller:   cfg.Controller,
 		sandbox:      cfg.Sandbox,
 		hostLoad:     cfg.HostLoad,
@@ -365,7 +370,7 @@ func (n *NodeChecks) run(
 	// launched is set once the grant holds and is recorded. From then the gate may run, so a gate that ends with its context
 	// did not finish, where one that never launched did not start.
 	launched := false
-	gate := n.gate(worktree, check, func(gateCtx context.Context, grant, holder string) error {
+	gate := n.checkGate(host, repo, worktree, check, func(gateCtx context.Context, grant, holder string) error {
 		// A refused record is tried again until it lands, since a gate whose grant is unrecorded does not launch. Each try
 		// runs on gateCtx, so a cut ends the record unmade and the check is left for a restart.
 		if recordErr := n.retry(gateCtx, "node check grant", check.ID,
@@ -376,7 +381,6 @@ func (n *NodeChecks) run(
 		launched = true
 		return nil
 	})
-	gate.Host = host
 	result, err := runGrantedGate(ctx, n.pools, req, gate)
 	if errors.Is(err, errGateDetach) {
 		// The gate keeps running under its holder in worktree, so neither is removed: a restart re-adopts the gate.
@@ -505,6 +509,18 @@ func (n *NodeChecks) gate(
 			Epic: check.Epic, Step: check.Step, Revision: check.Revision, Output: "node check " + check.ID,
 		},
 	}
+}
+
+// checkGate returns the gate that runs check in worktree on host, as gate does, for a check that runs at repo. Its Move
+// moves the gate to another host at the check's revision, from host (see gateMoveOf).
+func (n *NodeChecks) checkGate(
+	host hostexec.Host, repo, worktree string, check store.NodeCheck,
+	started func(ctx context.Context, grant, holder string) error,
+) gateRun {
+	gate := n.gate(worktree, check, started)
+	gate.Host = host
+	gate.Move = gateMoveOf(n.hosts, n.roots, host, check.Argv, repo, check.Revision, n.gateStateDir)
+	return gate
 }
 
 // end removes worktree on host and clears holder on every path, and returns how the check ended: the outcome of result

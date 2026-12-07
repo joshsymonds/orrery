@@ -154,8 +154,7 @@ func (n *NodeChecks) readoptEnd(
 		}
 		return n.readoptLost(ctx, host, repo, worktree, check, err), nil
 	}
-	gate := n.gate(worktree, check, nil)
-	gate.Host = host
+	gate := n.checkGate(host, repo, worktree, check, nil)
 	result, err := readoptGrantedGate(ctx, n.pools, req, gate, check.Grant)
 	switch {
 	case errors.Is(err, errGateDetach):
