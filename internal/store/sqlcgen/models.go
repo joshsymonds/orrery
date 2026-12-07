@@ -644,6 +644,7 @@ type EpicNodeCheck struct {
 	Step         string
 	CpuUsec      sql.NullInt64
 	PeakBytes    sql.NullInt64
+	Gate         string
 	Module       string
 }
 
@@ -1226,18 +1227,6 @@ type FailureOccurrence struct {
 	Created     int64
 }
 
-type GateCost struct {
-	ID        int64
-	Project   string
-	Kind      string
-	Argv      string
-	CpuUsec   int64
-	PeakBytes int64
-	Killed    int64
-	Ended     int64
-	RunUsec   int64
-}
-
 type GateTriage struct {
 	Epic     string
 	CheckID  string
@@ -1362,6 +1351,7 @@ type PaneSend struct {
 	Text   string
 	Client string
 	At     int64
+	Host   string
 }
 
 type PendingNotice struct {
@@ -1430,6 +1420,45 @@ type PlannerUnresolvable struct {
 	Gap         string
 	Reason      string
 	Recommended string
+}
+
+type ProcessRun struct {
+	ID               int64
+	Kind             string
+	Repository       string
+	Epic             string
+	Task             string
+	Step             string
+	Gate             string
+	Round            int64
+	Host             string
+	Argv             string
+	Command          string
+	CommandKey       string
+	Workspace        string
+	Revision         string
+	Started          sql.NullInt64
+	Ended            sql.NullInt64
+	RunUsec          int64
+	Exit             sql.NullInt64
+	Killed           sql.NullInt64
+	CpuUsec          sql.NullInt64
+	PeakBytes        sql.NullInt64
+	HostLoadStart    sql.NullFloat64
+	HostLoadEnd      sql.NullFloat64
+	Machine          string
+	MachineInstance  string
+	MachineLoadStart sql.NullFloat64
+	MachineLoadEnd   sql.NullFloat64
+	Output           string
+}
+
+type ProcessRunTest struct {
+	Run          int64
+	Name         string
+	Package      string
+	DurationUsec int64
+	Outcome      string
 }
 
 type PromptState struct {

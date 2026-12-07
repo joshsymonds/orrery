@@ -13,7 +13,7 @@ import (
 )
 
 // Synthetic names and values only. Each stage's epics run on the controller's own host, over repositories under
-// t.TempDir(), so each host call a stage makes reaches the controller's Local host, which orreryd wraps with the guard.
+// t.TempDir(), so each host call a stage makes reaches the controller's node (controllerNodeFleet), whose host orreryd wraps with the guard.
 const (
 	passStageDesign    = "orrery-2c3d4e5/design-pass-held"
 	passStageHeld      = "orrery-2c3d4e5/pass-held"
@@ -77,6 +77,7 @@ func startStageRig(t *testing.T, seed func(t *testing.T, st *store.Store)) *pass
 		nodeClock: newRestartClock(make(chan struct{}, 1)),
 		hostWrap:  rig.recorder.wrap,
 	}
+	opts.fleet = controllerNodeFleet(t, st, passWiringController, opts, getenv)
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
 	host, err := startSessions(t.Context(), opts, passWiringController, st, &recordingRouter{}, nil, logger, getenv)
 	if err != nil {

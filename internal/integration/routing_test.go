@@ -16,11 +16,27 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/hook"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
+
+// writeReadFrame writes one read report of pane, read at the unix seconds read, to the daemon socket at path, as the
+// phone's read report does. It fails the test when the socket cannot take the frame.
+func writeReadFrame(t *testing.T, path, pane string, read int64) {
+	t.Helper()
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatalf("report read: dial the daemon socket: %v", err)
+	}
+	writeErr := protocol.WriteFrame(conn, protocol.HookFrame{TmuxPane: pane, Read: read})
+	if closeErr := conn.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		t.Fatalf("report read: %v", writeErr)
+	}
+}
 
 // loggedNotice is the state, route and reason one line of the notice log must carry.
 type loggedNotice struct {
@@ -232,9 +248,7 @@ func TestOrrerydRouteHoldsWatchedPane(t *testing.T) {
 
 	// The read report is a connection of its own, sent before the permission prompt's entry is written, so orreryd
 	// records the read before it decides the waiting notice.
-	if err := hook.ReportRead(socket, pane, read); err != nil {
-		t.Fatalf("report read: %v", err)
-	}
+	writeReadFrame(t, socket, pane, read)
 	session.requestPermission(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWaiting))
 	// The held notice logs its watching line from its own decision, so that line is awaited before orreryd stops. The
@@ -407,15 +421,14 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 			session := startClaudeSession(t, client, dir, pane, project)
 			since := time.Now().Unix()
 
-			// The prompt starts a summary run, which the gate holds until the judge has answered, and the reply then ends the
-			// turn. The notice waits out the daemon's --judge-delay before the judge runs; route's own tests check that wait
-			// on fake timers, so this test checks only what the judged notice carries. The held summary run is in flight when
-			// the done is made, so the notice must wait for the summary it carries as its body: a notice routed before it
-			// would carry "done".
+			// The prompt starts a summary run, which the gate holds until the test releases it. The node holds the done until
+			// its Stop summary settles, so the judge cannot see the done before the release: the release follows the turn's
+			// end, and the judge runs once the summary has been written. The notice waits out the daemon's --judge-delay
+			// before the judge runs; route's own tests check that wait on fake timers, so this test checks only what the
+			// judged notice carries: the summary the held done carried, as its body, rather than "done".
 			session.submitPrompt(t)
 			waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
 			session.finishTurn(t, exampleLastMessage)
-			waitUntil(t, func() bool { return len(judgeRuns(t, dir)) == 1 })
 			writeFile(t, filepath.Join(dir, summaryReleaseFile), "", 0o600)
 			line := nextDeskLine(t, r)
 			if line.Kind != deskstream.KindNotice || line.State != string(protocol.StateDone) ||
@@ -436,7 +449,7 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 			if len(judges) != 1 {
 				t.Fatalf("judge runs %v, want exactly one", judges)
 			}
-			assertSummaryRun(t, judges[0])
+			assertSummaryRun(t, judges[0], exampleModel)
 			assertNoticeLog(t, noticeLogPath(stateHome), since, pane, tc.want)
 		})
 	}
@@ -464,6 +477,9 @@ func TestOrrerydRouteWorkAfterDoneIsChanged(t *testing.T) {
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateDone))
 	session.submitPrompt(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
+	// The work's change reaches orreryd through the controller's node, after the option reads working, so the change is
+	// logged before the daemon stops.
+	waitUntil(t, func() bool { return noticeLogHas(noticeLogPath(stateHome), "changed") })
 	wantExit(t, daemon.stop(t), 0)
 
 	if extra := len(endpoint.requests); extra != 0 {
@@ -488,7 +504,7 @@ func TestOrrerydJudgesDoneWithSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
 	}
-	daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint, "--sessions", "--session-shell", shell)
+	daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint, "--session-shell", shell)
 	// sessions.sock listens only after the store open, which has no bound, so the listen's wait limit starts at the
 	// store-open line.
 	daemon.waitForStoreOpen(t)
@@ -510,7 +526,7 @@ func TestOrrerydJudgesDoneWithSessions(t *testing.T) {
 	if len(judges) != 1 {
 		t.Fatalf("judge runs %v, want exactly one", judges)
 	}
-	assertSummaryRun(t, judges[0])
+	assertSummaryRun(t, judges[0], exampleModel)
 	assertNoticeLog(t, noticeLogPath(stateHome), since, pane,
 		loggedNotice{"done", route.DeskPhone, "unneeded: example finished work"})
 }

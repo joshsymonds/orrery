@@ -1053,6 +1053,61 @@ func TestExecGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 	requireExit(t, exec, dir)
 }
 
+// observedEnd is a Keeper whose gate follow attaches while another observer holds the lock of the holder that has ended, as a
+// probe of a holder does. Its Follow releases the gate's child, takes the session lock, which the holder holds until it has
+// ended, and holds it while localKeeper follows the gate. Each step waits on a signal: the child's release and the lock.
+type observedEnd struct {
+	*localKeeper
+	t    *testing.T
+	fifo string
+}
+
+// Follow releases the child, takes the lock of the gate's holder once the holder has ended, and follows the gate with the lock
+// held. A follow of a session is refused by localKeeper, as it always is.
+func (k observedEnd) Follow(ctx context.Context, name string, work *fleetv1.Work) (string, error) {
+	spec := work.GetFollow()
+	if !spec.GetGate() {
+		return k.localKeeper.Follow(ctx, name, work)
+	}
+	dir := spec.GetHolderDir()
+	release(k.t, k.fifo)
+	observer, err := os.OpenFile(filepath.Join(dir, holder.LockName), os.O_RDWR, 0)
+	if err != nil {
+		k.t.Fatalf("open the lock of %s: %v", dir, err)
+	}
+	defer func() {
+		if closeErr := observer.Close(); closeErr != nil {
+			k.t.Errorf("release the lock of %s: %v", dir, closeErr)
+		}
+	}()
+	// The holder holds the lock until it has written its exit record and closed its socket, so this blocking take waits for the
+	// holder's end and then holds the lock the holder released.
+	if err = syscall.Flock(int(observer.Fd()), syscall.LOCK_EX); err != nil {
+		k.t.Fatalf("take the lock of %s: %v", dir, err)
+	}
+	return k.localKeeper.Follow(ctx, name, work)
+}
+
+// TestExecGateEndedBeforeAttachRaceOrder forces the order TestExecGateEndedBeforeAttachKeepsItsRecord hit under load: the gate's
+// follow attaches to a holder that has ended while another observer holds the holder's session lock. The order comes from the
+// child's release and the lock, not from timing. The follow settles with the record the holder left, which Wait returns, and the
+// record stays in the gate's directory, as that test requires.
+func TestExecGateEndedBeforeAttachRaceOrder(t *testing.T) {
+	t.Parallel()
+	stateDir := shortStateDir(t)
+	const session = "ended-before-attach-order"
+	fifo := makeFIFO(t)
+	exec := newHost(observedEnd{localKeeper: &localKeeper{local: hostexec.NewLocal()}, t: t, fifo: fifo}).Exec()
+	held, dir := launchGate(t, exec, stateDir, session, fifo)
+	if err := held.Wait(); err == nil || err.Error() != "exit status 3" {
+		t.Fatalf("Wait = %v, want exit status 3: the follow reads the record of a child that ended before it", err)
+	}
+	if _, err := os.Lstat(dir); err != nil {
+		t.Fatalf("the follow left no directory at %s: %v", dir, err)
+	}
+	requireExit(t, exec, dir)
+}
+
 // requireExit fails t unless the exit record of dir on the host is the one the gate's child left: it exited with status 3 after
 // it wrote done, and the Local's exit record of dir is the same.
 func requireExit(t *testing.T, exec *fleethost.Exec, dir string) {

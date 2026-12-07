@@ -433,7 +433,7 @@ func (b *Broker) lastsOf(ctx context.Context, host string, pid int, start int64,
 	if !b.remoteHost(host) {
 		return b.lasts(pid, start, holder)
 	}
-	processes := b.hosts[host]
+	processes := b.hosts[b.hostOr(host)]
 	if processes == nil {
 		return true
 	}
@@ -458,10 +458,17 @@ func (b *Broker) lastsOf(ctx context.Context, host string, pid int, start int64,
 	return held
 }
 
-// remoteHost reports whether a grant of host follows another host's processes, which the broker asks through b.hosts. A
-// grant of this broker's host, or of no host, is not remote.
+// remoteHost reports whether a grant of host follows that host's processes, which the broker asks through b.hosts. A grant
+// of another host does. A grant of this broker's own host, or of no host, follows its processes too once Config.Hosts
+// names that host, as a controller whose node runs on this machine does: its processes are then asked through its node,
+// never read from this machine. Without such a name, the grant of the broker's own host is local.
 func (b *Broker) remoteHost(host string) bool {
-	return host != "" && host != b.host
+	host = b.hostOr(host)
+	if host != b.host {
+		return true
+	}
+	_, followed := b.hosts[host]
+	return followed
 }
 
 // reclaims reports whether req, a reclaim, names the grant that held is: it names the client pid the grant lasts with,
@@ -538,7 +545,7 @@ func (b *Broker) clientWatchOf(ctx context.Context, entry *waiter) (<-chan struc
 	if !b.remoteHost(entry.req.Host) {
 		return b.watchClient(entry.req.ClientPID, entry.clientStart)
 	}
-	processes := b.hosts[entry.req.Host]
+	processes := b.hosts[b.hostOr(entry.req.Host)]
 	if processes == nil {
 		return nil, func() {}
 	}
@@ -550,7 +557,7 @@ func (b *Broker) holderWatchOf(ctx context.Context, entry *waiter) (<-chan struc
 	if !b.remoteHost(entry.req.Host) {
 		return b.watchHolder(entry.req.Holder)
 	}
-	processes := b.hosts[entry.req.Host]
+	processes := b.hosts[b.hostOr(entry.req.Host)]
 	if processes == nil {
 		return nil, func() {}
 	}

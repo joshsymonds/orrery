@@ -403,7 +403,8 @@ func (k *inboxCounter) count(host string) {
 }
 
 // fleetService is the Fleet service of the test controller. Take and Report answer from the controller's current Keeper, as the
-// controller's Fleet service does, and each Report the Keeper stores is recorded in acks. ReportSeen and WatchDesk are not served.
+// controller's Fleet service does, and each Report the Keeper stores is recorded in acks. ReportSeen, ReportRead, ReportInput and
+// WatchDesk are not served.
 type fleetService struct {
 	fleetv1connect.UnimplementedFleetHandler
 	ctl  *controller

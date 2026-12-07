@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // TestInitNamesAgent covers the rule the init event's agents list must meet for a step to run its agent.
@@ -72,7 +73,7 @@ func TestStepWhoseInitListsItsAgentKeepsRunning(t *testing.T) {
 	m, _, _ := newHandOffManager(t, &fakeSink{})
 	dir := t.TempDir()
 	obs := &stepObserver{}
-	err := m.StartStep(t.Context(), StepSession{
+	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: dir, Prompt: "hi STALL", Agent: "reviewer", Schema: stepSchema, Observer: obs,
 	})
 	if err != nil {

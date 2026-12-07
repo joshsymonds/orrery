@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,9 +15,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/conversation"
-	"github.com/joshsymonds/orrery/internal/fleetctl"
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/inotify"
@@ -29,8 +25,8 @@ import (
 
 // panesServer answers orrery.v1.Panes with the tmux client, conversation state, locks, seen and read reporters, and
 // clock it holds, the store reader its turn ends come from, and the change feed and keepalive timers its
-// WatchConversation streams run on. It also holds the PaneSends client each SendText records its send through, and the
-// writer its failed records are written to. host is the orrery name each pane it lists names as its host.
+// WatchConversation streams run on. It also holds the sends reader that marks the echoes of a conversation, or nil when
+// it marks none. host is the orrery name each pane it lists names as its host.
 type panesServer struct {
 	host                  string
 	tmux                  *tmuxctl.Client
@@ -42,8 +38,7 @@ type panesServer struct {
 	seenLocks             *paneLocks
 	report                cli.SeenReporter
 	readReport            ReadReporter
-	paneSends             enginev1connect.PaneSendsClient
-	paneSendErrs          io.Writer
+	sends                 sendsReader
 	now                   func() time.Time
 	changes               *changeHub
 	newTimer              func(time.Duration) (<-chan time.Time, func() bool)
@@ -56,16 +51,12 @@ type panesServer struct {
 	// stepped, when set, is called with the pane of each WatchConversation step before the step reads the pane. A test
 	// sets it to count the reads of its streams. It is nil in production.
 	stepped func(pane string)
-	// hosts holds the orrery name of each hosts.toml host, in file order. List lists each host's panes from its stored
-	// report, and the WatchConversation of a host goes to that host. It is nil for a server that lists its own panes
-	// alone, such as an agent's.
-	hosts []string
 }
 
 // newPanesServer returns the Panes server over the tmux client, the store reader of turn ends, conversation state,
-// locks, seen and read reporters, and clock it is given, naming host as the host of each pane it lists. Screen,
-// Conversation and WatchConversation report each read to readReport, dated by now. SendText records each send through
-// paneSends, and writes a failed record to paneSendErrs. WatchConversation steps when its transcript's inotify watch
+// locks, seen and read reporters, sends reader, and clock it is given, naming host as the host of each pane it lists.
+// Screen, Conversation and WatchConversation report each read to readReport, dated by now. Each echo of a conversation
+// is marked from the sends sends reads, and none is marked when sends is nil. WatchConversation steps when its transcript's inotify watch
 // wakes it, and when changes wakes it and the pane has changed, and sends a keepalive after conversationKeepalive
 // without a message. Its keepalive timers are armed through newTimer, or through time.NewTimer when newTimer is nil.
 // Its sends are bounded by sendTimeout, and its streams end when shutdown closes.
@@ -79,8 +70,7 @@ func newPanesServer(
 	textLocks, seenLocks *paneLocks,
 	report cli.SeenReporter,
 	readReport ReadReporter,
-	paneSends enginev1connect.PaneSendsClient,
-	paneSendErrs io.Writer,
+	sends sendsReader,
 	now func() time.Time,
 	changes *changeHub,
 	newTimer func(time.Duration) (<-chan time.Time, func() bool),
@@ -101,8 +91,7 @@ func newPanesServer(
 		seenLocks:             seenLocks,
 		report:                report,
 		readReport:            readReport,
-		paneSends:             paneSends,
-		paneSendErrs:          paneSendErrs,
+		sends:                 sends,
 		now:                   now,
 		changes:               changes,
 		newTimer:              newTimer,
@@ -111,13 +100,6 @@ func newPanesServer(
 		shutdown:              shutdown,
 		openInotify:           inotify.New,
 	}
-}
-
-// withHosts returns s with hosts as the orrery names of the hosts.toml hosts, in file order, whose reported panes List
-// adds after its own.
-func (s panesServer) withHosts(hosts []string) panesServer {
-	s.hosts = hosts
-	return s
 }
 
 // newPanesHandler returns the path and handler that serve orrery.v1.Panes over local alone, with every call served by
@@ -157,9 +139,8 @@ type paneJSON struct {
 	Held     bool   `json:"held"`
 }
 
-// List answers Panes.List with the panes listPanes gives, then the panes each of s.hosts reported, as reportedPanes
-// gives them. Each pane's put_off is read from this controller's store, by the pane's host, so a host's pane reads put
-// off as the controller's own does.
+// List answers Panes.List with the panes listPanes gives, each naming s's host. Its put_off is read from the store reader.
+// It is the listing of a host's own tmux, which HostPanesHandler serves.
 func (s panesServer) List(
 	ctx context.Context,
 	_ *connect.Request[v1.PanesListRequest],
@@ -172,45 +153,10 @@ func (s panesServer) List(
 	if err != nil {
 		return nil, connectError(err)
 	}
-	reported, err := s.reportedPanes(ctx)
-	if err != nil {
-		return nil, connectError(err)
-	}
-	out = append(out, reported...)
 	if markErr := markPanePutOff(ctx, s.reader, out); markErr != nil {
 		return nil, markErr
 	}
 	return connect.NewResponse(&v1.PanesListResponse{Panes: out}), nil
-}
-
-// reportedPanes returns the panes of each of s.hosts, in file order, from the heartbeat each host last stored. A host
-// with no stored report lists none. Each pane names its host. A host heard within fleetctl.OfflineAfter lists its
-// panes as it reported them. An offline host lists each of them unreachable, with every other field kept. No host is
-// asked.
-func (s panesServer) reportedPanes(ctx context.Context) ([]*v1.Pane, error) {
-	reports, err := hostReports(ctx, s.reader)
-	if err != nil {
-		return nil, err
-	}
-	now := s.now()
-	panes := make([]*v1.Pane, 0, len(s.hosts))
-	for _, host := range s.hosts {
-		report, ok := reports[host]
-		if !ok {
-			continue
-		}
-		online := fleetctl.Online(report.heard, now)
-		for _, entry := range report.heartbeat.GetPanes() {
-			pane := entry.GetPane()
-			if pane == nil {
-				continue
-			}
-			pane.Host = host
-			pane.Unreachable = !online
-			panes = append(panes, pane)
-		}
-	}
-	return panes, nil
 }
 
 // Rename answers Panes.Rename. The title is cleaned as store.CleanTitle cleans it, and a title that is blank or
@@ -312,26 +258,10 @@ func (s panesServer) SendText(
 	if _, err := checkPane(ctx, s.tmux, req.Msg.GetPane()); err != nil {
 		return nil, connectError(paneRouteError(err))
 	}
-	s.recordSend(ctx, req.Msg.GetPane(), req.Msg.GetText(), req.Header().Get(HeaderClient))
 	if err := sendText(ctx, s.tmux, s.textLocks, req.Msg.GetPane(), req.Msg.GetText()); err != nil {
 		return nil, connectError(err)
 	}
 	return connect.NewResponse(&v1.SendTextResponse{}), nil
-}
-
-// recordSend records the text client sent pane through the PaneSends client, before the text is typed, so the echo's
-// transcript time is never before the send's. With no client it records nothing. A failed record is written to
-// paneSendErrs as one line, and never stops the send.
-func (s panesServer) recordSend(ctx context.Context, pane, text, client string) {
-	if s.paneSends == nil {
-		return
-	}
-	_, err := s.paneSends.Record(ctx, connect.NewRequest(&enginev1.PaneSendsRecordRequest{
-		Pane: pane, Text: text, Client: client,
-	}))
-	if err != nil {
-		fmt.Fprintf(s.paneSendErrs, "orrery serve: record pane send: %v\n", err)
-	}
 }
 
 // SendKeys answers Panes.SendKeys. The pane is checked first, and the keys are sent by sendKeys, which carries the
@@ -505,6 +435,10 @@ func paneField(fields map[string]json.RawMessage, key string, dst any) error {
 	return nil
 }
 
+// sendsReader reads the sends to a pane between the unix seconds from and to, oldest first, for the echo marking of its
+// conversation. HostPanesConfig.Sends is one.
+type sendsReader func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error)
+
 // sendsFunc reads the sends to a pane between the unix seconds from and to, oldest first (see markPaneEchoes).
 type sendsFunc func(from, to int64) ([]conversation.Send, error)
 
@@ -512,20 +446,16 @@ type sendsFunc func(from, to int64) ([]conversation.Send, error)
 // markPaneEchoes).
 type earlierFunc func(before, since int64) ([]conversation.Item, error)
 
-// echoSends returns the sends reader of the echo marking of pane. It reads the store reader's sends to pane through
-// ctx, or is nil when the server has no store reader.
+// echoSends returns the sends reader of the echo marking of pane. It reads the sends to pane through ctx, or is nil
+// when the server has no sends reader, so that it marks no echo.
 func (s panesServer) echoSends(ctx context.Context, pane string) sendsFunc {
-	if s.reader == nil {
+	if s.sends == nil {
 		return nil
 	}
 	return func(from, to int64) ([]conversation.Send, error) {
-		rows, err := s.reader.PaneSends(ctx, pane, from, to)
+		sends, err := s.sends(ctx, pane, from, to)
 		if err != nil {
 			return nil, fmt.Errorf("read pane sends: %w", err)
-		}
-		sends := make([]conversation.Send, 0, len(rows))
-		for _, row := range rows {
-			sends = append(sends, conversation.Send{Text: row.Text, Client: row.Client, At: row.At})
 		}
 		return sends, nil
 	}

@@ -84,7 +84,7 @@ func newGradleManager(t *testing.T, root string, environ []string) (*Manager, st
 	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:       sh,
 		Claude:      fakeClaudePath(t),
 		Environ:     environ,

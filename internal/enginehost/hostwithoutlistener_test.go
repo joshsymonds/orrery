@@ -61,7 +61,7 @@ func newHWLRig(t *testing.T) hwlRig {
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
 	stateA := holderRoot(t)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   claude,
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},

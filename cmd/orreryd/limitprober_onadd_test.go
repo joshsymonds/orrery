@@ -93,6 +93,7 @@ func TestLimitsProbeOnAddThroughOrreryd(t *testing.T) {
 		probeExec:    rec.exec,
 		probeTimer:   timer.newTimer,
 	}
+	opts.fleet = controllerNodeFleet(t, st, limitProbeWiringHost, opts, getenv)
 	host, err := startSessions(
 		t.Context(), opts, limitProbeWiringHost, st, newRecordingRouter(), nil, slog.New(slog.DiscardHandler), getenv,
 	)

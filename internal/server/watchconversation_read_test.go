@@ -47,22 +47,16 @@ func (r *watchReads) snapshot() []watchRead {
 	return slices.Clone(r.reads)
 }
 
-// newWatchReadHandler builds the guarded handler that admits allowedLogin and routes to tmux, keeping each conversation
-// alive every convKeepalive. It dates reads at readFixtureAt and reports each one to report.
-func newWatchReadHandler(t *testing.T, tmux *tmuxctl.Client, report server.ReadReporter) http.Handler {
-	t.Helper()
-	handler, err := server.New(server.Config{
-		Logins:                []string{allowedLogin},
+// newWatchReadHandler builds the node's handler for the host the streams watch on tmux, keeping each conversation alive
+// every convKeepalive on a real timer. It dates reads at readFixtureAt and reports each one to report.
+func newWatchReadHandler(tmux *tmuxctl.Client, report server.ReadReporter) http.Handler {
+	return hostPanesMux(server.HostPanesConfig{
 		Tmux:                  tmux,
-		Push:                  newPushStore(t),
+		Host:                  "synthetic-host",
 		Now:                   func() time.Time { return time.Unix(readFixtureAt, 0) },
-		ReportRead:            report,
+		Read:                  report,
 		ConversationKeepalive: convKeepalive,
 	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	return handler
 }
 
 func TestWatchConversationReadsPaneAtOpen(t *testing.T) {
@@ -71,7 +65,7 @@ func TestWatchConversationReadsPaneAtOpen(t *testing.T) {
 	tmux := newTmuxServer(t)
 	pane := conversationPane(t, tmux, liveOptions(writeConversation(t, 1)))
 	var reads watchReads
-	client := panesClient(t, newWatchReadHandler(t, tmux, reads.report))
+	client := panesClient(t, newWatchReadHandler(tmux, reads.report))
 	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
 
 	stream.next(t)
@@ -90,7 +84,7 @@ func TestWatchConversationReadsEachKeepalive(t *testing.T) {
 	tmux := newTmuxServer(t)
 	pane := conversationPane(t, tmux, liveOptions(writeConversation(t, 1)))
 	var reads watchReads
-	client := panesClient(t, newWatchReadHandler(t, tmux, reads.report))
+	client := panesClient(t, newWatchReadHandler(tmux, reads.report))
 	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
 
 	// The stream sends a keepalive each interval, so reading its messages keeps it moving until the reads arrive.
@@ -132,7 +126,7 @@ func TestWatchConversationReadsNothingWhenStartFails(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			var reads watchReads
-			client := panesClient(t, newWatchReadHandler(t, tmux, reads.report))
+			client := panesClient(t, newWatchReadHandler(tmux, reads.report))
 			stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: c.pane})
 			assertConnectError(t, stream.end(t), c.code, c.message)
 			if got := reads.snapshot(); len(got) != 0 {
@@ -147,7 +141,9 @@ func TestWatchConversationStreamsWithoutReadReporter(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane := conversationPane(t, tmux, liveOptions(writeConversation(t, 1)))
-	client := panesClient(t, newWatchReadHandler(t, tmux, nil))
+	client := hostPanesClientWith(t, server.HostPanesConfig{
+		Tmux: tmux, Host: "synthetic-host", ConversationKeepalive: convKeepalive,
+	})
 	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
 
 	first := stream.next(t)

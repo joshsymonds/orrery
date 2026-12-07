@@ -320,6 +320,59 @@ func TestReattachWithAStaleSocketAndAFreeLockIsGone(t *testing.T) {
 	}
 }
 
+func TestReattachOfAnEndedHolderIsGoneWhileAnotherObserverHoldsItsLock(t *testing.T) {
+	t.Parallel()
+
+	dir := sessionDir(t)
+	if err := writeWire(dir, WireVersion); err != nil {
+		t.Fatalf("writeWire: %v", err)
+	}
+	// The holder wrote its exit record, then closed its listener, which removed the socket. Another observer probes the lock
+	// the holder released and holds it while the attach runs.
+	if err := WriteExit(filepath.Join(dir, ExitName), Exit{Reason: ReasonExited, Code: childDiedCode}); err != nil {
+		t.Fatalf("WriteExit: %v", err)
+	}
+	observer, err := Lock(filepath.Join(dir, LockName))
+	if err != nil {
+		t.Fatalf("take the lock as another observer: %v", err)
+	}
+	defer func() {
+		if closeErr := observer.Close(); closeErr != nil {
+			t.Errorf("release the other observer's lock: %v", closeErr)
+		}
+	}()
+	if _, _, reErr := Reattach(t.Context(), dir, 0, WireVersion); !errors.Is(reErr, ErrGone) {
+		t.Fatalf("Reattach of an ended holder while another observer holds its lock = %v, want ErrGone", reErr)
+	}
+	exit, found, err := readGoneExit(dir)
+	if err != nil || !found || exit.Code != childDiedCode {
+		t.Fatalf("the exit record = %+v, %v, %v, want the child's exit %d", exit, found, err, childDiedCode)
+	}
+}
+
+func TestReattachWithNoSocketAndNoExitRecordIsUnattachableWhileItsLockIsHeld(t *testing.T) {
+	t.Parallel()
+
+	dir := sessionDir(t)
+	if err := writeWire(dir, WireVersion); err != nil {
+		t.Fatalf("writeWire: %v", err)
+	}
+	// A live holder that is not serving its socket has written no exit record, so its held lock is no sign of an end.
+	observer, err := Lock(filepath.Join(dir, LockName))
+	if err != nil {
+		t.Fatalf("take the holder's lock: %v", err)
+	}
+	defer func() {
+		if closeErr := observer.Close(); closeErr != nil {
+			t.Errorf("release the holder's lock: %v", closeErr)
+		}
+	}()
+	_, _, reErr := Reattach(t.Context(), dir, 0, WireVersion)
+	if !errors.Is(reErr, ErrUnattachable) || errors.Is(reErr, ErrGone) {
+		t.Fatalf("Reattach of a live holder with no socket and no exit record = %v, want ErrUnattachable", reErr)
+	}
+}
+
 func TestReattachHolderThatNeverAnswersIsUnattachableWithinTheTimeout(t *testing.T) {
 	t.Parallel()
 

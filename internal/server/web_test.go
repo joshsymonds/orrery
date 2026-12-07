@@ -8,9 +8,7 @@ import (
 	"slices"
 	"testing"
 	"testing/fstest"
-	"time"
 
-	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/server"
 )
@@ -37,10 +35,9 @@ func pageFS() fstest.MapFS {
 func newWebHandler(t *testing.T, web fs.FS) http.Handler {
 	t.Helper()
 	handler, err := server.New(server.Config{
-		Logins:     []string{allowedLogin},
-		Tmux:       newTmuxClient(t),
-		Push:       newPushStore(t),
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "", 0), time.Now, time.Minute),
+		Logins: []string{allowedLogin},
+		Tmux:   newTmuxClient(t),
+		Push:   newPushStore(t),
 		Picker: func() (open.Config, error) {
 			return open.Config{}, errors.New("synthetic picker")
 		},

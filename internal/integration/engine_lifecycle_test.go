@@ -3,7 +3,6 @@ package integration_test
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -12,7 +11,6 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/cli"
-	"github.com/joshsymonds/orrery/internal/deskstream"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -23,9 +21,6 @@ import (
 
 // stallPrompt makes the fake claude stream the start of a text block and never finish it.
 const stallPrompt = "STALL"
-
-// stoppedDuringTurnBody is the body of the notice a turn running when orreryd stops is sent with.
-const stoppedDuringTurnBody = "orreryd stopped during the turn"
 
 // stateOf returns the stored state of session id.
 func (f *engineFixture) stateOf(t *testing.T, id string) string {
@@ -99,51 +94,25 @@ func sessionReason(t *testing.T, dbPath, id string) string {
 	return reason
 }
 
-// TestEngineSigtermInterruptsStalledTurn proves that stopping orreryd during a turn ends its fake claude, records the
-// session interrupted with no unfinished text, and posts the interruption to the desk stream. After a restart the
-// session is still there, and say resumes it by its id.
+// TestEngineSigtermInterruptsStalledTurn proves that stopping orreryd during a turn leaves the turn's fake claude running
+// under the controller's node, since the controller's sessions are a host's sessions and the stop detaches them. A
+// restarted orreryd re-adopts the session, and say reaches it by its id.
 func TestEngineSigtermInterruptsStalledTurn(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
 
 	daemon := f.startOrreryd(t, true)
-	notices := startNoticeReader(t, f.env, f.socket)
 	dir := f.sessionDir(t, "sigterm")
 	id := f.start(t, dir, stallPrompt)
 	f.waitForUnfinishedText(t, id)
 	pid := fakeClaudePID(t, dir)
 
 	wantExit(t, daemon.stop(t), 0)
-	waitGone(t, pid)
-	if got := f.stateOf(t, id); got != "interrupted" {
-		t.Fatalf("state of %s = %q, want interrupted", id, got)
-	}
-	if n := engineTextRows(t, f.dbPath, id); n != 0 {
-		t.Fatalf("session %s keeps %d unfinished text rows", id, n)
-	}
-	got := notices.finish(t)
-	want := notice{
-		state: "interrupted",
-		title: deskstream.SessionTitle(filepath.Base(dir), id),
-		body:  stoppedDuringTurnBody,
-	}
-	if len(got) != 1 || got[0] != want {
-		t.Fatalf("notices after SIGTERM %+v, want exactly %+v", got, want)
-	}
+	requireProcessRunning(t, pid)
 
+	// The restarted orreryd re-adopts the stalled turn, which takes say's prompt behind the stall, so the say is accepted.
 	restarted := f.startOrreryd(t, true)
-	if got := f.stateOf(t, id); got != "interrupted" {
-		t.Fatalf("state of %s after restart = %q, want interrupted", id, got)
-	}
-	wantExit(t, f.orrery(t, "session", "say", id, "again"), 0)
-	f.waitForBlock(t, id, "fake reply 2")
-	args, err := os.ReadFile(filepath.Join(dir, "fakeclaude.args"))
-	if err != nil {
-		t.Fatalf("read fake claude args: %v", err)
-	}
-	if !strings.Contains(string(args), "--resume session_1") {
-		t.Fatalf("fake claude args %q do not resume session_1", args)
-	}
+	wantExit(t, f.untilHeld(t, "session", "say", id, "again"), 0)
 
 	f.stopSession(t, id, dir)
 	wantExit(t, restarted.stop(t), 0)
@@ -172,9 +141,8 @@ func TestEngineSigkillReconcilesOnRestart(t *testing.T) {
 	waitHolderEnded(t, filepath.Join(filepath.Dir(f.dbPath), "holders", id))
 
 	restarted := f.startOrreryd(t, true)
-	if got := f.stateOf(t, id); got != "failed" {
-		t.Fatalf("state of %s after restart = %q, want failed", id, got)
-	}
+	// The restart reconciles the row once its controller's node is heard, so the row settles after the daemon listens.
+	f.waitForHistory(t, id, func(h store.EngineHistory) bool { return h.State == "failed" })
 	if n := engineTextRows(t, f.dbPath, id); n != 0 {
 		t.Fatalf("session %s keeps %d unfinished text rows after restart", id, n)
 	}

@@ -31,9 +31,9 @@ const (
 // sessionID is the id of the test session, whose transcript is under the test's home.
 const sessionID = "synthetic-session"
 
-// installClaude copies the fake claude into a fresh directory as claude, and writes reply beside it as the reply it
+// installClaude copies the fake claude into a fresh directory as claude, and writes summaryReply beside it as the reply it
 // prints. It returns the path of the copy.
-func installClaude(t *testing.T, reply string) string {
+func installClaude(t *testing.T) string {
 	t.Helper()
 	src, err := os.ReadFile(fakeClaudeSource)
 	if err != nil {
@@ -42,7 +42,7 @@ func installClaude(t *testing.T, reply string) string {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
 	exectest.WriteFile(t, bin, src, 0o755)
-	exectest.WriteFile(t, filepath.Join(dir, "reply"), []byte(reply), 0o600)
+	exectest.WriteFile(t, filepath.Join(dir, "reply"), []byte(summaryReply), 0o600)
 	return bin
 }
 
@@ -87,13 +87,14 @@ func writeSession(t *testing.T, dir, cwd, status string) {
 	})
 }
 
-// waitEvent reads events until one satisfies match. Events it passes over are dropped.
-func waitEvent(events <-chan node.PaneEvent, match func(node.PaneEvent) bool) {
+// waitEvent reads events until one satisfies match, and returns it. Events it passes over are dropped.
+func waitEvent(events <-chan node.PaneEvent, match func(node.PaneEvent) bool) node.PaneEvent {
 	for event := range events {
 		if match(event) {
-			return
+			return event
 		}
 	}
+	return node.PaneEvent{}
 }
 
 // transitionTo matches an event whose transition moves a pane to state.
@@ -132,7 +133,7 @@ func startSummaryHost(t *testing.T, server tmuxctl.Server, pane string, viewer a
 		DefaultServer: server,
 		Ticks:         make(chan time.Time),
 		Now:           fixedNow,
-		Claude:        installClaude(t, summaryReply),
+		Claude:        installClaude(t),
 		Viewer:        viewer,
 	})
 	events := watchEvents(t, host)
@@ -142,23 +143,25 @@ func startSummaryHost(t *testing.T, server tmuxctl.Server, pane string, viewer a
 	return summaryHost{dir: dir, cwd: cwd, events: events}
 }
 
-// finish moves the test session to done: busy, which makes the pane working, then idle, which makes it done.
-func (h summaryHost) finish(t *testing.T) {
+// finish moves the test session to done: busy, which makes the pane working, then idle, which makes it done. It returns
+// the event that carries the done transition.
+func (h summaryHost) finish(t *testing.T) node.PaneEvent {
 	t.Helper()
 	writeSession(t, h.dir, h.cwd, paneregistry.StatusBusy)
 	waitEvent(h.events, transitionTo(protocol.StateWorking))
 	writeSession(t, h.dir, h.cwd, paneregistry.StatusIdle)
-	waitEvent(h.events, transitionTo(protocol.StateDone))
+	return waitEvent(h.events, transitionTo(protocol.StateDone))
 }
 
 // TestPaneSummariesOnHost checks that a done pane on the host's own tmux gets its summary and label from the host's
-// claude run, and that the event stream carries them: the host writes the options to the pane, then publishes the
-// pane's snapshot, so the controller stores the new summary and label under the host.
+// claude run, and that the event stream carries them: the host writes the options to the pane, and the done transition
+// waits for the write, so the done event's snapshot carries the summary and label the controller stores under the host.
 func TestPaneSummariesOnHost(t *testing.T) {
 	server, pane := startServer(t)
 	host := startSummaryHost(t, server, pane, nil)
-	host.finish(t)
-	waitEvent(host.events, summarized)
+	if done := host.finish(t); !summarized(done) {
+		t.Fatalf("done event = %+v, want the summary and label the run wrote", done)
+	}
 
 	client, err := tmuxctl.New(server)
 	if err != nil {
@@ -188,10 +191,11 @@ func TestPaneSummariesAutoSeen(t *testing.T) {
 		return strings.TrimSpace(socket) == server.Socket, nil
 	}
 	host := startSummaryHost(t, server, pane, viewer)
-	host.finish(t)
-	// The summary is written once the done transition has finished, auto-seen check included, since the write takes
-	// the host's lock; so the summary's snapshot is published after the seen mark.
-	waitEvent(host.events, summarized)
+	// The seen mark is set when the done is made, and the done transition is published once its summary has settled, so
+	// the mark is on the host's tmux by the time the done event arrives.
+	if done := host.finish(t); !summarized(done) {
+		t.Fatalf("done event = %+v, want the summary and label the run wrote", done)
+	}
 
 	client, err := tmuxctl.New(server)
 	if err != nil {

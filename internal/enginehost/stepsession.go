@@ -43,7 +43,7 @@ type StepSession struct {
 	// Host is the orrery name of the host the step runs on, where empty means the controller.
 	Host string
 	// Files is the file system of the step's host, the host its epic runs on, which the step's agent folders, settings
-	// and plugin files are read through. Nil reads them through the manager's own controller host (see Manager.files).
+	// and plugin files are read through. Nil reads none, so only an agent its Agents defines resolves.
 	Files hostexec.Files
 }
 
@@ -89,11 +89,17 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	add := store.EngineAdd{
 		ID: step.ID, Dir: step.Dir, State: string(protocol.StateWorking), Kind: store.KindStep, Host: place.name,
 	}
+	// The lock of the step's host is held from the row to the registered process, as start holds it (see start), so a
+	// reconcile pass of the host never reads the step's new holder before its process is live.
+	lock := m.hostLock(place.name)
+	lock.Lock()
 	if err = m.writer.Commit(ctx, step.ID, append([]store.EngineOp{add}, step.Ops...)...); err != nil {
+		lock.Unlock()
 		return fmt.Errorf("record step %s: %w", step.ID, err)
 	}
 	live, err := m.spawnLive(ctx, step.ID, step.Dir, spawnSpec{agent: step.Agent, agents: step.Agents,
 		schema: step.Schema, step: true, observer: step.Observer, host: place.host})
+	lock.Unlock()
 	if err != nil {
 		recordErr := m.writeFailed(ctx, step.ID, err)
 		return fmt.Errorf("start step %s: %w", step.ID, errors.Join(err, recordErr))
@@ -183,12 +189,7 @@ func (m *Manager) resolveStepAgent(ctx context.Context, step StepSession) error 
 	}
 	home, _ := environValue(m.environ, "HOME")
 	configDir, _ := environValue(m.environ, "CLAUDE_CONFIG_DIR")
-	files := step.Files
-	if files == nil {
-		// Serves the controller's own work: a step started or continued on the Manager with no host reads through it.
-		files = m.files
-	}
-	where := agents.Where{Dir: step.Dir, Home: home, ConfigDir: configDir, Managed: m.managedDir, Files: files}
+	where := agents.Where{Dir: step.Dir, Home: home, ConfigDir: configDir, Managed: m.managedDir, Files: step.Files}
 	if err = agents.Resolve(ctx, step.Agent, where); err != nil {
 		return fmt.Errorf("resolve agent of step %s: %w", step.ID, err)
 	}

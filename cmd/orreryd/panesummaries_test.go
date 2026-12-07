@@ -13,35 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/summary"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
-
-// remoteFakeClaude is the scripted claude that the summary tests run. The controller must run none for a remote pane.
-const remoteFakeClaude = "../../internal/summary/testdata/fake-claude.sh"
-
-// recordingClaude copies the fake claude into a fresh directory as claude, and returns the path of the copy. Each run
-// it starts is recorded under calls beside it.
-func recordingClaude(t *testing.T) string {
-	t.Helper()
-	src, err := os.ReadFile(remoteFakeClaude)
-	if err != nil {
-		t.Fatalf("read fake claude: %v", err)
-	}
-	bin := filepath.Join(t.TempDir(), "claude")
-	exectest.WriteFile(t, bin, src, 0o755)
-	return bin
-}
-
-// claudeRuns returns how many runs the fake beside bin has started.
-func claudeRuns(t *testing.T, bin string) int {
-	t.Helper()
-	runs, err := filepath.Glob(filepath.Join(filepath.Dir(bin), "calls", "*"))
-	if err != nil {
-		t.Fatalf("glob calls: %v", err)
-	}
-	return len(runs)
-}
 
 // tmuxCallCounter puts a tmux shim first on PATH. Each tmux command run through it appends one line to the record it
 // returns, and then fails, so the controller's tmux calls are counted and none of them reaches a server.
@@ -78,17 +50,13 @@ func remoteDoneDesk(host string) deskstream.Notice {
 }
 
 // TestPaneSummariesNotOnController checks that a remote pane's done transition, routed through the controller's remote
-// path, starts nothing on the controller: it creates no summarizer, runs no claude and calls no tmux. Its transcript
-// exists and its claude is set, so a summary the controller did start would run claude. The done notice still routes,
-// from the snapshot the host sent.
+// path, starts nothing on the controller: it calls no tmux. Its transcript exists, so a summary the controller did start
+// would read it. The done notice still routes, from the snapshot the host sent.
 func TestPaneSummariesNotOnController(t *testing.T) {
 	sinks := newPaneSinks(noticeHostStart, true)
 	sender := &recordSender{}
 	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
 	hub := newNoticeHostRelay(t, sinks, notices)
-	hub.summarizers = make(map[tmuxctl.Server]*summary.Summarizer)
-	bin := recordingClaude(t)
-	hub.claude = bin
 	tmuxRecord := tmuxCallCounter(t)
 
 	transcript := filepath.Join(t.TempDir(), "session.jsonl")
@@ -102,12 +70,6 @@ func TestPaneSummariesNotOnController(t *testing.T) {
 	hub.router.Wait()
 
 	wantDesk(t, sinks, remoteDoneDesk(noticeHostA))
-	if n := len(hub.summarizers); n != 0 {
-		t.Errorf("summarizers created for a remote pane = %d, want 0", n)
-	}
-	if runs := claudeRuns(t, bin); runs != 0 {
-		t.Errorf("claude runs for a remote pane = %d, want 0", runs)
-	}
 	if calls := tmuxCalls(t, tmuxRecord); calls != 0 {
 		t.Errorf("controller tmux calls for a remote pane = %d, want 0", calls)
 	}

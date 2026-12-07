@@ -3,6 +3,7 @@ package enginehost
 import (
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -10,7 +11,7 @@ import (
 // startDenyStep starts the step stepA on m with prompt, handing its turn ends to obs.
 func startDenyStep(t *testing.T, m *Manager, prompt string, obs StepObserver) {
 	t.Helper()
-	err := m.StartStep(t.Context(), StepSession{
+	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: prompt, Agent: "reviewer", Schema: stepSchema, Observer: obs,
 	})
 	if err != nil {

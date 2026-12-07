@@ -59,7 +59,7 @@ func gatedManager(t *testing.T, match func(store.EngineOp) bool) (*Manager, *mat
 	gate := &matchGate{inner: s, match: match, entered: make(chan struct{}), release: make(chan struct{})}
 	writer := NewWriter(WriterConfig{Applier: gate})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:   sh,
 		Claude:  fakeClaudePath(t),
 		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
@@ -329,7 +329,7 @@ func TestRetryOfSayFailedBeforeRestartReturnsItsReason(t *testing.T) {
 		Now:     fixedClock,
 		Store:   s,
 	}
-	m := NewManager(config)
+	m := newHostedManager(t, config)
 	dir := t.TempDir()
 	id, err := m.Start(t.Context(), StartRequest{Dir: dir, Prompt: "hi"})
 	if err != nil {
@@ -365,7 +365,7 @@ func TestRetryOfSayFailedBeforeRestartReturnsItsReason(t *testing.T) {
 		t.Fatalf("row after the failed Say: state %q reason %q, want %q with a reason", row.State, reason, stateFailed)
 	}
 
-	restarted := NewManager(config)
+	restarted := newHostedManager(t, config)
 	t.Cleanup(restarted.Close)
 	if err := restarted.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -403,14 +403,16 @@ func TestRetryOfSayFailedBeforeRestartReturnsItsReason(t *testing.T) {
 	}
 }
 
-// TestStartRefusedBeforeStoringFreesItsKey refuses a keyed Start whose directory is missing, before it stores anything.
+// TestStartRefusedBeforeStoringFreesItsKey refuses a keyed Start whose directory is not absolute, before it stores
+// anything.
 // Once the directory exists, the retry with the same id starts the session and gets its first reply.
 func TestStartRefusedBeforeStoringFreesItsKey(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
 	dir := filepath.Join(t.TempDir(), "later")
-	if _, err := m.Start(t.Context(), StartRequest{ID: chosenID, Dir: dir, Prompt: "hi"}); !errors.Is(err, ErrBadDir) {
-		t.Fatalf("Start into a missing directory: got %v, want ErrBadDir", err)
+	_, err := m.Start(t.Context(), StartRequest{ID: chosenID, Dir: "later", Prompt: "hi"})
+	if !errors.Is(err, ErrBadDir) {
+		t.Fatalf("Start into a relative directory: got %v, want ErrBadDir", err)
 	}
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatalf("create directory: %v", err)

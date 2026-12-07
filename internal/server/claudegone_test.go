@@ -22,7 +22,7 @@ func TestPanesRefuseAPaneWhoseClaudeIsGone(t *testing.T) {
 	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionCommand, "claude"); err != nil {
 		t.Fatalf("SetPaneOption(%s): %v", protocol.OptionCommand, err)
 	}
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	refused := func(what string, err error) {
 		t.Helper()

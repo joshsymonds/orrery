@@ -15,7 +15,7 @@ import (
 )
 
 // Synthetic names and values only. The turns rig is one controller host, which runs one epic on its own repository, so
-// the host work of a turn reaches the controller's Local host through the Hosts the components are given.
+// the host work of a turn reaches the controller's node (controllerNodeFleet) through the Hosts the components are given.
 const (
 	passTurnsHost  = "synthetic-turns-host"
 	passTurnsAgent = "synthetic-planner-agent"
@@ -83,6 +83,7 @@ func startPassTurnsRig(t *testing.T, role, park bool) *passTurnsRig {
 			return passTurnsStore{Store: inner, hosts: hosts, repo: repo}
 		}
 	}
+	opts.fleet = controllerNodeFleet(t, st, passTurnsHost, opts, getenv)
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
 	host, err := startSessions(t.Context(), opts, passTurnsHost, st, &recordingRouter{}, nil, logger, getenv)
 	if err != nil {

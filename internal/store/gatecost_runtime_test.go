@@ -18,12 +18,11 @@ func recordRunTime(
 	offset int64,
 ) {
 	t.Helper()
-	run := GateCostRun{
-		Project: project, Kind: kind, Argv: argv, Cost: cost, RunUsec: runUsec, Killed: killed,
+	if _, err := s.RecordProcessRun(context.Background(), ProcessRun{
+		Kind: kind, Repository: project, Argv: argv, Cost: &cost, RunUsec: runUsec, Killed: &killed,
 		Ended: ledgerTime(offset),
-	}
-	if err := s.RecordGateCost(context.Background(), run); err != nil {
-		t.Fatalf("RecordGateCost %s %s %v: %v", project, kind, argv, err)
+	}); err != nil {
+		t.Fatalf("RecordProcessRun %s %s %v: %v", project, kind, argv, err)
 	}
 }
 
@@ -128,8 +127,8 @@ func TestGateCostRunTime(t *testing.T) {
 			VALUES ('orrery', 'capture', '["go","test","./..."]', 4000000, 40, 0, 1700000100)`); err != nil {
 			t.Fatalf("insert run before the run time column: %v", err)
 		}
-		if _, err := provider.UpTo(context.Background(), 174); err != nil {
-			t.Fatalf("Up to 00174: %v", err)
+		if _, err := provider.Up(context.Background()); err != nil {
+			t.Fatalf("Up to the latest version: %v", err)
 		}
 		requireExpectedRunTime(t, s, "orrery", "capture", argv, GateCost{CPUUsec: 4_000_000, PeakBytes: 40}, 0)
 	})

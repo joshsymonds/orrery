@@ -670,11 +670,17 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	}
 	f.stateDir = stateDir
 
-	// The controller's Keeper hears each host from before it starts, at a time that does not move, so each host stays
-	// reachable for the whole test.
-	keeper := newTestKeeper(f.store, []string{routingHostA, routingHostB}, routingNow, idleClock{}.After)
+	// The controller's Keeper hears each host and the controller's own name from before it starts, at a time that does not
+	// move, so each host stays reachable for the whole test.
+	keeper := newTestKeeper(
+		f.store,
+		[]string{routingHostA, routingHostB, routingController},
+		routingNow,
+		idleClock{}.After,
+	)
 	reportHeartbeat(t, keeper, routingHostA)
 	reportHeartbeat(t, keeper, routingHostB)
+	reportHeartbeat(t, keeper, routingController)
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	opts, err := parseFlags([]string{
@@ -696,6 +702,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	f.cancel = cancel
+	runNodeOn(t, keeper, routingController, opts, getenv)
 	host, err := startSessions(ctx, opts, routingController, f.store, &recordingRouter{}, nil, logger, getenv)
 	if err != nil {
 		cancel()
@@ -1126,11 +1133,6 @@ type routingSite struct {
 func routingLocalSites() []routingSite {
 	return []routingSite{
 		{
-			file:    "cmd/orreryd/hosts.go",
-			snippet: "routed := hostexec.Map{hostName: opts.wrapHost(hostName, hostexec.NewLocal())}",
-			work:    "the controller's own host, which serves the work whose host is the controller",
-		},
-		{
 			file:    "cmd/orreryd/main.go",
 			snippet: "hostexec.NewLocal(), os.Environ(), stateDir,",
 			work:    "the controller's probe of the Gradle environment its own children build under",
@@ -1139,11 +1141,6 @@ func routingLocalSites() []routingSite {
 			file:    "internal/enginehost/contractstates.go",
 			snippet: "fetchOriginHead(ctx, hostexec.NewLocal(), repository)",
 			work:    "the contract stage's fetch of origin, which runs on the controller",
-		},
-		{
-			file:    "internal/enginehost/manager.go",
-			snippet: "hostexec.NewLocal(), // serves the controller's own work",
-			work:    "the files that the controller's own sessions read agents from",
 		},
 	}
 }

@@ -107,34 +107,38 @@ func (k *Keeper) heartbeat(ctx context.Context, host string, hb *fleetv1.Heartbe
 	return k.syncListing(ctx, host, hb.GetPanes(), now)
 }
 
-// paneReport records one pane of host after a change. The pane is stored in the host's heartbeat and as its pane row,
-// and its transition, when it has one, goes to Config.Transitions once the row is stored. A pane with no orrery id is
-// refused, since its row would have no key.
+// paneReport records one pane of host after a change. The pane is stored in the host's heartbeat and as its pane row.
+// Its transition, when it has one, goes to Config.Transitions whether or not the row was stored, since a node does not
+// retry a failed report and the transition would otherwise be lost; the next heartbeat rewrites the row. A store error
+// is returned after that. A pane with no orrery id is refused, since its row would have no key.
 func (k *Keeper) paneReport(ctx context.Context, host string, report *fleetv1.PaneReport) error {
 	snapshot := snapshotOf(report.GetPane())
 	if snapshot.ID == "" {
 		return fmt.Errorf("report of %s: pane %s has no orrery id", host, snapshot.Pane)
 	}
-	if err := k.storePane(ctx, host, report.GetPane(), snapshot, k.cfg.Now()); err != nil {
-		return err
-	}
+	storeErr := k.storePane(ctx, host, report.GetPane(), snapshot, k.cfg.Now())
 	if transition := report.GetTransition(); transition != nil && k.cfg.Transitions != nil {
 		k.cfg.Transitions(host, node.PaneEvent{Pane: &snapshot, Transition: transitionOf(transition)})
 	}
-	return nil
+	return storeErr
 }
 
 // storePane stores pane, of host, in the host's stored heartbeat, heard now, and then as the pane's row. The listing
 // replaces the entry whose orrery id is snapshot's, or gains the pane when no entry has that id. A host that has never
-// reported starts a heartbeat whose listing is the pane alone.
+// reported starts a heartbeat whose listing is the pane alone. Such a listing carries no protocol that a heartbeat of the
+// host reported, so it holds the protocol at ProtocolVersion: a pane report never makes a host behind, and the host's first
+// heartbeat sets its real protocol.
 func (k *Keeper) storePane(
 	ctx context.Context, host string, pane *fleetv1.HostPane, snapshot node.PaneSnapshot, now time.Time,
 ) error {
 	k.reports.Lock()
 	defer k.reports.Unlock()
-	hb, _, err := k.storedHeartbeat(ctx, host)
+	hb, heard, err := k.storedHeartbeat(ctx, host)
 	if err != nil {
 		return err
+	}
+	if heard.IsZero() {
+		hb.Protocol = ProtocolVersion
 	}
 	hb.Panes = replacePane(hb.Panes, snapshot.ID, pane)
 	data, err := proto.Marshal(hb)
@@ -170,6 +174,22 @@ func (k *Keeper) storedHeartbeat(ctx context.Context, host string) (*fleetv1.Hea
 		heard = stored.Heard
 	}
 	return hb, heard, nil
+}
+
+// PaneSnapshot returns the newest snapshot of the pane of host whose tmux pane id is pane: its entry in host's stored
+// heartbeat listing, which storePane keeps current as each report arrives, summaries the host wrote after a turn
+// included. It reports false when the listing holds no such pane.
+func (k *Keeper) PaneSnapshot(ctx context.Context, host, pane string) (node.PaneSnapshot, bool, error) {
+	hb, _, err := k.storedHeartbeat(ctx, host)
+	if err != nil {
+		return node.PaneSnapshot{}, false, err
+	}
+	for _, entry := range hb.GetPanes() {
+		if snapshot := snapshotOf(entry); snapshot.Pane == pane {
+			return snapshot, true, nil
+		}
+	}
+	return node.PaneSnapshot{}, false, nil
 }
 
 // storedBehind reports whether host is behind: its stored heartbeat reports a fleet protocol other than ProtocolVersion. It
@@ -249,7 +269,8 @@ func (k *Keeper) syncServer(ctx context.Context, host, server string, panes []st
 }
 
 // snapshotOf returns the node.PaneSnapshot of one HostPane: its tmux server and pane id, its orrery id, its session and
-// window, and the options the store mirrors. A stamp of zero is the empty string, as an unset option is.
+// window, and the options the store mirrors, its working directory among them. A stamp of zero is the empty string, as an
+// unset option is.
 func snapshotOf(entry *fleetv1.HostPane) node.PaneSnapshot {
 	pane := entry.GetPane()
 	return node.PaneSnapshot{
@@ -259,6 +280,7 @@ func snapshotOf(entry *fleetv1.HostPane) node.PaneSnapshot {
 		Session: pane.GetSession(),
 		Window:  int(pane.GetWindow()),
 		Fields: store.Fields{
+			Dir:                 pane.GetCwd(),
 			State:               pane.GetState(),
 			Changed:             stampOf(pane.GetChanged()),
 			Seen:                stampOf(pane.GetSeen()),
@@ -298,6 +320,8 @@ func transitionOf(change *fleetv1.PaneTransition) *node.PaneTransition {
 		LastMessage: change.GetLastMessage(),
 		Failed:      change.GetFailed(),
 		APIError:    change.GetApiError(),
+		Viewed:      change.GetViewed(),
+		ViewError:   change.GetViewError(),
 	}
 }
 

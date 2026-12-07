@@ -10,18 +10,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// GateCostRun is one run of a gate, as the ledger of gate runs keeps it: the project it belongs to, its kind, one of
-// capture, node check or step gate, its argv, what the run measured, its wall-clock run time in microseconds, whether it
-// was killed at its memory cap or its time limit, and when it ended. RunUsec is zero when the run time was not measured.
-type GateCostRun struct {
-	Project, Kind string
-	Argv          []string
-	Cost          GateCost
-	RunUsec       int64
-	Killed        bool
-	Ended         time.Time
-}
-
 // MeasuredDuration is the measured run time of one command of a project's gate runs: its kind, its argv, and the
 // wall-clock run time in microseconds of its latest run that was not killed and has a measured run time.
 type MeasuredDuration struct {
@@ -49,24 +37,6 @@ func (s *Store) MeasuredDurations(ctx context.Context, project string) ([]Measur
 	return durations, nil
 }
 
-// RecordGateCost stores run in the ledger of gate runs.
-func (s *Store) RecordGateCost(ctx context.Context, run GateCostRun) error {
-	argv, err := encodeList(run.Argv)
-	if err != nil {
-		return fmt.Errorf("argv of gate run in project %s: %w", run.Project, err)
-	}
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if insertErr := queries.InsertGateCost(ctx, sqlcgen.InsertGateCostParams{
-			Project: run.Project, Kind: run.Kind, Argv: argv, CpuUsec: run.Cost.CPUUsec,
-			PeakBytes: run.Cost.PeakBytes, RunUsec: run.RunUsec, Killed: boolInt(run.Killed),
-			Ended: run.Ended.Unix(),
-		}); insertErr != nil {
-			return fmt.Errorf("insert gate run in project %s: %w", run.Project, insertErr)
-		}
-		return nil
-	})
-}
-
 // ExpectedGateCost returns the cost and the wall-clock run time in microseconds a gate of project, of kind, that runs
 // argv is expected to have: the cost and run time of the latest run that was not killed, latest by ended and then by id,
 // of the same argv in the same project, of any kind. When there is none, they are those of the latest run that was not
@@ -80,7 +50,7 @@ func (s *Store) ExpectedGateCost(
 		return GateCost{}, 0, false, fmt.Errorf("argv of expected gate cost in project %s: %w", project, err)
 	}
 	stored, err := sqlcgen.New(s.read).ExpectedGateCost(ctx, sqlcgen.ExpectedGateCostParams{
-		Project: project, Argv: encoded, Kind: kind,
+		Repository: project, Argv: encoded, Kind: kind,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return GateCost{}, 0, false, nil
@@ -88,7 +58,7 @@ func (s *Store) ExpectedGateCost(
 	if err != nil {
 		return GateCost{}, 0, false, fmt.Errorf("expected gate cost in project %s: %w", project, err)
 	}
-	return GateCost{CPUUsec: stored.CpuUsec, PeakBytes: stored.PeakBytes}, stored.RunUsec, true, nil
+	return GateCost{CPUUsec: stored.CpuUsec.Int64, PeakBytes: stored.PeakBytes.Int64}, stored.RunUsec, true, nil
 }
 
 // GrantGranted returns when the live grant with id was granted, which is where a gate re-adopted under that grant

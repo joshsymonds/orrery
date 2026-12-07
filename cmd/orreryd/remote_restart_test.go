@@ -365,7 +365,7 @@ func (f *restartFixture) startController(t *testing.T) {
 	opts.orrery = routingController
 	opts.relayWhoIs = routingWhoIs{}
 	opts.nodeClock = f.clock
-	keeper := newTestKeeper(st, []string{routingHostB}, f.now, f.clock.After)
+	keeper := newTestKeeper(st, []string{routingHostB, routingController}, f.now, f.clock.After)
 	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper}
 	f.keeper = keeper
 	logger := slog.New(slog.DiscardHandler)
@@ -373,6 +373,7 @@ func (f *restartFixture) startController(t *testing.T) {
 	f.cancel = cancel
 	var host *sessionHost
 	f.fireWhile(t, func() {
+		runNodeOn(t, keeper, routingController, opts, f.getenv)
 		host, err = startSessions(ctx, opts, routingController, st, &recordingRouter{}, nil, logger, f.getenv)
 	})
 	if err != nil {

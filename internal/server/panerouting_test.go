@@ -283,8 +283,8 @@ func requireRoutedError(t *testing.T, what string, err error, code connect.Code,
 	}
 }
 
-// reportCalls records each report that a routing test's controller makes. A report is noted without blocking, so no
-// report waits on the test.
+// reportCalls records each send that a routing test's controller records. A call is noted without blocking, so no
+// record waits on the test.
 type reportCalls struct {
 	mu    sync.Mutex
 	calls []string
@@ -322,8 +322,8 @@ var _ enginev1connect.PaneSendsClient = routingPaneSends{}
 
 // TestPaneRoutingReachesHost names host b in each routed Panes call on %3. Each unary call acts on b's %3 through b's
 // host loop, which takes it from the controller's inbox, and WatchConversation reaches it through one Hosts.Watch that
-// b's host loop answers. The controller's own %3 keeps its screen, options and seen time. The controller reports no
-// read and no seen time, and records no send, for a call to a remote host.
+// b's host loop answers. The controller's own %3 keeps its screen, options and seen time, and the controller records
+// the one send it forwards to b.
 func TestPaneRoutingReachesHost(t *testing.T) {
 	t.Parallel()
 
@@ -346,16 +346,12 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 	aOptions := routedOptions(t, a, aPane, names...)
 	aScreen := routedScreenOf(t, a, aPane)
 
-	reports := &reportCalls{}
+	sends := &reportCalls{}
 	rig := newPaneWorkRig(t)
 	rig.startHost(t, b)
 	rig.awaitHost(t)
 	client := routingClient(t, a, server.Config{
-		Hosts:      []string{routingHost},
-		Fleet:      rig.fleet,
-		ReportSeen: func(pane string, _ int64) error { reports.note("seen " + pane); return nil },
-		ReportRead: func(pane string, _ int64) { reports.note("read " + pane) },
-		PaneSends:  routingPaneSends{calls: reports},
+		Hosts: []string{routingHost}, Fleet: rig.fleet, PaneSends: routingPaneSends{calls: sends},
 	})
 
 	if _, err := client.SendText(ctx, connect.NewRequest(&orreryv1.SendTextRequest{
@@ -455,8 +451,9 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 	}
 	pqAssertQuiet(t, a, aPane, aFile)
 
-	if calls := reports.noted(); len(calls) != 0 {
-		t.Fatalf("the controller reports %v for calls to host %s, want none", calls, routingHost)
+	if calls := sends.noted(); !slices.Equal(calls, []string{"send to " + routingPane}) {
+		t.Fatalf("the controller records %v for the calls to host %s, want the one send to %s",
+			calls, routingHost, routingPane)
 	}
 
 	_, hostHandler := server.HostPanesHandler(server.HostPanesConfig{Tmux: b, Host: routingHost, NewTimer: neverTimer})
@@ -580,9 +577,8 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 		routedWatchError(t.Context(), noFleet, routingHost), connect.CodeUnavailable, "no fleet client")
 }
 
-// TestPaneRoutingNoHost makes each routed Panes call without naming a host. With no other host configured, the
-// controller serves the call on its own host, and lists its panes under its own name. Once an agent is configured, each
-// such call fails invalid_argument, and the controller's own host is still named.
+// TestPaneRoutingNoHost makes each routed Panes call without naming a host. Each such call fails invalid_argument, and
+// the controller's own host is still named: its call reaches the controller's node, which answers with its own pane.
 func TestPaneRoutingNoHost(t *testing.T) {
 	t.Parallel()
 
@@ -590,24 +586,8 @@ func TestPaneRoutingNoHost(t *testing.T) {
 	a := newTmuxServer(t)
 	aPane, aFile := startRoutingPane(t, a, routingController)
 	rig := newPaneWorkRig(t)
-
-	alone := routingClient(t, a, server.Config{})
-	screen, err := alone.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{Pane: routingPane}))
-	if err != nil {
-		t.Fatalf("Screen of %s naming no host: %v", routingPane, err)
-	}
-	if shown := string(screen.Msg.GetScreen()); !strings.Contains(shown, "synthetic screen of "+routingController) {
-		t.Fatalf("Screen of %s naming no host = %q, want the screen of a", routingPane, shown)
-	}
-	listed, err := alone.List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	for _, pane := range listed.Msg.GetPanes() {
-		if pane.GetId() == routingPane && pane.GetHost() != routingController {
-			t.Fatalf("List names %s with host %q, want %q", routingPane, pane.GetHost(), routingController)
-		}
-	}
+	startControllerNode(t, rig, routingPanes{handler: rigPanesHandler(t, a, routingController)})
+	awaitControllerNode(t, rig)
 
 	withAgent := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 	for _, call := range routedCalls() {
@@ -616,9 +596,20 @@ func TestPaneRoutingNoHost(t *testing.T) {
 	}
 	pqAssertQuiet(t, a, aPane, aFile)
 
-	if _, err = withAgent.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{
+	screen, err := withAgent.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{
 		Pane: routingPane, Host: routingController,
-	})); err != nil {
+	}))
+	if err != nil {
 		t.Fatalf("Screen of %s naming the controller's host %s: %v", routingPane, routingController, err)
 	}
+	if shown := string(screen.Msg.GetScreen()); !strings.Contains(shown, "synthetic screen of "+routingController) {
+		t.Fatalf("Screen of %s naming the controller's host = %q, want the screen of a", routingPane, shown)
+	}
+}
+
+// rigPanesHandler returns the handler that serves the panes of host over tmux, as HostPanesHandler serves a node's.
+func rigPanesHandler(t *testing.T, tmux *tmuxctl.Client, host string) http.Handler {
+	t.Helper()
+	_, handler := server.HostPanesHandler(server.HostPanesConfig{Tmux: tmux, Host: host, NewTimer: neverTimer})
+	return handler
 }

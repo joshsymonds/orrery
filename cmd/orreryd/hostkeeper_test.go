@@ -12,8 +12,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/notice"
 )
 
-// TestUpdateOrreryKeeperReadsHostsToml checks that the keeper newHostKeeper builds answers each remote host that the
-// hosts file under XDG_CONFIG_HOME lists, before that host has reported anything, with heard 0.
+// TestUpdateOrreryKeeperReadsHostsToml checks that the keeper newHostKeeper builds answers the controller's own name, as
+// one of its hosts, and each remote host that the hosts file under XDG_CONFIG_HOME lists, before that host has reported
+// anything, with heard 0.
 func TestUpdateOrreryKeeperReadsHostsToml(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -47,11 +48,13 @@ func TestUpdateOrreryKeeperReadsHostsToml(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Hosts: %v", err)
 	}
-	want := []*fleetv1.HostRecord{{Name: "synthetic-remote"}}
+	want := []*fleetv1.HostRecord{{Name: noticeHostController}, {Name: "synthetic-remote"}}
 	if len(hosts) != len(want) {
 		t.Fatalf("Hosts = %v, want %v", hosts, want)
 	}
-	if !proto.Equal(hosts[0], want[0]) {
-		t.Errorf("Hosts[0] = %v, want %v: heard 0 before the host has reported", hosts[0], want[0])
+	for i := range want {
+		if !proto.Equal(hosts[i], want[i]) {
+			t.Errorf("Hosts[%d] = %v, want %v: heard 0 before the host has reported", i, hosts[i], want[i])
+		}
 	}
 }

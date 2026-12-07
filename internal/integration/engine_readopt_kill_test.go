@@ -13,8 +13,10 @@ import (
 	"syscall"
 	"testing"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // The tests in this file kill orreryd with SIGKILL while a turn's lines are not yet stored, or while a prompt is sent or
@@ -205,17 +207,27 @@ func promptsStoredWith(t *testing.T, history store.EngineHistory, prefix string)
 }
 
 // startUnstoredTurn sends prompt to session id with its holder paused and the store write-locked, so the lines the turn
-// writes reach the holder's spool but not the store. The holder resumes once the lock is held, and the call returns when
-// the holder's spool holds marker. It fails unless the store holds no block whose text starts with prefix, the turn's
-// blocks, at that point. It returns the say process and the function that releases the lock. The release is not
-// registered at cleanup: the lock's release needs the test's context, which ends before cleanups run.
+// writes reach the holder's spool but not the store. On a fleet host the prompt reaches the holder through a Write that is
+// stored as an item of the controller's inbox, so the lock is taken once the node has taken that Write: a lock taken before
+// the Write is queued would keep it out of the inbox, and the prompt would never reach the holder. The holder resumes once
+// the lock is held, and the call returns when the holder's spool holds marker. It fails unless the store holds no block
+// whose text starts with prefix, the turn's blocks, at that point. It returns the say process and the function that releases
+// the lock. The release is not registered at cleanup: the lock's release needs the test's context, which ends before cleanups
+// run.
 func startUnstoredTurn(
 	t *testing.T, f *engineFixture, id, holderDir, prompt, prefix, marker string,
 ) (*orreryProcess, func()) {
 	t.Helper()
+	inbox, err := store.Open(t.Context(), f.dbPath, storetest.NoSync())
+	if err != nil {
+		t.Fatalf("open store for the controller's inbox: %v", err)
+	}
+	t.Cleanup(func() { inbox.Close() })
+	before := newestWriteID(t, inbox)
 	resume := pauseHolder(t, holderPID(t, holderDir))
 	say := startBinary(t, "orrery", f.env, "session", "say", id, prompt)
 	f.waitForEvent(t, id, store.EventEnginePrompt, fmt.Sprintf(`"text":"%s"`, prompt))
+	waitUntil(t, func() bool { return writeTakenAfter(t, inbox, before) })
 	release := holdWriteLock(t, f.dbPath)
 	resume()
 	waitForOutput(t, holderDir, marker)
@@ -223,6 +235,35 @@ func startUnstoredTurn(
 		t.Fatalf("store holds %q of the %s turn before the kill, want none", got, prompt)
 	}
 	return say, release
+}
+
+// newestWriteID returns the id of the newest Write item in the inbox of the controller's host, or 0 when there is none.
+func newestWriteID(t *testing.T, st *store.Store) int64 {
+	t.Helper()
+	items, err := st.InboxItemsOfKind(t.Context(), testHost, fleetv1.WorkKind_WORK_KIND_WRITE)
+	if err != nil {
+		t.Fatalf("list Write items of %s: %v", testHost, err)
+	}
+	var newest int64
+	for _, item := range items {
+		newest = max(newest, item.ID)
+	}
+	return newest
+}
+
+// writeTakenAfter reports whether a Write item of the controller's host, newer than before, has been taken by its node.
+func writeTakenAfter(t *testing.T, st *store.Store, before int64) bool {
+	t.Helper()
+	items, err := st.InboxItemsOfKind(t.Context(), testHost, fleetv1.WorkKind_WORK_KIND_WRITE)
+	if err != nil {
+		t.Fatalf("list Write items of %s: %v", testHost, err)
+	}
+	for _, item := range items {
+		if item.ID > before && !item.Taken.IsZero() {
+			return true
+		}
+	}
+	return false
 }
 
 // holderPID returns the pid of the holder that runs a session, from the pids record in its holder directory.

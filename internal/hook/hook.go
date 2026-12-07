@@ -96,11 +96,6 @@ func ReportSeen(socketPath, pane string, seen int64) error {
 	return sendReport(socketPath, protocol.HookFrame{TmuxPane: pane, Seen: seen})
 }
 
-// ReportRead tells orreryd that the phone read pane at read. It shares ReportSeen's nil and error rules.
-func ReportRead(socketPath, pane string, read int64) error {
-	return sendReport(socketPath, protocol.HookFrame{TmuxPane: pane, Read: read})
-}
-
 // ReportInput tells orreryd that the web view had input at input, in unix seconds, and that it views view. A zero view
 // names no key. It shares ReportSeen's nil and error rules.
 func ReportInput(socketPath string, input int64, view protocol.ViewKey) error {

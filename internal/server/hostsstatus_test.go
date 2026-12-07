@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -20,8 +19,6 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -32,8 +29,9 @@ const (
 	// routingController names their controller, as hosts.toml's top-level name.
 	statusHostB = "b"
 	statusHostC = "c"
-	// statusLocalLoad and statusLocalMemory are the controller's load and memory. Each host's load and memory differ
-	// from the controller's and from each other's, so an entry that carries another host's values fails the test.
+	// statusLocalLoad and statusLocalMemory are the controller's load and memory, in its stored health. Each host's load
+	// and memory differ from the controller's and from each other's, so an entry that carries another host's values
+	// fails the test.
 	statusLocalLoad   = 25.5
 	statusLocalMemory = 61.25
 	statusBLoad       = 150.5
@@ -48,20 +46,17 @@ const (
 	reportStaleUnix = reportUnix - 61
 )
 
-// statusNow is the clock of a status command's runner. The tests read the command once, so its time never moves.
-func statusNow() time.Time {
-	return time.Time{}
-}
-
 // reportNow is the controller's clock in the tests of stored host reports, which reads reportUnix.
 func reportNow() time.Time {
 	return time.Unix(reportUnix, 0)
 }
 
-// statusLocal returns a LocalLoad that reads statusLocalLoad and statusLocalMemory, the controller's load and memory.
-func statusLocal() func() (node.Load, error) {
-	return func() (node.Load, error) {
-		return node.Load{LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory}, nil
+// controllerReport returns the stored report of the controller, routingController, heard at reportUnix with the folders
+// given. Its health carries statusLocalLoad and statusLocalMemory, the controller's load and memory.
+func controllerReport(folders ...string) storedReport {
+	return storedReport{
+		host: routingController, heard: time.Unix(reportUnix, 0), heartbeat: statusHeartbeat(folders...),
+		load: statusLocalLoad, memory: statusLocalMemory,
 	}
 }
 
@@ -318,8 +313,8 @@ func (c *statusClock) Advance(d time.Duration) {
 }
 
 // TestHostsStatusListsEveryHost answers Host.Status over a controller and two hosts.toml hosts whose reports are
-// stored, each heard within a minute. The controller's entry carries the load LocalLoad reads. Each host's entry
-// carries the load and memory it last reported and the unix second it was heard at, and reads reachable.
+// stored, each heard within a minute. The controller's entry carries the load and memory of its stored health. Each
+// host's entry carries the load and memory it last reported and the unix second it was heard at, and reads reachable.
 func TestHostsStatusListsEveryHost(t *testing.T) {
 	t.Parallel()
 	file := loadHostsFile(t, routingController, []hosts.Host{
@@ -327,22 +322,22 @@ func TestHostsStatusListsEveryHost(t *testing.T) {
 		{Name: statusHostC, Address: refusedAddress(t)},
 	})
 	path := seedReports(t,
+		controllerReport(),
 		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
 			heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory},
 		storedReport{host: statusHostC, heard: time.Unix(reportUnix, 0),
 			heartbeat: statusHeartbeat(), load: statusCLoad, memory: statusCMemory},
 	)
 	handler := statusHandler(t, server.Config{
-		HostName:   routingController,
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(),
-		Hosts:      statusHostNames(file),
-		Sessions:   store.NewReader(path),
-		Now:        reportNow,
+		HostName: routingController,
+		Hosts:    statusHostNames(file),
+		Sessions: store.NewReader(path),
+		Now:      reportNow,
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
+		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
+			Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
 		{Name: statusHostC, LoadPercent: statusCLoad, MemoryPercent: statusCMemory, Heard: reportUnix, Reachable: true},
 	}, statusEntries(t, handler))
@@ -358,40 +353,39 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 		{Name: statusHostC, Address: refusedAddress(t)},
 	})
 	path := seedReports(t,
+		controllerReport(),
 		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
 			heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory},
 		storedReport{host: statusHostC, heard: time.Unix(reportStaleUnix, 0),
 			heartbeat: statusHeartbeat(), load: statusCLoad, memory: statusCMemory},
 	)
 	handler := statusHandler(t, server.Config{
-		HostName:   routingController,
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(),
-		Hosts:      statusHostNames(file),
-		Sessions:   store.NewReader(path),
-		Now:        reportNow,
+		HostName: routingController,
+		Hosts:    statusHostNames(file),
+		Sessions: store.NewReader(path),
+		Now:      reportNow,
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
+		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
+			Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
 		{Name: statusHostC, LoadPercent: statusCLoad, MemoryPercent: statusCMemory, Heard: reportStaleUnix},
 	}, statusEntries(t, handler))
 }
 
-// TestHostsStatusLocalLoadFails answers Host.Status over a controller whose own load cannot be read. The controller
-// still answers, unreachable, with both percents 0.
-func TestHostsStatusLocalLoadFails(t *testing.T) {
+// TestHostsStatusControllerWithoutHealth answers Host.Status over a controller that has stored no health. The
+// controller reads as a listed host with no health does: unreachable, with both percents 0, and no stats, since no
+// health gave any.
+func TestHostsStatusControllerWithoutHealth(t *testing.T) {
 	t.Parallel()
 	handler := statusHandler(t, server.Config{
-		HostName:   routingController,
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad: func() (node.Load, error) {
-			return node.Load{}, errors.New("synthetic load failure")
-		},
+		HostName: routingController,
+		Sessions: store.NewReader(seedReports(t)),
+		Now:      reportNow,
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController},
+		{Name: routingController, StatsUnread: "no health received"},
 	}, statusEntries(t, handler))
 }

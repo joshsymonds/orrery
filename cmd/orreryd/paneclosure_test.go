@@ -9,18 +9,20 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/haikuprompt"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
-// Synthetic values only; no test reaches the real claude binary, tmux or a store file.
+// Synthetic values only; no test reaches the real claude binary, a tmux server or a store file.
 const (
 	closurePaneID    = "example-pane-id"
 	closureChanged   = "1700000123"
@@ -47,12 +49,16 @@ type closureCall struct {
 type closureCaller struct {
 	reply json.RawMessage
 	err   error
+	// mu guards calls, which the closure checks of concurrent transitions append to.
+	mu    sync.Mutex
 	calls []closureCall
 }
 
 func (c *closureCaller) CallVia(
 	_ context.Context, baseURL, _ string, env map[string]string, _, input string,
 ) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.calls = append(c.calls, closureCall{baseURL: baseURL, env: env, input: input})
 	return c.reply, c.err
 }
@@ -65,31 +71,37 @@ type closureWrite struct {
 
 // closureWriter is a verdict writer that records each write.
 type closureWriter struct {
+	// mu guards writes, which the closure checks of concurrent transitions append to.
+	mu     sync.Mutex
 	writes []closureWrite
 }
 
 func (w *closureWriter) SetClosureVerdict(_ context.Context, verdict store.ClosureVerdict, at time.Time) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.writes = append(w.writes, closureWrite{verdict: verdict, at: at})
 	return nil
 }
 
-// closureKeys returns a pane-key read that answers id and changed, and err.
-func closureKeys(id, changed string, err error) paneKeyReader {
-	return func(context.Context, tmuxctl.Server, string) (string, string, error) {
-		return id, changed, err
-	}
+// closureSnapshot is the snapshot the controller's node holds of a done pane whose store id is id and whose change time
+// is changed. The closure check reads the pane's key from it.
+func closureSnapshot(id, changed string) node.PaneSnapshot {
+	snapshot := controllerSnapshot(closurePaneID, protocol.StateDone)
+	snapshot.ID = id
+	snapshot.Fields.Changed = changed
+	return snapshot
 }
 
-// closureRelay returns a relay that judges through caller, reads each pane's key through keys, reads the stamps under
-// home and writes its verdicts to writer. A nil writer leaves the relay with no store.
-func closureRelay(home string, caller closurejudge.Caller, keys paneKeyReader, writer verdictStore) *relay {
+// closureRelay returns a relay that judges through caller, reads the stamps under home, and writes its verdicts to
+// writer. A nil writer leaves the relay with no store. The controller's files are the local ones.
+func closureRelay(home string, caller closurejudge.Caller, writer verdictStore) *relay {
 	r := &relay{
 		home:     home,
 		logger:   slog.New(slog.DiscardHandler),
 		closures: closurejudge.New(caller, nil),
-		paneKeys: keys,
 		now:      func() time.Time { return time.Unix(closureNow, 0) },
 	}
+	r.hostFiles.set(hostexec.Map{paneHost: hostexec.NewLocal()})
 	if writer != nil {
 		r.verdicts.Store(&writer)
 	}
@@ -108,12 +120,13 @@ func closureTranscript(t *testing.T, dir string) string {
 	return path
 }
 
-// closureTransition is a transition of a pane to state in cwd through the base URL frameURL, whose turn's transcript
-// is transcript and whose last assistant message is the final message.
+// closureTransition is a transition of the controller's pane to state in cwd through the base URL frameURL, whose turn's
+// transcript is transcript and whose last assistant message is the final message.
 func closureTransition(t *testing.T, state protocol.State, cwd, frameURL, transcript string) daemon.Transition {
 	t.Helper()
 	return daemon.Transition{
 		PaneID:      closurePaneID,
+		Host:        paneHost,
 		To:          state,
 		Cwd:         cwd,
 		BaseURL:     frameURL,
@@ -132,14 +145,11 @@ func closurePlainCwd(t *testing.T, home string) string {
 	return cwd
 }
 
-// awaitClosure starts the closure check of tr on r and waits for it to end. It fails when the check starts nothing.
-func awaitClosure(t *testing.T, r *relay, tr daemon.Transition) {
+// awaitClosure starts the closure check of tr on r, reading the pane's key from snapshot, and waits for it to end.
+func awaitClosure(t *testing.T, r *relay, tr daemon.Transition, snapshot node.PaneSnapshot) {
 	t.Helper()
-	done := r.checkClosure(t.Context(), tr)
-	if done == nil {
-		t.Fatalf("checkClosure(%s) started no check", tr.To)
-	}
-	<-done
+	r.checkRemoteClosure(t.Context(), tr, snapshot)
+	r.closing.Wait()
 }
 
 // TestInboxClosureJudgeDoneSessionGetsOneCallAndStoredVerdict checks that a pane's transition to done makes exactly one
@@ -150,10 +160,10 @@ func TestInboxClosureJudgeDoneSessionGetsOneCallAndStoredVerdict(t *testing.T) {
 	home := t.TempDir()
 	caller := &closureCaller{reply: json.RawMessage(closureReply)}
 	writer := &closureWriter{}
-	r := closureRelay(home, caller, closureKeys(closurePaneID, closureChanged, nil), writer)
+	r := closureRelay(home, caller, writer)
 
 	awaitClosure(t, r, closureTransition(t, protocol.StateDone, closurePlainCwd(t, home), "",
-		closureTranscript(t, t.TempDir())))
+		closureTranscript(t, t.TempDir())), closureSnapshot(closurePaneID, closureChanged))
 
 	if len(caller.calls) != 1 {
 		t.Fatalf("closure calls = %d, want 1", len(caller.calls))
@@ -188,10 +198,10 @@ func TestInboxClosureJudgeFailedCallStoresNothing(t *testing.T) {
 	home := t.TempDir()
 	caller := &closureCaller{err: errClosureCall}
 	writer := &closureWriter{}
-	r := closureRelay(home, caller, closureKeys(closurePaneID, closureChanged, nil), writer)
+	r := closureRelay(home, caller, writer)
 
 	awaitClosure(t, r, closureTransition(t, protocol.StateDone, closurePlainCwd(t, home), "",
-		closureTranscript(t, t.TempDir())))
+		closureTranscript(t, t.TempDir())), closureSnapshot(closurePaneID, closureChanged))
 
 	if len(caller.calls) != 1 {
 		t.Fatalf("closure calls = %d, want 1", len(caller.calls))
@@ -218,12 +228,18 @@ func TestInboxClosureJudgeWorkingOrWaitingSessionMakesNoCall(t *testing.T) {
 			home := t.TempDir()
 			caller := &closureCaller{reply: json.RawMessage(closureReply)}
 			writer := &closureWriter{}
-			r := closureRelay(home, caller, closureKeys(closurePaneID, closureChanged, nil), writer)
+			sinks := newPaneSinks(closureNow, true)
+			hub := newNoticeHostRelay(t, sinks, sinks)
+			hub.home = home
+			hub.closures = closurejudge.New(caller, nil)
+			hub.hostFiles.set(hostexec.Map{paneHost: hostexec.NewLocal()})
+			var verdicts verdictStore = writer
+			hub.verdicts.Store(&verdicts)
 
 			tr := closureTransition(t, tc.state, closurePlainCwd(t, home), "", closureTranscript(t, t.TempDir()))
-			if done := r.checkClosure(t.Context(), tr); done != nil {
-				t.Fatalf("checkClosure(%s) started a check, want none", tc.state)
-			}
+			hub.observeRemote(t.Context(), paneHost, controllerEvent(tr))
+			hub.closing.Wait()
+			hub.router.Wait()
 			if len(caller.calls) != 0 {
 				t.Errorf("closure calls = %d, want none", len(caller.calls))
 			}
@@ -240,10 +256,10 @@ func TestInboxClosureJudgeWithoutStoreMakesNoCall(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	caller := &closureCaller{reply: json.RawMessage(closureReply)}
-	r := closureRelay(home, caller, closureKeys(closurePaneID, closureChanged, nil), nil)
+	r := closureRelay(home, caller, nil)
 
 	awaitClosure(t, r, closureTransition(t, protocol.StateDone, closurePlainCwd(t, home), "",
-		closureTranscript(t, t.TempDir())))
+		closureTranscript(t, t.TempDir())), closureSnapshot(closurePaneID, closureChanged))
 
 	if len(caller.calls) != 0 {
 		t.Errorf("closure calls = %d, want none with no store", len(caller.calls))
@@ -251,21 +267,20 @@ func TestInboxClosureJudgeWithoutStoreMakesNoCall(t *testing.T) {
 }
 
 // TestInboxClosureJudgeUnkeyedOrUnreadablePaneMakesNoCall checks that a pane with no id, a change time that does not
-// parse, a key read that fails or a transcript that cannot be read stores nothing and makes no call.
+// parse, or a transcript that cannot be read stores nothing and makes no call.
 func TestInboxClosureJudgeUnkeyedOrUnreadablePaneMakesNoCall(t *testing.T) {
 	t.Parallel()
 	transcript := closureTranscript(t, t.TempDir())
 	missing := filepath.Join(t.TempDir(), "missing.jsonl")
 	tests := []struct {
 		name       string
-		keys       paneKeyReader
+		snapshot   node.PaneSnapshot
 		transcript string
 	}{
-		{"empty id", closureKeys("", closureChanged, nil), transcript},
-		{"changed does not parse", closureKeys(closurePaneID, "not-a-time", nil), transcript},
-		{"changed empty", closureKeys(closurePaneID, "", nil), transcript},
-		{"key read fails", closureKeys("", "", errClosureCall), transcript},
-		{"transcript unreadable", closureKeys(closurePaneID, closureChanged, nil), missing},
+		{"empty id", closureSnapshot("", closureChanged), transcript},
+		{"changed does not parse", closureSnapshot(closurePaneID, "not-a-time"), transcript},
+		{"changed empty", closureSnapshot(closurePaneID, ""), transcript},
+		{"transcript unreadable", closureSnapshot(closurePaneID, closureChanged), missing},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -273,9 +288,10 @@ func TestInboxClosureJudgeUnkeyedOrUnreadablePaneMakesNoCall(t *testing.T) {
 			home := t.TempDir()
 			caller := &closureCaller{reply: json.RawMessage(closureReply)}
 			writer := &closureWriter{}
-			r := closureRelay(home, caller, tc.keys, writer)
+			r := closureRelay(home, caller, writer)
 
-			awaitClosure(t, r, closureTransition(t, protocol.StateDone, closurePlainCwd(t, home), "", tc.transcript))
+			awaitClosure(t, r, closureTransition(t, protocol.StateDone, closurePlainCwd(t, home), "", tc.transcript),
+				tc.snapshot)
 
 			if len(caller.calls) != 0 {
 				t.Errorf("closure calls = %d, want none", len(caller.calls))
@@ -295,10 +311,10 @@ func TestInboxClosureStampStampedPaneCallsWithStampAccount(t *testing.T) {
 	stamped := judgeStampFolder(t, home, "work/attain",
 		`{"env":{"ANTHROPIC_BASE_URL":"`+judgeStampURL+`","CTX_EXAMPLE":"example"}}`)
 	caller := &closureCaller{reply: json.RawMessage(closureReply)}
-	r := closureRelay(home, caller, closureKeys(closurePaneID, closureChanged, nil), &closureWriter{})
+	r := closureRelay(home, caller, &closureWriter{})
 
 	awaitClosure(t, r, closureTransition(t, protocol.StateDone, judgeStampCwd(t, stamped), judgeStampFrame,
-		closureTranscript(t, t.TempDir())))
+		closureTranscript(t, t.TempDir())), closureSnapshot(closurePaneID, closureChanged))
 
 	if len(caller.calls) != 1 {
 		t.Fatalf("closure calls = %d, want 1", len(caller.calls))
@@ -319,10 +335,10 @@ func TestInboxClosureStampUnstampedPaneCallsWithFrameURL(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	caller := &closureCaller{reply: json.RawMessage(closureReply)}
-	r := closureRelay(home, caller, closureKeys(closurePaneID, closureChanged, nil), &closureWriter{})
+	r := closureRelay(home, caller, &closureWriter{})
 
 	awaitClosure(t, r, closureTransition(t, protocol.StateDone, closurePlainCwd(t, home), judgeStampFrame,
-		closureTranscript(t, t.TempDir())))
+		closureTranscript(t, t.TempDir())), closureSnapshot(closurePaneID, closureChanged))
 
 	if len(caller.calls) != 1 {
 		t.Fatalf("closure calls = %d, want 1", len(caller.calls))
@@ -344,10 +360,10 @@ func TestInboxClosureStampUnreadableStampMakesNoCall(t *testing.T) {
 	stamped := judgeStampFolder(t, home, "work/attain", `{"env": not json`)
 	caller := &closureCaller{reply: json.RawMessage(closureReply)}
 	writer := &closureWriter{}
-	r := closureRelay(home, caller, closureKeys(closurePaneID, closureChanged, nil), writer)
+	r := closureRelay(home, caller, writer)
 
 	awaitClosure(t, r, closureTransition(t, protocol.StateDone, judgeStampCwd(t, stamped), judgeStampFrame,
-		closureTranscript(t, t.TempDir())))
+		closureTranscript(t, t.TempDir())), closureSnapshot(closurePaneID, closureChanged))
 
 	if len(caller.calls) != 0 {
 		t.Errorf("closure calls = %d, want none under an unreadable stamp", len(caller.calls))

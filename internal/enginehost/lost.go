@@ -48,12 +48,13 @@ func unattachableClass(row store.EngineRow) lossClass {
 }
 
 // drainOrLose settles the session of row, whose holder the adoption found ended on its host, with holderErr, the word the
-// adoption carries (see readoptHolder). A holder on this machine is drained as drainGone drains it. On a remote host the
-// host's word decides, and nothing is read over a holder link: a holder the host reports gone, or with no exit record, is
-// recorded lost, as lossOf says. It reports whether the row was settled.
+// adoption carries (see readoptHolder). A host that keeps its holders' spools on this machine (see spoolHost) drains its
+// holder as drainGone drains it. On any other host the host's word decides, and nothing is read over a holder link: a
+// holder the host reports gone, or with no exit record, is recorded lost, as lossOf says. It reports whether the row was
+// settled.
 func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow, holderErr error) bool {
 	place, err := m.hostOf(row)
-	if err != nil || place.name == m.hostName {
+	if err != nil || readsSpools(place.host) {
 		return m.drainGone(ctx, row)
 	}
 	// The record path runs to the end. The adoption's ctx may have ended while the settled follow's lines were read, and a

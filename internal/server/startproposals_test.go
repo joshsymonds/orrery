@@ -54,32 +54,34 @@ cat "$D/reply"
 }
 
 // startProposeServer returns the guarded handler of a Propose test, and the path the fake claude writes its stdin to.
-// The controller is routingController, with its folders under root and its load proposeControllerLoad. Host b is
-// routingHost, heard now, with the folders bFolders in its stored report and the load proposeHostLoad in its health.
-// Host c, proposeUnreachable, was last heard 61 s before now, with a folder in its stored report and a load in its
-// health. The fake claude prints reply.
-func startProposeServer(t *testing.T, root string, bFolders []string, reply string) (http.Handler, string) {
+// The controller is routingController, heard now, with the folders aFolders in its stored heartbeat and its load
+// proposeControllerLoad in its health. Host b is routingHost, heard now, with the folders bFolders in its stored report
+// and the load proposeHostLoad in its health. Host c, proposeUnreachable, was last heard 61 s before now, with a folder
+// in its stored report and a load in its health. The fake claude prints reply.
+func startProposeServer(t *testing.T, root string, aFolders, bFolders []string, reply string) (http.Handler, string) {
 	t.Helper()
 	claude, stdin := installProposeClaude(t, reply)
 	tmux := newTmuxClient(t)
 	cfg := open.Config{Tmux: tmux, Claude: claude, Root: root, Home: t.TempDir()}
+	aLoad := proposeControllerLoad()
 	bLoad := proposeHostLoad()
 	path := seedReports(t,
+		storedReport{host: routingController, heard: time.Unix(reportUnix, 0),
+			heartbeat: statusHeartbeat(aFolders...), load: aLoad.LoadPercent, memory: aLoad.MemoryPercent},
 		storedReport{host: routingHost, heard: time.Unix(reportUnix, 0),
 			heartbeat: statusHeartbeat(bFolders...), load: bLoad.LoadPercent, memory: bLoad.MemoryPercent},
 		storedReport{host: proposeUnreachable, heard: time.Unix(reportStaleUnix, 0),
 			heartbeat: statusHeartbeat("/stale/dir-c1"), load: statusCLoad, memory: statusCMemory},
 	)
 	handler, err := server.New(server.Config{
-		Logins:    []string{allowedLogin},
-		Tmux:      tmux,
-		Push:      newPushStore(t),
-		Picker:    func() (open.Config, error) { return cfg, nil },
-		HostName:  routingController,
-		LocalLoad: func() (node.Load, error) { return proposeControllerLoad(), nil },
-		Hosts:     []string{routingHost, proposeUnreachable},
-		Sessions:  store.NewReader(path),
-		Now:       reportNow,
+		Logins:   []string{allowedLogin},
+		Tmux:     tmux,
+		Push:     newPushStore(t),
+		Picker:   func() (open.Config, error) { return cfg, nil },
+		HostName: routingController,
+		Hosts:    []string{routingHost, proposeUnreachable},
+		Sessions: store.NewReader(path),
+		Now:      reportNow,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -130,7 +132,7 @@ func TestStartProposalsReachableHostsOnly(t *testing.T) {
 	controllerDir := filepath.Join(root, "dir-a1")
 	hostDir := filepath.Join(t.TempDir(), "dir-b1")
 	mkdirAt(t, controllerDir)
-	handler, stdin := startProposeServer(t, root, []string{hostDir}, "a "+controllerDir+"\n")
+	handler, stdin := startProposeServer(t, root, []string{controllerDir}, []string{hostDir}, "a "+controllerDir+"\n")
 
 	if _, err := propose(t, handler, "example text"); err != nil {
 		t.Fatalf("Picker.Propose: %v", err)
@@ -166,7 +168,7 @@ func TestStartProposalsRankedAndFiltered(t *testing.T) {
 		"b " + hostDir,
 		"a " + controllerDir,
 	}, "\n") + "\n"
-	handler, _ := startProposeServer(t, root, []string{hostDir}, reply)
+	handler, _ := startProposeServer(t, root, []string{controllerDir}, []string{hostDir}, reply)
 
 	got, err := propose(t, handler, "example text")
 	if err != nil {
@@ -201,7 +203,7 @@ func TestStartProposalsTypedFolderOnChosenHost(t *testing.T) {
 // TestStartProposalsBlankText proposes blank text, which answers invalid_argument, and runs no model.
 func TestStartProposalsBlankText(t *testing.T) {
 	t.Parallel()
-	handler, stdin := startProposeServer(t, t.TempDir(), nil, "")
+	handler, stdin := startProposeServer(t, t.TempDir(), nil, nil, "")
 
 	_, err := propose(t, handler, " \t ")
 	assertConnectError(t, err, connect.CodeInvalidArgument, "bad request")

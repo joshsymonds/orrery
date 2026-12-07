@@ -1,0 +1,143 @@
+syntax = "proto3";
+
+package orrery.engine.v1;
+
+// Runs serves the process run record: each finite process run an epic's steps, gates, captures and release steps
+// started, recorded once with the tests it ran. orreryd serves it on the same private socket as Failures.
+service Runs {
+  // ListRuns returns the process runs of a repository, newest first, or of every repository when repository is empty.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+
+  // GetRun returns one process run by its id, with its tests, longest first.
+  rpc GetRun(GetRunRequest) returns (GetRunResponse);
+}
+
+// ListRunsRequest asks for the process runs of one repository.
+message ListRunsRequest {
+  // The repository whose runs are listed; empty lists the runs of every repository.
+  string repository = 1;
+}
+
+// ListRunsResponse carries the process runs listed by ListRuns.
+message ListRunsResponse {
+  // The process runs, newest first.
+  repeated ProcessRun runs = 1;
+}
+
+// GetRunRequest asks for one process run.
+message GetRunRequest {
+  // The id of the run to read.
+  int64 id = 1;
+}
+
+// GetRunResponse carries the process run with the tests it ran.
+message GetRunResponse {
+  // The process run.
+  ProcessRun run = 1;
+
+  // The tests the run ran, longest first; empty when the run ran none.
+  repeated ProcessRunTest tests = 2;
+}
+
+// ProcessRun is one finite process run: what it was, where and when it ran, what it cost and how its host and machine
+// were loaded. A value that is not known or was not measured is zero, or absent for the optional fields.
+message ProcessRun {
+  // The run's id.
+  int64 id = 1;
+
+  // The kind of run: step gate, node check, capture, release step or implementer command.
+  string kind = 2;
+
+  // The repository the run belongs to.
+  string repository = 3;
+
+  // The epic the run belongs to; empty when the run belongs to none.
+  string epic = 4;
+
+  // The task the run belongs to; empty when it belongs to none.
+  string task = 5;
+
+  // The step the run belongs to; empty when it belongs to none.
+  string step = 6;
+
+  // The gate the run is, for a step gate; empty otherwise.
+  string gate = 7;
+
+  // The round of the step the run belongs to.
+  int32 round = 8;
+
+  // The engine host that ran the run.
+  string host = 9;
+
+  // The argv the run executed; empty for a run that has no argv.
+  repeated string argv = 10;
+
+  // The command text of a run with no argv; empty otherwise.
+  string command = 11;
+
+  // The key the store groups runs of the same command in the same workspace by.
+  string command_key = 12;
+
+  // The workspace the run ran in.
+  string workspace = 13;
+
+  // The revision the run ran on.
+  string revision = 14;
+
+  // When the run started, in unix milliseconds; 0 when not known.
+  int64 started_ms = 15;
+
+  // When the run ended, in unix milliseconds; 0 when not known.
+  int64 ended_ms = 16;
+
+  // How long the run took, in microseconds.
+  int64 run_usec = 17;
+
+  // The exit code of the run; absent when the run had none.
+  optional int32 exit = 18;
+
+  // Whether the run was killed; absent when it is not known.
+  optional bool killed = 19;
+
+  // The CPU time the run used, in microseconds; absent when it was not measured.
+  optional int64 cpu_usec = 20;
+
+  // The peak memory the run used, in bytes; absent when it was not measured.
+  optional int64 peak_bytes = 21;
+
+  // The host's one-minute load, as a percent of its CPUs, when the run started; absent when not measured.
+  optional double host_load_start = 22;
+
+  // The host's one-minute load, as a percent of its CPUs, when the run ended; absent when not measured.
+  optional double host_load_end = 23;
+
+  // The machine the run ran on, as the run reported it; empty when it reported none.
+  string machine = 24;
+
+  // The machine instance the run ran on, as the run reported it; empty when it reported none.
+  string machine_instance = 25;
+
+  // The machine's one-minute load, as a percent of its CPUs, when the run started; absent when not reported.
+  optional double machine_load_start = 26;
+
+  // The machine's one-minute load, as a percent of its CPUs, when the run ended; absent when not reported.
+  optional double machine_load_end = 27;
+
+  // Where the run's output is kept.
+  string output = 28;
+}
+
+// ProcessRunTest is one test a process run ran, as its report named it.
+message ProcessRunTest {
+  // The test's name.
+  string name = 1;
+
+  // The package the test is in.
+  string package = 2;
+
+  // How long the test took, in microseconds.
+  int64 duration_usec = 3;
+
+  // The test's outcome: pass, fail or skip.
+  string outcome = 4;
+}

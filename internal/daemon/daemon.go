@@ -10,11 +10,9 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"maps"
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,35 +30,12 @@ const (
 	probeTimeout = time.Second
 	// answerTimeout bounds the write of a sessions answer, so a sender that stops reading holds no connection.
 	answerTimeout = time.Second
-	// defaultTidyInterval is the tidy period when Config.TidyInterval is not positive.
-	defaultTidyInterval = 10 * time.Second
-	// defaultSocketSkipMsg is the warning logged when the tidy skips the default socket.
-	defaultSocketSkipMsg = "tmux default socket skipped"
 )
 
 // Config configures Serve.
 type Config struct {
 	// Server, when non-zero, selects the tmux server for every frame instead of the frame's $TMUX.
 	Server tmuxctl.Server
-	// DefaultServer, when non-zero and Server is zero, is tidied with the servers frames name, so the default server's
-	// panes have rows from the first tidy. A frame whose $TMUX names the same socket names the same server.
-	DefaultServer tmuxctl.Server
-	// Mirror, when set, syncs each applied pane update's pane to the store after its tmux writes and observers, outside
-	// the update mutex, and tidies the store against tmux at start (or when TidyStart closes) and every TidyInterval.
-	// Nil skips both.
-	Mirror *Mirror
-	// TidyInterval is how often Serve tidies with Mirror; zero or negative means 10 s.
-	TidyInterval time.Duration
-	// TidyTicks, when non-nil, is where Serve takes the ticks of its later tidies in place of a ticker every
-	// TidyInterval. It is a test seam: production leaves it nil.
-	TidyTicks <-chan time.Time
-	// TidyStart, when non-nil and Mirror is set, holds the first tidy until it is closed; Serve then tidies at once
-	// and every TidyInterval after. Nil tidies at start. Frame syncs never wait for it. If ctx is done before it
-	// closes, Serve tidies nothing.
-	TidyStart <-chan struct{}
-	// AfterTidy, when set and Mirror is set, runs on the tidy loop's goroutine after each tidy pass. It must return
-	// quickly, since the next pass waits for it. orreryd retries the notice row writes the store refused with it.
-	AfterTidy func(context.Context)
 	// Updates, when non-nil, is where Serve takes the session registry's pane updates. Serve applies each one in order on
 	// one goroutine, until ctx is done. Nil takes none.
 	Updates <-chan PaneUpdate
@@ -227,9 +202,8 @@ func removeStaleSocket(path string) error {
 }
 
 // Serve accepts connections on ln until ctx is done, then closes ln, waits for in-flight connections,
-// and returns nil. Any other accept failure is returned once in-flight connections finish. With a Mirror, Serve
-// also runs the tidy loop and returns only after that loop stops. With Updates, Serve applies the registry's pane
-// updates on a goroutine of its own, and returns only after that goroutine stops.
+// and returns nil. Any other accept failure is returned once in-flight connections finish. With Updates, Serve
+// applies the registry's pane updates on a goroutine of its own, and returns only after that goroutine stops.
 func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	logger := cfg.Logger
 	if logger == nil {
@@ -242,18 +216,7 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	})
 	defer stop()
 
-	frames := &frameHandler{cfg: cfg, logger: logger, servers: map[tmuxctl.Server]bool{}}
-	var tidies sync.WaitGroup
-	tidyCtx, cancelTidy := context.WithCancel(ctx)
-	defer tidies.Wait()
-	defer cancelTidy()
-	if cfg.Mirror != nil {
-		tidies.Add(1)
-		go func() {
-			defer tidies.Done()
-			frames.tidyLoop(tidyCtx)
-		}()
-	}
+	frames := &frameHandler{cfg: cfg, logger: logger}
 	var updates sync.WaitGroup
 	updateCtx, cancelUpdates := context.WithCancel(ctx)
 	defer updates.Wait()
@@ -283,16 +246,11 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	}
 }
 
-// frameHandler applies pane updates. Its mutex serializes state.ApplyPane and the observer calls for each update; the
-// store sync runs after the mutex is released. serversMu guards servers, the tmux servers frames have named, and
-// defaultSkipReason, the reason the default socket was last skipped, which the tidy loop reads and writes.
+// frameHandler applies pane updates. Its mutex serializes state.ApplyPane and the observer calls for each update.
 type frameHandler struct {
-	cfg               Config
-	logger            *slog.Logger
-	mu                sync.Mutex
-	serversMu         sync.Mutex
-	servers           map[tmuxctl.Server]bool
-	defaultSkipReason string
+	cfg    Config
+	logger *slog.Logger
+	mu     sync.Mutex
 }
 
 // serveConn reads one frame from conn, answers or reports it, and closes conn; the close tells the sender the frame
@@ -377,20 +335,6 @@ func (h *frameHandler) reportRead(ctx context.Context, frame protocol.HookFrame)
 	h.cfg.Read(ReadReport{PaneID: frame.TmuxPane, Read: frame.Read})
 }
 
-// syncApplied syncs pane on server to the store after its apply, outside the mutex: from the output of the read that
-// the apply ran in its own write when read and ok, releases the mirror lock when read and the apply failed, and
-// otherwise syncs the pane from its own read when ok and there is a Mirror.
-func (h *frameHandler) syncApplied(ctx context.Context, server tmuxctl.Server, pane, out string, read, ok bool) {
-	switch {
-	case read && ok:
-		h.cfg.Mirror.SyncRead(ctx, server, pane, out)
-	case read:
-		h.cfg.Mirror.ReleaseRead()
-	case ok && h.cfg.Mirror != nil:
-		h.cfg.Mirror.SyncPane(ctx, server, pane)
-	}
-}
-
 // contextWrite returns the write of a session's context to pane's @orrery_context. The context is that of the stamp in
 // effect for cwd under h.cfg.Home, or else that of baseURL. When the stamp cannot be read, the option is unset, so the
 // pane is left out of the intent call rather than given a context it may not hold.
@@ -405,107 +349,6 @@ func (h *frameHandler) contextWrite(ctx context.Context, pane, cwd, baseURL stri
 		contextName = protocol.SummaryContext(found.BaseURL())
 	}
 	return tmuxctl.Set(protocol.OptionContext, contextName)
-}
-
-// noteServer records server as one a frame has named, so the tidy loop tidies it.
-func (h *frameHandler) noteServer(server tmuxctl.Server) {
-	h.serversMu.Lock()
-	defer h.serversMu.Unlock()
-	h.servers[server] = true
-}
-
-// tidyLoop tidies the servers at start, or when Config.TidyStart closes, and then every TidyInterval, or at each
-// value of Config.TidyTicks, until ctx is done, running Config.AfterTidy after each pass. Each server's tidy first
-// ends the sessions whose Claude Code is gone (see endGoneSessions), so the store reads them ended. It returns without
-// tidying when ctx is done before TidyStart closes.
-func (h *frameHandler) tidyLoop(ctx context.Context) {
-	if h.cfg.TidyStart != nil {
-		select {
-		case <-ctx.Done():
-			return
-		case <-h.cfg.TidyStart:
-		}
-	}
-	ticks := h.cfg.TidyTicks
-	if ticks == nil {
-		interval := h.cfg.TidyInterval
-		if interval <= 0 {
-			interval = defaultTidyInterval
-		}
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		ticks = ticker.C
-	}
-	for {
-		for _, server := range h.tidyServers() {
-			h.endGoneSessions(ctx, server)
-			h.cfg.Mirror.Tidy(ctx, server)
-		}
-		if h.cfg.AfterTidy != nil {
-			h.cfg.AfterTidy(ctx)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticks:
-		}
-	}
-}
-
-// tidyServers returns the servers to tidy: Config.Server when it is set, else every server a frame has named and
-// Config.DefaultServer when it is set, no frame has named it yet, and its directory passes checkDefaultSocket.
-func (h *frameHandler) tidyServers() []tmuxctl.Server {
-	if h.cfg.Server != (tmuxctl.Server{}) {
-		return []tmuxctl.Server{h.cfg.Server}
-	}
-	h.serversMu.Lock()
-	defer h.serversMu.Unlock()
-	servers := slices.Collect(maps.Keys(h.servers))
-	if h.cfg.DefaultServer != (tmuxctl.Server{}) && !h.servers[h.cfg.DefaultServer] && h.checkDefaultSocket() {
-		servers = append(servers, h.cfg.DefaultServer)
-	}
-	return servers
-}
-
-// checkDefaultSocket reports whether the default socket's directory passes tmux's own check. It logs a skip when
-// the reason differs from the one last logged, and forgets the reason once the check passes. The caller holds
-// serversMu.
-func (h *frameHandler) checkDefaultSocket() bool {
-	reason := defaultSocketProblem(h.cfg.DefaultServer.Socket)
-	if reason == h.defaultSkipReason {
-		return reason == ""
-	}
-	h.defaultSkipReason = reason
-	if reason != "" {
-		h.logger.Warn(defaultSocketSkipMsg, "server", h.cfg.DefaultServer.Column(), "reason", reason)
-	}
-	return reason == ""
-}
-
-// defaultSocketProblem returns why tmux would refuse the directory that holds socket, or "" when it would accept it.
-// It applies the check of tmux's make_label: the directory must be a real directory (lstat, so a symlink fails), owned
-// by the daemon's uid, with no permission bits for other users.
-func defaultSocketProblem(socket string) string {
-	info, err := os.Lstat(filepath.Dir(socket))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return "directory missing"
-	case err != nil:
-		return "directory unreadable"
-	case !info.IsDir():
-		return "not a plain directory"
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return "owner unknown"
-	}
-	if int(stat.Uid) != os.Getuid() {
-		return "owner is not the daemon user"
-	}
-	if info.Mode().Perm()&0o007 != 0 {
-		return "other users have access"
-	}
-	return ""
 }
 
 // resolveServer returns configured when it is set. Otherwise it returns the socket named by the frame's

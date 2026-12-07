@@ -35,21 +35,20 @@ const (
 	convChangedSession = "synthetic session"
 )
 
-// convHandler builds the guarded handler that admits allowedLogin and routes to tmux, reading its change feed from
-// changes, and keeping each conversation alive every convKeepalive. A nil changes never reports a change.
-func convHandler(t *testing.T, tmux *tmuxctl.Client, changes enginev1connect.ChangesClient) http.Handler {
-	t.Helper()
-	handler, err := server.New(server.Config{
-		Logins:                []string{allowedLogin},
-		Tmux:                  tmux,
-		Push:                  newPushStore(t),
-		Changes:               changes,
-		ConversationKeepalive: convKeepalive,
+// convNodeHandler returns the handler of the node that serves the conversations of tmux, with each conversation kept
+// alive every convKeepalive. Its streams wake on changes, which is the feed changes, or nil for none.
+func convNodeHandler(tmux *tmuxctl.Client, changes enginev1connect.ChangesClient) http.Handler {
+	return hostPanesMux(server.HostPanesConfig{
+		Tmux: tmux, Host: "synthetic-host", ConversationKeepalive: convKeepalive, Changes: changes,
 	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	return handler
+}
+
+// convNodeClient returns the Panes client of the node that convNodeHandler builds over tmux and changes.
+func convNodeClient(
+	t *testing.T, tmux *tmuxctl.Client, changes enginev1connect.ChangesClient,
+) orreryv1connect.PanesClient {
+	t.Helper()
+	return panesClient(t, convNodeHandler(tmux, changes))
 }
 
 // convStream runs one WatchConversation call on its own goroutine and forwards each message to msgs. The call's
@@ -208,7 +207,7 @@ func TestWatchConversationGrowingTranscript(t *testing.T) {
 	path := writeConversation(t, 2)
 	pane := conversationPane(t, tmux, liveOptions(path))
 	// No change feed runs: the stream reads the growing transcript through its inotify watch.
-	client := panesClient(t, convHandler(t, tmux, nil))
+	client := convNodeClient(t, tmux, nil)
 	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2})
 	id := filepath.Base(path)
 
@@ -280,7 +279,7 @@ func TestWatchConversationResume(t *testing.T) {
 	tmux := newTmuxServer(t)
 	path := writeConversation(t, 2)
 	pane := conversationPane(t, tmux, liveOptions(path))
-	client := panesClient(t, convHandler(t, tmux, nil))
+	client := convNodeClient(t, tmux, nil)
 	id := filepath.Base(path)
 	first := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2}).next(t)
 	held := first.GetSeq()
@@ -342,7 +341,7 @@ func TestWatchConversationSwitchedTranscript(t *testing.T) {
 	first := writeConversation(t, 2)
 	pane := conversationPane(t, tmux, liveOptions(first))
 	feed, changes := startChanges(t, nil)
-	client := panesClient(t, convHandler(t, tmux, changes))
+	client := convNodeClient(t, tmux, changes)
 	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2})
 	stream.next(t)
 	stream.settle(t)
@@ -381,7 +380,7 @@ func TestWatchConversationContextFigure(t *testing.T) {
 	path := writeConversation(t, 1)
 	pane := conversationPane(t, tmux, liveOptions(path))
 	// No change feed runs: the stream reads the growing transcript through its inotify watch.
-	client := panesClient(t, convHandler(t, tmux, nil))
+	client := convNodeClient(t, tmux, nil)
 	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
 	stream.next(t)
 	stream.settle(t)
@@ -405,7 +404,7 @@ func TestWatchConversationStateChanges(t *testing.T) {
 	path := writeConversation(t, 1)
 	pane := conversationPane(t, tmux, liveOptions(path))
 	feed, changes := startChanges(t, nil)
-	client := panesClient(t, convHandler(t, tmux, changes))
+	client := convNodeClient(t, tmux, changes)
 	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
 	first := stream.next(t)
 	stream.settle(t)
@@ -447,7 +446,7 @@ func TestWatchConversationKeepalive(t *testing.T) {
 	tmux := newTmuxServer(t)
 	path := writeConversation(t, 1)
 	pane := conversationPane(t, tmux, liveOptions(path))
-	client := panesClient(t, convHandler(t, tmux, nil))
+	client := convNodeClient(t, tmux, nil)
 	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
 	first := stream.next(t)
 
@@ -481,7 +480,7 @@ func TestWatchConversationStartErrors(t *testing.T) {
 			setPaneOption(t, tmux, ids[name], option, value)
 		}
 	}
-	client := panesClient(t, convHandler(t, tmux, nil))
+	client := convNodeClient(t, tmux, nil)
 
 	cases := []struct {
 		name    string
@@ -560,7 +559,7 @@ func TestWatchConversationEndsMidStream(t *testing.T) {
 			path := writeConversation(t, 1)
 			pane := conversationPane(t, tmux, liveOptions(path))
 			feed, changes := startChanges(t, nil)
-			client := panesClient(t, convHandler(t, tmux, changes))
+			client := convNodeClient(t, tmux, changes)
 			stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
 			stream.next(t)
 
@@ -582,7 +581,7 @@ func TestWatchConversationEndsOnCancel(t *testing.T) {
 	tmux := newTmuxServer(t)
 	path := writeConversation(t, 1)
 	pane := conversationPane(t, tmux, liveOptions(path))
-	handler := convHandler(t, tmux, nil)
+	handler := convNodeHandler(tmux, nil)
 	ended := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(w, r)

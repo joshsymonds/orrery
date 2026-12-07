@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/agents"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -60,7 +61,7 @@ func newRefusalFixture(t *testing.T) *refusalFixture {
 	startRun(t, writer)
 	home := t.TempDir()
 	writeStepAgents(t, home)
-	manager := NewManager(Config{
+	manager := newHostedManager(t, Config{
 		Shell: sh, Claude: fakeClaudePath(t), Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
 		Writer: writer, Now: fixedClock, Notifier: &fakeSink{}, Store: s,
 	})
@@ -185,7 +186,7 @@ func TestStepRefusedUnresolvedAgentStartsNothing(t *testing.T) {
 	// The claude of a started step writes its args into the step's directory. A direct start into a plain directory
 	// shows that the refused claude never ran.
 	dir := t.TempDir()
-	err = f.manager.StartStep(t.Context(), StepSession{
+	err = f.manager.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: dir, Prompt: "hi", Agent: agent, Schema: stepSchema,
 	})
 	if !errors.Is(err, agents.ErrUnresolved) {

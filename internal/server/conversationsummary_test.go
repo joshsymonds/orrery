@@ -46,11 +46,11 @@ func TestConversationSummaryServedPane(t *testing.T) {
 	}
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	panes := orreryv1connect.NewPanesClient(guardedHTTPClient(), srv.URL)
 	sessions := orreryv1connect.NewSessionsClient(guardedHTTPClient(), srv.URL)
 	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), srv.URL)
 
-	if got := listedSummary(t, panes, full); got != summary {
+	// The pane's summary is its own option, which the node that serves the pane lists.
+	if got := listedSummary(t, hostPanesClient(t, tmux, "synthetic-host"), full); got != summary {
 		t.Fatalf("Panes.List summary of %s = %q, want %q", full, got, summary)
 	}
 	if got := sessionSummary(t, sessions, eventPane); got != summary {

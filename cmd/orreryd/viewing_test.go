@@ -137,7 +137,7 @@ func TestViewingHoldsSessionAndEpicNoticesOnEverySurface(t *testing.T) {
 			tracker := newViewTracker(sinks.Now)
 			r := newViewRouter(t, sinks, pages, tracker)
 
-			tracker.note(sinks.Now().Unix(), tc.view)
+			tracker.noteFrom(noticeHostController, sinks.Now().Unix(), tc.view)
 			r.Notify(t.Context(), viewNotice(tc.key))
 			r.Wait()
 			sinks.check(t, []route.Line{viewLine(tc.key, viewStart, route.None, "watching")}, nil, nil)
@@ -145,7 +145,7 @@ func TestViewingHoldsSessionAndEpicNoticesOnEverySurface(t *testing.T) {
 
 			// The reports continue for 25 s, one before each recheck, so the notice stays held at each recheck.
 			for range 5 {
-				tracker.note(sinks.Now().Unix(), tc.view)
+				tracker.noteFrom(noticeHostController, sinks.Now().Unix(), tc.view)
 				sinks.fire(t, route.WatchRecheck)
 				r.Wait()
 			}
@@ -197,7 +197,7 @@ func TestViewingReportForAnotherKeyDoesNotHold(t *testing.T) {
 			tracker := newViewTracker(sinks.Now)
 			r := newViewRouter(t, sinks, pages, tracker)
 
-			tracker.note(sinks.Now().Unix(), tc.view)
+			tracker.noteFrom(noticeHostController, sinks.Now().Unix(), tc.view)
 			r.Notify(t.Context(), viewNotice(tc.key))
 			r.Wait()
 			sinks.check(t, []route.Line{viewLine(tc.key, viewStart, route.Desk, "at the desk")},
@@ -220,12 +220,12 @@ func TestViewingReportNamingAnotherKeyRoutesAtNextRecheck(t *testing.T) {
 	r := newViewRouter(t, sinks, pages, tracker)
 	key := notice.Key{Session: viewSession}
 
-	tracker.note(sinks.Now().Unix(), protocol.ViewKey{Session: viewSession})
+	tracker.noteFrom(noticeHostController, sinks.Now().Unix(), protocol.ViewKey{Session: viewSession})
 	r.Notify(t.Context(), viewNotice(key))
 	r.Wait()
 	sinks.check(t, []route.Line{viewLine(key, viewStart, route.None, "watching")}, nil, nil)
 
-	tracker.note(sinks.Now().Unix(), protocol.ViewKey{Epic: viewEpic})
+	tracker.noteFrom(noticeHostController, sinks.Now().Unix(), protocol.ViewKey{Epic: viewEpic})
 	sinks.fire(t, route.WatchRecheck)
 	r.Wait()
 	sinks.check(t,

@@ -38,7 +38,7 @@ func newRecordingRig(t *testing.T) recordingRig {
 	writer := NewWriter(WriterConfig{Applier: applier})
 	startRun(t, writer)
 	sink := &fakeSink{}
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   fakeClaudePath(t),
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},

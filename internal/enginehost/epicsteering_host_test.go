@@ -95,8 +95,20 @@ func TestEpicSteeringHostDir(t *testing.T) {
 		t.Fatalf("sessions rows after the refused start = %d, want still 1", n)
 	}
 
-	_, err = m.Start(t.Context(), StartRequest{Dir: missing, Prompt: "hi"})
-	if !errors.Is(err, ErrBadDir) {
-		t.Fatalf("Start on the controller with a missing directory: error = %v, want %v", err, ErrBadDir)
+	// The controller's own directory is not stat'ed either: its start reaches its host's launch as b's does.
+	ctlID, err := m.Start(t.Context(), StartRequest{Dir: missing, Prompt: "hi"})
+	if errors.Is(err, ErrBadDir) {
+		t.Fatalf(
+			"Start on the controller with a missing directory: error = %v, want one that is not %v",
+			err,
+			ErrBadDir,
+		)
+	}
+	if ctlID == "" {
+		t.Fatalf("Start on the controller with a missing directory returned no id")
+	}
+	if ctl := historyOf(t, path, ctlID); ctl.State != "failed" || !strings.Contains(ctl.Reason, missing) {
+		t.Fatalf("controller row state = %q reason = %q, want failed with a reason that names %s",
+			ctl.State, ctl.Reason, missing)
 	}
 }
