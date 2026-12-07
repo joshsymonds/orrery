@@ -30,8 +30,8 @@ func (r *Runner) prepareReview(ctx context.Context, epic store.EpicRow, act Acti
 	if err != nil {
 		return err
 	}
-	if err := r.recordSlowdowns(ctx, epic, base); err != nil {
-		return err
+	if slowdownErr := r.recordSlowdowns(ctx, epic, base); slowdownErr != nil {
+		return slowdownErr
 	}
 	if err = r.store.FreezeReview(ctx, epic.ID, act.Path, act.Run.Attempt, base, at); err != nil {
 		return fmt.Errorf("freeze review of epic %s: %w", epic.ID, err)
