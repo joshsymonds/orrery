@@ -36,12 +36,17 @@ var (
 	ErrNotRegistered = errors.New("push endpoint not registered")
 )
 
-// Subscription is one Web Push subscription: the push endpoint and the client's key material.
+// Subscription is one Web Push subscription: the push endpoint, the client's key material and, once attached, the id of
+// the device the subscription belongs to.
 type Subscription struct {
 	Endpoint string `json:"endpoint"`
 	P256dh   string `json:"p256dh"`
 	Auth     string `json:"auth"`
+	Device   string `json:"device,omitempty"`
 }
+
+// errNotBuilt is what each device method of the Store returns until its contract builds it.
+var errNotBuilt = errors.New("push: device endpoints not built")
 
 // DefaultStorePath resolves the push store file: $XDG_STATE_HOME/orrery/push.json, else
 // $HOME/.local/state/orrery/push.json. It returns an error when neither variable is set.
@@ -96,8 +101,18 @@ func (s *Store) Add(sub Subscription) error {
 		return err
 	}
 	subs = slices.DeleteFunc(subs, func(existing Subscription) bool { return existing.Endpoint == sub.Endpoint })
-	subs = append(subs, Subscription{Endpoint: sub.Endpoint, P256dh: p256dh, Auth: auth})
+	subs = append(subs, Subscription{Endpoint: sub.Endpoint, P256dh: p256dh, Auth: auth, Device: sub.Device})
 	return s.writeLocked(subs)
+}
+
+// Attach records that the subscription stored for endpoint belongs to device. It is not built yet.
+func (s *Store) Attach(_, _ string) error {
+	return errNotBuilt
+}
+
+// DeviceEndpoint returns the endpoint of the subscription that belongs to device. It is not built yet.
+func (s *Store) DeviceEndpoint(_ string) (string, error) {
+	return "", errNotBuilt
 }
 
 // Remove deletes the subscription stored for endpoint. It returns ErrNotRegistered when none is stored.

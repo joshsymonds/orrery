@@ -37,6 +37,8 @@ const (
 const (
 	// DevicesRegisterProcedure is the fully-qualified name of the Devices's Register RPC.
 	DevicesRegisterProcedure = "/orrery.engine.v1.Devices/Register"
+	// DevicesReportProcedure is the fully-qualified name of the Devices's Report RPC.
+	DevicesReportProcedure = "/orrery.engine.v1.Devices/Report"
 	// InboxTakeProcedure is the fully-qualified name of the Inbox's Take RPC.
 	InboxTakeProcedure = "/orrery.engine.v1.Inbox/Take"
 	// InboxAckProcedure is the fully-qualified name of the Inbox's Ack RPC.
@@ -51,6 +53,8 @@ const (
 type DevicesClient interface {
 	// Register records a device that signs in to the inbox, as orrery.v1's Devices.Register does.
 	Register(context.Context, *connect.Request[v1.DevicesRegisterRequest]) (*connect.Response[v1.DevicesRegisterResponse], error)
+	// Report records a device's presence report, as orrery.v1 Presence.Report carries it.
+	Report(context.Context, *connect.Request[v1.DevicesReportRequest]) (*connect.Response[v1.DevicesReportResponse], error)
 }
 
 // NewDevicesClient constructs a client for the orrery.engine.v1.Devices service. By default, it
@@ -70,12 +74,19 @@ func NewDevicesClient(httpClient connect.HTTPClient, baseURL string, opts ...con
 			connect.WithSchema(devicesMethods.ByName("Register")),
 			connect.WithClientOptions(opts...),
 		),
+		report: connect.NewClient[v1.DevicesReportRequest, v1.DevicesReportResponse](
+			httpClient,
+			baseURL+DevicesReportProcedure,
+			connect.WithSchema(devicesMethods.ByName("Report")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // devicesClient implements DevicesClient.
 type devicesClient struct {
 	register *connect.Client[v1.DevicesRegisterRequest, v1.DevicesRegisterResponse]
+	report   *connect.Client[v1.DevicesReportRequest, v1.DevicesReportResponse]
 }
 
 // Register calls orrery.engine.v1.Devices.Register.
@@ -83,10 +94,17 @@ func (c *devicesClient) Register(ctx context.Context, req *connect.Request[v1.De
 	return c.register.CallUnary(ctx, req)
 }
 
+// Report calls orrery.engine.v1.Devices.Report.
+func (c *devicesClient) Report(ctx context.Context, req *connect.Request[v1.DevicesReportRequest]) (*connect.Response[v1.DevicesReportResponse], error) {
+	return c.report.CallUnary(ctx, req)
+}
+
 // DevicesHandler is an implementation of the orrery.engine.v1.Devices service.
 type DevicesHandler interface {
 	// Register records a device that signs in to the inbox, as orrery.v1's Devices.Register does.
 	Register(context.Context, *connect.Request[v1.DevicesRegisterRequest]) (*connect.Response[v1.DevicesRegisterResponse], error)
+	// Report records a device's presence report, as orrery.v1 Presence.Report carries it.
+	Report(context.Context, *connect.Request[v1.DevicesReportRequest]) (*connect.Response[v1.DevicesReportResponse], error)
 }
 
 // NewDevicesHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -102,10 +120,18 @@ func NewDevicesHandler(svc DevicesHandler, opts ...connect.HandlerOption) (strin
 		connect.WithSchema(devicesMethods.ByName("Register")),
 		connect.WithHandlerOptions(opts...),
 	)
+	devicesReportHandler := connect.NewUnaryHandler(
+		DevicesReportProcedure,
+		svc.Report,
+		connect.WithSchema(devicesMethods.ByName("Report")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.engine.v1.Devices/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DevicesRegisterProcedure:
 			devicesRegisterHandler.ServeHTTP(w, r)
+		case DevicesReportProcedure:
+			devicesReportHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -117,6 +143,10 @@ type UnimplementedDevicesHandler struct{}
 
 func (UnimplementedDevicesHandler) Register(context.Context, *connect.Request[v1.DevicesRegisterRequest]) (*connect.Response[v1.DevicesRegisterResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Devices.Register is not implemented"))
+}
+
+func (UnimplementedDevicesHandler) Report(context.Context, *connect.Request[v1.DevicesReportRequest]) (*connect.Response[v1.DevicesReportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Devices.Report is not implemented"))
 }
 
 // InboxClient is a client for the orrery.engine.v1.Inbox service.

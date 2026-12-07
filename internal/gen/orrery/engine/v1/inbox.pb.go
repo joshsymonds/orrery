@@ -132,6 +132,107 @@ func (x *DevicesRegisterResponse) GetResponse() *v1.DevicesRegisterResponse {
 	return nil
 }
 
+// DevicesReportRequest records a device's presence report, for a login.
+type DevicesReportRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The Tailscale login of the user the call is for.
+	Login string `protobuf:"bytes,1,opt,name=login,proto3" json:"login,omitempty"`
+	// The id of the device the call is for.
+	Device string `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
+	// The orrery.v1 request of the same call.
+	Request       *v1.PresenceReportRequest `protobuf:"bytes,3,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DevicesReportRequest) Reset() {
+	*x = DevicesReportRequest{}
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DevicesReportRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DevicesReportRequest) ProtoMessage() {}
+
+func (x *DevicesReportRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DevicesReportRequest.ProtoReflect.Descriptor instead.
+func (*DevicesReportRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *DevicesReportRequest) GetLogin() string {
+	if x != nil {
+		return x.Login
+	}
+	return ""
+}
+
+func (x *DevicesReportRequest) GetDevice() string {
+	if x != nil {
+		return x.Device
+	}
+	return ""
+}
+
+func (x *DevicesReportRequest) GetRequest() *v1.PresenceReportRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+// DevicesReportResponse is the reply to a Report. It has no fields.
+type DevicesReportResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DevicesReportResponse) Reset() {
+	*x = DevicesReportResponse{}
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DevicesReportResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DevicesReportResponse) ProtoMessage() {}
+
+func (x *DevicesReportResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DevicesReportResponse.ProtoReflect.Descriptor instead.
+func (*DevicesReportResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{3}
+}
+
 // InboxTakeRequest asks for the inbox items after a sequence number, for a login.
 type InboxTakeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -147,7 +248,7 @@ type InboxTakeRequest struct {
 
 func (x *InboxTakeRequest) Reset() {
 	*x = InboxTakeRequest{}
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[2]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -159,7 +260,7 @@ func (x *InboxTakeRequest) String() string {
 func (*InboxTakeRequest) ProtoMessage() {}
 
 func (x *InboxTakeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[2]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -172,7 +273,7 @@ func (x *InboxTakeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxTakeRequest.ProtoReflect.Descriptor instead.
 func (*InboxTakeRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{2}
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *InboxTakeRequest) GetLogin() string {
@@ -207,7 +308,7 @@ type InboxTakeResponse struct {
 
 func (x *InboxTakeResponse) Reset() {
 	*x = InboxTakeResponse{}
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[3]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -219,7 +320,7 @@ func (x *InboxTakeResponse) String() string {
 func (*InboxTakeResponse) ProtoMessage() {}
 
 func (x *InboxTakeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[3]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -232,7 +333,7 @@ func (x *InboxTakeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxTakeResponse.ProtoReflect.Descriptor instead.
 func (*InboxTakeResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{3}
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *InboxTakeResponse) GetResponse() *v1.InboxTakeResponse {
@@ -257,7 +358,7 @@ type InboxAckRequest struct {
 
 func (x *InboxAckRequest) Reset() {
 	*x = InboxAckRequest{}
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[4]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -269,7 +370,7 @@ func (x *InboxAckRequest) String() string {
 func (*InboxAckRequest) ProtoMessage() {}
 
 func (x *InboxAckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[4]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -282,7 +383,7 @@ func (x *InboxAckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxAckRequest.ProtoReflect.Descriptor instead.
 func (*InboxAckRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{4}
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *InboxAckRequest) GetLogin() string {
@@ -317,7 +418,7 @@ type InboxAckResponse struct {
 
 func (x *InboxAckResponse) Reset() {
 	*x = InboxAckResponse{}
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[5]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -329,7 +430,7 @@ func (x *InboxAckResponse) String() string {
 func (*InboxAckResponse) ProtoMessage() {}
 
 func (x *InboxAckResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[5]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -342,7 +443,7 @@ func (x *InboxAckResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxAckResponse.ProtoReflect.Descriptor instead.
 func (*InboxAckResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{5}
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *InboxAckResponse) GetResponse() *v1.InboxAckResponse {
@@ -367,7 +468,7 @@ type InboxSendRequest struct {
 
 func (x *InboxSendRequest) Reset() {
 	*x = InboxSendRequest{}
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[6]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -379,7 +480,7 @@ func (x *InboxSendRequest) String() string {
 func (*InboxSendRequest) ProtoMessage() {}
 
 func (x *InboxSendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[6]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -392,7 +493,7 @@ func (x *InboxSendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxSendRequest.ProtoReflect.Descriptor instead.
 func (*InboxSendRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{6}
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *InboxSendRequest) GetLogin() string {
@@ -427,7 +528,7 @@ type InboxSendResponse struct {
 
 func (x *InboxSendResponse) Reset() {
 	*x = InboxSendResponse{}
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[7]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -439,7 +540,7 @@ func (x *InboxSendResponse) String() string {
 func (*InboxSendResponse) ProtoMessage() {}
 
 func (x *InboxSendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[7]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -452,7 +553,7 @@ func (x *InboxSendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxSendResponse.ProtoReflect.Descriptor instead.
 func (*InboxSendResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{7}
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *InboxSendResponse) GetResponse() *v1.InboxSendResponse {
@@ -477,7 +578,7 @@ type InboxListRequest struct {
 
 func (x *InboxListRequest) Reset() {
 	*x = InboxListRequest{}
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[8]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -489,7 +590,7 @@ func (x *InboxListRequest) String() string {
 func (*InboxListRequest) ProtoMessage() {}
 
 func (x *InboxListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[8]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -502,7 +603,7 @@ func (x *InboxListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxListRequest.ProtoReflect.Descriptor instead.
 func (*InboxListRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{8}
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *InboxListRequest) GetLogin() string {
@@ -537,7 +638,7 @@ type InboxListResponse struct {
 
 func (x *InboxListResponse) Reset() {
 	*x = InboxListResponse{}
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[9]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -549,7 +650,7 @@ func (x *InboxListResponse) String() string {
 func (*InboxListResponse) ProtoMessage() {}
 
 func (x *InboxListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[9]
+	mi := &file_orrery_engine_v1_inbox_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -562,7 +663,7 @@ func (x *InboxListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxListResponse.ProtoReflect.Descriptor instead.
 func (*InboxListResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{9}
+	return file_orrery_engine_v1_inbox_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *InboxListResponse) GetResponse() *v1.InboxListResponse {
@@ -576,13 +677,18 @@ var File_orrery_engine_v1_inbox_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_inbox_proto_rawDesc = "" +
 	"\n" +
-	"\x1correry/engine/v1/inbox.proto\x12\x10orrery.engine.v1\x1a\x15orrery/v1/inbox.proto\"\x83\x01\n" +
+	"\x1correry/engine/v1/inbox.proto\x12\x10orrery.engine.v1\x1a\x15orrery/v1/inbox.proto\x1a\x16orrery/v1/orrery.proto\"\x83\x01\n" +
 	"\x16DevicesRegisterRequest\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12;\n" +
 	"\arequest\x18\x03 \x01(\v2!.orrery.v1.DevicesRegisterRequestR\arequest\"Y\n" +
 	"\x17DevicesRegisterResponse\x12>\n" +
-	"\bresponse\x18\x01 \x01(\v2\".orrery.v1.DevicesRegisterResponseR\bresponse\"w\n" +
+	"\bresponse\x18\x01 \x01(\v2\".orrery.v1.DevicesRegisterResponseR\bresponse\"\x80\x01\n" +
+	"\x14DevicesReportRequest\x12\x14\n" +
+	"\x05login\x18\x01 \x01(\tR\x05login\x12\x16\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\x12:\n" +
+	"\arequest\x18\x03 \x01(\v2 .orrery.v1.PresenceReportRequestR\arequest\"\x17\n" +
+	"\x15DevicesReportResponse\"w\n" +
 	"\x10InboxTakeRequest\x12\x14\n" +
 	"\x05login\x18\x01 \x01(\tR\x05login\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x125\n" +
@@ -606,9 +712,10 @@ const file_orrery_engine_v1_inbox_proto_rawDesc = "" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x125\n" +
 	"\arequest\x18\x03 \x01(\v2\x1b.orrery.v1.InboxListRequestR\arequest\"M\n" +
 	"\x11InboxListResponse\x128\n" +
-	"\bresponse\x18\x01 \x01(\v2\x1c.orrery.v1.InboxListResponseR\bresponse2j\n" +
+	"\bresponse\x18\x01 \x01(\v2\x1c.orrery.v1.InboxListResponseR\bresponse2\xc5\x01\n" +
 	"\aDevices\x12_\n" +
-	"\bRegister\x12(.orrery.engine.v1.DevicesRegisterRequest\x1a).orrery.engine.v1.DevicesRegisterResponse2\xca\x02\n" +
+	"\bRegister\x12(.orrery.engine.v1.DevicesRegisterRequest\x1a).orrery.engine.v1.DevicesRegisterResponse\x12Y\n" +
+	"\x06Report\x12&.orrery.engine.v1.DevicesReportRequest\x1a'.orrery.engine.v1.DevicesReportResponse2\xca\x02\n" +
 	"\x05Inbox\x12Q\n" +
 	"\x04Take\x12\".orrery.engine.v1.InboxTakeRequest\x1a#.orrery.engine.v1.InboxTakeResponse0\x01\x12L\n" +
 	"\x03Ack\x12!.orrery.engine.v1.InboxAckRequest\x1a\".orrery.engine.v1.InboxAckResponse\x12O\n" +
@@ -629,55 +736,61 @@ func file_orrery_engine_v1_inbox_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_inbox_proto_rawDescData
 }
 
-var file_orrery_engine_v1_inbox_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_orrery_engine_v1_inbox_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_orrery_engine_v1_inbox_proto_goTypes = []any{
 	(*DevicesRegisterRequest)(nil),     // 0: orrery.engine.v1.DevicesRegisterRequest
 	(*DevicesRegisterResponse)(nil),    // 1: orrery.engine.v1.DevicesRegisterResponse
-	(*InboxTakeRequest)(nil),           // 2: orrery.engine.v1.InboxTakeRequest
-	(*InboxTakeResponse)(nil),          // 3: orrery.engine.v1.InboxTakeResponse
-	(*InboxAckRequest)(nil),            // 4: orrery.engine.v1.InboxAckRequest
-	(*InboxAckResponse)(nil),           // 5: orrery.engine.v1.InboxAckResponse
-	(*InboxSendRequest)(nil),           // 6: orrery.engine.v1.InboxSendRequest
-	(*InboxSendResponse)(nil),          // 7: orrery.engine.v1.InboxSendResponse
-	(*InboxListRequest)(nil),           // 8: orrery.engine.v1.InboxListRequest
-	(*InboxListResponse)(nil),          // 9: orrery.engine.v1.InboxListResponse
-	(*v1.DevicesRegisterRequest)(nil),  // 10: orrery.v1.DevicesRegisterRequest
-	(*v1.DevicesRegisterResponse)(nil), // 11: orrery.v1.DevicesRegisterResponse
-	(*v1.InboxTakeRequest)(nil),        // 12: orrery.v1.InboxTakeRequest
-	(*v1.InboxTakeResponse)(nil),       // 13: orrery.v1.InboxTakeResponse
-	(*v1.InboxAckRequest)(nil),         // 14: orrery.v1.InboxAckRequest
-	(*v1.InboxAckResponse)(nil),        // 15: orrery.v1.InboxAckResponse
-	(*v1.InboxSendRequest)(nil),        // 16: orrery.v1.InboxSendRequest
-	(*v1.InboxSendResponse)(nil),       // 17: orrery.v1.InboxSendResponse
-	(*v1.InboxListRequest)(nil),        // 18: orrery.v1.InboxListRequest
-	(*v1.InboxListResponse)(nil),       // 19: orrery.v1.InboxListResponse
+	(*DevicesReportRequest)(nil),       // 2: orrery.engine.v1.DevicesReportRequest
+	(*DevicesReportResponse)(nil),      // 3: orrery.engine.v1.DevicesReportResponse
+	(*InboxTakeRequest)(nil),           // 4: orrery.engine.v1.InboxTakeRequest
+	(*InboxTakeResponse)(nil),          // 5: orrery.engine.v1.InboxTakeResponse
+	(*InboxAckRequest)(nil),            // 6: orrery.engine.v1.InboxAckRequest
+	(*InboxAckResponse)(nil),           // 7: orrery.engine.v1.InboxAckResponse
+	(*InboxSendRequest)(nil),           // 8: orrery.engine.v1.InboxSendRequest
+	(*InboxSendResponse)(nil),          // 9: orrery.engine.v1.InboxSendResponse
+	(*InboxListRequest)(nil),           // 10: orrery.engine.v1.InboxListRequest
+	(*InboxListResponse)(nil),          // 11: orrery.engine.v1.InboxListResponse
+	(*v1.DevicesRegisterRequest)(nil),  // 12: orrery.v1.DevicesRegisterRequest
+	(*v1.DevicesRegisterResponse)(nil), // 13: orrery.v1.DevicesRegisterResponse
+	(*v1.PresenceReportRequest)(nil),   // 14: orrery.v1.PresenceReportRequest
+	(*v1.InboxTakeRequest)(nil),        // 15: orrery.v1.InboxTakeRequest
+	(*v1.InboxTakeResponse)(nil),       // 16: orrery.v1.InboxTakeResponse
+	(*v1.InboxAckRequest)(nil),         // 17: orrery.v1.InboxAckRequest
+	(*v1.InboxAckResponse)(nil),        // 18: orrery.v1.InboxAckResponse
+	(*v1.InboxSendRequest)(nil),        // 19: orrery.v1.InboxSendRequest
+	(*v1.InboxSendResponse)(nil),       // 20: orrery.v1.InboxSendResponse
+	(*v1.InboxListRequest)(nil),        // 21: orrery.v1.InboxListRequest
+	(*v1.InboxListResponse)(nil),       // 22: orrery.v1.InboxListResponse
 }
 var file_orrery_engine_v1_inbox_proto_depIdxs = []int32{
-	10, // 0: orrery.engine.v1.DevicesRegisterRequest.request:type_name -> orrery.v1.DevicesRegisterRequest
-	11, // 1: orrery.engine.v1.DevicesRegisterResponse.response:type_name -> orrery.v1.DevicesRegisterResponse
-	12, // 2: orrery.engine.v1.InboxTakeRequest.request:type_name -> orrery.v1.InboxTakeRequest
-	13, // 3: orrery.engine.v1.InboxTakeResponse.response:type_name -> orrery.v1.InboxTakeResponse
-	14, // 4: orrery.engine.v1.InboxAckRequest.request:type_name -> orrery.v1.InboxAckRequest
-	15, // 5: orrery.engine.v1.InboxAckResponse.response:type_name -> orrery.v1.InboxAckResponse
-	16, // 6: orrery.engine.v1.InboxSendRequest.request:type_name -> orrery.v1.InboxSendRequest
-	17, // 7: orrery.engine.v1.InboxSendResponse.response:type_name -> orrery.v1.InboxSendResponse
-	18, // 8: orrery.engine.v1.InboxListRequest.request:type_name -> orrery.v1.InboxListRequest
-	19, // 9: orrery.engine.v1.InboxListResponse.response:type_name -> orrery.v1.InboxListResponse
-	0,  // 10: orrery.engine.v1.Devices.Register:input_type -> orrery.engine.v1.DevicesRegisterRequest
-	2,  // 11: orrery.engine.v1.Inbox.Take:input_type -> orrery.engine.v1.InboxTakeRequest
-	4,  // 12: orrery.engine.v1.Inbox.Ack:input_type -> orrery.engine.v1.InboxAckRequest
-	6,  // 13: orrery.engine.v1.Inbox.Send:input_type -> orrery.engine.v1.InboxSendRequest
-	8,  // 14: orrery.engine.v1.Inbox.List:input_type -> orrery.engine.v1.InboxListRequest
-	1,  // 15: orrery.engine.v1.Devices.Register:output_type -> orrery.engine.v1.DevicesRegisterResponse
-	3,  // 16: orrery.engine.v1.Inbox.Take:output_type -> orrery.engine.v1.InboxTakeResponse
-	5,  // 17: orrery.engine.v1.Inbox.Ack:output_type -> orrery.engine.v1.InboxAckResponse
-	7,  // 18: orrery.engine.v1.Inbox.Send:output_type -> orrery.engine.v1.InboxSendResponse
-	9,  // 19: orrery.engine.v1.Inbox.List:output_type -> orrery.engine.v1.InboxListResponse
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	12, // 0: orrery.engine.v1.DevicesRegisterRequest.request:type_name -> orrery.v1.DevicesRegisterRequest
+	13, // 1: orrery.engine.v1.DevicesRegisterResponse.response:type_name -> orrery.v1.DevicesRegisterResponse
+	14, // 2: orrery.engine.v1.DevicesReportRequest.request:type_name -> orrery.v1.PresenceReportRequest
+	15, // 3: orrery.engine.v1.InboxTakeRequest.request:type_name -> orrery.v1.InboxTakeRequest
+	16, // 4: orrery.engine.v1.InboxTakeResponse.response:type_name -> orrery.v1.InboxTakeResponse
+	17, // 5: orrery.engine.v1.InboxAckRequest.request:type_name -> orrery.v1.InboxAckRequest
+	18, // 6: orrery.engine.v1.InboxAckResponse.response:type_name -> orrery.v1.InboxAckResponse
+	19, // 7: orrery.engine.v1.InboxSendRequest.request:type_name -> orrery.v1.InboxSendRequest
+	20, // 8: orrery.engine.v1.InboxSendResponse.response:type_name -> orrery.v1.InboxSendResponse
+	21, // 9: orrery.engine.v1.InboxListRequest.request:type_name -> orrery.v1.InboxListRequest
+	22, // 10: orrery.engine.v1.InboxListResponse.response:type_name -> orrery.v1.InboxListResponse
+	0,  // 11: orrery.engine.v1.Devices.Register:input_type -> orrery.engine.v1.DevicesRegisterRequest
+	2,  // 12: orrery.engine.v1.Devices.Report:input_type -> orrery.engine.v1.DevicesReportRequest
+	4,  // 13: orrery.engine.v1.Inbox.Take:input_type -> orrery.engine.v1.InboxTakeRequest
+	6,  // 14: orrery.engine.v1.Inbox.Ack:input_type -> orrery.engine.v1.InboxAckRequest
+	8,  // 15: orrery.engine.v1.Inbox.Send:input_type -> orrery.engine.v1.InboxSendRequest
+	10, // 16: orrery.engine.v1.Inbox.List:input_type -> orrery.engine.v1.InboxListRequest
+	1,  // 17: orrery.engine.v1.Devices.Register:output_type -> orrery.engine.v1.DevicesRegisterResponse
+	3,  // 18: orrery.engine.v1.Devices.Report:output_type -> orrery.engine.v1.DevicesReportResponse
+	5,  // 19: orrery.engine.v1.Inbox.Take:output_type -> orrery.engine.v1.InboxTakeResponse
+	7,  // 20: orrery.engine.v1.Inbox.Ack:output_type -> orrery.engine.v1.InboxAckResponse
+	9,  // 21: orrery.engine.v1.Inbox.Send:output_type -> orrery.engine.v1.InboxSendResponse
+	11, // 22: orrery.engine.v1.Inbox.List:output_type -> orrery.engine.v1.InboxListResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_inbox_proto_init() }
@@ -691,7 +804,7 @@ func file_orrery_engine_v1_inbox_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_inbox_proto_rawDesc), len(file_orrery_engine_v1_inbox_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

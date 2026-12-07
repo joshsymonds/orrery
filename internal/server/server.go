@@ -151,6 +151,13 @@ type ReadReporter func(pane string, at int64)
 // the key the page views with it. The view is the zero protocol.ViewKey when the page views no key.
 type InputReporter func(input int64, view protocol.ViewKey)
 
+// DeviceLookup reads the device a client inbox call names, by its id. *store.Reader satisfies it.
+type DeviceLookup interface {
+	Device(ctx context.Context, id string) (store.Device, error)
+}
+
+var _ DeviceLookup = (*store.Reader)(nil)
+
 // Config holds the guard settings for New.
 type Config struct {
 	// Logins lists the Tailscale logins admitted by the guard, matched exactly.
@@ -223,6 +230,14 @@ type Config struct {
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
+	// Devices looks up the device each client inbox call names, or is nil, which checks no device.
+	Devices DeviceLookup
+	// DeviceCommands is orreryd's Devices client on its private socket, which the client inbox's device calls forward
+	// to, or nil, which answers unavailable.
+	DeviceCommands enginev1connect.DevicesClient
+	// InboxCommands is orreryd's Inbox client on its private socket, which the client inbox's inbox calls forward to,
+	// or nil, which answers unavailable.
+	InboxCommands enginev1connect.InboxClient
 	// Ledger is the reader of the LLM ledger the Usage API answers from, or nil, which answers every Usage read
 	// unavailable.
 	Ledger *ledger.Reader
