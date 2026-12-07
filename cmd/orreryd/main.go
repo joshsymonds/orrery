@@ -1073,6 +1073,9 @@ type sessionHost struct {
 	// relay listens (see startRelay).
 	stopRelay context.CancelFunc
 	relayDone chan error
+	// relayAddr is the address the relay listens on, as its listener bound it, or "" when no relay runs. A --relay-listen
+	// of port 0 binds a free port, which this names.
+	relayAddr string
 	// draining is set once shutdown starts. From then on the relay and the session socket serve only the Fleet service,
 	// which is what a host needs to finish the work the shutdown's phases send it, and answer every other call
 	// unavailable (see drainingRelay and drainingSessions).
@@ -1404,6 +1407,7 @@ func (h *sessionHost) startRelay(
 	// answer the host work those phases send them (see stop).
 	relayCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h.stopRelay = cancel
+	h.relayAddr = relay.Addr().String()
 	h.relayDone = make(chan error, 1)
 	go func() { h.relayDone <- relay.Serve(relayCtx) }()
 	return nil

@@ -86,6 +86,11 @@ const routingReleaseGuard = 2 * time.Minute
 // elapses in one; a shutdown phase that waits on a host fails the test naming the wait, not the timeout's panic.
 const routingStopGuard = time.Minute
 
+// routingRelayListen is the --relay-listen of the routing fixture's controller: a free loopback port, which the relay's own
+// bind picks, so no other listener can take the port between a choice and the bind, as one did while packages ran in
+// parallel on the gate box ("bind: address already in use").
+const routingRelayListen = "127.0.0.1:0"
+
 // routingStepTrigger is the keyword the fake claude answers as the implementer. It is the unused $0 of the gate's argv,
 // which the implementer's brief names as the gate it runs, and which the reviewer's prompt does not carry, so the
 // reviewer is not answered as an implementer that commits.
@@ -691,7 +696,6 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	env.environ = os.Environ()
 	getenv := func(key string) string { return stateEnv[key] }
 
-	relay := reserveAddr(t)
 	f := &routingFixture{
 		env: env, recorders: map[string]*hostexectest.Recorder{}, routed: map[string]hostexec.Host{},
 		log: newRoutingLog(), ended: make(chan struct{}),
@@ -743,7 +747,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", env.shell, "--claude", env.claude,
 		"--socket", filepath.Join(root, "orreryd.sock"), "--host", routingController, "--fleet-secret", secretFile,
-		"--relay-listen", relay,
+		"--relay-listen", routingRelayListen,
 	}, getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
@@ -766,6 +770,11 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		t.Fatalf("startSessions: %v", err)
 	}
 	f.host = host
+	// The relay bound a free port, so the agents dial the address it bound.
+	relay := host.relayAddr
+	if relay == "" {
+		t.Fatalf("startSessions opened no relay on %s", routingRelayListen)
+	}
 
 	planned := func(ctx context.Context) error { return f.answerPlanner(ctx) }
 	f.agents = []*relayAgent{
