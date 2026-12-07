@@ -84,7 +84,9 @@ func TestFollowWithdrawnQueuedOnce(t *testing.T) {
 		t.Fatal("the holder's end carries no exit record, want the holder's exit")
 	}
 	if n := queuedFollows(f.keeper); n != 3 {
-		t.Fatalf("the follow was queued %d times, want 3: each of the two withdrawals queued once, and the holder's end queued none",
-			n)
+		t.Fatalf(
+			"the follow was queued %d times, want 3: each withdrawal queued once, and the holder's end queued none",
+			n,
+		)
 	}
 }
