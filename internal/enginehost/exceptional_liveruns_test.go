@@ -238,6 +238,7 @@ func TestExceptionalRunWakesRequestNamesTaskRepositoryLimit(t *testing.T) {
 	wantCaptureRequests(t, limit)
 
 	t.Run("re-adopted step gate", func(t *testing.T) {
+		t.Parallel()
 		row := store.StepRow{
 			ID: "step-3", Epic: "epic-1", Task: "T5", Host: "local", Workspace: repo,
 			Gate: []string{"/bin/sh", "-c", "true"}, GateName: "check", GateLimit: limit,
