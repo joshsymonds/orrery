@@ -59,6 +59,8 @@ type NodeChecksConfig struct {
 	Logger       *slog.Logger
 	After        func(time.Duration) <-chan time.Time
 	HostLoad     func(ctx context.Context, host string) (node.Load, error)
+	// Live is the LiveRuns each check's gate is registered in while it runs (see gateRun.Live). A nil Live registers none.
+	Live *LiveRuns
 }
 
 // NodeChecks runs gate and command checks, and the test runs agent gates ask for. Each check is stored once under its
@@ -79,6 +81,7 @@ type NodeChecks struct {
 	controller   string
 	sandbox      string
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
+	live         *LiveRuns
 
 	mu      sync.Mutex
 	closed  bool
@@ -121,6 +124,7 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		controller:   cfg.Controller,
 		sandbox:      cfg.Sandbox,
 		hostLoad:     cfg.HostLoad,
+		live:         cfg.Live,
 		cancels:      map[string]context.CancelCauseFunc{},
 		ends:         map[string]chan struct{}{},
 	}
@@ -501,6 +505,7 @@ func (n *NodeChecks) gate(
 		Started:  started,
 		Tail:     store.NodeOutputMax,
 		Ledger:   gateLedger{ledger: n.store, load: n.hostLoad, logger: n.logger, now: n.now},
+		Live:     n.live,
 		Run: store.ProcessRun{
 			Epic: check.Epic, Step: check.Step, Revision: check.Revision, Output: "node check " + check.ID,
 		},
