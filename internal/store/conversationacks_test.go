@@ -37,7 +37,7 @@ func TestConversationAckCoalescedNeverOlder(t *testing.T) {
 	latest := later.Add(time.Minute)
 	record := func(at time.Time, acks ...int64) {
 		t.Helper()
-		var batch []store.ConversationAck
+		batch := make([]store.ConversationAck, 0, len(acks))
 		for _, seq := range acks {
 			batch = append(batch, store.ConversationAck{Conversation: conversation, Transcript: transcript, Seq: seq})
 		}

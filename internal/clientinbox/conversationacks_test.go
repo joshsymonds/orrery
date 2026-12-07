@@ -59,13 +59,15 @@ func (c fakeClock) Now() time.Time {
 	return c.now
 }
 
-// ackClock is the clock the conversation ack tests stamp their acks with.
-var ackClock = fakeClock{now: time.Unix(1700000200, 0)}
+// ackUnix is the unix second the fake clock of the conversation ack tests tells.
+const ackUnix = 1700000200
 
-// newAckHandlers returns Handlers whose AckConversations part writes to st at the time of ackClock.
+// newAckHandlers returns Handlers whose AckConversations part writes to st at the time of a fake clock that tells
+// ackUnix.
 func newAckHandlers(st clientinbox.ConversationAckStore) *clientinbox.Handlers {
+	clock := fakeClock{now: time.Unix(ackUnix, 0)}
 	h := clientinbox.NewHandlers()
-	h.SetAckConversations(clientinbox.NewAckConversations(st, ackClock.Now))
+	h.SetAckConversations(clientinbox.NewAckConversations(st, clock.Now))
 	return h
 }
 
@@ -92,7 +94,7 @@ func TestConversationAckCoalesced(t *testing.T) {
 		}
 		want := []ackWrite{{
 			device: testDevice,
-			at:     ackClock.now,
+			at:     time.Unix(ackUnix, 0),
 			acks: []store.ConversationAck{
 				{Conversation: "session:orrery-1", Transcript: "transcript-1", Seq: 4},
 				{Conversation: "pane:host-a/%3", Transcript: "transcript-2", Seq: 9},
