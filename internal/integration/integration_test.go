@@ -70,9 +70,11 @@ const (
 	// judgeDelay is the --judge-delay test seam the daemons of the notice tests run with, so a plain done is judged at
 	// once and not after route.JudgeDelay of real time. route's own tests check that wait on fake timers.
 	judgeDelay = "0s"
-	// judgeTimeout is the --judge-timeout test seam the same daemons run with: a bound no judge of a passing run reaches, so
+	// judgeTimeout is the --judge-timeout test seam the push daemons run with: a bound no judge of a passing run reaches, so
 	// a judge that a loaded machine runs slowly is not cut off as late, as the 15-second default cut one off on the gate
-	// box. route's own tests check the default bound on fake timers.
+	// box. Their tests stop orreryd only once its judges have answered. The other daemons keep the default, since a test
+	// that stops orreryd with a judge still in flight waits on it at shutdown. route's own tests check the default bound
+	// on fake timers.
 	judgeTimeout = "1h"
 	// openTreeErrorLog starts the line an attached orrery open writes when its tree's popup command fails.
 	openTreeErrorLog = "orrery open: tree: "
@@ -1461,8 +1463,7 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 
 	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+t.TempDir(), "HOME="+dir),
 		append(sessionFlags(t), "-L", name, "--socket", socket, "--judge-delay", judgeDelay,
-			"--judge-timeout", judgeTimeout, "--claude", fakeClaude,
-			"--summary-model", exampleContextName+"="+exampleModel)...)
+			"--claude", fakeClaude, "--summary-model", exampleContextName+"="+exampleModel)...)
 	daemon.waitForListener(t, socket)
 	notices := startNoticeReader(t, scrubbedEnv(), socket)
 
@@ -1562,8 +1563,7 @@ func startSummaryDaemon(t *testing.T, server, script string) (*orreryProcess, st
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's.
 	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+dir, "HOME="+dir),
 		slices.Concat([]string{"-L", server, "--socket", socket, "--judge-delay", judgeDelay,
-			"--judge-timeout", judgeTimeout, "--claude", fakeClaude,
-			"--summary-model", exampleContextName + "=" + exampleModel}, sessionFlags(t))...)
+			"--claude", fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel}, sessionFlags(t))...)
 	daemon.waitForListener(t, socket)
 	return daemon, socket, dir
 }
