@@ -175,6 +175,17 @@ func (c *Child) Exit(reason string) Exit {
 	return exit
 }
 
+// live returns the output a gate child has written so far, stamped at, as LiveFileName holds it: the newest liveTailBytes
+// of its stdout and of its stderr, and the key lines of both so far.
+func (c *Child) live(at time.Time) LiveOutput {
+	return LiveOutput{
+		Stdout:   newestBytes(c.proc.StdoutTail(), liveTailBytes),
+		Stderr:   newestBytes(c.proc.Stderr(), liveTailBytes),
+		KeyLines: c.proc.KeyLines(),
+		At:       at,
+	}
+}
+
 // limitAfter stops the child once limit fires, unless the child is reaped first. A child that is stopped this way
 // is marked limited before the stop, so Exit reports ReasonLimit.
 func (c *Child) limitAfter(limit <-chan time.Time) {
@@ -316,4 +327,12 @@ func stderrWith(tail string, err error) string {
 		tail += "\n"
 	}
 	return tail + err.Error()
+}
+
+// newestBytes returns the last n bytes of s, or all of s when it is shorter.
+func newestBytes(s string, n int) string {
+	if len(s) > n {
+		return s[len(s)-n:]
+	}
+	return s
 }
