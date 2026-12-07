@@ -1245,7 +1245,7 @@ func startSessions(
 		host.startEvidence(
 			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(remotes), rootListers(remotes), logger,
 		)
-		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, logger)
+		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
@@ -1869,7 +1869,8 @@ func (h *sessionHost) buildCaptures(
 // logged and serving goes on, and then the broker's wakes that waited reach it (see wardenWakeRelay). The warden is built
 // after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown. It
 // hands the exceptional runs that name a task to h.exceptionalTasks, which waits for the build runner, reads the live
-// runs from h.live, and resolves the hosts its moves name through h.controllerHosts.
+// runs from h.live, and resolves the hosts its moves name through h.controllerHosts. Its steps run on controller, the
+// controller's host, in the warden's home under stateDir (see wardenHome).
 func (h *sessionHost) startWarden(
 	ctx context.Context,
 	st *store.Store,
@@ -1877,26 +1878,48 @@ func (h *sessionHost) startWarden(
 	router enginehost.Router,
 	hostLoad func(context.Context, string) (node.Load, error),
 	getenv func(string) string,
+	controller, stateDir string,
 	logger *slog.Logger,
 ) {
 	h.warden = enginehost.NewWarden(enginehost.WardenConfig{
-		Broker:    h.broker,
-		Captures:  h.captures,
-		Gatherers: h.gatherers,
-		Owner:     wardenOwner{router: router},
-		Steps:     steps,
-		Store:     st,
-		HostLoad:  hostLoad,
-		Getenv:    getenv,
-		Logger:    logger,
-		Tasks:     &h.exceptionalTasks,
-		Live:      h.live,
-		Hosts:     h.controllerHosts,
+		Broker:     h.broker,
+		Captures:   h.captures,
+		Gatherers:  h.gatherers,
+		Owner:      wardenOwner{router: router},
+		Steps:      steps,
+		Store:      st,
+		HostLoad:   hostLoad,
+		Getenv:     getenv,
+		Logger:     logger,
+		Tasks:      &h.exceptionalTasks,
+		Live:       h.live,
+		Hosts:      h.controllerHosts,
+		Controller: controller,
+		Home:       wardenHome(h.controllerHosts, controller, filepath.Join(stateDir, "warden")),
 	})
 	if err := h.warden.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
 	}
 	h.wardenWake.set(ctx, h.warden)
+}
+
+// wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and
+// whenever it has gone (enginehost.WardenHome). The drives of two hosts may start steps at once, so it makes dir under a
+// lock of its own. A nil hosts resolves every name to this machine, as a Steps with no Hosts does.
+func wardenHome(hosts hostexec.Hosts, controller, dir string) func(context.Context) (string, error) {
+	if hosts == nil {
+		hosts = hostexec.LocalHosts()
+	}
+	var mu sync.Mutex
+	return func(ctx context.Context) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		host, err := hosts.Host(controller)
+		if err != nil {
+			return "", fmt.Errorf("find the controller %s: %w", controller, err)
+		}
+		return enginehost.WardenHome(ctx, host, dir)
+	}
 }
 
 // resumeCaptures takes up the captures a previous run left. A failure to take them up is logged and serving goes on.

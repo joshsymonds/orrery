@@ -129,3 +129,22 @@ func TestUnreadHostWaitBoardSaysSinceWhenAndWhy(t *testing.T) {
 		t.Errorf("prompt does not say the host is not sampled yet:\n%s", prompt)
 	}
 }
+
+// TestUnreadHostWaitBoardShowsAdmitRuling checks that a request or run an admit ruling admitted says, on its board line,
+// that it was admitted without host readings, by whom and why.
+func TestUnreadHostWaitBoardShowsAdmitRuling(t *testing.T) {
+	t.Parallel()
+	in := wardenTestInput("")
+	admit := grants.UnreadAdmit{Request: "req-2", Maker: "warden", Reason: "only its readings are missing"}
+	in.Board.Waiting[0].Admit = admit
+	in.Board.Running[0].Admit = admit
+	prompt := WardenPrompt(in)
+	for _, want := range []string{
+		"running 2m30s; admitted without host readings by warden: only its readings are missing.\n",
+		"reason memory; admitted without host readings by warden: only its readings are missing.\n",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+}

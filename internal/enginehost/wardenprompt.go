@@ -57,6 +57,10 @@ which asks for a check of this host after that many seconds (0 asks for none). A
   host.
 - move: run, the grant of an exceptional run listed above, and host, the other host the run reruns on, and reason. The
   engine stops the run to rerun it on that host.
+- admit: request, the id of a request waiting with reason host unread, and reason. Host unread means the engine could
+  not read this host's pressure and memory, not that the host cannot run work: it lacks the figures it admits by. The
+  engine admits that request on this host without them, as soon as its pool members are ready, and records you as its
+  maker with your reason. If the host reads again first, the request is judged by its readings as any other.
 `
 
 // WardenPrompt returns the prompt of one warden step, written from in. It holds the warden's role, the board of the
@@ -90,18 +94,18 @@ func wardenBoardText(in WardenPromptInput) string {
 		if run.CurrentSeen {
 			memory = "memory now " + wardenBytesText(float64(run.Current))
 		}
-		fmt.Fprintf(&out, "- ref %s, grant %s, epic %s, kind %s, argv %s. Expected %s; %s; running %s.\n",
+		fmt.Fprintf(&out, "- ref %s, grant %s, epic %s, kind %s, argv %s. Expected %s; %s; running %s%s.\n",
 			run.Ref, run.Grant, run.Epic, run.Kind, argvText(run.Command), wardenExpectedText(run.Expected),
-			memory, wardenAgeText(board.At, run.Since))
+			memory, wardenAgeText(board.At, run.Since), wardenAdmitText(run.Admit))
 	}
 	fmt.Fprintf(&out, "Waiting (%d), in queue order:\n", len(board.Waiting))
 	if len(board.Waiting) == 0 {
 		out.WriteString("- none\n")
 	}
 	for _, wait := range board.Waiting {
-		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, kind %s, argv %s. Expected %s; waited %s; reason %s.\n",
+		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, kind %s, argv %s. Expected %s; waited %s; reason %s%s.\n",
 			wait.Request, wait.Ref, wait.Epic, wait.Kind, argvText(wait.Command), wardenExpectedText(wait.Expected),
-			wardenAgeText(board.At, wait.Since), wait.Reason)
+			wardenAgeText(board.At, wait.Since), wait.Reason, wardenAdmitText(wait.Admit))
 	}
 	sample := board.Sample
 	switch {
@@ -130,6 +134,15 @@ func wardenBoardText(in WardenPromptInput) string {
 			in.Load.LoadPercent, in.Load.MemoryPercent)
 	}
 	return out.String()
+}
+
+// wardenAdmitText returns what a board line says of the ruling admit, which admitted its request without its host's
+// readings: who made it and why, after "; ". It returns "" when no ruling admitted the request.
+func wardenAdmitText(admit grants.UnreadAdmit) string {
+	if admit.Request == "" {
+		return ""
+	}
+	return fmt.Sprintf("; admitted without host readings by %s: %s", admit.Maker, admit.Reason)
 }
 
 // wardenExceptionalText returns the marked runs the step rules on, read at at. For each run it holds the grant and mark,

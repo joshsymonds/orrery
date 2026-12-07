@@ -2,6 +2,7 @@ package grants
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -263,5 +264,48 @@ func TestUnreadHostWaitQueuedWhileUnreadNeedsTwoFailedSamplesOfItsOwn(t *testing
 	wantReasons(t, w, WakeHostUnread)
 	if want := "has waited 7.5s"; !strings.Contains(w.Why[0], want) {
 		t.Errorf("Why = %q, want it to hold %q", w.Why[0], want)
+	}
+}
+
+// TestUnreadHostWaitAdmitRulingGrantsOnUnreadHost checks that a ruling admitting a request that waits on its host's
+// unread state grants it there, with no readings, though an earlier request on the host still waits on that state: the
+// ruling admits the request it names and no other. The run the ruling admitted shows who ruled and why on the board.
+// A ruling on a request that does not wait is refused with ErrNotWaiting.
+func TestUnreadHostWaitAdmitRulingGrantsOnUnreadHost(t *testing.T) {
+	r := newUnreadRig(t)
+	r.hosts.dropOwn()
+	r.queue(t, "b", "epic-b", "cap-b", "")
+	admitted := r.queue(t, "c", "epic-c", "cap-c", "T4")
+	r.quiet()
+	wantReasons(t, r.next(t), WakeNothingRuns)
+	for _, project := range []string{"b", "c"} {
+		if reason := r.reasonOf(t, project); reason != WaitHostUnread {
+			t.Fatalf("%s waits for %q, want host unread", project, reason)
+		}
+	}
+
+	ruling := UnreadAdmit{
+		Request: waitingID(t, r.b, "c"), Maker: "warden", Reason: "the host runs work; only its readings are missing",
+	}
+	if err := r.b.AdmitUnread(ruling); err != nil {
+		t.Fatalf("AdmitUnread: %v", err)
+	}
+	awaitGrant(t, admitted)
+	r.quiet()
+	board := r.b.Board(testHost)
+	if len(board.Running) != 1 || board.Running[0].Ref != "cap-c" || board.Running[0].Admit != ruling {
+		t.Fatalf("running on %s = %+v, want cap-c alone, admitted by %+v", testHost, board.Running, ruling)
+	}
+	if len(board.Waiting) != 1 || board.Waiting[0].Ref != "cap-b" || board.Waiting[0].Reason != WaitHostUnread ||
+		board.Waiting[0].Admit != (UnreadAdmit{}) {
+		t.Fatalf("waiting on %s = %+v, want cap-b alone, still on host unread with no ruling", testHost, board.Waiting)
+	}
+	if board.Sample.Read {
+		t.Fatalf("sample of %s = %+v, want it still unread: the ruling reads nothing", testHost, board.Sample)
+	}
+
+	err := r.b.AdmitUnread(UnreadAdmit{Request: "999", Maker: "warden", Reason: "no such request"})
+	if !errors.Is(err, ErrNotWaiting) {
+		t.Fatalf("AdmitUnread of a request that does not wait = %v, want ErrNotWaiting", err)
 	}
 }

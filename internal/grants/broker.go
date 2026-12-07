@@ -354,6 +354,9 @@ type waiter struct {
 	// unreadWoken holds, by host, the unreadSince of the run of failed samples of that host that the request has woken
 	// the warden for, so it wakes the warden once for each such run (see unreadWaitsLocked).
 	unreadWoken map[string]time.Time
+	// unreadAdmit is the ruling that admits the request on its hosts although their state cannot be read, the zero
+	// UnreadAdmit when none does (see AdmitUnread).
+	unreadAdmit UnreadAdmit
 }
 
 // storedPool is a pool definition as a grant row records it. Its JSON names are the ones a restore reads back.
@@ -1698,7 +1701,7 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		}
 		views = append(views, Waiting{
 			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: b.admitKind(entry.req),
-			Expected: entry.expected,
+			Expected: entry.expected, AdmitUnread: entry.unreadAdmit.Request != "",
 		})
 	}
 	return views

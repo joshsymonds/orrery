@@ -144,9 +144,9 @@ func TestExceptionalRunWakesWardenRulesRunWithoutTask(t *testing.T) {
 	}
 }
 
-// TestExceptionalRunWakesStepInRunRepositoryWithNoEpic checks an exceptional wake for a run that names no task and no
-// epic, when nothing waits on the host: the step starts in the run's repository, at HEAD, on the host of the board.
-func TestExceptionalRunWakesStepInRunRepositoryWithNoEpic(t *testing.T) {
+// TestExceptionalRunWakesStepOnControllerWithNoEpic checks an exceptional wake for a run that names no task and no epic,
+// when nothing waits on the host: the step starts, in the warden's home at its HEAD, on the controller.
+func TestExceptionalRunWakesStepOnControllerWithNoEpic(t *testing.T) {
 	t.Parallel()
 	w, f := newWardenTest(t)
 	at := wardenTestTime()
@@ -169,9 +169,10 @@ func TestExceptionalRunWakesStepInRunRepositoryWithNoEpic(t *testing.T) {
 		t.Fatalf("%d warden steps started, want 1", len(started))
 	}
 	start := started[0]
-	if start.Workspace != "/repos/release" || start.Revision != "" || start.Host != "box" || start.Epic != "" {
-		t.Errorf("step runs in %q at %q on host %q for epic %q; want /repos/release at HEAD on box, with no epic",
-			start.Workspace, start.Revision, start.Host, start.Epic)
+	if start.Workspace != wardenTestHome || start.Revision != "" || start.Host != wardenTestController ||
+		start.Epic != "" {
+		t.Errorf("step runs in %q at %q on host %q for epic %q; want %s at HEAD on %s, with no epic",
+			start.Workspace, start.Revision, start.Host, start.Epic, wardenTestHome, wardenTestController)
 	}
 	if start.Task != "warden:box" || !start.ReadOnly {
 		t.Errorf("step is task %q, read-only %v; want warden:box, read-only", start.Task, start.ReadOnly)

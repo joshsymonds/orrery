@@ -589,13 +589,70 @@ func routingCarriedReads(calls []hostexectest.Call, stateDir string) []string {
 	return paths
 }
 
-// routingControllerWork returns calls without the reads routingCarriedReads finds, which the controller makes for work on
-// another host because only it keeps the evidence blobs.
-func routingControllerWork(calls []hostexectest.Call, stateDir string) []hostexectest.Call {
-	carried := routingCarriedReads(calls, stateDir)
+// controllerWork returns the calls the controller's Local recorded, without two kinds that are the controller's own while
+// work runs on another host: the reads routingCarriedReads finds, which it makes because only it keeps the evidence
+// blobs, and the calls of the warden's steps, which run on the controller whatever host they judge (routingWardenCall).
+func (f *routingFixture) controllerWork(t *testing.T) []hostexectest.Call {
+	t.Helper()
+	calls := f.recorders[routingController].Calls()
+	carried := routingCarriedReads(calls, f.stateDir)
+	worktrees := f.wardenWorktrees(t)
 	return slices.DeleteFunc(slices.Clone(calls), func(call hostexectest.Call) bool {
-		return call.Op == "ReadFile" && slices.Contains(carried, call.Path)
+		return call.Op == "ReadFile" && slices.Contains(carried, call.Path) ||
+			routingWardenCall(call, f.stateDir, f.env.claudeDir, f.env.home, worktrees)
 	})
+}
+
+// wardenWorktrees returns the worktrees of the warden's steps the store holds: the steps whose workspace is the warden's
+// home under the controller's state directory.
+func (f *routingFixture) wardenWorktrees(t *testing.T) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite3", f.storePath)
+	if err != nil {
+		t.Fatalf("open store to read warden steps: %v", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close store read: %v", err)
+		}
+	}()
+	rows, err := db.Query(`SELECT worktree FROM steps WHERE workspace = ?`, filepath.Join(f.stateDir, "warden"))
+	if err != nil {
+		t.Fatalf("read warden steps: %v", err)
+	}
+	defer rows.Close()
+	var worktrees []string
+	for rows.Next() {
+		var worktree string
+		if err := rows.Scan(&worktree); err != nil {
+			t.Fatalf("scan warden step: %v", err)
+		}
+		worktrees = append(worktrees, worktree)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate warden steps: %v", err)
+	}
+	return worktrees
+}
+
+// routingWardenCall reports whether call is one of a warden step's on the controller: a call in the warden's home under
+// stateDir or in a warden step's worktree, or, once a warden step has run (worktrees is not empty), a read of the agent
+// definitions its start resolves its agent from, under claudeDir, the managed agents directory and home. Any other step
+// on the controller makes calls in its own workspace and worktree, which this keeps.
+func routingWardenCall(call hostexectest.Call, stateDir, claudeDir, home string, worktrees []string) bool {
+	under := func(path, dir string) bool {
+		return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
+	}
+	if under(call.Path, filepath.Join(stateDir, "warden")) ||
+		slices.ContainsFunc(worktrees, func(worktree string) bool { return under(call.Path, worktree) }) {
+		return true
+	}
+	if len(worktrees) == 0 {
+		return false
+	}
+	return under(call.Path, filepath.Join(claudeDir, "agents")) ||
+		under(call.Path, filepath.Join(agents.ManagedDir, ".claude", "agents")) ||
+		call.Op == "EvalSymlinks" && call.Path == home
 }
 
 // newRoutingFixture starts the controller over a store of its own, and then agents a and b, which reach it through its relay.
@@ -1261,8 +1318,9 @@ func TestRemoteRouting(t *testing.T) {
 			t.Errorf("no evidence run of the epic passed under a judge that b launched: %d runs", len(runs))
 		}
 		// The epic on the controller is not seeded until its own subtest, so the controller's Local has no work of its own
-		// here: any call it recorded is work of the epic on b. The judges on b carry the evidence blobs their prompts
-		// name, which only the controller keeps, so the controller reads each and b is written each.
+		// here but the warden's steps, which run on the controller whatever host they judge: any other call it recorded is
+		// work of the epic on b. The judges on b carry the evidence blobs their prompts name, which only the controller
+		// keeps, so the controller reads each and b is written each.
 		carried := routingCarriedReads(f.recorders[routingController].Calls(), f.stateDir)
 		if len(carried) == 0 {
 			t.Errorf("the controller read no evidence blob for the judges on b")
@@ -1274,7 +1332,7 @@ func TestRemoteRouting(t *testing.T) {
 				t.Errorf("the judges on b were not carried the evidence blob %s", blob)
 			}
 		}
-		if calls := routingControllerWork(f.recorders[routingController].Calls(), f.stateDir); len(calls) != 0 {
+		if calls := f.controllerWork(t); len(calls) != 0 {
 			t.Errorf("the controller's Local recorded %d calls for the epic on b: %v", len(calls), calls)
 		}
 	})
@@ -1306,7 +1364,7 @@ func TestRemoteRouting(t *testing.T) {
 		if err = f.host.steps.Stop(ctx, id); err != nil {
 			t.Fatalf("stop the no-epic step %s: %v", id, err)
 		}
-		if calls := routingControllerWork(f.recorders[routingController].Calls(), f.stateDir); len(calls) != 0 {
+		if calls := f.controllerWork(t); len(calls) != 0 {
 			t.Errorf("the controller's Local recorded %d calls for the no-epic step on b: %v", len(calls), calls)
 		}
 		if got := f.routingRows(t)[id]; got[0] != routingHostB {

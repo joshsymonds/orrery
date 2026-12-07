@@ -47,7 +47,8 @@ type Board struct {
 // run began. Limit is the time limit the run was given, zero for none. Machine is the machine the run reported it runs
 // on, empty until it reports one. Normal is the normal run time of its command, NormalRuns how many runs that normal
 // time is read from, and Point and Disaster are the exceptional points of the run as offsets from Since, zero when
-// the run has no point. Mark is the mark the watch has put on the run, empty when none.
+// the run has no point. Mark is the mark the watch has put on the run, empty when none. Admit is the ruling that admitted
+// the run's request although its host's state could not be read, the zero UnreadAdmit when none did.
 type BoardRun struct {
 	Grant       string
 	Epic        string
@@ -69,11 +70,13 @@ type BoardRun struct {
 	Point       time.Duration
 	Disaster    time.Duration
 	Mark        RunMark
+	Admit       UnreadAdmit
 }
 
 // BoardWait is a request waiting for the host of a Board. Request is the id the broker queued it under, and Epic, Ref,
 // Project, Kind, Command and Expected say what it runs for, as they do on a BoardRun. Since is when it queued, and Reason
-// is why it does not run yet.
+// is why it does not run yet. Admit is the ruling that admits it although its host's state cannot be read, the zero
+// UnreadAdmit when none does.
 type BoardWait struct {
 	Request  string
 	Epic     string
@@ -84,4 +87,5 @@ type BoardWait struct {
 	Expected Expectation
 	Since    time.Time
 	Reason   WaitReason
+	Admit    UnreadAdmit
 }
