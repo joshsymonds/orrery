@@ -1480,6 +1480,7 @@ CREATE TABLE process_run_tests (
     duration_usec INTEGER NOT NULL,
     outcome TEXT NOT NULL CHECK (outcome IN ('pass', 'fail', 'skip'))
 );
+CREATE INDEX host_inbox_unsettled ON host_inbox (host, id) WHERE settled IS NULL;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1579,6 +1580,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (185,19
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (186,198,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (187,199,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (188,200,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (189,201,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);

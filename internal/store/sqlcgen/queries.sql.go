@@ -242,6 +242,21 @@ func (q *Queries) ClaimEpicTriggers(ctx context.Context, arg ClaimEpicTriggersPa
 	return err
 }
 
+const claimInboxItem = `-- name: ClaimInboxItem :exec
+UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ? AND taken IS NULL AND settled IS NULL
+`
+
+type ClaimInboxItemParams struct {
+	Taken interface{}
+	Host  string
+	ID    int64
+}
+
+func (q *Queries) ClaimInboxItem(ctx context.Context, arg ClaimInboxItemParams) error {
+	_, err := q.db.ExecContext(ctx, claimInboxItem, arg.Taken, arg.Host, arg.ID)
+	return err
+}
+
 const cleanReplannedEpic = `-- name: CleanReplannedEpic :exec
 UPDATE epics SET phase = 'clean', phase_at = ? WHERE id = ? AND phase = 'correcting'
 `
