@@ -296,6 +296,44 @@ public  final class PresenceReportRequest extends
     viewingCase_ = 4;
   }
 
+  public static final int FOREGROUND_FIELD_NUMBER = 5;
+  private boolean foreground_;
+  /**
+   * <pre>
+   * Whether the reporting page or app is in the foreground.
+   * </pre>
+   *
+   * <code>bool foreground = 5 [json_name = "foreground"];</code>
+   * @return The foreground.
+   */
+  @java.lang.Override
+  public boolean getForeground() {
+    return foreground_;
+  }
+  /**
+   * <pre>
+   * Whether the reporting page or app is in the foreground.
+   * </pre>
+   *
+   * <code>bool foreground = 5 [json_name = "foreground"];</code>
+   * @param value The foreground to set.
+   */
+  private void setForeground(boolean value) {
+    
+    foreground_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the reporting page or app is in the foreground.
+   * </pre>
+   *
+   * <code>bool foreground = 5 [json_name = "foreground"];</code>
+   */
+  private void clearForeground() {
+
+    foreground_ = false;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -620,6 +658,46 @@ public  final class PresenceReportRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Whether the reporting page or app is in the foreground.
+     * </pre>
+     *
+     * <code>bool foreground = 5 [json_name = "foreground"];</code>
+     * @return The foreground.
+     */
+    @java.lang.Override
+    public boolean getForeground() {
+      return instance.getForeground();
+    }
+    /**
+     * <pre>
+     * Whether the reporting page or app is in the foreground.
+     * </pre>
+     *
+     * <code>bool foreground = 5 [json_name = "foreground"];</code>
+     * @param value The foreground to set.
+     * @return This builder for chaining.
+     */
+    public Builder setForeground(boolean value) {
+      copyOnWrite();
+      instance.setForeground(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the reporting page or app is in the foreground.
+     * </pre>
+     *
+     * <code>bool foreground = 5 [json_name = "foreground"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearForeground() {
+      copyOnWrite();
+      instance.clearForeground();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.PresenceReportRequest)
   }
   @java.lang.Override
@@ -639,10 +717,11 @@ public  final class PresenceReportRequest extends
             "viewing_",
             "viewingCase_",
             "inputAgeMs_",
+            "foreground_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0001\u0000\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0002\u0002\u023b" +
-              "\u0000\u0003\u023b\u0000\u0004\u023b\u0000";
+              "\u0000\u0005\u0001\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0002\u0002\u023b" +
+              "\u0000\u0003\u023b\u0000\u0004\u023b\u0000\u0005\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

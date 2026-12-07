@@ -71,5 +71,15 @@ public interface PresenceReportRequestOrBuilder extends
   com.google.protobuf.ByteString
       getViewingEpicBytes();
 
+  /**
+   * <pre>
+   * Whether the reporting page or app is in the foreground.
+   * </pre>
+   *
+   * <code>bool foreground = 5 [json_name = "foreground"];</code>
+   * @return The foreground.
+   */
+  boolean getForeground();
+
   public io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest.ViewingCase getViewingCase();
 }

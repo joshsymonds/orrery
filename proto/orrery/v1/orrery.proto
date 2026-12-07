@@ -1176,6 +1176,9 @@ message ConversationItem {
 
   // The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
   string parent = 21;
+
+  // The id of the ClientMessage that sent a prompt item, or empty for none.
+  string message = 22;
 }
 
 // ConversationContext is the context figure of a conversation: its tokens out of the window they are measured
@@ -1823,6 +1826,9 @@ message PresenceReportRequest {
     string viewing_session = 3;
     string viewing_epic = 4;
   }
+
+  // Whether the reporting page or app is in the foreground.
+  bool foreground = 5;
 }
 
 // PresenceReportResponse is the reply to a Report. It has no fields.
