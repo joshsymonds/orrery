@@ -1,6 +1,7 @@
 package storetest_test
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -12,10 +13,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// countedKind is the kind of the work the counting tests queue, and countedQueued the time they queue it at.
+// countedKind is the kind of the work the counting tests queue.
 const countedKind = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
 
-var countedQueued = time.Unix(1_700_000_000, 0)
+// queueCounted queues work of countedKind for host, and returns the id the store gave it.
+func queueCounted(ctx context.Context, st *store.Store, host string, work string) (int64, error) {
+	return st.QueueWork(ctx, host, countedKind, store.WorkOwner{}, []byte(work), time.Unix(1_700_000_000, 0))
+}
 
 // openCounting opens a store whose calls are counted, and returns it with its Counter.
 func openCounting(t *testing.T) (*store.Store, *storetest.Counter) {
@@ -45,8 +49,7 @@ func namesInsert(call store.Call) bool {
 func TestCountingStoreCountsWritesAndReads(t *testing.T) {
 	t.Parallel()
 	st, counter := openCounting(t)
-	_, err := st.QueueWork(t.Context(), "host-a", countedKind, store.WorkOwner{}, []byte("w"), countedQueued)
-	if err != nil {
+	if _, err := queueCounted(t.Context(), st, "host-a", "w"); err != nil {
 		t.Fatalf("QueueWork: %v", err)
 	}
 	writes := counter.Writes()
@@ -77,7 +80,7 @@ func TestCountingStoreHoldsAWriteOpen(t *testing.T) {
 
 	first := make(chan error, 1)
 	go func() {
-		_, err := st.QueueWork(t.Context(), "host-a", countedKind, store.WorkOwner{}, []byte("first"), countedQueued)
+		_, err := queueCounted(t.Context(), st, "host-a", "first")
 		first <- err
 	}()
 	if held := <-hold.Reached(); !namesInsert(held) {
@@ -86,7 +89,7 @@ func TestCountingStoreHoldsAWriteOpen(t *testing.T) {
 
 	second := make(chan error, 1)
 	go func() {
-		_, err := st.QueueWork(t.Context(), "host-b", countedKind, store.WorkOwner{}, []byte("second"), countedQueued)
+		_, err := queueCounted(t.Context(), st, "host-b", "second")
 		second <- err
 	}()
 	select {
@@ -115,23 +118,20 @@ func TestCountingStoreHoldsAWriteOpen(t *testing.T) {
 func TestCountingStoreFailsAWrite(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
-	queue := func(t *testing.T, st *store.Store) error {
-		t.Helper()
-		_, err := st.QueueWork(t.Context(), "host-a", countedKind, store.WorkOwner{}, []byte("w"), countedQueued)
-		return err
-	}
 	t.Run("write", func(t *testing.T) {
+		t.Parallel()
 		st, counter := openCounting(t)
 		counter.Fail(namesInsert, boom)
-		if err := queue(t, st); !errors.Is(err, boom) {
+		if _, err := queueCounted(t.Context(), st, "host-a", "w"); !errors.Is(err, boom) {
 			t.Fatalf("QueueWork under a failed write = %v, want %v", err, boom)
 		}
 		wantNoUnsettledWork(t, st, "host-a")
 	})
 	t.Run("statement", func(t *testing.T) {
+		t.Parallel()
 		st, counter := openCounting(t)
 		counter.FailStatement(func(query string) bool { return query == "InsertInboxItem" }, boom)
-		if err := queue(t, st); !errors.Is(err, boom) {
+		if _, err := queueCounted(t.Context(), st, "host-a", "w"); !errors.Is(err, boom) {
 			t.Fatalf("QueueWork under a failed statement = %v, want %v", err, boom)
 		}
 		wantNoUnsettledWork(t, st, "host-a")

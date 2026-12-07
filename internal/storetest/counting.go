@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -111,7 +112,7 @@ func (c *Counter) Commit(ctx context.Context, call store.Call) error {
 	case <-held.release:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("hold of the write ended: %w", ctx.Err())
 	}
 }
 
