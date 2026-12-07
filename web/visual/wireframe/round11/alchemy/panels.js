@@ -3,7 +3,7 @@
 // right; and what floats over the field: tips, popovers, the finder, menus, confirmations, a cluster's menu, what
 // Reorganize proposes, and the band that says something needs him. Each returns HTML for app.js to place.
 (() => {
-  const { A, W, F } = window;
+  const { A, W, F, B } = window;
   const P = (window.P = {});
   const dag = '<sup class="dag">†</sup>';
   const codeOf = c => A.code(c.code);
@@ -12,21 +12,23 @@
 
   // ------------------------------------------------------------------ small drawings
   const miniAtom = p => `<svg class="ma st-${p.st}${orphan(p) ? ' stalled' : ''}" width="26" height="28" viewBox="-13 -14 26 28"><path class="pl" d="${F.hex(0, 0, 12.5)}"/>${A.sigilG(p.sig, 15, 1.1)}</svg>`;
-  const miniDesign = (d, size) => `<svg class="md st-${F.stateOf(d)}${d.conv ? '' : ' loose'}" width="${size}" height="${size}" viewBox="-22 -22 44 44"><circle class="bez" r="20.5"/>${F.rim(d, 18, 0.2)}${A.sigilG(d.sig, 24, (1.5 * 44) / size)}</svg>`;
+  const miniDesign = (d, size) => `<svg class="md st-${F.stateOf(d)}${d.conv ? '' : ' loose'}" width="${size}" height="${size}" viewBox="-22 -22 44 44"><circle class="bez" r="20.5"/>${F.trace(d, 18.5)}${A.sigilG(d.sig, 24, (1.5 * 44) / size)}</svg>`;
   const stKick = { gold: 'Landed', quick: 'Building', lead: 'Not started', wait: 'Needs you', mould: 'Proposed', tarnish: 'A live check failed' };
   const live = p => p.st === 'quick' || p.st === 'tarnish';
   // What a part that has not started is waiting for: the parts before it that have not landed.
   const after = p => p.all.filter(u => u.st !== 'gold').map(u => `“${u.nm}”`).join(' and ');
-  // What a part's row says: what is being done to it, or the one fact its state needs.
-  const partSays = p => (live(p) ? F.stepOf(p) : p.st === 'gold' ? `landed${p.tag ? ' as ' + p.tag : ''}` : p.st === 'wait' ? 'needs you' : p.st === 'mould' ? 'proposed' : after(p) ? `starts after ${after(p)}` : 'not started');
-  // The same for a design, in the two or three words a row has room for.
+  // What a design's row says, in the two or three words a row has room for.
   const listSays = d => { const n = d.parts.length, g = d.parts.filter(q => q.st === 'gold').length, b = d.parts.filter(q => q.st === 'quick' && !orphan(q)).length; return d.parts.some(q => q.st === 'wait') ? '<i class="asks">needs you</i>' : !d.conv ? '' : !n ? 'shaping' : g === n ? `<i class="gold">landed${d.fresh ? ' ' + d.fresh : ''}</i>` : d.parts.some(q => q.st === 'tarnish') ? '<i class="verd">a check failed</i>' : b ? `<i class="run">${b} building</i>` : `${g} of ${n} landed`; };
   // How far along a part being built is: two bars he can trust, tasks done and requirements proven.
   const bars = p => `<div class="bars">${p.tasks[1] ? `<span><i>tasks</i><u><s style="width:${(100 * p.tasks[0]) / p.tasks[1]}%"></s></u><b>${p.tasks[0]} of ${p.tasks[1]}</b></span>` : ''}<span><i>proven</i><u><s style="width:${(100 * p.prog) / p.of}%"></s></u><b>${p.prog} of ${p.of}</b></span></div>`;
   // A piece named in words: its sigil, its name and its state now. Used in replies, in the replay and in the finder.
   const goOf = (m, id) => (convOf(m, id) ? 'conv:' : m.designs.some(x => x.id === id) ? 'design:' : 'epic:') + id;
+  // A piece named in a sentence. In a conversation's transcript (said: that conversation), a part or design it
+  // does not steer is looked at, not opened: its chip shows a small card to read and dismiss.
+  let said = null;
   const chip = (m, id, tag = 'a') => {
-    const c = convOf(m, id), hit = F.partOf(m, id), d = m.designs.find(x => x.id === id), open = `<${tag} data-row="${id}"${tag === 'a' ? ` data-go="${goOf(m, id)}"` : ''} class="pchip`;
+    const c = convOf(m, id), hit = F.partOf(m, id), d = m.designs.find(x => x.id === id), look = said && !c && (hit ? hit.d : d).conv !== said;
+    const open = `<${tag} data-row="${id}"${tag !== 'a' ? '' : look ? ` data-do="card:${id}"` : ` data-go="${goOf(m, id)}"`} class="pchip${look ? ' look' : ''}`;
     if (c) return `${open}" style="--h:${codeOf(c).hue}">${A.sealSVG(c.code, 18)}<b>${codeOf(c).name}</b></${tag}>`;
     if (d) return `${open} st-${F.stateOf(d)}">${miniDesign(d, 24)}<b>${d.nm}</b><i>${listSays(d) || 'unattached'}</i></${tag}>`;
     return `${open} st-${hit.p.st}">${miniAtom(hit.p)}<b>${hit.p.nm}</b><i>${stKick[hit.p.st].toLowerCase()}</i></${tag}>`;
@@ -85,36 +87,48 @@
   // project is; under it, what is being built now, folded or opened out (P.list). Opened: one card per project,
   // this one first, each with a larger minimap, its path, its description and its counts; this one also names the
   // account its directory spends from, which is the only place usage shows outside a conversation.
+  // Nothing done in this sitting: what another project's card is drawn from.
+  const NOED = { at: {}, conv: {}, convos: [], designs: [], cname: {}, titles: {}, answered: {}, beats: {} };
+  const projectOf = m => W.PROJECTS.find(pr => pr.name === m.project);
   P.project = (m, o) => {
-    const [cur, ...rest] = W.PROJECTS, a = W.ACCOUNT;
+    const cur = projectOf(m), rest = W.PROJECTS.filter(pr => pr !== cur), a = W.ACCOUNT;
     const head = `<button class="phead" data-do="projects" title="${cur.path}" aria-expanded="${!!o.open}">${minimap(m, 84, 56)}<span class="pw"><b>${cur.name}</b><i>${cur.line}</i></span>${A.ui('down', 14)}</button>`;
     if (!o.open) return `<div class="pcard">${head}${P.list(m, o.list)}</div>`;
+    // a project with a field shows that field, small, and its own counts; the rest are invented blobs
+    const other = pr => { const pm = pr.map ? null : F.build('now', NOED, pr.name); return `<button class="proj" data-do="project:${pr.name}">${pm ? minimap(pm, 132, 88) : fakemap(pr, 132, 88)}<span class="pw"><b>${pr.name}</b><code>${pr.path}</code><p>${pr.desc}${pr.map ? dag : ''}</p>${pm ? counts(F.building(pm), F.ready(pm).length, pm.needs.length) : counts(...pr.count)}</span></button>`; };
     return `<div class="pcard open">${head}<div class="projects">
       <div class="proj cur">${minimap(m, 132, 88)}<span class="pw"><b>${cur.name}</b><code>${cur.path}</code><p>${cur.desc}</p>${counts(F.building(m), F.ready(m).length, m.needs.length)}</span>
         <div class="pacct" title="This directory is pinned to ${a.name}"><span class="lbl">spends from</span><i style="background:${a.hue}"></i><b>${a.name}${dag}</b><em style="color:${a.hue}">${a.group}</em>${quota(a, ' small')}</div></div>
-      ${rest.map(pr => `<button class="proj" data-do="project:${pr.name}">${fakemap(pr, 132, 88)}<span class="pw"><b>${pr.name}</b><code>${pr.path}</code><p>${pr.desc}${dag}</p>${counts(...pr.count)}</span></button>`).join('')}</div></div>`;
+      ${rest.map(other).join('')}</div></div>`;
   };
-  // The other corners of the field. Top right: Reorganize. Bottom left: Find, and help for what is on screen.
-  P.corners = reorg => `${reorg ? '<button class="hudb reorgb" data-do="reorg">Reorganize…</button>' : ''}<div class="hudbl"><button class="hudb" data-do="find" title="Find a conversation, a design, landed work">${A.ui('find', 14)}Find<kbd>/</kbd></button><button class="hudb helpb" data-do="help" title="What the marks here mean, and the keys">?</button></div>`;
-  // Help, on demand: what the marks on this screen mean, and its keys. It is for whatever is open: the field by
+  // The other corners of the field. Top right: Reorganize. Bottom left: Find, help for what is on screen, and the
+  // field's three lenses, each pressed on and pressed off: machines, spend, and detail on every piece.
+  P.corners = (reorg, on) => `${reorg ? '<button class="hudb reorgb" data-do="reorg">Reorganize…</button>' : ''}<div class="hudbl"><button class="hudb" data-do="find" title="Find a conversation, a design, landed work">${A.ui('find', 14)}Find</button><button class="hudb helpb" data-do="help" title="What the marks here mean">?</button>
+    ${[['machines', 'Machines', 'Where each piece runs, or ran'], ['spend', 'Spend', 'What each piece has cost'], ['detail', 'Detail', 'On every piece: how much has landed, who works on it, its tag and its machine']].map(([k, t, tip]) => `<button class="hudb lensb" data-do="lens:${k}" aria-pressed="${!!on[k]}" title="${tip}">${t}</button>`).join('')}</div>`;
+  // Help, on demand: what the marks on this screen mean, and what a press on each thing does. There are two keys
+  // on the whole desk, and Ctrl+Z, and it says so once. It is for whatever is open: the field by
   // itself, an opened part, an opened design or proposal, an opened conversation. Nothing else teaches on screen.
   const hexMark = (k, t) => `<span><svg width="18" height="18" viewBox="-10 -10 20 20"><path class="k-${k}" d="${F.hex(0, 0, 8)}"/></svg>${t}</span>`;
-  const keys = rows => `<div class="hk">${rows.map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('')}</div>`;
+  const keys = rows => `<div class="hk">${rows.map(([k, t]) => `<span><b>${k}</b>${t}</span>`).join('')}</div>`;
+  const TWO = '<p class="two">Three keys, and no others: <kbd>Esc</kbd> closes what was opened last, or steps back; <kbd>←</kbd> <kbd>→</kbd> step the timeline, while the timeline has the focus; <kbd>Ctrl Z</kbd> undoes your last change. None fires while you type. Everything else is a press.</p>';
   const HELP = {
     field: () => `<section><h4>The field</h4><div class="hm">${[['mould', 'proposed'], ['lead', 'not started'], ['quick', 'building: a bright ring'], ['stall', 'stalled: no step is running'], ['gold', 'landed'], ['tarnish', 'a live check failed'], ['wait', 'needs you']].map(x => hexMark(...x)).join('')}</div>
       <p>Selecting or hovering a piece lights everything connected to it, ringed in its conversation’s colour. A round seal is a conversation; a dashed ring turns round one that is working. A plate is a design, and its rim has one segment for each part. A cord joins a conversation to a design it steers. A rod joins a part to what it starts after. A letter on a piece is the machine it runs on.</p>
-      ${keys([['click', 'open a piece'], ['the project card', 'other projects'], ['click empty field', 'create there'], ['drag', 'move a piece, or pan'], ['drag onto a seal', 'tie'], ['right-click', 'menu'], ['wheel', 'zoom'], ['Space', 'next part building'], ['/', 'find'], ['l', 'fold Building now'], ['ma', 'fly to Mars'], ['Alt', 'detail'], ['h', 'machines'], ['$', 'spend'], ['Ctrl Z', 'undo'], ['Esc', 'the whole field']])}</section>`,
+      ${keys([['click', 'open a piece'], ['the project card', 'other projects'], ['click empty field', 'create there'], ['drag', 'move a piece, or pan'], ['drag onto a seal', 'tie'], ['right-click', 'menu'], ['wheel', 'zoom'], ['a row under the project card', 'open that part'], ['the card’s chevron', 'fold Building now'], ['Find', 'find a conversation, a design, landed work'], ['Machines, Spend, Detail', 'show that over the field; again to put it away'], ['Undo', 'on the line that says what you did']])}</section>`,
     part: () => `<section><h4>A part</h4><div class="hs">${[['Plan', 'the planner writes its tasks'], ['Build', 'an implementer writes each task'], ['Gates', 'commands check the change'], ['Judge', 'a judge proves each requirement'], ['Review', 'reviewers read the whole change'], ['Release', 'release steps tag and ship it']].map(([a, b]) => `<span><b>${a}</b>${b}</span>`).join('')}</div>
       <p>Tasks counts tasks done of those planned. Proven counts requirements a judge has passed. The engine’s record lists every planner turn and task.</p>
-      ${keys([['Esc', 'close'], ['rename', 'write your own title'], ['its design, at the top', 'open the design'], ['Steered by', 'open its conversation']])}</section>`,
-    design: () => `<section><h4>A design</h4><p>Its parts are listed in start order, each with what it is doing. A proposal lists what each part builds, and starts all of them when you begin it.</p>
-      ${keys([['Esc', 'close'], ['a part', 'open it'], ['rename', 'write your own title'], ['Steered by', 'open its conversation']])}</section>`,
+      ${keys([['rename', 'write your own title'], ['its cross', 'fold it back into its design'], ['another epic', 'open that one in its place'], ['Steered by', 'open its conversation']])}</section>`,
+    // In work: the piece and its conversation, with no field.
+    work: () => `<section><h4>A piece and its conversation</h4><p>A design is open with the conversation that steers it, and with no other. Opening something that conversation doesn’t steer changes both, and a line says what closed.</p>
+      ${keys([['Field', 'back to the field, at this piece'], ['drag the divider', 'give either side more room'], ['double-click it', '60 / 40 again']])}</section>`,
+    design: () => `<section><h4>The blueprint language</h4>${B.language(560)}
+      ${keys([['The contract', 'what it is, who steers it, and its written record'], ['Whole window', 'give this the whole window'], ['in the whole window, its conversation’s chip', 'open it over this'], ['Today, The goal', 'the two ends: what is there now, and all of it'], ['‹ ›, Play', 'the column before, the column after; walk them all'], ['the wheel, over the epics', 'scroll the road between today and the goal'], ['a bubble beside an end', 'scroll to what waits beyond it'], ['a node', 'choose its column'], ['a node’s title', 'open that epic in place'], ['a group', 'open its columns'], ['a station, or a track’s name', 'open that blueprint there'], ['Fold it back', 'close the opened blueprint'], ['Picture', 'the sheet, full size'], ['a pin', 'say what should change']])}</section>`,
     conv: () => `<section><h4>A conversation</h4><p>Its head: what it steers; the machine it runs on, with cpu, memory, disk and net; the account it spends from, with that account’s windows, why this conversation has it, its context and its usage.</p>
       <p>A tool call is one line, coloured by its kind: search, change, run, read, delegate. A line with a result opens to it. Three or more calls in a row fold into one run.</p>
-      ${keys([['Esc', 'close'], ['Steers', 'open a design'], ['a tool line', 'open its result'], ['Find', 'search what was said'], ['M, or the row', 'fold or unfurl the header'], ['More', 'new window, mark seen, archive'], ['rename', 'write your own title']])}</section>`,
-    reorg: () => `<section><h4>Reorganize</h4><p>Each suggestion is drawn on the field as ghosts and a dashed border.</p>${keys([['Accept', 'move those pieces'], ['Skip', 'drop the suggestion'], ['Esc', 'leave']])}</section>`,
+      ${keys([['Steers', 'open a design'], ['a piece in a sentence', 'open it; one another conversation steers, look at it'], ['a tool line', 'open its result'], ['Find', 'search what was said'], ['the chevron, or the row', 'fold or unfurl the header'], ['More', 'new window, mark seen, archive'], ['rename', 'write your own title']])}</section>`,
+    reorg: () => `<section><h4>Reorganize</h4><p>Each suggestion is drawn on the field as ghosts and a dashed border.</p>${keys([['Accept', 'move those pieces'], ['Skip', 'drop the suggestion']])}</section>`,
   };
-  P.help = which => `<div class="help card"><div class="hh"><span class="lbl">Help</span><button class="x" data-do="help" title="Close (Esc or ?)">${A.ui('close', 16)}</button></div>${which.map(w => HELP[w]()).join('')}<p class="foot">${dag} marks data this wireframe invented.</p></div>`;
+  P.help = which => `<div class="help card"><div class="hh"><span class="lbl">Help</span><button class="x" data-do="help" title="Close (Esc)">${A.ui('close', 16)}</button></div>${which.map(w => HELP[w]()).join('')}${TWO}<p class="foot">${dag} marks data this wireframe invented.</p></div>`;
   // Something needs him: a band across the top of the field that cannot be missed, with the question and one button.
   P.needs = (m, wide) => m.needs.map(w => `<div class="needsbar"><span class="lbl">Needs you</span><b>${w.q}${dag}</b><span>${wide ? w.sub : ''}</span><button class="primary" data-go="epic:${w.part}">Answer</button></div>`).join('');
 
@@ -122,7 +136,7 @@
   // Under the project card: what is being built now. Folded, it is one line with the count. Opened, each part in
   // flight says what the work on it is doing, who is doing it on which machine, and how far along it is; above
   // them, what needs him and what is ready to begin. Opened out, it also lists every conversation with its designs.
-  const nowRow = (m, { d, p }) => `<a class="nrow${orphan(p) ? ' stalled' : ''} st-${p.st}" data-row="${p.id}" data-go="epic:${p.id}" style="--warm:${Math.exp(-p.age / 16).toFixed(3)}">${miniAtom(p)}<b>${p.nm}${p.inv ? dag : ''}</b><span class="live">${F.stepOf(p)}</span><i>${F.whoOf(p)}</i>${bars(p)}<em>part of ${d.nm}</em></a>`;
+  const nowRow = ({ d, p }) => `<a class="nrow${orphan(p) ? ' stalled' : ''} st-${p.st}" data-row="${p.id}" data-go="epic:${p.id}" style="--warm:${Math.exp(-p.age / 16).toFixed(3)}">${miniAtom(p)}<b>${p.nm}${p.inv ? dag : ''}</b><span class="live">${F.stepOf(p)}</span><i>${F.whoOf(p)}</i>${bars(p)}<em>part of ${d.nm}</em></a>`;
   P.list = (m, mode) => {
     const now = F.live(m), n = F.building(m);
     const rdy = F.ready(m).length;
@@ -137,112 +151,131 @@
     const loose = m.designs.filter(d => !d.conv), shelved = m.shelf.length + m.older;
     const hosts = Object.entries(W.HOSTS).map(([h, v]) => `<span class="hl${level(v.m[0][1])}" data-host="${h}"><span class="htab">${v.tab}</span>${h}</span>`).join('');
     const ready = F.ready(m).map(d => { const c = convOf(m, d.conv); return `<a class="rrow" data-go="design:${d.id}" data-row="${d.id}">${miniDesign(d, 26)}<b>${d.nm}</b><span>${d.parts.filter(q => q.st === 'mould').length} parts proposed${c ? ` by ${codeOf(c).name}` : ''}</span><i>Read it${A.ui('right', 13)}</i></a>`; }).join('');
-    const since = m.far ? '' : `<a class="sincerow" data-do="since"><span class="lbl">Since ${W.SINCE.when}${dag}</span><span>${plain(m, W.SINCE.events[0].say)}</span><b>${W.SINCE.events.length - 1} more</b></a>`;
+    const since = m.far ? '' : `<a class="sincerow" data-do="since"><span class="lbl">Since ${m.since.when}${dag}</span><span>${plain(m, m.since.events[0].say)}</span><b>${m.since.events.length - 1} more</b></a>`;
     const all = mode === 'all';
     return `<div class="list ${mode}"><div class="lhd"><button class="pfold on" data-do="list:off" title="Fold">${A.ui('down', 13)}<span class="lbl">Building now</span><b>${n}</b></button><i class="grow"></i><button data-do="list:${all ? 'now' : 'all'}" title="${all ? 'Only what is building' : 'Every conversation and its designs'} (l)">${all ? 'Fewer' : `All ${m.convos.length} conversations`}${A.ui(all ? 'left' : 'down', 13)}</button></div>
       ${ready ? `<div class="readys"><div class="lh">Ready to begin<b>${F.ready(m).length}</b></div>${ready}</div>` : ''}
-      <div class="nows">${now.length ? now.map(x => nowRow(m, x)).join('') : '<p class="foot">Nothing is building.</p>'}</div>${since}
+      <div class="nows">${now.length ? now.map(x => nowRow(x)).join('') : '<p class="foot">Nothing is building.</p>'}</div>${since}
       ${all ? `<div class="rows"><div class="lh">Conversations<b>${m.convos.length}</b></div>${convs()}${loose.length ? `<div class="lh">Unattached<b>${loose.length}</b></div>${loose.map(row).join('')}` : ''}</div>
       <button class="shelf" data-do="find" title="Find landed work">${A.ui('find', 14)}<span>Landed and put away${dag}</span><b>${shelved.toLocaleString('en')}</b></button><div class="lf" title="The machines this project's work runs on">${hosts}</div>` : ''}</div>`;
   };
 
-  // ------------------------------------------------------------------ a picture of the future: a parchment plate
-  // Sepia ink on a light page, pinned at a tilt under a wax seal. Nothing live in this product is light or inked.
-  const PEN = 'fill="none" stroke="#3b2a1a" stroke-linecap="round" stroke-linejoin="round"', INK = PEN + ' stroke-width="1.6"';
-  const inkPart = (name, cx, cy, s) => `<g ${PEN} transform="translate(${cx - s / 2} ${cy - s / 2}) scale(${s / 48})" stroke-width="${(1.6 * 48) / s}">${A.PART[name]}</g>`;
-  const hand = (x, y, t, cls = '') => `<text class="hand ${cls}" x="${x}" y="${y}">${t}</text>`;
-  // Work with no interface: today beside the day it lands.
-  function plateBehaviour() {
-    const half = (x, head, lines, says) => `<text class="head" x="${x + 115}" y="22">${head}</text>` + [0, 1, 2].map(i => inkPart('flask', x + 62, 64 + i * 50, 30) + hand(x + 42, 69 + i * 50, 'epic ' + 'ABC'[i], 'end') + inkPart('towerO', x + 192, 64 + i * 50, 34)).join('') + inkPart('moon', x + 192, 67, 12) + lines + hand(x + 115, 212, says[0], 'mid') + hand(x + 115, 230, says[1], 'mid');
-    return `<svg class="ink" viewBox="0 0 460 244">`
-      + half(0, 'today', `<path ${INK} d="M78 64h92M78 114h30V74M78 164h44V74"/><path class="rub" d="M138 54l16 20M154 54l-16 20"/>${hand(224, 42, 'a host that fell behind', 'end')}`, ['one pass visits every epic,', 'so all three stop at the silent host'])
-      + `<path ${INK} stroke-dasharray="2 6" d="M230 12v222"/>`
-      + half(230, 'when this lands', `<path ${INK} d="M308 64h36"/>${inkPart('hourglass', 354, 64, 16)}<path ${INK} stroke-dasharray="3 4" d="M366 64h34"/><path ${INK} d="M308 114h92M391 107l9 7-9 7M308 164h92M391 157l9 7-9 7"/>`, ['only epic A waits, and it wakes', 'when its host answers']) + '</svg>';
-  }
-  // Work with an interface: the page it will draw, in ink, exactly as the contract has it.
-  function plateHead() {
-    const box = (x, y, w, h) => `<rect ${INK} x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>`;
-    const meter = (x, y, lab) => `${hand(x, y, lab)}<path ${INK} d="M${x} ${y + 9}h44"/><path ${PEN} stroke-width="4" d="M${x} ${y + 9}h${lab.length * 4}"/>`;
-    return `<svg class="ink" viewBox="0 0 460 292">` + box(10, 30, 440, 232) + `<path ${INK} d="M10 66h440M10 152h440"/>`
-      + hand(24, 53, 'title') + `<path ${PEN} stroke-width="3" d="M62 49h170"/>`
-      + hand(24, 92, 'machine') + box(24, 104, 104, 28) + hand(76, 123, 'vermissian', 'mid') + meter(148, 114, 'load') + meter(206, 114, 'memory')
-      + hand(24, 178, 'account') + `<circle ${INK} cx="31" cy="204" r="6"/>` + box(44, 190, 172, 28) + hand(130, 209, 'the account · its group', 'mid') + box(392, 190, 48, 28) + hand(416, 209, 'pin', 'mid')
-      + meter(24, 240, '5h') + meter(88, 240, '7d') + meter(152, 240, 'Fable')
-      + `<path ${INK} d="M416 218v56"/>` + hand(450, 287, 'click: pin the directory', 'end') + '</svg>';
-  }
-  const plate = (kind, proposed) => `<figure class="plan"><figcaption><b>A picture of the future</b><span>not built yet · from the contract you ${proposed ? 'are offered' : 'accepted'}</span></figcaption>${kind === 'head' ? plateHead() : plateBehaviour()}<div class="waxseal"><span>not<br>built<br>yet</span></div></figure>`;
-  const PICT = {
-    three: 'towerO@13,27,22 cross@13,8,8 towerO@35,27,22 cross@35,8,8 towerO@57,27,22 cross@57,8,8 flask@85,26,22 arrowR@85,6,12',
-    update: 'towerO@24,25,40 arrowDown@24,28,16 flask@70,26,26 cross@70,27,32', decline: 'scrollO@22,24,34 cross@23,23,11 arrowsLR@70,24,30',
-    version: 'link@22,24,34 arrowR@48,24,14 link@74,24,34 spark@88,8,11', doc: 'book@48,24,42',
-    meters: 'towerO@22,25,36 marks4@66,25,34', acct: 'coin@20,24,34 dots3@66,24,34', fallback: 'coin@18,24,30 cross@18,24,13 arrowR@48,24,15 coin@78,24,30',
-    pinundo: 'pin@26,23,36 ouroboros@68,24,32', noread: 'towerO@28,25,38 moon@28,29,13 cross@70,24,18', money: 'coin@24,24,34 tag@72,24,32 cross@72,24,38',
-  };
   // The Ask: the difference, the choices as the actions they start, the recommendation last. A click carries one out.
   const askBlock = (pid, ask, c) => `<section class="askp"><h4><b>${ask.q}${dag}</b><span>${A.sealSVG(c.code, 18)}asked by ${codeOf(c).name}</span></h4>
     <div class="diff"><div><span>${ask.a.when}</span><b>${ask.a.what}</b></div><div><span>${ask.b.when}</span><b>${ask.b.what}</b></div></div>
     <div class="choices">${ask.choices.map((ch, i) => `<div><button data-do="choose:${pid}:${i}">${ch.act}</button><p>${ch.then}</p></div>`).join('')}</div>
     <p class="rec"><b>${ask.rec[0]}</b> ${ask.rec[1]}</p></section>`;
 
-  // A title, with the way to change it. His own title sticks until he hands it back to the model.
+  // A title, with the way to change it. His own title sticks until he hands it back to the model. What the piece
+  // was first named, where that differs, is in the control's tip.
+  const first = x => [x.real, x.label].find(t => t && t !== x.nm && t !== x.title && t !== x.why);
   const titled = (tag, id, text, x, edit) => (edit === id
     ? `<div class="retitle"><input class="inp" value="${text.replace(/"/g, '&quot;')}" aria-label="Its title"><button class="primary" data-do="titled:${id}">Save</button></div>`
-    : `<${tag}>${text}${x.inv ? dag : ''}<button class="ren" data-do="retitle:${id}" title="${x.mine ? 'Your title' : 'Titled by a model'}">${x.mine ? 'yours · rename' : 'rename'}</button>${x.mine ? `<button class="ren" data-do="titled:${id}:" title="Let the model title it">hand back</button>` : ''}</${tag}>`);
+    : `<${tag}>${text}${x.inv ? dag : ''}<button class="ren" data-do="retitle:${id}" title="${esc((x.mine ? 'Your title' : 'Titled by a model') + (first(x) ? `. First named: ${first(x)}` : ''))}">${x.mine ? 'yours · rename' : 'rename'}</button>${x.mine ? `<button class="ren" data-do="titled:${id}:" title="Let the model title it">hand back</button>` : ''}</${tag}>`);
 
   // ------------------------------------------------------------------ an opened part, an opened design
   // The engine's stages, in the order a part passes through them, and which roles work in each.
   const STAGES = [['Plan', ['planner']], ['Build', ['implementer']], ['Gates', ['gate', 'integrate']], ['Judge', ['judge']], ['Review', ['reviewer']], ['Release', ['release']]];
   // What is being done to a part right now: the step in plain words, who is doing it and where, the stage it is
-  // in, and how far along. The engine's own record (planner turns, tasks) is one press down.
+  // in, and how far along. The engine's own record (planner turns, tasks) is one press down; a task's state is
+  // its look alone: ticked once done, lit while it is built, plain before.
   const nowBlock = (m, d, p, w) => {
     const at = STAGES.findIndex(st => st[1].includes(p.holder)), c = convOf(m, d.conv);
-    const rec = w.turns ? `<details class="eng"><summary>The engine’s record<span>${w.turns.length} planner turns · ${w.tasks.length} tasks</span></summary>
+    const rec = w.turns ? `<details class="eng"><summary>The engine’s record<span>planner turns · tasks</span></summary>
       <ol class="turns2">${w.turns.map(t => `<li><b>turn ${t[0]}</b><i class="t-${t[1]}">${t[1]}</i><span>${t[2]}</span></li>`).join('')}</ol>
-      <ol class="tasks">${w.tasks.map((t, i) => `<li class="${i < p.tasks[0] ? 'done' : i === p.tasks[0] ? 'on' : ''}"><b>T${i + 1}</b><span>${t}</span><i>${i < p.tasks[0] ? 'done' : i === p.tasks[0] ? 'building' : 'waiting'}</i></li>`).join('')}</ol></details>` : '';
+      <ol class="tasks">${w.tasks.map((t, i) => `<li class="${i < p.tasks[0] ? 'done' : i === p.tasks[0] ? 'on' : ''}"><b>T${i + 1}</b><span>${t}</span></li>`).join('')}</ol></details>` : '';
     return `<section class="nowb${orphan(p) ? ' stalled' : ''}"><div class="lbl">Now</div><b class="step">${F.stepOf(p)}</b><div class="who">${F.whoOf(p)}</div>
       <div class="stages">${STAGES.map((st, i) => `<span class="${i < at ? 'done' : i === at ? 'on' : ''}">${st[0]}</span>`).join('')}</div>${bars(p)}${hostBand(p.host)}${rec}
       ${orphan(p) ? `<div class="row2"><span class="hint"><span>${c ? `${codeOf(c).name} was told.${dag}` : ''}</span></span><button class="quietb" data-do="beat:${p.id}:planner">Hand it to the planner</button></div>` : ''}</section>`;
   };
   // What a part or design is linked to, at the top of its pane: the conversation that steers it, with its code,
   // state and title. One click opens that conversation in the other pane. A design with none offers to start one.
-  // The mark the two panes share when what is open at the left is steered by the conversation open at the right.
-  const mk = words => `<span class="mk">${A.ui('link', 13, 2.2)}${words}</span>`;
-  // open: the conversation open at the right, if one is. With none, the row offers to open its conversation. With
-  // its own conversation open, the two panes match: the row is lit in that conversation's colour and carries the
-  // shared mark. With another open, nothing is lit, and the row offers to open its own in that one's place.
+  // open: whether that conversation is open at the right. It is a plain link that opens it; while it is open the
+  // row says so and keeps only "Ask about this".
   const steeredBy = (m, d, about, open) => {
     const c = convOf(m, d.conv);
     if (!c) return `<div class="link none"><span class="lbl">No conversation steers it</span><button class="primary" data-do="begin:${d.id}">Start a conversation about this</button></div>`;
-    const k = codeOf(c), match = open === c.id, other = open && !match;
-    return `<a class="link${match ? ' match' : other ? ' other' : ''}" data-go="conv:${c.id}" data-row="${c.id}" style="--h:${k.hue}"><span class="lbl">Steered by</span>${A.sealSVG(c.code, 30)}<span class="lt"><em>${k.name}</em><i>${c.state === 'failed' ? 'could not start' : c.state}</i><b>${c.title}</b></span><button class="go ask" data-do="askabout:${c.id}:${about}" title="${match ? 'Attach this to what you say' : `Open ${k.name} with this attached to what you say`}">Ask about this</button>${match ? mk('open on the right') : `<span class="go">${other ? `Open ${k.name} instead` : 'Open'}${A.ui('right', 14)}</span>`}</a>`;
+    const k = codeOf(c), tag = open ? 'div' : 'a';
+    return `<${tag} class="link"${open ? '' : ` data-go="conv:${c.id}"`} data-row="${c.id}" style="--h:${k.hue}"><span class="lbl">Steered by</span>${A.sealSVG(c.code, 30)}<span class="lt"><em>${k.name}</em><i>${c.state === 'failed' ? 'could not start' : c.state}</i><b>${c.title}</b></span><button class="go ask" data-do="askabout:${c.id}:${about}" title="${open ? 'Attach this to what you say' : `Open ${k.name} with this attached to what you say`}">Ask about this</button>${open ? '<span class="here">open at the right</span>' : `<span class="go">Open${A.ui('right', 14)}</span>`}</${tag}>`;
   };
-  // A pane is one column at every width: its head across the top (what it is, what it is linked to, its
-  // description), then its content underneath.
-  const pane = (cls, bar, head, body) => `<div class="pane work ${cls}"><div class="phd">${bar}<button class="x" data-do="closeleft" title="Close (Esc)">${A.ui('close', 18)}</button></div><div class="whead">${head}</div>${body.trim() ? `<div class="wbody">${body}</div>` : ''}</div>`;
-  P.work = (m, pid, edit, open) => {
-    const { d, p } = F.partOf(m, pid), c = convOf(m, d.conv), w = W.WORK[pid] || {}, ask = F.askOf(p), card = p.st === 'mould' && W.ACCEPT.card[pid];
-    const stand = p.st === 'mould' ? `Proposed on ${W.ACCEPT.when}.` : p.st === 'tarnish' ? `${p.failed}${dag}` : p.st === 'gold' ? `Landed${p.tag ? ' as ' + p.tag : ''}.` : !live(p) && after(p) ? `Starts after ${after(p)}.` : '';
-    const next = !live(p) ? [] : p.holder === 'release' ? [['What is next', 'It lands when the release is tagged.']] : [['What is next', w.next], ['What would bring it to you', w.brings && w.brings + (w.bringsInv ? dag : '')]].filter(r => r[1]);
-    const head = `<div class="wh"><div class="big st-${p.st}" data-fly="${p.id}">${A.sigilSVG(p.sig, 54)}</div><div><div class="kick st-${p.st}">${orphan(p) ? `Stalled${dag}` : stKick[p.st]}</div>${titled('h2', p.id, p.nm, p, edit)}</div></div>
-      ${steeredBy(m, d, p.id, open)}${stand ? `<p class="stand">${stand}</p>` : ''}<p class="lede">${p.why}</p>${p.real && p.real !== p.nm && p.real !== p.why ? `<p class="named">Named: ${p.real}</p>` : ''}`;
-    const body = `${ask ? askBlock(pid, ask, c) : ''}${live(p) ? nowBlock(m, d, p, w) : ''}
-      ${next.length ? `<dl>${next.map(r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`).join('')}</dl>` : ''}`
-      + (card ? `<section class="gets"><h4 class="sec">What gets built</h4><ul>${card.map(t => `<li>${t}</li>`).join('')}</ul></section>${w.plate ? plate(w.plate, true) : ''}` : '')
-      + (w.says ? `<h4 class="sec">The contract</h4>${w.says.map(t => `<p>${t}</p>`).join('')}<div class="why"><span>why</span>${w.why}</div>${card ? '' : plate(w.plate)}
-      <section class="proofs"><h4>How you will know<span>${w.proofs.length} requirements</span></h4><div class="pr2">${w.proofs.map((q, i) => `<div class="pf"><span class="num">R${i + 1}</span><svg class="pict" width="96" height="48" viewBox="0 0 96 48" style="--w:1.6"><g class="sgk">${A.sigil(PICT[q.pic])}</g></svg><p>${q.say}</p><span class="pst">${A.ui('knot', 12)}not proven yet</span></div>`).join('')}</div></section>` : '');
-    return pane(`st-${p.st}`, `<a class="backrow" data-go="design:${d.id}" data-row="${d.id}">${A.ui('left', 14)}${d.nm}</a>`, head, body);
+  // The left pane is a design, and it is made to be seen as the thing from the field: blueprint paper, lifted off
+  // the field's stone, framed by the design's ring (one segment for each epic, B.frame), unfolding from its plate.
+  // All of it is the design's slate: its epic graph over its blueprints, with nothing stacked over it.
+  // Its title is one block (P.tab), which moves with the layout and is never drawn twice. It holds the plate
+  // with its progress round it, its state, its title, the conversation that steers it as a chip, and the pane's
+  // two controls: the whole window, and close. Beside the field it is a folder tab that stands out from the
+  // pane's field-facing edge, where the beam from the plate lands. Where there is no field (in work, in the whole
+  // window) it is docked in the slate's top left corner, and carries the field with it: a picture of the place
+  // the design stands, drawn by the field itself, which is the way back there. "The contract", at the foot of
+  // the tracks' names, opens what used to stack above: what the design is, who steers it, and its written
+  // record. One of its epics opened (at.pid) is its node grown in place.
+  // at.lay: 'field' (beside the field), 'work' (beside its conversation) or 'full' (the whole window: at.from is
+  // what he came from, and its conversation is a panel that opens over the slate; at.talk, it is open).
+  const kickOf = d => {
+    const st = F.stateOf(d), offer = d.parts.some(q => q.st === 'mould'), building = d.parts.some(q => q.st === 'quick'), asks = d.parts.some(q => q.st === 'wait');
+    // what its plate cannot say. Finished: when. With nothing being built: what is next, the epics that wait on nothing unfinished.
+    const last = st === 'gold' && B.columns(d).filter(c => c.k === 'past').pop(), fin = d.fresh || (last && last.when ? last.when + (last.inv ? dag : '') : '');
+    const can = d.parts.filter(q => q.st === 'lead' && !q.all.some(u => u.st !== 'gold')).map(q => W.SHORT[q.id] || q.nm), idle = d.parts.some(q => q.st === 'tarnish') ? 'a live check failed' : can.length ? `next: ${can.length > 1 ? `${can.slice(0, -1).join(', ')} and ${can[can.length - 1]}` : can[0]}` : 'waiting';
+    return { cls: asks ? 'wait' : st === 'gold' ? 'gold' : building ? 'quick' : 'lead', say: offer ? 'ready to begin' : asks ? 'needs you' : !d.parts.length ? 'shaping' : st === 'gold' ? `finished${fin ? ' ' + fin : ''}` : building ? 'building' : idle, what: offer ? 'A proposal' : 'A design' };
   };
-  // An opened design, at the left: what it is and which conversation steers it; then its parts in start order with
-  // what each is doing, or, for a proposal, one button that starts them all and what each part builds.
-  P.design = (m, did, edit, open) => {
-    const d = m.designs.find(x => x.id === did), st = F.stateOf(d), g = d.parts.filter(q => q.st === 'gold').length, order = [...d.parts].sort((a, b) => a.tier - b.tier || a.rel[1] - b.rel[1]);
-    const offer = d.parts.filter(q => q.st === 'mould').length, building = d.parts.some(q => q.st === 'quick');
-    const gets = offer ? `<button class="primary beginb" data-do="accept">Let’s begin<span>starts all ${offer}</span></button><section class="gets all"><h4 class="sec">What gets built<span>${offer} parts, in start order</span></h4>${order.map((q, i) => `<a class="get" data-row="${q.id}" data-go="epic:${q.id}"><span class="num">${i + 1}</span><b>${q.nm}</b><ul>${(W.ACCEPT.card[q.id] || []).map(t => `<li>${t}</li>`).join('')}</ul></a>${(W.WORK[q.id] || {}).plate ? plate(W.WORK[q.id].plate, true) : ''}`).join('')}</section>` : '';
-    const rows = d.parts.length ? `<section class="parts"><h4 class="sec">Its parts<span>in start order</span></h4>${order.map(q => `<a class="pr st-${q.st}${orphan(q) ? ' stalled' : ''}" data-row="${q.id}" data-go="epic:${q.id}">${miniAtom(q)}<b>${q.nm}${q.inv ? dag : ''}</b><i>${partSays(q)}</i>${live(q) ? `<em>${F.whoOf(q)} · ${F.progOf(q)}</em>` : ''}</a>`).join('')}</section>` : '';
-    const stand = offer ? `Proposed on ${W.ACCEPT.when}.` : !d.parts.length ? `No contract yet${d.shaping ? `: ${d.shaping}` : ''}.` : g === d.parts.length ? `All ${g} parts landed${d.fresh ? ' ' + d.fresh : ''}.` : `${g} of ${d.parts.length} parts landed.`;
-    const head = `<div class="wh"><div class="big des" data-fly="${d.id}">${miniDesign(d, 58)}</div><div><div class="kick st-${st === 'gold' ? 'gold' : building ? 'quick' : 'lead'}">${offer ? 'A proposal · ready to begin' : `A design · ${!d.parts.length ? 'shaping' : st === 'gold' ? 'landed' : building ? 'building' : 'not building'}`}</div>${titled('h2', d.id, d.nm, d, edit)}</div></div>
-      ${steeredBy(m, d, d.id, open)}<p class="stand">${stand}</p><p class="lede">${d.why}</p>${d.real && d.real !== d.nm && d.real !== d.why ? `<p class="named">Named: ${d.real}</p>` : ''}`;
-    return pane(`dsn st-${st}`, '<i></i>', head, gets || rows);
+  // lay: where the pane is. Beside the field its chip opens the conversation; in work that conversation is the
+  // pane at the right, and the chip only says whose it is; in the whole window it is under the goal, and is not said twice.
+  // from: in the whole window, what he came from.
+  P.tab = (m, d, lay, from) => {
+    const k = kickOf(d), c = convOf(m, d.conv), code = c && codeOf(c), says = c && (c.state === 'failed' ? 'could not start' : c.state);
+    const steer = !c ? `<button class="tcs none" data-do="begin:${d.id}" title="Start a conversation about this">No conversation<span>Start one</span></button>`
+      : lay === 'full' ? '' : lay === 'work' ? `<div class="tcs here" data-row="${c.id}" style="--h:${code.hue}" title="${esc(`Steered by ${code.name}: ${c.title}. Open at the right`)}">${A.sealSVG(c.code, 22)}<em>${code.name}</em><i>${says}</i></div>`
+        : `<a class="tcs" data-go="conv:${c.id}" data-row="${c.id}" style="--h:${code.hue}" title="${esc(`Steered by ${code.name}: ${c.title}. Open it`)}">${A.sealSVG(c.code, 22)}<em>${code.name}</em><i>${says}</i>${A.ui('right', 13)}</a>`;
+    // the pane's two controls: the whole window, or back from it; and close
+    const wide = !d.parts.length ? '' : lay === 'full' ? `<button class="tcb" data-do="bpfull" title="Put it back beside ${from} (Esc)">${A.ui('left', 12)}Beside ${from}</button>` : '<button class="tcb" data-do="bpfull" title="Give this the whole window">Whole window</button>';
+    // docked, it carries the field: the place this design stands, as the field itself draws it now. It is the way back there.
+    const crop = lay === 'field' ? '' : `<button class="fcrop" data-do="field" title="Back to the field, here${lay === 'work' ? ' (Esc)' : ''}"><i class="fcv"></i><span>${A.ui('left', 12)}The field</span></button>`;
+    return `<div class="ptab${lay === 'field' ? '' : ' in'}" title="${esc(d.why)}">${crop}<div class="tc2"><span class="tcp">${miniDesign(d, 34)}</span><div class="kick st-${k.cls}">${k.say}</div><button class="x" data-do="closeleft" title="Close${lay === 'field' ? ' (Esc)' : ''}">${A.ui('close', 14)}</button></div><b class="tct">${d.nm}${d.inv ? dag : ''}</b>${lay === 'field' ? steer + wide : `<div class="tcrow">${steer}${wide}</div>`}</div>`;
+  };
+  P.work = (m, at, edit, open, bp) => {
+    const hit = at.pid && F.partOf(m, at.pid), d = hit ? hit.d : m.designs.find(x => x.id === at.did), p = hit && hit.p;
+    const offer = d.parts.filter(q => q.st === 'mould').length, kk = kickOf(d), kick = `<div class="kick st-${kk.cls}">${kk.what} · ${kk.say}</div>`;
+    const c = convOf(m, d.conv), k = c && codeOf(c), says = c && (c.state === 'failed' ? 'could not start' : c.state);
+    // Beside the field the slate's top left corner says where the design stands, in up to three lines, each only
+    // when it has something to say and none of them what the timeline already says. Now: who is working on each
+    // epic in flight, where, and since when (the step itself is on its node). Next: the stages each still has to
+    // pass. Would bring it to you: what would. An epic is named by its number, on its colour.
+    // (Wireframe only, to compare: +bp:corner=stages draws Now as each epic's six stages, with the one it is in lit;
+    // +bp:corner=step draws Now as the step itself and Next as the epics that can start, by name, which the timeline also says.)
+    const flying = B.order(d).filter(q => q.st === 'quick' || q.st === 'wait'), num = q => `<i class="tnum" style="--t:${B.tint(d, q.id).hue}">${B.tint(d, q.id).n}</i>`, stage = q => STAGES.findIndex(st => st[1].includes(q.holder));
+    const rest = q => (orphan(q) || stage(q) < 0 ? '' : STAGES.slice(stage(q) + 1).map(st => st[0].toLowerCase()).join(', ')), brings = q => (W.WORK[q.id] || {}).brings ? W.WORK[q.id].brings + (W.WORK[q.id].bringsInv ? dag : '') : '';
+    const lines = (label, say) => { const rows = flying.map(q => [q, say(q)]).filter(r => r[1]); return rows.length ? `<b>${label}</b>${rows.map(([q, t]) => `<p>${num(q)}<span>${t}</span></p>`).join('')}` : ''; };
+    const pips = q => `<span class="cpips">${STAGES.map((st, i) => `<s class="${i < stage(q) ? 'done' : i === stage(q) ? 'on' : ''}" title="${st[0]}"></s>`).join('')}</span><span>${orphan(q) ? F.whoOf(q) : `${STAGES[stage(q)][0].toLowerCase()} · ${F.whoOf(q).split(' · ').pop()}`}</span>`;
+    const can = d.parts.filter(q => q.st === 'lead' && !q.all.some(u => u.st !== 'gold')), named = can.length ? `<b>Next</b>${can.map(q => `<p>${num(q)}<span>${W.SHORT[q.id] || q.nm}</span></p>`).join('')}` : '';
+    const stands = flying.length || (at.corner === 'step' && can.length) ? `<div class="cstand">${at.corner === 'stages' ? lines('Now', pips) : at.corner === 'step' ? lines('Now', q => F.stepOf(q)) + named : lines('Now', q => F.whoOf(q)) + lines('Next', rest)}${lines('Would bring it to you', brings)}</div>` : '';
+    // where there is no field for its tab to stand out into, the title block is docked in that corner instead
+    const tcard = at.lay === 'field' ? stands : P.tab(m, d, at.lay, at.from);
+    // in the whole window, its conversation folded: a chip under the goal's card, which opens it over the slate
+    const chip = at.lay === 'full' && c && !at.talk ? `<a class="cchip" data-do="bptalk" style="--h:${k.hue}" title="Open ${k.name} over this, or just start typing">${A.sealSVG(c.code, 28)}<span><em>${k.name}</em><i>${says}</i></span><b>${c.title}</b></a>` : '';
+    // at the foot of the tracks' names: Find and help where there is no field to hold them, and the contract
+    const tools = at.lay === 'field' ? '' : `<button class="hudb" data-do="find" title="Find a conversation, a design, landed work" aria-label="Find">${A.ui('find', 14)}</button><button class="hudb helpb" data-do="help" title="What the marks here mean">?</button>`;
+    // and, there too, the two lenses that write on the epics here as they do on the field
+    const lenses = at.lay === 'field' ? '' : [['machines', 'Machines', 'Where each epic runs, or ran'], ['spend', 'Spend', 'What each epic has cost']].map(([key, t, tip]) => `<button class="hudb lensb" data-do="lens:${key}" aria-pressed="${at.lens === key}" title="${tip}">${t}</button>`).join('');
+    const foot = `<div class="cfoot">${tools}<button class="hudb" data-do="bpcon" title="What it is, who steers it, and its written record">The contract</button>${lenses}</div>`;
+    // what an opened epic's node holds: its mark and title, what it is, its question when it needs him, and,
+    // while it is built, what is being done to it and what comes next
+    const w = p ? W.WORK[p.id] || {} : {}, ask = p && F.askOf(p);
+    const next = !p || !live(p) ? [] : p.holder === 'release' ? [['What is next', 'It lands when the release is tagged.']] : [['What is next', w.next], ['What would bring it to you', w.brings && w.brings + (w.bringsInv ? dag : '')]].filter(r => r[1]);
+    const card = p ? `<span class="bea" data-fly="${p.id}">${B.atom(d, p)}</span>${titled('h3', p.id, p.nm, p, edit)}<button class="bex" data-go="design:${d.id}" title="Fold it back (Esc)">${A.ui('close', 14)}</button>
+      <p class="bew">${p.why}</p>${ask ? askBlock(p.id, ask, c) : ''}${live(p) ? nowBlock(m, d, p, w) : ''}${next.length ? `<dl>${next.map(r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`).join('')}</dl>` : ''}` : '';
+    // a proposal is its blueprints, and one button that starts all of it. A goal with nothing to show it is
+    // done blocks the button, and the button says so.
+    const blocked = offer && B.of(d) ? B.sheets(d, bp).filter(s => s.kind === 'none').length : 0;
+    const begin = offer ? `<div class="beginbar"><button class="primary beginb" data-do="accept"${blocked ? ' disabled' : ''}>Let’s begin<span>starts all ${offer}</span></button>${blocked ? `<span class="bwhy">${blocked} goal has nothing to show it’s done</span>` : ''}</div>` : '';
+    // The contract, in words: what the design is, in bold only what neither the kicker nor the graph shows (when
+    // it was proposed, or that there is no contract); who steers it; and its record. Its title is renamed here.
+    const stand = offer ? `Proposed on ${m.proposed}.` : !d.parts.length ? `No contract yet${d.shaping ? `: ${d.shaping}` : ''}.` : '';
+    const about = `<p class="lede">${stand ? `<b>${stand}</b> ` : ''}${d.why}</p>${steeredBy(m, d, p ? p.id : d.id, open)}`;
+    const con = bp.con ? `<div class="bcon" data-do="bpcon"><div class="bconc"><header><span class="big des">${miniDesign(d, 52)}</span><div>${kick}${titled('h2', d.id, d.nm, d, edit)}</div><button class="zoomb" data-do="bpcon">Close<kbd>Esc</kbd></button></header>
+      ${about}${B.record(d).map(([h, items]) => `<h5>${h}</h5><ul>${items.map(t => `<li>${t}</li>`).join('')}</ul>`).join('')}</div></div>` : '';
+    // a design with no contract yet has no slate: its card, and what it is
+    if (!d.parts.length) return `<div class="pane work bare">${tcard ? `<div class="barec">${tcard}</div>` : ''}<div class="bareb"><h2>${d.nm}${d.inv ? dag : ''}</h2>${about}</div>${tools ? `<div class="cfoot">${tools}</div>` : ''}</div>`;
+    return `<div class="pane work${offer ? ' offer' : ''}${at.slim ? ' slim' : ''}">${B.contract(d, { ...bp, only: p && p.id, card, corner: tcard, dock: at.lay !== 'field', lens: at.lens, model: m, atGoal: chip, proposal: !!offer })}${foot}${begin}${con}</div>`;
   };
 
   // ------------------------------------------------------------------ the conversation
@@ -264,12 +297,12 @@
   }).join('');
   // Code, in the system's syntax colours: comments, strings, numbers, keywords, calls and types.
   const KEYS = new Set('func return if else for range switch case default package import var const type struct interface nil true false defer go map chan break continue'.split(' '));
-  const syntax = t => esc(t).replace(/(\/\/.*$)|(&quot;(?:[^&]|&(?!quot;))*&quot;|`[^`]*`)|\b(\d+)\b|\b([A-Za-z_]\w*)(?=\()|\b([A-Za-z_]\w*)\b/gm, (all, com, str, num, fn, word) => (com ? `<span class="y-c">${com}</span>` : str ? `<span class="y-s">${str}</span>` : num ? `<span class="y-n">${num}</span>` : fn ? (KEYS.has(fn) ? `<span class="y-k">${fn}</span>` : `<span class="y-f">${fn}</span>`) : KEYS.has(word) ? `<span class="y-k">${word}</span>` : /^[A-Z]/.test(word) ? `<span class="y-t">${word}</span>` : word));
+  const syntax = t => esc(t).replace(/(\/\/.*$)|(&quot;(?:[^&]|&(?!quot;))*&quot;|`[^`]*`)|\b(\d+)\b|\b([A-Za-z_]\w*)(?=\()|\b([A-Za-z_]\w*)\b/gm, (_all, com, str, num, fn, word) => (com ? `<span class="y-c">${com}</span>` : str ? `<span class="y-s">${str}</span>` : num ? `<span class="y-n">${num}</span>` : fn ? (KEYS.has(fn) ? `<span class="y-k">${fn}</span>` : `<span class="y-f">${fn}</span>`) : KEYS.has(word) ? `<span class="y-k">${word}</span>` : /^[A-Z]/.test(word) ? `<span class="y-t">${word}</span>` : word));
   // The kinds of tool, each with its icon and its series colour: search, change, run, read, delegate; else the engine's.
   const KIND = { Bash: ['shell', 3], Read: ['doc', 4], Edit: ['edit', 2], Write: ['edit', 2], Grep: ['find', 1], Glob: ['find', 1], ToolSearch: ['find', 1], Agent: ['agent', 5] };
   // One tool call, as a line: its icon, its tool, its input; what it added and removed; a cross if it failed; that it
   // is running. A call with a result opens to it. A long result shows its first lines and offers the rest.
-  const toolLine = (m, it, key, open, all) => {
+  const toolLine = (it, key, open, all) => {
     const [icon, series] = KIND[it.tool] || ['gear', 0], opens = it.result !== undefined || it.diff;
     const end = `${it.add !== undefined ? `<span class="pm"><b class="plus">+${it.add}</b> <b class="minus">−${it.rem}</b></span>` : ''}${it.err ? '<span class="fail">✗</span>' : ''}${it.running ? '<span class="rmark">running</span>' : ''}${it.done ? `<span class="dmark">finished · ${it.done}</span>` : ''}`;
     const line = `<${opens ? `button data-do="unfold:${key}" aria-expanded="${!!open}"` : 'div'} class="line tool k${series}${it.running ? ' running' : ''}${it.err ? ' err' : ''}">${A.ui(icon, 14, 1.8)}<b>${it.tool}</b>${it.who ? `<em>${it.who}</em>` : ''}<span class="in">${esc(it.input)}</span>${end}${opens ? A.ui(open ? 'down' : 'right', 12) : ''}</${opens ? 'button' : 'div'}>`;
@@ -286,13 +319,17 @@
     const it = t.k ? t : t.who === 'you' ? { k: 'you', text: t.text, inv: t.inv } : t.who === 'tool' ? { k: 'tool', tool: t.text.split(' · ')[0], input: t.text.split(' · ').slice(1).join(' · ') } : { k: 'reply', md: t.text, strip: t.strip, inv: t.inv };
     if (it.k === 'day') return `<div class="t rule"><span>${it.text}</span></div>`;
     if (it.k === 'new') return '<div class="t rule new"><span>new since you looked</span></div>';
-    if (it.k === 'you') return `<div class="t" data-turn="${i}">${gut}<div class="block you"><div class="bh">${it.phone ? `<span class="from" tabindex="0" data-tip="from your phone" aria-label="from your phone">${A.ui('phone', 14, 1.8)}</span>` : A.ui('person', 14, 1.8)}<b>YOU</b></div><p>${esc(it.text)}${it.inv ? dag : ''}</p></div></div>`;
-    // a question the conversation asks: its options as buttons, each with its key. It is the conversation's own
+    if (it.k === 'you') return `<div class="t" data-turn="${i}">${gut}<div class="block you"><div class="bh">${it.phone ? `<span class="from" tabindex="0" data-tip="from your phone" aria-label="from your phone">${A.ui('phone', 14, 1.8)}</span>` : A.ui('person', 14, 1.8)}<b>YOU</b>${it.pin ? `<span class="onpin">on ${it.pin}</span>` : ''}</div><p>${esc(it.text)}${it.inv ? dag : ''}</p></div></div>`;
+    // an artifact the conversation attached or revised: its sheet in small, and one press to open it at the left
+    // what the conversation did to its own drawing before sending it: it took a picture, a judge read it, it revised
+    if (it.k === 'check') { const sh = B.of(m.designs.find(x => x.id === it.design)).sheets.find(x => x.id === it.sheet), k = sh.check; return `<div class="t">${gut}<div class="block selfcheck"><div class="bh">${A.ui('find', 14, 1.8)}<b>CHECKED ITS OWN DRAWING</b><span>${k.drafts} drafts · ${sh.nm}</span></div>${k.notes.map(([what, text]) => `<p><b>${what}.</b> ${text}${dag}</p>`).join('')}<p class="fx">${k.fixed} A judge then found nothing hard to read.${dag}</p></div></div>`; }
+    if (it.k === 'art') { const d = m.designs.find(x => x.id === it.design), bp = B.of(d), sh = bp.sheets.find(x => x.id === it.sheet); return `<div class="t">${gut}<a class="artc" data-do="bpopen:${d.id}:${sh.id}:${it.rev}"><div class="fth">${B.sheet(bp, d, sh, { z: 0.26, prog: B.full(bp, d), here: {}, rev: it.rev, pin: null, thumb: true })}</div><span><i>${it.rev > 1 ? `revision ${it.rev}` : 'a blueprint'}</i><b>${sh.nm}</b><em>Open${A.ui('left', 13)}</em></span></a></div>`; }
+    // a question the conversation asks: its options as buttons. It is the conversation's own
     // and is drawn calm, in the conversation's colour; it is not a thing that needs him.
-    if (it.k === 'ask') return `<div class="t">${gut}<div class="block asks"><div class="bh">${A.sealSVG(convOf(m, o.cid).code, 16)}<b>ASKS</b></div><p>${esc(it.q)}${it.inv ? dag : ''}</p><div class="opts">${it.options.map((op, n) => `<button data-do="reply:${o.cid}:${n}"><kbd>${n + 1}</kbd><span><b>${op[0]}</b>${op[1] ? `<i>${op[1]}</i>` : ''}</span></button>`).join('')}</div></div></div>`;
+    if (it.k === 'ask') return `<div class="t">${gut}<div class="block asks"><div class="bh">${A.sealSVG(convOf(m, o.cid).code, 16)}<b>ASKS</b></div><p>${esc(it.q)}${it.inv ? dag : ''}</p><div class="opts">${it.options.map((op, n) => `<button data-do="reply:${o.cid}:${n}"><span><b>${op[0]}</b>${op[1] ? `<i>${op[1]}</i>` : ''}</span></button>`).join('')}</div></div></div>`;
     if (it.k === 'think') return `<div class="t">${gut}<div class="line thinking">${A.ui('think', 12)}thinking</div></div>`;
-    if (it.k === 'tool') return `<div class="t">${gut}<div class="body">${toolLine(m, it, key, open(key) ?? it.open, o.all[key])}</div></div>`;
-    if (it.k === 'run') { const shown = open(key) ?? it.open, live = it.calls.some(c => c.running); return `<div class="t">${gut}<div class="body"><button class="line run${live ? ' running' : ''}" data-do="unfold:${key}" aria-expanded="${!!shown}"><b>${it.calls.length} tool calls</b><span class="in">${count(it.calls)}</span>${live ? '<span class="rmark">running</span>' : ''}<span class="trail">${it.calls.map(c => `<i class="${c.err ? 'failed' : c.running ? 'running' : 'ok'}"></i>`).join('')}</span>${A.ui(shown ? 'down' : 'right', 12)}</button>${shown ? `<div class="calls">${it.calls.map((c, n) => toolLine(m, c, `${key}.${n}`, open(`${key}.${n}`) ?? c.open, o.all[`${key}.${n}`])).join('')}</div>` : ''}</div></div>`; }
+    if (it.k === 'tool') return `<div class="t">${gut}<div class="body">${toolLine(it, key, open(key) ?? it.open, o.all[key])}</div></div>`;
+    if (it.k === 'run') { const shown = open(key) ?? it.open, live = it.calls.some(c => c.running); return `<div class="t">${gut}<div class="body"><button class="line run${live ? ' running' : ''}" data-do="unfold:${key}" aria-expanded="${!!shown}"><b>${it.calls.length} tool calls</b><span class="in">${count(it.calls)}</span>${live ? '<span class="rmark">running</span>' : ''}<span class="trail">${it.calls.map(c => `<i class="${c.err ? 'failed' : c.running ? 'running' : 'ok'}"></i>`).join('')}</span>${A.ui(shown ? 'down' : 'right', 12)}</button>${shown ? `<div class="calls">${it.calls.map((c, n) => toolLine(c, `${key}.${n}`, open(`${key}.${n}`) ?? c.open, o.all[`${key}.${n}`])).join('')}</div>` : ''}</div></div>`; }
     return `<div class="t" data-turn="${i}">${gut}<div class="reply${it.live ? ' live' : ''}">${it.strip ? `<div class="strip">${it.strip.map(id => chip(m, id)).join('')}</div>` : ''}${md(m, it.md).replace(/<\/p>$/, `${it.inv ? dag : ''}${it.live ? '<i class="caret"></i>' : ''}</p>`)}</div></div>`;
   };
   // A conversation, at the right. Its head, on its own ground: the title row with what it is doing now, Find and More;
@@ -302,28 +339,31 @@
   P.talk = (m, cid, o) => {
     const c = convOf(m, cid), k = codeOf(c), h = W.HEADS[cid] || W.HEADS[''], working = c.state === 'working', wait = m.needs.find(w => w.conv === cid);
     const turns = o.turns || (wait ? W.NEEDS.talk : W.TRANSCRIPT[cid]) || [], say = c.state === 'failed' ? 'could not start' : c.state;
+    const box = `<div class="composer"><input class="ph" placeholder="Say something to ${k.name}" value="${esc(o.draft || '')}" aria-label="Say something to ${k.name}"><button class="send" title="Send (Enter)">${A.ui('send', 16, 2.4)}</button></div>`;
     const steers = m.designs.filter(d => d.conv === cid), ref = o.about && (F.partOf(m, o.about) || { p: m.designs.find(d => d.id === o.about) }).p;
-    // o.left: what is open at the left, as { did, part }. Its design's block is the match: lit, with the shared mark.
-    const links = steers.length ? `<div class="links"><span class="lbl">Steers</span>${steers.map(d => { const match = o.left && o.left.did === d.id; return `<a class="link ds st-${F.stateOf(d)}${match ? ' match' : ''}" data-go="design:${d.id}" data-row="${d.id}">${miniDesign(d, 26)}<span class="lt"><b>${d.nm}${d.inv ? dag : ''}</b><i>${listSays(d) || 'shaping'}</i></span>${match ? mk(o.left.part ? 'its part is open on the left' : 'open on the left') : `<span class="go">Open${A.ui('left', 14)}</span>`}</a>`; }).join('')}</div>` : '';
-    const menu = o.more ? `<div class="hmenu card" role="menu">${[['Open in a new window', ''], ['Find in this conversation', '/', 'find'], [o.fold ? 'Unfurl the header' : 'Fold the header', 'M', 'foldhead'], ['Mark seen', 'x'], ['Archive', ''], ['Keys', '?', 'help']].map(([t, key, act]) => `<button role="menuitem" data-do="${act || 'more'}">${t}${key ? `<kbd>${key}</kbd>` : ''}</button>`).join('')}</div>` : '';
+    // o.left: the design that is open at the left, or whose part is. Its row says so; the others open theirs there.
+    const links = steers.length ? `<div class="links"><span class="lbl">Steers</span>${steers.map(d => { const here = o.left === d.id, tag = here ? 'div' : 'a'; return `<${tag} class="link ds st-${F.stateOf(d)}"${here ? '' : ` data-go="design:${d.id}"`} data-row="${d.id}">${miniDesign(d, 26)}<span class="lt"><b>${d.nm}${d.inv ? dag : ''}</b><i>${listSays(d) || 'shaping'}</i></span>${here ? '<span class="here">open at the left</span>' : `<span class="go">Open${A.ui('left', 14)}</span>`}</${tag}>`; }).join('')}</div>` : '';
+    const menu = o.more ? `<div class="hmenu card" role="menu">${[['Open in a new window'], ['Find in this conversation', 'find'], [o.fold ? 'Unfurl the header' : 'Fold the header', 'foldhead'], ['Mark seen'], ['Archive'], ['What the marks mean', 'help']].map(([t, act]) => `<button role="menuitem" data-do="${act || 'more'}">${t}</button>`).join('')}</div>` : '';
     const runs = working && h.runs ? `<div class="alines">${h.runs.map(r => `<div class="aline">${A.ui('agent', 14, 1.8)}<b>${r.who}</b><span>${r.what}</span><i>${r.clock}</i>${A.ui('right', 12)}</div>`).join('')}</div>` : '';
     // In the row the head folds to: the context; "steers N", lit with the shared mark when the pane at the left is
     // one of them; and a red chip for each meter that has gone red. They show only while it is folded.
-    const matched = o.left && steers.some(d => d.id === o.left.did);
-    const compact = `<span class="compact">${context(cid, true)}${steers.length ? `<span class="schip${matched ? ' match' : ''}" title="${matched ? 'What is open on the left is one of them' : steers.map(d => d.nm).join(' · ')}">${matched ? A.ui('link', 12, 2.2) : ''}steers ${steers.length}</span>` : ''}${c.state === 'failed' ? '' : P.readings(c.host).map((r, i) => `<span class="rchip" data-red="${c.host}:${i}"${r.level === ' crit' ? '' : ' hidden'}>${r.name} <b>${r.text}</b></span>`).join('')}</span>`;
+    const compact = `<span class="compact">${context(cid, true)}${steers.length ? `<span class="schip" title="${steers.map(d => d.nm).join(' · ')}">steers ${steers.length}</span>` : ''}${c.state === 'failed' ? '' : P.readings(c.host).map((r, i) => `<span class="rchip" data-red="${c.host}:${i}"${r.level === ' crit' ? '' : ' hidden'}>${r.name} <b>${r.text}</b></span>`).join('')}</span>`;
+    said = cid;
+    const told = turns.map((t, n) => row(m, t, n, { cid, open: o.open, all: o.all })).join('');
+    said = null;
     return `<div class="pane talk${o.fold ? ' folded' : ''}${o.narrow ? ' slim' : ''}${working ? ' working' : ''}" style="--h:${k.hue}">
       <div class="chead">
         <div class="crow"><div class="sealwrap" data-fly="${c.id}">${A.sealSVG(c.code, 44)}<i class="spin"></i></div>
-          <div class="tt"><div class="code"><span class="cs"><b>${k.name}${dag}</b><span class="st s-${c.state}">${say}${working ? '<i class="dots"><s></s><s></s><s></s></i>' : ''}</span></span><span class="cd">${working && h.doing ? `<span class="doing">${h.doing}</span>` : ''}<span class="place" title="Its directory">~/Personal/orrery</span></span></div>${titled('h3', c.id, c.title, c, o.edit)}</div>
+          <div class="tt"><div class="code"><span class="cs"><b>${k.name}${dag}</b><span class="st s-${c.state}">${say}${working ? '<i class="dots"><s></s><s></s><s></s></i>' : ''}</span></span><span class="cd">${working && h.doing ? `<span class="doing">${h.doing}</span>` : ''}<span class="place" title="Its directory">${projectOf(m).path}</span></span></div>${titled('h3', c.id, c.title, c, o.edit)}</div>
           ${compact}
-          <div class="acts"><button class="hbtn chev" data-do="foldhead" title="Fold or unfurl the header (M)" aria-expanded="${!o.fold}">${A.ui('down', 16)}</button><button class="hbtn" data-do="find" title="Find in this conversation">${A.ui('find', 14)}Find<kbd>/</kbd></button><button class="hbtn${o.more ? ' on' : ''}" data-do="more" title="More: a new window, fold the header, archive, keys" aria-expanded="${!!o.more}">${A.ui('more', 16, 3)}More</button><button class="x" data-do="closeright" title="Close (Esc)">${A.ui('close', 18)}</button>${menu}</div></div>
+          <div class="acts"><button class="hbtn chev" data-do="foldhead" title="Fold or unfurl the header" aria-expanded="${!o.fold}">${A.ui('down', 16)}</button><button class="hbtn" data-do="find" title="Find in this conversation">${A.ui('find', 14)}Find</button><button class="hbtn${o.more ? ' on' : ''}" data-do="more" title="More: a new window, fold the header, archive" aria-expanded="${!!o.more}">${A.ui('more', 16, 3)}More</button><button class="x" data-do="closeright" title="Close (Esc)">${A.ui('close', 18)}</button>${menu}</div></div>
         ${c.state === 'failed' ? `<p class="note" role="alert">It couldn’t start: ${c.host} didn’t respond.</p>` : ''}
-        <div class="cfull">${links}<p class="about">${c.now}${c.label !== c.title ? `<span>Named: ${c.label}</span>` : ''}</p>${hostBand(c.host, c.state === 'failed')}${accountBand(cid)}</div>
+        <div class="cfull">${links}<p class="about">${c.now}</p>${hostBand(c.host, c.state === 'failed')}${accountBand(cid)}</div>
       </div>
-      <div class="turns">${turns.map((t, i) => row(m, t, i, { cid, open: o.open, all: o.all })).join('')}</div>
+      <div class="turns">${told}</div>
       <footer>${runs}${wait ? `<a class="waitband" data-go="epic:${wait.part}"><span><b>${wait.q}${dag}</b></span><i>Answer${A.ui('right', 14, 2.4)}</i></a>` : ''}
         ${working ? `<div class="sline"><i class="dotl"></i><span>working</span><button class="quietb" title="Stop this turn (Esc)">Interrupt<kbd>Esc</kbd></button></div>` : ''}
-        <div class="composer">${ref ? `<span class="ref"><i>About</i>${A.sigilSVG(ref.sig, 16)}<b>${ref.nm}</b><button data-do="unabout" title="Remove" aria-label="Remove what this is about">${A.ui('close', 12)}</button></span>` : ''}<input class="ph" placeholder="Say something to ${k.name}" value="${esc(o.draft || '')}" aria-label="Say something to ${k.name}"><button class="send" title="Send (Enter)">${A.ui('send', 16, 2.4)}</button></div></footer>
+        ${ref ? box.replace('<input', `<span class="ref"><i>About</i>${A.sigilSVG(ref.sig, 16)}<b>${o.pin ? `pin ${o.pin} · ` : ''}${ref.nm}</b><button data-do="unabout" title="Remove" aria-label="Remove what this is about">${A.ui('close', 12)}</button></span><input`) : box}</footer>
     </div>`;
   };
 
@@ -334,9 +374,9 @@
     if (kind === 'centre') return `<div class="tk">Orrery</div><b>What changed since you last looked</b>`;
     if (kind === 'seal') { const c = convOf(m, id), k = codeOf(c); return `<div class="tk"><em>${k.name}</em> · ${c.state === 'failed' ? 'could not start' : c.state} · on ${c.host}</div><b>${c.title}</b><p>${c.now}</p>`; }
     if (kind === 'knot') return '';
-    if (kind === 'design') { const d = m.designs.find(x => x.id === id), line = F.lineOf(d) || (d.parts.length ? 'landed' : ''); return `<div class="tk">a design${line ? ' · ' + line : ''}</div><b>${d.nm}</b>${d.why ? `<p>${d.why}</p>` : ''}${d.parts.length ? `<div class="pips">${d.parts.map(p => `<i class="st-${p.st}"></i>`).join('')}</div>` : ''}`; }
+    if (kind === 'design') { const d = m.designs.find(x => x.id === id), line = F.lineOf(d) || (d.parts.length ? 'landed' : ''); return `<div class="tk">a design${line ? ' · ' + line : ''}</div><b>${d.nm}</b>${d.why ? `<p>${d.why}</p>` : ''}`; }
     const { d, p } = F.partOf(m, id);
-    return `<div class="tk st-${p.st}">${orphan(p) ? `Stalled${dag}` : stKick[p.st]} · part of ${d.nm}</div><b>${p.nm}</b>${live(p) ? `<p class="step">${F.stepOf(p)}</p><p class="named">${F.whoOf(p)}</p>${bars(p)}` : `${p.why ? `<p>${p.why}</p>` : ''}${p.st === 'gold' || after(p) ? `<p class="named">${partSays(p)}</p>` : ''}`}`;
+    return `<div class="tk st-${p.st}">${orphan(p) ? `Stalled${dag}` : stKick[p.st]} · part of ${d.nm}</div><b>${p.nm}</b>${live(p) ? `<p class="step">${F.stepOf(p)}</p><p class="named">${F.whoOf(p)}</p>${bars(p)}` : `${p.why ? `<p>${p.why}</p>` : ''}${p.st === 'gold' && p.tag ? `<p class="named">${p.tag}</p>` : p.st !== 'gold' && after(p) ? `<p class="named">starts after ${after(p)}</p>` : ''}`}`;
   };
   P.tip = (m, kind, id) => `<div class="tip"${kind === 'seal' ? ` style="--h:${codeOf(convOf(m, id)).hue}"` : ''}>${says(m, kind, id)}</div>`;
   // Creating from empty field. First two choices, beside a dotted line to the nearest conversation: ask that
@@ -356,7 +396,7 @@
       <div class="row2">${o.step === 'draft' ? `<span class="hint">drafted by ${conv ? 'Haiku' : k.name}${dag}</span><button class="primary" data-do="create"${ok ? '' : ' disabled'}>${conv ? 'Start' : 'Create'}</button>` : `<i class="grow"></i><button class="primary" data-do="draft"${o.text.trim() ? '' : ' disabled'}>Draft</button>`}</div></div>`;
   };
   // The centre answers: what changed since he last looked, replayed on the plate, then told. Each piece named lights.
-  P.since = m => `<div class="since card"><div class="lbl">Since you last looked · ${W.SINCE.when}${dag}</div>${W.SINCE.events.map((e, i) => `<p data-row="${e.id}" data-turn="${i}">${fill(m, e.say)}</p>`).join('')}</div>`;
+  P.since = m => `<div class="since card"><div class="lbl">Since you last looked · ${m.since.when}${dag}</div>${m.since.events.map((e, i) => `<p data-row="${e.id}" data-turn="${i}">${fill(m, e.say)}</p>`).join('')}</div>`;
   // The finder: every conversation, design and part by name, and landed work that has been put away.
   P.found = (m, q) => {
     const has = s => s.toLowerCase().includes(q.toLowerCase()), rows = [];
@@ -374,7 +414,7 @@
   P.menu = (m, kind, id, tying) => {
     const d = kind === 'design' && m.designs.find(x => x.id === id), c = d ? convOf(m, d.conv) : convOf(m, id), name = d ? d.nm : kind === 'seal' ? codeOf(c).name : F.partOf(m, id).p.nm;
     if (tying) return `<div class="menu card" role="menu"><div class="lbl">Tie ${name} to</div>${m.convos.filter(x => x.id !== d.conv).map(x => `<button role="menuitem" data-do="tieask:${id}:${x.id}">${A.sealSVG(x.code, 22)}<span>${x.title}</span><i>${codeOf(x).name}</i></button>`).join('')}</div>`;
-    return `<div class="menu card" role="menu"><div class="lbl">${name}</div><button role="menuitem" data-do="open:${kind}:${id}">${A.ui('right', 15)}Open</button>${kind === 'part' ? '' : `<button role="menuitem" data-do="move:${kind}:${id}">${A.ui('move', 15)}Move with the arrow keys</button>`}${d ? `<button role="menuitem" data-do="tieto:${id}">${A.ui('knot', 15)}Tie to…</button>${c ? `<button role="menuitem" data-do="untie:${id}">${A.ui('close', 15)}Untie from ${codeOf(c).name}</button>` : ''}` : ''}</div>`;
+    return `<div class="menu card" role="menu"><div class="lbl">${name}</div><button role="menuitem" data-do="open:${kind}:${id}">${A.ui('right', 15)}Open</button>${d ? `<button role="menuitem" data-do="tieto:${id}">${A.ui('knot', 15)}Tie to…</button>${c ? `<button role="menuitem" data-do="untie:${id}">${A.ui('close', 15)}Untie from ${codeOf(c).name}</button>` : ''}` : ''}</div>`;
   };
   // Tying says what moves before it moves anything.
   P.confirm = (m, did, cid) => {
@@ -385,19 +425,30 @@
   // to file things by hand, pieces can be added to it from here: each is set down inside it.
   P.cmenu = (m, k, adding) => {
     if (adding) { const out = [...m.convos.filter(c => !k.has.has(c.id)).map(c => [c.id, A.sealSVG(c.code, 22), c.title, codeOf(c).name]), ...m.designs.filter(d => !d.conv && !k.has.has(d.id)).map(d => [d.id, miniDesign(d, 22), d.nm, 'unattached'])]; return `<div class="menu card" role="menu"><div class="lbl">Add to ${k.name}</div>${out.map(o => `<button role="menuitem" data-do="cadd:${k.key}:${o[0]}">${o[1]}<span>${o[2]}</span><i>${o[3]}</i></button>`).join('')}</div>`; }
-    return `<div class="cmenu card" style="--h:${k.hue}"><div class="lbl">A cluster · ${k.mine.name ? 'named by you' : `named by Haiku${dag}`}</div><input class="inp" value="${k.name.replace(/<.*$/, '')}" aria-label="Its name"><div class="swatches">${W.CLUSTER_HUES.map(h => `<button class="${h === k.hue ? 'on' : ''}" style="--h:${h}" data-do="chue:${k.key}:${h}" title="Its colour"></button>`).join('')}</div><div class="row2"><button class="quietb" data-do="cpick:${k.key}">${A.ui('plus', 14)}Add a piece…</button>${k.mine.name ? `<button class="quietb" data-do="cname:${k.key}:">Let Haiku name it</button>` : ''}<button class="primary" data-do="cname:${k.key}">Rename</button></div></div>`;
+    return `<div class="cmenu card" style="--h:${k.hue}"><div class="lbl">A cluster · ${k.mine.name ? 'named by you' : `named by Haiku${dag}`}</div><input class="inp" value="${k.name.replace(/<.*$/, '')}" aria-label="Its name"><div class="swatches">${W.CLUSTER_HUES.map(h => `<button class="${h === k.hue ? 'on' : ''}" style="--h:${h}" data-do="chue:${k.key}:${h}" title="Its colour"></button>`).join('')}</div><div class="cmv"><span class="lbl">Move everything in it</span>${[['left', -2, 0, 'left'], ['up', 1, -2, 'up'], ['down', -1, 2, 'down'], ['right', 2, 0, 'right']].map(([ic, dq, dr, say]) => `<button class="quietb" data-do="cmove:${k.key}:${dq}:${dr}" title="Move it ${say}" aria-label="Move it ${say}">${ic === 'up' ? '<span class="up">' + A.ui('down', 14) + '</span>' : A.ui(ic, 14)}</button>`).join('')}</div><div class="row2"><button class="quietb" data-do="cpick:${k.key}">${A.ui('plus', 14)}Add a piece…</button>${k.mine.name ? `<button class="quietb" data-do="cname:${k.key}:">Let Haiku name it</button>` : ''}<button class="primary" data-do="cname:${k.key}">Rename</button></div></div>`;
   };
   // What Reorganize proposes, at the left while he decides. Nothing has moved: each proposal is drawn in
   // the field as ghosts and a dashed border, and is his to accept or skip.
   P.reorg = (m, open) => `<div class="pane reorg"><div class="ph"><span class="lbl">Reorganize</span><span class="cnt">proposed by Haiku${dag}</span></div>${open.length ? open.map(r => `<section data-row="${Object.keys(r.moves)[0]}"><b>${r.name}</b><p>${r.why}</p><i>Moves ${Object.keys(r.moves).map(id => (convOf(m, id) ? codeOf(convOf(m, id)).name : m.designs.find(d => d.id === id).nm)).join(' and ')}.</i><div class="row2"><button class="quietb" data-do="rskip:${r.id}">Skip</button><button class="primary" data-do="raccept:${r.id}">Accept</button></div></section>`).join('') : '<p class="foot">Nothing more to suggest.</p>'}
     <div class="row2 end"><button class="quietb" data-do="rnone">${open.length ? 'None' : 'Done'}</button></div></div>`;
+  // A part's mark, for a line over the field that names one.
+  P.atom = miniAtom;
+  // A piece named in another conversation's transcript, looked at from its chip: what its tip says, and which
+  // conversation steers it. It is read and dismissed; it opens nothing.
+  P.card = (m, id) => {
+    const hit = F.partOf(m, id), d = hit ? hit.d : m.designs.find(x => x.id === id), c = convOf(m, d.conv);
+    return `<div class="peekc card"><button class="x" data-do="card" title="Close (Esc)">${A.ui('close', 15)}</button><div class="pk">${hit ? B.atom(d, hit.p) : miniDesign(d, 30)}<div>${says(m, hit ? 'part' : 'design', id)}</div></div>
+      <p class="by">${c ? `${A.sealSVG(c.code, 20)}<span>Steered by <em style="color:${codeOf(c).hue}">${codeOf(c).name}</em>, not by this conversation.</span>` : '<span>No conversation steers it.</span>'}</p></div>`;
+  };
   P.toast = t => `<div class="toast">${A.ui('check', 15)}<span>${t}</span><button data-do="undo">${A.ui('undo', 14)}Undo</button><kbd>Ctrl Z</kbd></div>`;
   // A line of guidance over the field. low: at its foot, when the top of the field must stay in view (a piece is being moved).
-  P.hud = (html, low) => `<div class="hud${low ? ' low' : ''}">${html}</div>`;
-  // The machines lens: who runs what, and what is queued behind them.
+  P.hud = html => `<div class="hud">${html}</div>`;
+  // What a lens says of the whole field, at its foot. Machines: each machine's colour, and how many pieces are
+  // running on it now and have run on it. Spend: what everything standing here has cost.
   P.lens = (m, which) => {
-    if (which === 'spend') return `<div class="lensbar"><b>Spend</b><span>per piece, today; not yet recorded per part${dag}</span></div>`;
-    const runs = h => m.convos.filter(c => c.host === h).length + m.designs.flatMap(d => d.parts).filter(p => p.st === 'quick' && p.host === h).length, queued = m.designs.flatMap(d => d.parts).filter(p => p.queued).length;
-    return `<div class="lensbar"><b>Machines</b>${Object.entries(W.HOSTS).map(([n, h]) => `<span><i style="background:${h.hue}"></i>${n} · ${runs(n)} run${h.m[0][1] >= 90 ? ` · <em class="crit">cpu ${h.m[0][1]}%</em>` : ''}</span>`).join('')}<span>${queued} queued${dag}</span></div>`;
+    const parts = m.designs.flatMap(d => d.parts);
+    if (which === 'spend') return `<div class="lensbar"><b>Spend</b><span>${F.costSays(m.designs.reduce((n, d) => n + F.costOf(d), 0), m)} on designs</span><span>${F.costSays(m.convos.reduce((n, c) => n + F.costOf(c), 0), m)} on conversations</span></div>`;
+    const now = h => m.convos.filter(c => c.host === h && c.state === 'working').length + parts.filter(p => (p.st === 'quick' || p.st === 'wait') && F.hostOf(p) === h).length, ran = h => m.convos.filter(c => c.host === h).length + parts.filter(p => F.hostOf(p) === h).length - now(h);
+    return `<div class="lensbar"><b>Machines</b>${Object.entries(W.HOSTS).map(([n, h]) => `<span><i style="background:${h.hue}"></i>${n} · ${now(n)} running · ${ran(n)} idle or done${dag}${h.m[0][1] >= 90 ? ` · <em class="crit">cpu ${h.m[0][1]}%</em>` : ''}</span>`).join('')}</div>`;
   };
 })();

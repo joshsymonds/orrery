@@ -8,8 +8,9 @@
 //         · reorg · menu:<id> · tie:<design>[:<conv>] · move:<id> · here (make something at a place) · new · design
 //         · find[:<words>] · help:<the over he asked from> · projects · scenes · lineage (in a conversation)
 (() => {
-  // sigils.js sets A, world.js sets W, real.js sets REAL, pocket.js sets K, model.js sets F and sheets.js sets V.
-  const { A, W, F, V } = window;
+  // sigils.js sets A, world.js sets W, real.js sets REAL, pocket.js sets K, model.js sets F, blueprint.js sets B
+  // (sheets.js gives it its data) and screens.js sets V.
+  const { A, W, F, V, B } = window;
   const phone = document.getElementById('phone');
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const EASE = 'cubic-bezier(.2,.8,.2,1)', SPRING = 'cubic-bezier(.3,1.5,.5,1)';
@@ -19,8 +20,15 @@
   // What he has done in this sitting: places he moved things to, ties he changed, names he gave, what he began and
   // answered, and stalled parts he handed on. off: the suggestions of a reorganization he has switched off. In a
   // conversation: unfold and showall, the tool lines he opened and the results he asked for whole; seen, the
-  // conversations he marked seen.
-  const S = { ed: { at: {}, conv: {}, convos: [], designs: [], answered: {}, names: {}, beats: {}, accepted: false, land: false, looked: false }, talks: {}, off: new Set(), fresh: null, made: 0, dirty: true, unfold: {}, showall: {}, seen: new Set() };
+  // conversations he marked seen. seats: the room each marker at the field's edge is keeping now. In the
+  // blueprints (ed.bp): how many revisions his words have made, whether he dropped a goal that had nothing to show
+  // it was done, and what he ruled on each change outside the contract.
+  const S = { ed: { at: {}, conv: {}, convos: [], designs: [], answered: {}, names: {}, beats: {}, accepted: false, land: false, looked: false }, talks: {}, off: new Set(), fresh: null, made: 0, dirty: true, unfold: {}, showall: {}, seen: new Set(), seats: {} };
+  S.ed.bp = { made: 1, dropped: false, strays: {} };
+  // Where he is in a design's blueprints: the sheet, the layer, the revision and the capture shown, the pin he
+  // picked and what he is saying about it, and whether the sheet is read at full size (as it opens) or fitted.
+  const bpFresh = () => ({ sheet: null, layer: 'now', rev: 1, pin: null, note: null, at: null, fresh: null, zoom: true, looks: false, x: null });
+  S.bp = bpFresh();
   // What he is making: what he typed, whether it has been drafted, its title and description, the symbol and colour
   // he chose for a conversation (none: left to chance), its place, and the unattached design it starts from, if any.
   const blank = at => ({ text: '', step: '', title: '', why: '', sym: null, hue: null, at, from: null });
@@ -33,7 +41,7 @@
   const keep = (node, frames, o) => anim(node, frames, { fill: 'both', ...o });
 
   phone.innerHTML = A.defs() + `<div class="stage"><div class="world"><svg width="${2 * OX}" height="${2 * OY}"><g class="origin" transform="translate(${OX} ${OY})"></g></svg><div class="names"></div></div></div>
-    <div class="edges"></div><svg class="trail"><defs><linearGradient id="trailg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".06"/><stop offset="1" stop-color="currentColor" stop-opacity=".2"/></linearGradient></defs><path class="tw"/><path class="te"/></svg><div class="tabs"></div><header class="top"></header><div class="scrim"></div><section class="sheet main"><div class="grab"><i></i></div><div class="sbody"></div></section><nav class="dock"></nav><div class="float"></div>
+    <div class="edges"></div><svg class="trail"><defs><linearGradient id="trailg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".06"/><stop offset="1" stop-color="currentColor" stop-opacity=".2"/></linearGradient></defs><path class="tw"/><path class="te"/></svg><div class="marks"></div><header class="top"></header><div class="scrim"></div><section class="sheet main"><div class="grab"><i></i></div><div class="sbody"></div></section><nav class="dock"></nav><div class="float"></div>
     <section class="convl"></section><div class="scrim two"></div><section class="sheet up"><div class="grab"><i></i></div><div class="sbody"></div></section><section class="shade"></section><div class="flyl"></div>`;
   const [stage, world, origin, names, edges, top, scrim, dock, float, convl, scrim2, shade, flyl] = ['.stage', '.world', '.origin', '.names', '.edges', '.top', '.scrim', '.dock', '.float', '.convl', '.scrim.two', '.shade', '.flyl'].map(s => phone.querySelector(s));
   const piece = id => origin.querySelector(`.pc[data-id="${id}"]`);
@@ -68,7 +76,8 @@
     // its words and as much of the rest as it can: slid from the piece toward the middle of the whole. (Near, a
     // piece says more under its title, so the window keeps more room below it.)
     const [x, y] = F.placeOf(S.m, focus), w = rc.w / least, h = rc.h / least, mid = k => (Math.min(...pts.map(p => p[k])) + Math.max(...pts.map(p => p[k]))) / 2;
-    const x0 = Math.max(x + 84 - w, Math.min(x - 84, mid(0) - w / 2)), y0 = Math.max(y + (least < 0.85 ? 116 : 240) - h, Math.min(y - 120, mid(1) - h / 2));
+    // (at the right the piece and its words also keep clear of the column of round buttons)
+    const x0 = Math.max(x + 84 + 66 / least - w, Math.min(x - 84, mid(0) - w / 2)), y0 = Math.max(y + (least < 0.85 ? 116 : 240) - h, Math.min(y - 120, mid(1) - h / 2));
     return { s: least, tx: rc.x - least * x0, ty: rc.y - least * y0 };
   }
   function setCam(c, ms) {
@@ -151,54 +160,58 @@
       e.classList.add(had === undefined ? 'out' : had);
     }
     S.words = [...kept].filter(([e]) => typeof e !== 'string');
+    S.rooms = [...kept].filter(([e]) => typeof e === 'string').map(([, b]) => b); // the room each piece keeps
     sink();
   }
-  // Words the sheet's top edge would cut through step out whole, so no title is ever shown sliced. This runs on
-  // every move of the camera, from the boxes thin() worked out, and reads no layout.
+  // Words the sheet's top edge would cut through step out whole, so no title is ever shown sliced; so do words a
+  // marker at the field's edge had to be seated on (S.seats). This runs on every move of the camera, from the
+  // boxes thin() worked out, and reads no layout.
+  const onGlass = (b, c = S.cam) => [c.tx + c.s * b[0], c.ty + c.s * b[1], c.tx + c.s * b[2], c.ty + c.s * b[3]];
+  const meet = (q, o) => q[0] < o[2] && q[2] > o[0] && q[1] < o[3] && q[3] > o[1];
   function sink() {
-    const edge = Math.min(sheets.main.top, G.h);
-    for (const [e, b] of S.words) e.classList.toggle('under', S.cam.ty + S.cam.s * b[1] < edge && S.cam.ty + S.cam.s * b[3] > edge - 22); // (and through the shade just above it)
+    const edge = Math.min(sheets.main.top, G.h), seats = Object.values(S.seats).flat();
+    for (const [e, b] of S.words) { const q = onGlass(b); e.classList.toggle('under', (q[1] < edge && q[3] > edge - 22) || seats.some(o => meet(q, o))); } // (and through the shade just above it)
   }
   // The field has the screen, with the list folded to its strip.
   const bare = r => r.base === 'home' && !r.shade && ((r.over === '' && r.low) || r.over === 'at');
-  // Something that needs him and is out of view gets a tab at the field's edge, pointing the way. While the list is
-  // up its tray already names it, so the tabs are for when the field has the screen. Tabs on one edge stand a
-  // finger apart.
+  // A marker at the field's edge (V.edge) is a piece's mark and, on the field's side of it, the piece's title. It
+  // walks along its edge to the nearest seat where neither lies over a piece, a piece's words, another marker, the
+  // project card or the round buttons; if that whole edge is taken it steps one row in, then two (the desk's rule).
+  // A phone's field is often too full of words for that. Then it takes the nearest seat clear of everything but
+  // words, and the words under it step out (sink).
+  // px, py: where the piece is on the glass, as the camera c sees it. box: the room the middle of its mark may
+  // stand in. taken: the seats already given; this one is added to them.
+  const SEAT = [212, 56]; // the room a marker keeps: its mark, and its title on up to three lines
+  function seat([px, py], [x0, y0, x1, y1], c, taken) {
+    const mid = (x0 + x1) / 2, fixed = [[0, 0, G.w, TOP + 8], [G.w - 62, 0, G.w, TOP + 116], ...taken, ...S.rooms.map(b => onGlass(b, c))], words = S.words.map(([, b]) => onGlass(b, c));
+    const rect = (x, y) => (x > mid ? [x - SEAT[0] + 28, y - SEAT[1] / 2, x + 28, y + SEAT[1] / 2] : [x - 28, y - SEAT[1] / 2, x + SEAT[0] - 28, y + SEAT[1] / 2]);
+    const clear = held => ([x, y]) => { const q = rect(x, y); return q[0] >= 0 && q[2] <= G.w && !held.some(o => meet(q, o)); };
+    let ex = Math.max(x0, Math.min(x1, px)), ey = Math.max(y0, Math.min(y1, py));
+    const side = ex !== px && (ey === py || Math.abs(px - ex) > Math.abs(py - ey)), lo = side ? y0 : x0, hi = side ? y1 : x1, from = side ? ey : ex;
+    const walk = Array.from({ length: 2 * Math.ceil((hi - lo) / 22) + 1 }, (_, i) => from + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 22).filter(v => v >= lo && v <= hi);
+    const seats = [0, 56, 112].flatMap(d => { const o = side ? ex + (ex > mid ? -d : d) : ey + (ey > (y0 + y1) / 2 ? -d : d); return walk.map(v => (side ? [o, v] : [v, o])); });
+    const at = seats.find(clear([...fixed, ...words])) || seats.find(clear(fixed));
+    if (at) [ex, ey] = at;
+    taken.push(rect(ex, ey));
+    return { x: ex, y: ey, left: ex > mid, turn: (Math.atan2(py - ey, px - ex) * 180) / Math.PI };
+  }
+  // Something that needs him and is out of view gets a marker at the field's edge: its part's own mark in peach,
+  // an arrow toward it, and its title. While the list is up its tray already names it, so the markers are for
+  // when the field has the screen.
   function drawEdges() {
-    const r = S.route, rc = room(), pad = 28;
-    const tabs = !bare(r) ? [] : S.m.needs.map(w => {
-      const [x, y] = toScreen(F.placeOf(S.m, w.part));
-      if (x > rc.x + 12 && x < rc.x + rc.w - 12 && y > rc.y && y < rc.y + rc.h - 12) return null;
-      const ex = Math.max(rc.x + pad, Math.min(rc.x + rc.w - pad, x)), ey = Math.max(rc.y + pad, Math.min(rc.y + rc.h - pad, y));
-      if (ex > rc.x + rc.w - 60 && ey < rc.y + 200) return null; // the corner the three round buttons keep
-      return { w, x, y, ex, ey, along: ey !== y && Math.abs(y - ey) >= Math.abs(x - ex) ? 'ex' : 'ey', side: ey !== y && Math.abs(y - ey) >= Math.abs(x - ex) ? (y < ey ? 'n' : 's') : x < ex ? 'w' : 'e' };
-    }).filter(Boolean);
-    for (const side of 'nsew') {
-      const row = tabs.filter(t => t.side === side), k = row[0] && row[0].along, lo = (k === 'ex' ? rc.x : rc.y) + pad, hi = (k === 'ex' ? rc.x + rc.w : rc.y + rc.h) - pad;
-      row.sort((a, b) => a[k] - b[k]);
-      row.forEach((t, i) => { t[k] = Math.max(t[k], i ? row[i - 1][k] + 52 : lo); });
-      for (let i = row.length - 1; i >= 0; i--) row[i][k] = Math.min(row[i][k], i < row.length - 1 ? row[i + 1][k] - 52 : hi);
-    }
-    edges.innerHTML = tabs.map(t => V.edge(S.m, t.w.part, t.ex, t.ey, (Math.atan2(t.y - t.ey, t.x - t.ex) * 180) / Math.PI, `data-go="${V.H}/at:${t.w.part}"`, PEACH, 'Needs you, this way')).join('');
+    const r = S.route, rc = room(), taken = [], band = float.offsetHeight; // (the band that says what needs him lies over the foot of the room)
+    edges.innerHTML = !bare(r) ? '' : S.m.needs.map(w => {
+      const at = toScreen(F.placeOf(S.m, w.part));
+      if (at[0] > rc.x + 12 && at[0] < rc.x + rc.w - 12 && at[1] > rc.y && at[1] < rc.y + rc.h - 12) return '';
+      return V.edge(S.m, w.part, seat(at, [rc.x + 30, rc.y + 38, rc.x + rc.w - 30, rc.y + rc.h - 32 - band], S.cam, taken), `data-go="${V.H}/at:${w.part}"`, PEACH, 'Needs you, this way');
+    }).join('');
+    S.seats.needs = taken;
+    sink();
   }
 
   // ------------------------------------------------------------------ the sheet
   // One sheet rises over the field, and one over a conversation. A sheet holds one thing at a time; when what it
   // holds changes it moves to the height that thing needs. where: a top in px, or 'fit' for as tall as its content.
-  // A design's tree, drawn in a sheet, names a part only where the name has room, as the field does: a name that
-  // would lie on another part, or on a name already placed, steps out whole, and the rows under the tree name it.
-  // What needs him is placed first. The tree is then as tall as what it shows.
-  function trees(body) {
-    for (const tree of body.querySelectorAll('.tree')) {
-      // (a name's room is each line of its words, as they are set)
-      const lines = e => { const r = document.createRange(); r.selectNodeContents(e); return [...r.getClientRects()]; };
-      const kept = [...tree.querySelectorAll('.atom .pl, .des .bez')].map(e => [e.closest('[data-lk]').dataset.lk, e.getBoundingClientRect()]);
-      const meet = (a, p) => kept.some(([b, q]) => a !== b && p.left < q.right - 1 && p.right > q.left + 1 && p.top < q.bottom - 1 && p.bottom > q.top + 1);
-      const names = [...tree.querySelectorAll('.nm')].sort((a, b) => b.matches('.peach, .st-wait') - a.matches('.peach, .st-wait'));
-      for (const e of names) { const mine = lines(e); if (mine.some(r => meet(e.dataset.lk, r))) e.classList.add('out'); else kept.push(...mine.map(r => [e.dataset.lk, r])); }
-      tree.style.height = Math.ceil(Math.max(...kept.map(([, r]) => r.bottom)) - tree.getBoundingClientRect().top + 10) + 'px';
-    }
-  }
   function makeSheet(node) {
     const body = node.querySelector('.sbody');
     const sheet = { node, body, top: 1e4, key: '' };
@@ -206,12 +219,12 @@
       const was = sheet.top, same = key === sheet.key, scroll = body.scrollTop;
       body.innerHTML = html;
       node.classList.add('on');
-      trees(body);
       body.style.height = '';
       const foot = o.dock ? DOCK : 0, least = o.least || 28;
       const to = where === 'fit' ? Math.max(least, G.h - foot - GRAB - body.scrollHeight) : where;
       body.style.height = G.h - foot - GRAB - to + 'px';
-      if (same) body.scrollTop = scroll;
+      body.scrollTop = same ? scroll : 0; // (something else in the sheet starts at its top)
+      windowOn(body);
       node.style.top = to + 'px';
       Object.assign(sheet, { top: to, key });
       if (was !== to && !o.cut) anim(node, [{ transform: `translateY(${Math.min(was, G.h) - to}px)` }, { transform: 'none' }], { duration: 380 });
@@ -243,7 +256,7 @@
   // The routes a sheet's swipe steps along, in order.
   function stepsOf(r) {
     const base = here(), hit = r.over === 'card' && F.find(S.m, r.arg);
-    return r.over === 'since' ? W.SINCE.events.map((_, i) => `${V.H}/since:${i}`) : hit ? [hit.d, ...F.standing(hit.d)].map(x => `${base}/card:${x.id}`) : [];
+    return r.over === 'since' ? W.SINCE.events.map((_, i) => `${V.H}/since:${i}`) : hit ? [hit.d, ...B.order(hit.d)].map(x => `${base}/card:${x.id}`) : [];
   }
 
   // ------------------------------------------------------------------ the field
@@ -286,7 +299,7 @@
     const r = { path, base: bv === 'conv' ? 'conv' : 'home', over, arg: decodeURIComponent(rest.join(':')), low: bv === 'field', shade: sys ? (bv === 'notify' ? b1 || 'closed' : bv) : '' };
     if (over === 'low') Object.assign(r, { over: '', low: true }); // any scene's list folds away, as the everyday field's does to "field"
     if (bv === 'conv') Object.assign(r, { cid: b1, ref: b2 });
-    else Object.assign(r, { home: scene, variant: ['needs', 'many', 'accept', 'scale'].includes(scene) ? scene : 'now' });
+    else Object.assign(r, { home: scene, variant: ['needs', 'many', 'accept', 'scale'].includes(scene) || scene in W.MOMENTS ? scene : 'now' });
     return r;
   }
   const nav = route => { if (location.hash.slice(1) === route) go(); else location.hash = route; };
@@ -298,6 +311,33 @@
     if (r.over === 'since') return W.SINCE.events[+r.arg].id;
     return null;
   }
+  // A card, drawn with where he is in its design's blueprints. A card of another design starts its blueprints afresh.
+  function cardOf(m, r, base) {
+    const d = F.find(m, r.arg).d;
+    if (S.bpOf !== d.id) { S.bp = bpFresh(); S.bpOf = d.id; }
+    return V.card(m, r.arg, base, { parts: S.parts, bp: { ...S.bp, ...S.ed.bp }, toast: S.toast && S.toast.path === r.path ? S.toast.text : '' });
+  }
+  // A sheet read at full size is wider than the glass: it slides sideways in its window. Over the window stands a
+  // small map of the whole sheet, with each pin as a dot and a frame that says where the window is. A pin he picked
+  // is brought to the middle of the window; otherwise the window stays where he left it, and opens on the first pin.
+  function windowOn(body) {
+    const win = body.querySelector('.bp:not(.k-none) .bpw.zoomed'); // (a goal with nothing to show it is done has no drawing to map)
+    if (!win) return;
+    const v = win.querySelector('.bpv'), k = win.clientWidth / v.offsetWidth, pin = n => win.querySelector(`.pin[data-pin="${n}"]`), first = body.querySelector('.pnote .pin b');
+    const map = document.createElement('div');
+    map.className = 'bpmap';
+    map.style.height = Math.ceil(v.offsetHeight * k) + 'px';
+    map.innerHTML = `<div style="width:${v.offsetWidth}px;height:${v.offsetHeight}px;transform:scale(${k.toFixed(4)})">${v.outerHTML}</div>${[...win.querySelectorAll('.pin')].map(e => `<i class="mp${e.matches('.on') ? ' on' : ''}" style="left:${(e.offsetLeft * k).toFixed(1)}px;top:${(e.offsetTop * k).toFixed(1)}px">${e.dataset.pin}</i>`).join('')}<i class="bpframe"></i>`;
+    map.querySelector('.pins')?.remove();
+    win.before(map);
+    const frame = map.querySelector('.bpframe'), show = () => { frame.style.left = win.scrollLeft * k + 'px'; frame.style.width = win.clientWidth * k + 'px'; S.bp.x = win.scrollLeft; };
+    const to = S.bp.pin && pin(S.bp.pin) ? pin(S.bp.pin) : S.bp.x === null && first && pin(first.textContent);
+    win.scrollLeft = to ? to.offsetLeft - win.clientWidth / 2 : S.bp.x || 0;
+    win.addEventListener('scroll', show);
+    // a touch on the map brings that place to the middle of the window
+    map.addEventListener('click', e => { win.scrollLeft = (e.clientX - map.getBoundingClientRect().left) / k - win.clientWidth / 2; });
+    show();
+  }
   // What the sheet over the field holds on this route, and how tall it stands.
   function mainSheet(m, r) {
     const a = r.arg, half = Math.round(G.h * 0.45);
@@ -308,7 +348,7 @@
       case 'cluster': return { html: V.cluster(m, a), key: 'cluster:' + a, where: 'fit', least: a.includes(':') ? 28 : half };
       case 'reorg': return { html: V.reorg(m, S.sug, new Set(S.sug.filter(p => !S.off.has(p.id)).map(p => p.id)), S.plan), key: 'reorg', where: 'fit', least: Math.round(G.h * 0.42) };
       case 'at': return { html: V.strip(m), key: 'strip', where: G.h - DOCK - GRAB - 52, dock: true }; // the field framed on a piece: the list folds away
-      case 'card': return { html: V.card(m, a, V.H), key: 'card:' + a, where: 28, veil: true };
+      case 'card': return { html: cardOf(m, r, V.H), key: 'card:' + a, where: 28, veil: true };
       case 'ask': return { html: V.ask(m, a, V.H, m.answered[a]), key: 'ask:' + a, where: 'fit', veil: true };
       case 'begun': return { html: V.begun(m, a, V.H), key: 'begun', where: 'fit', veil: true };
       case 'menu': return { html: V.menu(m, a), key: 'menu:' + a, where: 'fit', veil: true };
@@ -325,6 +365,7 @@
   }
   function go() {
     const r = parse(), prev = S.route, box = phone.getBoundingClientRect(), cam0 = S.cam, top0 = Math.min(sheets.main.top, 1e4);
+    if (prev && prev.path !== r.path) S.parts = false; // a part's list of its design's parts folds when he goes anywhere
     // a step of the replay plays what happened once, when he arrives at it or asks for it again. The first step is
     // the landing he missed: the field is put back to the moment before it, and it lands.
     if (r.base === 'home' && r.over === 'since' && (!prev || prev.path !== r.path || S.again)) {
@@ -371,7 +412,7 @@
     top.classList.toggle('on', r.base === 'home' && sheets.main.top > 260);
     const placed = S.place && F.find(m, S.place.id), into = S.place && S.place.into && m.clusters.find(cl => cl.has.has(S.place.into));
     float.style.bottom = S.place ? '0' : G.h - Math.min(G.h, sheets.main.top) + 'px'; // a toast rides on the sheet's top edge
-    float.innerHTML = S.place ? V.placing(placed.kind === 'seal' ? A.code(placed.c.code).name : placed.d.nm, !!S.place.to, into && into.name) : S.toast ? V.toast(S.toast.text) : bare(r) ? V.urgent(m) : '';
+    float.innerHTML = S.place ? V.placing(placed.kind === 'seal' ? A.code(placed.c.code).name : placed.d.nm, !!S.place.to, into && into.name) : S.toast && r.over !== 'card' ? V.toast(S.toast.text) : bare(r) ? V.urgent(m) : '';
 
     // the field: what is lit, what is selected, and where the camera rests
     // a cluster is lit as a whole: its seals, its designs and their parts
@@ -415,7 +456,7 @@
       // the seal's flight is measured to where the head will rest, before the screen starts to slide in
       if (!was && !jump) { if (from) { fly(convl.querySelector('.sealwrap'), from); trailTo(from, A.code(m.convos.find(c => c.id === r.cid).code).hue, true); } anim(convl, [{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 340 }); }
       const b = here(), a = r.arg;
-      const us = r.over === 'help' ? { html: V.help(m, a, b), where: 'fit' } : r.over === 'more' ? { html: V.more(m, r.cid, b), where: 'fit' } : r.over === 'lineage' ? { html: V.lineage(m, r.cid, b), where: 'fit', least: Math.round(G.h * 0.3) } : r.over === 'card' ? { html: V.card(m, a, b), where: 28 } : r.over === 'ask' ? { html: V.ask(m, a, b, m.answered[a]), where: 'fit' } : r.over === 'begun' ? { html: V.begun(m, a, b), where: 'fit' } : null;
+      const us = r.over === 'help' ? { html: V.help(m, a, b), where: 'fit' } : r.over === 'more' ? { html: V.more(m, r.cid, b), where: 'fit' } : r.over === 'lineage' ? { html: V.lineage(m, r.cid, b), where: 'fit', least: Math.round(G.h * 0.3) } : r.over === 'card' ? (V.steered(m, a, b) ? { html: cardOf(m, r, b), where: 28 } : { html: V.peek(m, a, b), where: 'fit' }) : r.over === 'peek' ? { html: V.peek(m, a, b), where: 'fit' } : r.over === 'ask' ? { html: V.ask(m, a, b, m.answered[a]), where: 'fit' } : r.over === 'begun' ? { html: V.begun(m, a, b), where: 'fit' } : null;
       if (us) sheets.up.set(us.html, r.over + ':' + a, us.where, { least: us.least, cut: jump }); else sheets.up.hide(jump);
       scrim2.classList.toggle('on', !!us);
     } else {
@@ -559,26 +600,28 @@
   // camera, and it runs out and back with the sheet. A sheet that rises past its piece (a card) takes the channel up
   // with it, over itself, and lets it go once it is at rest; a conversation, which comes in from the side, draws it
   // from its seal to its head.
-  const trailEl = phone.querySelector('.trail'), tabs = phone.querySelector('.tabs'), SPAN = 150, asPath = d => `path("${d}")`;
+  const trailEl = phone.querySelector('.trail'), marks = phone.querySelector('.marks'), SPAN = 150, asPath = d => `path("${d}")`;
   // (the wedge and its two lines are one shape, drawn twice: filled, and as an open line)
   const trailAnim = (frames, o) => { for (const e of trailEl.querySelectorAll('path')) anim(e, frames, o); };
   const trailSet = (d, hue, on) => { trailEl.style.color = hue; for (const e of trailEl.querySelectorAll('path')) { e.setAttribute('d', d); e.style.opacity = on ? 1 : 0; } };
   const hueOf = hit => (hit.kind === 'seal' ? A.code(hit.c.code).hue : hit.kind === 'design' ? '#d9c48e' : hit.p.st === 'wait' ? PEACH : hit.p.st === 'gold' ? GOLD : hit.p.st === 'quick' ? '#eaf0ff' : '#8590a2');
   // The channel from a piece to a sheet whose top edge is at top, as the camera c sees it. It never disappears:
   // when the piece is out of the field's room, the channel runs to the edge of the room nearest it, and the
-  // piece's icon stands there with an arrow (off: where, and which way).
+  // piece's marker stands there: its mark, an arrow, and its title (off: where, which way, and the title's side).
   function channel(id, top, c) {
     const hit = F.find(S.m, id), [px, py] = toScreen(F.placeOf(S.m, id), c), open = top - TOP > 150, out = open && (px < 14 || px > G.w - 14 || py < TOP || py > top - 12);
-    const x = out ? Math.max(32, Math.min(G.w - 32, px)) : px, y = out ? Math.max(TOP + 30, Math.min(top - 40, py)) : py;
+    const kept = [], off = out ? seat([px, py], [32, TOP + 38, G.w - 32, top - 40], c, kept) : null, x = out ? off.x : px, y = out ? off.y : py;
     const w = out ? 27 : Math.max(9, (hit.kind === 'seal' ? 23 : hit.kind === 'design' ? 42 : 24) * c.s) + 7, on = top > y + w;
-    return { id, hue: hueOf(hit), on, off: out ? { x, y, turn: (Math.atan2(py - y, px - x) * 180) / Math.PI } : null, d: `M${G.w / 2 - SPAN / 2} ${top}L${(x - w).toFixed(1)} ${y.toFixed(1)}A${w.toFixed(1)} ${w.toFixed(1)} 0 0 ${on ? 1 : 0} ${(x + w).toFixed(1)} ${y.toFixed(1)}L${G.w / 2 + SPAN / 2} ${top}` };
+    return { id, hue: hueOf(hit), on, off, kept, d: `M${G.w / 2 - SPAN / 2} ${top}L${(x - w).toFixed(1)} ${y.toFixed(1)}A${w.toFixed(1)} ${w.toFixed(1)} 0 0 ${on ? 1 : 0} ${(x + w).toFixed(1)} ${y.toFixed(1)}L${G.w / 2 + SPAN / 2} ${top}` };
   }
   // was, top0: the camera and the sheet's top edge as they were, when this is a change to be shown as one.
   function trail(ms, was, top0) {
     const r = S.route, id = r.base === 'home' && ['card', 'ask', 'begun', 'menu', 'tie', 'since'].includes(r.over) && focusOf(r), top = Math.min(sheets.main.top, G.h), prev = S.trail;
     const now = id && piece(id) ? channel(id, top, S.cam) : null, show = k => ({ d: asPath(k.d), opacity: k.on ? 1 : 0 });
     if (now) trailSet(now.d, now.hue, now.on); else if (prev) trailSet(prev.d, prev.hue, false);
-    tabs.innerHTML = now && now.off ? V.edge(S.m, id, now.off.x, now.off.y, now.off.turn, `data-do="aim:${id}"`, now.hue, 'Go to it on the field') : '';
+    marks.innerHTML = now && now.off ? V.edge(S.m, id, now.off, `data-do="aim:${id}"`, now.hue, 'Go to it on the field') : '';
+    S.seats.trail = now ? now.kept : [];
+    sink();
     // a new channel runs out from where the sheet's edge was; one that is put away runs back to where it now is
     // (one that ends above its piece, under a card, stays a moment over the card before it goes)
     if (ms && now && !(prev && prev.id === now.id)) trailAnim([{ d: asPath(channel(id, Math.min(top0, G.h), was).d), opacity: 1 }, { d: asPath(now.d), opacity: 1, offset: now.on ? 1 : 0.6 }, show(now)], { duration: now.on ? ms : 760 });
@@ -753,6 +796,8 @@
     // A stalled part is handed to the planner: it moves at once, and one ring runs out from it.
     hand: id => { S.ed.beats[id] = 'planner'; Object.assign(S, { dirty: true, fx: () => beat(id) }); go(); },
     looked: () => { S.ed.looked = true; S.dirty = true; nav(V.H); },
+    // On a part's card: the list of its design's parts folds open, and shut.
+    parts: () => { S.parts = !S.parts; go(); },
     // In a conversation. A tool line or a run opens and folds; a long result shows all of itself. Mark seen takes
     // the rule over what is new away. An option of a question the conversation asked is said as his turn.
     unfold: at => { const cid = S.route.cid, key = `${cid}:${at}`, it = at.split('.').reduce((x, i, n) => (n ? x.calls[i] : (S.talks[cid] || W.TRANSCRIPT[cid])[i]), null); S.unfold[key] = !(key in S.unfold ? S.unfold[key] : it.open); go(); },
@@ -798,11 +843,33 @@
       did(`Gathered into ${names.join(' and ')}.`, V.H, () => { S.ed.at = before; });
       nav(V.H);
     },
-    flip: side => {
-      const f = phone.querySelector('.sheet.on .flipper');
-      f.classList.toggle('then', side === 'then');
-      for (const b of f.closest('.plate').querySelectorAll('.flipkeys button')) b.classList.toggle('on', b.dataset.do === 'flip:' + side);
+    // ---- in the blueprints (the desk's actions). Each draws the card again where he is.
+    bpsheet: id => { Object.assign(S.bp, { sheet: id, pin: null, note: null, fresh: null, x: null }); go(); },
+    bplayer: k => { S.bp.layer = k; go(); },
+    bpzoom: () => { S.bp.zoom = !S.bp.zoom; go(); },
+    bplooks: () => { S.bp.looks = !S.bp.looks; go(); },
+    bprev: n => { Object.assign(S.bp, { rev: +n, fresh: null }); go(); },
+    bpat: i => { S.bp.at = +i; go(); },
+    // A pin he picks takes what he says about it: a note opens under the sheet, and the window goes to the pin.
+    bppin: n => { const on = S.bp.pin === +n; Object.assign(S.bp, { pin: on ? null : +n, note: on ? null : { pin: +n, text: '' } }); go(); },
+    bpnote: () => { Object.assign(S.bp, { note: null, pin: null }); go(); },
+    // What he said is sent. Before acceptance it is written into the contract as his words and its conversation
+    // revises the drawing: the sheet's next revision stands, and the transcript gains his words and the new card.
+    // After, the planner is told, naming the pin.
+    bpsay: () => {
+      const d = S.m.designs.find(x => x.id === S.bpOf), pin = B.of(d).pins.find(x => x.n === S.bp.pin), sh = B.of(d).sheets.find(x => x.id === pin.sheet), text = S.bp.note.text, was = { bp: { ...S.bp }, made: S.ed.bp.made, talk: S.talks[d.conv] };
+      if (!F.ready({ designs: [d] }).length) { Object.assign(S.bp, { note: null, pin: null }); did(`Sent to the planner, about pin ${pin.n}.`, S.route.path, () => { S.bp = was.bp; }); return go(); }
+      S.talks[d.conv] = [...(S.talks[d.conv] || W.TRANSCRIPT[d.conv] || []), { k: 'you', text, pin: `pin ${pin.n} · ${sh.nm}`, inv: true }, { k: 'reply', md: sh.revs[1], inv: true }, { k: 'art', design: d.id, sheet: sh.id, rev: 2 }];
+      S.ed.bp.made = 2; Object.assign(S.bp, { note: null, pin: null, rev: 2, sheet: sh.id, fresh: sh.id, layer: 'now' });
+      did('Sent. The drawing was revised.', S.route.path, () => { S.bp = was.bp; S.ed.bp.made = was.made; S.talks[d.conv] = was.talk; });
+      go();
     },
+    // A blueprint in a transcript opens its design's card at that sheet and revision.
+    bpopen: (did, sheet, rev) => { S.bp = { ...bpFresh(), sheet, rev: +rev }; S.bpOf = did; S.ed.bp.made = Math.max(S.ed.bp.made, +rev); nav(`${here()}/card:${did}`); },
+    // What he rules on a change outside the contract: the planner undoes it, or it becomes a blueprint of its own.
+    bpstray: (k, what) => { const was = { bp: { ...S.bp }, strays: { ...S.ed.bp.strays } }; S.ed.bp.strays[k] = what; if (what === 'keep') Object.assign(S.bp, { sheet: k, fresh: k, x: null }); did(what === 'fix' ? 'Handed to the planner to put back.' : 'Kept. It’s a side-effect blueprint now.', S.route.path, () => { S.bp = was.bp; S.ed.bp.strays = was.strays; }); go(); },
+    // The model's offer for a goal with nothing to show it is done: he takes it, or drops the goal.
+    bpoffer: i => { const was = { bp: { ...S.bp }, ed: { ...S.ed.bp } }; Object.assign(S.ed.bp, { made: 2, dropped: !!+i }); Object.assign(S.bp, { rev: 2, sheet: 'paths', fresh: +i ? null : 'paths', x: null }); did(+i ? 'Goal dropped.' : 'Added to the scenario.', S.route.path, () => { S.bp = was.bp; Object.assign(S.ed.bp, was.ed); }); go(); },
     // A notification's body, a widget's row and the tile open the app on the same Ask or the same card: it grows
     // from where the thing he pressed was.
     openask: key => { sheets.main.top = shade.querySelector(`[data-do="openask:${key}"]`).getBoundingClientRect().top - G.y; nav(`${V.H}/ask:${key}`); },
@@ -823,6 +890,8 @@
   phone.addEventListener('input', e => {
     // what he types is kept as he types it; the button that drafts, or makes the thing, is live only while there
     // is something to draft from, or both a title and a description
+    // (what he says about a pin is kept as he types it, and can be sent once there is something to send)
+    if (e.target.matches('.pnotebox textarea')) { S.bp.note.text = e.target.value; e.target.closest('.pnotebox').querySelector('.primary').disabled = !e.target.value.trim(); }
     const f = e.target.closest('.fresh');
     if (f) {
       const o = S.fresh;
