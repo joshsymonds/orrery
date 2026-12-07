@@ -32,6 +32,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/alerts"
 	"github.com/joshsymonds/orrery/internal/build"
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/designnotice"
@@ -1016,6 +1017,11 @@ type sessionHost struct {
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
 
+	// clients is the client inbox's device registry and clientQueue its item queue. They are the empty ones until
+	// client-inbox-devices replaces them, and nothing reads them yet.
+	clients     clientinbox.Registry
+	clientQueue clientinbox.Queue
+
 	checks     *enginehost.NodeChecks
 	stopWriter context.CancelFunc
 	writerDone chan struct{}
@@ -1113,6 +1119,10 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 		summariesDone: make(chan struct{}),
 		reportsDone:   make(chan struct{}),
 		serveDone:     make(chan error, 1),
+
+		// The client inbox has no registry or queue yet: client-inbox-devices replaces these empty ones.
+		clients:     clientinbox.EmptyRegistry{},
+		clientQueue: clientinbox.EmptyQueue{},
 	}
 }
 
