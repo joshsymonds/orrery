@@ -32,11 +32,13 @@ type LiveRun struct {
 }
 
 // liveRunEntry is a gate registered in a LiveRuns: its LiveRun, the hostexec.Host it runs on, and stop, which closes
-// when the gate is unregistered and ends its watch.
+// when the gate is unregistered and ends its watch. logger is the logger the registration was made with, which logs the
+// reads Live makes of the run's live file.
 type liveRunEntry struct {
 	LiveRun
-	exec hostexec.Host
-	stop chan struct{}
+	exec   hostexec.Host
+	stop   chan struct{}
+	logger *slog.Logger
 }
 
 // LiveRuns keeps the runs that are live on the engine's hosts, so that the exceptional-run watch can read each one's
@@ -66,9 +68,11 @@ func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
 	entry, ok := l.runs[grant]
 	var run LiveRun
 	var exec hostexec.Host
+	var logger *slog.Logger
 	if ok {
 		run = entry.LiveRun
 		exec = entry.exec
+		logger = entry.logger
 	}
 	l.mu.Unlock()
 	if !ok {
@@ -79,13 +83,13 @@ func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
 	data, err := exec.ReadFile(readCtx, filepath.Join(run.Dir, holder.LiveFileName))
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			slog.WarnContext(ctx, "live run output not read", "dir", run.Dir, "err", err)
+			logger.WarnContext(ctx, "live run output not read", "dir", run.Dir, "err", err)
 		}
 		return run, true
 	}
 	live, err := holder.ParseLive(data)
 	if err != nil {
-		slog.WarnContext(ctx, "live run output not parsed", "dir", run.Dir, "err", err)
+		logger.WarnContext(ctx, "live run output not parsed", "dir", run.Dir, "err", err)
 		return run, true
 	}
 	run.Newest = liveNewest(live)
@@ -130,8 +134,12 @@ func (l *LiveRuns) register(
 	if after == nil {
 		after = time.After
 	}
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	entry := &run
 	entry.stop = make(chan struct{})
+	entry.logger = logger
 	l.mu.Lock()
 	l.runs[run.Grant] = entry
 	l.mu.Unlock()
