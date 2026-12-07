@@ -126,32 +126,42 @@ func (s *Store) SyncPane(ctx context.Context, server string, pane Pane, now time
 func (s *Store) SyncServer(ctx context.Context, host, server string, panes []Pane, now time.Time) error {
 	live := s.engineLiveIDs()
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		present := make(map[string]bool, len(panes))
-		for _, pane := range panes {
-			pane.Host = host
-			if err := syncPane(ctx, queries, server, pane, now); err != nil {
-				return err
-			}
-			present[pane.ID] = true
-		}
-		rows, err := queries.ListServerSessions(ctx, sqlcgen.ListServerSessionsParams{Host: host, Server: server})
-		if err != nil {
-			return fmt.Errorf("list sessions of server %q: %w", server, err)
-		}
-		for _, row := range rows {
-			if present[row.ID] {
-				continue
-			}
-			if err = queries.DeleteSession(ctx, row.ID); err != nil {
-				return fmt.Errorf("delete session %s: %w", row.ID, err)
-			}
-			appendErr := appendEvent(ctx, queries, row.ID, EventSessionRemoved, removedPayload, now)
-			if appendErr != nil {
-				return appendErr
-			}
+		if err := syncServer(ctx, queries, host, server, panes, now); err != nil {
+			return err
 		}
 		return pruneRetention(ctx, queries, now, live)
 	})
+}
+
+// syncServer syncs the rows of host on one tmux server to panes, within the write that queries belongs to. It upserts
+// each pane's row and appends its events, then removes the rows of host on server whose id is absent from panes, with
+// one session_removed event each. It runs no prune. Rows of other hosts, and of other servers, are kept.
+func syncServer(ctx context.Context, queries *sqlcgen.Queries, host, server string, panes []Pane, now time.Time) error {
+	present := make(map[string]bool, len(panes))
+	for _, pane := range panes {
+		pane.Host = host
+		if err := syncPane(ctx, queries, server, pane, now); err != nil {
+			return err
+		}
+		present[pane.ID] = true
+	}
+	rows, err := queries.ListServerSessions(ctx, sqlcgen.ListServerSessionsParams{Host: host, Server: server})
+	if err != nil {
+		return fmt.Errorf("list sessions of server %q: %w", server, err)
+	}
+	for _, row := range rows {
+		if present[row.ID] {
+			continue
+		}
+		if err = queries.DeleteSession(ctx, row.ID); err != nil {
+			return fmt.Errorf("delete session %s: %w", row.ID, err)
+		}
+		appendErr := appendEvent(ctx, queries, row.ID, EventSessionRemoved, removedPayload, now)
+		if appendErr != nil {
+			return appendErr
+		}
+	}
+	return nil
 }
 
 // Prune runs the retention prune of SyncServer without a pane sync: it prunes events older than EventRetention, except
