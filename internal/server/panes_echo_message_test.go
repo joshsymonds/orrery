@@ -74,6 +74,7 @@ func TestPanePromptItemCarriesMessage(t *testing.T) {
 	}))
 
 	t.Run("WatchConversation", func(t *testing.T) {
+		t.Parallel()
 		stream := openConversation(t, node, &orreryv1.WatchConversationRequest{Pane: pane})
 		first := stream.next(t)
 		if !first.GetReset_() {
@@ -88,6 +89,7 @@ func TestPanePromptItemCarriesMessage(t *testing.T) {
 	})
 
 	t.Run("Older", func(t *testing.T) {
+		t.Parallel()
 		older, err := node.Older(t.Context(), connect.NewRequest(&orreryv1.OlderRequest{
 			Pane: pane, Transcript: filepath.Base(path), Before: starts[3], Limit: 5,
 		}))
