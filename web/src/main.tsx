@@ -3,6 +3,7 @@ import { render } from "preact";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
+import { pageDevice, register } from "./device";
 import { type EpicsView, epicsView, noEpics } from "./epics";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { Design } from "./gen/orrery/v1/designs_pb";
@@ -597,5 +598,11 @@ export function start(
 // Importing this module in a test has no DOM to mount into, so it starts nothing.
 const mount = globalThis.document?.getElementById(pageRootId);
 if (mount) {
-  start(mount, createClients(createTransport()));
+  // Every load registers the page's device before start opens a stream. A registration that is refused is dropped, and
+  // the page starts all the same: a call the server refuses as unregistered registers the device again.
+  const device = pageDevice();
+  const clients = createClients(createTransport({ device }));
+  void register(clients.devices, device)
+    .catch(() => undefined)
+    .then(() => start(mount, clients));
 }
