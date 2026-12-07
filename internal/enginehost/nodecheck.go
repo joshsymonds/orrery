@@ -279,7 +279,8 @@ func (n *NodeChecks) finish(id string) {
 }
 
 // drive runs check to its end on its host (see checkHost), and records it (see record), even when ctx has ended, with the
-// Go module path of repo on that host as the end's module (RepositoryModule). A run that detaches records nothing, and
+// Go module path of repo on that host as the end's module (RepositoryModule). readoptGranted stores the module the same
+// way for a check it readopts. A run that detaches records nothing, and
 // neither does one cut short before its gate launched, so a restart runs the check again. A check whose host cannot be
 // read is left for a restart too.
 func (n *NodeChecks) drive(ctx context.Context, repo string, check store.NodeCheck) {
