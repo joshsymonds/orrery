@@ -229,6 +229,9 @@ private val CLIENT_HEADERS: Map<String, List<String>> = mapOf("X-Orrery-Client" 
 /** The header that names the device a request is from, by the id the device minted. A client that names no device sends none. */
 private const val DEVICE_HEADER = "X-Orrery-Device"
 
+/** The Connect code that refuses a call as unregistered: the device it names is not registered, so the client registers it once. */
+private val UNREGISTERED = Code.UNAUTHENTICATED
+
 /** The choice an answer to a question names when the owner types the answer rather than picking a declared option. */
 private const val CHOICE_OTHER = "other"
 
@@ -1684,7 +1687,7 @@ class OrreryClient(
                 onDelta(toDelta(message))
             }
         } catch (e: ConnectException) {
-            throw failure(e, write = false)
+            throw refused(failure(e, write = false))
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { responses.cancel() }
         }
@@ -3221,7 +3224,11 @@ class OrreryClient(
             .setName(named.name)
             .setPush(push)
             .build()
-        call(write = true) { standard.devices.register(request, CLIENT_HEADERS) }
+        // Not [call]: a refusal of this Register starts no Register of its own.
+        when (val response = runBlocking { standard.devices.register(request, CLIENT_HEADERS) }) {
+            is ResponseMessage.Success -> Unit
+            is ResponseMessage.Failure -> throw failure(response.cause, write = true)
+        }
     }
 
     /** Sends [message] as an inbox message, and returns its receipt in the state it had reached when the server answered. */
@@ -3368,8 +3375,27 @@ class OrreryClient(
     private fun <T> call(write: Boolean, rpc: suspend () -> ResponseMessage<T>): T =
         when (val response = runBlocking { rpc() }) {
             is ResponseMessage.Success -> response.message
-            is ResponseMessage.Failure -> throw failure(response.cause, write)
+            is ResponseMessage.Failure -> throw refused(failure(response.cause, write))
         }
+
+    /**
+     * The failure a call ends with. A refusal as unregistered registers the device once before it is surfaced: the call
+     * is not retried, and the refusal is the failure the caller sees.
+     */
+    private fun refused(error: IOException): IOException {
+        if (error is OrreryCallException && error.code == UNREGISTERED) registerAfterRefusal()
+        return error
+    }
+
+    /** Registers the device this client names, after a refusal as unregistered. A Register that fails shows nothing here. */
+    private fun registerAfterRefusal() {
+        val named = device ?: return
+        try {
+            registerDevice(named.push)
+        } catch (e: IOException) {
+            // The refusal the call ends with stands; a Register that fails changes nothing the caller sees.
+        }
+    }
 
     /**
      * The exception for a failed call. A transport failure is the IOException itself, except that a
@@ -3386,7 +3412,7 @@ class OrreryClient(
 
     /** The failure a stream's send raised, as a call's failure is: a server answer, or the transport's IOException. */
     private fun streamFailure(error: Throwable): Throwable =
-        if (error is ConnectException) failure(error, write = false) else error
+        if (error is ConnectException) refused(failure(error, write = false)) else error
 
     /**
      * The failure of a send that raised IllegalStateException because its stream was already closed. The stream
