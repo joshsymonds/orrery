@@ -61,6 +61,9 @@ type fakeKeeper struct {
 	follows   map[string]*fakeFollow
 	followSeq int
 	followed  int
+	// holdFirstPush, when set, is called with the id of each follow the Keeper queues before the follow's first push, and that push
+	// waits for it to return. A test sets it before it queues a follow, to hold a follow's first push at a point of its choosing.
+	holdFirstPush func(follow string)
 }
 
 // fakeFollow is one follow of the fake host. Its pushes go to the feed registered for it, and its Result settles it.
@@ -82,6 +85,8 @@ type fakeFollow struct {
 	agent   *node.Agent
 	started bool
 	early   []*fleetv1.Cursor
+	// holdFirst, when set, runs before the follow's first push, and is then cleared (see fakeKeeper.holdFirstPush).
+	holdFirst func()
 }
 
 // fakeFeed is one registration of a fake follow: the pushes it has not been read, and the offset of the next push it takes.
@@ -219,6 +224,9 @@ func (k *fakeKeeper) Follow(ctx context.Context, _ string, work *fleetv1.Work) (
 	f := &fakeFollow{
 		id: strconv.Itoa(k.followSeq), session: session, cancel: cancel, done: make(chan struct{}), agent: k.agent,
 	}
+	if hold := k.holdFirstPush; hold != nil {
+		f.holdFirst = func() { hold(f.id) }
+	}
 	f.cond = sync.NewCond(&f.mu)
 	k.follows[f.id] = f
 	k.followed++
@@ -273,22 +281,21 @@ func (f *fakeFollow) deferCursor(cursor *fleetv1.Cursor) bool {
 
 // answerEarly answers the cursors that were stored before the follow's first push, in order, and then marks the follow started,
 // so each later cursor is answered at once. The node has its tender running by the first push, so each cursor reaches the
-// tender that follows it, as the inbox delivers it once the node has taken the follow. A cursor the node refuses fails the push.
-func (f *fakeFollow) answerEarly(ctx context.Context) error {
+// tender that follows it, as the inbox delivers it once the node has taken the follow. The Cursor that stored a held cursor had
+// returned already, as the real Keeper's does, so the Result that answers it settles only the cursor's own inbox item. A cursor
+// the node refuses, as one is when its holder has closed its socket, does not fail the follow's push, and the pushes go on.
+func (f *fakeFollow) answerEarly(ctx context.Context) {
 	for {
 		f.mu.Lock()
 		if len(f.early) == 0 {
 			f.started = true
 			f.mu.Unlock()
-			return nil
+			return
 		}
 		cursor := f.early[0]
 		f.early = f.early[1:]
 		f.mu.Unlock()
-		res := f.agent.Answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_Cursor{Cursor: cursor}})
-		if !res.GetOk() {
-			return fmt.Errorf("fake keeper: cursor of follow %s: %s", cursor.GetFollow(), res.GetDetail())
-		}
+		f.agent.Answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_Cursor{Cursor: cursor}})
 	}
 }
 
@@ -333,9 +340,11 @@ func (f *fakeFollow) register(from int64) *fakeFeed {
 // push takes one push of the node's stdout. A push with no feed registered is held, and a push past the feed's next offset is
 // answered with that offset, so the node pushes from it again.
 func (f *fakeFollow) push(ctx context.Context, out *fleetv1.Output) (*fleetv1.ReportResponse, error) {
-	if err := f.answerEarly(ctx); err != nil {
-		return nil, err
+	if f.holdFirst != nil {
+		f.holdFirst()
+		f.holdFirst = nil
 	}
+	f.answerEarly(ctx)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	feed := f.feed
