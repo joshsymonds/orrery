@@ -1583,6 +1583,9 @@ WHERE id = ?;
 -- name: MarkEvidenceCaptureDelivered :exec
 UPDATE evidence_captures SET delivered = 1 WHERE id = ?;
 
+-- name: MarkEvidenceCaptureSettled :exec
+UPDATE evidence_captures SET settled = 1 WHERE id = ?;
+
 -- name: ListRunningEvidenceCaptures :many
 SELECT * FROM evidence_captures WHERE state = 'running' ORDER BY created, id;
 
@@ -1622,7 +1625,7 @@ ORDER BY created, id;
 SELECT * FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR c.delivered = 0))
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
 ORDER BY created, id;
 
 -- name: ListUnservedEpicBriefs :many
@@ -1631,7 +1634,7 @@ SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') 
 FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
 WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = r.id AND (c.state = 'running' OR c.delivered = 0))
+    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
 ORDER BY r.created, r.id;
 
 -- name: ListOpenBriefsOfCapture :many

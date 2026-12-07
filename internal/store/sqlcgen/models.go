@@ -1198,6 +1198,7 @@ type EvidenceCapture struct {
 	Started      int64
 	CpuUsec      sql.NullInt64
 	PeakBytes    sql.NullInt64
+	Settled      int64
 }
 
 type EvidenceCaptureBrief struct {

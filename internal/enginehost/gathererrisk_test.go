@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,4 +72,60 @@ func TestGathererRiskResumeWithUnknownRunnerSettlesTheBriefs(t *testing.T) {
 	if len(delivered) != 1 || delivered[0].ID != captureTestStep || delivered[0].PromptID != captureEventPrefix+id {
 		t.Fatalf("delivered = %+v, want the capture's end told to %s", delivered, captureTestStep)
 	}
+}
+
+// gathererRiskBarNames fails the test unless the gatherer's judge bar over st, read for gathererRiskGatherer, names
+// the briefs want and no other, in order.
+func gathererRiskBarNames(t *testing.T, st *store.Store, moment string, want ...string) {
+	t.Helper()
+	lines, err := GathererJudgeBar(st)(t.Context(), gathererRiskGatherer, gathererTask)
+	if err != nil {
+		t.Fatalf("%s: bar: %v", moment, err)
+	}
+	got := make([]string, 0, len(lines))
+	for _, line := range lines[min(1, len(lines)):] {
+		id, _, _ := strings.Cut(strings.TrimSpace(line), ":")
+		got = append(got, id)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s: bar lines = %q, want the briefs %q named", moment, lines, want)
+	}
+}
+
+// TestGathererRiskSettledUndeliveredCaptureNoLongerPassesTheBar has the running gatherer hold a brief whose only capture
+// ends not captured. While the capture's end waits to be settled, the brief is in flight and the bar does not name
+// it. Once the capture's briefs are settled, the brief stays with the running gatherer, and the bar names it at once,
+// though the capture's end has not been delivered, as when its step is busy or the delivery is left for a restart.
+func TestGathererRiskSettledUndeliveredCaptureNoLongerPassesTheBar(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	st := epicTestStore(t)
+	gathererTestEpicIn(t, st, "/repo", gathererDeliversCommit)
+	gathererTestAddBrief(t, st, gathererDeliversUnserved, gathererDeliversCommit, []string{"go", "test", "./..."})
+	at := time.Unix(1700000001, 0)
+	if _, err := st.StartEvidenceGatherer(ctx, gathererTestEpic, gathererRiskGatherer, at); err != nil {
+		t.Fatalf("StartEvidenceGatherer: %v", err)
+	}
+	const capture = "capture-not-captured"
+	if err := st.AddCapture(ctx, store.Capture{
+		ID: capture, Epic: gathererTestEpic, Repository: "/repo", Step: gathererRiskGatherer,
+		Role: captureRoleGatherer, Runner: localRunnerName, Commit: gathererDeliversCommit,
+		Argv: []string{"go", "test"}, Briefs: []string{gathererDeliversUnserved}, Limit: 60, Created: at,
+	}); err != nil {
+		t.Fatalf("AddCapture: %v", err)
+	}
+	gathererRiskBarNames(t, st, "the capture running")
+	if err := st.RecordCaptureEnd(ctx, capture, store.EvidenceCapture{NotCaptured: "could not start: no worktree",
+		At: at}); err != nil {
+		t.Fatalf("RecordCaptureEnd: %v", err)
+	}
+	gathererRiskBarNames(t, st, "the capture ended, its briefs not yet settled")
+	moved, err := st.SettleCaptureBriefs(ctx, capture, at)
+	if err != nil || len(moved) != 0 {
+		t.Fatalf("SettleCaptureBriefs = %+v, %v; want the brief left with its running gatherer", moved, err)
+	}
+	if stored := captureTestStored(t, captureTestStore{Store: st}, capture); stored.Delivered {
+		t.Fatalf("capture %s is delivered, want its end undelivered", capture)
+	}
+	gathererRiskBarNames(t, st, "the capture settled and not delivered", gathererDeliversUnserved)
 }

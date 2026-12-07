@@ -430,14 +430,18 @@ func linkBrief(ctx context.Context, queries *sqlcgen.Queries, capture, id string
 // it or to another running capture that answers it. One the warden cancelled (see NotCapturedWardenCancel) moves each
 // brief it answers back to waiting with no gatherer, even one a running gatherer holds, unless another running capture
 // answers that brief. Any other gathering brief, whose gatherer ended while the capture ran, goes back to waiting with no
-// gatherer, however many gatherers held it before. A capture that is not ended is ErrEvidenceState, and one that does not
-// exist ErrNoCapture. A capture settled again moves nothing.
+// gatherer, however many gatherers held it before. The capture is marked settled in the same write, so it is no longer in
+// flight for the briefs it answers (see UnservedBriefsOf). A capture that is not ended is ErrEvidenceState, and one that
+// does not exist ErrNoCapture. A capture settled again moves nothing.
 func (s *Store) SettleCaptureBriefs(ctx context.Context, capture string, at time.Time) ([]EvidenceRun, error) {
 	var moved []EvidenceRun
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		ended, err := endedCapture(ctx, queries, capture)
 		if err != nil {
 			return err
+		}
+		if err = queries.MarkEvidenceCaptureSettled(ctx, capture); err != nil {
+			return fmt.Errorf("mark capture %s settled: %w", capture, err)
 		}
 		open, err := queries.ListOpenBriefsOfCapture(ctx, capture)
 		if err != nil {
@@ -846,9 +850,11 @@ func endGathererBriefs(
 }
 
 // UnservedBriefsOf returns the captured runs that the gatherer step holds gathering and that no capture in flight
-// answers, ordered by created, then id: no capture linked to the run is running, and none has ended without its end
-// being delivered, since a capture's briefs are settled before its end is delivered. These are the briefs the gatherer
-// has started, attached or joined no capture for and has not left.
+// answers, ordered by created, then id: no capture linked to the run is running, and none has ended with its briefs not
+// yet settled (SettleCaptureBriefs) and its end not yet delivered. A capture's briefs are settled before its end is
+// delivered, so a delivered capture that was never settled, as one whose asker settles no briefs, is not in flight
+// either. These are the briefs the gatherer has started, attached or joined no capture for and has not left, and those
+// whose capture captured nothing and left them with it.
 func (s *Store) UnservedBriefsOf(ctx context.Context, step string) ([]EvidenceRun, error) {
 	queries := sqlcgen.New(s.read)
 	stored, err := queries.ListUnservedBriefsOfGatherer(ctx, step)

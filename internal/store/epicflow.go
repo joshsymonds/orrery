@@ -82,10 +82,10 @@ type Underway struct {
 
 // UnservedRun is an evidence run of an epic that has not ended and that nothing works on: its brief is gathering, held
 // by a gatherer whose end is recorded, or by a step no gatherer is recorded under, and no capture in flight answers it,
-// none running and none ended whose end is not yet delivered, since a capture settles its briefs before its end is
-// delivered. A run that waits is the gatherers' to take, or a supplied run's read, and a judging run is its judge's, so
-// neither is unserved. Gatherer is the step that holds it, Recorded whether a gatherer is recorded under that step, and
-// GathererEnd how that gatherer ended, as EvidenceGatherer.EndReason gives it.
+// none running and none ended whose briefs are not yet settled and whose end is not yet delivered (see
+// Store.UnservedBriefsOf). A run that waits is the gatherers' to take, or a supplied run's read, and a judging run is
+// its judge's, so neither is unserved. Gatherer is the step that holds it, Recorded whether a gatherer is recorded
+// under that step, and GathererEnd how that gatherer ended, as EvidenceGatherer.EndReason gives it.
 type UnservedRun struct {
 	ID          string
 	Item        string
