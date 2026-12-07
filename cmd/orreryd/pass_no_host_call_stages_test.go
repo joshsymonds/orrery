@@ -26,9 +26,10 @@ const (
 )
 
 // TestPassNoHostCallStages checks that the interpreter's pass makes no host call in each stage an epic passes through:
-// held, red and cost, planning, building and integrating. Each subtest starts orreryd over the controller's host, wired
-// as the wired rig is, with the guard's log and the recorder of the pass's host calls. Each waits on a signal that the
-// stage has run, and checks that orreryd logged no guard line and the recorder saw no call on the pass.
+// held, red and cost, building and integrating. TestPassNoHostCallPlannerAndParkTurns covers planning. Each subtest
+// starts orreryd over the controller's host, wired as the wired rig is, with the guard's log and the recorder of the
+// pass's host calls. Each waits on a signal that the stage has run, and checks that orreryd logged no guard line and
+// the recorder saw no call on the pass.
 func TestPassNoHostCallStages(t *testing.T) {
 	t.Run("held", func(t *testing.T) {
 		rig := startStageRig(t, seedPassHeld)
@@ -44,19 +45,6 @@ func TestPassNoHostCallStages(t *testing.T) {
 		rig := startStageRig(t, seedPassRedCost)
 		awaitPassWiring(t, func() bool { return passedRun(rig.state(t, passStageRedCost).runs, passCostPath) })
 		rig.assertStageQuiet(t)
-	})
-
-	t.Run("planning", func(t *testing.T) {
-		held := startPassTurnsRig(t, true, false)
-		awaitPassWiring(t, func() bool { return held.turnSettled(t) })
-		held.assertNoTurnCall(t, "planner turn")
-
-		park := startPassTurnsRig(t, false, true)
-		awaitPassWiring(t, func() bool { return park.turnSettled(t) })
-		if row := park.epic(t); row.Parked == "" {
-			t.Fatalf("the pass did not park epic %s, so it gave no park turn", passTurnsEpic)
-		}
-		park.assertNoTurnCall(t, "park turn")
 	})
 
 	t.Run("building", func(t *testing.T) {
