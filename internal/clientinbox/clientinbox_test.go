@@ -19,10 +19,36 @@ func TestClientInboxInterfaces(t *testing.T) {
 
 	t.Run("the fakes and the empty implementations meet both interfaces", func(t *testing.T) {
 		t.Parallel()
-		var registries = []clientinbox.Registry{clientinbox.EmptyRegistry{}, clientinboxtest.NewRegistry()}
-		var queues = []clientinbox.Queue{clientinbox.EmptyQueue{}, clientinboxtest.NewQueue()}
-		if len(registries) != 2 || len(queues) != 2 {
-			t.Fatalf("got %d registries and %d queues, want 2 of each", len(registries), len(queues))
+		registries := []struct {
+			name     string
+			registry clientinbox.Registry
+		}{
+			{name: "clientinbox.EmptyRegistry", registry: clientinbox.EmptyRegistry{}},
+			{name: "clientinboxtest.NewRegistry", registry: clientinboxtest.NewRegistry()},
+		}
+		for _, c := range registries {
+			stop := c.registry.Listen(func(clientinbox.RegistryEvent) {})
+			if stop == nil {
+				t.Errorf("%s.Listen returned a nil stop, want a stop function", c.name)
+				continue
+			}
+			stop()
+		}
+
+		queues := []struct {
+			name  string
+			queue clientinbox.Queue
+		}{
+			{name: "clientinbox.EmptyQueue", queue: clientinbox.EmptyQueue{}},
+			{name: "clientinboxtest.NewQueue", queue: clientinboxtest.NewQueue()},
+		}
+		for _, c := range queues {
+			stop := c.queue.Listen(func(clientinbox.Acked) {})
+			if stop == nil {
+				t.Errorf("%s.Listen returned a nil stop, want a stop function", c.name)
+				continue
+			}
+			stop()
 		}
 	})
 
