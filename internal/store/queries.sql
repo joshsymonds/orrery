@@ -3242,6 +3242,60 @@ INSERT INTO device_inbox (device, kind, item, queued) VALUES (?, ?, ?, ?) RETURN
 -- name: ListUnsettledDeviceInbox :many
 SELECT * FROM device_inbox WHERE device = ? AND settled IS NULL ORDER BY id;
 
+-- name: InsertUserIfMissing :exec
+INSERT INTO users (login, created) VALUES (?, ?) ON CONFLICT (login) DO NOTHING;
+
+-- name: UpsertDevice :execrows
+INSERT INTO devices (id, user, kind, name, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (id)
+DO UPDATE SET kind = excluded.kind, name = excluded.name, last_seen = excluded.last_seen
+WHERE devices.user = excluded.user;
+
+-- name: TouchDevice :execrows
+UPDATE devices SET last_seen = ? WHERE id = ?;
+
+-- name: ListDevicesOf :many
+SELECT * FROM devices WHERE user = ? ORDER BY id;
+
+-- name: ListDeviceItemsAfter :many
+SELECT * FROM device_inbox WHERE device = ? AND settled IS NULL AND id > ? ORDER BY id LIMIT ?;
+
+-- name: SettleDeviceItem :execrows
+UPDATE device_inbox SET settled = sqlc.arg(settled)
+WHERE device = sqlc.arg(device) AND kind = sqlc.arg(kind) AND item = sqlc.arg(item) AND settled IS NULL;
+
+-- name: SettleDeviceItemsThrough :many
+UPDATE device_inbox SET settled = sqlc.arg(settled)
+WHERE device = sqlc.arg(device) AND id <= sqlc.arg(through) AND settled IS NULL
+RETURNING *;
+
+-- name: DeleteForgottenDeviceItems :execrows
+-- open is a JSON array of the device ids to keep. Pass [] for none: a JSON null matches no row, so nothing is deleted.
+DELETE FROM device_inbox WHERE id IN (
+    SELECT device_inbox.id FROM device_inbox
+    JOIN devices ON devices.id = device_inbox.device
+    WHERE devices.last_seen < sqlc.arg(cutoff)
+      AND devices.id NOT IN (SELECT value FROM json_each(sqlc.arg(open)))
+    LIMIT sqlc.arg(max_rows)
+);
+
+-- name: DeleteForgottenDevices :execrows
+-- open is a JSON array of the device ids to keep. Pass [] for none: a JSON null matches no row, so nothing is deleted.
+DELETE FROM devices WHERE id IN (
+    SELECT devices.id FROM devices
+    WHERE devices.last_seen < sqlc.arg(cutoff)
+      AND devices.id NOT IN (SELECT value FROM json_each(sqlc.arg(open)))
+      AND NOT EXISTS (SELECT 1 FROM device_inbox WHERE device_inbox.device = devices.id)
+    LIMIT sqlc.arg(max_rows)
+);
+
+-- name: DeleteAckedDeviceItems :execrows
+DELETE FROM device_inbox WHERE id IN (
+    SELECT device_inbox.id FROM device_inbox
+    WHERE device_inbox.settled IS NOT NULL AND device_inbox.settled < sqlc.arg(cutoff)
+    LIMIT sqlc.arg(max_rows)
+);
+
 -- name: InsertClientMessage :exec
 INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);

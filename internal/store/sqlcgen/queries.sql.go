@@ -1004,6 +1004,27 @@ func (q *Queries) DeleteAccountPin(ctx context.Context, dir string) (int64, erro
 	return result.RowsAffected()
 }
 
+const deleteAckedDeviceItems = `-- name: DeleteAckedDeviceItems :execrows
+DELETE FROM device_inbox WHERE id IN (
+    SELECT device_inbox.id FROM device_inbox
+    WHERE device_inbox.settled IS NOT NULL AND device_inbox.settled < ?1
+    LIMIT ?2
+)
+`
+
+type DeleteAckedDeviceItemsParams struct {
+	Cutoff  interface{}
+	MaxRows int64
+}
+
+func (q *Queries) DeleteAckedDeviceItems(ctx context.Context, arg DeleteAckedDeviceItemsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAckedDeviceItems, arg.Cutoff, arg.MaxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteContractDraft = `-- name: DeleteContractDraft :exec
 DELETE FROM contract_drafts WHERE id = ?
 `
@@ -1169,6 +1190,56 @@ type DeleteEpicTaskRequirementsParams struct {
 func (q *Queries) DeleteEpicTaskRequirements(ctx context.Context, arg DeleteEpicTaskRequirementsParams) error {
 	_, err := q.db.ExecContext(ctx, deleteEpicTaskRequirements, arg.Epic, arg.Task)
 	return err
+}
+
+const deleteForgottenDeviceItems = `-- name: DeleteForgottenDeviceItems :execrows
+DELETE FROM device_inbox WHERE id IN (
+    SELECT device_inbox.id FROM device_inbox
+    JOIN devices ON devices.id = device_inbox.device
+    WHERE devices.last_seen < ?1
+      AND devices.id NOT IN (SELECT value FROM json_each(?2))
+    LIMIT ?3
+)
+`
+
+type DeleteForgottenDeviceItemsParams struct {
+	Cutoff  int64
+	Open    interface{}
+	MaxRows int64
+}
+
+// open is a JSON array of the device ids to keep. Pass [] for none: a JSON null matches no row, so nothing is deleted.
+func (q *Queries) DeleteForgottenDeviceItems(ctx context.Context, arg DeleteForgottenDeviceItemsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteForgottenDeviceItems, arg.Cutoff, arg.Open, arg.MaxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteForgottenDevices = `-- name: DeleteForgottenDevices :execrows
+DELETE FROM devices WHERE id IN (
+    SELECT devices.id FROM devices
+    WHERE devices.last_seen < ?1
+      AND devices.id NOT IN (SELECT value FROM json_each(?2))
+      AND NOT EXISTS (SELECT 1 FROM device_inbox WHERE device_inbox.device = devices.id)
+    LIMIT ?3
+)
+`
+
+type DeleteForgottenDevicesParams struct {
+	Cutoff  int64
+	Open    interface{}
+	MaxRows int64
+}
+
+// open is a JSON array of the device ids to keep. Pass [] for none: a JSON null matches no row, so nothing is deleted.
+func (q *Queries) DeleteForgottenDevices(ctx context.Context, arg DeleteForgottenDevicesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteForgottenDevices, arg.Cutoff, arg.Open, arg.MaxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteGrant = `-- name: DeleteGrant :exec
@@ -7720,6 +7791,20 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 	return err
 }
 
+const insertUserIfMissing = `-- name: InsertUserIfMissing :exec
+INSERT INTO users (login, created) VALUES (?, ?) ON CONFLICT (login) DO NOTHING
+`
+
+type InsertUserIfMissingParams struct {
+	Login   string
+	Created int64
+}
+
+func (q *Queries) InsertUserIfMissing(ctx context.Context, arg InsertUserIfMissingParams) error {
+	_, err := q.db.ExecContext(ctx, insertUserIfMissing, arg.Login, arg.Created)
+	return err
+}
+
 const joinFailureItem = `-- name: JoinFailureItem :exec
 UPDATE failure_items SET state = ?1, words = ?2, description = ?3,
     changed = ?4
@@ -9579,6 +9664,80 @@ func (q *Queries) ListDesigns(ctx context.Context) ([]Design, error) {
 			&i.IdeaMessages,
 			&i.IdeaWriter,
 			&i.IdeaAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeviceItemsAfter = `-- name: ListDeviceItemsAfter :many
+SELECT id, device, kind, item, queued, settled FROM device_inbox WHERE device = ? AND settled IS NULL AND id > ? ORDER BY id LIMIT ?
+`
+
+type ListDeviceItemsAfterParams struct {
+	Device string
+	ID     int64
+	Limit  int64
+}
+
+func (q *Queries) ListDeviceItemsAfter(ctx context.Context, arg ListDeviceItemsAfterParams) ([]DeviceInbox, error) {
+	rows, err := q.db.QueryContext(ctx, listDeviceItemsAfter, arg.Device, arg.ID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeviceInbox
+	for rows.Next() {
+		var i DeviceInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Device,
+			&i.Kind,
+			&i.Item,
+			&i.Queued,
+			&i.Settled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDevicesOf = `-- name: ListDevicesOf :many
+SELECT id, user, kind, name, created, last_seen FROM devices WHERE user = ? ORDER BY id
+`
+
+func (q *Queries) ListDevicesOf(ctx context.Context, user string) ([]Device, error) {
+	rows, err := q.db.QueryContext(ctx, listDevicesOf, user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Device
+	for rows.Next() {
+		var i Device
+		if err := rows.Scan(
+			&i.ID,
+			&i.User,
+			&i.Kind,
+			&i.Name,
+			&i.Created,
+			&i.LastSeen,
 		); err != nil {
 			return nil, err
 		}
@@ -20512,6 +20671,73 @@ func (q *Queries) SetStepPurpose(ctx context.Context, arg SetStepPurposeParams) 
 	return err
 }
 
+const settleDeviceItem = `-- name: SettleDeviceItem :execrows
+UPDATE device_inbox SET settled = ?1
+WHERE device = ?2 AND kind = ?3 AND item = ?4 AND settled IS NULL
+`
+
+type SettleDeviceItemParams struct {
+	Settled interface{}
+	Device  string
+	Kind    string
+	Item    string
+}
+
+func (q *Queries) SettleDeviceItem(ctx context.Context, arg SettleDeviceItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleDeviceItem,
+		arg.Settled,
+		arg.Device,
+		arg.Kind,
+		arg.Item,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const settleDeviceItemsThrough = `-- name: SettleDeviceItemsThrough :many
+UPDATE device_inbox SET settled = ?1
+WHERE device = ?2 AND id <= ?3 AND settled IS NULL
+RETURNING id, device, kind, item, queued, settled
+`
+
+type SettleDeviceItemsThroughParams struct {
+	Settled interface{}
+	Device  string
+	Through int64
+}
+
+func (q *Queries) SettleDeviceItemsThrough(ctx context.Context, arg SettleDeviceItemsThroughParams) ([]DeviceInbox, error) {
+	rows, err := q.db.QueryContext(ctx, settleDeviceItemsThrough, arg.Settled, arg.Device, arg.Through)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeviceInbox
+	for rows.Next() {
+		var i DeviceInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Device,
+			&i.Kind,
+			&i.Item,
+			&i.Queued,
+			&i.Settled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const settleEpicTaskVersion = `-- name: SettleEpicTaskVersion :execrows
 UPDATE epic_task_versions SET state = ?, red_run = ?, refusal = ?, settled = ?
 WHERE epic = ? AND task = ? AND version = ? AND state = 'checking'
@@ -20682,6 +20908,23 @@ type TakeEvidenceBriefParams struct {
 
 func (q *Queries) TakeEvidenceBrief(ctx context.Context, arg TakeEvidenceBriefParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, takeEvidenceBrief, arg.Gatherer, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const touchDevice = `-- name: TouchDevice :execrows
+UPDATE devices SET last_seen = ? WHERE id = ?
+`
+
+type TouchDeviceParams struct {
+	LastSeen int64
+	ID       string
+}
+
+func (q *Queries) TouchDevice(ctx context.Context, arg TouchDeviceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, touchDevice, arg.LastSeen, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -21281,6 +21524,37 @@ func (q *Queries) UpsertContractWorking(ctx context.Context, arg UpsertContractW
 		arg.Updated,
 	)
 	return err
+}
+
+const upsertDevice = `-- name: UpsertDevice :execrows
+INSERT INTO devices (id, user, kind, name, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (id)
+DO UPDATE SET kind = excluded.kind, name = excluded.name, last_seen = excluded.last_seen
+WHERE devices.user = excluded.user
+`
+
+type UpsertDeviceParams struct {
+	ID       string
+	User     string
+	Kind     string
+	Name     string
+	Created  int64
+	LastSeen int64
+}
+
+func (q *Queries) UpsertDevice(ctx context.Context, arg UpsertDeviceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertDevice,
+		arg.ID,
+		arg.User,
+		arg.Kind,
+		arg.Name,
+		arg.Created,
+		arg.LastSeen,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertEngineRateLimit = `-- name: UpsertEngineRateLimit :exec
