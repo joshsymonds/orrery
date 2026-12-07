@@ -378,4 +378,24 @@ public interface ConversationItemOrBuilder extends
    */
   com.google.protobuf.ByteString
       getParentBytes();
+
+  /**
+   * <pre>
+   * The id of the ClientMessage that sent a prompt item, or empty for none.
+   * </pre>
+   *
+   * <code>string message = 22 [json_name = "message"];</code>
+   * @return The message.
+   */
+  java.lang.String getMessage();
+  /**
+   * <pre>
+   * The id of the ClientMessage that sent a prompt item, or empty for none.
+   * </pre>
+   *
+   * <code>string message = 22 [json_name = "message"];</code>
+   * @return The bytes for message.
+   */
+  com.google.protobuf.ByteString
+      getMessageBytes();
 }

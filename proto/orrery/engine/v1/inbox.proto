@@ -1,0 +1,118 @@
+syntax = "proto3";
+
+package orrery.engine.v1;
+
+import "orrery/v1/inbox.proto";
+
+// Devices serves the device registry of the client inbox on orreryd's private socket, mode 0600, and never on the
+// public orrery serve API. The socket carries no login, so each request names the login and the device it is for.
+service Devices {
+  // Register records a device that signs in to the inbox, as orrery.v1's Devices.Register does.
+  rpc Register(DevicesRegisterRequest) returns (DevicesRegisterResponse);
+}
+
+// Inbox serves the client inbox on orreryd's private socket, mode 0600, and never on the public orrery serve API. The
+// socket carries no login, so each request names the login and the device it is for.
+service Inbox {
+  // Take streams the inbox items after the sequence number the request names, as orrery.v1's Inbox.Take does.
+  rpc Take(InboxTakeRequest) returns (stream InboxTakeResponse);
+
+  // Ack records the device's acks, as orrery.v1's Inbox.Ack does.
+  rpc Ack(InboxAckRequest) returns (InboxAckResponse);
+
+  // Send sends one client message, as orrery.v1's Inbox.Send does.
+  rpc Send(InboxSendRequest) returns (InboxSendResponse);
+
+  // List returns the open alerts, as orrery.v1's Inbox.List does.
+  rpc List(InboxListRequest) returns (InboxListResponse);
+}
+
+// DevicesRegisterRequest asks for a device to be registered for a login.
+message DevicesRegisterRequest {
+  // The Tailscale login of the user the call is for.
+  string login = 1;
+
+  // The id of the device the call is for.
+  string device = 2;
+
+  // The orrery.v1 request of the same call.
+  orrery.v1.DevicesRegisterRequest request = 3;
+}
+
+// DevicesRegisterResponse is the reply to a Register.
+message DevicesRegisterResponse {
+  // The orrery.v1 response of the same call.
+  orrery.v1.DevicesRegisterResponse response = 1;
+}
+
+// InboxTakeRequest asks for the inbox items after a sequence number, for a login.
+message InboxTakeRequest {
+  // The Tailscale login of the user the call is for.
+  string login = 1;
+
+  // The id of the device the call is for.
+  string device = 2;
+
+  // The orrery.v1 request of the same call.
+  orrery.v1.InboxTakeRequest request = 3;
+}
+
+// InboxTakeResponse is one item of the inbox, in sequence order.
+message InboxTakeResponse {
+  // The orrery.v1 response of the same call: one item of the inbox.
+  orrery.v1.InboxTakeResponse response = 1;
+}
+
+// InboxAckRequest records a device's acks, for a login.
+message InboxAckRequest {
+  // The Tailscale login of the user the call is for.
+  string login = 1;
+
+  // The id of the device the call is for.
+  string device = 2;
+
+  // The orrery.v1 request of the same call.
+  orrery.v1.InboxAckRequest request = 3;
+}
+
+// InboxAckResponse is the reply to an Ack.
+message InboxAckResponse {
+  // The orrery.v1 response of the same call. It has no fields.
+  orrery.v1.InboxAckResponse response = 1;
+}
+
+// InboxSendRequest sends one client message, for a login.
+message InboxSendRequest {
+  // The Tailscale login of the user the call is for.
+  string login = 1;
+
+  // The id of the device the call is for.
+  string device = 2;
+
+  // The orrery.v1 request of the same call.
+  orrery.v1.InboxSendRequest request = 3;
+}
+
+// InboxSendResponse is the reply to a Send.
+message InboxSendResponse {
+  // The orrery.v1 response of the same call.
+  orrery.v1.InboxSendResponse response = 1;
+}
+
+// InboxListRequest asks for the open alerts, for a login.
+message InboxListRequest {
+  // The Tailscale login of the user the call is for.
+  string login = 1;
+
+  // The id of the device the call is for.
+  string device = 2;
+
+  // The orrery.v1 request of the same call.
+  orrery.v1.InboxListRequest request = 3;
+}
+
+// InboxListResponse is the reply to a List.
+message InboxListResponse {
+  // The orrery.v1 response of the same call.
+  orrery.v1.InboxListResponse response = 1;
+}

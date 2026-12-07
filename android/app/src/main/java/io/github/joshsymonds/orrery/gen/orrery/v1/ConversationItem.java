@@ -32,6 +32,7 @@ public  final class ConversationItem extends
     contract_ = "";
     client_ = "";
     parent_ = "";
+    message_ = "";
   }
   private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
@@ -1292,6 +1293,73 @@ public  final class ConversationItem extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     parent_ = value.toStringUtf8();
+
+  }
+
+  public static final int MESSAGE_FIELD_NUMBER = 22;
+  private java.lang.String message_;
+  /**
+   * <pre>
+   * The id of the ClientMessage that sent a prompt item, or empty for none.
+   * </pre>
+   *
+   * <code>string message = 22 [json_name = "message"];</code>
+   * @return The message.
+   */
+  @java.lang.Override
+  public java.lang.String getMessage() {
+    return message_;
+  }
+  /**
+   * <pre>
+   * The id of the ClientMessage that sent a prompt item, or empty for none.
+   * </pre>
+   *
+   * <code>string message = 22 [json_name = "message"];</code>
+   * @return The bytes for message.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getMessageBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(message_);
+  }
+  /**
+   * <pre>
+   * The id of the ClientMessage that sent a prompt item, or empty for none.
+   * </pre>
+   *
+   * <code>string message = 22 [json_name = "message"];</code>
+   * @param value The message to set.
+   */
+  private void setMessage(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    message_ = value;
+  }
+  /**
+   * <pre>
+   * The id of the ClientMessage that sent a prompt item, or empty for none.
+   * </pre>
+   *
+   * <code>string message = 22 [json_name = "message"];</code>
+   */
+  private void clearMessage() {
+
+    message_ = getDefaultInstance().getMessage();
+  }
+  /**
+   * <pre>
+   * The id of the ClientMessage that sent a prompt item, or empty for none.
+   * </pre>
+   *
+   * <code>string message = 22 [json_name = "message"];</code>
+   * @param value The bytes for message to set.
+   */
+  private void setMessageBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    message_ = value.toStringUtf8();
 
   }
 
@@ -2704,6 +2772,75 @@ public  final class ConversationItem extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The id of the ClientMessage that sent a prompt item, or empty for none.
+     * </pre>
+     *
+     * <code>string message = 22 [json_name = "message"];</code>
+     * @return The message.
+     */
+    @java.lang.Override
+    public java.lang.String getMessage() {
+      return instance.getMessage();
+    }
+    /**
+     * <pre>
+     * The id of the ClientMessage that sent a prompt item, or empty for none.
+     * </pre>
+     *
+     * <code>string message = 22 [json_name = "message"];</code>
+     * @return The bytes for message.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getMessageBytes() {
+      return instance.getMessageBytes();
+    }
+    /**
+     * <pre>
+     * The id of the ClientMessage that sent a prompt item, or empty for none.
+     * </pre>
+     *
+     * <code>string message = 22 [json_name = "message"];</code>
+     * @param value The message to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMessage(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setMessage(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the ClientMessage that sent a prompt item, or empty for none.
+     * </pre>
+     *
+     * <code>string message = 22 [json_name = "message"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMessage() {
+      copyOnWrite();
+      instance.clearMessage();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the ClientMessage that sent a prompt item, or empty for none.
+     * </pre>
+     *
+     * <code>string message = 22 [json_name = "message"];</code>
+     * @param value The bytes for message to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMessageBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setMessageBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.ConversationItem)
   }
   @java.lang.Override
@@ -2742,12 +2879,13 @@ public  final class ConversationItem extends
             "client_",
             "design_",
             "parent_",
+            "message_",
           };
           java.lang.String info =
-              "\u0000\u0015\u0000\u0001\u0001\u0015\u0015\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
+              "\u0000\u0016\u0000\u0001\u0001\u0016\u0016\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
               "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0208\t\u0208\n\u0002" +
               "\u000b\u0208\f\u000b\r\u0208\u000e\u0208\u000f\u1009\u0000\u0010\u0208\u0011\u0002" +
-              "\u0012\u0002\u0013\u0208\u0014\u1009\u0001\u0015\u0208";
+              "\u0012\u0002\u0013\u0208\u0014\u1009\u0001\u0015\u0208\u0016\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
