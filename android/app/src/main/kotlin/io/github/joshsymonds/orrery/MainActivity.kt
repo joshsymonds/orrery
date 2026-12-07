@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
         }
         open(intent)
         val settings = ServerSettings(this)
+        registerDevice(settings)
         setContent {
             OrreryTheme {
                 val ground = MaterialTheme.colorScheme.background
@@ -126,7 +127,7 @@ class MainActivity : ComponentActivity() {
                         .semantics { set(RootColourKey, ground) },
                     color = ground,
                 ) {
-                    var client by remember { mutableStateOf(OrreryClient(settings.serverUrl)) }
+                    var client by remember { mutableStateOf(OrreryClient(settings.serverUrl, device = settings.device)) }
                     // With no server saved or built in, Welcome is the only page; the screen asked for (a
                     // notification's, say) shows once an address answers.
                     var hasServer by remember { mutableStateOf(settings.hasServer) }
@@ -415,7 +416,7 @@ class MainActivity : ComponentActivity() {
                                             onBack = { screen = Screen.Panes },
                                             onOpenAccounts = { screen = Screen.Accounts },
                                             onSaved = {
-                                                client = OrreryClient(settings.serverUrl)
+                                                client = OrreryClient(settings.serverUrl, device = settings.device)
                                                 screen = Screen.Panes
                                             },
                                             startPushSetup = pushSetup::start,
@@ -433,7 +434,7 @@ class MainActivity : ComponentActivity() {
                             if (!hasServer) {
                                 WelcomeScreen(
                                     onConnected = {
-                                        client = OrreryClient(settings.serverUrl)
+                                        client = OrreryClient(settings.serverUrl, device = settings.device)
                                         hasServer = true
                                     },
                                     settings = settings,
@@ -485,6 +486,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         open(intent)
+    }
+
+    /**
+     * Registers this phone as a device with the server it talks to, with the push endpoint it holds, or none. Every start
+     * does it, on its own thread. A failed Register shows nothing and changes nothing drawn.
+     */
+    private fun registerDevice(settings: ServerSettings) {
+        BackgroundWork.run("device registration") {
+            try {
+                OrreryClient(settings.serverUrl, device = settings.device).registerDevice(settings.device.push)
+            } catch (e: IOException) {
+                // Shows nothing: the next call the server refuses as unregistered registers the device again.
+            }
+        }
     }
 
     /**

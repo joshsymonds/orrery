@@ -67,7 +67,8 @@ class ReplyReceiver : BroadcastReceiver() {
         val dir = intent.getStringExtra(EXTRA_DIR).orEmpty()
         val notifier = PushNotifier(context)
         val manager = context.getSystemService(NotificationManager::class.java)
-        val client = OrreryClient(ServerSettings(context).serverUrl)
+        val settings = ServerSettings(context)
+        val client = OrreryClient(settings.serverUrl, device = settings.device)
         val reply = intent.action == ACTION_REPLY
         val shown = try {
             if (reply) sendReply(context, client, intent) else sendAnswer(client, intent)
