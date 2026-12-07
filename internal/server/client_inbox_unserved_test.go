@@ -7,8 +7,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 )
 
-// unservedConnectPath is a Connect path no service serves, so the mux answers it 404. The client inbox's paths must answer
-// as it does until a later contract serves them.
+// unservedConnectPath is a Connect path no service serves, so the mux answers it 404. The client inbox's paths must
+// answer as it does until a later contract serves them.
 const unservedConnectPath = "/orrery.v1.Nothing/Call"
 
 // TestClientInboxUnservedPaths proves that the client inbox's orrery.v1 calls are not served yet: without an allowed

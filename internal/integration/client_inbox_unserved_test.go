@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"context"
 	"database/sql"
 	"math"
 	"net/http"
@@ -15,16 +16,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// clientInboxTables are the tables the client inbox adds. Nothing writes them yet, so each holds no row.
-var clientInboxTables = []string{
-	"users", "devices", "device_inbox", "client_messages", "alert_acks", "alert_pushes", "conversation_acks",
-}
-
 // unservedSendText is the text the send through serve types into the pane.
 const unservedSendText = "example send"
 
-// openStoreReadOnly returns a read-only handle on the store file at path. The handle's busy timeout is the largest SQLite
-// takes, so a read waits out any lock orreryd holds. The caller closes the handle at once, so orreryd keeps the file.
+// openStoreReadOnly returns a read-only handle on the store file at path. The handle's busy timeout is the largest
+// SQLite takes, so a read waits out any lock orreryd holds. The caller closes the handle at once, so orreryd keeps the
+// file.
 func openStoreReadOnly(t *testing.T, path string) *sql.DB {
 	t.Helper()
 	query := url.Values{}
@@ -54,27 +51,30 @@ func rowCount(t *testing.T, path, table string) int64 {
 	return n
 }
 
+// scanRows runs query on db and calls scan on each row. It returns how many rows it scanned, and the first error the
+// query, a scan or the row iteration returns.
+func scanRows(ctx context.Context, db *sql.DB, query string, scan func(rows *sql.Rows) error) (int, error) {
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		if err := scan(rows); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, rows.Err()
+}
+
 // scanStoredRows runs query on the store at path through a read-only handle that is closed at once, and calls scan on
 // each row. It returns how many rows it scanned, and fails when the query or a scan fails.
 func scanStoredRows(t *testing.T, path, query string, scan func(rows *sql.Rows) error) int {
 	t.Helper()
 	db := openStoreReadOnly(t, path)
-	n := 0
-	rows, err := db.QueryContext(t.Context(), query)
-	if err == nil {
-		for rows.Next() {
-			if err = scan(rows); err != nil {
-				break
-			}
-			n++
-		}
-		if err == nil {
-			err = rows.Err()
-		}
-		if closeErr := rows.Close(); err == nil {
-			err = closeErr
-		}
-	}
+	n, err := scanRows(t.Context(), db, query, scan)
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatalf("close store read-only: %v", closeErr)
 	}
@@ -138,8 +138,13 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	wantExit(t, serve.stop(t), 0)
 	wantExit(t, daemon.stop(t), 0)
 
-	for _, table := range clientInboxTables {
+	// The client inbox's tables, which nothing writes yet, so each holds no row.
+	tables := []string{
+		"users", "devices", "device_inbox", "client_messages", "alert_acks", "alert_pushes", "conversation_acks",
+	}
+	for _, table := range tables {
 		t.Run(table, func(t *testing.T) {
+			t.Parallel()
 			if n := rowCount(t, dbPath, table); n != 0 {
 				t.Fatalf("%s holds %d rows, want 0", table, n)
 			}
@@ -147,6 +152,7 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	}
 
 	t.Run("notice_history", func(t *testing.T) {
+		t.Parallel()
 		n := scanStoredRows(t, dbPath,
 			"SELECT alert_id, user, quiet, cleared, cleared_reason FROM notice_history",
 			func(rows *sql.Rows) error {
@@ -157,8 +163,8 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 					return err
 				}
 				if alertID != "" || user != "" || quiet || cleared != 0 || clearedReason != "" {
-					t.Errorf("notice row holds alert_id %q user %q quiet %t cleared %d cleared_reason %q, want the defaults",
-						alertID, user, quiet, cleared, clearedReason)
+					t.Errorf("notice row holds alert_id %q user %q quiet %t cleared %d cleared_reason %q, "+
+						"want the defaults", alertID, user, quiet, cleared, clearedReason)
 				}
 				return nil
 			})
@@ -168,6 +174,7 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	})
 
 	t.Run("pane_sends", func(t *testing.T) {
+		t.Parallel()
 		n := scanStoredRows(t, dbPath, "SELECT message FROM pane_sends", func(rows *sql.Rows) error {
 			var message string
 			if err := rows.Scan(&message); err != nil {
@@ -184,6 +191,7 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	})
 
 	t.Run("pending_notices", func(t *testing.T) {
+		t.Parallel()
 		scanStoredRows(t, dbPath, "SELECT alert_id FROM pending_notices", func(rows *sql.Rows) error {
 			var alertID string
 			if err := rows.Scan(&alertID); err != nil {
