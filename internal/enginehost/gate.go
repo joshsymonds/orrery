@@ -48,7 +48,9 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // nothing. Run is the identity the caller knows of the gate's process run: its epic, task, step, gate, round, revision
 // and output. Base is the commit a step gate's checks diff from, which becomes ORRERY_GATE_BASE in the gate's
 // environment; empty adds none. Gate is the name of the gate the run is, which the project file of Dir may declare a
-// test report for (see gateDeclared); empty for a run with no name, which declares none.
+// test report for (see gateDeclared); empty for a run with no name, which declares none. Move is what a ruling that moves
+// the gate to another host calls, with the host's name: it readies the gate's place there and returns it (see gateMoved).
+// A nil Move ends a gate that a ruling moves as not run.
 type gateRun struct {
 	Argv     []string
 	Dir      string
@@ -64,6 +66,7 @@ type gateRun struct {
 	Ledger   gateLedger
 	Run      store.ProcessRun
 	Gate     string
+	Move     func(ctx context.Context, host string) (gateMoved, error)
 	// launched is a test seam: when set, it runs once Launch has attached the gate's holder, just before the gate is
 	// watched, so a test acts on the watched gate. Production leaves it nil.
 	launched func()
@@ -81,7 +84,8 @@ type gateRun struct {
 // the gate started running under its grant, and zero when that is not known, which reads as unmeasured run time. Run is
 // the id of the process run the gate's end entered, and zero when none was: the gate did not end on its own, or its write
 // failed. hostLoadStart is the engine host's load read just before the gate launched, nil when it was not read. report
-// is the test report the gate's declaration names, and the zero Declaration when the gate declares none.
+// is the test report the gate's declaration names, and the zero Declaration when the gate declares none. Reason says why a
+// ruling ended the gate, as "killed by a ruling: <the ruling's reason>", and is empty for any other end.
 type gateResult struct {
 	Exit          int
 	TimedOut      bool
@@ -93,9 +97,19 @@ type gateResult struct {
 	Members       []grants.Member
 	Holder        string
 	Run           int64
+	Reason        string
 	started       time.Time
 	hostLoadStart *float64
 	report        testreport.Declaration
+}
+
+// gateMoved is the place a gate's Move readies on another host: Name is that host's name, Host its hostexec.Host, Dir the
+// readied worktree on it, and Remove removes that worktree once the gate ends.
+type gateMoved struct {
+	Name   string
+	Host   hostexec.Host
+	Dir    string
+	Remove func(context.Context) error
 }
 
 // GateCostLedger is the ledger of process runs that orreryd enters each gate's end in, with the tests a gate's declared
@@ -192,7 +206,12 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 // The file names the machine, its instance and the machine's loads at the start and at the end. A missing file, or one
 // that names no machine, leaves entry as it is: the engine host the run ran on, with no instance and no loads. A file
 // that does not parse is logged and read the same way, and a failed read of it is logged too, unless the file is missing.
+// An empty dir names no holder directory, as a gate a ruling ended has once its holder directory is cleared, and it
+// leaves entry as it is too.
 func (l gateLedger) reportedMachine(ctx context.Context, host hostexec.Host, dir string, entry *store.ProcessRun) {
+	if dir == "" {
+		return
+	}
 	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
 	data, err := host.ReadFile(readCtx, filepath.Join(dir, gateRunInfoName))
@@ -263,6 +282,12 @@ var errGateDetach = errors.New("enginehost: detach from gate")
 // holder cannot be attached, or its grant cannot be reclaimed. The gate is ended and it does not run again.
 var errGateLost = errors.New("enginehost: gate outcome lost")
 
+// errGateNoMove reports a gate that a ruling moves but whose run names no Move to move it with.
+var errGateNoMove = errors.New("enginehost: gate has no move")
+
+// errGateMovedNoHost reports a Move that returns no host for the place it readied.
+var errGateMovedNoHost = errors.New("enginehost: move names no host")
+
 // gateOutcome is how a gate's watch ended.
 type gateOutcome int
 
@@ -284,7 +309,9 @@ const (
 // gate's holder directory, and runs the gate once the grant holds its members. The gate runs under a holder in run.Dir on
 // run.Host, with the environment gateEnviron(run.Environ) gives. The Limit of an attempt counts from its grant, not from the
 // queue. A stop from an owner hold ends the gate's holder, yields no result, and reclaims the stopped grant by its id, then
-// the gate runs again. The grant ends only after the gate's processes have ended, except when the attempt detaches: ctx
+// the gate runs again. A ruling on the grant (grants.RunStop) is carried out the same way when it reruns the gate here;
+// a ruling that names a host moves the gate there (see gateRun.Move), and one that ends the gate ends it as killed, with
+// no rerun. The grant ends only after the gate's processes have ended, except when the attempt detaches: ctx
 // ends with errGateDetach, or a gate with a Scope has its grant's Acquire end with grants.ErrClosed. The holder then keeps
 // running, and the gate's outcome is left to its exit record. It returns an error when pools is nil, when the grant ends
 // without the gate ending, when the gate cannot start, or when ctx ends first, and an error matching errGateDetach when the
@@ -292,49 +319,162 @@ const (
 // host the gate runs on; it is not looked up on PATH. A gate that ends
 // on its own is entered in run.Ledger (see gateLedger.record).
 func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request, run gateRun) (gateResult, error) {
-	result, err := runGrantedGateAttempts(ctx, pools, req, run)
+	course := &gateCourse{req: req, run: run}
+	result, err := runGrantedGateAttempts(ctx, pools, course)
+	return course.end(ctx, result, err)
+}
+
+// gateCourse is where a gate's attempts stand: the request the next attempt queues, the gate run the next attempt runs,
+// and the places the gate was moved to, which the gate's end removes. run.Host and run.Dir are the place the gate last
+// ran or runs.
+type gateCourse struct {
+	req   grants.Request
+	run   gateRun
+	moved []gateMovedPlace
+}
+
+// gateMovedPlace is a place a gate was moved to, named by its host, with the remove its Move returned for it.
+type gateMovedPlace struct {
+	host   string
+	remove func(context.Context) error
+}
+
+// runGrantedGateAttempts is runGrantedGate without the ledger: it runs the attempts, each stop's rerun or move among them,
+// until the gate ends. Each attempt takes its host and directory from the course's run as it stands then. Its caller
+// enters the gate in the ledger, once, when the gate ends.
+func runGrantedGateAttempts(ctx context.Context, pools PoolCommands, course *gateCourse) (gateResult, error) {
+	if pools == nil {
+		return gateResult{}, errGateNoPools
+	}
+	if len(course.run.Argv) == 0 {
+		return gateResult{}, errGateNoCommand
+	}
+	for {
+		result, stop, err := gateAttempt(ctx, pools, course.req, course.run)
+		if err != nil || stop == nil {
+			return result, err
+		}
+		if ruled, ended, ruleErr := course.rule(ctx, *stop); ended || ruleErr != nil {
+			return ruled, ruleErr
+		}
+	}
+}
+
+// end takes the gate's end once its attempts have run. A gate that ended on its own is entered in its ledger and its
+// report is recorded (see gateLedger.record), as runGrantedGate always did. Then the places the gate was moved to are
+// removed, unless a caller left the gate running under its holder (errGateDetach), since the holder still runs in them.
+func (c *gateCourse) end(ctx context.Context, result gateResult, err error) (gateResult, error) {
 	if err == nil {
-		result.Run = run.Ledger.record(ctx, run, req, result)
-		recordGateReport(ctx, run, result)
+		result.Run = c.run.Ledger.record(ctx, c.run, c.req, result)
+		recordGateReport(ctx, c.run, result)
+	}
+	if !errors.Is(err, errGateDetach) {
+		c.removeMoved(ctx)
 	}
 	return result, err
 }
 
-// runGrantedGateAttempts is runGrantedGate without the ledger: it runs the attempts, each stop's rerun among them,
-// until the gate ends. Its caller enters the gate in the ledger, once, when the gate ends.
-func runGrantedGateAttempts(
-	ctx context.Context,
-	pools PoolCommands,
-	req grants.Request,
-	run gateRun,
-) (gateResult, error) {
-	if pools == nil {
-		return gateResult{}, errGateNoPools
-	}
-	if len(run.Argv) == 0 {
-		return gateResult{}, errGateNoCommand
-	}
-	for {
-		result, stopped, err := gateAttempt(ctx, pools, req, run)
-		if err != nil || stopped == nil {
-			return result, err
+// removeMoved removes each place the gate was moved to, with the remove its Move returned for it. A removal that fails is
+// logged and changes nothing about the gate's outcome.
+func (c *gateCourse) removeMoved(ctx context.Context) {
+	removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	defer cancel()
+	for _, place := range c.moved {
+		if err := place.remove(removeCtx); err != nil {
+			c.run.Ledger.log().WarnContext(ctx, "gate moved place not removed", "host", place.host, "err", err)
 		}
-		req.GrantID = stopped.ID
+	}
+}
+
+// rule carries out the ruling a stopped attempt was stopped with. A ruling that ends the gate makes the gate's result, and
+// ended is true. A ruling that names a host moves the gate there, and a gate that cannot move ends as not run. Any other
+// stop, an owner hold's included, reruns the gate on the grant the stop reclaims, so ended is false.
+func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool, error) {
+	ruling := stop.ruling
+	switch {
+	case ruling != nil && ruling.End:
+		return gateKilledResult(stop), true, nil
+	case ruling != nil && ruling.Host != "":
+		if err := c.move(ctx, ruling.Host); err != nil {
+			return gateResult{}, true, err
+		}
+		return gateResult{}, false, nil
+	}
+	c.req.GrantID = stop.grant.ID
+	return gateResult{}, false, nil
+}
+
+// move moves the gate to host, as a ruling names it. Move readies the gate's place on host, and the next attempt queues on
+// that host's pools with the request gateGrant builds there, so its pools and needs are that host's. The place's remove
+// runs once the gate ends. A gate with no Move, a Move that fails, or a request that cannot be built there, ends as not
+// run: the error names host and the cause.
+func (c *gateCourse) move(ctx context.Context, host string) error {
+	if c.run.Move == nil {
+		return fmt.Errorf("enginehost: gate not run: no move to host %s: %w", host, errGateNoMove)
+	}
+	moved, err := c.run.Move(ctx, host)
+	if err == nil && moved.Host == nil {
+		err = errGateMovedNoHost
+	}
+	if err != nil {
+		return fmt.Errorf("enginehost: gate not run: move to host %s: %w", host, err)
+	}
+	if moved.Remove != nil {
+		c.moved = append(c.moved, gateMovedPlace{host: moved.Name, remove: moved.Remove})
+	}
+	req, err := gateGrant(
+		ctx, c.req.Kind, moved.Name, moved.Host, moved.Dir, c.run.Gate, c.run.Argv,
+		c.req.Needs, stepGetenv(c.run.Environ),
+	)
+	if err != nil {
+		return fmt.Errorf("enginehost: gate not run: move to host %s: %w", host, err)
+	}
+	// The host-dependent fields come from gateGrant on the named host. The identity the caller set after gateGrant (its
+	// epic, ref, task, repository and limit) is kept, and the workspace is the readied place on the host.
+	req.Epic, req.Ref = c.req.Epic, c.req.Ref
+	req.Task, req.Repository, req.Limit = c.req.Task, c.req.Repository, c.req.Limit
+	req.Workspace = moved.Dir
+	c.req = req
+	c.run.Host = moved.Host
+	c.run.Dir = moved.Dir
+	return nil
+}
+
+// gateStop is how an attempt's gate was stopped: the grant the stop reclaims, the ruling that stopped it (nil for an owner
+// hold's stop), and the plan the attempt ran under.
+type gateStop struct {
+	grant  grants.Grant
+	ruling *grants.RunStop
+	plan   gatePlan
+}
+
+// gateKilledResult returns the result of a gate that a ruling ended: it was killed with no exit status, so it reads as a
+// kill, not as a failing check. Its holder directory was cleared when the stop ended it, so Holder is empty.
+func gateKilledResult(stop gateStop) gateResult {
+	return gateResult{
+		Exit:          -1,
+		TimedOut:      true,
+		Reason:        "killed by a ruling: " + stop.ruling.Reason,
+		Members:       stop.grant.Members,
+		started:       stop.plan.started,
+		hostLoadStart: stop.plan.hostLoadStart,
+		report:        stop.plan.report,
 	}
 }
 
 // gatePlan is where an attempt's gate runs: the Host it runs on, its session, the holder directory that serves the
-// session, the state directory that holds the holder directory, the absolute path of the program, and the number of
-// newest bytes the gate keeps of each of its stdout and stderr. started is when the gate launched under its grant, and
-// it is zero until gateHeld launches the gate. hostLoadStart is the engine host's load read just before the launch, and
-// nil when it was not read. report is the test report the gate declares, read before the launch (see
-// prepareGateReport).
+// session, the state directory that holds the holder directory, the absolute path of the program, the directory the
+// child runs in, and the number of newest bytes the gate keeps of each of its stdout and stderr. started is when the gate
+// launched under its grant, and it is zero until gateHeld launches the gate. hostLoadStart is the engine host's load read
+// just before the launch, and nil when it was not read. report is the test report the gate declares, read before the
+// launch (see prepareGateReport).
 type gatePlan struct {
 	host          hostexec.Host
 	stateDir      string
 	session       string
 	dir           string
 	program       string
+	workdir       string
 	tail          int
 	started       time.Time
 	hostLoadStart *float64
@@ -366,17 +506,18 @@ func planGate(run gateRun) (gatePlan, error) {
 		tail = gateTailDefault
 	}
 	return gatePlan{
-		host: run.Host, stateDir: stateDir, session: session, dir: dir, program: program, tail: tail,
+		host: run.Host, stateDir: stateDir, session: session, dir: dir, program: program, workdir: run.Dir, tail: tail,
 	}, nil
 }
 
 // gateCall is the Acquire call an attempt queues with. The call runs on its own goroutine, and ended closes once it
-// returns. granted receives the grant and stop receives a stop. err is read only after ended closes. scoped is set when
-// the gate has a Scope, which makes the broker's close of the call a detach rather than an end.
+// returns. granted receives the grant and stop receives a stop: the ruling the stop was made with, or nil for an owner
+// hold's stop. err is read only after ended closes. scoped is set when the gate has a Scope, which makes the broker's
+// close of the call a detach rather than an end.
 type gateCall struct {
 	cancel  context.CancelFunc
 	granted chan grants.Grant
-	stop    chan struct{}
+	stop    chan *grants.RunStop
 	ended   chan struct{}
 	scoped  bool
 	err     error
@@ -390,7 +531,7 @@ func startGateCall(ctx context.Context, pools PoolCommands, req grants.Request, 
 	call := &gateCall{
 		cancel:  cancel,
 		granted: make(chan grants.Grant, 1),
-		stop:    make(chan struct{}, 1),
+		stop:    make(chan *grants.RunStop, 1),
 		ended:   make(chan struct{}),
 		scoped:  scoped,
 	}
@@ -442,14 +583,14 @@ func (c *gateCall) closedDetach() bool {
 }
 
 // gateAttempt queues req and runs the gate once its grant holds the members. It returns the gate's result, or, when a
-// stop ends the grant first, the stopped grant and no result. Unless the attempt detaches, the gate's processes have
-// ended, and the grant's Acquire call has returned, before gateAttempt does.
+// stop ends the grant first, the stop and no result. Unless the attempt detaches, the gate's processes have ended, and
+// the grant's Acquire call has returned, before gateAttempt does.
 func gateAttempt(
 	ctx context.Context,
 	pools PoolCommands,
 	req grants.Request,
 	run gateRun,
-) (gateResult, *grants.Grant, error) {
+) (gateResult, *gateStop, error) {
 	plan, err := planGate(run)
 	if err != nil {
 		return gateResult{}, nil, err
@@ -473,15 +614,16 @@ func gateAttempt(
 	return gateHeld(ctx, call, held, plan, run)
 }
 
-// gateHeld launches the gate under its holder on plan's Host for the grant held, and waits for the gate to end. It ends
-// the grant as the gate's outcome requires. A detach returns with the gate left running under its holder.
+// gateHeld launches the gate under its holder on plan's Host, in plan's directory, for the grant held, and waits for the
+// gate to end. It ends the grant as the gate's outcome requires. A detach returns with the gate left running under its
+// holder.
 func gateHeld(
 	ctx context.Context,
 	call *gateCall,
 	held grants.Grant,
 	plan gatePlan,
 	run gateRun,
-) (gateResult, *grants.Grant, error) {
+) (gateResult, *gateStop, error) {
 	// A detach leaves the launch running, so the holder it starts is left running. Any other end of ctx ends the launch.
 	launchCtx, cancelLaunch := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer cancelLaunch(nil)
@@ -500,7 +642,7 @@ func gateHeld(
 		Session:     plan.session,
 		Path:        plan.program,
 		Args:        run.Argv[1:],
-		Dir:         run.Dir,
+		Dir:         plan.workdir,
 		Env:         env,
 		Limit:       run.Limit,
 		LimitSignal: run.limitSignal,
@@ -525,20 +667,20 @@ func gateHeld(
 }
 
 // gateWaitEnd waits for the gate that process serves, run under held, to end, and ends the grant as the gate's outcome
-// requires. A detach returns with the gate left running under its holder. A stop returns the stopped grant and no
-// result.
+// requires. A detach returns with the gate left running under its holder. A stop returns the stop it was made with and
+// no result.
 func gateWaitEnd(
 	ctx context.Context,
 	process hostexec.Held,
 	call *gateCall,
 	held grants.Grant,
 	plan gatePlan,
-) (gateResult, *grants.Grant, error) {
+) (gateResult, *gateStop, error) {
 	waited := make(chan error, 1)
 	go func() {
 		waited <- process.Wait()
 	}()
-	outcome, exit, err := gateWatch(ctx, plan.host, process, plan.dir, waited, call)
+	outcome, exit, ruling, err := gateWatch(ctx, plan.host, process, plan.dir, waited, call)
 	if outcome == gateDetached {
 		return gateResult{}, nil, err
 	}
@@ -554,7 +696,7 @@ func gateWaitEnd(
 	case err != nil:
 		return gateResult{}, nil, err
 	case outcome == gateStopped:
-		return gateResult{}, &held, nil
+		return gateResult{}, &gateStop{grant: held, ruling: ruling, plan: plan}, nil
 	}
 	return gateExitResult(held, plan, exit), nil, nil
 }
@@ -577,49 +719,45 @@ func readoptGrantedGate(
 	run gateRun,
 	grantID string,
 ) (gateResult, error) {
-	result, err := readoptGrantedGateEnd(ctx, pools, req, run, grantID)
-	if err == nil {
-		result.Run = run.Ledger.record(ctx, run, req, result)
-		recordGateReport(ctx, run, result)
-	}
-	return result, err
+	course := &gateCourse{req: req, run: run}
+	result, err := readoptGrantedGateEnd(ctx, pools, course, grantID)
+	return course.end(ctx, result, err)
 }
 
 // readoptGrantedGateEnd is readoptGrantedGate without the ledger: it takes the gate's outcome as readoptGrantedGate
-// does, and its caller enters the gate in the ledger, once, when the gate ends.
+// does, and its caller's course enters the gate in the ledger, once, when the gate ends.
 func readoptGrantedGateEnd(
 	ctx context.Context,
 	pools PoolCommands,
-	req grants.Request,
-	run gateRun,
+	course *gateCourse,
 	grantID string,
 ) (gateResult, error) {
 	if pools == nil {
 		return gateResult{}, errGateNoPools
 	}
-	plan, err := planGate(run)
+	plan, err := planGate(course.run)
 	if err != nil {
 		return gateResult{}, err
 	}
 	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below.
-	plan.started = readoptStarted(ctx, run.Ledger, grantID)
-	plan.report = gateDeclared(ctx, run)
-	process, err := plan.host.Reattach(ctx, plan.dir, run.Scope)
+	plan.started = readoptStarted(ctx, course.run.Ledger, grantID)
+	plan.report = gateDeclared(ctx, course.run)
+	process, err := plan.host.Reattach(ctx, plan.dir, course.run.Scope)
 	switch {
 	case err == nil:
-		return readoptServed(ctx, pools, req, run, plan, process, grantID)
+		return readoptServed(ctx, pools, course, plan, process, grantID)
 	case errors.Is(err, hostexec.ErrGone):
-		return readoptEnded(ctx, pools, req, run, plan, grantID)
+		return readoptEnded(ctx, pools, course, plan, grantID)
 	}
 	// A holder of another wire writes records this build cannot read, so it is judged before any record is read.
 	var versionErr *hostexec.VersionError
-	if errors.As(err, &versionErr) && releaseStepArgv(run.Argv) {
-		return readoptOlderWire(ctx, pools, req, run, plan, grantID)
+	if errors.As(err, &versionErr) && releaseStepArgv(course.run.Argv) {
+		return readoptOlderWire(ctx, pools, course, plan, grantID)
 	}
 	// A holder writes its exit record before it removes its socket, and frees its lock last, so a holder that is ending
 	// can be unattachable with its record already written. That record is the gate's outcome.
 	if _, recorded := gateExitRecord(plan.host, plan.dir); recorded {
-		return readoptEnded(ctx, pools, req, run, plan, grantID)
+		return readoptEnded(ctx, pools, course, plan, grantID)
 	}
 	return gateResult{}, errors.Join(errGateLost, err, gateEnd(ctx, plan.host, plan.dir))
 }
@@ -632,32 +770,33 @@ func readoptGrantedGateEnd(
 func readoptOlderWire(
 	ctx context.Context,
 	pools PoolCommands,
-	req grants.Request,
-	run gateRun,
+	course *gateCourse,
 	plan gatePlan,
 	grantID string,
 ) (gateResult, error) {
 	if err := gateClear(ctx, plan.host, plan.dir); err != nil {
 		return gateResult{}, errors.Join(errGateLost, err)
 	}
-	return gateRerun(ctx, pools, req, run, grantID)
+	course.req.GrantID = grantID
+	return gateRerun(ctx, pools, course)
 }
 
-// readoptServed reclaims grantID for req, naming the holder that process is attached to, and waits for the gate's end
-// as an attempt does. A reclaim that is refused or ends leaves the gate running with no grant, so the holder is ended,
-// except when the broker closes under a scoped gate's reclaim: that detaches from the holder, which runs on.
+// readoptServed reclaims grantID for the course's request, naming the holder that process is attached to, and waits for
+// the gate's end as an attempt does. A reclaim that is refused or ends leaves the gate running with no grant, so the
+// holder is ended, except when the broker closes under a scoped gate's reclaim: that detaches from the holder, which runs
+// on.
 func readoptServed(
 	ctx context.Context,
 	pools PoolCommands,
-	req grants.Request,
-	run gateRun,
+	course *gateCourse,
 	plan gatePlan,
 	process hostexec.Held,
 	grantID string,
 ) (gateResult, error) {
+	req := course.req
 	req.GrantID = grantID
 	req.Holder = plan.dir
-	call := startGateCall(ctx, pools, req, run.Scope != "")
+	call := startGateCall(ctx, pools, req, course.run.Scope != "")
 	held, err := call.await(ctx)
 	switch {
 	case errors.Is(err, errGateDetach):
@@ -672,7 +811,11 @@ func readoptServed(
 	case err != nil || stopped == nil:
 		return result, err
 	}
-	return gateRerun(ctx, pools, req, run, stopped.ID)
+	ruled, ended, err := course.rule(ctx, *stopped)
+	if err != nil || ended {
+		return ruled, err
+	}
+	return gateRerun(ctx, pools, course)
 }
 
 // readoptEnded takes the outcome of a gate whose holder has ended, from the exit record the holder left in plan's
@@ -681,8 +824,7 @@ func readoptServed(
 func readoptEnded(
 	ctx context.Context,
 	pools PoolCommands,
-	req grants.Request,
-	run gateRun,
+	course *gateCourse,
 	plan gatePlan,
 	grantID string,
 ) (gateResult, error) {
@@ -694,12 +836,13 @@ func readoptEnded(
 		if err := gateEnd(ctx, plan.host, plan.dir); err != nil {
 			return gateResult{}, errors.Join(errGateLost, err)
 		}
-		return gateRerun(ctx, pools, req, run, grantID)
+		course.req.GrantID = grantID
+		return gateRerun(ctx, pools, course)
 	case ok && gateEndedOnItsOwn(exit):
 		if err := gateKillLeftovers(plan.host, plan.dir); err != nil {
 			return gateResult{}, err
 		}
-		held, err := gateEndKept(ctx, pools, req, run, plan, grantID)
+		held, err := gateEndKept(ctx, pools, course.req, course.run, plan, grantID)
 		if err != nil {
 			return gateResult{}, err
 		}
@@ -735,17 +878,11 @@ func gateEndKept(
 	return held, nil
 }
 
-// gateRerun runs the gate again on grantID, the grant a stop ended, as runGrantedGate does after a stop. A grant the
-// pools no longer hold cannot be reclaimed, so the gate is lost. Its caller enters the gate in the ledger.
-func gateRerun(
-	ctx context.Context,
-	pools PoolCommands,
-	req grants.Request,
-	run gateRun,
-	grantID string,
-) (gateResult, error) {
-	req.GrantID = grantID
-	result, err := runGrantedGateAttempts(ctx, pools, req, run)
+// gateRerun runs the gate again from the course c, whose request names the grant to reclaim, as runGrantedGate does after
+// a stop. A grant the pools no longer hold cannot be reclaimed, so the gate is lost. Its caller's course enters the gate in
+// the ledger.
+func gateRerun(ctx context.Context, pools PoolCommands, course *gateCourse) (gateResult, error) {
+	result, err := runGrantedGateAttempts(ctx, pools, course)
 	if errors.Is(err, grants.ErrNoGrant) {
 		return gateResult{}, errors.Join(errGateLost, err)
 	}
@@ -826,7 +963,8 @@ func gateRedactLines(lines []string) []string {
 // stop, the grant's end or any other end of ctx ends is stopped, its leftovers are killed and its holder directory is
 // cleared. A holder that ends on its own keeps its directory and exit record for the caller. A ctx that ends with
 // errGateDetach leaves the holder running, with its directory, and so does the broker's close of a scoped gate's grant.
-// waited receives the holder's Wait error once the holder has ended. The gate's holder is on host.
+// waited receives the holder's Wait error once the holder has ended. The gate's holder is on host. A stop returns the
+// ruling it was made with, nil for an owner hold's stop, and every other outcome returns nil.
 func gateWatch(
 	ctx context.Context,
 	host hostexec.Host,
@@ -834,26 +972,26 @@ func gateWatch(
 	dir string,
 	waited <-chan error,
 	call *gateCall,
-) (gateOutcome, hostexec.Exit, error) {
+) (gateOutcome, hostexec.Exit, *grants.RunStop, error) {
 	select {
 	case waitErr := <-waited:
 		exit, ok := process.Exit()
 		if !ok {
-			return gateExited, hostexec.Exit{}, errors.Join(errGateNoRecord, waitErr, gateEnd(ctx, host, dir))
+			return gateExited, hostexec.Exit{}, nil, errors.Join(errGateNoRecord, waitErr, gateEnd(ctx, host, dir))
 		}
-		return gateExited, exit, gateKillLeftovers(host, dir)
-	case <-call.stop:
-		return gateStopped, hostexec.Exit{}, gateEnd(ctx, host, dir)
+		return gateExited, exit, nil, gateKillLeftovers(host, dir)
+	case ruling := <-call.stop:
+		return gateStopped, hostexec.Exit{}, ruling, gateEnd(ctx, host, dir)
 	case <-call.ended:
 		if call.closedDetach() {
-			return gateDetached, hostexec.Exit{}, gateLeftRunning(process)
+			return gateDetached, hostexec.Exit{}, nil, gateLeftRunning(process)
 		}
-		return gateUngranted, hostexec.Exit{}, gateEnd(ctx, host, dir)
+		return gateUngranted, hostexec.Exit{}, nil, gateEnd(ctx, host, dir)
 	case <-ctx.Done():
 		if errors.Is(context.Cause(ctx), errGateDetach) {
-			return gateDetached, hostexec.Exit{}, gateLeftRunning(process)
+			return gateDetached, hostexec.Exit{}, nil, gateLeftRunning(process)
 		}
-		return gateCancelled, hostexec.Exit{}, errors.Join(
+		return gateCancelled, hostexec.Exit{}, nil, errors.Join(
 			fmt.Errorf("enginehost: gate ended by its context: %w", ctx.Err()),
 			gateEnd(ctx, host, dir),
 		)
@@ -941,10 +1079,11 @@ func gateProgram(run gateRun) (string, error) {
 	return abs, nil
 }
 
-// gateEvents returns the send an attempt's Acquire call reports to: a grant goes to granted and a stop to stop. A grant event
-// carries a grant. A queue position is counted from 1 and carries no grant. A stop carries neither. The broker sends each at
-// most once per call, so a send to a full buffer is a repeat and is dropped.
-func gateEvents(granted chan<- grants.Grant, stop chan<- struct{}) func(grants.Event) error {
+// gateEvents returns the send an attempt's Acquire call reports to: a grant goes to granted, and a stop goes to stop, with
+// the ruling a Ruled event carries, or nil for a stop an owner hold made. A grant event carries a grant. A queue position is
+// counted from 1 and carries no grant. A stop carries neither. The broker sends each at most once per call, so a send to a
+// full buffer is a repeat and is dropped.
+func gateEvents(granted chan<- grants.Grant, stop chan<- *grants.RunStop) func(grants.Event) error {
 	return func(event grants.Event) error {
 		switch {
 		case event.Grant != nil:
@@ -952,9 +1091,14 @@ func gateEvents(granted chan<- grants.Grant, stop chan<- struct{}) func(grants.E
 			case granted <- *event.Grant:
 			default:
 			}
+		case event.Ruled != nil:
+			select {
+			case stop <- event.Ruled:
+			default:
+			}
 		case event.Position == 0:
 			select {
-			case stop <- struct{}{}:
+			case stop <- nil:
 			default:
 			}
 		}
