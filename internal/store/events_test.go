@@ -241,14 +241,17 @@ func TestEventsOldestRisesAfterPrune(t *testing.T) {
 	s, path := eventPageStore(t)
 	now := time.Unix(1_700_000_000, 0)
 
-	// Every event of eventPageStore is older than the retention cutoff of this sync, so the sync prunes them all and
-	// keeps only the event it appends for orrery-3.
+	// Every event of eventPageStore is older than the retention cutoff of this sync, so the prune after it removes them
+	// all and keeps only the event the sync appends for orrery-3.
 	later := now.Add(EventRetention + time.Hour)
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
 		{ID: "orrery-2", Pane: "%2", Fields: Fields{State: "idle"}},
 		{ID: "orrery-3", Pane: "%3"},
 	}, later); err != nil {
 		t.Fatalf("SyncServer after retention: %v", err)
+	}
+	if err := s.Prune(ctx, later); err != nil {
+		t.Fatalf("Prune after retention: %v", err)
 	}
 
 	page, err := NewReader(path).Events(ctx, 0, 10)

@@ -123,6 +123,9 @@ func TestStepKindRowSurvivesPruneWhileStaleEngineRowIsRemoved(t *testing.T) {
 	if err := s.SyncServer(ctx, "", "-L a", panes, now); err != nil {
 		t.Fatalf("SyncServer at T plus 14 days and one hour: %v", err)
 	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune at T plus 14 days and one hour: %v", err)
+	}
 
 	if got, want := engineIDsOf(t, s), []string{"step-a"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("engine rows: got %v, want %v (step row kept, stale engine row removed)", got, want)
