@@ -1295,7 +1295,7 @@ func TestPlannerControlsDefaultOnRowsStoredAtVersion16(t *testing.T) {
 		},
 		"epic_turns":      {int64(0), int64(0), int64(0)},
 		"epic_decisions":  {int64(0), "", "", ""},
-		"pending_notices": {"", "", "", "", "", "", ""},
+		"pending_notices": {"", "", "", "", "", "", "", ""},
 	}
 	for _, table := range tables {
 		want := make([][]any, len(before[table]))

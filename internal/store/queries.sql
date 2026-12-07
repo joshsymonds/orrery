@@ -3191,3 +3191,60 @@ DELETE FROM put_off_questions WHERE put_off_questions.host = sqlc.arg(from_host)
 
 -- name: RenamePutOffs :execrows
 UPDATE put_off_questions SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: InsertUser :exec
+INSERT INTO users (login, created) VALUES (?, ?);
+
+-- name: GetUser :one
+SELECT * FROM users WHERE login = ?;
+
+-- name: InsertDevice :exec
+INSERT INTO devices (id, user, kind, name, created, last_seen) VALUES (?, ?, ?, ?, ?, ?);
+
+-- name: GetDevice :one
+SELECT * FROM devices WHERE id = ?;
+
+-- name: InsertDeviceInboxItem :one
+INSERT INTO device_inbox (device, kind, item, queued) VALUES (?, ?, ?, ?) RETURNING id;
+
+-- name: ListUnsettledDeviceInbox :many
+SELECT * FROM device_inbox WHERE device = ? AND settled IS NULL ORDER BY id;
+
+-- name: InsertClientMessage :exec
+INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetClientMessage :one
+SELECT * FROM client_messages WHERE id = ?;
+
+-- name: InsertAlertAck :exec
+INSERT INTO alert_acks (alert, device, delivered, seen) VALUES (?, ?, ?, ?);
+
+-- name: GetAlertAck :one
+SELECT * FROM alert_acks WHERE alert = ? AND device = ?;
+
+-- name: InsertAlertPush :exec
+INSERT INTO alert_pushes (alert, device, endpoint, published, accepted) VALUES (?, ?, ?, ?, ?);
+
+-- name: ListAlertPushes :many
+SELECT * FROM alert_pushes WHERE alert = ? AND device = ? ORDER BY endpoint;
+
+-- name: InsertConversationAck :exec
+INSERT INTO conversation_acks (device, conversation, transcript, seq, at) VALUES (?, ?, ?, ?, ?);
+
+-- name: GetConversationAck :one
+SELECT * FROM conversation_acks WHERE device = ? AND conversation = ? AND transcript = ?;
+
+-- name: SetNoticeHistoryAlert :exec
+UPDATE notice_history SET alert_id = sqlc.arg(alert_id), user = sqlc.arg(user), quiet = sqlc.arg(quiet)
+WHERE id = sqlc.arg(id);
+
+-- name: ClearNoticeHistoryAlert :exec
+UPDATE notice_history SET cleared = sqlc.arg(cleared), cleared_reason = sqlc.arg(cleared_reason)
+WHERE alert_id = sqlc.arg(alert_id);
+
+-- name: SetPendingNoticeAlertID :exec
+UPDATE pending_notices SET alert_id = sqlc.arg(alert_id) WHERE id = sqlc.arg(id);
+
+-- name: SetPaneSendMessage :exec
+UPDATE pane_sends SET message = sqlc.arg(message) WHERE id = sqlc.arg(id);
