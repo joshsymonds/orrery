@@ -200,7 +200,9 @@ func mayTakeLocked(open *take, kind fleetv1.WorkKind) bool {
 // to send an item and a cancel of it, which also reads under k.mu, cannot both settle it: the claim marks each item taken before
 // a cancel can see it. An item that an unsettled cancel names waits, as does an item a behind host may not take. An item the
 // write leaves out, because a Result settled it in the meantime, counts as handled, and is added to handled without a send.
-// It claims nothing once open has ended.
+// It claims nothing once open has ended. A cursor write does not wait for mu, so a cursor that Keeper.Cursor replaces before the
+// claim is claimed with its newest body, which the claim reads inside its write and returns for the send; a cursor put after the
+// claim finds its predecessor taken, so it is a new item, which the Take wakes for and sends.
 func (k *Keeper) claimQueued(
 	ctx context.Context,
 	host string,
