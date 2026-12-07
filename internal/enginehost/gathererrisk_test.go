@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -244,4 +245,84 @@ func TestGathererRiskFailedStartIsRetriedOnTheTimer(t *testing.T) {
 	if err != nil || len(flow.Underway.Unserved) != 0 {
 		t.Fatalf("unserved after the retried start = %+v, %v; want none", flow.Underway.Unserved, err)
 	}
+}
+
+// gathererRiskBrief returns a brief a gatherer's judge bar names: id, a run of R1 in phase red at gathererDeliversCommit.
+func gathererRiskBrief(id string) store.EvidenceRun {
+	return store.EvidenceRun{
+		ID: id, Item: "R1", Phase: evidence.PhaseRed, Revision: gathererDeliversCommit,
+		Spec: evidence.Item{Capture: []string{"go", "test", "./..."}, Conclusion: "the parser rejects a bad flag"},
+	}
+}
+
+// gathererRiskJudged returns a step loop fixture of a gatherer step, labeled with the gatherer's task, whose judge bar
+// is GathererJudgeBar over bar and whose Haiku judge is haiku.
+func gathererRiskJudged(t *testing.T, haiku haikuCaller, bar *gathererDeliversBar) *stepLoopFixture {
+	t.Helper()
+	judgeBar := GathererJudgeBar(bar)
+	return newJudgeLoopFixture(t, haiku, func(cfg *stepRunConfig) {
+		cfg.task = gathererTask
+		cfg.judgeBar = func(ctx context.Context) ([]string, error) {
+			return judgeBar(ctx, stepLoopID, gathererTask)
+		}
+	})
+}
+
+// gathererRiskThreeUnmet returns done three times to the gatherer of f, and checks that the judge sent the first two
+// back with reasons first and second and the gatherer's send-back text, and ended the step goal_unmet at the third,
+// whose reason is second again.
+func gathererRiskThreeUnmet(t *testing.T, f *stepLoopFixture, first, second string) {
+	t.Helper()
+	_, done := f.start(t)
+	f.run.Return(judgeLoopDone("first"))
+	f.run.Return(judgeLoopDone("second"))
+	f.run.Return(judgeLoopDone("third"))
+	waitRunEnd(t, done)
+
+	row := f.row(t)
+	if row.End != judgeLoopEndGoalUnmet || row.Reason != second {
+		t.Fatalf("end = %q reason %q, want goal_unmet with the repeated reason %q", row.End, row.Reason, second)
+	}
+	if len(row.Verdicts) != 3 {
+		t.Fatalf("stored %d verdicts, want 3: %+v", len(row.Verdicts), row.Verdicts)
+	}
+	judgeLoopCheckVerdict(t, row.Verdicts[0], 1, "unmet", first, "continue")
+	judgeLoopCheckVerdict(t, row.Verdicts[1], 2, "unmet", second, "continue")
+	judgeLoopCheckVerdict(t, row.Verdicts[2], 3, "unmet", second, "end")
+	continued := f.sessions.continuedTexts()
+	if len(continued) != 2 || !strings.Contains(continued[0], first) || !strings.Contains(continued[1], second) ||
+		!strings.HasSuffix(continued[1], judgeLoopContinueGatherer) {
+		t.Fatalf("Continue texts = %q, want the first two reasons, each with the gatherer's send-back", continued)
+	}
+}
+
+// TestGathererRiskJudgeEndsTheGathererOnlyWhenNothingMoved has a gatherer return done three times while its judge finds
+// each return unmet. A second verdict that differs from the first, a bar naming another brief or, with no bar, a
+// Haiku reason that differs, sends it back, since something moved; the third, the same as the second, ends it
+// goal_unmet. No count ends it.
+func TestGathererRiskJudgeEndsTheGathererOnlyWhenNothingMoved(t *testing.T) {
+	t.Parallel()
+	t.Run("a bar naming another brief, then the same bar", func(t *testing.T) {
+		t.Parallel()
+		briefA, briefB := gathererRiskBrief("brief-a"), gathererRiskBrief("brief-b")
+		bar := &gathererDeliversBar{answers: [][]store.EvidenceRun{{briefA}, {briefB}, {briefB}}}
+		haiku := &judgeLoopHaiku{}
+		f := gathererRiskJudged(t, haiku, bar)
+
+		gathererRiskThreeUnmet(t, f,
+			strings.Join(gathererBarLines([]store.EvidenceRun{briefA}), "\n"),
+			strings.Join(gathererBarLines([]store.EvidenceRun{briefB}), "\n"))
+		if calls := haiku.callInputs(); len(calls) != 0 {
+			t.Fatalf("Haiku judge called %d times, want none while a bar holds", len(calls))
+		}
+	})
+	t.Run("no bar, a Haiku reason that differs, then the same reason", func(t *testing.T) {
+		t.Parallel()
+		first, second := "the note names no capture", "the note does not say why brief-b was left"
+		bar := &gathererDeliversBar{answers: [][]store.EvidenceRun{nil}}
+		haiku := &judgeLoopHaiku{replies: []judgeLoopReply{
+			judgeLoopVerdict("unmet", first), judgeLoopVerdict("unmet", second), judgeLoopVerdict("unmet", second),
+		}}
+		gathererRiskThreeUnmet(t, gathererRiskJudged(t, haiku, bar), first, second)
+	})
 }
