@@ -253,13 +253,14 @@ func recordedRunOf(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.Pr
 // GateHistory returns the runs of kind step gate or node check in q.Repository that exited 0 and were not killed, whose
 // command key is q.CommandKey, whose epic is not q.Epic, and whose machine (its reported machine, else its host) is
 // q.Machine, newest first by end, at most q.Limit, each with its tests.
-func (s *Store) GateHistory(ctx context.Context, q GateHistoryQuery) ([]RecordedRun, error) {
+func (s *Store) GateHistory(ctx context.Context, query GateHistoryQuery) ([]RecordedRun, error) {
 	queries := sqlcgen.New(s.read)
 	rows, err := queries.GateHistory(ctx, sqlcgen.GateHistoryParams{
-		Repository: q.Repository, Epic: q.Epic, CommandKey: q.CommandKey, Machine: q.Machine, MaxRuns: int64(q.Limit),
+		Repository: query.Repository, Epic: query.Epic, CommandKey: query.CommandKey, Machine: query.Machine,
+		MaxRuns: int64(query.Limit),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list gate history of %q in %q: %w", q.CommandKey, q.Repository, err)
+		return nil, fmt.Errorf("list gate history of %q in %q: %w", query.CommandKey, query.Repository, err)
 	}
 	history := make([]RecordedRun, 0, len(rows))
 	for _, row := range rows {
