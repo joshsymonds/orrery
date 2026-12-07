@@ -77,14 +77,25 @@ const (
 	routingGatherer    = "orrery-evidence"
 )
 
-// routingReleaseGuard bounds the wait for the release of the epic on b. A passing run releases it in seconds, under the
-// race detector and a loaded gate box included, so the guard never elapses in one; a flow that stops fails the test with
-// the epic's state within the guard, not after the timeout's panic.
-const routingReleaseGuard = 2 * time.Minute
+// routingGuardReserve is how long before the test binary's own timeout the fixture's waits give up, so a wait that never
+// ends fails the test with what it waited on, the flow's state or the shutdown phase, before the timeout's panic ends the
+// binary. A fixed bound of its own could end a passing run: a release takes seconds on an idle machine, and took more
+// than two minutes at a load of nine times the cores.
+const routingGuardReserve = 30 * time.Second
 
-// routingStopGuard bounds the fixture's shutdown of orreryd. A passing shutdown returns in seconds, so the guard never
-// elapses in one; a shutdown phase that waits on a host fails the test naming the wait, not the timeout's panic.
-const routingStopGuard = time.Minute
+// routingGuard returns the channel that receives once the test binary's timeout is routingGuardReserve away, and the
+// stop of its timer. A run that reaches it would be ended by the binary's timeout all the same, so the guard never
+// elapses in a passing run, however loaded the machine. A binary run with no timeout has no guard, and its channel never
+// receives.
+func routingGuard(t *testing.T) (<-chan time.Time, func()) {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	if !ok {
+		return nil, func() {}
+	}
+	timer := time.NewTimer(max(time.Until(deadline)-routingGuardReserve, 0))
+	return timer.C, func() { timer.Stop() }
+}
 
 // routingRelayListen is the --relay-listen of the routing fixture's controller: a free loopback port, which the relay's own
 // bind picks, so no other listener can take the port between a choice and the bind, as one did while packages ran in
@@ -812,20 +823,25 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 }
 
 // stopHost stops orreryd's sessions as a signal does, after its context has ended, and fails the test when the shutdown
-// has not returned by routingStopGuard: a phase that waits on host work the hosts can no longer reach holds it.
+// has not returned by the fixture's guard (see routingGuard): a phase that waits on host work the hosts can no longer
+// reach holds it.
 func (f *routingFixture) stopHost(t *testing.T, host *sessionHost) {
 	t.Helper()
 	stopped := make(chan error, 1)
 	go func() { stopped <- host.stop() }()
-	guard := time.NewTimer(routingStopGuard)
-	defer guard.Stop()
+	guard, stopGuard := routingGuard(t)
+	defer stopGuard()
 	select {
 	case err := <-stopped:
 		if err != nil {
 			t.Errorf("stop sessions: %v", err)
 		}
-	case <-guard.C:
-		t.Errorf("orreryd's shutdown did not return within %s: a shutdown phase waits on host work", routingStopGuard)
+	case <-guard:
+		t.Errorf(
+			"orreryd's shutdown had not returned with the test binary's timeout %s away: a shutdown phase waits on "+
+				"host work",
+			routingGuardReserve,
+		)
 	}
 }
 
@@ -1063,17 +1079,23 @@ func (f *routingFixture) answerPlanner(ctx context.Context) error {
 }
 
 // awaitRelease waits until the epic on host b is released. A flow loop that ends first, and a release that has not come
-// by routingReleaseGuard, fail the test with the epic's state, so a flow that stops names what it stopped on.
+// by the fixture's guard (see routingGuard), fail the test with the epic's state, so a flow that stops names what it
+// stopped on.
 func (f *routingFixture) awaitRelease(t *testing.T) {
 	t.Helper()
-	guard := time.NewTimer(routingReleaseGuard)
-	defer guard.Stop()
+	guard, stopGuard := routingGuard(t)
+	defer stopGuard()
 	select {
 	case <-f.ended:
 	case <-f.host.flowDone:
 		t.Fatalf("the flow loop ended before epic %s was released\n%s", routingEpic, f.flowState(t))
-	case <-guard.C:
-		t.Fatalf("epic %s was not released within %s\n%s", routingEpic, routingReleaseGuard, f.flowState(t))
+	case <-guard:
+		t.Fatalf(
+			"epic %s was not released with the test binary's timeout %s away\n%s",
+			routingEpic,
+			routingGuardReserve,
+			f.flowState(t),
+		)
 	}
 }
 
@@ -1439,7 +1461,7 @@ func routingTouches(calls []hostexectest.Call, dir string) bool {
 // TestRemoteRoutingStopsWhileStepsEnd checks that orreryd's shutdown returns when it comes as the epic on b is released,
 // while the steps that b ran are still ending. A step's end removes its worktree on b, and b reaches orreryd only through
 // the relay, so the relay must still serve b's Take until the steps are done. The fixture's cleanup stops orreryd under
-// routingStopGuard.
+// the fixture's guard.
 func TestRemoteRoutingStopsWhileStepsEnd(t *testing.T) {
 	f := newRoutingFixture(t)
 	f.awaitRelease(t)
