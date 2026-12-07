@@ -6,9 +6,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
@@ -53,10 +55,55 @@ func NewLiveRuns(report func(grant, machine string)) *LiveRuns {
 }
 
 // Live returns the live run that holds grant, and whether one does. It reads the run's newest output and its key lines
-// as they stand when the call is made.
-func (*LiveRuns) Live(_ context.Context, _ string) (LiveRun, bool) {
-	// Stub: no run is live until the exceptional-run watch is built.
-	return LiveRun{}, false
+// as they stand when the call is made, from the live file in the run's holder directory. A grant no gate registered is
+// not live. A live file that is missing, or that fails to read or parse, is logged unless it is missing, and the run is
+// live with no output.
+func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
+	if l == nil {
+		return LiveRun{}, false
+	}
+	l.mu.Lock()
+	entry, ok := l.runs[grant]
+	var run LiveRun
+	var exec hostexec.Host
+	if ok {
+		run = entry.LiveRun
+		exec = entry.exec
+	}
+	l.mu.Unlock()
+	if !ok {
+		return LiveRun{}, false
+	}
+	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
+	defer cancel()
+	data, err := exec.ReadFile(readCtx, filepath.Join(run.Dir, holder.LiveFileName))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			slog.WarnContext(ctx, "live run output not read", "dir", run.Dir, "err", err)
+		}
+		return run, true
+	}
+	live, err := holder.ParseLive(data)
+	if err != nil {
+		slog.WarnContext(ctx, "live run output not parsed", "dir", run.Dir, "err", err)
+		return run, true
+	}
+	run.Newest = liveNewest(live)
+	run.KeyLines = live.KeyLines
+	return run, true
+}
+
+// liveNewest returns the newest output of live: its stdout tail, then its stderr tail, each headed by a line that names
+// its stream. A tail that is empty is left out with its header.
+func liveNewest(live holder.LiveOutput) string {
+	var sections []string
+	if live.Stdout != "" {
+		sections = append(sections, "stdout:\n"+live.Stdout)
+	}
+	if live.Stderr != "" {
+		sections = append(sections, "stderr:\n"+live.Stderr)
+	}
+	return strings.Join(sections, "\n")
 }
 
 // watchLive registers the gate of grant, which runs on host, named hostName, in its holder directory dir, with run.Live
