@@ -24,7 +24,7 @@ const liveTailBytes = 8 << 10
 type LiveOutput struct {
 	Stdout   string    `json:"stdout"`
 	Stderr   string    `json:"stderr"`
-	KeyLines []string  `json:"key_lines"`
+	KeyLines []string  `json:"keyLines"`
 	At       time.Time `json:"at"`
 }
 

@@ -100,7 +100,8 @@ func TestExceptionalRunWakesHolderWritesLiveOutput(t *testing.T) {
 			break
 		}
 		if elapsed == liveTestDeadline {
-			t.Fatalf("%s = %+v after %v of ticks, want the child's stdout, stderr and key line", LiveFileName, live, elapsed)
+			t.Fatalf("%s = %+v after %v of ticks, want the child's stdout, stderr and key line",
+				LiveFileName, live, elapsed)
 		}
 		tickHolder(t, clock)
 	}
@@ -113,7 +114,7 @@ func TestExceptionalRunWakesHolderWritesLiveOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open the release FIFO: %v", err)
 	}
-	if _, err = openRelease.Write([]byte("go\n")); err != nil {
+	if _, err = openRelease.WriteString("go\n"); err != nil {
 		t.Fatalf("release the child: %v", err)
 	}
 	if err = openRelease.Close(); err != nil {
@@ -154,7 +155,8 @@ func TestExceptionalRunWakesHolderWritesNoLiveOutputForNonGate(t *testing.T) {
 	for elapsed := time.Duration(0); elapsed < liveTestDeadline; elapsed += time.Second {
 		tickHolder(t, clock)
 		if _, found := readLive(t, cfg.Dir); found {
-			t.Fatalf("%s written after %v of ticks for a child that is not a gate, want none", LiveFileName, elapsed+time.Second)
+			t.Fatalf("%s written after %v of ticks for a child that is not a gate, want none",
+				LiveFileName, elapsed+time.Second)
 		}
 	}
 	requireRunning(t, run)
