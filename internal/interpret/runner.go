@@ -723,7 +723,10 @@ func (r *Runner) decide(
 		}
 	}
 	if r.reviewers != nil {
-		rows.Reviewers = r.reviewers.Epic(read.Epic)
+		rows.Reviewers, err = reviewersWithCost(r.reviewers.Epic(read.Epic), read.Review)
+		if err != nil {
+			return store.EpicFlow{}, nil, false, fmt.Errorf("reviewers of epic %s: %w", epic, err)
+		}
 	}
 	return read, Decide(flow, rows, r.kinds), true, nil
 }
