@@ -128,7 +128,8 @@ func TestInboxBatchStoreSettlesInOneWrite(t *testing.T) {
 			t.Fatalf("WorkItem %d: %v", id, err)
 		}
 		if !held || !item.Settled.Equal(settledAt) || string(item.Result) != "result" {
-			t.Fatalf("item %d after its settle = %+v held %t, want settled at %v with its result", id, item, held, settledAt)
+			t.Fatalf("item %d after its settle = %+v held %t, want settled at %v with its result",
+				id, item, held, settledAt)
 		}
 	}
 	if got := results[len(ids)]; got.Settled || got.Item.ID != 0 || got.Item.Host != "" {
