@@ -1827,6 +1827,13 @@ ON CONFLICT (epic, step) DO NOTHING;
 -- name: ListEpicReviewHolds :many
 SELECT * FROM epic_review_holds WHERE epic = ? ORDER BY step;
 
+-- name: UpsertEpicReviewSlowdowns :exec
+INSERT INTO epic_review_slowdowns (epic, revision, slowdowns) VALUES (?, ?, ?)
+ON CONFLICT (epic) DO UPDATE SET revision = excluded.revision, slowdowns = excluded.slowdowns;
+
+-- name: GetEpicReviewSlowdowns :one
+SELECT * FROM epic_review_slowdowns WHERE epic = ?;
+
 -- name: FreezeEpicNodeRun :execrows
 UPDATE epic_node_runs SET revision = ?
 WHERE epic = ? AND path = ? AND attempt = ? AND state = 'running' AND revision = '';
@@ -2953,6 +2960,19 @@ INSERT INTO process_run_tests (run, name, package, duration_usec, outcome) VALUE
 
 -- name: ListProcessRunTests :many
 SELECT * FROM process_run_tests WHERE run = ? ORDER BY duration_usec DESC, name;
+
+-- name: GateHistory :many
+SELECT * FROM process_runs
+WHERE repository = sqlc.arg(repository) AND kind IN ('step gate', 'node check') AND exit = 0
+    AND COALESCE(killed, 0) = 0 AND epic <> sqlc.arg(epic) AND command_key = sqlc.arg(command_key)
+    AND CASE WHEN machine <> '' THEN machine ELSE host END = sqlc.arg(machine)
+ORDER BY ended DESC, id DESC
+LIMIT sqlc.arg(max_runs);
+
+-- name: GetCheckRun :one
+SELECT * FROM process_runs WHERE output = sqlc.arg(output)
+ORDER BY COALESCE(ended, started) DESC, id DESC
+LIMIT 1;
 
 -- name: ExpectedGateCost :one
 SELECT cpu_usec, peak_bytes, run_usec FROM process_runs

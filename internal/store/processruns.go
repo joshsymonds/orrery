@@ -214,9 +214,18 @@ func (s *Store) ProcessRun(ctx context.Context, id int64) (ProcessRun, []Process
 	if err != nil {
 		return ProcessRun{}, nil, err
 	}
+	tests, err := processRunTests(ctx, queries, id)
+	if err != nil {
+		return ProcessRun{}, nil, err
+	}
+	return run, tests, nil
+}
+
+// processRunTests returns the tests the process run with the id given ran, longest first, as queries read them.
+func processRunTests(ctx context.Context, queries *sqlcgen.Queries, id int64) ([]ProcessRunTest, error) {
 	rows, err := queries.ListProcessRunTests(ctx, id)
 	if err != nil {
-		return ProcessRun{}, nil, fmt.Errorf("list tests of process run %d: %w", id, err)
+		return nil, fmt.Errorf("list tests of process run %d: %w", id, err)
 	}
 	tests := make([]ProcessRunTest, 0, len(rows))
 	for _, test := range rows {
@@ -225,21 +234,61 @@ func (s *Store) ProcessRun(ctx context.Context, id int64) (ProcessRun, []Process
 			Outcome: test.Outcome,
 		})
 	}
-	return run, tests, nil
+	return tests, nil
+}
+
+// recordedRunOf reads a process_runs row with the tests it ran, as queries read them.
+func recordedRunOf(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ProcessRun) (RecordedRun, error) {
+	run, err := processRunOf(row)
+	if err != nil {
+		return RecordedRun{}, err
+	}
+	tests, err := processRunTests(ctx, queries, row.ID)
+	if err != nil {
+		return RecordedRun{}, err
+	}
+	return RecordedRun{Run: run, Tests: tests}, nil
 }
 
 // GateHistory returns the runs of kind step gate or node check in q.Repository that exited 0 and were not killed, whose
 // command key is q.CommandKey, whose epic is not q.Epic, and whose machine (its reported machine, else its host) is
 // q.Machine, newest first by end, at most q.Limit, each with its tests.
-func (s *Store) GateHistory(_ context.Context, _ GateHistoryQuery) ([]RecordedRun, error) {
-	return nil, errors.New("not built")
+func (s *Store) GateHistory(ctx context.Context, q GateHistoryQuery) ([]RecordedRun, error) {
+	queries := sqlcgen.New(s.read)
+	rows, err := queries.GateHistory(ctx, sqlcgen.GateHistoryParams{
+		Repository: q.Repository, Epic: q.Epic, CommandKey: q.CommandKey, Machine: q.Machine, MaxRuns: int64(q.Limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list gate history of %q in %q: %w", q.CommandKey, q.Repository, err)
+	}
+	history := make([]RecordedRun, 0, len(rows))
+	for _, row := range rows {
+		run, readErr := recordedRunOf(ctx, queries, row)
+		if readErr != nil {
+			return nil, readErr
+		}
+		history = append(history, run)
+	}
+	return history, nil
 }
 
 // CheckRun returns the process run that the node check with id check entered, which is the run whose output is
 // "node check <id>" (internal/enginehost/nodecheck.go:458-460 sets that output), the newest when there are several, with
 // its tests. It returns false when there is none.
-func (s *Store) CheckRun(_ context.Context, _ string) (RecordedRun, bool, error) {
-	return RecordedRun{}, false, errors.New("not built")
+func (s *Store) CheckRun(ctx context.Context, check string) (RecordedRun, bool, error) {
+	queries := sqlcgen.New(s.read)
+	row, err := queries.GetCheckRun(ctx, "node check "+check)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RecordedRun{}, false, nil
+	}
+	if err != nil {
+		return RecordedRun{}, false, fmt.Errorf("read run of node check %s: %w", check, err)
+	}
+	run, err := recordedRunOf(ctx, queries, row)
+	if err != nil {
+		return RecordedRun{}, false, err
+	}
+	return run, true, nil
 }
 
 // processRunOf reads a process_runs row as a ProcessRun. An argv stored as [] reads as nil, and a NULL column as nil or
