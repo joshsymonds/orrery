@@ -571,13 +571,13 @@ func (r *Router) reraise(ctx context.Context, ent *entry) {
 // raiseAlert hands a to the Inbox. The Inbox calls settled once it has settled the alert, which deletes ent's raised
 // row: the alert is the record from then on. A failed raise is logged and leaves ent raised, so the next start raises
 // it again under the same id.
-func (r *Router) raiseAlert(ctx context.Context, ent *entry, a alertinbox.Alert) {
+func (r *Router) raiseAlert(ctx context.Context, ent *entry, alert alertinbox.Alert) {
 	settled := func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.settleLocked(ent)
 	}
-	if err := r.cfg.Inbox.Raise(ctx, a, settled); err != nil {
+	if err := r.cfg.Inbox.Raise(ctx, alert, settled); err != nil {
 		r.cfg.Logger.ErrorContext(ctx, "raise alert", "key", ent.n.Key, "error", err)
 	}
 }
