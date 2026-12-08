@@ -186,7 +186,8 @@ func TestPendingWorkRecordPassUnregisteredKindStaysOwed(t *testing.T) {
 		t.Fatalf("Pass error = %v, want an error naming kind %s", err, passUnknown)
 	}
 	if len(sent.deliver) != 1 || sent.deliver[0].PromptID != passEventOther {
-		t.Errorf("deliveries = %+v, want only the registered row %s sent past the unregistered one", sent.deliver, passEventOther)
+		t.Errorf("deliveries = %+v, want only the registered row %s sent past the unregistered one",
+			sent.deliver, passEventOther)
 	}
 	owed, owedErr := rows.OwedWork(t.Context())
 	if owedErr != nil {
@@ -197,23 +198,25 @@ func TestPendingWorkRecordPassUnregisteredKindStaysOwed(t *testing.T) {
 	}
 }
 
-// TestPendingWorkRecordPassStepKindRendersStepEnd checks that the end of a step, owed to its step caller, is sent to the
-// caller as the step_end block of the step that StepWorkKind renders, through the step's prompt, and marked.
+// TestPendingWorkRecordPassStepKindRendersStepEnd checks that the end of a step, owed to its step caller, is sent to
+// the caller as the step_end block of the step that StepWorkKind renders, through the step's prompt, and marked.
 func TestPendingWorkRecordPassStepKindRendersStepEnd(t *testing.T) {
 	steps := fakeStepRows{rows: map[string]store.StepRow{passStepWork: {
 		ID: passStepWork, Agent: "implementer", Result: "all green", End: "done", Status: "passed", Reason: "gate green",
 	}}}
-	row := passEndedRow(passStepCaller, store.KindStep, "step", passStepWork, stepEventPrefix+passStepWork)
+	stepKind := StepWorkKind(steps)
+	row := passEndedRow(passStepCaller, store.KindStep, stepKind.Name, passStepWork, stepEventPrefix+passStepWork)
 	rows := newFakeOwedStore(row)
 	var sent passDeliveries
 	pass := NewPendingWorkEvents(PendingWorkEventsConfig{
-		Store: rows, Sender: newPassSender(t, &sent, rows), Kinds: []WorkKind{StepWorkKind(steps)},
+		Store: rows, Sender: newPassSender(t, &sent, rows), Kinds: []WorkKind{stepKind},
 	})
 
 	if err := pass.Pass(t.Context()); err != nil {
 		t.Fatalf("Pass: %v", err)
 	}
-	want := "<orrery-event kind=\"step_end\" id=\"step:step-invented\" agent=\"implementer\" end=\"done\" status=\"passed\">\n" +
+	want := "<orrery-event kind=\"step_end\" id=\"step:step-invented\" agent=\"implementer\" " +
+		"end=\"done\" status=\"passed\">\n" +
 		"Return: all green\n" +
 		"Not shown: none\n" +
 		"Reason: gate green\n" +

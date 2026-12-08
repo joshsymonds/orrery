@@ -12,11 +12,11 @@ type StepRowStore interface {
 	Step(ctx context.Context, id string) (store.StepRow, error)
 }
 
-// StepWorkKind returns the WorkKind "step". Its work is the id of a step, and its EndBlock is the step_end block of that
-// step, as StepCallerEvents renders it (see store.StepEndBlock).
+// StepWorkKind returns the WorkKind of a step, named as the step kind dueKindStep names. Its work is the id of a step,
+// and its EndBlock is the step_end block of that step, as StepCallerEvents renders it (see store.StepEndBlock).
 func StepWorkKind(steps StepRowStore) WorkKind {
 	return WorkKind{
-		Name: "step",
+		Name: dueKindStep,
 		EndBlock: func(ctx context.Context, work store.PendingWork) (string, error) {
 			step, err := steps.Step(ctx, work.Work)
 			if err != nil {
