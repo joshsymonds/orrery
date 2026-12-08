@@ -23,6 +23,25 @@ const (
 	epicResentLine = `{"time":1700000000,"host":"synthetic-host","epic":"synthetic-epic","state":"waiting","route":"phone","reason":"resent after restart"}`
 )
 
+// newEpicRouter returns a Router on the phone path, wired to f with rebuilds, that is closed when the test ends. Its
+// store-call bound never fires.
+func newEpicRouter(t *testing.T, f *fake, rebuilds map[string]route.Rebuild) *route.Router {
+	t.Helper()
+	r := route.New(route.Config{
+		Host:       testHost,
+		Now:        f.Now,
+		After:      f.After,
+		Desk:       f,
+		Phone:      f,
+		Subscribed: f.Subscribed,
+		Log:        f,
+		Rebuild:    rebuilds,
+		StoreAfter: storeBoundNever,
+	})
+	t.Cleanup(r.Close)
+	return r
+}
+
 // epicNotice is a sourced notice keyed by testEpic, with no pane or session. Its desk and push builds succeed.
 func epicNotice() route.Notice {
 	return route.Notice{
@@ -81,7 +100,7 @@ func TestEpicNoticeWritesLineNamingEpicAndStoresRow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openStore(t, path)
 	f := newFake()
-	r := newRestartRouter(t, f, nil)
+	r := newEpicRouter(t, f, nil)
 	r.Attach(ctx, s)
 
 	r.Notify(ctx, epicNotice())
@@ -102,7 +121,7 @@ func TestEpicNoticeSurvivesRestartUnderItsEpic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openStore(t, path)
 	first := newFake()
-	r1 := newRestartRouter(t, first, nil)
+	r1 := newEpicRouter(t, first, nil)
 	r1.Attach(ctx, s)
 	r1.Notify(ctx, epicNotice())
 	r1.Wait()
@@ -110,7 +129,8 @@ func TestEpicNoticeSurvivesRestartUnderItsEpic(t *testing.T) {
 
 	restarted := newFake()
 	rebuilds := map[string]route.Rebuild{testSourceKind: rebuildAs(epicNotice())}
-	r2 := restoreAt(t, restarted, rebuilds, reopened)
+	r2 := newEpicRouter(t, restarted, rebuilds)
+	r2.Attach(ctx, reopened)
 	r2.Wait()
 
 	checkOnlyLine(t, linesOf(restarted), epicResentLine)
