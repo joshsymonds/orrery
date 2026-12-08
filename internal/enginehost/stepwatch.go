@@ -280,10 +280,10 @@ func (w *stepWatch) event(at time.Time, ev session.Event) {
 	case session.ToolCallStarted:
 		w.calls.start(at, evt.ToolUseID, evt.Name, evt.ParentToolUseID)
 	case session.Block:
-		switch evt.Kind {
-		case session.BlockToolCall:
+		if evt.Kind == session.BlockToolCall {
 			w.calls.input(at, evt.ToolUseID, evt.ParentToolUseID, string(evt.Input))
-		case session.BlockToolResult:
+		}
+		if evt.Kind == session.BlockToolResult {
 			if run, ended := w.calls.finish(at, evt.ToolUseID, evt.ParentToolUseID, evt.IsError); ended {
 				w.keepTool(run)
 			}
@@ -491,7 +491,9 @@ func (w *stepWatch) keepTool(run callRun) {
 	if run.counted <= watchToolLong {
 		return
 	}
-	w.tools = append(w.tools, watchToolRun{label: watchToolLabel(run.tool, run.input), duration: run.counted, end: run.end})
+	w.tools = append(w.tools, watchToolRun{
+		label: watchToolLabel(run.tool, run.input), duration: run.counted, end: run.end,
+	})
 	if len(w.tools) > watchToolsLen {
 		w.tools = w.tools[len(w.tools)-watchToolsLen:]
 	}

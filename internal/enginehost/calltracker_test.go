@@ -29,7 +29,8 @@ func TestCallTrackerBlockedTimeAndLongestCall(t *testing.T) {
 		t.Fatal("the turn had main-conversation calls, but reported none")
 	}
 	if turn.blocked != 480*time.Second {
-		t.Errorf("blocked = %s, want 8m0s: the 7-minute Bash call and the 1-minute Read run one after the other", turn.blocked)
+		t.Errorf("blocked = %s, want 8m0s: the 7-minute Bash call and the 1-minute Read run one after the other",
+			turn.blocked)
 	}
 	longest := turn.longest
 	if longest.id != "bash" || longest.tool != implementerBashTool {
