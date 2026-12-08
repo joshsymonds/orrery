@@ -190,7 +190,7 @@ class OrreryClientNoticesTest {
             server.fail(NOTICES_SEEN, Code.NOT_FOUND, "no such notice")
 
             val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).paneNoticeSeen("%7")
+                OrreryClient(server.baseUrl).noticeRowSeen(rowOf(pane = "%7"))
             }
 
             assertEquals(Code.NOT_FOUND, error.code)
@@ -202,7 +202,7 @@ class OrreryClientNoticesTest {
         FakeOrreryServer().use { server ->
             server.respond(NOTICES_SEEN, NoticesSeenResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).paneNoticeSeen("%7")
+            OrreryClient(server.baseUrl).noticeRowSeen(rowOf(pane = "%7"))
 
             val request = server.requests.single()
             assertNoticesRequest(NOTICES_SEEN, request)
@@ -218,7 +218,7 @@ class OrreryClientNoticesTest {
         FakeOrreryServer().use { server ->
             server.respond(NOTICES_SEEN, NoticesSeenResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).sessionNoticeSeen("example-session-1")
+            OrreryClient(server.baseUrl).noticeRowSeen(rowOf(session = "example-session-1"))
 
             val request = server.requests.single()
             assertNoticesRequest(NOTICES_SEEN, request)
@@ -307,6 +307,21 @@ class OrreryClientNoticesTest {
             )
         }
     }
+
+    /** The notice row of the one pane or session named, as the notice history holds it; the other fields are empty. */
+    private fun rowOf(pane: String = "", session: String = ""): NoticeRow = NoticeRow(
+        pane = pane,
+        session = session,
+        epic = "",
+        alert = "",
+        state = "",
+        title = "",
+        body = "",
+        blockKind = "",
+        blockRef = "",
+        time = 0L,
+        read = false,
+    )
 
     private fun assertNoticesRequest(procedure: String, request: RecordedRequest) {
         assertEquals("POST", request.method)

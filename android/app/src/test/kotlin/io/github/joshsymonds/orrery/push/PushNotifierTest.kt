@@ -763,6 +763,64 @@ class PushNotifierTest {
         assertEquals(1, shadowOf(manager).allNotifications.size)
     }
 
+    @Test
+    fun alertNoticeContentIntentCarriesItsAlertId() {
+        notifier.show(idleEvent.copy(id = "alert-7"))
+
+        val intent = intentOf(posted(notificationId(host, pane)).contentIntent)
+        assertEquals(MainActivity::class.java.name, intent.component?.className)
+        assertEquals("alert-7", intent.getStringExtra(EXTRA_ALERT_ID))
+    }
+
+    @Test
+    fun alertNoticeDeleteIntentBroadcastsItsAlertIdToAlertSeenReceiver() {
+        notifier.show(idleEvent.copy(id = "alert-7"))
+
+        val intent = intentOf(checkNotNull(posted(notificationId(host, pane)).deleteIntent))
+        assertEquals(AlertSeenReceiver::class.java.name, intent.component?.className)
+        assertEquals("alert-7", intent.getStringExtra(EXTRA_ALERT_ID))
+    }
+
+    @Test
+    fun noticeWithoutAlertIdHasNoDeleteIntent() {
+        notifier.show(idleEvent)
+
+        assertNull(posted(notificationId(host, pane)).deleteIntent)
+    }
+
+    @Test
+    fun paneAnswersAndReplyOfAlertNoticeCarryItsAlertId() {
+        notifier.show(questionEvent.copy(question = askStored, options = listOf("Yes, once", "Always"), id = "alert-7"))
+
+        val actions = posted(notificationId(host, pane)).actions.orEmpty()
+        assertEquals(listOf("Yes, once", "Always", "Reply"), titlesOf(actions))
+        actions.forEach { assertEquals("alert-7", intentOf(it.actionIntent).getStringExtra(EXTRA_ALERT_ID)) }
+    }
+
+    @Test
+    fun sessionAnswersAndReplyOfAlertNoticeCarryItsAlertId() {
+        notifier.show(
+            idleEvent.copy(pane = "", session = "sess-1", options = listOf("Allow", "Deny"), request = "req-synthetic", id = "alert-7"),
+        )
+
+        val actions = posted(notificationId(host, "sess-1")).actions.orEmpty()
+        assertEquals(listOf("Allow", "Deny", "Reply"), titlesOf(actions))
+        actions.forEach { assertEquals("alert-7", intentOf(it.actionIntent).getStringExtra(EXTRA_ALERT_ID)) }
+    }
+
+    @Test
+    fun resultOfAlertNoticeKeepsItsAlertIdAndDeleteIntent() {
+        notifier.show(questionEvent.copy(id = "alert-7"))
+
+        notifier.showResult(notificationId(host, pane), "orrery-demo: not sent", "Your reply did not reach the server.")
+
+        val notification = posted(notificationId(host, pane))
+        assertEquals("alert-7", notification.extras.getString(EXTRA_ALERT_ID))
+        val intent = intentOf(checkNotNull(notification.deleteIntent))
+        assertEquals(AlertSeenReceiver::class.java.name, intent.component?.className)
+        assertEquals("alert-7", intent.getStringExtra(EXTRA_ALERT_ID))
+    }
+
     private fun alertOf(id: String, key: String): InboxAlert = InboxAlert(
         id = id,
         key = key,
