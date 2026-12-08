@@ -41,9 +41,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.Conversation
 import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.ConversationAck
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
@@ -221,9 +223,10 @@ internal fun PaneScreen(
     var held by remember(paneId, host) { mutableStateOf<StreamedConversation?>(null) }
     val refreshRequests = remember(paneId, host) { Channel<Unit>(Channel.CONFLATED) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val streams = LocalLiveStreams.current
     val scope = rememberCoroutineScope()
 
-    DisposableEffect(paneId, host, lifecycle) {
+    DisposableEffect(paneId, host, lifecycle, streams) {
         var poller: Job? = null
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -255,6 +258,16 @@ internal fun PaneScreen(
                                                     nowSeconds = clock()
                                                     val next = held.applyDelta(delta)
                                                     held = next
+                                                    // The position the stream now holds, which the live streams ack, named by the pane and the host it runs on.
+                                                    streams?.conversationRead(
+                                                        ConversationAck(
+                                                            pane = paneId,
+                                                            host = next.pane?.host.orEmpty().ifEmpty { host }.ifEmpty { servingHost },
+                                                            session = "",
+                                                            transcript = next.transcript,
+                                                            seq = next.seq,
+                                                        ),
+                                                    )
                                                     // Forgotten here, in the write that holds the delta, so a prompt the stream trims later cannot bring it back.
                                                     sentTexts = unsentTexts(sentTexts, next.conversation.items, queued = emptyList())
                                                     pane = next.pane

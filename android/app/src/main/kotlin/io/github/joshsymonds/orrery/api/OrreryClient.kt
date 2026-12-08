@@ -338,6 +338,9 @@ data class SessionMark(
     val context: ConversationContext? = null,
 )
 
+/** One Sessions.List answer: every tracked session's [marks], and the newest event [seq] the sessions reflect. */
+class SessionList(val marks: List<SessionMark>, val seq: Long)
+
 data class PaneTool(val id: String, val name: String, val input: String, val start: Long)
 
 fun Pane.currentTool(): PaneTool? {
@@ -1448,21 +1451,32 @@ class OrreryClient(
     /**
      * Every tracked session with its archived and ended marks. A server with no session list gives an empty list.
      */
-    fun sessionMarks(): List<SessionMark> {
-        val sessions = absentAsEmpty {
-            call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }.sessionsList
+    fun sessionMarks(): List<SessionMark> = sessionList().marks
+
+    /**
+     * Every tracked session with its marks, and the seq the list reflects, from one Sessions.List call. A server with no
+     * session list gives an empty list and seq 0.
+     */
+    fun sessionList(): SessionList {
+        val response = try {
+            call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }
+        } catch (e: OrreryCallException) {
+            if (e.code in ABSENT_LIST) return SessionList(emptyList(), 0L) else throw e
         }
-        return sessions.map {
-            SessionMark(
-                id = it.id,
-                archived = it.archived,
-                ended = it.ended,
-                endedAt = it.endedAt,
-                started = it.started,
-                conversationSummary = it.conversationSummary,
-                context = if (it.hasContextFigure()) it.contextFigure.toConversationContext() else null,
-            )
-        }
+        return SessionList(
+            marks = response.sessionsList.map {
+                SessionMark(
+                    id = it.id,
+                    archived = it.archived,
+                    ended = it.ended,
+                    endedAt = it.endedAt,
+                    started = it.started,
+                    conversationSummary = it.conversationSummary,
+                    context = if (it.hasContextFigure()) it.contextFigure.toConversationContext() else null,
+                )
+            },
+            seq = response.seq,
+        )
     }
 
     /**
