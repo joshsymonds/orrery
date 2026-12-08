@@ -219,11 +219,19 @@ func (s *Store) VerifyRelease(ctx context.Context, epic string, attempt int64, r
 		if head.Phase != PhaseReleasing {
 			return nil
 		}
-		if err := setEpicPhase(ctx, queries, epic, PhaseVerifying, at); err != nil {
-			return err
-		}
-		return insertTriggerOnce(ctx, queries, epic, fmt.Sprintf("verifying:%d", attempt), verifyingCause(reason), at)
+		return moveToVerifying(ctx, queries, epic, attempt, reason, at)
 	})
+}
+
+// moveToVerifying stores the verifying of epic in the caller's write, as VerifyRelease does for an epic that releases: its
+// phase becomes verifying, and the planner's trigger verifying:<attempt> carries reason.
+func moveToVerifying(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, attempt int64, reason string, at time.Time,
+) error {
+	if err := setEpicPhase(ctx, queries, epic, PhaseVerifying, at); err != nil {
+		return err
+	}
+	return insertTriggerOnce(ctx, queries, epic, fmt.Sprintf("verifying:%d", attempt), verifyingCause(reason), at)
 }
 
 // verifyingCause is the cause of the trigger a verifying release adds: the judge's reason, and what the planner may do
