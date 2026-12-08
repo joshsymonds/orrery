@@ -21,3 +21,22 @@ func (m *Manager) HolderWait(id string) (hostexec.AttachWait, <-chan struct{}) {
 	}
 	return processWait(process)
 }
+
+// holderWaiter is a StepAdopter that also reports the attach wait of a session's holder, as Manager does. A StepAdopter that
+// is not one reports no wait to its steps.
+type holderWaiter interface {
+	HolderWait(id string) (hostexec.AttachWait, <-chan struct{})
+}
+
+// holderWaitOf returns the HolderWait of the adopter the Steps was readopted with, the reader a re-adopted step's run reads its
+// holder's wait with, or nil when that adopter reports no wait.
+func (s *Steps) holderWaitOf() func(id string) (hostexec.AttachWait, <-chan struct{}) {
+	s.mu.Lock()
+	adopter := s.adopter
+	s.mu.Unlock()
+	waiter, ok := adopter.(holderWaiter)
+	if !ok {
+		return nil
+	}
+	return waiter.HolderWait
+}
