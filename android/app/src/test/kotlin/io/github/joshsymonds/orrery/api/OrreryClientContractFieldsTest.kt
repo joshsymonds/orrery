@@ -37,7 +37,6 @@ class OrreryClientContractFieldsTest {
         const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val CONTRACTS_GET = "/orrery.v1.Contracts/Get"
         const val CONTRACTS_ANSWER = "/orrery.v1.Contracts/Answer"
-        const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val DESIGN = "example-owner/example-design"
         const val CONTRACT = "example-owner/example-alerts"
         const val FIRST = "example-owner/example-feed"
@@ -51,13 +50,6 @@ class OrreryClientContractFieldsTest {
     }
 
     private val contractProto: Contract = Contract.newBuilder().setId(CONTRACT).setState("proposed").setVersion(2L).build()
-
-    private val device = object : ClientDevice {
-        private var seq = 0L
-        override val id = "example-device"
-        override val name = "example phone"
-        override fun nextDeviceSeq(): Long = ++seq
-    }
 
     private fun deliveredReceipt(id: String): MessageReceiptProto =
         MessageReceiptProto.newBuilder().setId(id).setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED).build()

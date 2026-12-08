@@ -1,13 +1,16 @@
 package io.github.joshsymonds.orrery.ui
 
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.KeysResult
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -46,36 +49,36 @@ class HostsDroidOfflinePresenceTest {
     @Test
     fun `sendText answered queued returns true`() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_TEXT, SendTextResponse.newBuilder().setQueued(true).build())
+            FakeInbox(server).answerSends { message -> sentReceipt(message.id, queued = true) }
 
-            assertTrue(OrreryClient(server.baseUrl).sendText("%3", HOST, "echo hi"))
+            assertTrue(OrreryClient(server.baseUrl, device = device).sendText("%3", HOST, "echo hi").queued)
         }
     }
 
     @Test
     fun `sendText answered not queued returns false`() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_TEXT, SendTextResponse.newBuilder().setQueued(false).build())
+            FakeInbox(server).answerSends { message -> sentReceipt(message.id, queued = false) }
 
-            assertFalse(OrreryClient(server.baseUrl).sendText("%3", HOST, "echo hi"))
+            assertFalse(OrreryClient(server.baseUrl, device = device).sendText("%3", HOST, "echo hi").queued)
         }
     }
 
     @Test
     fun `sendComposed answered queued returns true`() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_TEXT, SendTextResponse.newBuilder().setQueued(true).build())
+            FakeInbox(server).answerSends { message -> sentReceipt(message.id, queued = true) }
 
-            assertTrue(OrreryClient(server.baseUrl).sendComposed("%3", HOST, "echo hi"))
+            assertTrue(OrreryClient(server.baseUrl, device = device).sendComposed("%3", HOST, "echo hi").queued)
         }
     }
 
     @Test
     fun `sendComposed answered not queued returns false`() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_TEXT, SendTextResponse.newBuilder().setQueued(false).build())
+            FakeInbox(server).answerSends { message -> sentReceipt(message.id, queued = false) }
 
-            assertFalse(OrreryClient(server.baseUrl).sendComposed("%3", HOST, "echo hi"))
+            assertFalse(OrreryClient(server.baseUrl, device = device).sendComposed("%3", HOST, "echo hi").queued)
         }
     }
 
@@ -200,11 +203,26 @@ class HostsDroidOfflinePresenceTest {
         waiting = waiting,
     )
 
+    /** The device the client names. Each of these tests sends one message, so the send takes device_seq 1. */
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+
+        override fun nextDeviceSeq(): Long = 1L
+    }
+
+    /** The receipt the server answers a send of message [id] with: sent, and queued when [queued]. */
+    private fun sentReceipt(id: String, queued: Boolean): MessageReceiptProto =
+        MessageReceiptProto.newBuilder()
+            .setId(id)
+            .setState(ReceiptStateProto.RECEIPT_STATE_SENT)
+            .setQueued(queued)
+            .build()
+
     private companion object {
         const val NOW = 1_000L
         const val HOST = "example-remote"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val SEND_TEXT = "/orrery.v1.Panes/SendText"
         const val SEND_KEYS = "/orrery.v1.Panes/SendKeys"
     }
 }

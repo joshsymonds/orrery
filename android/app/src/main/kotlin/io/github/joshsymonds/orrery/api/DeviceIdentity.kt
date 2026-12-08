@@ -55,7 +55,12 @@ class DeviceIdentity(context: Context) : ClientDevice {
         }
 
     /** The device_seq the next message takes; the stored value advances by one with each call. */
-    override fun nextDeviceSeq(): Long = TODO("the device store's next device_seq")
+    override fun nextDeviceSeq(): Long = synchronized(SEQ_LOCK) {
+        val next = preferences.getLong(SEQ_KEY, 0L) + 1
+        // Written before the seq is used, so a restart never takes it again.
+        preferences.edit().putLong(SEQ_KEY, next).commit()
+        next
+    }
 
     /** The seq of the last inbox item the device has taken, or 0 before any. */
     override var takeCursor: Long
@@ -66,8 +71,12 @@ class DeviceIdentity(context: Context) : ClientDevice {
         const val PREFERENCES_NAME = "orrery-device"
         const val ID_KEY = "device-id"
         const val PUSH_KEY = "push-endpoint"
+        const val SEQ_KEY = "device-seq"
 
         // Two readers of a first start must not each mint an id: the first to mint keeps its id for both.
         val MINT_LOCK = Any()
+
+        // Two devices over the same store must not each take the same device_seq.
+        val SEQ_LOCK = Any()
     }
 }

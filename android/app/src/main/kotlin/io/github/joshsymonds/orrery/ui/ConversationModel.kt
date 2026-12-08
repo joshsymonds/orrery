@@ -383,29 +383,33 @@ fun unfinishedEntries(unfinished: List<UnfinishedText>): List<ConvoEntry> =
 
 /**
  * A message a screen sent: its [text], the [promptId] a session's send was named by ("" when the send named none, as a
- * pane's or a step's does), and the newest item the conversation held when the send began, null when none.
+ * pane's or a step's does), the [messageId] of the ClientMessage the send went as ("" when it went as none), and the
+ * newest item the conversation held when the send began, null when none.
  */
-data class SentText(val text: String, val after: ConversationItem?, val promptId: String = "")
+data class SentText(val text: String, val after: ConversationItem?, val promptId: String = "", val messageId: String = "")
 
 /**
  * The sent messages the conversation does not hold yet, in order. A message with a prompt id is held once a prompt item
- * or a queued message carries that id. A message without one is held once a prompt with its text, compared trimmed,
- * follows the item its send began after (or any prompt, when that item is no longer held), or once a queued message has
- * its text. A pane has no queue, so its [queued] is empty.
+ * or a queued message carries that id. A message with a message id is held once a prompt item carries that id. A message
+ * with neither is held once a prompt with its text, compared trimmed, follows the item its send began after (or any
+ * prompt, when that item is no longer held), or once a queued message has its text. A message with an id is text-matched
+ * only against the prompts that carry no id. A pane has no queue, so its [queued] is empty.
  */
 fun unsentTexts(sent: List<SentText>, items: List<ConversationItem>, queued: List<QueuedItem>): List<SentText> =
     sent.filterNot { entry ->
         if (entry.promptId.isNotEmpty()) {
             items.any { it.kind == "prompt" && it.promptId == entry.promptId } || queued.any { it.promptId == entry.promptId }
         } else {
-            heldAfter(entry, items) || queued.any { sameText(it.text, entry.text) }
+            (entry.messageId.isNotEmpty() && items.any { it.kind == "prompt" && it.message == entry.messageId }) ||
+                heldAfter(entry, items) || queued.any { sameText(it.text, entry.text) }
         }
     }
 
 private fun heldAfter(entry: SentText, items: List<ConversationItem>): Boolean {
     val from = entry.after?.let { items.indexOf(it) } ?: -1
     return items.withIndex().any { (index, item) ->
-        index > from && item.kind == "prompt" && sameText(item.text, entry.text)
+        index > from && item.kind == "prompt" &&
+            (entry.messageId.isEmpty() || item.message.isEmpty()) && sameText(item.text, entry.text)
     }
 }
 

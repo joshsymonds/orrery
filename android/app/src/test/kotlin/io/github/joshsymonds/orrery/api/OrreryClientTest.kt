@@ -8,7 +8,9 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.UnregisterResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
@@ -41,6 +43,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.net.SocketTimeoutException
 
 /** The scaled standard tier: shorter than [TIER_ANSWER_MILLIS], so a standard call times out on that answer. */
@@ -53,12 +56,25 @@ private const val LONG_TIER_MILLIS = 5_000
 private const val TIER_ANSWER_MILLIS = 400L
 
 class OrreryClientTest {
+    /** The device the client names. It counts its device_seq up from 1, as a phone's sends do. */
+    private val device = object : ClientDevice {
+        private var seq = 0L
+        override val id = "example-device"
+        override val name = "example phone"
+
+        override fun nextDeviceSeq(): Long {
+            seq += 1
+            return seq
+        }
+    }
+
     /**
      * A client whose tiers keep the app's order (standard, then compose and picker far longer) at scales the tests can
      * wait out: an answer at [TIER_ANSWER_MILLIS] times out the standard tier and is waited for by the others.
      */
     private fun tieredClient(server: FakeOrreryServer) = OrreryClient(
         server.baseUrl,
+        device = device,
         composeReadTimeoutMillis = LONG_TIER_MILLIS,
         pickerReadTimeoutMillis = LONG_TIER_MILLIS,
         standardReadTimeoutMillis = SHORT_TIER_MILLIS,
@@ -118,6 +134,23 @@ class OrreryClientTest {
         assertEquals("orrery-android", request.headers["x-orrery-client"])
     }
 
+    /** The receipt the server answers a send of message [id] with: sent. */
+    private fun sentReceipt(id: String): MessageReceiptProto =
+        MessageReceiptProto.newBuilder().setId(id).setState(ReceiptStateProto.RECEIPT_STATE_SENT).build()
+
+    /**
+     * Holds each Inbox.Send of [inbox] unanswered until the returned latch counts down, then answers it as sent. A test
+     * counts the latch down in a finally, so no held answer outlives it.
+     */
+    private fun holdSends(inbox: FakeInbox): CountDownLatch {
+        val released = CountDownLatch(1)
+        inbox.answerSends { message ->
+            released.await()
+            sentReceipt(message.id)
+        }
+        return released
+    }
+
     /**
      * Runs [call] after a read has left a keep-alive connection in the pool, so the write travels on
      * that pooled connection, the one a retry would resend on. The server reads the write and closes
@@ -127,7 +160,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             server.drop(procedure)
-            val client = OrreryClient(server.baseUrl)
+            val client = OrreryClient(server.baseUrl, device = device)
             client.panes()
 
             assertThrows(NoAnswerException::class.java) {
@@ -251,15 +284,15 @@ class OrreryClientTest {
     @Test
     fun sendTextPostsExactMessageWithBothHeaders() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_TEXT, SendTextResponse.getDefaultInstance())
+            FakeInbox(server)
 
-            OrreryClient(server.baseUrl).sendText("%3", "example-host", "echo hi")
+            OrreryClient(server.baseUrl, device = device).sendText("%3", "example-host", "echo hi")
 
             val request = server.requests.single()
-            assertConnectRequest(SEND_TEXT, request)
+            assertConnectRequest(INBOX_SEND, request)
             assertEquals(
                 SendTextRequest.newBuilder().setPane("%3").setHost("example-host").setText("echo hi").build(),
-                SendTextRequest.parseFrom(request.body),
+                InboxSendRequest.parseFrom(request.body).message.sendText,
             )
         }
     }
@@ -267,38 +300,33 @@ class OrreryClientTest {
     @Test
     fun sendComposedPostsWhatSendTextPosts() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_TEXT, SendTextResponse.getDefaultInstance())
-            val client = OrreryClient(server.baseUrl)
+            FakeInbox(server)
+            val client = OrreryClient(server.baseUrl, device = device)
 
             client.sendText("%3", "example-host", "echo hi")
             client.sendComposed("%3", "example-host", "echo hi")
 
             val (plain, composed) = server.requests
-            assertConnectRequest(SEND_TEXT, composed)
+            assertConnectRequest(INBOX_SEND, composed)
             assertEquals(plain.rawPath, composed.rawPath)
 
-            assertEquals(plain.body.toList(), composed.body.toList())
-        }
-    }
-
-    @Test
-    fun sendComposedOutlastsTheStandardTimeout() {
-        FakeOrreryServer().use { server ->
-            server.respond(SEND_TEXT, SendTextResponse.getDefaultInstance(), delayMillis = TIER_ANSWER_MILLIS)
-
-            tieredClient(server).sendComposed("%3", "example-host", "echo hi")
-
-            assertEquals(1, server.requests.size)
+            assertEquals(
+                InboxSendRequest.parseFrom(plain.body).message.sendText,
+                InboxSendRequest.parseFrom(composed.body).message.sendText,
+            )
         }
     }
 
     @Test
     fun sendTextAnsweredAfterTheStandardTimeoutIsNoAnswer() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_TEXT, SendTextResponse.getDefaultInstance(), delayMillis = TIER_ANSWER_MILLIS)
-
-            assertThrows(NoAnswerException::class.java) {
-                tieredClient(server).sendText("%3", "example-host", "echo hi")
+            val released = holdSends(FakeInbox(server))
+            try {
+                assertThrows(NoAnswerException::class.java) {
+                    tieredClient(server).sendText("%3", "example-host", "echo hi")
+                }
+            } finally {
+                released.countDown()
             }
         }
     }
@@ -317,17 +345,17 @@ class OrreryClientTest {
     @Test
     fun sendComposedWithNoAnswerInTimeThrowsNoAnswerAndSendsOnce() {
         FakeOrreryServer().use { server ->
-            server.respond(
-                SEND_TEXT,
-                SendTextResponse.getDefaultInstance(),
-                delayMillis = 1_500,
-            )
+            val released = holdSends(FakeInbox(server))
+            try {
+                val client = OrreryClient(server.baseUrl, device = device, standardReadTimeoutMillis = SHORT_TIER_MILLIS)
+                assertThrows(NoAnswerException::class.java) {
+                    client.sendComposed("%3", "example-host", "echo hi")
+                }
 
-            assertThrows(NoAnswerException::class.java) {
-                OrreryClient(server.baseUrl, composeReadTimeoutMillis = 300).sendComposed("%3", "example-host", "echo hi")
+                assertEquals(1, server.requests.size)
+            } finally {
+                released.countDown()
             }
-
-            assertEquals(1, server.requests.size)
         }
     }
 
@@ -338,7 +366,7 @@ class OrreryClientTest {
         server.close()
 
         val error = assertThrows(IOException::class.java) {
-            OrreryClient(baseUrl).sendComposed("%3", "example-host", "echo hi")
+            OrreryClient(baseUrl, device = device).sendComposed("%3", "example-host", "echo hi")
         }
 
         assertFalse(error is NoAnswerException)
@@ -347,10 +375,10 @@ class OrreryClientTest {
     @Test
     fun sendComposedServerErrorThrowsCallExceptionCarryingCode() {
         FakeOrreryServer().use { server ->
-            server.fail(SEND_TEXT, Code.INTERNAL_ERROR, "boom")
+            server.fail(INBOX_SEND, Code.INTERNAL_ERROR, "boom")
 
             val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).sendComposed("%3", "example-host", "echo hi")
+                OrreryClient(server.baseUrl, device = device).sendComposed("%3", "example-host", "echo hi")
             }
 
             assertEquals(Code.INTERNAL_ERROR, error.code)
@@ -459,12 +487,12 @@ class OrreryClientTest {
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsSendSendText() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(SEND_TEXT) { it.sendText("%3", "example-host", "echo hi") }
+        assertDroppedWriteIsNoAnswerAndSentOnce(INBOX_SEND) { it.sendText("%3", "example-host", "echo hi") }
     }
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsSendComposed() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(SEND_TEXT) { it.sendComposed("%3", "example-host", "echo hi") }
+        assertDroppedWriteIsNoAnswerAndSentOnce(INBOX_SEND) { it.sendComposed("%3", "example-host", "echo hi") }
     }
 
     @Test
@@ -1128,7 +1156,7 @@ class OrreryClientTest {
      * an IOException, so the screens' IOException handling applies.
      */
     private fun assertUnusableAddressConstructsAndEveryCallRaisesIOException(address: String) {
-        val client = OrreryClient(address)
+        val client = OrreryClient(address, device = device)
 
         assertThrows(IOException::class.java) { client.panes() }
         assertThrows(IOException::class.java) { client.sendText("%3", "example-host", "example") }
@@ -1162,7 +1190,7 @@ class OrreryClientTest {
     private companion object {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val CONVERSATION = "/orrery.v1.Panes/Conversation"
-        const val SEND_TEXT = "/orrery.v1.Panes/SendText"
+        const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val SEND_KEYS = "/orrery.v1.Panes/SendKeys"
         const val MARK_SEEN = "/orrery.v1.Panes/MarkSeen"
         const val HOST_STATUS = "/orrery.v1.Host/Status"

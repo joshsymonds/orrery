@@ -11,10 +11,12 @@ import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.ServerSettings
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenResponse
@@ -23,7 +25,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
@@ -81,7 +82,7 @@ class ReplyReceiverTest {
         questionHash = questionHash,
     )
     private val keysPath = "/orrery.v1.Panes/SendKeys"
-    private val textPath = "/orrery.v1.Panes/SendText"
+    private val sendPath = "/orrery.v1.Inbox/Send"
     private val answerPath = "/orrery.v1.Control/Answer"
     private val sayPath = "/orrery.v1.Control/Say"
     private val seenPath = "/orrery.v1.Notices/Seen"
@@ -99,6 +100,8 @@ class ReplyReceiverTest {
     @Before
     fun setUp() {
         ServerSettings(context).saveServerUrl(server.baseUrl)
+        // A reply goes as an inbox message, which the fake answers as sent unless a test says otherwise.
+        FakeInbox(server)
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         PushNotifier(context).show(paneEvent)
     }
@@ -189,18 +192,17 @@ class ReplyReceiverTest {
 
     @Test
     fun replyPostsTypedTextOnceThenMarksPaneSeenAndCancels() {
-        server.respond(textPath, SendTextResponse.getDefaultInstance())
         server.respond(seenPath, NoticesSeenResponse.getDefaultInstance())
 
         deliverPaneReply("synthetic reply")
         awaitDelivered { paths().contains(seenPath) && !isShowing() }
 
-        assertEquals(listOf(textPath, seenPath), paths())
-        val request = requestTo(textPath)
+        assertEquals(listOf(sendPath, seenPath), paths())
+        val request = requestTo(sendPath)
         assertEquals("POST", request.method)
         assertEquals(
             SendTextRequest.newBuilder().setPane(pane).setHost(host).setText("synthetic reply").build(),
-            SendTextRequest.parseFrom(request.body),
+            InboxSendRequest.parseFrom(request.body).message.sendText,
         )
         assertEquals(
             NoticesSeenRequest.newBuilder().setKey(NoticeKey.newBuilder().setPane(pane)).build(),
@@ -212,12 +214,12 @@ class ReplyReceiverTest {
 
     @Test
     fun replyRefusedShowsNotSentAndKeepsNotification() {
-        server.fail(textPath, Code.INTERNAL_ERROR, "boom")
+        server.fail(sendPath, Code.INTERNAL_ERROR, "boom")
 
         deliverPaneReply("synthetic reply")
         awaitDelivered { shownTitle() == "$dir: not sent" }
 
-        assertEquals(listOf(textPath), paths())
+        assertEquals(listOf(sendPath), paths())
         assertEquals(refusedReplyText, shownText())
         assertEquals(listOf("synthetic reply"), keptTexts(PANE, pane))
         assertOpensThisNotice()
@@ -225,12 +227,12 @@ class ReplyReceiverTest {
 
     @Test
     fun replyWithNoAnswerShowsNotConfirmedAndKeepsReply() {
-        server.drop(textPath)
+        server.drop(sendPath)
 
         deliverPaneReply("synthetic reply")
         awaitDelivered { shownTitle() == "$dir: not confirmed" }
 
-        assertEquals(listOf(textPath), paths())
+        assertEquals(listOf(sendPath), paths())
         assertEquals(replyNoAnswerText, shownText())
         assertEquals(listOf("synthetic reply"), keptTexts(PANE, pane))
         assertOpensThisNotice()
@@ -271,12 +273,12 @@ class ReplyReceiverTest {
 
     @Test
     fun failedReplyWithoutHostSendsKeepsNothingAndShowsNotSentWithoutKeptSuffix() {
-        server.fail(textPath, Code.INTERNAL_ERROR, "boom")
+        server.fail(sendPath, Code.INTERNAL_ERROR, "boom")
 
         deliverReply("synthetic reply", Intent(ACTION_REPLY).putExtra(EXTRA_PANE, pane))
         awaitDelivered { shownTitle() == "$dir: not sent" }
 
-        assertEquals(listOf(textPath), paths())
+        assertEquals(listOf(sendPath), paths())
         assertEquals(unkeptRefusedReplyText, shownText())
         assertEquals(emptyList<String>(), KeptReplies(context).kept("", PANE, pane).map { it.text })
         assertEquals(emptyList<String>(), keptTexts(PANE, pane))
