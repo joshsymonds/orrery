@@ -591,6 +591,8 @@ message GateSpec {
 message GateStop {
   // The holder directory of the gate.
   string holder_dir = 1;
+  // End the holder without asking it, as holder.Kill does. A node that does not know this field stops it as before.
+  bool kill = 2;
 }
 
 // GateClear names the gate directory a gate_clear Work stops the holder of and removes.

@@ -2588,7 +2588,9 @@ func (x *GateSpec) GetTail() int64 {
 type GateStop struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The holder directory of the gate.
-	HolderDir     string `protobuf:"bytes,1,opt,name=holder_dir,json=holderDir,proto3" json:"holder_dir,omitempty"`
+	HolderDir string `protobuf:"bytes,1,opt,name=holder_dir,json=holderDir,proto3" json:"holder_dir,omitempty"`
+	// End the holder without asking it, as holder.Kill does. A node that does not know this field stops it as before.
+	Kill          bool `protobuf:"varint,2,opt,name=kill,proto3" json:"kill,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2628,6 +2630,13 @@ func (x *GateStop) GetHolderDir() string {
 		return x.HolderDir
 	}
 	return ""
+}
+
+func (x *GateStop) GetKill() bool {
+	if x != nil {
+		return x.Kill
+	}
+	return false
 }
 
 // GateClear names the gate directory a gate_clear Work stops the holder of and removes.
@@ -6961,10 +6970,11 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x03dir\x18\x06 \x01(\tR\x03dir\x12\x10\n" +
 	"\x03env\x18\a \x03(\tR\x03env\x12\x14\n" +
 	"\x05limit\x18\b \x01(\x03R\x05limit\x12\x12\n" +
-	"\x04tail\x18\t \x01(\x03R\x04tail\")\n" +
+	"\x04tail\x18\t \x01(\x03R\x04tail\"=\n" +
 	"\bGateStop\x12\x1d\n" +
 	"\n" +
-	"holder_dir\x18\x01 \x01(\tR\tholderDir\"*\n" +
+	"holder_dir\x18\x01 \x01(\tR\tholderDir\x12\x12\n" +
+	"\x04kill\x18\x02 \x01(\bR\x04kill\"*\n" +
 	"\tGateClear\x12\x1d\n" +
 	"\n" +
 	"holder_dir\x18\x01 \x01(\tR\tholderDir\"+\n" +

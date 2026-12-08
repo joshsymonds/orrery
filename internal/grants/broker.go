@@ -867,6 +867,7 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 		if kept, ok := b.detached[req.GrantID]; ok && reclaims(req, kept.req) {
 			delete(b.detached, req.GrantID)
 			b.unwatchLocked(kept)
+			b.adoptLocked(storeCtx, kept, req)
 			b.attached[req.GrantID] = kept
 			b.mu.Unlock()
 			return b.hold(ctx, storeCtx, kept, send)
@@ -892,6 +893,23 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 		}
 		b.mu.Unlock()
 		return fmt.Errorf("grant %s: %w", req.GrantID, ErrNoGrant)
+	}
+}
+
+// adoptLocked gives the restored grant held, which a reclaim req names, the labels req names: what it runs for, its unit,
+// its task and repository, the directory it runs in and its limit. A store row keeps none of them, so a restored grant
+// has none until a reclaim names them. A grant that now has a Kind reads its normal run time, as a grant granted with a
+// Kind does (see grantLocked), since its board and its exceptional points need it. The caller holds the lock.
+func (b *Broker) adoptLocked(ctx context.Context, held *waiter, req Request) {
+	held.req.Kind = req.Kind
+	held.req.Epic = req.Epic
+	held.req.Ref = req.Ref
+	held.req.Task = req.Task
+	held.req.Repository = req.Repository
+	held.req.Workspace = req.Workspace
+	held.req.Limit = req.Limit
+	if b.normal != nil && held.req.Kind != "" {
+		b.readNormalLocked(ctx, held)
 	}
 }
 
