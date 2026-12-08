@@ -245,6 +245,12 @@ message EpicQuestion {
 
   // Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
   bool offers_other = 13;
+
+  // What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+  string difference = 14;
+
+  // The key of the need the question answers, in kebab-case. Empty when the question names none.
+  string need = 15;
 }
 
 // EpicQuestionChoice is one choice a planner question declares.
@@ -254,6 +260,9 @@ message EpicQuestionChoice {
 
   // What the choice does.
   string does = 2;
+
+  // Whether the choice can be undone once it is taken.
+  bool reversible = 3;
 }
 
 // EpicRecommendation is the choice a planner question recommends, why, and how sure the planner is of it.
@@ -815,6 +824,21 @@ message Epic {
   // Field 27 is reserved, so its number and name are never reused.
   reserved 27;
   reserved "upkeep";
+
+  // The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+  int64 number = 28;
+
+  // The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+  int32 colour_index = 29;
+
+  // The epic's short title: a few words that name it in a list.
+  string short_title = 30;
+
+  // The epic's description: one sentence on what the epic does.
+  string description = 31;
+
+  // The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+  string sigil = 32;
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.

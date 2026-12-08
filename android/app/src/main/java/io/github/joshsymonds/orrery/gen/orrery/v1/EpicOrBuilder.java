@@ -373,4 +373,84 @@ public interface EpicOrBuilder extends
    */
   com.google.protobuf.ByteString
       getReleaseTagBytes();
+
+  /**
+   * <pre>
+   * The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+   * </pre>
+   *
+   * <code>int64 number = 28 [json_name = "number"];</code>
+   * @return The number.
+   */
+  long getNumber();
+
+  /**
+   * <pre>
+   * The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+   * </pre>
+   *
+   * <code>int32 colour_index = 29 [json_name = "colourIndex"];</code>
+   * @return The colourIndex.
+   */
+  int getColourIndex();
+
+  /**
+   * <pre>
+   * The epic's short title: a few words that name it in a list.
+   * </pre>
+   *
+   * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+   * @return The shortTitle.
+   */
+  java.lang.String getShortTitle();
+  /**
+   * <pre>
+   * The epic's short title: a few words that name it in a list.
+   * </pre>
+   *
+   * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+   * @return The bytes for shortTitle.
+   */
+  com.google.protobuf.ByteString
+      getShortTitleBytes();
+
+  /**
+   * <pre>
+   * The epic's description: one sentence on what the epic does.
+   * </pre>
+   *
+   * <code>string description = 31 [json_name = "description"];</code>
+   * @return The description.
+   */
+  java.lang.String getDescription();
+  /**
+   * <pre>
+   * The epic's description: one sentence on what the epic does.
+   * </pre>
+   *
+   * <code>string description = 31 [json_name = "description"];</code>
+   * @return The bytes for description.
+   */
+  com.google.protobuf.ByteString
+      getDescriptionBytes();
+
+  /**
+   * <pre>
+   * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 32 [json_name = "sigil"];</code>
+   * @return The sigil.
+   */
+  java.lang.String getSigil();
+  /**
+   * <pre>
+   * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 32 [json_name = "sigil"];</code>
+   * @return The bytes for sigil.
+   */
+  com.google.protobuf.ByteString
+      getSigilBytes();
 }

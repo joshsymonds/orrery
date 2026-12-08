@@ -2183,7 +2183,18 @@ type Design struct {
 	IdeaTime int64 `protobuf:"varint,11,opt,name=idea_time,json=ideaTime,proto3" json:"idea_time,omitempty"`
 	// The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
 	// are apart from contracts.
-	Drafts        []*DesignDraft `protobuf:"bytes,12,rep,name=drafts,proto3" json:"drafts,omitempty"`
+	Drafts []*DesignDraft `protobuf:"bytes,12,rep,name=drafts,proto3" json:"drafts,omitempty"`
+	// The design's description: one sentence on what the design is for.
+	Description string `protobuf:"bytes,13,opt,name=description,proto3" json:"description,omitempty"`
+	// The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+	Sigil string `protobuf:"bytes,14,opt,name=sigil,proto3" json:"sigil,omitempty"`
+	// The short name of the area of the field the design stands in.
+	AreaName string `protobuf:"bytes,15,opt,name=area_name,json=areaName,proto3" json:"area_name,omitempty"`
+	// The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+	// place.
+	PlaceCol *int32 `protobuf:"varint,16,opt,name=place_col,json=placeCol,proto3,oneof" json:"place_col,omitempty"`
+	// The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+	PlaceRow      *int32 `protobuf:"varint,17,opt,name=place_row,json=placeRow,proto3,oneof" json:"place_row,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2300,6 +2311,41 @@ func (x *Design) GetDrafts() []*DesignDraft {
 		return x.Drafts
 	}
 	return nil
+}
+
+func (x *Design) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Design) GetSigil() string {
+	if x != nil {
+		return x.Sigil
+	}
+	return ""
+}
+
+func (x *Design) GetAreaName() string {
+	if x != nil {
+		return x.AreaName
+	}
+	return ""
+}
+
+func (x *Design) GetPlaceCol() int32 {
+	if x != nil && x.PlaceCol != nil {
+		return *x.PlaceCol
+	}
+	return 0
+}
+
+func (x *Design) GetPlaceRow() int32 {
+	if x != nil && x.PlaceRow != nil {
+		return *x.PlaceRow
+	}
+	return 0
 }
 
 // DesignDraft is a contract the design's stage is writing and has not yet proposed.
@@ -3252,7 +3298,7 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\x06ledger\x18\x03 \x03(\v2\x1b.orrery.v1.DesignLedgerItemR\x06ledger\x12\x16\n" +
 	"\x06frozen\x18\x04 \x01(\bR\x06frozen\x12+\n" +
 	"\x11discovery_counted\x18\x06 \x01(\bR\x10discoveryCounted\x12'\n" +
-	"\x0fclosure_counted\x18\a \x01(\bR\x0eclosureCountedJ\x04\b\x05\x10\x06R\x0fclosure_skipped\"\xf9\x02\n" +
+	"\x0fclosure_counted\x18\a \x01(\bR\x0eclosureCountedJ\x04\b\x05\x10\x06R\x0fclosure_skipped\"\xae\x04\n" +
 	"\x06Design\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\"\n" +
@@ -3267,7 +3313,16 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"ideaWriter\x12\x1b\n" +
 	"\tidea_time\x18\v \x01(\x03R\bideaTime\x12.\n" +
-	"\x06drafts\x18\f \x03(\v2\x16.orrery.v1.DesignDraftR\x06drafts\"\xdd\x01\n" +
+	"\x06drafts\x18\f \x03(\v2\x16.orrery.v1.DesignDraftR\x06drafts\x12 \n" +
+	"\vdescription\x18\r \x01(\tR\vdescription\x12\x14\n" +
+	"\x05sigil\x18\x0e \x01(\tR\x05sigil\x12\x1b\n" +
+	"\tarea_name\x18\x0f \x01(\tR\bareaName\x12 \n" +
+	"\tplace_col\x18\x10 \x01(\x05H\x00R\bplaceCol\x88\x01\x01\x12 \n" +
+	"\tplace_row\x18\x11 \x01(\x05H\x01R\bplaceRow\x88\x01\x01B\f\n" +
+	"\n" +
+	"_place_colB\f\n" +
+	"\n" +
+	"_place_row\"\xdd\x01\n" +
 	"\vDesignDraft\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1e\n" +
@@ -3443,6 +3498,7 @@ func file_orrery_v1_designs_proto_init() {
 	if File_orrery_v1_designs_proto != nil {
 		return
 	}
+	file_orrery_v1_designs_proto_msgTypes[23].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -522,7 +522,11 @@ type EpicQuestion struct {
 	// question of an epic no steering session hears.
 	SteererHeld bool `protobuf:"varint,12,opt,name=steerer_held,json=steererHeld,proto3" json:"steerer_held,omitempty"`
 	// Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
-	OffersOther   bool `protobuf:"varint,13,opt,name=offers_other,json=offersOther,proto3" json:"offers_other,omitempty"`
+	OffersOther bool `protobuf:"varint,13,opt,name=offers_other,json=offersOther,proto3" json:"offers_other,omitempty"`
+	// What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+	Difference string `protobuf:"bytes,14,opt,name=difference,proto3" json:"difference,omitempty"`
+	// The key of the need the question answers, in kebab-case. Empty when the question names none.
+	Need          string `protobuf:"bytes,15,opt,name=need,proto3" json:"need,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -648,13 +652,29 @@ func (x *EpicQuestion) GetOffersOther() bool {
 	return false
 }
 
+func (x *EpicQuestion) GetDifference() string {
+	if x != nil {
+		return x.Difference
+	}
+	return ""
+}
+
+func (x *EpicQuestion) GetNeed() string {
+	if x != nil {
+		return x.Need
+	}
+	return ""
+}
+
 // EpicQuestionChoice is one choice a planner question declares.
 type EpicQuestionChoice struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The choice's id, the answer the owner gives to choose it.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// What the choice does.
-	Does          string `protobuf:"bytes,2,opt,name=does,proto3" json:"does,omitempty"`
+	Does string `protobuf:"bytes,2,opt,name=does,proto3" json:"does,omitempty"`
+	// Whether the choice can be undone once it is taken.
+	Reversible    bool `protobuf:"varint,3,opt,name=reversible,proto3" json:"reversible,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -701,6 +721,13 @@ func (x *EpicQuestionChoice) GetDoes() string {
 		return x.Does
 	}
 	return ""
+}
+
+func (x *EpicQuestionChoice) GetReversible() bool {
+	if x != nil {
+		return x.Reversible
+	}
+	return false
 }
 
 // EpicRecommendation is the choice a planner question recommends, why, and how sure the planner is of it.
@@ -3366,7 +3393,17 @@ type Epic struct {
 	Created int64 `protobuf:"varint,25,opt,name=created,proto3" json:"created,omitempty"`
 	// The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
 	// a step passed.
-	ReleaseTag    string `protobuf:"bytes,26,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
+	ReleaseTag string `protobuf:"bytes,26,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
+	// The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+	Number int64 `protobuf:"varint,28,opt,name=number,proto3" json:"number,omitempty"`
+	// The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+	ColourIndex int32 `protobuf:"varint,29,opt,name=colour_index,json=colourIndex,proto3" json:"colour_index,omitempty"`
+	// The epic's short title: a few words that name it in a list.
+	ShortTitle string `protobuf:"bytes,30,opt,name=short_title,json=shortTitle,proto3" json:"short_title,omitempty"`
+	// The epic's description: one sentence on what the epic does.
+	Description string `protobuf:"bytes,31,opt,name=description,proto3" json:"description,omitempty"`
+	// The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+	Sigil         string `protobuf:"bytes,32,opt,name=sigil,proto3" json:"sigil,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3558,6 +3595,41 @@ func (x *Epic) GetCreated() int64 {
 func (x *Epic) GetReleaseTag() string {
 	if x != nil {
 		return x.ReleaseTag
+	}
+	return ""
+}
+
+func (x *Epic) GetNumber() int64 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *Epic) GetColourIndex() int32 {
+	if x != nil {
+		return x.ColourIndex
+	}
+	return 0
+}
+
+func (x *Epic) GetShortTitle() string {
+	if x != nil {
+		return x.ShortTitle
+	}
+	return ""
+}
+
+func (x *Epic) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Epic) GetSigil() string {
+	if x != nil {
+		return x.Sigil
 	}
 	return ""
 }
@@ -6126,7 +6198,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12\x12\n" +
 	"\x04call\x18\x04 \x01(\tR\x04call\x12\x0e\n" +
 	"\x02at\x18\x05 \x01(\x03R\x02at\x12\x18\n" +
-	"\acreator\x18\x06 \x01(\bR\acreator\"\xd7\x03\n" +
+	"\acreator\x18\x06 \x01(\bR\acreator\"\x8b\x04\n" +
 	"\fEpicQuestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
@@ -6141,10 +6213,17 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	" \x01(\tR\fescalationBy\x12-\n" +
 	"\x12escalation_session\x18\v \x01(\tR\x11escalationSession\x12!\n" +
 	"\fsteerer_held\x18\f \x01(\bR\vsteererHeld\x12!\n" +
-	"\foffers_other\x18\r \x01(\bR\voffersOther\"8\n" +
+	"\foffers_other\x18\r \x01(\bR\voffersOther\x12\x1e\n" +
+	"\n" +
+	"difference\x18\x0e \x01(\tR\n" +
+	"difference\x12\x12\n" +
+	"\x04need\x18\x0f \x01(\tR\x04need\"X\n" +
 	"\x12EpicQuestionChoice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04does\x18\x02 \x01(\tR\x04does\"^\n" +
+	"\x04does\x18\x02 \x01(\tR\x04does\x12\x1e\n" +
+	"\n" +
+	"reversible\x18\x03 \x01(\bR\n" +
+	"reversible\"^\n" +
 	"\x12EpicRecommendation\x12\x16\n" +
 	"\x06choice\x18\x01 \x01(\tR\x06choice\x12\x10\n" +
 	"\x03why\x18\x02 \x01(\tR\x03why\x12\x1e\n" +
@@ -6309,7 +6388,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02by\x18\x03 \x01(\tR\x02by\"\x14\n" +
-	"\x12EpicsCloseResponse\"\xcc\x05\n" +
+	"\x12EpicsCloseResponse\"\xe0\x06\n" +
 	"\x04Epic\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -6338,7 +6417,13 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x04host\x18\x18 \x01(\tR\x04host\x12\x18\n" +
 	"\acreated\x18\x19 \x01(\x03R\acreated\x12\x1f\n" +
 	"\vrelease_tag\x18\x1a \x01(\tR\n" +
-	"releaseTagJ\x04\b\t\x10\n" +
+	"releaseTag\x12\x16\n" +
+	"\x06number\x18\x1c \x01(\x03R\x06number\x12!\n" +
+	"\fcolour_index\x18\x1d \x01(\x05R\vcolourIndex\x12\x1f\n" +
+	"\vshort_title\x18\x1e \x01(\tR\n" +
+	"shortTitle\x12 \n" +
+	"\vdescription\x18\x1f \x01(\tR\vdescription\x12\x14\n" +
+	"\x05sigil\x18  \x01(\tR\x05sigilJ\x04\b\t\x10\n" +
 	"J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\x1b\x10\x1cR\aproblemR\x0eoutcome_detailR\awaitingR\x06upkeep\"\xbe\x02\n" +
 	"\rEpicBuildTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
