@@ -30,9 +30,6 @@ var ErrNoDevice = errors.New("clientinbox: no such device")
 // ErrItemGone is the error for an item that is no longer in the queue, because it was settled or forgotten.
 var ErrItemGone = errors.New("clientinbox: item is gone")
 
-// errNotBuilt is what each part of the client inbox returns until its contract builds it.
-var errNotBuilt = errors.New("clientinbox: not built")
-
 // Store is the part of the store that the client inbox's registry and queue use.
 type Store interface {
 	// RegisterDevice records the device id for login, with its kind and name, and returns the device as stored.
