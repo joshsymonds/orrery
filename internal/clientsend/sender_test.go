@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/clientsend/clientsendtest"
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -53,13 +54,37 @@ func (s tellingStore) ToldClientMessage(ctx context.Context, id string) error {
 	return nil
 }
 
+// idGuard refuses a message whose id a pending message of another device holds, with store.ErrClientMessageTaken, as
+// the store refuses an id stored under another device, and stores it otherwise.
+type idGuard struct {
+	clientsend.Store
+}
+
+// StoreClientMessage refuses msg with store.ErrClientMessageTaken when another device's pending message holds its id,
+// and stores it otherwise.
+func (g idGuard) StoreClientMessage(
+	ctx context.Context,
+	msg store.ClientMessage,
+) (store.ClientMessage, bool, error) {
+	pending, err := g.Store.PendingClientMessages(ctx)
+	if err != nil {
+		return store.ClientMessage{}, false, fmt.Errorf("list pending messages: %w", err)
+	}
+	for _, row := range pending {
+		if row.ID == msg.ID && row.Device != msg.Device {
+			return store.ClientMessage{}, false, store.ErrClientMessageTaken
+		}
+	}
+	return g.Store.StoreClientMessage(ctx, msg)
+}
+
 // seqGuard refuses a message whose device_seq a pending message of its device holds, as the store's UNIQUE (device,
 // device_seq) refuses it.
 type seqGuard struct {
 	clientsend.Store
 }
 
-// StoreClientMessage refuses msg with store.ErrClientMessageSeqTaken when another pending message holds its device_seq,
+// StoreClientMessage refuses msg with store.ErrClientMessageTaken when another pending message holds its device_seq,
 // and stores it otherwise.
 func (g seqGuard) StoreClientMessage(
 	ctx context.Context,
@@ -71,7 +96,7 @@ func (g seqGuard) StoreClientMessage(
 	}
 	for _, row := range pending {
 		if row.Device == msg.Device && row.DeviceSeq == msg.DeviceSeq && row.ID != msg.ID {
-			return store.ClientMessage{}, false, store.ErrClientMessageSeqTaken
+			return store.ClientMessage{}, false, store.ErrClientMessageTaken
 		}
 	}
 	return g.Store.StoreClientMessage(ctx, msg)
@@ -461,8 +486,9 @@ func TestSendRefusesWithoutStoring(t *testing.T) {
 
 func TestSendRefusesIDHeldByAnotherDevice(t *testing.T) {
 	e := newEnv()
-	s := e.sender(t)
+	s := e.senderOver(t, idGuard{Store: tellingStore{Store: e.store, told: e.told}})
 	send(t, s, aliceOn(devA), say("m1", 1))
+	<-e.carrier.Entered("m1")
 
 	err := sendErr(t, s, aliceOn(devB), say("m1", 1))
 	if err == nil || connect.CodeOf(err) != connect.CodeAlreadyExists {
@@ -475,12 +501,16 @@ func TestSendRefusesIDHeldByAnotherDevice(t *testing.T) {
 	if row.Device != devA {
 		t.Fatalf("m1 is held by %s, want %s", row.Device, devA)
 	}
+	if got := len(e.carrier.Calls()); got != 1 {
+		t.Fatalf("carries after the refused Send = %d, want 1: the refused message is carried by nothing", got)
+	}
 }
 
 func TestSendRefusesSeqHeldByAnotherMessage(t *testing.T) {
 	e := newEnv()
 	s := e.senderOver(t, seqGuard{Store: tellingStore{Store: e.store, told: e.told}})
 	send(t, s, aliceOn(devA), say("m1", 1))
+	<-e.carrier.Entered("m1")
 
 	err := sendErr(t, s, aliceOn(devA), say("m2", 1))
 	if err == nil || connect.CodeOf(err) != connect.CodeAlreadyExists {
@@ -489,6 +519,58 @@ func TestSendRefusesSeqHeldByAnotherMessage(t *testing.T) {
 	if got := e.store.Writes("StoreClientMessage"); got != 1 {
 		t.Fatalf("store writes = %d, want 1: the refused m2 stores nothing", got)
 	}
+	if got := len(e.carrier.Calls()); got != 1 {
+		t.Fatalf("carries after the refused Send = %d, want 1: the refused message is carried by nothing", got)
+	}
+}
+
+// requireAlreadyExists fails the test unless err is already_exists, and its reason names the message id and the
+// device_seq of the refused message.
+func requireAlreadyExists(t *testing.T, err error, id string, seq int64) {
+	t.Helper()
+	if err == nil || connect.CodeOf(err) != connect.CodeAlreadyExists {
+		t.Fatalf("Send of %s = %v, want already_exists", id, err)
+	}
+	if words := fmt.Sprintf("%s with device_seq %d", id, seq); !strings.Contains(err.Error(), words) {
+		t.Fatalf("Send of %s refused with %q, want its reason to name %q", id, err, words)
+	}
+}
+
+// storedCount returns how many client messages the store holds.
+func storedCount(t *testing.T, e *env) int {
+	t.Helper()
+	stored, err := e.store.PendingClientMessages(t.Context())
+	if err != nil {
+		t.Fatalf("list stored messages = %v", err)
+	}
+	return len(stored)
+}
+
+func TestSendTakenAnswersAlreadyExists(t *testing.T) {
+	t.Run("id", func(t *testing.T) {
+		e := newEnv()
+		s := e.sender(t)
+		send(t, s, aliceOn(devA), say("m1", 1))
+		<-e.carrier.Entered("m1")
+
+		err := sendErr(t, s, aliceOn(devB), say("m1", 1))
+		requireAlreadyExists(t, err, "m1", 1)
+		if got := storedCount(t, e); got != 1 {
+			t.Fatalf("stored messages = %d, want 1: the refused Send of m1 stores nothing", got)
+		}
+	})
+	t.Run("device_seq", func(t *testing.T) {
+		e := newEnv()
+		s := e.sender(t)
+		send(t, s, aliceOn(devA), say("m1", 1))
+		<-e.carrier.Entered("m1")
+
+		err := sendErr(t, s, aliceOn(devA), say("m2", 1))
+		requireAlreadyExists(t, err, "m2", 1)
+		if got := storedCount(t, e); got != 1 {
+			t.Fatalf("stored messages = %d, want 1: the refused Send of m2 stores nothing", got)
+		}
+	})
 }
 
 func TestSendSettlesWork(t *testing.T) {
@@ -620,5 +702,55 @@ func TestSendStartSettlesStoredResult(t *testing.T) {
 	}
 	if got := len(e.carrier.Calls()); got != 0 {
 		t.Fatalf("Start carried %d messages, want 0: a stored Result settles without a carry", got)
+	}
+}
+
+func TestSendStartSettlesWithLiveCodes(t *testing.T) {
+	tests := []struct {
+		name string
+		code fleetv1.ResultCode
+		want string
+	}{
+		{"interrupted", fleetv1.ResultCode_RESULT_CODE_INTERRUPTED, "aborted"},
+		{"failed_precondition", fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION, "failed_precondition"},
+		{"unspecified", fleetv1.ResultCode_RESULT_CODE_UNSPECIFIED, "unknown"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			const detail = "the host refused the send"
+			result := &fleetv1.Result{ResultCode: tc.code, Detail: detail}
+			raw, err := proto.Marshal(result)
+			if err != nil {
+				t.Fatalf("marshal the result = %v", err)
+			}
+			e := newEnv()
+			row := storedRow("m1", 1, clientsend.KindSendText, paneTarget)
+			row.Work = 5
+			row.Result = raw
+			if _, _, err := e.store.StoreClientMessage(t.Context(), row); err != nil {
+				t.Fatalf("store m1 = %v", err)
+			}
+			s := e.sender(t)
+
+			if err := s.Start(t.Context()); err != nil {
+				t.Fatalf("Start = %v", err)
+			}
+			receipt, err := s.Receipt(t.Context(), "m1")
+			if err != nil {
+				t.Fatalf("Receipt(m1) = %v", err)
+			}
+			if receipt.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_FAILED ||
+				receipt.GetCode() != tc.want || receipt.GetReason() != detail {
+				t.Fatalf("Receipt(m1) = %v, want failed as %s with the detail", receipt, tc.want)
+			}
+			live := enginehost.ResultOutcome(result)
+			if receipt.GetCode() != live.Code || receipt.GetReason() != live.Reason {
+				t.Fatalf("restart settled m1 as %q %q, the live carry settles it as %q %q",
+					receipt.GetCode(), receipt.GetReason(), live.Code, live.Reason)
+			}
+			if got := len(e.carrier.Calls()); got != 0 {
+				t.Fatalf("Start carried %d messages, want 0: a stored Result settles without a carry", got)
+			}
+		})
 	}
 }

@@ -114,8 +114,9 @@ type Carrier interface {
 // Store is the store of the client messages the sender keeps. *store.Store satisfies it.
 type Store interface {
 	// StoreClientMessage stores message, or reads back the stored message with its id, in one write. The bool reports
-	// whether the id was already stored. It returns an error matching store.ErrClientMessageSeqTaken when another
-	// message of the same device holds message's device_seq.
+	// whether the id was already stored under message's device. It returns an error matching
+	// store.ErrClientMessageTaken when another device stored message's id, or another message of message's device
+	// holds its device_seq, and then stores nothing.
 	StoreClientMessage(ctx context.Context, message store.ClientMessage) (store.ClientMessage, bool, error)
 	// ClientMessage returns the stored client message with id.
 	ClientMessage(ctx context.Context, id string) (store.ClientMessage, error)

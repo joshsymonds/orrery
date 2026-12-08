@@ -360,50 +360,7 @@ func internalOutcome(err error) clientsend.Outcome {
 
 // ResultOutcome returns the Outcome that a Result settles a pane message's Work with: delivered when the host answered
 // ok, and failed with the Connect code its result_code names and its detail otherwise, as serve's resultError maps them.
-// A result_code that names no Connect code is unknown.
+// A result_code that names no Connect code is unknown. The table is clientsend's, which a restart also reads.
 func ResultOutcome(result *fleetv1.Result) clientsend.Outcome {
-	if result.GetOk() {
-		return clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED}
-	}
-	return failure(connectCodeOfResult(result.GetResultCode()), result.GetDetail())
-}
-
-// connectCodeOfResult returns the Connect code a failed Result's result_code names, which is unknown for a code that
-// names none. An interrupted Result is aborted, as the Connect code aborted names it.
-func connectCodeOfResult(code fleetv1.ResultCode) connect.Code {
-	for _, pair := range resultConnectCodePairs() {
-		if pair.code == code {
-			return pair.want
-		}
-	}
-	return connect.CodeUnknown
-}
-
-// resultConnectCodePair pairs a result_code with the Connect code it names.
-type resultConnectCodePair struct {
-	code fleetv1.ResultCode
-	want connect.Code
-}
-
-// resultConnectCodePairs returns the pair of each result_code with the Connect code it names, as serve's resultError
-// maps them.
-func resultConnectCodePairs() []resultConnectCodePair {
-	return []resultConnectCodePair{
-		{fleetv1.ResultCode_RESULT_CODE_CANCELED, connect.CodeCanceled},
-		{fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT, connect.CodeInvalidArgument},
-		{fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED, connect.CodeDeadlineExceeded},
-		{fleetv1.ResultCode_RESULT_CODE_NOT_FOUND, connect.CodeNotFound},
-		{fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED, connect.CodeUnimplemented},
-		{fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE, connect.CodeUnavailable},
-		{fleetv1.ResultCode_RESULT_CODE_ALREADY_EXISTS, connect.CodeAlreadyExists},
-		{fleetv1.ResultCode_RESULT_CODE_PERMISSION_DENIED, connect.CodePermissionDenied},
-		{fleetv1.ResultCode_RESULT_CODE_RESOURCE_EXHAUSTED, connect.CodeResourceExhausted},
-		{fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION, connect.CodeFailedPrecondition},
-		{fleetv1.ResultCode_RESULT_CODE_ABORTED, connect.CodeAborted},
-		{fleetv1.ResultCode_RESULT_CODE_INTERRUPTED, connect.CodeAborted},
-		{fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE, connect.CodeOutOfRange},
-		{fleetv1.ResultCode_RESULT_CODE_INTERNAL, connect.CodeInternal},
-		{fleetv1.ResultCode_RESULT_CODE_DATA_LOSS, connect.CodeDataLoss},
-		{fleetv1.ResultCode_RESULT_CODE_UNAUTHENTICATED, connect.CodeUnauthenticated},
-	}
+	return clientsend.ResultOutcome(result)
 }

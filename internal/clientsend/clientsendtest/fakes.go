@@ -42,6 +42,8 @@ func (s *Store) Writes(method string) int {
 }
 
 // StoreClientMessage stores message, or reads back the stored message with its id, and reports whether the id was stored.
+// As the store does, it refuses with store.ErrClientMessageTaken an id stored under another device, and a device_seq
+// another message of message's device holds, and it stores nothing then.
 func (s *Store) StoreClientMessage(
 	_ context.Context,
 	message store.ClientMessage,
@@ -50,7 +52,15 @@ func (s *Store) StoreClientMessage(
 	defer s.mu.Unlock()
 	s.writes["StoreClientMessage"]++
 	if i := s.indexOf(message.ID); i >= 0 {
+		if s.rows[i].Device != message.Device {
+			return store.ClientMessage{}, false, store.ErrClientMessageTaken
+		}
 		return s.rows[i], true, nil
+	}
+	for _, row := range s.rows {
+		if row.Device == message.Device && row.DeviceSeq == message.DeviceSeq {
+			return store.ClientMessage{}, false, store.ErrClientMessageTaken
+		}
 	}
 	s.rows = append(s.rows, message)
 	return message, false, nil
