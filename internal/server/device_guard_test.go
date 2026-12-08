@@ -59,7 +59,7 @@ func (t deviceGuardTransport) RoundTrip(req *http.Request) (*http.Response, erro
 }
 
 // newDeviceGuardServer serves a guarded handler whose Devices holds guardRegisteredDevice for allowedLogin and
-// guardOtherDevice for otherLogin, and returns its URL. The guarded calls have no Engine, Notices or Sessions behind
+// guardOtherDevice for otherLogin, and returns its URL. The guarded calls have no Engine, Pools or Sessions behind
 // them, so each admitted call answers from its own handler.
 func newDeviceGuardServer(t *testing.T) string {
 	t.Helper()
@@ -100,7 +100,7 @@ type deviceCall struct {
 	call func(ctx context.Context, hc *http.Client, base, device string) error
 }
 
-// guardedCalls returns the calls the device guard checks: Panes.SendText, Control.Say, Notices.List, Push.Register and
+// guardedCalls returns the calls the device guard checks: Panes.SendText, Control.Say, Pools.Status, Push.Register and
 // Events.Watch.
 func guardedCalls() []deviceCall {
 	return []deviceCall{
@@ -114,9 +114,9 @@ func guardedCalls() []deviceCall {
 				withDevice(&orreryv1.SayRequest{Id: "guard-session", Text: "guard"}, device))
 			return err
 		}},
-		{name: "Notices.List", call: func(ctx context.Context, hc *http.Client, base, device string) error {
-			_, err := orreryv1connect.NewNoticesClient(hc, base).List(ctx,
-				withDevice(&orreryv1.NoticesListRequest{}, device))
+		{name: "Pools.Status", call: func(ctx context.Context, hc *http.Client, base, device string) error {
+			_, err := orreryv1connect.NewPoolsClient(hc, base).Status(ctx,
+				withDevice(&orreryv1.PoolsStatusRequest{}, device))
 			return err
 		}},
 		{name: "Push.Register", call: func(ctx context.Context, hc *http.Client, base, device string) error {
