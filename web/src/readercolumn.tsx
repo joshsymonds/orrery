@@ -149,7 +149,9 @@ export interface ReaderColumnProps {
   // about this and once that message is sent.
   about?: RowAbout | null;
   onClearAbout?: () => void;
-  addSending: (rowKey: string, sent: SentText, held: Conversation | null) => void;
+  addSending: (rowKey: string, sent: SentText) => void;
+  // deliverSending marks a sent message delivered, once its delivered receipt arrives.
+  deliverSending?: (rowKey: string, promptId: string) => void;
   retractSending: (rowKey: string, promptId: string) => void;
   // open is the cursor's open toggle; the pinned column passes false and no toggle or answer.
   open: boolean;
@@ -212,6 +214,7 @@ export function ReaderColumn({
   about = null,
   onClearAbout,
   addSending,
+  deliverSending,
   retractSending,
   open,
   onToggleOpen,
@@ -402,7 +405,9 @@ export function ReaderColumn({
                 }
                 items={entry.key === rowKey ? shown?.items : undefined}
                 pending={entry.key === rowKey ? conversation?.state?.pending : undefined}
-                onSending={(sent) => addSending(entry.key, sent, entry.key === rowKey ? conversation : null)}
+                onSending={(sent) => addSending(entry.key, sent)}
+                settled={(promptId) => clients.outbox.settled(promptId)}
+                onDelivered={(promptId) => deliverSending?.(entry.key, promptId)}
                 onUnsent={(promptId) => retractSending(entry.key, promptId)}
                 inputRef={(element) => {
                   if (element === null) {

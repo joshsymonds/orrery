@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
-import { createClients, createTransport } from "./client";
+import { ConversationPlaces, createClients, createTransport } from "./client";
 import type { DeviceStorage } from "./device";
 import { ackDelayMs, ackedStorageKey, retryDelayMs, watchInbox } from "./inboxtake";
 import { turn, until } from "./testwait";
@@ -191,7 +191,7 @@ test("DeviceWeb opens Take after the stored acknowledged seq", async (t) => {
   const fake = new FakeInbox();
   const clock = fakeClock();
   const storage = memoryStorage(new Map([[ackedStorageKey, "2"]]));
-  watchInbox(inboxFor(fake), storage, () => undefined, clock.clock);
+  watchInbox(inboxFor(fake), storage, new ConversationPlaces(), () => undefined, clock.clock);
   await until(t.signal, () => fake.takes.length === 1, "the first Take", { step: turn });
   assert.deepEqual(fake.takes, [2n]);
 });
@@ -199,7 +199,7 @@ test("DeviceWeb opens Take after the stored acknowledged seq", async (t) => {
 test("DeviceWeb opens Take from seq 0 when no seq is stored", async (t) => {
   const fake = new FakeInbox();
   const clock = fakeClock();
-  watchInbox(inboxFor(fake), memoryStorage(), () => undefined, clock.clock);
+  watchInbox(inboxFor(fake), memoryStorage(), new ConversationPlaces(), () => undefined, clock.clock);
   await until(t.signal, () => fake.takes.length === 1, "the first Take", { step: turn });
   assert.deepEqual(fake.takes, [0n]);
 });
@@ -212,6 +212,7 @@ test("DeviceWeb sends one Ack for the items taken in a burst and keeps its seq",
   watchInbox(
     inboxFor(fake),
     storage,
+    new ConversationPlaces(),
     (response) => {
       heard.push(response.seq);
     },
@@ -239,6 +240,7 @@ async function reopensFromAcknowledged(t: TestContext, end: (fake: FakeInbox) =>
   watchInbox(
     inboxFor(fake),
     storage,
+    new ConversationPlaces(),
     (response) => {
       heard.push(response.seq);
     },
@@ -267,7 +269,7 @@ test("DeviceWeb opens Take again from the acknowledged seq after the stream erro
 test("InboxSeen: seen sends one Ack naming each alert seen with its time", async (t) => {
   const fake = new FakeInbox();
   const clock = fakeClock();
-  const reader = watchInbox(inboxFor(fake), memoryStorage(), () => undefined, clock.clock);
+  const reader = watchInbox(inboxFor(fake), memoryStorage(), new ConversationPlaces(), () => undefined, clock.clock);
   await until(t.signal, () => fake.takes.length === 1, "the first Take", { step: turn });
   reader.seen(["alert-3", "alert-4"], 1700000000n);
   await until(t.signal, () => fake.seenAcks.length === 1, "the seen Ack", { step: turn });
@@ -287,7 +289,7 @@ test("InboxSeen: a refused seen Ack is sent again after the retry delay", async 
   const fake = new FakeInbox();
   fake.refusals = 2;
   const clock = fakeClock();
-  const reader = watchInbox(inboxFor(fake), memoryStorage(), () => undefined, clock.clock);
+  const reader = watchInbox(inboxFor(fake), memoryStorage(), new ConversationPlaces(), () => undefined, clock.clock);
   await until(t.signal, () => fake.takes.length === 1, "the first Take", { step: turn });
   reader.seen(["alert-3"], 1700000000n);
   await until(t.signal, () => fake.seenAcks.length === 1 && clock.pending() === 1, "the refusal waits on the clock", {
@@ -326,6 +328,7 @@ test("InboxSeen: stop ends Take and sends nothing after", async (t) => {
   const reader = watchInbox(
     inboxFor(fake),
     memoryStorage(),
+    new ConversationPlaces(),
     (response) => {
       heard.push(response.seq);
     },

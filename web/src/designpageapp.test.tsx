@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
 import { create, fromJson, toJson } from "@bufbuild/protobuf";
+import { ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
-import { createClients, createTransport } from "./client";
+import { createTransport } from "./client";
 import {
   type Design,
   type DesignQuestion,
@@ -14,7 +15,6 @@ import {
   DesignQuestionSchema,
   DesignSchema,
   DesignStepSchema,
-  DesignsAnswerRequestSchema,
   type DesignsAnswerRequest,
   DesignsGetRequestSchema,
   DesignsGetResponseSchema,
@@ -22,6 +22,8 @@ import {
   RecordMakerSchema,
 } from "./gen/orrery/v1/designs_pb";
 import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
+import { FakeInbox } from "./fakeinbox";
+import { codeNamed } from "./outbox";
 import type { Address } from "./router";
 import type { Row } from "./rows";
 import type { SeenClock } from "./seen";
@@ -36,7 +38,6 @@ const now = 1000;
 const desk = 1600;
 const session = "sess-tide";
 const getPath = "/orrery.v1.Designs/Get";
-const answerPath = "/orrery.v1.Designs/Answer";
 const continuePath = "/orrery.v1.Designs/Continue";
 const contractGetPath = "/orrery.v1.Contracts/Get";
 
@@ -157,6 +158,8 @@ interface Script {
 // the order the calls came, and the path and body of every call.
 interface Server {
   fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  // inbox takes the page's answers as Inbox.Send messages, and carries each to the script.
+  inbox: FakeInbox;
   gets: string[];
   answers: DesignsAnswerRequest[];
   calls: { path: string; body: string }[];
@@ -178,6 +181,18 @@ function fakeServer(script: Script): Server {
   const gets: string[] = [];
   const answers: DesignsAnswerRequest[] = [];
   const calls: { path: string; body: string }[] = [];
+  const inbox = new FakeInbox({
+    designs: {
+      answer: (answer) => {
+        answers.push(answer);
+        const refusal = script.answer?.(answer) ?? null;
+        if (refusal !== null) {
+          throw new ConnectError(refusal.message, codeNamed(refusal.code));
+        }
+        return {};
+      },
+    },
+  });
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
@@ -199,15 +214,9 @@ function fakeServer(script: Script): Server {
       const reply = script.get(id);
       return "refusal" in reply ? refused(reply.refusal) : json(toJson(DesignsGetResponseSchema, reply.response));
     }
-    if (path === answerPath) {
-      const answer = fromJson(DesignsAnswerRequestSchema, JSON.parse(await request.text()));
-      answers.push(answer);
-      const refusal = script.answer?.(answer) ?? null;
-      return refusal === null ? json({}) : refused(refusal);
-    }
     return json({});
   };
-  return { fetch, gets, answers, calls };
+  return { fetch, inbox, gets, answers, calls };
 }
 
 // Rig is what a check reaches: App's container, the calls the fake server took, settle, which waits until check holds
@@ -236,7 +245,7 @@ async function withApp(t: TestContext, script: Script, check: (rig: Rig) => Prom
   const container = document.createElement("div");
   document.body.append(container);
   const server = fakeServer(script);
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
+  const clients = server.inbox.clients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
   const draw = (designs: Design[]) =>
     act(() => {
       render(

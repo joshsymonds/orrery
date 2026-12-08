@@ -27,12 +27,10 @@ const designStoreUnavailable = "design store unavailable"
 const designStageUnavailable = "design stage service unavailable"
 
 // designsServer answers orrery.v1.Designs. List and Get read the store reader. A nil reader answers them unavailable.
-// Answer forwards to stage with no caller headers, so orreryd records the owner as the maker, and answers the answer
-// orreryd stored. Dispose forwards the owner's disposition of a ledger item to stage, as the owner through serve, with
-// no caller headers, and answers the item orreryd stored. Say forwards to stage with no caller headers, and answers the
-// thread line orreryd stored. Continue forwards to stage with no caller headers, and answers the design read from the
-// reader with the session orreryd names. A nil stage answers Answer, Dispose, Say and Continue unavailable. Each
-// forwarded call runs under timeout and is retried only while rpcretry.NeverConnected accepts its error, as the
+// Dispose forwards the owner's disposition of a ledger item to stage, as the owner through serve, with no caller
+// headers, and answers the item orreryd stored. Continue forwards to stage with no caller headers, and answers the
+// design read from the reader with the session orreryd names. A nil stage answers Dispose and Continue unavailable.
+// Each forwarded call runs under timeout and is retried only while rpcretry.NeverConnected accepts its error, as the
 // contract commands are.
 type designsServer struct {
 	orreryv1connect.UnimplementedDesignsHandler
@@ -40,31 +38,6 @@ type designsServer struct {
 	stage   enginev1connect.StageClient
 	timeout time.Duration
 	clock   rpcretry.Clock
-}
-
-// Answer forwards the owner's answer to a question of a design to orreryd, as the owner through serve, with the place
-// the answer was given at, and answers the answer orreryd stored.
-func (d designsServer) Answer(
-	ctx context.Context,
-	req *connect.Request[orreryv1.DesignsAnswerRequest],
-) (*connect.Response[orreryv1.DesignsAnswerResponse], error) {
-	design, question, answer, accept := req.Msg.GetDesign(), req.Msg.GetQuestion(), req.Msg.GetAnswer(),
-		req.Msg.GetAccept()
-	var reply *connect.Response[enginev1.StageAnswerResponse]
-	err := d.forwardStage(ctx, func(ctx context.Context, stage enginev1connect.StageClient) error {
-		var err error
-		reply, err = stage.Answer(ctx, connect.NewRequest(&enginev1.StageAnswerRequest{
-			Design: design, Question: question, Answer: answer, Accept: accept, Place: req.Msg.GetPlace(),
-			Maker: &enginev1.StageMaker{Kind: store.StageMakerOwnerServe},
-		}))
-		return wrapEngine("answer", err)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&orreryv1.DesignsAnswerResponse{
-		Answer: reply.Msg.GetQuestion().GetAnswer(),
-	}), nil
 }
 
 // Dispose forwards the owner's disposition of a ledger item of a design to orreryd, as the owner through serve, with
@@ -91,50 +64,12 @@ func (d designsServer) Dispose(
 	}), nil
 }
 
-// Say forwards the owner's words in an open question's thread to orreryd, as the owner through serve, and answers the
-// thread line orreryd stored. The question stays open.
-func (d designsServer) Say(
-	ctx context.Context,
-	req *connect.Request[orreryv1.DesignsSayRequest],
-) (*connect.Response[orreryv1.DesignsSayResponse], error) {
-	var reply *connect.Response[enginev1.StageSayResponse]
-	err := d.forwardStage(ctx, func(ctx context.Context, stage enginev1connect.StageClient) error {
-		var err error
-		reply, err = stage.Say(ctx, connect.NewRequest(&enginev1.StageSayRequest{
-			Design: req.Msg.GetDesign(), Question: req.Msg.GetQuestion(), Words: req.Msg.GetWords(),
-			Place: req.Msg.GetPlace(),
-		}))
-		return wrapEngine("say", err)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&orreryv1.DesignsSayResponse{
-		Line: designThreadLineMessage(reply.Msg.GetLine()),
-	}), nil
-}
-
 // Begin answers unimplemented until magnum-contract-stage fills it in.
 func (d designsServer) Begin(
 	_ context.Context,
 	_ *connect.Request[orreryv1.DesignsBeginRequest],
 ) (*connect.Response[orreryv1.DesignsBeginResponse], error) {
 	return nil, magnumUnfilled("Designs.Begin", magnumContractStageEpic)
-}
-
-// designThreadLineMessage converts a line of a question's thread that orreryd logged to its DesignLogLine, with its
-// maker, session, words and place.
-func designThreadLineMessage(line *enginev1.StageLogLine) *orreryv1.DesignLogLine {
-	return &orreryv1.DesignLogLine{
-		Seq:     line.GetSeq(),
-		Time:    line.GetAt(),
-		Maker:   designRecordMaker(line.GetMaker()),
-		Session: line.GetSession(),
-		What:    line.GetWhat(),
-		Ids:     line.GetIds(),
-		Words:   line.GetWords(),
-		Place:   line.GetPlace(),
-	}
 }
 
 // Continue forwards the continuation of a design's stage to orreryd, and answers the design read from the reader with

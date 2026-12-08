@@ -330,10 +330,18 @@ func (a *Agent) sessionLive(stateDir, session string) (bool, error) {
 	return live, nil
 }
 
-// gateStop ends the holder of the gate directory dir and leaves dir in place, as the agent's Local stops it.
-func (a *Agent) gateStop(ctx context.Context, dir string) error {
+// gateStop ends the holder of the gate directory dir and leaves dir in place, as the agent's Local stops it. When kill is
+// set it ends the holder without asking it, as the agent's Local kills it, since a holder that withholds its answer never
+// answers a stop.
+func (a *Agent) gateStop(ctx context.Context, dir string, kill bool) error {
 	if err := a.checkPaths(dir); err != nil {
 		return err
+	}
+	if kill {
+		if err := a.cfg.Local.Kill(ctx, dir); err != nil {
+			return fmt.Errorf("node: kill gate %s: %w", dir, err)
+		}
+		return nil
 	}
 	if err := a.cfg.Local.Stop(ctx, dir); err != nil {
 		return fmt.Errorf("node: stop gate %s: %w", dir, err)

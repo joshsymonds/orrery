@@ -306,3 +306,60 @@ func TestSessionOutputPushedKeeperSettles(t *testing.T) {
 		t.Fatalf("Result of a feed of a follow host does not hold has code %s, want NOT_FOUND", code)
 	}
 }
+
+// followAt returns the follow Work of followSession at replay_from from.
+func followAt(from int64) *fleetv1.Work {
+	return &fleetv1.Work{Kind: &fleetv1.Work_Follow{Follow: &fleetv1.Follow{Session: followSession, ReplayFrom: from}}}
+}
+
+// sentFollowFrom returns the replay_from of the follow that a fresh Take of followHost sends, as a node that restarts takes its
+// inbox again. The Take reads the n unsettled items it sends, and fails the test when none of them is the follow.
+func sentFollowFrom(t *testing.T, keeper *fleetctl.Keeper, n int) int64 {
+	t.Helper()
+	for _, work := range takeWorks(t, keeper, followHost, n) {
+		if follow := work.GetFollow(); follow != nil {
+			return follow.GetReplayFrom()
+		}
+	}
+	t.Fatalf("a Take of %s sent no follow", followHost)
+	return 0
+}
+
+// TestSessionOutputPushedKeeperFollowTracksCursor checks that the follow a Take sends again, after the node that took it
+// restarts, starts where the controller stands rather than where the follow was first queued: a cursor raises the follow's
+// replay_from to its own, and a Follow that finds the unsettled follow of its session raises it to the offset it asks for. Neither
+// lowers it, since the holder may have trimmed its spool below the higher offset.
+func TestSessionOutputPushedKeeperFollowTracksCursor(t *testing.T) {
+	t.Parallel()
+	keeper, _, _ := testKeeper(t, io.Discard)
+	ctx := t.Context()
+	follow, err := keeper.Follow(ctx, followHost, followAt(0))
+	if err != nil {
+		t.Fatalf("Follow at 0: %v", err)
+	}
+	if got := sentFollowFrom(t, keeper, 1); got != 0 {
+		t.Fatalf("first Take sent the follow at %d, want 0", got)
+	}
+
+	if err = keeper.Cursor(ctx, followHost, follow, 64, 40); err != nil {
+		t.Fatalf("Cursor: %v", err)
+	}
+	if got := sentFollowFrom(t, keeper, 2); got != 40 {
+		t.Fatalf("Take after a cursor at 40 sent the follow at %d, want 40", got)
+	}
+
+	for _, ask := range []struct {
+		from, want int64
+	}{{from: 70, want: 70}, {from: 5, want: 70}} {
+		again, followErr := keeper.Follow(ctx, followHost, followAt(ask.from))
+		if followErr != nil {
+			t.Fatalf("Follow at %d: %v", ask.from, followErr)
+		}
+		if again != follow {
+			t.Fatalf("Follow at %d queued %s, want the unsettled follow %s", ask.from, again, follow)
+		}
+		if got := sentFollowFrom(t, keeper, 2); got != ask.want {
+			t.Fatalf("Take after a Follow at %d sent the follow at %d, want %d", ask.from, got, ask.want)
+		}
+	}
+}

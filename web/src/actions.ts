@@ -1,9 +1,19 @@
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { conversationAsk, type AskTarget } from "./askmodel";
 import type { createClients } from "./client";
 import type { Conversation } from "./conversation";
-import type { PickerRow, StartProposal } from "./gen/orrery/v1/orrery_pb";
+import { ReceiptState } from "./gen/orrery/v1/inbox_pb";
+import {
+  AnswerRequestSchema,
+  type PickerRow,
+  SayRequestSchema,
+  SendKeysRequestSchema,
+  SendTextRequestSchema,
+  type StartProposal,
+} from "./gen/orrery/v1/orrery_pb";
+import { type OutboxBody, codeNamed } from "./outbox";
 import type { Row } from "./rows";
 
 export type Clients = ReturnType<typeof createClients>;
@@ -23,15 +33,18 @@ export async function markSeen(clients: Clients, row: Row): Promise<void> {
   }
 }
 
-// answer sends the choice (a digit from 1 to 9) to the row's open question and resolves true. A pane answers by its
-// question hash, so the keys land only while the pane still shows that question. A session answers the open request by
-// its id, with the option at the choice's position. It resolves false, sending nothing, when the choice is not a digit
-// from 1 to 9, when a pane's question offers no option of that number, or when the row has no answerable question.
+// answer sends the choice (a digit from 1 to 9) to the row's open question through the outbox and resolves true once its
+// receipt is delivered, or queued for a host that is not connected. It rejects with the receipt's failure when the receipt
+// fails. A pane answers by its question hash, so the keys land only while the pane still shows that question. A session
+// answers the open request by its id, with the option at the choice's position. later is called if a queued answer's
+// receipt fails afterwards. It resolves false, sending nothing, when the choice is not a digit from 1 to 9, when a pane's
+// question offers no option of that number, or when the row has no answerable question.
 export async function answer(
   clients: Clients,
   row: Row,
   conversation: Conversation | null,
   choice: number,
+  later?: (failure: ConnectError) => void,
 ): Promise<boolean> {
   if (!Number.isInteger(choice) || choice < 1 || choice > lastKeyedOption) {
     return false;
@@ -43,12 +56,18 @@ export async function answer(
     if (row.state !== stateWaiting || row.questionHash === "" || !offered) {
       return false;
     }
-    await clients.panes.sendKeys({
-      pane: row.id,
-      host: row.host,
-      keys: [String(choice)],
-      expectQuestion: row.questionHash,
-    });
+    await clients.outbox.deliver(
+      {
+        case: "sendKeys",
+        value: create(SendKeysRequestSchema, {
+          pane: row.id,
+          host: row.host,
+          keys: [String(choice)],
+          expectQuestion: row.questionHash,
+        }),
+      },
+      { later },
+    );
     return true;
   }
   const request = conversation?.state?.request;
@@ -56,7 +75,13 @@ export async function answer(
   if (request === undefined || option === undefined) {
     return false;
   }
-  await clients.control.answer({ id: row.id, requestId: request.id, answer: option });
+  await clients.outbox.deliver(
+    {
+      case: "answer",
+      value: create(AnswerRequestSchema, { id: row.id, requestId: request.id, answer: option }),
+    },
+    { later },
+  );
   return true;
 }
 
@@ -119,20 +144,38 @@ export function decline(clients: Clients, target: AskTarget): Promise<string> {
 }
 
 // SendOutcome is what a send resolves with: queued when the host was not connected, so the text waits in its inbox to
-// land.
+// land, and id, the message id the send went under.
 export interface SendOutcome {
   queued: boolean;
+  id: string;
 }
 
-// send sends text to the row's Claude Code: SendText for a pane, Say for a session with the given prompt id. It
-// resolves the pane's SendTextResponse.queued, and false for a session's Say.
+// receiptFailures holds each failure a send rejects with because its receipt is failed, so isReceiptFailure can tell
+// it from the failure of a send that got no answer.
+const receiptFailures = new WeakSet<ConnectError>();
+
+// isReceiptFailure is whether error is the failure a send rejects with because the receipt Send answers is failed,
+// rather than one from a send that got no answer, which may have landed.
+export function isReceiptFailure(error: unknown): boolean {
+  return error instanceof ConnectError && receiptFailures.has(error);
+}
+
+// send sends text to the row's Claude Code through the outbox, under the prompt id as the message's id: a send_text to a
+// pane, and a say to a session that carries the prompt id too. It resolves queued from the receipt Send answers, and the
+// id the message went under. It rejects with the refusal Send answers, or with the failure a receipt Send answers as
+// failed names, which isReceiptFailure tells apart.
 export async function send(clients: Clients, row: Row, text: string, promptId: string): Promise<SendOutcome> {
-  if (row.kind === "pane") {
-    const reply = await clients.panes.sendText({ pane: row.id, host: row.host, text });
-    return { queued: reply.queued };
+  const body: OutboxBody =
+    row.kind === "pane"
+      ? { case: "sendText", value: create(SendTextRequestSchema, { pane: row.id, host: row.host, text }) }
+      : { case: "say", value: create(SayRequestSchema, { id: row.id, text, promptId }) };
+  const { id, receipt } = await clients.outbox.send(body, promptId);
+  if (receipt.state === ReceiptState.FAILED) {
+    const failure = new ConnectError(receipt.reason, codeNamed(receipt.code));
+    receiptFailures.add(failure);
+    throw failure;
   }
-  await clients.control.say({ id: row.id, text, promptId });
-  return { queued: false };
+  return { queued: receipt.queued, id };
 }
 
 // pullQueued takes back a pane's queued messages and resolves their text. A session stream carries no queue, so a
@@ -172,11 +215,21 @@ export async function withdrawQueued(clients: Clients, row: Row, promptId: strin
 }
 
 // interrupt interrupts the row's running turn. For a session it is Control.Interrupt, and it resolves the texts of the
-// queued messages Claude cancelled at the interrupt, in send order. For a pane it sends the Escape key and resolves
-// none.
-export async function interrupt(clients: Clients, row: Row): Promise<string[]> {
+// queued messages Claude cancelled at the interrupt, in send order. For a pane it sends the Escape key through the outbox
+// and resolves none once the receipt is delivered or queued; later is called if a queued key's receipt fails afterwards.
+export async function interrupt(
+  clients: Clients,
+  row: Row,
+  later?: (failure: ConnectError) => void,
+): Promise<string[]> {
   if (row.kind === "pane") {
-    await clients.panes.sendKeys({ pane: row.id, host: row.host, keys: ["Escape"] });
+    await clients.outbox.deliver(
+      {
+        case: "sendKeys",
+        value: create(SendKeysRequestSchema, { pane: row.id, host: row.host, keys: ["Escape"] }),
+      },
+      { later },
+    );
     return [];
   }
   const reply = await clients.control.interrupt({ id: row.id });

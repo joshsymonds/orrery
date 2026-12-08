@@ -541,8 +541,10 @@ export function start(
   };
 
   // reader is the page's one inbox reader. Each alert or cleared item it takes is applied to the book and drawn, and its
-  // seen acks go out through onAlertsSeen.
-  const reader = watchInbox(clients.inbox, pageStorage(), (response) => {
+  // seen acks go out through onAlertsSeen. The outbox takes each receipt, and the reader's Acks carry the places of the
+  // conversations the page follows.
+  const reader = watchInbox(clients.inbox, pageStorage(), clients.places, (response) => {
+    clients.outbox.take(response);
     book = takeItem(book, response.item);
     draw();
   });

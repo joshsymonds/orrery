@@ -136,7 +136,7 @@ export function PageStory({ address, after, fixture }: PageStoryProps): VNode {
   useEffect(() => {
     let live = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const reader = watchInbox(transport.clients.inbox, null, (response) => {
+    const reader = watchInbox(transport.clients.inbox, null, transport.clients.places, (response) => {
       setBook((prior) => takeItem(prior, response.item));
     });
     inbox.current = reader;

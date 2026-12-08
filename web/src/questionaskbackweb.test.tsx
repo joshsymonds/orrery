@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
 import { create, fromJson, toJson } from "@bufbuild/protobuf";
+import { ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { at } from "./fixtures/clock";
+import { FakeInbox } from "./fakeinbox";
 import {
   type Contract,
   ContractLengthSchema,
@@ -24,15 +26,14 @@ import {
   DesignQuestionSchema,
   DesignSchema,
   type DesignsAnswerRequest,
-  DesignsAnswerRequestSchema,
   DesignsGetRequestSchema,
   DesignsGetResponseSchema,
   type DesignsGetResponse,
   type DesignsSayRequest,
-  DesignsSayRequestSchema,
   RecordMakerSchema,
 } from "./gen/orrery/v1/designs_pb";
 import { EpicContractSchema } from "./gen/orrery/v1/epics_pb";
+import { codeNamed } from "./outbox";
 import type { Row } from "./rows";
 import type { SeenClock } from "./seen";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -48,8 +49,6 @@ const desk = 1600;
 const session = "sess-tide";
 const contractId = "tide/alpha";
 const getPath = "/orrery.v1.Designs/Get";
-const answerPath = "/orrery.v1.Designs/Answer";
-const sayPath = "/orrery.v1.Designs/Say";
 const contractGetPath = "/orrery.v1.Contracts/Get";
 
 // tideRow is the working session sess-tide, which the design works.
@@ -182,9 +181,8 @@ function listedContract(): Contract {
   return create(ContractSchema, { id: contractId, state: "proposed", version: 1n, care: "limited", conversation: session });
 }
 
-// Refusal is a call the fake server fails: its HTTP status, its Connect code and the message it gives.
+// Refusal is a call the fake server fails: its Connect code and the message it gives.
 interface Refusal {
-  status: number;
   code: string;
   message: string;
 }
@@ -203,19 +201,16 @@ function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 }
 
-// refused is the response a failed call carries: its status, and its code and message as JSON.
-function refused(refusal: Refusal): Response {
-  return json({ code: refusal.code, message: refusal.message }, refusal.status);
-}
-
-// Fake is the server the App calls through. It answers Designs.Get with the design's record as it stands, Designs.Answer by
-// settling Q3, and Designs.Say by writing the owner's words into the log, unless refusal is set, which fails each Say. It
-// records the requests of each call in the order they came.
+// Fake is the server the App calls through. It answers Designs.Get with the design's record as it stands. The page's
+// answers and says arrive as Inbox.Send messages that the fake inbox carries to answer, which settles Q3, and say, which
+// writes the owner's words into the log, unless refusal is set, which fails each Say. It records the requests of each
+// call in the order they came.
 class Fake {
   readonly gets: string[] = [];
   readonly says: DesignsSayRequest[] = [];
   readonly answers: DesignsAnswerRequest[] = [];
   refusal: Refusal | null = null;
+  private readonly inbox: FakeInbox;
   private readonly design: Design;
   private readonly questionContract: string;
   private readonly contract: ContractsGetResponse | undefined;
@@ -227,6 +222,24 @@ class Fake {
     this.questionContract = setup.questionContract ?? "";
     this.contract = setup.contract;
     this.log = [...setup.log];
+    this.inbox = new FakeInbox({
+      designs: { answer: (answer) => this.answer(answer), say: (said) => this.say(said) },
+    });
+  }
+
+  // answer records an Accept and settles Q3.
+  private answer(answer: DesignsAnswerRequest): void {
+    this.answers.push(answer);
+    this.settled = true;
+  }
+
+  // say records the owner's words in Q3's thread, and writes them into the log, unless a refusal is set.
+  private say(said: DesignsSayRequest): void {
+    this.says.push(said);
+    if (this.refusal !== null) {
+      throw new ConnectError(this.refusal.message, codeNamed(this.refusal.code));
+    }
+    this.log.push(ownerSaidLine(BigInt(this.log.length + 1), said.words));
   }
 
   // record is the design's record as the server holds it now.
@@ -252,21 +265,6 @@ class Fake {
       this.gets.push(id);
       return json(toJson(DesignsGetResponseSchema, this.record()));
     }
-    if (path === answerPath) {
-      const answer = fromJson(DesignsAnswerRequestSchema, JSON.parse(await request.text()));
-      this.answers.push(answer);
-      this.settled = true;
-      return json({});
-    }
-    if (path === sayPath) {
-      const said = fromJson(DesignsSayRequestSchema, JSON.parse(await request.text()));
-      this.says.push(said);
-      if (this.refusal !== null) {
-        return refused(this.refusal);
-      }
-      this.log.push(ownerSaidLine(BigInt(this.log.length + 1), said.words));
-      return json({});
-    }
     if (path === contractGetPath && this.contract !== undefined) {
       return json(toJson(ContractsGetResponseSchema, this.contract));
     }
@@ -275,7 +273,7 @@ class Fake {
 
   // clients are the clients the App calls through, over the fake server.
   clients(): ReturnType<typeof createClients> {
-    return createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+    return this.inbox.clients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
   }
 }
 
@@ -457,7 +455,7 @@ test("QuestionAskBackWeb: Accept answers Q3 once with accept and the design's pl
 
 test("QuestionAskBackWeb: a refused Say shows its refusal in Q3's thread, and the box keeps its words", (t) => {
   const fake = new Fake({ design: tideOf(), log: [askedLine] });
-  fake.refusal = { status: 400, code: "failed_precondition", message: "the question is no longer open" };
+  fake.refusal = { code: "failed_precondition", message: "the question is no longer open" };
   return withApp(t, fake, async ({ container, settle }) => {
     await holdTide(container);
     await settle(() => boxOf(container) !== null, "the open question's box is drawn");

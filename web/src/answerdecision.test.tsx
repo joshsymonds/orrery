@@ -2,22 +2,23 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError, type Client, createClient, createRouterTransport } from "@connectrpc/connect";
+import { Code, ConnectError, type Client, createRouterTransport } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { ContractRecord, type ContractRecordProps } from "./contractrecord";
 import { at } from "./fixtures/clock";
+import { FakeInbox } from "./fakeinbox";
 import {
   ContractDecisionSchema,
   ContractSchema,
-  ContractsAnswerResponseSchema,
   ContractsGetResponseSchema,
   type ContractsGetResponse,
   ContractVersionSchema,
   Contracts,
 } from "./gen/orrery/v1/contracts_pb";
 import { EpicContractSchema } from "./gen/orrery/v1/epics_pb";
+import type { Outbox } from "./outbox";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn, until } from "./testwait";
 
@@ -80,23 +81,28 @@ interface Calls {
   answers: Array<{ id: string; decision: string; answer: string; accept: boolean }>;
 }
 
-// serve is a fake server that answers the Contracts calls as the script says, and counts each call it takes.
-function serve(script: Script): { contracts: Client<typeof Contracts>; calls: Calls } {
+// serve is a fake server that answers the Contracts calls as the script says, and counts each call it takes. The
+// decisions' answers arrive as Inbox.Send messages the fake inbox carries to the script.
+function serve(script: Script): { contracts: Client<typeof Contracts>; outbox: Outbox; calls: Calls } {
   const calls: Calls = { get: 0, answers: [] };
+  const inbox = new FakeInbox({
+    contracts: {
+      answer: (request) => {
+        calls.answers.push({ id: request.id, decision: request.decision, answer: request.answer, accept: request.accept });
+        script.answer?.();
+      },
+    },
+  });
   const transport = createRouterTransport(({ service }) => {
     service(Contracts, {
       get: async () => {
         calls.get += 1;
         return (script.get ?? (() => proposedGet()))(calls.get);
       },
-      answer: async (request) => {
-        calls.answers.push({ id: request.id, decision: request.decision, answer: request.answer, accept: request.accept });
-        script.answer?.();
-        return create(ContractsAnswerResponseSchema, {});
-      },
     });
   });
-  return { contracts: createClient(Contracts, transport), calls };
+  const clients = inbox.clients(transport);
+  return { contracts: clients.contracts, outbox: clients.outbox, calls };
 }
 
 // Rig is what a check reaches: the record's DOM, the calls the fake server took, and settle, which waits until check holds
@@ -117,10 +123,10 @@ async function rendered(
 ): Promise<void> {
   const window = installTestDom();
   const container = document.createElement("div");
-  const { contracts, calls } = serve(script);
+  const { contracts, outbox, calls } = serve(script);
   const props: ContractRecordProps = {
     id,
-    clients: { contracts },
+    clients: { contracts, outbox },
     writer: (session) => `writer ${session}`,
     hasEpic: false,
     live: true,

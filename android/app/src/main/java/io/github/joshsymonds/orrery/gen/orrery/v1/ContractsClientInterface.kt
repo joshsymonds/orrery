@@ -53,10 +53,4 @@ public interface ContractsClientInterface {
    *  Shown forwards the rows of a contract version the owner was shown to orreryd and returns the rows it marked.
    */
   public suspend fun shown(request: ContractsShownRequest, headers: Headers = emptyMap()): ResponseMessage<ContractsShownResponse>
-
-  /**
-   *  Answer forwards the owner's answer to a decision of the named contract to orreryd and returns the contract as it
-   *  stands.
-   */
-  public suspend fun answer(request: ContractsAnswerRequest, headers: Headers = emptyMap()): ResponseMessage<ContractsAnswerResponse>
 }

@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import type { Client } from "@connectrpc/connect";
 
+import type { ConversationPlaces } from "./client";
 import type { DeviceStorage } from "./device";
 import {
   type AlertAck,
@@ -64,15 +65,18 @@ function cancel(clock: InboxClock, timer: Timer | undefined): void {
 }
 
 // watchInbox takes the inbox items from inbox in sequence order and hands each one that is not a keepalive to listener.
-// It opens Take after the seq storage keeps as acknowledged. The items taken in a burst share one Ack, sent ackDelayMs
-// after the first of them and naming the newest seq taken; once it lands, the seq it names is kept as acknowledged. A
-// stream that drops or errors reopens from the acknowledged seq after retryDelayMs. An Ack that fails keeps nothing and
-// is sent again after retryDelayMs, so the items it named are acknowledged by a later Ack or taken again after a drop.
+// It opens Take after the seq storage keeps as acknowledged. The items taken in a burst share one Ack with the
+// conversation places noted in places, sent ackDelayMs after the first of them. That Ack names the newest seq taken and
+// carries the newest place of each conversation in places. Once it lands, the seq it names is kept as acknowledged and
+// the places it carried are dropped from places. A stream that drops or errors reopens from the acknowledged seq after
+// retryDelayMs. An Ack that fails keeps its places, and is sent again after retryDelayMs, so the items it named are
+// acknowledged by a later Ack or taken again after a drop.
 // It returns the reader that seen and stop act through: seen sends the alerts the owner has seen, and stop ends the
 // reader.
 export function watchInbox(
   inbox: InboxClient,
   storage: DeviceStorage | null,
+  places: ConversationPlaces,
   listener: (response: InboxTakeResponse) => void,
   clock: InboxClock = realClock,
 ): InboxReader {
@@ -89,15 +93,18 @@ export function watchInbox(
   let stopped = false;
   const aborter = new AbortController();
 
-  // flush sends one Ack through the newest seq taken, unless that seq is acknowledged already.
+  // flush sends one Ack through the newest seq taken, carrying the places held, unless it would name no seq past the
+  // acknowledged one and carry no place.
   const flush = (): void => {
     ackTimer = undefined;
     const through = taken;
-    if (through <= acked) {
+    const carried = places.take();
+    if (through <= acked && carried.length === 0) {
       return;
     }
-    void inbox.ack({ through }).then(
+    void inbox.ack({ through, conversations: carried }).then(
       () => {
+        places.landed(carried);
         if (through > acked) {
           acked = through;
           keepAcked(storage, through);
@@ -111,16 +118,26 @@ export function watchInbox(
     );
   };
 
+  // waitForAck arms the one Ack of a burst, unless an Ack is waiting already or the reader is stopped.
+  const waitForAck = (): void => {
+    if (stopped) {
+      return;
+    }
+    if (ackTimer === undefined) {
+      ackTimer = { handle: clock.setTimeout(flush, ackDelayMs) };
+    }
+  };
+
   // taking records that the item at seq was taken, and waits an Ack for the burst it is in.
   const taking = (seq: bigint): void => {
     if (stopped) {
       return;
     }
     taken = seq;
-    if (ackTimer === undefined) {
-      ackTimer = { handle: clock.setTimeout(flush, ackDelayMs) };
-    }
+    waitForAck();
   };
+
+  places.listen(waitForAck);
 
   // sendSeen sends every seen ack the server has not taken, in one Ack. A refused Ack keeps them and schedules their
   // send again after retryDelayMs, unless a send is scheduled already.

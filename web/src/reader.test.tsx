@@ -1100,7 +1100,7 @@ test("a new item while the reader is scrolled up leaves its scroll place alone",
 test("PinnedScroll: a reader at its bottom stays at its bottom as items arrive and as a sending row appears and goes", () =>
   withScrollingReader(readerProps(heldItems(1, 20)), async (container, rerender) => {
     const items = heldItems(1, 21);
-    const sending: Sending[] = [{ promptId: "p1", text: "fix the build", after: items[19] }];
+    const sending: Sending[] = [{ promptId: "p1", text: "fix the build", delivered: false }];
 
     await rerender({ ...readerProps(heldItems(1, 20)), sending });
     assert.equal(distanceFromBottom(container), 0, "a sending row that appears keeps the reader at its bottom");
@@ -2193,7 +2193,7 @@ test("a sending entry draws a sending row after the items, and the stored prompt
     item({ kind: "prompt", time: 100n, text: "earlier", promptId: "p0" }),
     item({ kind: "reply", time: 101n, text: "Done." }),
   ];
-  const sending: Sending[] = [{ promptId: "p1", text: "fix the build", after: items[1] }];
+  const sending: Sending[] = [{ promptId: "p1", text: "fix the build", delivered: false }];
   await withRerenderableReader(
     { conversation: conversation({ items }), seenAt: 1000, open: false, sending },
     async (container, rerender) => {
@@ -3560,7 +3560,7 @@ test("Shapes: a sending entry draws one YouBlock marked SENDING, with no time", 
       conversation: conversation({}),
       seenAt: 0,
       open: false,
-      sending: [{ promptId: "p1", text: "keep the pin", after: undefined }],
+      sending: [{ promptId: "p1", text: "keep the pin", delivered: false }],
     },
     (container) => {
       const block = container.querySelector<HTMLElement>('[data-shape="block"].you');

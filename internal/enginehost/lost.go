@@ -132,12 +132,16 @@ func (m *Manager) settleLost(ctx context.Context, live *liveSession, place place
 
 // resumeAfterPump resumes row, a loss of class, once the pump of its session has ended, which closes done. Until then the
 // session is still live, and a resume of it would reach the process that has ended. The wait ends too when the manager
-// closes, so the owner is still told of the loss (see resumeLost), and Close waits for the resume (see resumes).
+// closes, so the owner is still told of the loss (see resumeLost), and Close waits for the resume (see resumes). The
+// manager's ResumeHook, when set, is called with the session's id before the resume.
 func (m *Manager) resumeAfterPump(ctx context.Context, done <-chan struct{}, row store.EngineRow, class lossClass) {
 	defer m.resumes.Done()
 	select {
 	case <-done:
 	case <-m.idleQuit:
+	}
+	if m.resumeHook != nil {
+		m.resumeHook(row.ID)
 	}
 	m.resumeLost(ctx, row, class, false)
 }

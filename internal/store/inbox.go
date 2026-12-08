@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -434,10 +437,21 @@ func (s *Store) SettleWorks(ctx context.Context, settles []Settle) ([]Settled, e
 
 // PutCursor stores work, a cursor Work, in host's inbox for the follow named follow, queued at now. It replaces in place the
 // cursor of that follow that no Take has sent, so the newest cursor is the one a Take sends. When each cursor of the follow
-// has been taken or settled, it queues work as a new item. Each cursor is one item, which only a Result settles.
-func (s *Store) PutCursor(ctx context.Context, host, follow string, work []byte, now time.Time) error {
+// has been taken or settled, it queues work as a new item. Each cursor is one item, which only a Result settles. In the same
+// write, the follow's own item has its replay_from raised to replayFrom, the cursor's (see raiseFollowReplayFrom), so a node
+// that takes the follow again after a restart attaches its holder where the cursor stands.
+func (s *Store) PutCursor(
+	ctx context.Context,
+	host, follow string,
+	work []byte,
+	replayFrom int64,
+	now time.Time,
+) error {
 	kind := int64(fleetv1.WorkKind_WORK_KIND_CURSOR)
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if raiseErr := raiseFollowReplayFrom(ctx, queries, host, follow, replayFrom); raiseErr != nil {
+			return raiseErr
+		}
 		_, replaceErr := queries.ReplaceUntakenCursor(ctx, sqlcgen.ReplaceUntakenCursorParams{
 			Work: work, Host: host, Kind: kind, Follow: follow,
 		})
@@ -456,6 +470,63 @@ func (s *Store) PutCursor(ctx context.Context, host, follow string, work []byte,
 	})
 	if err != nil {
 		return fmt.Errorf("store cursor of %s on %s: %w", follow, host, err)
+	}
+	return nil
+}
+
+// RaiseFollowReplayFrom raises the replay_from of the follow item that follow names in host's inbox to replayFrom, in one write
+// (see raiseFollowReplayFrom).
+func (s *Store) RaiseFollowReplayFrom(ctx context.Context, host, follow string, replayFrom int64) error {
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return raiseFollowReplayFrom(ctx, queries, host, follow, replayFrom)
+	})
+	if err != nil {
+		return fmt.Errorf("raise replay_from of follow %s on %s: %w", follow, host, err)
+	}
+	return nil
+}
+
+// raiseFollowReplayFrom raises the replay_from of the follow item that follow, an item id in decimal, names in host's inbox to
+// replayFrom, when the item is an unsettled follow whose replay_from is lower. Each Take sends an unsettled follow again, so the
+// node that takes it after a restart attaches the holder at the offset the controller stands at, which the holder still holds,
+// and not at an offset from before the holder trimmed its spool. It never lowers the offset. An id that names no unsettled
+// follow is left alone.
+func raiseFollowReplayFrom(ctx context.Context, queries *sqlcgen.Queries, host, follow string, replayFrom int64) error {
+	id, err := strconv.ParseInt(follow, 10, 64)
+	if err != nil {
+		return fmt.Errorf("follow %q is not an item id: %w", follow, err)
+	}
+	row, err := queries.GetInboxItem(ctx, sqlcgen.GetInboxItemParams{Host: host, ID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read follow item %d: %w", id, err)
+	}
+	item, err := inboxItemOf(row)
+	if err != nil {
+		return fmt.Errorf("read follow item %d: %w", id, err)
+	}
+	if item.Kind != fleetv1.WorkKind_WORK_KIND_FOLLOW || !item.Settled.IsZero() {
+		return nil
+	}
+	work := &fleetv1.Work{}
+	if err = proto.Unmarshal(item.Work, work); err != nil {
+		return fmt.Errorf("decode follow item %d: %w", id, err)
+	}
+	spec := work.GetFollow()
+	if spec == nil || spec.GetReplayFrom() >= replayFrom {
+		return nil
+	}
+	spec.ReplayFrom = replayFrom
+	body, err := proto.Marshal(work)
+	if err != nil {
+		return fmt.Errorf("encode follow item %d: %w", id, err)
+	}
+	if _, err = queries.ReplaceUnsettledInboxWork(ctx, sqlcgen.ReplaceUnsettledInboxWorkParams{
+		Work: body, Host: host, ID: id,
+	}); err != nil {
+		return fmt.Errorf("replace follow item %d: %w", id, err)
 	}
 	return nil
 }

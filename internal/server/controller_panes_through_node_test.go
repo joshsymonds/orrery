@@ -360,8 +360,8 @@ func hostsFleet(t *testing.T, service fleetv1connect.HostsHandler) fleetv1connec
 	return fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
 }
 
-// TestControllerPanesThroughNodeCalls makes each kind of call on a controller pane with Host set to the controller, and
-// requires that each one reach the Hosts client under the controller's name.
+// TestControllerPanesThroughNodeCalls makes each call of a controller pane that serve still forwards, with Host set to
+// the controller, and requires that each one reach the Hosts client under the controller's name.
 func TestControllerPanesThroughNodeCalls(t *testing.T) {
 	t.Parallel()
 	recorder := &hostsRecorder{}
@@ -376,11 +376,6 @@ func TestControllerPanesThroughNodeCalls(t *testing.T) {
 	})); err != nil {
 		t.Fatalf("Panes.Screen of the controller's pane: %v", err)
 	}
-	if _, err := client.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{
-		Pane: routingPane, Text: routedText, Host: routingController,
-	})); err != nil {
-		t.Fatalf("Panes.SendText of the controller's pane: %v", err)
-	}
 	if _, err := client.MarkSeen(t.Context(), connect.NewRequest(&orreryv1.MarkSeenRequest{
 		Pane: routingPane, Host: routingController,
 	})); err != nil {
@@ -391,7 +386,7 @@ func TestControllerPanesThroughNodeCalls(t *testing.T) {
 	})
 	stream.next(t)
 
-	want := []string{routingController, routingController, routingController, routingController}
+	want := []string{routingController, routingController, routingController}
 	if got := recorder.namedHosts(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("the Hosts client saw calls naming %v, want %v", got, want)
 	}

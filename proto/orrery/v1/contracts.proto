@@ -33,10 +33,6 @@ service Contracts {
 
   // Shown forwards the rows of a contract version the owner was shown to orreryd and returns the rows it marked.
   rpc Shown(ContractsShownRequest) returns (ContractsShownResponse);
-
-  // Answer forwards the owner's answer to a decision of the named contract to orreryd and returns the contract as it
-  // stands.
-  rpc Answer(ContractsAnswerRequest) returns (ContractsAnswerResponse);
 }
 
 // Contract is one contract as List gives it.
@@ -492,10 +488,4 @@ message ContractsAnswerRequest {
 
   // True when the owner accepts the decision's recommendation as the answer, in which case answer is empty.
   bool accept = 4;
-}
-
-// ContractsAnswerResponse carries the contract as it stands after the answer.
-message ContractsAnswerResponse {
-  // The contract.
-  Contract contract = 1;
 }

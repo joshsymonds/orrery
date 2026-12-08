@@ -121,14 +121,6 @@ func TestMagnumProtosDesignsBegin(t *testing.T) {
 	requireMagnumUnavailable(t, "Designs.List", err, storeUnavailable)
 	_, err = client.Get(ctx, connect.NewRequest(&orreryv1.DesignsGetRequest{Id: "synthetic-design"}))
 	requireMagnumUnavailable(t, "Designs.Get", err, storeUnavailable)
-	_, err = client.Answer(ctx, connect.NewRequest(&orreryv1.DesignsAnswerRequest{
-		Design: "synthetic-design", Question: 1, Answer: "synthetic answer",
-	}))
-	requireMagnumUnavailable(t, "Designs.Answer", err, stageUnavailable)
-	_, err = client.Say(ctx, connect.NewRequest(&orreryv1.DesignsSayRequest{
-		Design: "synthetic-design", Question: 1, Words: "synthetic words",
-	}))
-	requireMagnumUnavailable(t, "Designs.Say", err, stageUnavailable)
 	_, err = client.Continue(ctx, connect.NewRequest(&orreryv1.DesignsContinueRequest{Id: "synthetic-design"}))
 	requireMagnumUnavailable(t, "Designs.Continue", err, stageUnavailable)
 	_, err = client.Dispose(ctx, connect.NewRequest(&orreryv1.DesignsDisposeRequest{

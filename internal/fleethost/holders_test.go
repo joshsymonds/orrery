@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/fleethost"
@@ -64,6 +66,9 @@ type fakeKeeper struct {
 	// holdFirstPush, when set, is called with the id of each follow the Keeper queues before the follow's first push, and that push
 	// waits for it to return. A test sets it before it queues a follow, to hold a follow's first push at a point of its choosing.
 	holdFirstPush func(follow string)
+	// stale holds, by session, the replay_from that the next follow the Keeper queues for that session starts at, in place of the
+	// one its work asks for, as a follow the host's inbox stored before its holder trimmed its spool. Each is used once.
+	stale map[string]int64
 }
 
 // fakeFollow is one follow of the fake host. Its pushes go to the feed registered for it, and its Result settles it.
@@ -220,6 +225,11 @@ func (k *fakeKeeper) Follow(ctx context.Context, _ string, work *fleetv1.Work) (
 		}
 	}
 	k.followSeq++
+	if from, ok := k.stale[session]; ok {
+		delete(k.stale, session)
+		work = proto.CloneOf(work)
+		work.GetFollow().ReplayFrom = from
+	}
 	followCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	f := &fakeFollow{
 		id: strconv.Itoa(k.followSeq), session: session, cancel: cancel, done: make(chan struct{}), agent: k.agent,
@@ -471,6 +481,12 @@ func shortRoot() (string, error) {
 // Its sessions run the fake claude under the sh on PATH.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureOf(t, fakeClaudeScript)
+}
+
+// newFixtureOf returns a fixture as newFixture does, whose sessions run script as their claude.
+func newFixtureOf(t *testing.T, script string) *fixture {
+	t.Helper()
 	root, err := shortRoot()
 	if err != nil {
 		t.Fatalf("%v", err)
@@ -481,7 +497,7 @@ func newFixture(t *testing.T) *fixture {
 		}
 	})
 	claude := filepath.Join(root, "claude")
-	exectest.WriteFile(t, claude, []byte(fakeClaudeScript), 0o700)
+	exectest.WriteFile(t, claude, []byte(script), 0o700)
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
@@ -500,6 +516,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	keeper := &fakeKeeper{
 		local: local, agent: agent, holders: filepath.Join(root, "holders"), follows: map[string]*fakeFollow{},
+		stale: map[string]int64{},
 	}
 	keeper.cond = sync.NewCond(&keeper.mu)
 	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: keeper})

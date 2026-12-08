@@ -204,12 +204,6 @@ type Config struct {
 	Engine enginev1connect.EngineClient
 	// Pools forwards the Pools API to orreryd's engine Pools service, or is nil, which answers unavailable.
 	Pools enginev1connect.PoolsClient
-	// PaneSends is orreryd's PaneSends client, which records each text a Panes.SendText sends a pane before the text is
-	// typed, or is nil, which records nothing.
-	PaneSends enginev1connect.PaneSendsClient
-	// PaneSendErrs receives the line each failed record of a pane send writes, or is nil for os.Stderr. A failed record
-	// never stops the send.
-	PaneSendErrs io.Writer
 	// ControlTimeout bounds each forward to Engine and Pools, or is zero for the default.
 	ControlTimeout time.Duration
 	// Steps is orreryd's Steps client, which Control asks before it forwards a session command, or is nil, which
@@ -218,13 +212,13 @@ type Config struct {
 	// EpicStore is orreryd's Epics client, which List and Get answer the epics of and Contracts.Get reads each accepted
 	// contract's work from, or nil for no epics.
 	EpicStore EpicStoreClient
-	// EpicCommands is orreryd's Epics client, which Pause, Resume, Stop, Retry and Answer forward the owner's commands
+	// EpicCommands is orreryd's Epics client, which Pause, Resume, Stop and Retry forward the owner's commands
 	// to, or nil, which answers unavailable.
 	EpicCommands enginev1connect.EpicsClient
 	// ContractCommands is orreryd's Contracts client, which Accept, SetAside and Reopen forward the owner's commands
 	// to, or nil, which answers unavailable.
 	ContractCommands enginev1connect.ContractsClient
-	// StageCommands is orreryd's Stage client, which Designs.Answer and Designs.Continue forward to and Contracts.Keep,
+	// StageCommands is orreryd's Stage client, which Designs.Continue forward to and Contracts.Keep,
 	// Strike and Shown forward to, or nil, which answers unavailable.
 	StageCommands enginev1connect.StageClient
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
@@ -301,13 +295,8 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle(stepsPath, stepsService)
 	poolsPath, pools := newPoolsHandler(cfg.Pools, cfg.ControlTimeout, cfg.HandlerOptions...)
 	mux.Handle(poolsPath, pools)
-	paneSendErrs := cfg.PaneSendErrs
-	if paneSendErrs == nil {
-		paneSendErrs = os.Stderr
-	}
 	panesPath, panesService := newPanesRouter(
-		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, cfg.PaneSends, paneSendErrs, sendTimeout, cfg.Shutdown,
-		cfg.HandlerOptions...,
+		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
 	)
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(cfg.Web, hostName, cfg.Sessions, now, cfg.Hosts, cfg.HandlerOptions...)

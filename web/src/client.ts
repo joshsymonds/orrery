@@ -1,15 +1,18 @@
+import type { MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient, type Interceptor, type Transport } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 
-import { type DeviceIdentity, pageDevice, register } from "./device";
+import { type DeviceIdentity, type DeviceStorage, pageDevice, pageStorage, register } from "./device";
 import { Accounts, Routes } from "./gen/orrery/v1/accounts_pb";
 import { Contracts } from "./gen/orrery/v1/contracts_pb";
 import { Designs } from "./gen/orrery/v1/designs_pb";
 import { Epics, Evidence, Steps } from "./gen/orrery/v1/epics_pb";
-import { Devices, Inbox } from "./gen/orrery/v1/inbox_pb";
+import { ConversationAckSchema, Devices, Inbox } from "./gen/orrery/v1/inbox_pb";
 import { Notices } from "./gen/orrery/v1/notice_pb";
 import { Control, Events, Host, Panes, Picker, Presence, Sessions } from "./gen/orrery/v1/orrery_pb";
 import { Usage } from "./gen/orrery/v1/usage_pb";
+import { createOutbox, type OutboxClock } from "./outbox";
+import { realClock } from "./seen";
 
 // The header internal/server/server.go requires on every request, so the serve guard admits it. Its value only has
 // to be non-empty.
@@ -62,7 +65,61 @@ export function createTransport(options: TransportOptions = {}): Transport {
   return transport;
 }
 
-export function createClients(transport: Transport) {
+// ConversationPlace is a conversation's place as ConversationAck names it: a pane by pane and host, or a session by
+// session alone, with the transcript and seq the page has read to.
+export type ConversationPlace = MessageInitShape<typeof ConversationAckSchema>;
+
+// placeKey is the conversation a place is of: a pane by its host and pane, a session by its id.
+function placeKey(place: ConversationPlace): string {
+  return place.session ? JSON.stringify(["session", place.session]) : JSON.stringify(["pane", place.host, place.pane]);
+}
+
+// ConversationPlaces is the sink of the places a page's conversation follows have read to. note keeps a place as the
+// newest of its conversation, replacing an earlier one not yet acknowledged, and calls the listener. take returns the
+// places kept, for an Ack to carry. landed drops the places an Ack carried once it has landed, keeping any a later note
+// replaced.
+export class ConversationPlaces {
+  private readonly kept = new Map<string, ConversationPlace>();
+  private listener: (() => void) | null = null;
+
+  note(place: ConversationPlace): void {
+    this.kept.set(placeKey(place), place);
+    this.listener?.();
+  }
+
+  // listen sets the listener each note calls. It calls the listener at once when places are kept already, so a note
+  // made before the listener was set is still acknowledged.
+  listen(listener: () => void): void {
+    this.listener = listener;
+    if (this.kept.size > 0) {
+      listener();
+    }
+  }
+
+  take(): ConversationPlace[] {
+    return [...this.kept.values()];
+  }
+
+  landed(carried: ConversationPlace[]): void {
+    for (const place of carried) {
+      const key = placeKey(place);
+      if (this.kept.get(key) === place) {
+        this.kept.delete(key);
+      }
+    }
+  }
+}
+
+export interface ClientsOptions {
+  // The storage the outbox keeps its device_seq in. Defaults to the page's local storage, or none where the browser
+  // refuses it.
+  storage?: DeviceStorage | null;
+  // The clock the outbox composes its messages on. Defaults to real time.
+  clock?: OutboxClock;
+}
+
+export function createClients(transport: Transport, options: ClientsOptions = {}) {
+  const inbox = createClient(Inbox, transport);
   return {
     panes: createClient(Panes, transport),
     sessions: createClient(Sessions, transport),
@@ -81,6 +138,12 @@ export function createClients(transport: Transport) {
     routes: createClient(Routes, transport),
     usage: createClient(Usage, transport),
     devices: createClient(Devices, transport),
-    inbox: createClient(Inbox, transport),
+    inbox,
+    places: new ConversationPlaces(),
+    outbox: createOutbox(
+      inbox,
+      options.storage === undefined ? pageStorage() : options.storage,
+      options.clock ?? realClock,
+    ),
   };
 }

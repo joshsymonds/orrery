@@ -19896,6 +19896,24 @@ func (q *Queries) RenameStepHosts(ctx context.Context, arg RenameStepHostsParams
 	return result.RowsAffected()
 }
 
+const replaceUnsettledInboxWork = `-- name: ReplaceUnsettledInboxWork :execrows
+UPDATE host_inbox SET work = ? WHERE host = ? AND id = ? AND settled IS NULL
+`
+
+type ReplaceUnsettledInboxWorkParams struct {
+	Work []byte
+	Host string
+	ID   int64
+}
+
+func (q *Queries) ReplaceUnsettledInboxWork(ctx context.Context, arg ReplaceUnsettledInboxWorkParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, replaceUnsettledInboxWork, arg.Work, arg.Host, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const replaceUntakenCursor = `-- name: ReplaceUntakenCursor :one
 UPDATE host_inbox SET work = ? WHERE host = ? AND kind = ? AND follow = ? AND taken IS NULL AND settled IS NULL RETURNING id
 `

@@ -71,11 +71,15 @@ type Keeper struct {
 	takes   map[string]*take
 	waiters map[int64]*waiter
 	readies map[string]chan struct{}
-	// feedsMu guards feeds. It is taken after mu when both are held, and push takes it alone, so an Output push never waits on
-	// mu or on a store write. A feed in feeds has not been finished or closed, since each of those removes it under feedsMu first.
+	// feedsMu guards feeds and waits. It is taken after mu when both are held, and push takes it alone, so an Output push never
+	// waits on mu or on a store write. A feed in feeds has not been finished or closed, since each of those removes it under
+	// feedsMu first.
 	feedsMu sync.Mutex
 	// feeds is the feed that Feed registered for each follow, by host and follow id. A push of a follow with no feed is held.
 	feeds map[feedKey]*followFeed
+	// waits is the attach wait that each follow's node reported, by host and follow id, whether or not a feed is registered
+	// for the follow (see followWait). It is guarded by feedsMu, as feeds is, so a push that records a report waits on no mu.
+	waits map[feedKey]*followWait
 	// cursorMu orders the cursor writes: each Cursor holds it across its store write, so the cursors reach the store in the order
 	// their Cursor calls took it, as they did when mu served them. It is not held with mu, so a cursor write waits for no Take
 	// pass, claim or settle, and no push waits for it.
@@ -133,6 +137,7 @@ func New(cfg Config) *Keeper {
 		waiters: make(map[int64]*waiter),
 		readies: make(map[string]chan struct{}),
 		feeds:   make(map[feedKey]*followFeed),
+		waits:   make(map[feedKey]*followWait),
 		watches: make(map[string]*reachWatch),
 	}
 	keeper.seedHeard()

@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
+import { FakeInbox, outboxThrough } from "./fakeinbox";
+import type { ClientMessage } from "./gen/orrery/v1/inbox_pb";
+import type { SayRequest } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -35,10 +39,19 @@ interface Call {
 // test feeds through emit. Every call is recorded, and a unary path answers with its queued reply, else an empty one.
 class FakeServer {
   readonly calls: Call[] = [];
-  // failNext holds the unary paths whose next call the server fails with a Connect error, once each.
-  readonly failNext = new Set<string>();
+  // order lists the paths of the unary calls, and of the says the inbox carries, in the order they came.
+  readonly order: string[] = [];
   // replies queues the bodies a unary path answers with, one per call in order.
   readonly replies = new Map<string, object[]>();
+  // inbox is the fake the page's messages are sent through. A say it carries is answered at once, as Control.Say was.
+  readonly inbox = new FakeInbox({
+    control: {
+      say: () => {
+        this.order.push(sayPath);
+        return {};
+      },
+    },
+  });
 
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
@@ -48,12 +61,7 @@ class FakeServer {
     const bytes = new Uint8Array(await request.arrayBuffer());
     if (!path.endsWith("/WatchConversation")) {
       this.calls.push({ path, body: decodeUnary(bytes), controller: null });
-      if (this.failNext.delete(path)) {
-        return new Response(JSON.stringify({ code: "unavailable", message: "queue unreachable" }), {
-          status: 503,
-          headers: { "content-type": "application/json" },
-        });
-      }
+      this.order.push(path);
       return json(this.replies.get(path)?.shift() ?? {});
     }
     const call: Call = { path, body: decodeEnvelope(bytes), controller: null };
@@ -69,7 +77,10 @@ class FakeServer {
     return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
   };
 
-  readonly clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  readonly clients: Clients = {
+    ...createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch })),
+    outbox: outboxThrough(this.inbox),
+  };
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -209,6 +220,12 @@ function buttonNamed(container: HTMLElement, label: string): HTMLButtonElement |
   return Array.from(controls).find((control) => control.querySelector("span")?.textContent === label) ?? null;
 }
 
+// sayOf is the say a message carries, which the test asserts it is.
+function sayOf(message: ClientMessage): SayRequest {
+  assert.ok(message.body.case === "say", "the message is a say");
+  return message.body.value;
+}
+
 // queueTexts is the text of each message in the cursor's queue above its box, oldest first, without its tag.
 function queueTexts(container: HTMLElement): string[] {
   return Array.from(
@@ -297,7 +314,7 @@ test("DockQueue: a pane's Take all back calls Panes.PullQueued with the pane id 
     assert.deepEqual(fake.callsTo(pullPath)[0].body, { pane: "a", host: "box" }, "the pull names the pane");
   }));
 
-test("DockQueue: Send now calls Control.Interrupt, then Control.Say for each returned text in send order", (t) =>
+test("DockQueue: Send now calls Control.Interrupt, then sends each returned text to the session through Inbox.Send in send order", (t) =>
   withApp(t.signal, [sessionRow], async (container, fake) => {
     fake.replies.set(interruptPath, [{ texts: ["first", "second"] }]);
     await emitQueued(t.signal, container, fake, [
@@ -308,21 +325,21 @@ test("DockQueue: Send now calls Control.Interrupt, then Control.Say for each ret
     await act(() => {
       buttonNamed(container, "Send now")?.click();
     });
-    await until(t.signal, () => fake.callsTo(sayPath).length === 2, "the two says");
+    await until(t.signal, () => fake.inbox.messages.length === 2, "the two says");
     const [interrupt] = fake.callsTo(interruptPath);
-    const [first, second] = fake.callsTo(sayPath);
+    const [first, second] = fake.inbox.messages.map(sayOf);
     assert.deepEqual(interrupt.body, { id: "s1" }, "the interrupt names the session");
-    assert.ok(fake.calls.indexOf(interrupt) < fake.calls.indexOf(first), "the interrupt comes before the first say");
-    assert.equal(first.body.text, "first", "the first say carries the first returned text");
-    assert.equal(second.body.text, "second", "the second say carries the second returned text");
-    assert.equal(first.body.id, "s1");
-    assert.equal(second.body.id, "s1");
+    assert.ok(fake.order.indexOf(interruptPath) < fake.order.indexOf(sayPath), "the interrupt comes before the first say");
+    assert.equal(first.text, "first", "the first say carries the first returned text");
+    assert.equal(second.text, "second", "the second say carries the second returned text");
+    assert.equal(first.id, "s1");
+    assert.equal(second.id, "s1");
   }));
 
 test("DockQueue: a re-say with no answer keeps that text and every later one in the box after the draft, and says nothing more", (t) =>
   withApp(t.signal, [sessionRow], async (container, fake) => {
     fake.replies.set(interruptPath, [{ texts: ["first", "second"] }]);
-    fake.failNext.add(sayPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await emitQueued(t.signal, container, fake, [
       { promptId: "p1", text: "first" },
       { promptId: "p2", text: "second" },
@@ -334,7 +351,7 @@ test("DockQueue: a re-say with no answer keeps that text and every later one in 
     });
     await until(t.signal, () => composer(container).value !== "draft", "the held texts");
     assert.equal(composer(container).value, "draft\n\nfirst\n\nsecond", "the unsaid texts follow the draft in send order");
-    assert.equal(fake.callsTo(sayPath).length, 1, "only the refused say was called, and nothing more was said");
+    assert.equal(fake.inbox.messages.length, 1, "only the refused say was sent, and nothing more was said");
   }));
 
 test("DockState: after Send now on a working session, a stream frame with the new turn's turn_since reads working again, with Interrupt", (t) =>
