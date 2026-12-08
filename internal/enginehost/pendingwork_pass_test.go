@@ -202,7 +202,12 @@ func TestPendingWorkRecordPassUnregisteredKindStaysOwed(t *testing.T) {
 // the caller as the step_end block of the step that StepWorkKind renders, through the step's prompt, and marked.
 func TestPendingWorkRecordPassStepKindRendersStepEnd(t *testing.T) {
 	steps := fakeStepRows{rows: map[string]store.StepRow{passStepWork: {
-		ID: passStepWork, Agent: "implementer", Result: "all green", End: "done", Status: "passed", Reason: "gate green",
+		ID:     passStepWork,
+		Agent:  "implementer",
+		Result: "all green",
+		End:    "done",
+		Status: "passed",
+		Reason: "gate green",
 	}}}
 	stepKind := StepWorkKind(steps)
 	row := passEndedRow(passStepCaller, store.KindStep, stepKind.Name, passStepWork, stepEventPrefix+passStepWork)
