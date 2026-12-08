@@ -29,8 +29,10 @@ import (
 // hub's remote pane snapshots (see remotePanes). Each host's pane transitions go through hub.observeRemote, which routes
 // them as that host's pane notices, and each queued send whose landing fails through hub.observeUndelivered, which
 // routes it as a notice of its own. A Result that settles a Work its drive did not survive to take goes to hub.owned,
-// which the flow's SettleOwned takes once startFlow sets it. The Keeper stamps each heard time with now, the
-// controller's clock, and logs to logger. It answers the controller's own name, hub.orrery, as one of its hosts, since
+// which the flow's SettleOwned takes once startFlow sets it. A Result that settles a pane message's Work goes through
+// hub.clientSettled to the client sender, which startSessions sets once it builds the sender. The Keeper stamps each
+// heard time with now, the controller's clock, and logs to logger. It answers the controller's own name, hub.orrery, as
+// one of its hosts, since
 // the controller's node reports its panes and calls through sessions.sock under that name, and each remote host that the
 // hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous controller's
 // callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That cancel is not
@@ -63,6 +65,11 @@ func newHostKeeper(
 			if !hub.owned.settle(ctx, owner, result) {
 				logger.ErrorContext(ctx, "result for a host call with no flow to settle it",
 					"epic", owner.Epic, "seq", owner.Seq)
+			}
+		},
+		PaneResult: func(_ string, work int64, result *fleetv1.Result) {
+			if err := hub.clientSettled.settle(ctx, work, result); err != nil {
+				logger.ErrorContext(ctx, "settle the message of a pane work", "work", work, "error", err)
 			}
 		},
 		Logger: logger,
