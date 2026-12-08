@@ -414,6 +414,40 @@ func (op EngineSet) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 	return appendEnginePayload(ctx, queries, op.ID, EventEngineChanged, engineChangedPayload{Fields: fields}, now)
 }
 
+// EngineClearReason clears the reason of the engine session ID, but only while the reason starts with Prefix. The reason is read and
+// cleared in one step of the store's transaction, so a reason that a write stored after a caller read the reason is never cleared. It
+// appends engine_changed naming the reason, as an EngineSet that clears it does, and writes nothing when the reason is empty or does not
+// start with Prefix.
+type EngineClearReason struct {
+	ID     string
+	Prefix string
+}
+
+func (op EngineClearReason) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
+	row, err := queries.GetEngineSession(ctx, op.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("engine session %s: %w", op.ID, ErrNoEngineSession)
+	}
+	if err != nil {
+		return fmt.Errorf("read engine session %s: %w", op.ID, err)
+	}
+	if row.Reason == "" || !strings.HasPrefix(row.Reason, op.Prefix) {
+		return nil
+	}
+	affected, err := queries.UpdateEngineSession(ctx, sqlcgen.UpdateEngineSessionParams{
+		State: row.State, Changed: row.Changed, Seen: row.Seen, Question: row.Question,
+		ClaudeSession: row.ClaudeSession, Reason: "", Held: row.Held, ID: op.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update engine session %s: %w", op.ID, err)
+	}
+	if affected != 1 {
+		return fmt.Errorf("update engine session %s: %d rows affected, want 1", op.ID, affected)
+	}
+	return appendEnginePayload(ctx, queries, op.ID, EventEngineChanged,
+		engineChangedPayload{Fields: map[string]string{"reason": ""}}, now)
+}
+
 // isEngineSession reports whether session is an engine session, a row of kind engine. A session with no row is not one.
 func isEngineSession(ctx context.Context, queries *sqlcgen.Queries, session string) (bool, error) {
 	row, err := queries.GetSession(ctx, session)
