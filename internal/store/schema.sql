@@ -1021,7 +1021,7 @@ CREATE TABLE evidence_captures (
     delivered INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER, settled INTEGER NOT NULL DEFAULT 0, design TEXT NOT NULL DEFAULT '', sheet TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '');
+, started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER, settled INTEGER NOT NULL DEFAULT 0, design TEXT NOT NULL DEFAULT '', sheet TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
 CREATE INDEX evidence_captures_repository_commit ON evidence_captures (repository, commit_sha);
 CREATE TABLE evidence_capture_files (
     capture TEXT NOT NULL,
@@ -1869,6 +1869,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (195,20
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (196,210,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (197,211,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (198,212,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (199,213,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);

@@ -3301,7 +3301,7 @@ func (q *Queries) GetEpicTurnStop(ctx context.Context, arg GetEpicTurnStopParams
 }
 
 const getEvidenceCapture = `-- name: GetEvidenceCapture :one
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures WHERE id = ?
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind, host FROM evidence_captures WHERE id = ?
 `
 
 func (q *Queries) GetEvidenceCapture(ctx context.Context, id string) (EvidenceCapture, error) {
@@ -3338,6 +3338,7 @@ func (q *Queries) GetEvidenceCapture(ctx context.Context, id string) (EvidenceCa
 		&i.Design,
 		&i.Sheet,
 		&i.Kind,
+		&i.Host,
 	)
 	return i, err
 }
@@ -9914,7 +9915,7 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 }
 
 const listEndedCapturesOfBrief = `-- name: ListEndedCapturesOfBrief :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind, host FROM evidence_captures
 WHERE state = 'ended' AND id IN (SELECT b.capture FROM evidence_capture_briefs b WHERE b.run = ?)
 ORDER BY ended, id
 `
@@ -9959,6 +9960,7 @@ func (q *Queries) ListEndedCapturesOfBrief(ctx context.Context, run string) ([]E
 			&i.Design,
 			&i.Sheet,
 			&i.Kind,
+			&i.Host,
 		); err != nil {
 			return nil, err
 		}
@@ -13256,7 +13258,7 @@ func (q *Queries) ListEvidenceCaptureFiles(ctx context.Context, capture string) 
 }
 
 const listEvidenceCapturesAt = `-- name: ListEvidenceCapturesAt :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind, host FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id
 `
 
 type ListEvidenceCapturesAtParams struct {
@@ -13304,6 +13306,7 @@ func (q *Queries) ListEvidenceCapturesAt(ctx context.Context, arg ListEvidenceCa
 			&i.Design,
 			&i.Sheet,
 			&i.Kind,
+			&i.Host,
 		); err != nil {
 			return nil, err
 		}
@@ -16530,7 +16533,7 @@ func (q *Queries) ListRunningEpicTurns(ctx context.Context) ([]EpicTurn, error) 
 }
 
 const listRunningEvidenceCaptures = `-- name: ListRunningEvidenceCaptures :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind, host FROM evidence_captures WHERE state = 'running' ORDER BY created, id
 `
 
 func (q *Queries) ListRunningEvidenceCaptures(ctx context.Context) ([]EvidenceCapture, error) {
@@ -16573,6 +16576,7 @@ func (q *Queries) ListRunningEvidenceCaptures(ctx context.Context) ([]EvidenceCa
 			&i.Design,
 			&i.Sheet,
 			&i.Kind,
+			&i.Host,
 		); err != nil {
 			return nil, err
 		}
@@ -17510,7 +17514,7 @@ func (q *Queries) ListUndeliveredEpicTells(ctx context.Context) ([]ListUndeliver
 }
 
 const listUndeliveredEvidenceCaptures = `-- name: ListUndeliveredEvidenceCaptures :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind, host FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id
 `
 
 func (q *Queries) ListUndeliveredEvidenceCaptures(ctx context.Context) ([]EvidenceCapture, error) {
@@ -17553,6 +17557,7 @@ func (q *Queries) ListUndeliveredEvidenceCaptures(ctx context.Context) ([]Eviden
 			&i.Design,
 			&i.Sheet,
 			&i.Kind,
+			&i.Host,
 		); err != nil {
 			return nil, err
 		}
