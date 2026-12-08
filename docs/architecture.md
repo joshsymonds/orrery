@@ -237,7 +237,7 @@ A notice is a pane that turns `waiting` or `done`, a headless session that needs
 Each sink has its own transport:
 
 - The desk. Each machine's `orrery node` serves the desk stream on `notices.sock`, and it feeds the stream from the controller's `Fleet.WatchDesk`, which the controller's [`deskstream.Hub`](../internal/deskstream/deskstream.go) answers, so every machine's stream carries the notices of the whole fleet. `orrery notices` relays it over ssh to the desk machine, and `orrery desk` shows each notice with `notify-send` and plays its sound with `pw-play` ([`desk.Popup`](../internal/desk/popup.go)).
-- The web page. [`inapp.Hub`](../internal/inapp/hub.go) holds the notices that open pages show, and the page reads them through `orrery.v1.Notices`.
+- The web page. The alert inbox ([`alertinbox.Inbox`](../internal/alertinbox/alertinbox.go)) holds the open alerts that open pages show, and the page reads them through `orrery.v1.Inbox`.
 - The phone. The alert inbox ([`alertinbox.Inbox`](../internal/alertinbox/alertinbox.go)) pushes each alert once to each subscription in `push.json`, through its relay, [`push.Publisher`](../internal/push/publish.go). Each payload is one RFC 8291 `aes128gcm` record. A seen on any device sends one clear push to each subscription that has the alert's push.
 
 Every routing event is written to `notices.jsonl`, one JSON line per ping, silence, hold or route.

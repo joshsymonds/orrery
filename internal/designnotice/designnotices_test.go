@@ -14,9 +14,11 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/alertinbox/alertinboxtest"
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/orrery/internal/designnotice"
 	"github.com/joshsymonds/orrery/internal/deskstream"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
@@ -76,39 +78,10 @@ func (l *notesLog) Write(line route.Line) error {
 	return nil
 }
 
-// notesPages is the Router's pages. It keeps the notices shown, each under its key with what it shows.
-type notesPages struct {
-	mu    sync.Mutex
-	shown map[notice.Key]deskstream.Notice
-}
-
-func (p *notesPages) Show(key notice.Key, n deskstream.Notice) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.shown[key] = n
-}
-
-func (p *notesPages) End(key notice.Key) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	delete(p.shown, key)
-}
-
-// snapshot returns a copy of the notices the pages show now.
-func (p *notesPages) snapshot() map[notice.Key]deskstream.Notice {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	shown := make(map[notice.Key]deskstream.Notice, len(p.shown))
-	for key, n := range p.shown {
-		shown[key] = n
-	}
-	return shown
-}
-
 // notesFixture is a design notice pass over a real store, wired to a real Router that raises each notice in a real
-// alert inbox on that store. The inbox's relay accepts every push, and its pages are the fixture's notesPages. The
-// inbox is also the notice history the tests list. The clock is fixed: a test moves nothing in time, and no timer
-// fires.
+// alert inbox on that store. The inbox's relay accepts every push. The inbox is also the notice history the tests list,
+// and the notices the pages show are its open alerts that are not quiet. The clock is fixed: a test moves nothing in
+// time, and no timer fires.
 type notesFixture struct {
 	t      *testing.T
 	path   string
@@ -117,7 +90,6 @@ type notesFixture struct {
 	inbox  *alertinbox.Inbox
 	relay  *alertinboxtest.Relay
 	pass   *designnotice.Pass
-	pages  *notesPages
 	log    *notesLog
 	now    time.Time
 }
@@ -139,7 +111,7 @@ func newNotesFixture(t *testing.T) *notesFixture {
 		}
 	})
 	f := &notesFixture{
-		t: t, path: path, store: st, pages: &notesPages{shown: make(map[notice.Key]deskstream.Notice)},
+		t: t, path: path, store: st,
 		relay: alertinboxtest.NewRelay(), log: &notesLog{}, now: time.Unix(notesStart, 0),
 	}
 	f.relay.SetSubscriptions([]push.Subscription{{Endpoint: notesEndpoint}})
@@ -155,7 +127,7 @@ func newNotesFixture(t *testing.T) *notesFixture {
 	}
 	f.inbox = alertinbox.New(alertinbox.Config{
 		Host: notesHost, Registry: clientinboxtest.NewRegistry(), Queue: clientinboxtest.NewQueue(),
-		Users: &clientinboxtest.Users{}, Store: st, Relay: f.relay, Pages: f.pages, Now: f.clock, After: notesNever,
+		Users: &clientinboxtest.Users{}, Store: st, Relay: f.relay, Now: f.clock, After: notesNever,
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(f.inbox.Close)
@@ -418,18 +390,40 @@ func (f *notesFixture) listed() []store.NoticeHistoryRow {
 	return rows
 }
 
-// requireShown fails the test unless the pages show exactly the notices under keys.
+// requireShown fails the test unless the inbox's List shows exactly the notices under keys: its open alerts that are not
+// quiet, each under its key.
 func (f *notesFixture) requireShown(keys ...notice.Key) {
 	f.t.Helper()
-	shown := f.pages.snapshot()
+	shown := f.listedShown()
 	for _, key := range keys {
-		if _, ok := shown[key]; !ok {
-			f.t.Fatalf("pages do not show %+v; they show %+v", key, shown)
+		if !shown[key] {
+			f.t.Fatalf("the inbox's List does not show %+v; it shows %+v", key, shown)
 		}
 	}
 	if len(shown) != len(keys) {
-		f.t.Fatalf("pages show %d notices, want %d: %+v", len(shown), len(keys), shown)
+		f.t.Fatalf("the inbox's List shows %d notices, want %d: %+v", len(shown), len(keys), shown)
 	}
+}
+
+// listedShown returns the keys of the open alerts the inbox's List answers, other than the quiet ones.
+func (f *notesFixture) listedShown() map[notice.Key]bool {
+	f.t.Helper()
+	listed, err := f.inbox.List(f.t.Context(), clientinbox.Caller{}, &orreryv1.InboxListRequest{})
+	if err != nil {
+		f.t.Fatalf("List: %v", err)
+	}
+	shown := map[notice.Key]bool{}
+	for _, a := range listed.GetAlerts() {
+		if a.GetQuiet() {
+			continue
+		}
+		row, err := f.store.Alert(f.t.Context(), a.GetId())
+		if err != nil {
+			f.t.Fatalf("Alert %s: %v", a.GetId(), err)
+		}
+		shown[notice.Key(row.Key)] = true
+	}
+	return shown
 }
 
 // openAlert returns the one open alert under key, and fails the test unless there is exactly one.

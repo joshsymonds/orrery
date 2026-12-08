@@ -52,7 +52,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -753,7 +752,6 @@ func buildClientInbox(
 	st *store.Store,
 	host string,
 	pushes *push.Publisher,
-	pages *inapp.Hub,
 	logger *slog.Logger,
 ) clientInbox {
 	if st == nil {
@@ -763,7 +761,7 @@ func buildClientInbox(
 	clients := newClientInbox(st, clientinbox.SystemClock{}, renderers)
 	inbox := alertinbox.New(alertinbox.Config{
 		Host: host, Registry: clients.devices, Queue: clients.queue, Users: st, Store: st, Relay: pushes,
-		Pages: pages, Now: time.Now, After: func(d time.Duration, f func()) func() bool {
+		Now: time.Now, After: func(d time.Duration, f func()) func() bool {
 			return time.AfterFunc(d, f).Stop
 		},
 		Logger: logger,
@@ -821,12 +819,10 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// notices that post to it have stopped.
 	desk := deskstream.NewHub(host, logger)
 	defer shutdownPhase(logger, "desk", desk.Close)
-	// shutdownServe closes pages first, so its Watch streams end before the session socket stops.
-	pages := inapp.NewHub()
 	// The viewing tracker holds the notices of the key the web view views, and is fed by each input report.
 	viewing := newViewTracker(time.Now)
 	home := getenv("HOME")
-	clients := buildClientInbox(st, host, pushes, pages, logger)
+	clients := buildClientInbox(st, host, pushes, logger)
 	inbox := clients.inbox
 	inputs := serveRouteInputs{
 		Host:         host,
@@ -887,7 +883,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	<-ctx.Done()
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
-	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, inbox, tidied)
+	sessionErr := shutdownServe(ctx, logger, st, hub, sessions, router, inbox, tidied)
 	return errors.Join(startErr, sessionErr)
 }
 
@@ -1047,14 +1043,12 @@ func (opts options) stopMetricsListener() {
 	}
 }
 
-// shutdownServe runs once serve's context has ended. It closes pages first, so the Watch streams open on it end before
-// the session socket stops serving. It waits for the pane closure checks and for the tidy, which must end before the
-// store closes, stops the sessions, then waits for the router, since the sessions can post to it, closes the inbox,
-// which is nil without a store, clears the store hooks, and closes the store. It returns the sessions' stop error.
+// shutdownServe runs once serve's context has ended. It waits for the pane closure checks and for the tidy, which must end
+// before the store closes, stops the sessions, then waits for the router, since the sessions can post to it, closes the
+// inbox, which is nil without a store, clears the store hooks, and closes the store. It returns the sessions' stop error.
 func shutdownServe(
 	ctx context.Context,
 	logger *slog.Logger,
-	pages *inapp.Hub,
 	st *store.Store,
 	hub *relay,
 	sessions *sessionHost,
@@ -1062,7 +1056,6 @@ func shutdownServe(
 	inbox *alertinbox.Inbox,
 	tidied <-chan struct{},
 ) error {
-	shutdownPhase(logger, "pages", pages.Close)
 	shutdownPhase(logger, "pane closures", hub.wait)
 	shutdownPhase(logger, "tidy", func() { <-tidied })
 	var sessionErr error

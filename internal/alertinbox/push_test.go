@@ -126,7 +126,7 @@ func newPushHarness(t *testing.T) *pushHarness {
 func (p *pushHarness) newInbox() *alertinbox.Inbox {
 	return alertinbox.New(alertinbox.Config{
 		Host: testHost, Registry: p.registry, Queue: p.queue, Users: p.users, Store: p.store, Relay: p.relay,
-		Pages: nopPages{}, Now: p.clock.Now, After: p.clock.After, Logger: slog.New(slog.DiscardHandler),
+		Now: p.clock.Now, After: p.clock.After, Logger: slog.New(slog.DiscardHandler),
 	})
 }
 
