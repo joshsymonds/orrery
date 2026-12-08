@@ -59,7 +59,24 @@ func Resolve(ctx context.Context, name string, where Where) error {
 	if defined {
 		return nil
 	}
-	return fmt.Errorf("agents: %w: %q; checked %s", ErrUnresolved, name, strings.Join(places.checked(), ", "))
+	return &UnresolvedError{Name: name, Checked: places.checked()}
+}
+
+// UnresolvedError is the error Resolve returns for an agent name that Claude Code would not resolve. Name is the
+// name, and Checked lists each place that was checked for it. It matches ErrUnresolved.
+type UnresolvedError struct {
+	Name    string
+	Checked []string
+}
+
+// Error names the agent, quoted, and each place checked, in the message Resolve has always given for the name.
+func (e *UnresolvedError) Error() string {
+	return fmt.Sprintf("agents: %s: %q; checked %s", ErrUnresolved, e.Name, strings.Join(e.Checked, ", "))
+}
+
+// Unwrap returns ErrUnresolved, so errors.Is matches the error to it.
+func (e *UnresolvedError) Unwrap() error {
+	return ErrUnresolved
 }
 
 // locations are the places that Claude Code reads --agent names from for one Where.
