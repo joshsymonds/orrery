@@ -206,6 +206,8 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	failuresPath, failuresHandler := enginev1connect.NewFailuresHandler(
 		&failureService{ledger: cfg.Failures, now: time.Now}, opts...)
 	runsPath, runsHandler := enginev1connect.NewRunsHandler(&runsService{runs: cfg.Runs}, opts...)
+	draftingPath, draftingHandler := enginev1connect.NewDraftingHandler(draftingStub{}, opts...)
+	straysPath, straysHandler := enginev1connect.NewStraysHandler(straysStub{}, opts...)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	mux.Handle(stepsPath, stepsHandler)
@@ -223,6 +225,8 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux.Handle(fleetPath, fleetHandler)
 	mux.Handle(failuresPath, failuresHandler)
 	mux.Handle(runsPath, runsHandler)
+	mux.Handle(draftingPath, draftingHandler)
+	mux.Handle(straysPath, straysHandler)
 	return mux
 }
 

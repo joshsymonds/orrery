@@ -1,0 +1,196 @@
+syntax = "proto3";
+
+package orrery.engine.v1;
+
+import "orrery/v1/blueprint.proto";
+
+// Drafting is the drafting model's calls: a conversation in a design's contract stage puts the design's sheets, their
+// revisions, their pins and what will not be built, takes the design-time capture of its artifacts, pictures a draft,
+// and has a read-only judge look at the picture. Each call is answered unimplemented until the stage 2 epic that
+// implements it lands. The records it reads and writes are orrery.v1's blueprint records.
+service Drafting {
+  // PutSheet stores a design's sheet, or replaces the sheet already stored under its id, and returns the stored sheet.
+  rpc PutSheet(PutSheetRequest) returns (PutSheetResponse);
+
+  // PutRevision stores the draft of a sheet's next revision with its regions, and returns the revision with its number.
+  rpc PutRevision(PutRevisionRequest) returns (PutRevisionResponse);
+
+  // Pin stores a pin on a region of a design's sheet, or replaces the pin stored under its number, and returns the pin.
+  rpc Pin(PinRequest) returns (PinResponse);
+
+  // MarkWontBuild marks a region of a sheet as won't be built, with why it is not built and how it is checked, and
+  // returns the stored region.
+  rpc MarkWontBuild(MarkWontBuildRequest) returns (MarkWontBuildResponse);
+
+  // Capture takes the design-time capture of the artifact kinds the request names, or of every kind the project file
+  // declares when it names none, and returns the captures it kept.
+  rpc Capture(CaptureRequest) returns (CaptureResponse);
+
+  // Picture draws a sheet's revision with the web client's own renderer in a headless browser, stores the picture by
+  // its hash on the revision, and returns the revision.
+  rpc Picture(PictureRequest) returns (PictureResponse);
+
+  // JudgeReadability has a read-only judge look at a sheet's revision picture against the readability criteria, and
+  // returns the notes the judge made, or none.
+  rpc JudgeReadability(JudgeReadabilityRequest) returns (JudgeReadabilityResponse);
+}
+
+// Strays settles the changes a capture found outside the contract.
+service Strays {
+  // Settle answers a stray the design holds: it hands the stray to its epic's planner, or keeps it as a side effect of
+  // the work, and returns the stray as stored.
+  rpc Settle(SettleRequest) returns (SettleResponse);
+}
+
+// StrayAnswer is the answer to a stray: hand it to the planner, or keep it as a side effect.
+enum StrayAnswer {
+  // The answer is not set.
+  STRAY_ANSWER_UNSPECIFIED = 0;
+
+  // The stray goes to its epic's planner, which puts the change back.
+  STRAY_ANSWER_HAND_TO_PLANNER = 1;
+
+  // The stray is kept: the design gains a side-effect sheet for it.
+  STRAY_ANSWER_KEEP_AS_SIDE_EFFECT = 2;
+}
+
+// PutSheetRequest carries a sheet to store in a design.
+message PutSheetRequest {
+  // The design the sheet belongs to, by id.
+  string design = 1;
+
+  // The sheet to store, with its id, kind, family, name, side-effect and capture fields.
+  orrery.v1.Sheet sheet = 2;
+}
+
+// PutSheetResponse carries the sheet as stored.
+message PutSheetResponse {
+  // The sheet as stored.
+  orrery.v1.Sheet sheet = 1;
+}
+
+// PutRevisionRequest carries the draft of a sheet's next revision.
+message PutRevisionRequest {
+  // The design the sheet belongs to, by id.
+  string design = 1;
+
+  // The sheet the revision is drawn for, by its id.
+  string sheet = 2;
+
+  // The revision's sentence, what changed, and its self-check. Its number is assigned when it is stored.
+  orrery.v1.Revision revision = 3;
+
+  // The regions the draft draws, each with its key, place or text, and disposition.
+  repeated orrery.v1.Region regions = 4;
+}
+
+// PutRevisionResponse carries the revision as stored, with its number.
+message PutRevisionResponse {
+  // The revision as stored.
+  orrery.v1.Revision revision = 1;
+}
+
+// PinRequest carries a pin to store on a design's sheet.
+message PinRequest {
+  // The design the pin belongs to, by id.
+  string design = 1;
+
+  // The pin to store, on the region of its sheet its key names.
+  orrery.v1.BlueprintPin pin = 2;
+}
+
+// PinResponse carries the pin as stored.
+message PinResponse {
+  // The pin as stored.
+  orrery.v1.BlueprintPin pin = 1;
+}
+
+// MarkWontBuildRequest carries a region of a sheet to mark as won't be built.
+message MarkWontBuildRequest {
+  // The design the sheet belongs to, by id.
+  string design = 1;
+
+  // The sheet the region is on, by its id.
+  string sheet = 2;
+
+  // The region to mark. Its disposition is set to won't be built, and its why, check and unchecked fields are stored.
+  orrery.v1.Region region = 3;
+}
+
+// MarkWontBuildResponse carries the region as stored.
+message MarkWontBuildResponse {
+  // The region as stored.
+  orrery.v1.Region region = 1;
+}
+
+// CaptureRequest asks for the design-time capture of a design's artifacts.
+message CaptureRequest {
+  // The design the captures are for, by id. Empty for a capture that belongs to no design.
+  string design = 1;
+
+  // The commit the capture is taken at.
+  string commit = 2;
+
+  // The artifact kinds to capture, each one the project file declares. Empty captures every kind it declares.
+  repeated string kinds = 3;
+}
+
+// CaptureResponse carries the captures the call kept.
+message CaptureResponse {
+  // The captures kept, in the order they were taken. A capture that was not kept is not listed.
+  repeated orrery.v1.Capture captures = 1;
+}
+
+// PictureRequest asks for a picture of one revision of a sheet.
+message PictureRequest {
+  // The design the sheet belongs to, by id.
+  string design = 1;
+
+  // The sheet pictured, by its id.
+  string sheet = 2;
+
+  // The revision pictured, by its number.
+  int32 revision = 3;
+}
+
+// PictureResponse carries the revision with the hashes of its pictures.
+message PictureResponse {
+  // The revision, with its first and final picture hashes set.
+  orrery.v1.Revision revision = 1;
+}
+
+// JudgeReadabilityRequest asks a judge to look at one revision's picture.
+message JudgeReadabilityRequest {
+  // The design the sheet belongs to, by id.
+  string design = 1;
+
+  // The sheet judged, by its id.
+  string sheet = 2;
+
+  // The revision judged, by its number. The judge is given its newest picture.
+  int32 revision = 3;
+}
+
+// JudgeReadabilityResponse carries what the judge found hard to read or hard to tell apart.
+message JudgeReadabilityResponse {
+  // The notes the judge made, each with what it is about and what the judge found. Empty when the judge found nothing.
+  repeated orrery.v1.Revision.JudgeNote notes = 1;
+}
+
+// SettleRequest carries the owner's answer to a stray.
+message SettleRequest {
+  // The design the stray belongs to, by id.
+  string design = 1;
+
+  // The stray settled, by the change it names and the epic that made it.
+  orrery.v1.Stray stray = 2;
+
+  // The answer: hand the stray to the planner, or keep it as a side effect.
+  StrayAnswer answer = 3;
+}
+
+// SettleResponse carries the stray as stored after the answer.
+message SettleResponse {
+  // The stray as stored.
+  orrery.v1.Stray stray = 1;
+}
