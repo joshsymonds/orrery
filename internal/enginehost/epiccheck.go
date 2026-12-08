@@ -326,7 +326,10 @@ func evidenceItemOf(item *v1.EvidenceItem) evidence.Item {
 
 // evidenceSourcesOf returns the evidence.Source each EvidenceSource message carries, in order; nil when there are none.
 func evidenceSourcesOf(sources []*v1.EvidenceSource) []evidence.Source {
-	var out []evidence.Source
+	if len(sources) == 0 {
+		return nil
+	}
+	out := make([]evidence.Source, 0, len(sources))
 	for _, source := range sources {
 		out = append(out, evidence.Source{Path: source.GetPath(), Commit: source.GetCommit()})
 	}

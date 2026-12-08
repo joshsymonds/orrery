@@ -1827,7 +1827,10 @@ func evidenceItemMessage(item evidence.Item) *v1.EvidenceItem {
 
 // evidenceSourceMessages returns the EvidenceSource message of each source, in order; nil when there are none.
 func evidenceSourceMessages(sources []evidence.Source) []*v1.EvidenceSource {
-	var out []*v1.EvidenceSource
+	if len(sources) == 0 {
+		return nil
+	}
+	out := make([]*v1.EvidenceSource, 0, len(sources))
 	for _, source := range sources {
 		out = append(out, &v1.EvidenceSource{Path: source.Path, Commit: source.Commit})
 	}

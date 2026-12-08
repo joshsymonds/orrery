@@ -70,7 +70,7 @@ func TestMagnumEngineEvidenceItemSourcesAndMark(t *testing.T) {
 		const text = `{"capture":["scripts/gate","--quick"],"limit":60,"artifacts":["out/report.json"],` +
 			`"supplied":null,"conclusion":"the gate holds","judge":"a reviewer reads the report","kind":"capture",` +
 			`"sources":[{"path":"internal/mangle/widget.go","commit":"5e1a0c7"},` +
-			`{"path":"docs/mangle.md","commit":"9b4d2f3"}],"after_release":true}`
+			`{"path":"docs/mangle.md","commit":"9b4d2f3"}],"afterRelease":true}`
 		item, back := storedForm(t, text)
 		if back != text {
 			t.Errorf("written back as %s, want %s", back, text)
@@ -96,9 +96,9 @@ func TestMagnumEngineEvidenceItemSourcesAndMark(t *testing.T) {
 		t.Parallel()
 		const (
 			markRule     = "; only a test or capture item is read after release"
-			suppliedLine = "after_release: set on a supplied item" + markRule
-			closureMark  = "after_release: set on a closure item" + markRule
-			kindlessLine = "after_release: set on an item with no kind" + markRule
+			suppliedLine = "afterRelease: set on a supplied item" + markRule
+			closureMark  = "afterRelease: set on a closure item" + markRule
+			kindlessLine = "afterRelease: set on an item with no kind" + markRule
 		)
 		cases := []struct {
 			name string
