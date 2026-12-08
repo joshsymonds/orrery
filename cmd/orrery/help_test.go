@@ -54,8 +54,14 @@ func TestHelpFlagAsTextIsLeftToTheCommand(t *testing.T) {
 	t.Parallel()
 	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
 	var stdout, stderr bytes.Buffer
-	code := runWithClock([]string{"--socket", daemon, "session", "say", "some-session", "--help"}, nil, &stdout, &stderr,
-		envFrom(nil), newHoldClock())
+	code := runWithClock(
+		[]string{"--socket", daemon, "session", "say", "some-session", "--help"},
+		nil,
+		&stdout,
+		&stderr,
+		envFrom(nil),
+		newHoldClock(),
+	)
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d\nstdout:\n%s\nstderr:\n%s", code, exitFailure, stdout.String(), stderr.String())
 	}
