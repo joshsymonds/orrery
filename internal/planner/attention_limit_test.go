@@ -278,8 +278,9 @@ func TestAttentionTellsAStuckLimitOfAStepWithNoEpicAsTheStepsNotice(t *testing.T
 		t.Fatalf("notices posted = %d, want the step's one stuck limit notice", len(desk.posted))
 	}
 	want := "usage limit on acct-stuck-invented with no known reset: its last resume met it again with no reading " +
-		"showing the account usable, so waiting does not clear it; step step-alone is held; orrery step resume " +
-		"step-alone resumes it once the account is usable"
+		"showing the account usable, so waiting does not clear it; step step-alone is held; step_resume with " +
+		`{"id":"step-alone"} resumes it, as the MCP tool or as orrery tool step_resume with that JSON on stdin ` +
+		"once the account is usable"
 	if got := desk.posted[0]; got.Body != want || got.Title != "step step-alone" {
 		t.Errorf("step notice = %+v, want title step step-alone and body %q", got, want)
 	}

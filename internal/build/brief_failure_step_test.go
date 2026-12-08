@@ -69,8 +69,11 @@ func TestClimbOffALongGateFailureBriefsItsEndAndItsStep(t *testing.T) {
 	}
 	for _, want := range []string{
 		"That failure came from step " + failed + ", whose checks keep its whole output",
-		"`orrery step status " + failed + "` lists them",
-		"`orrery step check " + failed + " <check>` reads one",
+		"step_status with {\"id\":\"" + failed + "\"} lists them",
+		"step_check with {\"id\":\"" + failed + "\",\"check\":\"<check>\"} reads one",
+		"its before argument pages back",
+		"its match argument keeps only the lines that hold its text",
+		"`orrery tool step_status` or `orrery tool step_check` with that JSON on stdin",
 	} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("brief does not say %q:\n%s", want, brief)
