@@ -99,7 +99,8 @@ func (s *Store) FieldPlaceOf(ctx context.Context, dir, piece string) (FieldCell,
 func (s *Store) SetFieldCluster(ctx context.Context, dir string, cluster FieldCluster) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		params := sqlcgen.SetFieldClusterParams{
-			Dir: dir, ID: cluster.ID, Name: cluster.Name, Hue: cluster.Hue, NamedBy: cluster.NamedBy, Anchor: cluster.Anchor,
+			Dir: dir, ID: cluster.ID, Name: cluster.Name, Hue: cluster.Hue,
+			NamedBy: cluster.NamedBy, Anchor: cluster.Anchor,
 		}
 		if err := queries.SetFieldCluster(ctx, params); err != nil {
 			return fmt.Errorf("set cluster %s of field %s: %w", cluster.ID, dir, err)
@@ -128,7 +129,9 @@ func (s *Store) FieldClustersOf(ctx context.Context, dir string) ([]FieldCluster
 	}
 	out := make([]FieldCluster, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, FieldCluster{ID: row.ID, Name: row.Name, Hue: row.Hue, NamedBy: row.NamedBy, Anchor: row.Anchor})
+		out = append(out, FieldCluster{
+			ID: row.ID, Name: row.Name, Hue: row.Hue, NamedBy: row.NamedBy, Anchor: row.Anchor,
+		})
 	}
 	return out, nil
 }
@@ -156,8 +159,7 @@ func (s *Store) AppendFieldEvent(ctx context.Context, dir string, event *orreryv
 	if err != nil {
 		return 0, err
 	}
-	body := proto.Clone(event).(*orreryv1.FieldEvent)
-	body.Seq = 0
+	body := &orreryv1.FieldEvent{Time: event.GetTime(), Payload: event.Payload}
 	payload, err := proto.Marshal(body)
 	if err != nil {
 		return 0, fmt.Errorf("marshal %s event of field %s: %w", kind, dir, err)
@@ -165,9 +167,9 @@ func (s *Store) AppendFieldEvent(ctx context.Context, dir string, event *orreryv
 	var seq int64
 	err = s.write(ctx, func(queries *sqlcgen.Queries) error {
 		params := sqlcgen.AppendFieldEventParams{Dir: dir, Time: event.GetTime(), Kind: kind, Event: payload}
-		appended, err := queries.AppendFieldEvent(ctx, params)
-		if err != nil {
-			return fmt.Errorf("append %s event to field %s: %w", kind, dir, err)
+		appended, appendErr := queries.AppendFieldEvent(ctx, params)
+		if appendErr != nil {
+			return fmt.Errorf("append %s event to field %s: %w", kind, dir, appendErr)
 		}
 		seq = appended
 		return nil
@@ -188,7 +190,7 @@ func (s *Store) FieldEventsAfter(ctx context.Context, dir string, seq int64) ([]
 	events := make([]*orreryv1.FieldEvent, 0, len(rows))
 	for _, row := range rows {
 		event := &orreryv1.FieldEvent{}
-		if err := proto.Unmarshal(row.Event, event); err != nil {
+		if err = proto.Unmarshal(row.Event, event); err != nil {
 			return nil, fmt.Errorf("unmarshal event %d of field %s: %w", row.Seq, dir, err)
 		}
 		event.Seq = row.Seq
@@ -267,7 +269,8 @@ func (s *Store) SetFieldSuggestion(ctx context.Context, dir string, suggestion F
 				Dir: dir, Suggestion: suggestion.ID, Piece: move.Piece, CellCol: move.Cell.Col, CellRow: move.Cell.Row,
 			}
 			if err := queries.AddFieldSuggestionMove(ctx, add); err != nil {
-				return fmt.Errorf("add move of %s in suggestion %s of field %s: %w", move.Piece, suggestion.ID, dir, err)
+				return fmt.Errorf("add move of %s in suggestion %s of field %s: %w",
+					move.Piece, suggestion.ID, dir, err)
 			}
 		}
 		return nil
@@ -294,14 +297,18 @@ func (s *Store) FieldSuggestionsOf(ctx context.Context, dir string) ([]FieldSugg
 	}
 	out := make([]FieldSuggestion, 0, len(rows))
 	for _, row := range rows {
-		accepted, err := fieldAccepted(row.Accepted)
-		if err != nil {
-			return nil, fmt.Errorf("suggestion %s of field %s: %w", row.Suggestion, dir, err)
+		accepted, decided, decideErr := fieldAccepted(row.Accepted)
+		if decideErr != nil {
+			return nil, fmt.Errorf("suggestion %s of field %s: %w", row.Suggestion, dir, decideErr)
 		}
-		out = append(out, FieldSuggestion{
+		suggestion := FieldSuggestion{
 			ID: row.Suggestion, Position: row.Position, Name: row.Name, Reason: row.Reason, Hue: row.Hue,
-			Moves: movesOf[row.Suggestion], Accepted: accepted,
-		})
+			Moves: movesOf[row.Suggestion],
+		}
+		if decided {
+			suggestion.Accepted = &accepted
+		}
+		out = append(out, suggestion)
 		delete(movesOf, row.Suggestion)
 	}
 	if len(movesOf) != 0 {
@@ -342,15 +349,14 @@ func fieldEventKind(event *orreryv1.FieldEvent) (string, error) {
 }
 
 // fieldAccepted reads a suggestion's accepted column, which is NULL while undecided, 1 when accepted and 0 when
-// skipped.
-func fieldAccepted(column any) (*bool, error) {
-	switch v := column.(type) {
+// skipped. decided is false while the column is NULL, and otherwise accepted says whether the owner accepted it.
+func fieldAccepted(column any) (accepted, decided bool, err error) {
+	switch value := column.(type) {
 	case nil:
-		return nil, nil
+		return false, false, nil
 	case int64:
-		accepted := v != 0
-		return &accepted, nil
+		return value != 0, true, nil
 	default:
-		return nil, fmt.Errorf("accepted is %v (%T), want NULL, 0 or 1", v, v)
+		return false, false, fmt.Errorf("accepted is %v (%T), want NULL, 0 or 1", value, value)
 	}
 }

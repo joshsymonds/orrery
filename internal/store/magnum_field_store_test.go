@@ -305,8 +305,7 @@ func checkFieldEvents(t *testing.T, got, want []*orreryv1.FieldEvent, first int6
 		t.Fatalf("read %d events, want %d", len(got), len(want))
 	}
 	for i, event := range got {
-		expected := proto.Clone(want[i]).(*orreryv1.FieldEvent)
-		expected.Seq = first + int64(i)
+		expected := &orreryv1.FieldEvent{Seq: first + int64(i), Time: want[i].GetTime(), Payload: want[i].Payload}
 		if !proto.Equal(event, expected) {
 			t.Errorf("event %d = %v, want %v", expected.Seq, event, expected)
 		}
