@@ -182,6 +182,7 @@ func epicRecordTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 		},
 		{
 			Name: "epic_get",
+			Step: true,
 			Description: "Return a stored epic by id. Without part, it returns the one-screen text summary: its id, " +
 				"title and phase, whether it is paused or why it is parked, its open questions, its task counts by " +
 				"status, and each part with its item count and byte size. With part, it returns that part, one of " +

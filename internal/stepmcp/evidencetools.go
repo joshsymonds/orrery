@@ -91,12 +91,14 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 		},
 		{
 			Name:        "evidence_list",
+			Step:        true,
 			Description: "List an epic's evidence runs.",
 			InputSchema: listInput,
 			Handler:     evidenceListHandler(evidence),
 		},
 		{
 			Name: "evidence_get",
+			Step: true,
 			Description: "Return one artifact of an evidence run by its path, or the run's stdout log when name is omitted, " +
 				"or its stderr log with stderr. UTF-8 bytes come back as numbered text lines: the last lines lines, " +
 				"40 by default; before pages backward to lines numbered below it; match keeps only lines that contain it. " +
@@ -106,6 +108,7 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 		},
 		{
 			Name: "evidence_capture",
+			Step: true,
 			Description: "Run a command at a commit under a project runner, as a capture of the evidence runs in briefs. " +
 				"Returns the capture id and says its end arrives as an event.",
 			InputSchema: captureInput,
@@ -113,6 +116,7 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 		},
 		{
 			Name:        "evidence_attach",
+			Step:        true,
 			Description: "Attach a capture to the evidence runs in briefs. Returns the runs it moved.",
 			InputSchema: attachInput,
 			Handler:     evidenceAttachHandler(evidence),
