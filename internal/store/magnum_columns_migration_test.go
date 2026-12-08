@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,10 +11,11 @@ import (
 	"testing"
 	"time"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/pressly/goose/v3"
 	yaml "go.yaml.in/yaml/v3"
 	"google.golang.org/protobuf/encoding/protojson"
+
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 const (
@@ -92,8 +94,8 @@ func magnumMembersSeed() []magnumMember {
 // colour_index and landing are backfilled, so they are not listed here.
 func magnumDefaults() map[string]map[string]any {
 	return map[string]map[string]any{
-		"designs":           {"description": "", "sigil": "", "area_name": "", "place": ""},
-		"epics":             {"short_title": "", "description": "", "sigil": ""},
+		"designs": {"description": "", "sigil": "", "area_name": "", "place": ""},
+		"epics":   {"short_title": "", "description": "", "sigil": ""},
 		"sessions": {
 			"code": "", "colour": "", "symbol": "", "place": "", "description": "", "title_by_owner": false,
 		},
@@ -121,9 +123,8 @@ func magnumTables() []string {
 // seedMagnumRows writes the rows the tests migrate, at version 206: the contract stage's replay and an invented design
 // with no conversation, with the epics, sessions, questions and evidence captures the migration touches, and the stored
 // contract bodies that hold the removed release-step keys.
-func seedMagnumRows(t *testing.T, s *Store) {
+func seedMagnumRows(ctx context.Context, t *testing.T, s *Store) {
 	t.Helper()
-	ctx := t.Context()
 	exec := func(stmt string, args ...any) {
 		t.Helper()
 		if _, err := s.db.ExecContext(ctx, stmt, args...); err != nil {
@@ -175,17 +176,17 @@ func seedMagnumRows(t *testing.T, s *Store) {
 }
 
 // openMagnumAt206 returns a store at version 206 holding the seeded rows, and the provider that moves it.
-func openMagnumAt206(t *testing.T) (*Store, *goose.Provider) {
+func openMagnumAt206(ctx context.Context, t *testing.T) (*Store, *goose.Provider) {
 	t.Helper()
 	s, provider := storeAtVersion(t, magnumBefore)
-	seedMagnumRows(t, s)
+	seedMagnumRows(ctx, t, s)
 	return s, provider
 }
 
 // magnumUp steps provider up by the one migration 00209 is.
-func magnumUp(t *testing.T, provider *goose.Provider) {
+func magnumUp(ctx context.Context, t *testing.T, provider *goose.Provider) {
 	t.Helper()
-	if _, err := provider.UpByOne(t.Context()); err != nil {
+	if _, err := provider.UpByOne(ctx); err != nil {
 		t.Fatalf("Up of 00209: %v", err)
 	}
 }
@@ -228,10 +229,10 @@ func magnumRowsByID(t *testing.T, s *Store, table string) map[string]map[string]
 }
 
 // magnumStoredBody returns the body that query selects, which takes args.
-func magnumStoredBody(t *testing.T, s *Store, query string, args ...any) string {
+func magnumStoredBody(ctx context.Context, t *testing.T, s *Store, query string, args ...any) string {
 	t.Helper()
 	var body string
-	if err := s.db.QueryRowContext(t.Context(), query, args...).Scan(&body); err != nil {
+	if err := s.db.QueryRowContext(ctx, query, args...).Scan(&body); err != nil {
 		t.Fatalf("read body with %s: %v", query, err)
 	}
 	return body
@@ -307,7 +308,7 @@ func TestMagnumMigrationsColumns(t *testing.T) {
 
 	t.Run("Up adds each new column to its table", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
+		s, provider := openMagnumAt206(ctx, t)
 		before := map[string]map[string]bool{}
 		for _, table := range magnumTables() {
 			before[table] = map[string]bool{}
@@ -315,7 +316,7 @@ func TestMagnumMigrationsColumns(t *testing.T) {
 				before[table][name] = true
 			}
 		}
-		magnumUp(t, provider)
+		magnumUp(ctx, t, provider)
 		for _, table := range magnumTables() {
 			have := map[string]bool{}
 			for _, name := range columnsOf(t, s, table) {
@@ -334,12 +335,12 @@ func TestMagnumMigrationsColumns(t *testing.T) {
 
 	t.Run("Up keeps each existing row and gives the new columns their defaults", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
+		s, provider := openMagnumAt206(ctx, t)
 		before := map[string][]map[string]any{}
 		for _, table := range magnumTables() {
 			before[table] = magnumRowMaps(t, s, table)
 		}
-		magnumUp(t, provider)
+		magnumUp(ctx, t, provider)
 		for _, table := range magnumTables() {
 			after := magnumRowMaps(t, s, table)
 			if len(after) != len(before[table]) {
@@ -362,12 +363,12 @@ func TestMagnumMigrationsColumns(t *testing.T) {
 
 	t.Run("Down removes each new column", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
+		s, provider := openMagnumAt206(ctx, t)
 		before := map[string][]string{}
 		for _, table := range magnumTables() {
 			before[table] = columnsOf(t, s, table)
 		}
-		magnumUp(t, provider)
+		magnumUp(ctx, t, provider)
 		if _, err := provider.Down(ctx); err != nil {
 			t.Fatalf("Down of 00209: %v", err)
 		}
@@ -380,10 +381,10 @@ func TestMagnumMigrationsColumns(t *testing.T) {
 
 	t.Run("Down restores the version 206 schema", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
+		s, provider := openMagnumAt206(ctx, t)
 		const schemaQuery = "SELECT type, name, tbl_name, coalesce(sql, '') FROM sqlite_master ORDER BY rowid"
 		schemaBefore := rowsOfQuery(t, s.db.DB, schemaQuery)
-		magnumUp(t, provider)
+		magnumUp(ctx, t, provider)
 		if _, err := provider.Down(ctx); err != nil {
 			t.Fatalf("Down of 00209: %v", err)
 		}
@@ -394,12 +395,12 @@ func TestMagnumMigrationsColumns(t *testing.T) {
 
 	t.Run("Down keeps each existing row", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
+		s, provider := openMagnumAt206(ctx, t)
 		before := map[string][]map[string]any{}
 		for _, table := range magnumTables() {
 			before[table] = magnumRowMaps(t, s, table)
 		}
-		magnumUp(t, provider)
+		magnumUp(ctx, t, provider)
 		if _, err := provider.Down(ctx); err != nil {
 			t.Fatalf("Down of 00209: %v", err)
 		}
@@ -423,8 +424,8 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 	t.Run("each epic is numbered in start order within its design, and 1 for a lone epic", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
-		magnumUp(t, provider)
+		s, provider := openMagnumAt206(ctx, t)
+		magnumUp(ctx, t, provider)
 		epics := magnumRowsByID(t, s, "epics")
 		for _, e := range magnumEpicsSeed() {
 			if got := epics[e.id]["number"]; got != e.number {
@@ -435,8 +436,8 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 	t.Run("each epic has its colour index", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
-		magnumUp(t, provider)
+		s, provider := openMagnumAt206(ctx, t)
+		magnumUp(ctx, t, provider)
 		epics := magnumRowsByID(t, s, "epics")
 		for _, e := range magnumEpicsSeed() {
 			if got := epics[e.id]["colour_index"]; got != e.colour {
@@ -447,8 +448,8 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 	t.Run("a shipped epic lands at its end time and an unshipped epic has no landing", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
-		magnumUp(t, provider)
+		s, provider := openMagnumAt206(ctx, t)
+		magnumUp(ctx, t, provider)
 		epics := magnumRowsByID(t, s, "epics")
 		for _, e := range magnumEpicsSeed() {
 			row := epics[e.id]
@@ -463,12 +464,12 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 	t.Run("every existing row is unchanged apart from the backfill", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
+		s, provider := openMagnumAt206(ctx, t)
 		before := map[string][]map[string]any{}
 		for _, table := range magnumTables() {
 			before[table] = magnumRowMaps(t, s, table)
 		}
-		magnumUp(t, provider)
+		magnumUp(ctx, t, provider)
 		for _, table := range magnumTables() {
 			after := magnumRowMaps(t, s, table)
 			if len(after) != len(before[table]) {
@@ -486,14 +487,14 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 	t.Run("the landing write refuses to move a set landing", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
-		magnumUp(t, provider)
+		s, provider := openMagnumAt206(ctx, t)
+		magnumUp(ctx, t, provider)
 		// An unshipped epic takes its first landing, which then stands.
 		first := magnumDay + 3600*20
 		if err := s.SetEpicLanding(ctx, "magnum-contract-first", timeUnix(first)); err != nil {
 			t.Fatalf("SetEpicLanding of an unset landing: %v", err)
 		}
-		if got := mustEpicMagnum(t, s, "magnum-contract-first").Landing.Unix(); got != first {
+		if got := mustEpicMagnum(ctx, t, s, "magnum-contract-first").Landing.Unix(); got != first {
 			t.Errorf("landing after the first write = %d, want %d", got, first)
 		}
 		// A second write to the same epic is refused and moves nothing.
@@ -502,7 +503,7 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 		if !errors.Is(err, ErrLandingSet) {
 			t.Errorf("SetEpicLanding of a set landing = %v, want an error matching ErrLandingSet", err)
 		}
-		if got := mustEpicMagnum(t, s, "magnum-contract-first").Landing.Unix(); got != first {
+		if got := mustEpicMagnum(ctx, t, s, "magnum-contract-first").Landing.Unix(); got != first {
 			t.Errorf("landing after the refused write = %d, want the first %d", got, first)
 		}
 		// A shipped epic's landing from the backfill is refused the same way.
@@ -510,22 +511,22 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 		if !errors.Is(err, ErrLandingSet) {
 			t.Errorf("SetEpicLanding of a backfilled landing = %v, want an error matching ErrLandingSet", err)
 		}
-		if got := mustEpicMagnum(t, s, "orrery-engine-parity").Landing.Unix(); got != magnumDay+3600*10 {
+		if got := mustEpicMagnum(ctx, t, s, "orrery-engine-parity").Landing.Unix(); got != magnumDay+3600*10 {
 			t.Errorf("backfilled landing after the refused write = %d, want %d", got, magnumDay+3600*10)
 		}
 	})
 
-	t.Run("the number and colour writes store what they are given, and an unknown epic is ErrNoEpic", func(t *testing.T) {
+	t.Run("number and colour writes store their values; an unknown epic is ErrNoEpic", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
-		magnumUp(t, provider)
+		s, provider := openMagnumAt206(ctx, t)
+		magnumUp(ctx, t, provider)
 		if err := s.SetEpicNumber(ctx, "magnum-lone-gaps", 7); err != nil {
 			t.Fatalf("SetEpicNumber: %v", err)
 		}
 		if err := s.SetEpicColourIndex(ctx, "magnum-lone-gaps", 3); err != nil {
 			t.Fatalf("SetEpicColourIndex: %v", err)
 		}
-		got := mustEpicMagnum(t, s, "magnum-lone-gaps")
+		got := mustEpicMagnum(ctx, t, s, "magnum-lone-gaps")
 		if got.Number != 7 || got.ColourIndex != 3 {
 			t.Errorf("number and colour after the writes = %d and %d, want 7 and 3", got.Number, got.ColourIndex)
 		}
@@ -554,16 +555,16 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 	for _, body := range bodies {
 		t.Run("a stored "+body.name+" drops the six release-step keys and decodes strictly", func(t *testing.T) {
 			t.Parallel()
-			s, provider := openMagnumAt206(t)
-			before := magnumStoredBody(t, s, body.query, body.args...)
+			s, provider := openMagnumAt206(ctx, t)
+			before := magnumStoredBody(ctx, t, s, body.query, body.args...)
 			if before != magnumKeyedBody {
 				t.Fatalf("seeded body = %q, want the keyed body", before)
 			}
 			if err := protojson.Unmarshal([]byte(before), &enginev1.EpicContract{}); err == nil {
 				t.Fatalf("the keyed body decodes strictly before the migration, want it refused")
 			}
-			magnumUp(t, provider)
-			after := magnumStoredBody(t, s, body.query, body.args...)
+			magnumUp(ctx, t, provider)
+			after := magnumStoredBody(ctx, t, s, body.query, body.args...)
 			if err := protojson.Unmarshal([]byte(after), &enginev1.EpicContract{}); err != nil {
 				t.Fatalf("stripped body does not decode strictly: %v", err)
 			}
@@ -576,28 +577,28 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 	t.Run("a stored contract body without the removed keys is byte-identical", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openMagnumAt206(t)
+		s, provider := openMagnumAt206(ctx, t)
 		const query = `SELECT body FROM contract_versions WHERE contract = ? AND version = 1`
-		before := magnumStoredBody(t, s, query, "orrery-design-record")
+		before := magnumStoredBody(ctx, t, s, query, "orrery-design-record")
 		if before != magnumPlainBody {
 			t.Fatalf("seeded body = %q, want the plain body", before)
 		}
-		magnumUp(t, provider)
-		if after := magnumStoredBody(t, s, query, "orrery-design-record"); after != before {
+		magnumUp(ctx, t, provider)
+		if after := magnumStoredBody(ctx, t, s, query, "orrery-design-record"); after != before {
 			t.Errorf("body without the removed keys after Up = %q, want byte-identical %q", after, before)
 		}
 		// An empty body holds no release steps, so it is left empty.
 		const emptyDraft = `SELECT body FROM contract_drafts WHERE id = ?`
-		if after := magnumStoredBody(t, s, emptyDraft, "draft-empty"); after != "" {
+		if after := magnumStoredBody(ctx, t, s, emptyDraft, "draft-empty"); after != "" {
 			t.Errorf("empty draft body after Up = %q, want it left empty", after)
 		}
 	})
 }
 
 // mustEpicMagnum returns the number, colour index and landing of epic, failing the test when it cannot read them.
-func mustEpicMagnum(t *testing.T, s *Store, epic string) EpicMagnum {
+func mustEpicMagnum(ctx context.Context, t *testing.T, s *Store, epic string) EpicMagnum {
 	t.Helper()
-	got, err := s.EpicMagnumOf(t.Context(), epic)
+	got, err := s.EpicMagnumOf(ctx, epic)
 	if err != nil {
 		t.Fatalf("EpicMagnumOf %s: %v", epic, err)
 	}
