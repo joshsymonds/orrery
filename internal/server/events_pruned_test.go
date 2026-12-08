@@ -13,8 +13,8 @@ import (
 )
 
 // prunedLog seeds events seq 1 through 4 at eventAt, then syncs the unchanged pane a retention period and an hour
-// later. That sync appends nothing and prunes every event before the cutoff, which would empty the log if pruning
-// kept no event. It returns the store and the time of the prune.
+// later. That sync appends nothing. The prune after it removes every event before the cutoff, which would empty the log
+// if pruning kept no event. It returns the store and the time of the prune.
 func prunedLog(t *testing.T, path string) (*store.Store, time.Time) {
 	t.Helper()
 	s := openEventStore(t, path)
@@ -23,6 +23,9 @@ func prunedLog(t *testing.T, path string) (*store.Store, time.Time) {
 	pane := store.Pane{ID: eventPane, Pane: "%1", Fields: store.Fields{State: "state-3"}}
 	if err := s.SyncServer(t.Context(), "", "-L a", []store.Pane{pane}, later); err != nil {
 		t.Fatalf("SyncServer after retention: %v", err)
+	}
+	if err := s.Prune(t.Context(), later); err != nil {
+		t.Fatalf("Prune after retention: %v", err)
 	}
 	return s, later
 }

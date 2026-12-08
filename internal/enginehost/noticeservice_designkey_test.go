@@ -155,17 +155,15 @@ func TestDesignNoticeKeyHistoryListsKeyAndMessageAndSeenMarksItsRow(t *testing.T
 	})
 	key := notice.Key{Design: designKeyName, DesignStep: "synthetic-step"}
 	at := noticeNow().Unix() - 3600
-	row := store.NoticeHistoryRow{
-		Key: store.NoticeHistoryKey(key), State: "waiting", Title: "synthetic step title", Body: "synthetic step body",
-		Time: at, Message: designKeyMessage,
+	row := store.AlertRow{
+		ID: "n-synthetic-design-step", Key: store.NoticeHistoryKey(key), State: "waiting",
+		Title: "synthetic step title", Body: "synthetic step body", Time: at, Message: designKeyMessage,
 	}
-	if err := st.RecordNoticeHistory(ctx, row); err != nil {
-		t.Fatalf("RecordNoticeHistory: %v", err)
+	if _, err := st.RecordAlert(ctx, row); err != nil {
+		t.Fatalf("RecordAlert: %v", err)
 	}
-	router := historyRouter()
-	t.Cleanup(router.Close)
-	router.Attach(ctx, st)
-	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, router, noticeNow))
+	router, inbox := historyRouter(t, st)
+	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, inbox, noticeNow))
 
 	wantKey := &v1.NoticeKey{Design: designKeyName, DesignStep: "synthetic-step"}
 	want := &v1.NoticesListResponse{Notices: []*v1.ListedNotice{{

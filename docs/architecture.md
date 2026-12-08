@@ -86,7 +86,7 @@ The [`orreryd` serve path](../cmd/orreryd/main.go) opens the push store and the 
 
 The store is one SQLite file, `orrery.db`, opened in WAL mode with a 5-second busy timeout, the wait Litestream recommends for a database it replicates, since its checkpoints take the write lock ([`store.Open`](../internal/store/store.go), [`store.BusyTimeout`](../internal/store/store.go)). Its schema is the embedded goose migrations in `internal/store/migrations`, numbered `00001` through `00043`. [`store.ErrTooNew`](../internal/store/store.go) refuses a database that records a newer migration than the binary embeds, so an older binary never migrates a newer schema. The store has three kinds of reader and writer:
 
-- The fleet's host reports. Each host's pane rows come from its reports, the controller's own node's included: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one host's panes on one tmux server in one transaction and deletes the rows of panes that are gone. No pane row is read from tmux by `orreryd`. Once its start has succeeded, `orreryd`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest.
+- The fleet's host reports. Each host's pane rows come from its reports, the controller's own node's included: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one host's panes on one tmux server in one transaction and deletes the rows of panes that are gone. It does not prune. No pane row is read from tmux by `orreryd`. Once its start has succeeded, `orreryd`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest, and the settled inbox rows and stale engine sessions past the same cutoff, in batches.
 - The engine writer. [`enginehost.Writer`](../internal/enginehost/writer.go) is the one goroutine that stores headless session ops. It stores every queued op each tick, in one call, so sessions never hold the store's locks.
 - Readers. `orrery serve` reads the file read-only through one pool of connections, [`store.NewPooledReader`](../internal/store/reader.go), which it closes when it stops. Serve's reader holds connections to the store, so serve is stopped before the store file is replaced (a restore), orreryd closes last, and both are started after the store file is replaced. The CLI reads it read-only through [`store.NewReader`](../internal/store/reader.go), which opens a connection on each call and holds none between calls, to find known directories for `orrery open`.
 
@@ -238,7 +238,7 @@ Each sink has its own transport:
 
 - The desk. Each machine's `orrery node` serves the desk stream on `notices.sock`, and it feeds the stream from the controller's `Fleet.WatchDesk`, which the controller's [`deskstream.Hub`](../internal/deskstream/deskstream.go) answers, so every machine's stream carries the notices of the whole fleet. `orrery notices` relays it over ssh to the desk machine, and `orrery desk` shows each notice with `notify-send` and plays its sound with `pw-play` ([`desk.Popup`](../internal/desk/popup.go)).
 - The web page. [`inapp.Hub`](../internal/inapp/hub.go) holds the notices that open pages show, and the page reads them through `orrery.v1.Notices`.
-- The phone. [`notice.Notices`](../internal/notice/notice.go) sends through [`push.Publisher`](../internal/push/publish.go) to each subscription in `push.json`. Each payload is one RFC 8291 `aes128gcm` record. A seen write at or after a kept notice's time sends one clear push for it.
+- The phone. The alert inbox ([`alertinbox.Inbox`](../internal/alertinbox/alertinbox.go)) pushes each alert once to each subscription in `push.json`, through its relay, [`push.Publisher`](../internal/push/publish.go). Each payload is one RFC 8291 `aes128gcm` record. A seen on any device sends one clear push to each subscription that has the alert's push.
 
 Every routing event is written to `notices.jsonl`, one JSON line per ping, silence, hold or route.
 
@@ -271,7 +271,7 @@ Every table lives in `orrery.db`. The migrations under `internal/store/migration
 | | `engine_rate_limits` | A session's rejected rate limit, which marks a step as limited. |
 | | `due_resumes` | A limited step or epic, its reset time, or for a limit with no known reset a probe row resumed on a limit reading or a backoff, and a state of `due` until its automatic resume is done. |
 | Notices | `pending_notices`, `pending_notice_ids` | Notices that no rule has ended yet, with the phase each is in. |
-| | `pushed_notices`, `pushed_epic_notices`, `pushed_alert_notices` | The time of the last push for each pane, epic and alert, so a seen write can clear it. |
+| | `pushed_notices`, `pushed_epic_notices`, `pushed_alert_notices` | Kept in the schema; no push is recorded in them now, and each alert's push is kept in `alert_pushes`. |
 | Pools | `grants`, `grant_members`, `holds` | Live grants, the members each holds, and owner holds. |
 | Steps | `steps` | Each step's prompt, schema, done value, owned paths, gate, gate source, gate needs and model limit. |
 | Epics | `epics`, `epic_failures`, `epic_additions`, `epic_requirements`, `epic_premises`, `epic_exclusions`, `epic_alternatives`, `epic_release_steps`, `epic_decisions` | The accepted contract and its seed decisions. |

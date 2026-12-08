@@ -27,7 +27,7 @@ func requestsFixture(t *testing.T, ret string) *passFixture {
 	f.pass()
 	f.setGreen(1, evidence.VerdictHolds)
 	f.setBuild(store.TaskBuild{
-		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: passRunID(StageGreen, 1),
+		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: f.runID(StageGreen, 1, 0),
 	})
 	f.setStep(passStep(StageReview, 1, 0), endGateFailed, ret)
 	return f

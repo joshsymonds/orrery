@@ -425,7 +425,8 @@ func RestoreNotice(_ context.Context, data []byte, _ int64) (route.Notice, error
 
 // attentionNotice is the waiting notice of stored, keyed by its epic, or by its session when it names one, with the desk
 // notice and push that show its body and the block it opens on. A park notice's desk notice is titled by the epic's
-// title, a session's by its title, and any other by its id. Notify and RestoreNotice both build it.
+// title, a session's by its title, and any other by its id. Its alert id is the stored notice's id. Notify and
+// RestoreNotice both build it.
 func attentionNotice(stored epicNotice) route.Notice {
 	deskTitle := stored.Epic
 	key := notice.Key{Epic: stored.Epic}
@@ -436,8 +437,9 @@ func attentionNotice(stored epicNotice) route.Notice {
 		deskTitle, key = stored.Title, notice.Key{Session: stored.Session}
 	}
 	return route.Notice{
-		Key:   key,
-		State: string(protocol.StateWaiting),
+		Key:     key,
+		State:   string(protocol.StateWaiting),
+		AlertID: stored.ID,
 		Desk: func(context.Context) (deskstream.Notice, error) {
 			return deskstream.Notice{
 				State: string(protocol.StateWaiting), Title: deskTitle, Body: stored.Body,

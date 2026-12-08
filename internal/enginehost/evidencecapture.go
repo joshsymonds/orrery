@@ -486,6 +486,12 @@ func captureNotStarted(err error) string {
 	return "could not start: " + err.Error()
 }
 
+// captureNotResumed is the reason a capture a restart took up captured nothing because its command could not be rebuilt:
+// the runner it names cannot be read, or the project no longer names it (see Captures.unresumed).
+func captureNotResumed(err error) string {
+	return "could not resume: " + err.Error()
+}
+
 // captureNotFinished is the reason a capture captured nothing because its gate did not finish: what it left could not be
 // kept, or its context ended while it ran.
 func captureNotFinished(err error) string {

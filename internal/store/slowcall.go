@@ -53,6 +53,11 @@ type callTimer struct {
 	acquired time.Time
 	names    []string
 	done     bool
+	// report, when set, is called with the call once it ends, with the statements it ran. It is the read pool's
+	// CallObserver.Read, and nil for a write, which runWrite reports at its commit. statements holds the statements
+	// the call ran while report is set.
+	report     func(Call)
+	statements []string
 }
 
 // timerKey is the context key of the callTimer a pool call carries down to the connection.
@@ -86,13 +91,17 @@ func (t *callTimer) ran(query string) {
 	if t.acquired.IsZero() {
 		t.acquired = t.slow.now()
 	}
-	if name := statementName(query); len(t.names) == 0 || t.names[len(t.names)-1] != name {
+	name := statementName(query)
+	if len(t.names) == 0 || t.names[len(t.names)-1] != name {
 		t.names = append(t.names, name)
+	}
+	if t.report != nil {
+		t.statements = append(t.statements, name)
 	}
 }
 
 // finish ends the call and reports it when it took longer than slowCallThreshold. A call that never reached the
-// connection waited all its time. A second finish does nothing.
+// connection waited all its time. A second finish does nothing. A call with a report is reported once it ends.
 func (t *callTimer) finish(ctx context.Context) {
 	t.mu.Lock()
 	if t.done {
@@ -106,7 +115,11 @@ func (t *callTimer) finish(ctx context.Context) {
 		acquired = end
 	}
 	names := slices.Clone(t.names)
+	statements := slices.Clone(t.statements)
 	t.mu.Unlock()
+	if t.report != nil {
+		t.report(Call{Queries: statements})
+	}
 	if end.Sub(t.start) <= slowCallThreshold {
 		return
 	}
@@ -137,11 +150,21 @@ func statementName(query string) string {
 type pool struct {
 	*sql.DB
 	slow *slowCalls
+	// report, when set, is called with each call on the pool once it ends (see callTimer.report). The read pool sets
+	// it.
+	report func(Call)
+}
+
+// begin starts timing a call on the pool. The call is reported to report, when the pool has one, once it ends.
+func (p *pool) begin(ctx context.Context, end callEnd, name string) (context.Context, *callTimer) {
+	ctx, t := p.slow.begin(ctx, end, name)
+	t.report = p.report
+	return ctx, t
 }
 
 // ExecContext runs query on the pool, timed until it returns.
 func (p *pool) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	ctx, t := p.slow.begin(ctx, endAtReturn, query)
+	ctx, t := p.begin(ctx, endAtReturn, query)
 	result, err := p.DB.ExecContext(ctx, query, args...)
 	t.finish(ctx)
 	if err != nil {
@@ -152,7 +175,7 @@ func (p *pool) ExecContext(ctx context.Context, query string, args ...any) (sql.
 
 // QueryContext runs query on the pool, timed until its rows close.
 func (p *pool) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	ctx, t := p.slow.begin(ctx, endAtRowsClose, query)
+	ctx, t := p.begin(ctx, endAtRowsClose, query)
 	rows, err := p.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		t.finish(ctx)
@@ -163,7 +186,7 @@ func (p *pool) QueryContext(ctx context.Context, query string, args ...any) (*sq
 
 // QueryRowContext runs query on the pool, timed until its row is scanned.
 func (p *pool) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	ctx, t := p.slow.begin(ctx, endAtRowsClose, query)
+	ctx, t := p.begin(ctx, endAtRowsClose, query)
 	row := p.DB.QueryRowContext(ctx, query, args...)
 	if row.Err() != nil {
 		t.finish(ctx)
@@ -173,7 +196,7 @@ func (p *pool) QueryRowContext(ctx context.Context, query string, args ...any) *
 
 // BeginTx starts a transaction on the pool, timed until it commits or rolls back.
 func (p *pool) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
-	ctx, t := p.slow.begin(ctx, endAtTxEnd, "BEGIN")
+	ctx, t := p.begin(ctx, endAtTxEnd, "BEGIN")
 	tx, err := p.DB.BeginTx(ctx, opts)
 	if err != nil {
 		t.finish(ctx)

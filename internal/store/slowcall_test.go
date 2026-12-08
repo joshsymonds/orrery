@@ -169,7 +169,7 @@ func TestSlowReadTransactionIsOneCallUntilItEnds(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := f.store.Pushed(t.Context())
+		_, err := f.store.HostStates(t.Context())
 		done <- err
 	}()
 	ended, result := waittest.Closed(done)
@@ -177,11 +177,9 @@ func TestSlowReadTransactionIsOneCallUntilItEnds(t *testing.T) {
 	f.clock.advance(150 * time.Millisecond)
 	release()
 	if err := <-result; err != nil {
-		t.Fatalf("Pushed: %v", err)
+		t.Fatalf("HostStates: %v", err)
 	}
-	f.wantSlowCall(t, "wait=150ms", "run=0s",
-		"queries=BEGIN,ListPushedNotices,ListPushedEpicNotices,ListPushedAlertNotices,ListPushedAccountNotices,"+
-			"ListPushedDesignNotices ")
+	f.wantSlowCall(t, "wait=150ms", "run=0s", "queries=BEGIN,ListHostReports,ListUnsettledInboxAll ")
 }
 
 // A write that gets the connection at once and then runs 150 ms is logged with no wait and that run, named by its

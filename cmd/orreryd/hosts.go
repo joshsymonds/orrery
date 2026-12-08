@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleethost"
@@ -29,8 +29,10 @@ import (
 // hub's remote pane snapshots (see remotePanes). Each host's pane transitions go through hub.observeRemote, which routes
 // them as that host's pane notices, and each queued send whose landing fails through hub.observeUndelivered, which
 // routes it as a notice of its own. A Result that settles a Work its drive did not survive to take goes to hub.owned,
-// which the flow's SettleOwned takes once startFlow sets it. The Keeper stamps each heard time with now, the
-// controller's clock, and logs to logger. It answers the controller's own name, hub.orrery, as one of its hosts, since
+// which the flow's SettleOwned takes once startFlow sets it. A Result that settles a pane message's Work goes through
+// hub.clientSettled to the client sender, which startSessions sets once it builds the sender. The Keeper stamps each
+// heard time with now, the controller's clock, and logs to logger. It answers the controller's own name, hub.orrery, as
+// one of its hosts, since
 // the controller's node reports its panes and calls through sessions.sock under that name, and each remote host that the
 // hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous controller's
 // callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That cancel is not
@@ -63,6 +65,11 @@ func newHostKeeper(
 			if !hub.owned.settle(ctx, owner, result) {
 				logger.ErrorContext(ctx, "result for a host call with no flow to settle it",
 					"epic", owner.Epic, "seq", owner.Seq)
+			}
+		},
+		PaneResult: func(_ string, work int64, result *fleetv1.Result) {
+			if err := hub.clientSettled.settle(ctx, work, result); err != nil {
+				logger.ErrorContext(ctx, "settle the message of a pane work", "work", work, "error", err)
 			}
 		},
 		Logger: logger,
@@ -121,14 +128,10 @@ func (f *remoteFiles) host(name string) (hostexec.Host, error) {
 }
 
 // fleetReports is the sink of the Fleet service's ReportRead and ReportInput RPCs. A read a host reports keeps its read
-// time under the host's pane key, and an input a host reports notes the viewing tracker with that host. An input the
-// controller's own node reports is also the desk's input, which the router reads as the desk being in use, as the desk
-// hub reads the input of the controller's hooks.
+// time under the host's pane key, and an input a host reports notes the viewing tracker with that host.
 type fleetReports struct {
 	reads   *readTimes
 	viewing *viewTracker
-	desk    *deskstream.Hub
-	orrery  string // the controller's one name, whose node's inputs are the desk's
 }
 
 // Read keeps the read time of key, the pane of a host and the time it was read.
@@ -136,13 +139,9 @@ func (s fleetReports) Read(_ context.Context, key notice.Key, read int64) {
 	s.reads.note(key, read)
 }
 
-// Input notes the viewing report of host: the view key it names, and the unix seconds of the input. The controller's own
-// node's input is the desk's input too.
+// Input notes the viewing report of host: the view key it names, and the unix seconds of the input.
 func (s fleetReports) Input(_ context.Context, host string, input int64, view protocol.ViewKey) {
 	s.viewing.noteFrom(host, input, view)
-	if host == s.orrery {
-		s.desk.Input(input)
-	}
 }
 
 // ownedRelay hands the Results that settle a Work owned by a drive to the flow's SettleOwned, which startFlow sets. The
@@ -328,17 +327,27 @@ func controllerWakePane(opts options) func(ctx context.Context, server, pane, te
 }
 
 // controllerPageNotices returns the PageNotices serve answers the Notices service with: it watches pages, reports each
-// seen notice to router at now's time, and lists and marks read router's notice history. A pane key that names no host
-// is the controller's own pane, named name, while the hosts file that getenv locates lists no other host, and is
-// dropped once it lists one. A hosts file that does not load is an error.
+// seen notice to router at now's time, and lists and marks read the notice history. That history is the alert inbox's
+// when inbox is not nil, which serve sets with a store; without one there is no history, and the Notices service answers
+// route.ErrNoHistory. A pane key that names no host is the controller's own pane, named name, while the hosts file that
+// getenv locates lists no other host, and is dropped once it lists one. A hosts file that does not load is an error.
 func controllerPageNotices(
-	pages *inapp.Hub, router *route.Router, name string, now func() time.Time, getenv func(string) string,
+	pages *inapp.Hub,
+	router *route.Router,
+	inbox *alertinbox.Inbox,
+	name string,
+	now func() time.Time,
+	getenv func(string) string,
 ) (*enginehost.PageNotices, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
 		return nil, err
 	}
+	var history enginehost.NoticeHistory
+	if inbox != nil {
+		history = inbox
+	}
 	return enginehost.NewPageNotices(
-		pages, router, router, now, enginehost.WithControllerPanes(name, len(file.Hosts) > 0),
+		pages, router, history, now, enginehost.WithControllerPanes(name, len(file.Hosts) > 0),
 	), nil
 }

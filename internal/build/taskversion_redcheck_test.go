@@ -81,7 +81,7 @@ func TestTaskVersionEvidenceChangeRunsRedAtTheTaskBase(t *testing.T) {
 
 	f.pass()
 	want := passRun{
-		id: RunID(passEpic, 1, StageRed, 1, 1), epic: passEpic, seq: 1, revision: task.Build.Base, phase: StageRed,
+		id: f.runID(StageRed, 1, 1), epic: passEpic, seq: 1, revision: task.Build.Base, phase: StageRed,
 		retried: true,
 	}
 	if got := f.lastRun(); got != want {
@@ -96,7 +96,7 @@ func TestTaskVersionEvidenceChangeAppliedWhenRedDoesNotHold(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.carryRerun(redCheckRerun(t))
-	red := RunID(passEpic, 1, StageRed, 1, 1)
+	red := f.runID(StageRed, 1, 1)
 	addCheckingRun(f, red, evidence.VerdictFails)
 
 	f.pass()
@@ -123,7 +123,7 @@ func TestTaskVersionEvidenceChangeAppliesWhenRedHolds(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.carryRerun(redCheckRerun(t))
-	red := RunID(passEpic, 1, StageRed, 1, 1)
+	red := f.runID(StageRed, 1, 1)
 	addCheckingRun(f, red, evidence.VerdictHolds)
 
 	f.pass()

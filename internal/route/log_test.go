@@ -29,7 +29,7 @@ func paneLine() route.Line {
 		Pane:   testPane,
 		State:  "waiting",
 		Route:  route.Desk,
-		Reason: "at the desk",
+		Reason: "no inbox",
 	}
 }
 
@@ -39,8 +39,8 @@ func sessionLine() route.Line {
 		Host:    testHost,
 		Session: testSession,
 		State:   "done",
-		Route:   route.DeskPhone,
-		Reason:  "away",
+		Route:   route.Inbox,
+		Reason:  "raised",
 	}
 }
 
@@ -198,7 +198,7 @@ func concurrentLine(n int) route.Line {
 		Host:   testHost,
 		Pane:   fmt.Sprintf("%%synthetic-%d", n%concurrentCount),
 		State:  "waiting",
-		Route:  route.Phone,
+		Route:  route.Inbox,
 		Reason: strings.Repeat("r", longReasonBytes),
 	}
 }

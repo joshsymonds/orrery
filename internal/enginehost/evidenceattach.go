@@ -165,22 +165,12 @@ func (e *Evidence) judgeAttached(ctx context.Context, repo string, attached []st
 	return nil
 }
 
-// driveAttached gives run its verdict in the background, as start drives a new run: under the cancel Close calls, and
-// finished once its drive returns. run is a judging run a capture was attached to. It returns an error when the runner is
-// closed.
+// driveAttached gives run its verdict in the background, as driveOnce drives a run. run is a judging run a capture was
+// attached to. A run whose drive is under way already, as one the stall check took up between the attach's write and this
+// call, keeps that drive, and no second judge starts. It returns an error when the runner is closed.
 func (e *Evidence) driveAttached(ctx context.Context, repo string, run store.EvidenceRun) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.closed {
-		return errEvidenceClosed
-	}
-	driveCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	e.cancels[run.ID] = cancel
-	e.drives.Go(func() {
-		e.judgeRun(driveCtx, repo, run)
-		e.finish(run.ID)
-	})
-	return nil
+	_, err := e.driveOnce(ctx, run.ID, func(driveCtx context.Context) { e.judgeRun(driveCtx, repo, run) })
+	return err
 }
 
 // attachRefused returns the refusal of an attach request for reason, which matches ErrAttachRefused.

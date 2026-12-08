@@ -72,11 +72,11 @@ func (h *admitHosts) update(change func(*HostState)) {
 	h.states[testHost] = state
 }
 
-// readsOf returns how many times host has been read.
-func (h *admitHosts) readsOf(host string) int {
+// ownReads returns how many times the broker's own host, testHost, has been read.
+func (h *admitHosts) ownReads() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.reads[host]
+	return h.reads[testHost]
 }
 
 // admitBroker returns a broker on s that reads host states from hosts and expects every request to peak at admitPeak
@@ -175,7 +175,7 @@ func TestBrokerAdmitWhenItFitsRampsA28RequestAFewAtATime(t *testing.T) {
 		}
 	}
 	awaitQuiet(b, ends)
-	if reads := hosts.readsOf(testHost); reads != 1 {
+	if reads := hosts.ownReads(); reads != 1 {
 		t.Fatalf("host read %d times before any timer fired, want once, at once", reads)
 	}
 	if got := len(runNames(b)); got != 3 {
@@ -222,7 +222,7 @@ func TestBrokerAdmitWhenItFitsAdmitsWhenSessionsFreeTheirMemory(t *testing.T) {
 		t.Fatalf("queued event = %+v, want position 1", e)
 	}
 	awaitQuiet(b, ends)
-	if reads := hosts.readsOf(testHost); reads != 1 {
+	if reads := hosts.ownReads(); reads != 1 {
 		t.Fatalf("host read %d times before the timer fired, want once, at once", reads)
 	}
 	if got := runNames(b); len(got) != 0 {

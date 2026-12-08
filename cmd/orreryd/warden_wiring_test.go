@@ -22,10 +22,11 @@ import (
 
 // Synthetic values for the warden wiring test. The host, the role, the step, the words and the return are invented.
 const (
-	wardenWiringHost  = "warden-wiring-host"
-	wardenWiringRole  = "warden-wiring-agent"
-	wardenWiringStep  = "warden-wiring-step"
-	wardenWiringWords = "the capture queue waits with nothing running"
+	wardenWiringHost       = "warden-wiring-host"
+	wardenWiringController = "warden-wiring-controller"
+	wardenWiringRole       = "warden-wiring-agent"
+	wardenWiringStep       = "warden-wiring-step"
+	wardenWiringWords      = "the capture queue waits with nothing running"
 	// wardenWiringEnd is the end of the step that returns its turn done, as the step loop writes it.
 	wardenWiringEnd = "done"
 	// wardenWiringReturn is the return the warden's step ends with: a tell with the words above.
@@ -89,7 +90,9 @@ func (r *wardenWiringRouter) snapshot() []route.Notice {
 // the warden makes reaches the notice router as one notice holding the warden's words and the board it read. The
 // holder takes the pool's only member and has no kind, so when the waiter with a kind queues behind it, nothing with a
 // kind runs on the host and the broker wakes the warden. The wake comes while the warden is not built yet, so it waits
-// until startWarden sets the warden, and the warden's step for the host is the proof that the wake reached it.
+// until startWarden sets the warden, and the warden's step for the host is the proof that the wake reached it. The
+// broker has no agent for the host, so the host's state is never read; the warden's step runs all the same, on the
+// controller, in the warden's home under the state directory, which startWarden made a repository.
 func TestWardenWiring(t *testing.T) {
 	env := map[string]string{
 		"XDG_STATE_HOME":  t.TempDir(),
@@ -176,11 +179,14 @@ func TestWardenWiring(t *testing.T) {
 	steps := &wardenWiringSteps{starts: make(chan enginehost.StepStart, 4)}
 	router := &wardenWiringRouter{told: make(chan struct{}, 1)}
 	hostLoad := func(context.Context, string) (node.Load, error) { return node.Load{}, nil }
-	h.startWarden(ctx, st, steps, router, hostLoad, getenv, logger)
+	stateDir := env["XDG_STATE_HOME"]
+	h.startWarden(ctx, st, steps, router, hostLoad, getenv, wardenWiringController, stateDir, logger)
 
-	if start := <-steps.starts; start.Task != "warden:"+wardenWiringHost {
+	start := <-steps.starts
+	if start.Task != "warden:"+wardenWiringHost {
 		t.Fatalf("warden step task = %q, want warden:%s", start.Task, wardenWiringHost)
 	}
+	checkWardenOnController(t, h.broker.Board(wardenWiringHost).Sample, start, filepath.Join(stateDir, "warden"))
 	<-router.told
 	h.warden.Close()
 
@@ -209,5 +215,21 @@ func TestWardenWiring(t *testing.T) {
 	}
 	if len(pushed.Options) != 0 {
 		t.Errorf("push offers %d choices, want none", len(pushed.Options))
+	}
+}
+
+// checkWardenOnController checks the start of a warden step whose host's last sample is sample: the host is unread, and
+// the step runs all the same, on wardenWiringController, read-only at the HEAD of home, a repository with a commit.
+func checkWardenOnController(t *testing.T, sample grants.HostSample, start enginehost.StepStart, home string) {
+	t.Helper()
+	if sample.Read || sample.Unread == "" {
+		t.Errorf("sample of %s = %+v, want it unread, with why", wardenWiringHost, sample)
+	}
+	if start.Host != wardenWiringController || start.Workspace != home || start.Revision != "" || !start.ReadOnly {
+		t.Errorf("warden step on host %q in %q at %q, read-only %v; want %s in %s at HEAD, read-only",
+			start.Host, start.Workspace, start.Revision, start.ReadOnly, wardenWiringController, home)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".git")); err != nil {
+		t.Errorf("the warden's home %s is no repository: %v", home, err)
 	}
 }

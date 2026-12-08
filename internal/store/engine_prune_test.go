@@ -41,7 +41,7 @@ func engineTextCountOf(t *testing.T, s *Store, id string) int {
 	return len(rows)
 }
 
-func TestSyncServerRemovesEngineSessionWithNoEventInRetention(t *testing.T) {
+func TestPruneRemovesEngineSessionWithNoEventInRetention(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
@@ -69,6 +69,9 @@ func TestSyncServerRemovesEngineSessionWithNoEventInRetention(t *testing.T) {
 	if err := s.SyncServer(ctx, "", "-L a", panes, now); err != nil {
 		t.Fatalf("SyncServer at T plus 14 days and one hour: %v", err)
 	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune at T plus 14 days and one hour: %v", err)
+	}
 
 	if got, want := engineIDsOf(t, s), []string{"eng-b"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("engine sessions: got %v, want %v", got, want)
@@ -85,7 +88,7 @@ func TestSyncServerRemovesEngineSessionWithNoEventInRetention(t *testing.T) {
 	})
 }
 
-func TestSyncServerKeepsEngineSessionsWithEventInRetention(t *testing.T) {
+func TestPruneKeepsEngineSessionsWithEventInRetention(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
@@ -107,6 +110,9 @@ func TestSyncServerKeepsEngineSessionsWithEventInRetention(t *testing.T) {
 	if err := s.SyncServer(ctx, "", "-L a", panes, now); err != nil {
 		t.Fatalf("SyncServer one day after T: %v", err)
 	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune one day after T: %v", err)
+	}
 
 	if got, want := engineIDsOf(t, s), []string{"eng-a", "eng-b"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("engine sessions: got %v, want %v", got, want)
@@ -119,7 +125,7 @@ func TestSyncServerKeepsEngineSessionsWithEventInRetention(t *testing.T) {
 	}
 }
 
-func TestSyncServerEngineCutoffIncludesEventAtCutoff(t *testing.T) {
+func TestPruneEngineCutoffIncludesEventAtCutoff(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
@@ -140,6 +146,9 @@ func TestSyncServerEngineCutoffIncludesEventAtCutoff(t *testing.T) {
 	now := t0.Add(EventRetention)
 	if err := s.SyncServer(ctx, "", "-L a", nil, now); err != nil {
 		t.Fatalf("SyncServer at the cutoff: %v", err)
+	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune at the cutoff: %v", err)
 	}
 
 	if got, want := engineIDsOf(t, s), []string{"eng-keep"}; !reflect.DeepEqual(got, want) {
@@ -165,7 +174,7 @@ func seedStaleEngine(t *testing.T, s *Store, t0 time.Time) {
 	}
 }
 
-func TestSyncServerKeepsLiveEngineSessionPastRetention(t *testing.T) {
+func TestPruneKeepsLiveEngineSessionPastRetention(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
@@ -176,6 +185,9 @@ func TestSyncServerKeepsLiveEngineSessionPastRetention(t *testing.T) {
 	now := t0.Add(EventRetention + time.Hour)
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "orrery-1", Pane: "%1"}}, now); err != nil {
 		t.Fatalf("SyncServer at T plus 14 days and one hour: %v", err)
+	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune at T plus 14 days and one hour: %v", err)
 	}
 
 	if got, want := engineIDsOf(t, s), []string{"eng-a"}; !reflect.DeepEqual(got, want) {
@@ -189,7 +201,7 @@ func TestSyncServerKeepsLiveEngineSessionPastRetention(t *testing.T) {
 	}
 }
 
-func TestSyncServerEmptyLiveListStillRemovesStaleEngineSession(t *testing.T) {
+func TestPruneEmptyLiveListStillRemovesStaleEngineSession(t *testing.T) {
 	t.Parallel()
 	lives := map[string]func() []string{
 		"empty slice": func() []string { return []string{} },
@@ -207,6 +219,9 @@ func TestSyncServerEmptyLiveListStillRemovesStaleEngineSession(t *testing.T) {
 			now := t0.Add(EventRetention + time.Hour)
 			if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "orrery-1", Pane: "%1"}}, now); err != nil {
 				t.Fatalf("SyncServer at T plus 14 days and one hour: %v", err)
+			}
+			if err := s.Prune(ctx, now); err != nil {
+				t.Fatalf("Prune at T plus 14 days and one hour: %v", err)
 			}
 
 			if got := engineIDsOf(t, s); len(got) != 0 {
@@ -229,7 +244,7 @@ func promptFailureOf(t *testing.T, s *Store, id, promptID string) (string, bool)
 	return reason, ok
 }
 
-func TestSyncServerRemovesPromptFailureWithStaleEngineSession(t *testing.T) {
+func TestPruneRemovesPromptFailureWithStaleEngineSession(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
@@ -245,6 +260,9 @@ func TestSyncServerRemovesPromptFailureWithStaleEngineSession(t *testing.T) {
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "orrery-1", Pane: "%1"}}, now); err != nil {
 		t.Fatalf("SyncServer at T plus 14 days and one hour: %v", err)
 	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune at T plus 14 days and one hour: %v", err)
+	}
 
 	if got := engineIDsOf(t, s); len(got) != 0 {
 		t.Fatalf("engine sessions: got %v, want none", got)
@@ -254,7 +272,7 @@ func TestSyncServerRemovesPromptFailureWithStaleEngineSession(t *testing.T) {
 	}
 }
 
-func TestSyncServerKeepsPromptFailureOfRetainedEngineSessions(t *testing.T) {
+func TestPruneKeepsPromptFailureOfRetainedEngineSessions(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
@@ -279,6 +297,9 @@ func TestSyncServerKeepsPromptFailureOfRetainedEngineSessions(t *testing.T) {
 	now := t0.Add(EventRetention + time.Hour)
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{{ID: "orrery-1", Pane: "%1"}}, now); err != nil {
 		t.Fatalf("SyncServer at T plus 14 days and one hour: %v", err)
+	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune at T plus 14 days and one hour: %v", err)
 	}
 
 	if got, want := engineIDsOf(t, s), []string{"eng-a", "eng-b"}; !reflect.DeepEqual(got, want) {

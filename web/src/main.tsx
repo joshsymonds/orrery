@@ -3,12 +3,14 @@ import { render } from "preact";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
+import { pageDevice, register } from "./device";
 import { type EpicsView, epicsView, noEpics } from "./epics";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { Design } from "./gen/orrery/v1/designs_pb";
 import type { InAppNotice } from "./gen/orrery/v1/notice_pb";
 import type { HostStatusResponse, Pane, WatchResponse } from "./gen/orrery/v1/orrery_pb";
 import { localHeadStore } from "./headfold";
+import { watchInbox } from "./inboxtake";
 import { listHolds } from "./listholds";
 import { changedOnly, type HeldEpic, loadEpics, type Refetch } from "./loadepics";
 import { loadConversations, loadRows } from "./load";
@@ -597,5 +599,15 @@ export function start(
 // Importing this module in a test has no DOM to mount into, so it starts nothing.
 const mount = globalThis.document?.getElementById(pageRootId);
 if (mount) {
-  start(mount, createClients(createTransport()));
+  // Every load registers the page's device before start opens a stream, and before the inbox is taken from. A
+  // registration that is refused is dropped, and the page starts all the same: a call the server refuses as
+  // unregistered registers the device again. Nothing is drawn from the inbox yet, so its listener does nothing.
+  const device = pageDevice();
+  const clients = createClients(createTransport({ device }));
+  void register(clients.devices, device)
+    .catch(() => undefined)
+    .then(() => {
+      watchInbox(clients.inbox, pageStorage(), () => undefined);
+      start(mount, clients);
+    });
 }

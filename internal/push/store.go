@@ -36,11 +36,13 @@ var (
 	ErrNotRegistered = errors.New("push endpoint not registered")
 )
 
-// Subscription is one Web Push subscription: the push endpoint and the client's key material.
+// Subscription is one Web Push subscription: the push endpoint, the client's key material and, once attached, the id of
+// the device the subscription belongs to.
 type Subscription struct {
 	Endpoint string `json:"endpoint"`
 	P256dh   string `json:"p256dh"`
 	Auth     string `json:"auth"`
+	Device   string `json:"device,omitempty"`
 }
 
 // DefaultStorePath resolves the push store file: $XDG_STATE_HOME/orrery/push.json, else
@@ -96,8 +98,44 @@ func (s *Store) Add(sub Subscription) error {
 		return err
 	}
 	subs = slices.DeleteFunc(subs, func(existing Subscription) bool { return existing.Endpoint == sub.Endpoint })
-	subs = append(subs, Subscription{Endpoint: sub.Endpoint, P256dh: p256dh, Auth: auth})
+	subs = append(subs, Subscription{Endpoint: sub.Endpoint, P256dh: p256dh, Auth: auth, Device: sub.Device})
 	return s.writeLocked(subs)
+}
+
+// Attach records that the subscription stored for endpoint belongs to device. It returns ErrNotRegistered when no
+// subscription is stored for endpoint, and writes nothing.
+func (s *Store) Attach(endpoint, device string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	subs, err := s.readLocked()
+	if err != nil {
+		return err
+	}
+	index := slices.IndexFunc(subs, func(existing Subscription) bool { return existing.Endpoint == endpoint })
+	if index < 0 {
+		return ErrNotRegistered
+	}
+	subs[index].Device = device
+	return s.writeLocked(subs)
+}
+
+// DeviceEndpoint returns the endpoint of the stored subscription that belongs to device, or "" when none does. An
+// empty device belongs to no subscription, since a subscription stored without a device has none.
+func (s *Store) DeviceEndpoint(device string) (string, error) {
+	if device == "" {
+		return "", nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	subs, err := s.readLocked()
+	if err != nil {
+		return "", err
+	}
+	index := slices.IndexFunc(subs, func(existing Subscription) bool { return existing.Device == device })
+	if index < 0 {
+		return "", nil
+	}
+	return subs[index].Endpoint, nil
 }
 
 // Remove deletes the subscription stored for endpoint. It returns ErrNotRegistered when none is stored.

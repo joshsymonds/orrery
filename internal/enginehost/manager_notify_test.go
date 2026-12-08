@@ -13,9 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
+	"github.com/joshsymonds/orrery/internal/alertinbox/alertinboxtest"
+	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
@@ -80,41 +83,6 @@ func (f *fakeSink) seenCalls() []sinkSeen {
 	return append([]sinkSeen(nil), f.seens...)
 }
 
-// fakeSender records the pushes and clears a notice record sends. Its calls run on background goroutines, so it locks.
-type fakeSender struct {
-	mu     sync.Mutex
-	notes  []push.Notification
-	clears []push.Clear
-}
-
-func (f *fakeSender) Publish(_ context.Context, note push.Notification) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.notes = append(f.notes, note)
-	return nil
-}
-
-func (f *fakeSender) PublishClear(_ context.Context, c push.Clear) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.clears = append(f.clears, c)
-	return nil
-}
-
-// publishes returns a copy of the pushes sent so far.
-func (f *fakeSender) publishes() []push.Notification {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]push.Notification(nil), f.notes...)
-}
-
-// cleared returns a copy of the clears sent so far.
-func (f *fakeSender) cleared() []push.Clear {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]push.Clear(nil), f.clears...)
-}
-
 // droppingApplier fails every write as though the op's session row were gone, so the writer drops the op and the
 // Commit that carries it returns at once.
 type droppingApplier struct{}
@@ -124,14 +92,21 @@ func (droppingApplier) ApplyEngine(_ context.Context, _ []store.EngineOp, _ time
 }
 
 // newNoticeManager returns a manager like newTestManager that runs the claude at claude and
-// sends its notices to sink through Config.Notifier.
+// sends its notices to sink through Config.Notifier. It opens its own store, which it returns the path of.
 func newNoticeManager(t *testing.T, claude string, sink NoticeSink) (*Manager, string) {
+	t.Helper()
+	s, path := openStore(t)
+	return newNoticeManagerOn(t, s, claude, sink), path
+}
+
+// newNoticeManagerOn returns a manager like newNoticeManager that keeps its store on s, so a router's alert inbox can
+// share it.
+func newNoticeManagerOn(t *testing.T, s *store.Store, claude string, sink NoticeSink) *Manager {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
 	}
-	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
 	m := newHostedManager(t, Config{
@@ -144,7 +119,7 @@ func newNoticeManager(t *testing.T, claude string, sink NoticeSink) (*Manager, s
 		Store:    s,
 	})
 	t.Cleanup(m.Close)
-	return m, path
+	return m
 }
 
 // waitNotices waits until sink has received a notice, and returns the notices it has received.
@@ -469,8 +444,6 @@ type absentDesk struct{}
 
 func (absentDesk) Post(deskstream.Notice) {}
 
-func (absentDesk) Desk() int64 { return 0 }
-
 // fakeRouteLog records the lines the Router writes. Write runs on the Router's goroutines, so it locks.
 type fakeRouteLog struct {
 	mu    sync.Mutex
@@ -493,17 +466,62 @@ func (f *fakeRouteLog) got() []route.Line {
 
 const sessionTestHost = "orrery-host"
 
-// newSessionRouter returns a real Router for a host whose desk the owner is not at, with a subscribed phone at phone
-// and lines written to log. Its Close runs when the test ends.
-func newSessionRouter(t *testing.T, phone route.PhoneSink, log route.Recorder) *route.Router {
+// notifyEndpoint is the push endpoint the notice tests' relay is subscribed to, so each alert the router raises is
+// pushed to the relay.
+const notifyEndpoint = "https://push.example/synthetic-notify"
+
+// notifyInbox is the alert inbox the notice tests route to: a real alertinbox.Inbox on the test's store, over the
+// client inbox's fakes and a relay that accepts every publish. Its pages are the inapp hub, and its timers never fire.
+type notifyInbox struct {
+	inbox *alertinbox.Inbox
+	relay *alertinboxtest.Relay
+}
+
+// pushes returns the notification of each publish the relay was asked to send, in order.
+func (n notifyInbox) pushes() []push.Notification {
+	attempts := n.relay.Publishes()
+	notes := make([]push.Notification, 0, len(attempts))
+	for _, a := range attempts {
+		notes = append(notes, a.Notification)
+	}
+	return notes
+}
+
+// clears returns each clear the relay was asked to send, in order.
+func (n notifyInbox) clears() []push.Clear {
+	attempts := n.relay.Clears()
+	cleared := make([]push.Clear, 0, len(attempts))
+	for _, a := range attempts {
+		cleared = append(cleared, a.Clear)
+	}
+	return cleared
+}
+
+// newNotifyInbox returns a notifyInbox on s whose clock is now. It is closed when the test ends.
+func newNotifyInbox(t *testing.T, s *store.Store, now func() time.Time) notifyInbox {
+	t.Helper()
+	relay := alertinboxtest.NewRelay()
+	relay.SetSubscriptions([]push.Subscription{{Endpoint: notifyEndpoint}})
+	inbox := alertinbox.New(alertinbox.Config{
+		Host: sessionTestHost, Registry: clientinboxtest.NewRegistry(), Queue: clientinboxtest.NewQueue(),
+		Users: &clientinboxtest.Users{}, Store: s, Relay: relay, Pages: inapp.NewHub(), Now: now,
+		After: storeBoundNeverFires, Logger: slog.New(slog.DiscardHandler),
+	})
+	t.Cleanup(inbox.Close)
+	return notifyInbox{inbox: inbox, relay: relay}
+}
+
+// newSessionRouter returns a real Router for a host whose desk the owner is not at, which raises each notice in inbox
+// and writes its lines to log. Its Close runs when the test ends.
+func newSessionRouter(t *testing.T, inbox route.InboxSink, log route.Recorder) *route.Router {
 	t.Helper()
 	router := route.New(route.Config{
-		Host:       sessionTestHost,
-		Now:        fixedClock,
-		Desk:       absentDesk{},
-		Phone:      phone,
-		Subscribed: func() (bool, error) { return true, nil },
-		Log:        log,
+		Host:  sessionTestHost,
+		Now:   fixedClock,
+		After: storeBoundNeverFires,
+		Desk:  absentDesk{},
+		Log:   log,
+		Inbox: inbox,
 	})
 	t.Cleanup(router.Close)
 	return router
@@ -511,36 +529,38 @@ func newSessionRouter(t *testing.T, phone route.PhoneSink, log route.Recorder) *
 
 func TestSeenClearsWaitingSessionNotice(t *testing.T) {
 	t.Parallel()
-	sender := &fakeSender{}
-	notices := notice.New(sessionTestHost, sender, fixedClock, slog.New(slog.DiscardHandler))
-	router := newSessionRouter(t, notices, &fakeRouteLog{})
-	m, _ := newNoticeManager(t, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: router}))
+	s, _ := openStore(t)
+	inbox := newNotifyInbox(t, s, fixedClock)
+	router := newSessionRouter(t, inbox.inbox, &fakeRouteLog{})
+	m := newNoticeManagerOn(t, s, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: router}))
 	id, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "ASK"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	waittest.Until(t, nil, "the waiting notice's push", func() bool { return len(sender.publishes()) == 1 })
-	if got := sender.publishes()[0].Session; got != id {
-		t.Fatalf("pushed session = %q, want %q", got, id)
+	waittest.Until(t, nil, "the waiting notice's push", func() bool { return len(inbox.relay.Publishes()) == 1 })
+	inbox.inbox.Wait()
+	pushed := inbox.relay.Publishes()[0].Notification
+	if pushed.Session != id {
+		t.Fatalf("pushed session = %q, want %q", pushed.Session, id)
 	}
 
 	if err := m.Seen(t.Context(), id); err != nil {
 		t.Fatalf("Seen: %v", err)
 	}
-	notices.Wait()
-	want := push.Clear{Host: sessionTestHost, Session: id, Seen: fixedClock().Unix()}
-	if got := sender.cleared(); len(got) != 1 || got[0] != want {
+	inbox.inbox.Wait()
+	want := push.Clear{Host: sessionTestHost, Session: id, Seen: fixedClock().Unix(), ID: pushed.ID}
+	if got := inbox.relay.Clears(); len(got) != 1 || got[0].Clear != want {
 		t.Fatalf("clears = %+v, want exactly [%+v]", got, want)
 	}
 }
 
 func TestNoticeLogsSessionPingWithSessionKey(t *testing.T) {
 	t.Parallel()
-	sender := &fakeSender{}
-	notices := notice.New(sessionTestHost, sender, fixedClock, slog.New(slog.DiscardHandler))
+	s, _ := openStore(t)
+	inbox := newNotifyInbox(t, s, fixedClock)
 	log := &fakeRouteLog{}
-	router := newSessionRouter(t, notices, log)
-	m, _ := newNoticeManager(t, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: router}))
+	router := newSessionRouter(t, inbox.inbox, log)
+	m := newNoticeManagerOn(t, s, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: router}))
 	id, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "ASK"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -552,8 +572,8 @@ func TestNoticeLogsSessionPingWithSessionKey(t *testing.T) {
 		Host:    sessionTestHost,
 		Session: id,
 		State:   string(protocol.StateWaiting),
-		Route:   route.DeskPhone,
-		Reason:  "away",
+		Route:   route.Inbox,
+		Reason:  "raised",
 	}
 	if got := log.got(); len(got) != 1 || got[0] != want {
 		t.Fatalf("lines = %+v, want exactly [%+v]", got, want)
@@ -626,68 +646,20 @@ func TestEndsNoticeMapsEvents(t *testing.T) {
 	}
 }
 
-// presentDesk is a desk the owner is at. It takes posts and reports its newest input as input.
-type presentDesk struct {
-	input int64
-}
-
-func (presentDesk) Post(deskstream.Notice) {}
-
-func (d presentDesk) Desk() int64 { return d.input }
-
-// fakeAfter holds the timers a Router arms, so a test fires them itself. The Router arms them under its own lock on
-// other goroutines, so it locks.
-type fakeAfter struct {
-	mu  sync.Mutex
-	fns []func()
-}
-
-func (a *fakeAfter) After(_ time.Duration, f func()) func() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.fns = append(a.fns, f)
-	return func() bool { return true }
-}
-
-// armed returns how many timers the Router has armed.
-func (a *fakeAfter) armed() int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return len(a.fns)
-}
-
-// fire runs the i-th timer the Router armed.
-func (a *fakeAfter) fire(i int) {
-	a.mu.Lock()
-	f := a.fns[i]
-	a.mu.Unlock()
-	f()
-}
-
-func TestAnsweredWaitingNoticeAtDeskEndsChanged(t *testing.T) {
+// TestAnsweredWaitingNoticeEndsChanged checks that a waiting notice the router raised ends changed when the owner
+// answers the session's question, and that the answer writes the line that ends it.
+func TestAnsweredWaitingNoticeEndsChanged(t *testing.T) {
 	t.Parallel()
-	sender := &fakeSender{}
-	notices := notice.New(sessionTestHost, sender, fixedClock, slog.New(slog.DiscardHandler))
+	s, path := openStore(t)
+	inbox := newNotifyInbox(t, s, fixedClock)
 	log := &fakeRouteLog{}
-	after := &fakeAfter{}
-	router := route.New(route.Config{
-		Host:       sessionTestHost,
-		Now:        fixedClock,
-		After:      after.After,
-		Desk:       presentDesk{input: fixedClock().Unix()},
-		Phone:      notices,
-		Subscribed: func() (bool, error) { return true, nil },
-		Log:        log,
-	})
-	t.Cleanup(router.Close)
-	m, path := newNoticeManager(t, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: router}))
+	router := newSessionRouter(t, inbox.inbox, log)
+	m := newNoticeManagerOn(t, s, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: router}))
 	id, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "ASK"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	waittest.Until(t, nil, "the waiting notice at the desk", func() bool {
-		return len(log.got()) == 1 && after.armed() == 1
-	})
+	waittest.Until(t, nil, "the waiting notice's line", func() bool { return len(log.got()) == 1 })
 	waiting := waitHistory(t, engineOf(m), path, id, "the waiting state", func(h store.EngineHistory) bool {
 		return h.State == "waiting"
 	})
@@ -695,19 +667,13 @@ func TestAnsweredWaitingNoticeAtDeskEndsChanged(t *testing.T) {
 	if err := m.Answer(t.Context(), id, requestIDOf(t, waiting), "red"); err != nil {
 		t.Fatalf("Answer red: %v", err)
 	}
-	atDesk := route.Line{
+	raised := route.Line{
 		Time: fixedClock().Unix(), Host: sessionTestHost, Session: id,
-		State: string(protocol.StateWaiting), Route: route.Desk, Reason: "at the desk",
+		State: string(protocol.StateWaiting), Route: route.Inbox, Reason: "raised",
 	}
-	ended := atDesk
+	ended := raised
 	ended.Route, ended.Reason = route.None, "changed"
-	if got := log.got(); len(got) < 2 || got[0] != atDesk || got[1] != ended {
-		t.Fatalf("lines after Answer = %+v, want [%+v] then [%+v]", got, atDesk, ended)
-	}
-
-	after.fire(0)
-	notices.Wait()
-	if got := sender.publishes(); len(got) != 0 {
-		t.Fatalf("pushes after the escalation of an answered notice = %+v, want none", got)
+	if got := log.got(); len(got) < 2 || got[0] != raised || got[1] != ended {
+		t.Fatalf("lines after Answer = %+v, want [%+v] then [%+v]", got, raised, ended)
 	}
 }

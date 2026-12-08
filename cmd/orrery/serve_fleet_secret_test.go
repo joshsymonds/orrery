@@ -123,16 +123,19 @@ func TestFleetSecretServe(t *testing.T) {
 	t.Run("a host listed with a usable --fleet-secret starts, and its watch reaches no agent", func(t *testing.T) {
 		agent := startFleetSecretAgent(t)
 		getenv := fleetSecretEnv(t, agent.addr)
-		opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}}
+		dbPath := serveStoreSeeded(t, getenv)
+		daemon := serveSessionSocket(t, func(mux *http.ServeMux) { mountServeDevices(mux, dbPath) })
+		opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done, addr := serveStart(ctx, t, opts, getenv,
 			"--allow-login", serveTestLogin,
 			"--fleet-secret", fleetSecretFileWith(t, fleetSecretText))
+		registerServeDevice(ctx, t, addr)
 
 		// Panes.WatchConversation of the listed host is one Hosts.Watch through orreryd's session socket. No orreryd runs
-		// in this test, so the watch fails at once, and serve never dials the agent. The stream's call or its stream.Err
-		// carries the failure.
+		// in this test, and the session socket serves no Hosts, so the watch fails at once, and serve never dials the
+		// agent. The stream's call or its stream.Err carries the failure.
 		panesClient := orreryv1connect.NewPanesClient(
 			&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
 		stream, err := panesClient.WatchConversation(ctx, connect.NewRequest(&orreryv1.WatchConversationRequest{

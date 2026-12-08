@@ -120,9 +120,9 @@ func expectedText(waiter *v1.PoolWaiter) string {
 	return fmt.Sprintf("peak %s, %.1f CPU-s", memoryText(waiter.GetExpectedPeakBytes()), cpu)
 }
 
-// renderHosts returns each host's last sample: how long ago it was taken, then why the host's state was not read, or
-// else the host's pressure, its available memory against its total, the gate slice's memory against the total and the
-// gate slice's CPU against the host's CPUs.
+// renderHosts returns each host's last sample: how long ago it was taken, then how long the host's state has not been
+// read and why, or else the host's pressure, its available memory against its total, the gate slice's memory against
+// the total and the gate slice's CPU against the host's CPUs.
 func renderHosts(status *v1.PoolsStatusResponse, now time.Time) string {
 	var out strings.Builder
 	out.WriteString("hosts\n")
@@ -131,15 +131,19 @@ func renderHosts(status *v1.PoolsStatusResponse, now time.Time) string {
 	}
 	for _, host := range status.GetHosts() {
 		fmt.Fprintf(&out, "  %s  sampled %s ago  %s\n",
-			host.GetHost(), elapsedText(now, host.GetSampledAt()), hostText(host))
+			host.GetHost(), elapsedText(now, host.GetSampledAt()), hostText(host, now))
 	}
 	return out.String()
 }
 
-// hostText returns one host's sample as renderHosts writes it after the host's name and age.
-func hostText(host *v1.HostSample) string {
+// hostText returns one host's sample as renderHosts writes it after the host's name and age, with the time an unread
+// host has gone unread counted to now.
+func hostText(host *v1.HostSample, now time.Time) string {
 	if !host.GetRead() {
-		return "not read: " + host.GetUnread()
+		if host.GetUnreadSince() == 0 {
+			return "not read: " + host.GetUnread()
+		}
+		return fmt.Sprintf("not read for %s: %s", elapsedText(now, host.GetUnreadSince()), host.GetUnread())
 	}
 	gateCPUs := float64(host.GetCpus()) * host.GetGateSliceCpuPercent() / 100
 	return fmt.Sprintf(

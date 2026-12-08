@@ -159,7 +159,7 @@ func TestGreenReproductionStartsCheckAtOverlayOfBase(t *testing.T) {
 	if len(checks.runs) != 1 {
 		t.Fatalf("reproduction checks started = %d, want one", len(checks.runs))
 	}
-	id := RunID(passEpic, 1, unitRepro, 1, 0)
+	id := f.runID(unitRepro, 1, 0)
 	check := checks.runs[0]
 	want := store.NodeCheck{
 		ID: id, Epic: passEpic, Path: "T1", Revision: check.Revision, Argv: []string{"scripts/check"}, Limit: 60,

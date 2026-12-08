@@ -761,6 +761,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 	shutdown := make(chan struct{})
 	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push = handlerOptions, logins, tmux, pushStore
 	cfg.Sessions, cfg.Shutdown, cfg.Home = sessions, shutdown, home
+	cfg.Devices = sessions
 	if err := setServeHosts(&cfg, getenv, *fleetSecret); err != nil {
 		return err
 	}
@@ -779,9 +780,9 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
 // beside the daemon socket opts names: Engine, Steps, Pools, Notices, Changes, PaneSends, Fleet, the Epics client as
-// both EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands and AccountCommands. None carries a
-// caller header, so a command serve forwards is the owner's. A daemon socket that does not resolve leaves them all nil,
-// and each service they back answers unavailable.
+// both EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands, AccountCommands, DeviceCommands and
+// InboxCommands. None carries a caller header, so a command serve forwards is the owner's. A daemon socket that does
+// not resolve leaves them all nil, and each service they back answers unavailable.
 func serveSessionConfig(opts globals, getenv func(string) string) server.Config {
 	daemonSocket, err := protocol.SocketPath(opts.daemonSocket, getenv)
 	if err != nil {
@@ -803,6 +804,8 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		ContractCommands: enginev1connect.NewContractsClient(sessionClient, cli.SessionBaseURL),
 		StageCommands:    enginev1connect.NewStageClient(sessionClient, cli.SessionBaseURL),
 		AccountCommands:  enginev1connect.NewAccountsClient(sessionClient, cli.SessionBaseURL),
+		DeviceCommands:   enginev1connect.NewDevicesClient(sessionClient, cli.SessionBaseURL),
+		InboxCommands:    enginev1connect.NewInboxClient(sessionClient, cli.SessionBaseURL),
 	}
 }
 

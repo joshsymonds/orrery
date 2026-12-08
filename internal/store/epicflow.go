@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -69,31 +70,43 @@ type EpicFlow struct {
 // Underway is the work of an epic that has not ended, whatever it is for. Steps holds the id of every step labeled with
 // the epic whose end is not stored, whatever its task label, ordered by start time then id. Evidence holds the id of
 // every evidence run of the epic that has not ended and that something works on, whether or not its kept spec is
-// current, in the order EvidenceRuns gives. Unserved holds each run of the epic that has not ended and that nothing
-// works on, in the order they were filed (see UnservedRun). EpicFlow's own Steps hold only the steps of the node runs a
-// decision reads, and its Evidence only the current runs, so the step of a task integrator, a build, an evidence judge,
-// a planner turn or a conversation's start for the epic, and a run whose item has changed since it started, are in
-// Underway alone.
+// current, in the order EvidenceRuns gives. Unserved holds each run of the epic that has not ended and that nothing in
+// the store works on, the gathering ones, then the waiting ones, then the judging ones, each in the order they were
+// filed (see UnservedRun).
+// EpicFlow's own Steps hold only the steps of the node runs a decision reads, and its Evidence only the current runs,
+// so the step of a task integrator, a build, an evidence judge, a planner turn or a conversation's start for the epic,
+// and a run whose item has changed since it started, are in Underway alone.
 type Underway struct {
 	Steps    []string
 	Evidence []string
 	Unserved []UnservedRun
 }
 
-// UnservedRun is an evidence run of an epic that has not ended and that nothing works on: its brief is gathering, held
-// by a gatherer whose end is recorded, or by a step no gatherer is recorded under, and no capture in flight answers it,
-// none running and none ended whose end is not yet delivered, since a capture settles its briefs before its end is
-// delivered. A run that waits is the gatherers' to take, or a supplied run's read, and a judging run is its judge's, so
-// neither is unserved. Gatherer is the step that holds it, Recorded whether a gatherer is recorded under that step, and
-// GathererEnd how that gatherer ended, as EvidenceGatherer.EndReason gives it.
+// UnservedRun is an evidence run of an epic that has not ended and that nothing in the store works on. Either its brief
+// is gathering, held by a gatherer whose end is recorded, or by a step no gatherer is recorded under, and no capture in
+// flight answers it, none running and none ended whose briefs are not yet settled and whose end is not yet delivered
+// (see Store.UnservedBriefsOf); or it is a captured run that waits, Waiting, filed before the epic's last failed
+// gatherer start, which no gatherer has started since, while no gatherer of the epic runs (see
+// Store.RecordGathererStartFailure); or it is a judging run, Judging, that holds no judge step whose end is not stored:
+// none is recorded, or the one recorded has ended, or is not stored. Any other run that waits is the gatherers' to
+// take, or a supplied run's read, and a judging run whose judge step has not ended is that judge's, so neither is
+// unserved. A judge's start runs in orreryd before its step is stored, and on a remote host it can take minutes, so the
+// store cannot tell a judging run whose judge is starting from one nothing judges: the stall check asks the evidence
+// runner which it is (see interpret.Config.Judges). Gatherer is the step that holds a gathering run, Recorded whether a
+// gatherer is recorded under that step, and GathererEnd how that gatherer ended, as EvidenceGatherer.EndReason gives
+// it. StartFailed and StartFailure are when the failed start of a waiting run failed and why.
 type UnservedRun struct {
-	ID          string
-	Item        string
-	Phase       string
-	Revision    string
-	Gatherer    string
-	Recorded    bool
-	GathererEnd string
+	ID           string
+	Item         string
+	Phase        string
+	Revision     string
+	Gatherer     string
+	Recorded     bool
+	GathererEnd  string
+	Waiting      bool
+	Judging      bool
+	StartFailed  time.Time
+	StartFailure string
 }
 
 // EpicFlow returns the stored epic with id with its review, node runs, checks, evidence runs, steps, release runs,
@@ -198,7 +211,9 @@ func readPendingCounts(ctx context.Context, queries *sqlcgen.Queries, id string)
 
 // readUnderway returns the work of epic that has not ended (Underway): its steps whose end is not stored, read by their
 // epic label among the open steps in one query (openEpicSteps), those of stored, its evidence runs, that have not ended
-// and that something works on, and the runs that nothing works on, read in one query (ListUnservedEpicBriefs).
+// and that something works on, and the runs that nothing in the store works on (UnservedRun): the gathering ones, read
+// in one query (ListUnservedEpicBriefs), then the waiting ones, read in another (ListWaitingBriefsPastFailedStart), then
+// the judging ones that hold no judge step whose end is not stored, read in a third (ListUnjudgedEpicRuns).
 func readUnderway(ctx context.Context, queries *sqlcgen.Queries, epic string, stored []EvidenceRun) (Underway, error) {
 	steps, err := openEpicSteps(ctx, queries, epic)
 	if err != nil {
@@ -215,6 +230,27 @@ func readUnderway(ctx context.Context, queries *sqlcgen.Queries, epic string, st
 		unserved = append(unserved, UnservedRun{
 			ID: row.ID, Item: row.Item, Phase: row.Phase, Revision: row.Revision, Gatherer: row.Gatherer,
 			Recorded: row.GathererStep != "", GathererEnd: row.GathererEnd,
+		})
+	}
+	waiting, err := queries.ListWaitingBriefsPastFailedStart(ctx, epic)
+	if err != nil {
+		return Underway{}, fmt.Errorf("list waiting evidence runs of epic %s: %w", epic, err)
+	}
+	for _, row := range waiting {
+		ids[row.ID] = true
+		unserved = append(unserved, UnservedRun{
+			ID: row.ID, Item: row.Item, Phase: row.Phase, Revision: row.Revision, Waiting: true,
+			StartFailed: time.Unix(row.FailedAt, 0), StartFailure: row.Failure,
+		})
+	}
+	unjudged, err := queries.ListUnjudgedEpicRuns(ctx, epic)
+	if err != nil {
+		return Underway{}, fmt.Errorf("list judging evidence runs with no open judge of epic %s: %w", epic, err)
+	}
+	for _, row := range unjudged {
+		ids[row.ID] = true
+		unserved = append(unserved, UnservedRun{
+			ID: row.ID, Item: row.Item, Phase: row.Phase, Revision: row.Revision, Judging: true,
 		})
 	}
 	var served []string

@@ -15,16 +15,17 @@ import (
 // EchoBound is how long after a send its echo may be written: one hour, in unix seconds.
 const EchoBound = int64(time.Hour / time.Second)
 
-// Send is one prompt that a pane send wrote into a session: its text, the client that sent it and the unix
-// seconds it was sent at.
+// Send is one prompt that a pane send wrote into a session: its text, the client that sent it, the unix seconds it
+// was sent at, and the id of the message it carries, or empty for a send that carries none.
 type Send struct {
-	Text   string
-	Client string
-	At     int64
+	Text    string
+	Client  string
+	At      int64
+	Message string
 }
 
-// MarkEchoes sets Client on each prompt item of items that a send echoes. earlier are the prompt items that
-// come before items in the transcript (see EarlierPrompts), so an echo just before items takes its send too.
+// MarkEchoes sets Client and Message on each prompt item of items that a send echoes. earlier are the prompt items
+// that come before items in the transcript (see EarlierPrompts), so an echo just before items takes its send too.
 // The sends are taken in At order, ties in the order given. A send's echo is the first prompt, in transcript
 // order, whose text equals the send's text and whose Time is in [At, At+EchoBound], and that no earlier send
 // has taken. Only prompts are marked.
@@ -40,9 +41,11 @@ func MarkEchoes(items, earlier []Item, sends []Send) {
 		}
 		taken[i] = true
 		transcript[i].Client = send.Client
+		transcript[i].Message = send.Message
 	}
 	for i := range items {
 		items[i].Client = transcript[len(earlier)+i].Client
+		items[i].Message = transcript[len(earlier)+i].Message
 	}
 }
 

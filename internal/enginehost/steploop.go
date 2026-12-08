@@ -289,8 +289,8 @@ type stepRun struct {
 	// limitReleased is set by Steps.Stop when the step's stored row is limited: its process was released for the limit, so
 	// finish stops no session. Nothing else sets it, since a failed resume may leave a respawned process live.
 	limitReleased bool
-	// judged holds the tree of each done return the judge found unmet, oldest first: an unmet verdict on a tree it holds
-	// ends goal_unmet, and one on a new tree is sent back (see judgeReturn). A read-only step's tree is empty.
+	// judged holds the key of each done return the judge found unmet, oldest first (see judgedKey): an unmet verdict that
+	// is no progress since them ends goal_unmet, and any other is sent back (see judgeReturn and judgedBefore).
 	judged []string
 	// judgedCommit is the commit of the done return the judge sent back, which passed every check. It is kept in memory
 	// only, so a run re-adopted after a restart has none.

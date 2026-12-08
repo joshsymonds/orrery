@@ -31,8 +31,8 @@ const (
 )
 
 // buildPosition returns where build stands on task as a fault records it: the task's generation and the build's stage,
-// attempt, rerun, gate and finding positions and decisions, which are what a unit's derived id is made of. A build that
-// moves for any reason but a free rerun's start moves off the position the rerun recorded.
+// attempt, rerun, gate and finding positions and decisions, which with a run's item are what a unit's derived id is
+// made of. A build that moves for any reason but a free rerun's start moves off the position the rerun recorded.
 func buildPosition(task store.EpicTask, build store.TaskBuild) string {
 	return fmt.Sprintf("g%d %s a%d r%d p%d f%d d%d", task.Generation, build.Stage, build.Attempt, build.Rerun,
 		build.GatePos, build.FindingPos, build.Decisions)

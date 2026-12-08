@@ -2,6 +2,8 @@ package enginehost
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -13,22 +15,25 @@ import (
 // judgeLoopKind is the kind a judge verdict is stored with.
 const judgeLoopKind = "judge"
 
-// The actions a judge verdict is stored with. A met or second unmet verdict ends the step; a first unmet verdict sends it
-// back once.
+// The actions a judge verdict is stored with. A met verdict ends the step, and so does an unmet verdict that is no
+// progress since the unmet verdicts before it (see judgedBefore); any other unmet verdict sends the step back.
 const (
 	judgeLoopActionNone     = "none"
 	judgeLoopActionContinue = "continue"
 	judgeLoopActionEnd      = "end"
 )
 
-// judgeLoopEndGoalUnmet is the end a second unmet verdict stores. The step's return is kept.
+// judgeLoopEndGoalUnmet is the end an unmet verdict that is no progress stores. The step's return is kept.
 const judgeLoopEndGoalUnmet = "goal_unmet"
 
 // judgeLoopContinueText is the message an unmet verdict sends the session back with, naming the judge's reason, then
-// what ends the step: judgeLoopContinueWriting for a writing step, judgeLoopContinueReadOnly for a read-only one.
+// what ends the step: judgeLoopContinueWriting for a writing step, judgeLoopContinueGatherer for an evidence gatherer,
+// and judgeLoopContinueReadOnly for any other read-only one.
 const (
 	judgeLoopContinueText     = "A judge found that your return does not meet the task: %s\nReturn again with a result that meets it."
 	judgeLoopContinueWriting  = " A later return the judge finds unmet with no change to a file since one it found unmet ends the step."
+	judgeLoopContinueGatherer = " Your next return ends the step if the judge finds it unmet with nothing moved since this one: the same " +
+		"briefs barred, or, with none barred, the same reason."
 	judgeLoopContinueReadOnly = " A later return the judge finds unmet ends the step."
 )
 
@@ -36,12 +41,11 @@ const (
 // (barLines): lines it gives are an unmet verdict whose reason is those lines joined, with no call, since facts the
 // engine holds show the work is not done, so the judge never reaches met while they stand. With no lines, a nil haiku
 // makes no call and ends done. The loop is stored in judge before the judge is called. A met verdict ends done. An
-// unmet verdict is compared, by the tree its return's commit holds (judgedTree), with every done return the judge found
-// unmet before: one on a tree it found unmet before is no progress and ends goal_unmet with the return kept, and one on
-// a new tree sends the session back with its reason, its tree added to the loop's judged trees, and the loop stored in
-// turn before that Continue is sent. A read-only step's tree is empty, so its second unmet verdict ends it. A failed
-// call, a reply that does not parse, a diff stat that cannot be read or a judge bar that cannot be read stores its
-// error with no verdict and ends done. It reports whether the run goes on.
+// unmet verdict is compared, by its key (judgedKey), with the done returns the judge found unmet before (judgedBefore):
+// one that is no progress ends goal_unmet with the return kept, and any other sends the session back with its reason,
+// its key added to the loop's judged keys, and the loop stored in turn before that Continue is sent. A failed call, a
+// reply that does not parse, a diff stat that cannot be read or a judge bar that cannot be read stores its error with
+// no verdict and ends done. It reports whether the run goes on.
 func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMessage, commit, status string,
 	checks []store.StepCheck) bool {
 	bar, barErr := r.barLines(ctx)
@@ -84,8 +88,8 @@ func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMess
 		return false
 	}
 	verdict.Verdict = stepJudgeVerdictUnmet
-	tree := r.judgedTree(ctx, commit, round)
-	if slices.Contains(r.judged, tree) {
+	key := r.judgedKey(ctx, commit, round, reason)
+	if r.judgedBefore(key) {
 		verdict.Action = judgeLoopActionEnd
 		if !r.judgeRecord(ctx, verdict) {
 			return false
@@ -93,17 +97,66 @@ func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMess
 		r.finish(ctx, judgeLoopEndGoalUnmet, "", reason)
 		return false
 	}
-	r.judged = append(r.judged, tree)
+	r.judged = append(r.judged, key)
 	r.judgedCommit = commit
 	verdict.Action = judgeLoopActionContinue
 	if !r.judgeRecord(ctx, verdict) {
 		return false
 	}
-	text := fmt.Sprintf(judgeLoopContinueText, reason) + judgeLoopContinueReadOnly
-	if r.writing {
-		text = fmt.Sprintf(judgeLoopContinueText, reason) + judgeLoopContinueWriting
+	return r.continueWith(ctx, StepPrompt{Text: r.unmetText(reason), Sender: store.PromptSenderEngine, Round: round})
+}
+
+// unmetText returns the text an unmet verdict with reason sends the session back with: the reason, then what ends the
+// step, which differs for a writing step, a gatherer and any other read-only step (see judgedBefore).
+func (r *stepRun) unmetText(reason string) string {
+	text := fmt.Sprintf(judgeLoopContinueText, reason)
+	switch {
+	case r.writing:
+		return text + judgeLoopContinueWriting
+	case r.gathering():
+		return text + judgeLoopContinueGatherer
 	}
-	return r.continueWith(ctx, StepPrompt{Text: text, Sender: store.PromptSenderEngine, Round: round})
+	return text + judgeLoopContinueReadOnly
+}
+
+// gathering reports whether the step is an evidence gatherer: a read-only step labeled with the gatherer's task.
+func (r *stepRun) gathering() bool {
+	return !r.writing && r.task == gathererTask
+}
+
+// judgedKey returns what an unmet verdict on the done return of round, naming commit and given reason, is compared by.
+// A writing step's is the tree commit holds (judgedTree), so a commit that changes no file is no change. A gatherer
+// changes no file, and its work is the captures the store holds, so its key is its reason's (judgedReasonKey): a judge
+// bar's reason names each brief it bars by id with the brief's fixed fields, so two barred verdicts have one key
+// exactly when they bar the same briefs, and with no bar the reason is the Haiku judge's. Any other read-only step
+// changes nothing the judge sees, so its key is "".
+func (r *stepRun) judgedKey(ctx context.Context, commit string, round int, reason string) string {
+	switch {
+	case r.writing:
+		return r.judgedTree(ctx, commit, round)
+	case r.gathering():
+		return judgedReasonKey(reason)
+	}
+	return ""
+}
+
+// judgedBefore reports whether an unmet verdict with key is no progress since the unmet verdicts the judge gave the step
+// before. A gatherer's is compared with the last of them alone, so it ends only when nothing moved since its last
+// judgement, however many it had: a bar that names another brief, or a Haiku reason that differs, sends it back. Any
+// other step's is compared with each of them, so a writing step's return on a tree found unmet before ends it, and a
+// read-only step's second unmet does.
+func (r *stepRun) judgedBefore(key string) bool {
+	if r.gathering() {
+		return len(r.judged) > 0 && r.judged[len(r.judged)-1] == key
+	}
+	return slices.Contains(r.judged, key)
+}
+
+// judgedReasonKey returns the key of an unmet verdict's reason: `reason ` and the reason's sha256, so a long reason is
+// stored in the loop's judged keys at a fixed size.
+func judgedReasonKey(reason string) string {
+	sum := sha256.Sum256([]byte(reason))
+	return "reason " + hex.EncodeToString(sum[:])
 }
 
 // barLines returns the lines of the step's judge bar, which keep its judge from a met verdict, or none when it has no
@@ -119,14 +172,10 @@ func (r *stepRun) barLines(ctx context.Context) ([]string, error) {
 	return lines, nil
 }
 
-// judgedTree returns what an unmet verdict on the done return of round, naming commit, is compared by: for a writing
-// step the tree commit holds, so a commit that changes no file is no change, and for a read-only step "", since it
-// changes no file. A tree that cannot be read is `unread at round <round>`, which no other round matches, so a failed
-// read is never taken for a repeat.
+// judgedTree returns the tree commit holds, which a writing step's unmet verdict on the done return of round is compared
+// by. A tree that cannot be read is `unread at round <round>`, which no other round matches, so a failed read is never
+// taken for a repeat.
 func (r *stepRun) judgedTree(ctx context.Context, commit string, round int) string {
-	if !r.writing {
-		return ""
-	}
 	tree, err := stepGit(ctx, r.host, r.dir, "rev-parse", "--verify", "--end-of-options", commit+"^{tree}")
 	if err != nil {
 		r.logger.ErrorContext(ctx, "read judged tree of step", "step", r.id, "err", err)
