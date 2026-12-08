@@ -1368,6 +1368,7 @@ type EvidenceCapture struct {
 	Design       string
 	Sheet        string
 	Kind         string
+	Host         string
 }
 
 type EvidenceCaptureBrief struct {

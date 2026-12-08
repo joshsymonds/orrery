@@ -48,7 +48,8 @@ type GathererLeft struct {
 // time limit in seconds. State is running until the capture ends, and Grant and Holder name the pool grant and holder it
 // runs under. Started is when that grant was recorded, and is zero until then. Artifacts are the files it kept, in
 // order, and Delivered is set once the step that asked for it has been told it ended. Cost is what the capture's run
-// measured, set by RecordCaptureEnd, and nil when it was not measured or the capture still runs.
+// measured, set by RecordCaptureEnd, and nil when it was not measured or the capture still runs. Host is the host the
+// capture runs on, and "" for the host of its epic.
 // Times are stored at whole seconds, and Ended is zero while the capture runs.
 type Capture struct {
 	ID          string
@@ -57,6 +58,7 @@ type Capture struct {
 	Step        string
 	Role        string
 	Runner      string
+	Host        string
 	Commit      string
 	Argv        []string
 	Files       []string
@@ -94,7 +96,7 @@ type EvidenceGatherer struct {
 	EndReason string
 }
 
-// AddCapture stores c as a running capture in one write, with its files and briefs in the order given.
+// AddCapture stores c as a running capture in one write, with its host, files and briefs in the order given.
 func (s *Store) AddCapture(ctx context.Context, capture Capture) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		argv, err := encodeStrings(capture.Argv)
@@ -111,6 +113,11 @@ func (s *Store) AddCapture(ctx context.Context, capture Capture) error {
 			LimitSeconds: capture.Limit, State: captureRunning, Created: capture.Created.Unix(),
 		}); err != nil {
 			return fmt.Errorf("insert capture %s: %w", capture.ID, err)
+		}
+		if err = queries.SetEvidenceCaptureHost(ctx, sqlcgen.SetEvidenceCaptureHostParams{
+			Host: capture.Host, ID: capture.ID,
+		}); err != nil {
+			return fmt.Errorf("host of capture %s: %w", capture.ID, err)
 		}
 		for _, run := range capture.Briefs {
 			if err = queries.InsertEvidenceCaptureBrief(ctx, sqlcgen.InsertEvidenceCaptureBriefParams{
@@ -289,7 +296,7 @@ func captureWith(
 	}
 	capture := Capture{
 		ID: stored.ID, Epic: stored.Epic, Repository: stored.Repository, Step: stored.Step, Role: stored.Role,
-		Runner: stored.Runner, Commit: stored.CommitSha, Argv: argv, Files: paths, Briefs: briefs,
+		Runner: stored.Runner, Host: stored.Host, Commit: stored.CommitSha, Argv: argv, Files: paths, Briefs: briefs,
 		Limit: stored.LimitSeconds, State: stored.State, Grant: stored.GrantID, Holder: stored.Holder,
 		Exit: int(stored.Exit), TimedOut: stored.TimedOut != 0, NotCaptured: stored.NotCaptured,
 		LogHash: stored.LogHash, LogBytes: stored.LogBytes, StderrHash: stored.StderrHash,
