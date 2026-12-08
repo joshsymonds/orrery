@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -469,4 +470,79 @@ func TestOrphanStopOrphanFailsOnceItsContextIsDone(t *testing.T) {
 	}
 	// The group was signaled before the wait gave up, so the child still stops.
 	awaitStopped(t, pids.Child, pids.ChildStart)
+}
+
+// awaitLockHolderRun runs awaitLockHolder on a session lock the test holds, with find naming no holder on its first read
+// and then naming next, and failing any read after those, under a fake clock. It returns the clock, the channel the result arrives on, a channel that closes
+// once awaitLockHolder has returned, and the held lock. The first read names no holder, so awaitLockHolder must arm its
+// retry before it can return.
+func awaitLockHolderRun(t *testing.T, next int) (*fakeClock, <-chan lockHolderResult, <-chan struct{}, *os.File) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), LockName)
+	lock, err := Lock(path)
+	if err != nil {
+		t.Fatalf("Lock(%s): %v", path, err)
+	}
+	t.Cleanup(func() { _ = lock.Close() })
+	reads := 0
+	find := func(string) (int, error) {
+		reads++
+		switch reads {
+		case 1:
+			return 0, nil
+		case 2:
+			return next, nil
+		}
+		return 0, fmt.Errorf("read %d of the lock's holder, want at most 2", reads)
+	}
+	clock := newFakeClock()
+	result := make(chan lockHolderResult, 1)
+	returned := make(chan struct{})
+	go func() {
+		holder, err := awaitLockHolder(t.Context(), path, clock, find)
+		result <- lockHolderResult{holder: holder, err: err}
+		close(returned)
+	}()
+	return clock, result, returned, lock
+}
+
+// lockHolderResult is what awaitLockHolder returned.
+type lockHolderResult struct {
+	holder int
+	err    error
+}
+
+// TestAwaitLockHolderReadsAgainWhileTheLockIsHeld checks that a held lock whose holder one read of /proc/locks did not
+// name is read again, and that the holder the next read names is returned. The kernel hands /proc/locks out a piece per
+// read, so a lock taken or freed between pieces can move the holder's line out of a read; a stop that took that read for
+// no holder killed nothing and waited on the live holder's lock for good.
+func TestAwaitLockHolderReadsAgainWhileTheLockIsHeld(t *testing.T) {
+	t.Parallel()
+	clock, result, returned, _ := awaitLockHolderRun(t, 4242)
+	if !clock.waitArmedOr(1, returned) {
+		got := <-result
+		t.Fatalf("awaitLockHolder = %d, %v before it read again, want it to wait on the held lock", got.holder, got.err)
+	}
+	clock.Advance(clearLockRetry)
+	if got := <-result; got.holder != 4242 || got.err != nil {
+		t.Fatalf("awaitLockHolder = %d, %v, want the holder the second read names, 4242", got.holder, got.err)
+	}
+}
+
+// TestAwaitLockHolderReturnsNoHolderOnceTheLockIsFree checks that a held lock whose holder no read names, and which is then
+// freed, gives no holder and no error: the holder ended on its own, and nothing is left to kill.
+func TestAwaitLockHolderReturnsNoHolderOnceTheLockIsFree(t *testing.T) {
+	t.Parallel()
+	clock, result, returned, lock := awaitLockHolderRun(t, 0)
+	if !clock.waitArmedOr(1, returned) {
+		got := <-result
+		t.Fatalf("awaitLockHolder = %d, %v before it read again, want it to wait on the held lock", got.holder, got.err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatalf("free the lock: %v", err)
+	}
+	clock.Advance(clearLockRetry)
+	if got := <-result; got.holder != 0 || got.err != nil {
+		t.Fatalf("awaitLockHolder of a freed lock = %d, %v, want 0, nil", got.holder, got.err)
+	}
 }

@@ -85,7 +85,7 @@ func TestKeyedRedRunFoundByItsIDAfterRestartIsNotStartedAgain(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
-	red := passRunID(StageRed, 0)
+	red := f.runID(StageRed, 0, 0)
 	want := map[string]int{red: 1}
 	if got := f.runCounts(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("RunTask counts after the first pass = %v, want %v", got, want)
@@ -154,7 +154,7 @@ func TestKeyedBranchCreatedBeforeItsCreatedMarkIsAdoptedNotMadeAgain(t *testing.
 	if got := buildRun(t, f.repo, "rev-parse", BranchRef(passEpic)); got != f.base {
 		t.Errorf("epic branch = %s, want the base %s", got, f.base)
 	}
-	want := map[string]int{passRunID(StageRed, 0): 1}
+	want := map[string]int{f.runID(StageRed, 0, 0): 1}
 	if got := f.runCounts(); !reflect.DeepEqual(got, want) {
 		t.Errorf("RunTask counts = %v, want %v", got, want)
 	}
@@ -167,7 +167,7 @@ func reviewStageFixture(t *testing.T, reviewGates ...string) *passFixture {
 	f := newPassFixture(t, reviewGates...)
 	f.setGreen(1, evidence.VerdictHolds)
 	f.setBuild(store.TaskBuild{
-		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: passRunID(StageGreen, 1),
+		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: f.runID(StageGreen, 1, 0),
 	})
 	return f
 }

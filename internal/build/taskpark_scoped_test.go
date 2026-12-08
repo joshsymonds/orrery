@@ -311,9 +311,9 @@ func TestTaskParkScopedBuildTaskParkKinds(t *testing.T) {
 	t.Run("environment_handoff", func(t *testing.T) {
 		t.Parallel()
 		f := scopedRunning(t)
-		f.addEnvironmentCapture(envRunID(StageRed, 0, 0), evidence.PhaseRed, f.base, envLine("slot"))
+		f.addEnvironmentCapture(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, envLine("slot"))
 		f.pass()
-		f.addEnvironmentCapture(envRunID(StageRed, 0, 1), evidence.PhaseRed, f.base, envLine("slot"))
+		f.addEnvironmentCapture(f.runID(StageRed, 0, 1), evidence.PhaseRed, f.base, envLine("slot"))
 		f.pass()
 		scopedAssertOwnPark(t, f, "T1 red capture")
 	})
@@ -322,7 +322,7 @@ func TestTaskParkScopedBuildTaskParkKinds(t *testing.T) {
 		f := newTwoTaskFixture(t)
 		repeatRoles(f)
 		f.pass()
-		f.addRun(passRunID(StageRed, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+		f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
 		f.pass()
 		f.returnRequest(0, "blocked", "the spec does not say which field")
 		f.pass()
@@ -363,7 +363,7 @@ func TestTaskParkScopedBuildTaskParkKinds(t *testing.T) {
 		f := newTwoTaskFixture(t)
 		repeatRoles(f)
 		f.pass()
-		f.addRun(passRunID(StageRed, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+		f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
 		f.pass()
 		repeatTurnStarted(f, repeatFail(f, 1, testOutput("TestInvoiceTotals", "0.03"), "the model wanted more"))
 		ladderNextTry(f, writerImplementer)
@@ -389,7 +389,7 @@ func TestTaskParkScopedBuildReleaseRestartsOnlyThatTask(t *testing.T) {
 			task.Build.Rerun)
 	}
 	want := passRun{
-		id: RunID(passEpic, 1, evidence.PhaseRed, 0, 1), epic: passEpic, seq: 1, revision: f.base,
+		id: f.runID(evidence.PhaseRed, 0, 1), epic: passEpic, seq: 1, revision: f.base,
 		phase: evidence.PhaseRed, retried: true,
 	}
 	if got := f.lastRun(); got != want {

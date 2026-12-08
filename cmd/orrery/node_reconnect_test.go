@@ -27,9 +27,12 @@ type takeTracker struct {
 	delivered chan takeDelivery
 	closed    chan int
 
-	mu     sync.Mutex
-	count  int
-	cancel context.CancelFunc // ends the open Take, or is nil while no Take is open
+	mu    sync.Mutex
+	count int
+	// open is the number of the open Take, and cancel ends it. open is 0 and cancel nil while no Take is open. A Take that
+	// returns clears them only while they are its own, since the node may open its next Take before the last returns.
+	open   int
+	cancel context.CancelFunc
 }
 
 // newTakeTracker returns a takeTracker with no Take open.
@@ -42,8 +45,9 @@ func newTakeTracker() *takeTracker {
 }
 
 // take serves one Take of host through inner, which is the Keeper's Take, under a ctx that end cancels. It sends each Work
-// that the Take delivers to delivered before send carries it. Each send on a tracker channel gives up once ctx ends, so a
-// Take that the relay shuts down never blocks on the test.
+// that the Take delivers to delivered before send carries it. Each report on a tracker channel is made while the channel
+// has room, and gives up only once it has none and ctx has ended, so a Take that the relay shuts down never blocks on the
+// test and none of its events is lost (see reportTake).
 func (t *takeTracker) take(
 	ctx context.Context, host string, send func(*fleetv1.TakeResponse) error,
 	inner func(context.Context, string, func(*fleetv1.TakeResponse) error) error,
@@ -53,30 +57,38 @@ func (t *takeTracker) take(
 	t.mu.Lock()
 	t.count++
 	n := t.count
-	t.cancel = cancel
+	t.open, t.cancel = n, cancel
 	t.mu.Unlock()
-	select {
-	case t.opened <- n:
-	case <-ctx.Done():
-	}
+	reportTake(ctx, t.opened, n)
 	counted := func(resp *fleetv1.TakeResponse) error {
 		if work := resp.GetWork(); work != nil {
-			select {
-			case t.delivered <- takeDelivery{take: n, work: work}:
-			case <-ctx.Done():
-			}
+			reportTake(ctx, t.delivered, takeDelivery{take: n, work: work})
 		}
 		return send(resp)
 	}
 	err := inner(streamCtx, host, counted)
 	t.mu.Lock()
-	t.cancel = nil
+	if t.open == n {
+		t.open, t.cancel = 0, nil
+	}
 	t.mu.Unlock()
+	reportTake(ctx, t.closed, n)
+	return err
+}
+
+// reportTake sends v on ch while ch has room, and otherwise waits for room until ctx ends. A select over the send and
+// ctx.Done alone picks either when both are ready, so a Take whose stream had ended with its ctx could drop its closing
+// and leave the test waiting on it.
+func reportTake[T any](ctx context.Context, ch chan<- T, v T) {
 	select {
-	case t.closed <- n:
+	case ch <- v:
+		return
+	default:
+	}
+	select {
+	case ch <- v:
 	case <-ctx.Done():
 	}
-	return err
 }
 
 // end cancels the open Take, so that its Keeper Take returns and the relay ends the node's stream. It does nothing while no

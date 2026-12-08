@@ -415,11 +415,13 @@ func TestControllerRunsNodeAdmittedByName(t *testing.T) {
 }
 
 // TestControllerRunsNodeWorkThroughInbox places a session, a gate, a git run, a file read, a command run and a pane call on the
-// controller's host. Each queues a Work in the host's inbox, and its node settles the Work with a Result, which the test reads
-// from the store. The pane call reaches the node's pane wake.
+// controller's host. Each queues a Work in the host's inbox, and its node settles the Work with a Result, which the test
+// reads from the store. A git run and a file read clear their rows when their Results settle them, so the test checks that
+// each was queued while its call ran and that no row of either is left. The pane call reaches the node's pane wake.
 func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
 	getenv, _ := hostMigrationEnv(t, "")
-	st := remoteGrantStore(t)
+	option, counter := storetest.Counting()
+	st := countedControllerStore(t, option)
 	shell, claude := eventWakeShell(t), eventWakeClaude(t)
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
@@ -469,18 +471,23 @@ func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
 			t.Errorf("stop gate on %s: %v", controllerNodeName, err)
 		}
 	})
+	// Each host call queues its item with one insert, which the store writes while the call runs.
+	inserts := counter.WritesRunning("InsertInboxItem")
 	git, err := host.Exec().Git(ctx, hostexec.GitCall{Dir: dir, Args: []string{"--version"}})
 	if err != nil || !strings.HasPrefix(string(git), "git version") {
 		t.Fatalf("git on %s = %q, %v; want git's version", controllerNodeName, git, err)
 	}
+	gitQueued := counter.WritesRunning("InsertInboxItem") > inserts
 	file := filepath.Join(dir, "note.txt")
 	if err := os.WriteFile(file, []byte("controller file\n"), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
+	inserts = counter.WritesRunning("InsertInboxItem")
 	data, err := host.Exec().ReadFile(ctx, file)
 	if err != nil || string(data) != "controller file\n" {
 		t.Fatalf("read file on %s = %q, %v; want the file's text", controllerNodeName, data, err)
 	}
+	fileQueued := counter.WritesRunning("InsertInboxItem") > inserts
 	out, err := host.Exec().Command(ctx, hostexec.CommandCall{Argv: []string{shell, "-c", "echo controller"}, Dir: dir})
 	if err != nil || string(out) != "controller\n" {
 		t.Fatalf("command on %s = %q, %v; want its output", controllerNodeName, out, err)
@@ -497,8 +504,8 @@ func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
 	}
 
 	kinds := []fleetv1.WorkKind{
-		fleetv1.WorkKind_WORK_KIND_LAUNCH, fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH, fleetv1.WorkKind_WORK_KIND_GIT,
-		fleetv1.WorkKind_WORK_KIND_FILE, fleetv1.WorkKind_WORK_KIND_COMMAND, fleetv1.WorkKind_WORK_KIND_WAKE_PANE,
+		fleetv1.WorkKind_WORK_KIND_LAUNCH, fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH,
+		fleetv1.WorkKind_WORK_KIND_COMMAND, fleetv1.WorkKind_WORK_KIND_WAKE_PANE,
 	}
 	for _, kind := range kinds {
 		items, err := st.InboxItemsOfKind(ctx, controllerNodeName, kind)
@@ -514,6 +521,46 @@ func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
 			}
 		}
 	}
+	// A git and a file Work are queued while their calls run, and their Results settle them by clearing their rows, so no
+	// row of either kind is left in the inbox.
+	if !gitQueued {
+		t.Errorf("no git work queued in the inbox of %s while its call ran", controllerNodeName)
+	}
+	if !fileQueued {
+		t.Errorf("no file work queued in the inbox of %s while its call ran", controllerNodeName)
+	}
+	for _, kind := range []fleetv1.WorkKind{fleetv1.WorkKind_WORK_KIND_GIT, fleetv1.WorkKind_WORK_KIND_FILE} {
+		items, err := st.InboxItemsOfKind(ctx, controllerNodeName, kind)
+		if err != nil {
+			t.Fatalf("read %s work of %s: %v", kind, controllerNodeName, err)
+		}
+		if len(items) != 0 {
+			t.Errorf(
+				"%d %s work of %s left in the inbox after its Result, want none",
+				len(items),
+				kind,
+				controllerNodeName,
+			)
+		}
+	}
+}
+
+// countedControllerStore opens a migrated store that counts its calls with option, as remoteGrantStore opens one. It
+// closes when the test ends.
+func countedControllerStore(t *testing.T, option store.Option) *store.Store {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	storetest.Seed(t, path)
+	st, err := store.Open(t.Context(), path, storetest.NoSync(), option)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	})
+	return st
 }
 
 // TestControllerRunsNodeNoLocalRouting checks that the controller's routing and the session manager's hosts hold no local host:

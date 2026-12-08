@@ -150,6 +150,9 @@ type ClientMessage struct {
 	Code      string
 	Reason    string
 	Work      interface{}
+	Queued    int64
+	Begun     interface{}
+	Told      int64
 }
 
 type ClosureVerdict struct {
@@ -1198,6 +1201,7 @@ type EvidenceCapture struct {
 	Started      int64
 	CpuUsec      sql.NullInt64
 	PeakBytes    sql.NullInt64
+	Settled      int64
 }
 
 type EvidenceCaptureBrief struct {
@@ -1223,6 +1227,12 @@ type EvidenceGatherer struct {
 	Ended     int64
 	Progress  int64
 	EndReason string
+}
+
+type EvidenceGathererFailure struct {
+	Epic   string
+	At     int64
+	Reason string
 }
 
 type EvidenceRun struct {

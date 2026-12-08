@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -87,6 +88,42 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 	default:
 		return nil, false, nil
 	}
+}
+
+// withClientMessages sets the Message of each prompt item of items whose prompt id is the id of a client message of
+// kind say that targets session. A session message uses its id as its prompt id, so the Message of such an item is its
+// prompt id. Any other prompt, such as a Control.Say prompt or a step brief, keeps an empty Message. The prompt ids are
+// read in one store read (see store.Reader.ClientMessagePrompts), and no read is made when no item is a prompt with an
+// id. No other field of any item is changed.
+func withClientMessages(
+	ctx context.Context,
+	reader *store.Reader,
+	session string,
+	items []*orreryv1.ConversationItem,
+) error {
+	var ids []string
+	asked := make(map[string]bool)
+	for _, item := range items {
+		id := item.GetPromptId()
+		if item.GetKind() != promptKind || id == "" || asked[id] {
+			continue
+		}
+		asked[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	messages, err := reader.ClientMessagePrompts(ctx, session, ids)
+	if err != nil {
+		return fmt.Errorf("read client messages: %w", err)
+	}
+	for _, item := range items {
+		if item.GetKind() == promptKind && messages[item.GetPromptId()] {
+			item.Message = item.GetPromptId()
+		}
+	}
+	return nil
 }
 
 // designItem maps an engine_design event to the design item it shows: the record of a line of a design's log, stamped

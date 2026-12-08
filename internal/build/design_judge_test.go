@@ -250,7 +250,7 @@ func TestDesignJudgeReturnCheckRefusesFailWithNoReasons(t *testing.T) {
 // TestDesignJudgeUnitIDsGiveStepID: the design unit has a step id derived from its attempt and rerun, and no run.
 func TestDesignJudgeUnitIDsGiveStepID(t *testing.T) {
 	t.Parallel()
-	run, step := unitIDs("acme/epic", 3, store.TaskBuild{Stage: StageDesign, Attempt: 1, Rerun: 2})
+	run, step := unitIDs("acme/epic", store.EpicTask{Seq: 3}, store.TaskBuild{Stage: StageDesign, Attempt: 1, Rerun: 2})
 	if run != "" || step != StepID("acme/epic", 3, StageDesign, 1, 2, 0, 0) {
 		t.Errorf("unitIDs of the design unit = %q, %q; want no run and the design step id", run, step)
 	}

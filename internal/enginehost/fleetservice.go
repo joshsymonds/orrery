@@ -191,7 +191,9 @@ func (s *fleetService) PaneSends(
 	}
 	resp := &fleetv1.PaneSendsResponse{Sends: make([]*fleetv1.PaneSend, 0, len(sends))}
 	for _, send := range sends {
-		resp.Sends = append(resp.Sends, &fleetv1.PaneSend{Text: send.Text, Client: send.Client, At: send.At})
+		resp.Sends = append(resp.Sends, &fleetv1.PaneSend{
+			Text: send.Text, Client: send.Client, At: send.At, Message: send.Message,
+		})
 	}
 	return connect.NewResponse(resp), nil
 }

@@ -54,7 +54,7 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 		ErrorLog:      slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	srv := &http.Server{
-		Handler:           proxy,
+		Handler:           fullDuplex(proxy, logger),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: headerTimeout,
 	}
@@ -74,4 +74,22 @@ func Forward(ctx context.Context, ln net.Listener, cfg ForwardConfig) error {
 		return fmt.Errorf("hostrelay: forward shut down: %w", shutdownErr)
 	}
 	return nil
+}
+
+// fullDuplex returns the handler that serves each request with next in full duplex mode
+// (http.ResponseController.EnableFullDuplex). The proxy's transport reads a request's body on a goroutine of its own, and
+// the read that ends the body can come after the controller's response headers, which the proxy writes as they arrive.
+// An HTTP/1 server closes a request body that has been read when the headers of its response are written, unless the
+// handler runs in full duplex, and the transport's read of the closed body then fails and closes the connection to the
+// controller under the response it is streaming, such as a host's next Take. A writer that cannot run in full duplex,
+// such as an HTTP/2 one, does not close the body there, so its request is served all the same.
+func fullDuplex(next http.Handler, logger *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		err := http.NewResponseController(w).EnableFullDuplex()
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			logger.WarnContext(req.Context(), "hostrelay: forward: run the request in full duplex",
+				"path", req.URL.Path, "error", err)
+		}
+		next.ServeHTTP(w, req)
+	})
 }

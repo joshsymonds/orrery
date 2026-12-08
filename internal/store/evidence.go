@@ -60,10 +60,12 @@ func environmentSign(reason string) string {
 
 // The states an evidence run moves through in order: waiting, then judging, then ended. A captured run waits as a brief and
 // may gather before a capture is attached to it (see RunWaiting and RunGathering), and a supplied run waits until its
-// capture is recorded.
+// capture is recorded. RunJudging is runJudging, for the readers outside the store that take up a judging run.
 const (
 	runJudging = "judging"
 	runEnded   = "ended"
+
+	RunJudging = runJudging
 )
 
 // EvidenceRun is one run of an evidence item: a capture or supplied files that show a Requirement or task holds at one

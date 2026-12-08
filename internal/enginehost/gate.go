@@ -792,7 +792,10 @@ func readoptOlderWire(
 // readoptServed reclaims grantID for the course's request, naming the holder that process is attached to, and waits for
 // the gate's end as an attempt does. A reclaim that is refused or ends leaves the gate running with no grant, so the
 // holder is ended, except when the broker closes under a scoped gate's reclaim: that detaches from the holder, which runs
-// on.
+// on. A reclaim refused because the broker no longer holds grantID is read as readoptEnded reads a holder that has
+// ended: a grant the broker kept across a restart ends once neither its client nor its holder lives, so a gate whose
+// child ended between the attach and the reclaim leaves its outcome in its exit record, and only a holder with no record
+// is lost.
 func readoptServed(
 	ctx context.Context,
 	pools PoolCommands,
@@ -809,6 +812,8 @@ func readoptServed(
 	switch {
 	case errors.Is(err, errGateDetach):
 		return gateResult{}, errors.Join(err, process.Detach())
+	case errors.Is(err, grants.ErrNoGrant):
+		return readoptEnded(ctx, pools, course, plan, grantID)
 	case err != nil:
 		return gateResult{}, errors.Join(errGateLost, err, gateEnd(ctx, plan.host, plan.dir))
 	}

@@ -77,14 +77,30 @@ const (
 	routingGatherer    = "orrery-evidence"
 )
 
-// routingReleaseGuard bounds the wait for the release of the epic on b. A passing run releases it in seconds, under the
-// race detector and a loaded gate box included, so the guard never elapses in one; a flow that stops fails the test with
-// the epic's state within the guard, not after the timeout's panic.
-const routingReleaseGuard = 2 * time.Minute
+// routingGuardReserve is how long before the test binary's own timeout the fixture's waits give up, so a wait that never
+// ends fails the test with what it waited on, the flow's state or the shutdown phase, before the timeout's panic ends the
+// binary. A fixed bound of its own could end a passing run: a release takes seconds on an idle machine, and took more
+// than two minutes at a load of nine times the cores.
+const routingGuardReserve = 30 * time.Second
 
-// routingStopGuard bounds the fixture's shutdown of orreryd. A passing shutdown returns in seconds, so the guard never
-// elapses in one; a shutdown phase that waits on a host fails the test naming the wait, not the timeout's panic.
-const routingStopGuard = time.Minute
+// routingGuard returns the channel that receives once the test binary's timeout is routingGuardReserve away, and the
+// stop of its timer. A run that reaches it would be ended by the binary's timeout all the same, so the guard never
+// elapses in a passing run, however loaded the machine. A binary run with no timeout has no guard, and its channel never
+// receives.
+func routingGuard(t *testing.T) (<-chan time.Time, func()) {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	if !ok {
+		return nil, func() {}
+	}
+	timer := time.NewTimer(max(time.Until(deadline)-routingGuardReserve, 0))
+	return timer.C, func() { timer.Stop() }
+}
+
+// routingRelayListen is the --relay-listen of the routing fixture's controller: a free loopback port, which the relay's own
+// bind picks, so no other listener can take the port between a choice and the bind, as one did while packages ran in
+// parallel on the gate box ("bind: address already in use").
+const routingRelayListen = "127.0.0.1:0"
 
 // routingStepTrigger is the keyword the fake claude answers as the implementer. It is the unused $0 of the gate's argv,
 // which the implementer's brief names as the gate it runs, and which the reviewer's prompt does not carry, so the
@@ -589,13 +605,70 @@ func routingCarriedReads(calls []hostexectest.Call, stateDir string) []string {
 	return paths
 }
 
-// routingControllerWork returns calls without the reads routingCarriedReads finds, which the controller makes for work on
-// another host because only it keeps the evidence blobs.
-func routingControllerWork(calls []hostexectest.Call, stateDir string) []hostexectest.Call {
-	carried := routingCarriedReads(calls, stateDir)
+// controllerWork returns the calls the controller's Local recorded, without two kinds that are the controller's own while
+// work runs on another host: the reads routingCarriedReads finds, which it makes because only it keeps the evidence
+// blobs, and the calls of the warden's steps, which run on the controller whatever host they judge (routingWardenCall).
+func (f *routingFixture) controllerWork(t *testing.T) []hostexectest.Call {
+	t.Helper()
+	calls := f.recorders[routingController].Calls()
+	carried := routingCarriedReads(calls, f.stateDir)
+	worktrees := f.wardenWorktrees(t)
 	return slices.DeleteFunc(slices.Clone(calls), func(call hostexectest.Call) bool {
-		return call.Op == "ReadFile" && slices.Contains(carried, call.Path)
+		return call.Op == "ReadFile" && slices.Contains(carried, call.Path) ||
+			routingWardenCall(call, f.stateDir, f.env.claudeDir, f.env.home, worktrees)
 	})
+}
+
+// wardenWorktrees returns the worktrees of the warden's steps the store holds: the steps whose workspace is the warden's
+// home under the controller's state directory.
+func (f *routingFixture) wardenWorktrees(t *testing.T) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite3", f.storePath)
+	if err != nil {
+		t.Fatalf("open store to read warden steps: %v", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close store read: %v", err)
+		}
+	}()
+	rows, err := db.Query(`SELECT worktree FROM steps WHERE workspace = ?`, filepath.Join(f.stateDir, "warden"))
+	if err != nil {
+		t.Fatalf("read warden steps: %v", err)
+	}
+	defer rows.Close()
+	var worktrees []string
+	for rows.Next() {
+		var worktree string
+		if err := rows.Scan(&worktree); err != nil {
+			t.Fatalf("scan warden step: %v", err)
+		}
+		worktrees = append(worktrees, worktree)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate warden steps: %v", err)
+	}
+	return worktrees
+}
+
+// routingWardenCall reports whether call is one of a warden step's on the controller: a call in the warden's home under
+// stateDir or in a warden step's worktree, or, once a warden step has run (worktrees is not empty), a read of the agent
+// definitions its start resolves its agent from, under claudeDir, the managed agents directory and home. Any other step
+// on the controller makes calls in its own workspace and worktree, which this keeps.
+func routingWardenCall(call hostexectest.Call, stateDir, claudeDir, home string, worktrees []string) bool {
+	under := func(path, dir string) bool {
+		return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
+	}
+	if under(call.Path, filepath.Join(stateDir, "warden")) ||
+		slices.ContainsFunc(worktrees, func(worktree string) bool { return under(call.Path, worktree) }) {
+		return true
+	}
+	if len(worktrees) == 0 {
+		return false
+	}
+	return under(call.Path, filepath.Join(claudeDir, "agents")) ||
+		under(call.Path, filepath.Join(agents.ManagedDir, ".claude", "agents")) ||
+		call.Op == "EvalSymlinks" && call.Path == home
 }
 
 // newRoutingFixture starts the controller over a store of its own, and then agents a and b, which reach it through its relay.
@@ -634,7 +707,6 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	env.environ = os.Environ()
 	getenv := func(key string) string { return stateEnv[key] }
 
-	relay := reserveAddr(t)
 	f := &routingFixture{
 		env: env, recorders: map[string]*hostexectest.Recorder{}, routed: map[string]hostexec.Host{},
 		log: newRoutingLog(), ended: make(chan struct{}),
@@ -686,7 +758,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", env.shell, "--claude", env.claude,
 		"--socket", filepath.Join(root, "orreryd.sock"), "--host", routingController, "--fleet-secret", secretFile,
-		"--relay-listen", relay,
+		"--relay-listen", routingRelayListen,
 	}, getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
@@ -709,6 +781,11 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		t.Fatalf("startSessions: %v", err)
 	}
 	f.host = host
+	// The relay bound a free port, so the agents dial the address it bound.
+	relay := host.relayAddr
+	if relay == "" {
+		t.Fatalf("startSessions opened no relay on %s", routingRelayListen)
+	}
 
 	planned := func(ctx context.Context) error { return f.answerPlanner(ctx) }
 	f.agents = []*relayAgent{
@@ -746,20 +823,25 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 }
 
 // stopHost stops orreryd's sessions as a signal does, after its context has ended, and fails the test when the shutdown
-// has not returned by routingStopGuard: a phase that waits on host work the hosts can no longer reach holds it.
+// has not returned by the fixture's guard (see routingGuard): a phase that waits on host work the hosts can no longer
+// reach holds it.
 func (f *routingFixture) stopHost(t *testing.T, host *sessionHost) {
 	t.Helper()
 	stopped := make(chan error, 1)
 	go func() { stopped <- host.stop() }()
-	guard := time.NewTimer(routingStopGuard)
-	defer guard.Stop()
+	guard, stopGuard := routingGuard(t)
+	defer stopGuard()
 	select {
 	case err := <-stopped:
 		if err != nil {
 			t.Errorf("stop sessions: %v", err)
 		}
-	case <-guard.C:
-		t.Errorf("orreryd's shutdown did not return within %s: a shutdown phase waits on host work", routingStopGuard)
+	case <-guard:
+		t.Errorf(
+			"orreryd's shutdown had not returned with the test binary's timeout %s away: a shutdown phase waits on "+
+				"host work",
+			routingGuardReserve,
+		)
 	}
 }
 
@@ -997,17 +1079,23 @@ func (f *routingFixture) answerPlanner(ctx context.Context) error {
 }
 
 // awaitRelease waits until the epic on host b is released. A flow loop that ends first, and a release that has not come
-// by routingReleaseGuard, fail the test with the epic's state, so a flow that stops names what it stopped on.
+// by the fixture's guard (see routingGuard), fail the test with the epic's state, so a flow that stops names what it
+// stopped on.
 func (f *routingFixture) awaitRelease(t *testing.T) {
 	t.Helper()
-	guard := time.NewTimer(routingReleaseGuard)
-	defer guard.Stop()
+	guard, stopGuard := routingGuard(t)
+	defer stopGuard()
 	select {
 	case <-f.ended:
 	case <-f.host.flowDone:
 		t.Fatalf("the flow loop ended before epic %s was released\n%s", routingEpic, f.flowState(t))
-	case <-guard.C:
-		t.Fatalf("epic %s was not released within %s\n%s", routingEpic, routingReleaseGuard, f.flowState(t))
+	case <-guard:
+		t.Fatalf(
+			"epic %s was not released with the test binary's timeout %s away\n%s",
+			routingEpic,
+			routingGuardReserve,
+			f.flowState(t),
+		)
 	}
 }
 
@@ -1261,8 +1349,9 @@ func TestRemoteRouting(t *testing.T) {
 			t.Errorf("no evidence run of the epic passed under a judge that b launched: %d runs", len(runs))
 		}
 		// The epic on the controller is not seeded until its own subtest, so the controller's Local has no work of its own
-		// here: any call it recorded is work of the epic on b. The judges on b carry the evidence blobs their prompts
-		// name, which only the controller keeps, so the controller reads each and b is written each.
+		// here but the warden's steps, which run on the controller whatever host they judge: any other call it recorded is
+		// work of the epic on b. The judges on b carry the evidence blobs their prompts name, which only the controller
+		// keeps, so the controller reads each and b is written each.
 		carried := routingCarriedReads(f.recorders[routingController].Calls(), f.stateDir)
 		if len(carried) == 0 {
 			t.Errorf("the controller read no evidence blob for the judges on b")
@@ -1274,7 +1363,7 @@ func TestRemoteRouting(t *testing.T) {
 				t.Errorf("the judges on b were not carried the evidence blob %s", blob)
 			}
 		}
-		if calls := routingControllerWork(f.recorders[routingController].Calls(), f.stateDir); len(calls) != 0 {
+		if calls := f.controllerWork(t); len(calls) != 0 {
 			t.Errorf("the controller's Local recorded %d calls for the epic on b: %v", len(calls), calls)
 		}
 	})
@@ -1306,7 +1395,7 @@ func TestRemoteRouting(t *testing.T) {
 		if err = f.host.steps.Stop(ctx, id); err != nil {
 			t.Fatalf("stop the no-epic step %s: %v", id, err)
 		}
-		if calls := routingControllerWork(f.recorders[routingController].Calls(), f.stateDir); len(calls) != 0 {
+		if calls := f.controllerWork(t); len(calls) != 0 {
 			t.Errorf("the controller's Local recorded %d calls for the no-epic step on b: %v", len(calls), calls)
 		}
 		if got := f.routingRows(t)[id]; got[0] != routingHostB {
@@ -1372,7 +1461,7 @@ func routingTouches(calls []hostexectest.Call, dir string) bool {
 // TestRemoteRoutingStopsWhileStepsEnd checks that orreryd's shutdown returns when it comes as the epic on b is released,
 // while the steps that b ran are still ending. A step's end removes its worktree on b, and b reaches orreryd only through
 // the relay, so the relay must still serve b's Take until the steps are done. The fixture's cleanup stops orreryd under
-// routingStopGuard.
+// the fixture's guard.
 func TestRemoteRoutingStopsWhileStepsEnd(t *testing.T) {
 	f := newRoutingFixture(t)
 	f.awaitRelease(t)

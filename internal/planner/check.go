@@ -45,9 +45,12 @@ const (
 // kind, then the field and the reason. Each unresolvable refusal names the entry by index, then the field and the reason.
 // requirements are the epic's Requirement ids, and tasks are the epic's tasks:
 // the depends_on entries of the return name tasks of the epic or of the return (taskGraph). gate and judge resolve a
-// task's gate name and judge name, and a name they refuse gives the refusal its error text. Check does not test whether
-// an action's target is valid; the engine does that.
+// task's gate name and judge name, and a name they refuse gives the refusal its error text. Each is asked about a name
+// once in a Check, however many tasks and actions name it, and every one of them gets that answer (see askOnce): a
+// resolver reads the epic's host, and the plan's tasks mostly name the same gate and the same judge. Check does not
+// test whether an action's target is valid; the engine does that.
 func Check(ret Return, requirements []string, tasks []store.EpicTask, gate, judge func(name string) error) []string {
+	gate, judge = askOnce(gate), askOnce(judge)
 	known := stringSet(requirements)
 	graph := newTaskGraph(ret, tasks)
 	refusals := make([]string, 0, len(ret.Tasks)+len(ret.Questions)+len(ret.Actions)+len(ret.Unresolvable))
@@ -72,6 +75,21 @@ func Check(ret Return, requirements []string, tasks []store.EpicTask, gate, judg
 		return nil
 	}
 	return refusals
+}
+
+// askOnce returns a resolver that asks resolve about each name once and gives every later ask of that name the answer
+// the first got. The answers are kept by the resolver it returns and no longer, so the one a Check makes is asked again
+// by the next Check.
+func askOnce(resolve func(name string) error) func(name string) error {
+	answers := make(map[string]error)
+	return func(name string) error {
+		answer, asked := answers[name]
+		if !asked {
+			answer = resolve(name)
+			answers[name] = answer
+		}
+		return answer
+	}
 }
 
 // checkAmendKeeps returns one refusal for each amend_evidence action of ret whose item changes the conclusion of the

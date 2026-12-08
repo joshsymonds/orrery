@@ -5920,7 +5920,9 @@ type PaneSend struct {
 	// The client that sent it.
 	Client string `protobuf:"bytes,2,opt,name=client,proto3" json:"client,omitempty"`
 	// When it was sent, in unix seconds.
-	At            int64 `protobuf:"varint,3,opt,name=at,proto3" json:"at,omitempty"`
+	At int64 `protobuf:"varint,3,opt,name=at,proto3" json:"at,omitempty"`
+	// The id of the ClientMessage the send carries, or empty for a send that carries none.
+	Message       string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5974,6 +5976,13 @@ func (x *PaneSend) GetAt() int64 {
 		return x.At
 	}
 	return 0
+}
+
+func (x *PaneSend) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
 }
 
 // WatchDeskRequest opens the desk stream. It has no fields.
@@ -7139,11 +7148,12 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04from\x18\x02 \x01(\x03R\x04from\x12\x0e\n" +
 	"\x02to\x18\x03 \x01(\x03R\x02to\"D\n" +
 	"\x11PaneSendsResponse\x12/\n" +
-	"\x05sends\x18\x01 \x03(\v2\x19.orrery.fleet.v1.PaneSendR\x05sends\"F\n" +
+	"\x05sends\x18\x01 \x03(\v2\x19.orrery.fleet.v1.PaneSendR\x05sends\"`\n" +
 	"\bPaneSend\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x16\n" +
 	"\x06client\x18\x02 \x01(\tR\x06client\x12\x0e\n" +
-	"\x02at\x18\x03 \x01(\x03R\x02at\"\x12\n" +
+	"\x02at\x18\x03 \x01(\x03R\x02at\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\"\x12\n" +
 	"\x10WatchDeskRequest\"\xfd\x01\n" +
 	"\x11WatchDeskResponse\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x14\n" +

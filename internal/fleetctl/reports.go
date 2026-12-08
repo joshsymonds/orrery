@@ -2,10 +2,7 @@ package fleetctl
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 	"time"
 
@@ -88,23 +85,25 @@ func (k *Keeper) paneDelta(host string, delta *fleetv1.PaneDelta) error {
 	return nil
 }
 
-// heartbeat stores hb as host's last heartbeat, heard now, and syncs the pane rows of its listing.
+// heartbeat stores hb as host's last heartbeat, heard now, and syncs the pane rows of its listing, all in one write. A
+// failed write stores none of it, and returns its error, so the host's next heartbeat carries it again.
 func (k *Keeper) heartbeat(ctx context.Context, host string, hb *fleetv1.Heartbeat) error {
 	now := k.cfg.Now()
 	data, err := proto.Marshal(hb)
 	if err != nil {
 		return fmt.Errorf("marshal the heartbeat of %s: %w", host, err)
 	}
+	servers := k.listingServers(ctx, host, hb.GetPanes())
 	k.reports.Lock()
 	defer k.reports.Unlock()
-	if err = k.cfg.Store.SaveHostReport(ctx, host, now, data); err != nil {
+	if err = k.cfg.Store.SaveHeartbeat(ctx, host, now, data, servers, now); err != nil {
 		return fmt.Errorf("store the heartbeat of %s: %w", host, err)
 	}
 	k.noteHeard(host, now)
 	if k.noteProtocol(host, hb.GetProtocol()) {
 		k.callReady(host)
 	}
-	return k.syncListing(ctx, host, hb.GetPanes(), now)
+	return nil
 }
 
 // paneReport records one pane of host after a change. The pane is stored in the host's heartbeat and as its pane row.
@@ -123,8 +122,8 @@ func (k *Keeper) paneReport(ctx context.Context, host string, report *fleetv1.Pa
 	return storeErr
 }
 
-// storePane stores pane, of host, in the host's stored heartbeat, heard now, and then as the pane's row. The listing
-// replaces the entry whose orrery id is snapshot's, or gains the pane when no entry has that id. A host that has never
+// storePane stores pane, of host, in the host's stored heartbeat, heard now, and then as the pane's row. In the listing
+// the pane replaces the entries it supersedes (see replacePane), or is added when it supersedes none. A host that has never
 // reported starts a heartbeat whose listing is the pane alone. Such a listing carries no protocol that a heartbeat of the
 // host reported, so it holds the protocol at ProtocolVersion: a pane report never makes a host behind, and the host's first
 // heartbeat sets its real protocol.
@@ -211,61 +210,49 @@ func (k *Keeper) storedBehind(ctx context.Context, host string) (uint32, bool, e
 	return hb.GetProtocol(), hb.GetProtocol() != ProtocolVersion, nil
 }
 
-// replacePane returns panes with each entry whose orrery id is id replaced by pane, or with pane added at the end when
-// no entry has that id.
+// replacePane returns panes with pane in place of every entry it supersedes: each entry whose orrery id is id, and each
+// entry with no orrery id whose tmux pane id is pane's. A heartbeat lists every pane of the host's tmux server, so it
+// can list a pane before the node has minted the pane's orrery id, with no id and no server; the pane's first update
+// mints the id, and its report then names that same pane. pane takes the place of the first entry it supersedes, and
+// is added at the end when it supersedes none.
 func replacePane(panes []*fleetv1.HostPane, id string, pane *fleetv1.HostPane) []*fleetv1.HostPane {
-	replaced := false
-	for i, entry := range panes {
-		if entry.GetPane().GetOrreryId() == id {
-			panes[i] = pane
-			replaced = true
+	out := make([]*fleetv1.HostPane, 0, len(panes)+1)
+	placed := false
+	for _, entry := range panes {
+		entryID := entry.GetPane().GetOrreryId()
+		if entryID != id && (entryID != "" || entry.GetPane().GetId() != pane.GetPane().GetId()) {
+			out = append(out, entry)
+			continue
+		}
+		if !placed {
+			out = append(out, pane)
+			placed = true
 		}
 	}
-	if !replaced {
-		panes = append(panes, pane)
+	if !placed {
+		out = append(out, pane)
 	}
-	return panes
+	return out
 }
 
-// syncListing syncs the pane rows of host to listing. Each server the listing names is synced with its panes, and then
-// each server stored under host that the listing does not name is synced empty, so the rows of the panes that are gone
-// are removed. Rows of other hosts, and of other servers, are left alone. A pane with no orrery id is logged and left
-// out. A failed sync does not stop the others, and the failures are returned together.
-func (k *Keeper) syncListing(ctx context.Context, host string, listing []*fleetv1.HostPane, now time.Time) error {
-	named := make(map[string]bool)
-	panes := make(map[string][]store.Pane)
+// listingServers returns the panes of listing that host's rows are synced to, keyed by the tmux server each runs on. A
+// server the listing names is a key even when none of its panes has an orrery id: a pane with no orrery id is logged and
+// left out, so its server is named with no panes, and its rows are removed by the sync.
+func (k *Keeper) listingServers(ctx context.Context, host string, listing []*fleetv1.HostPane) map[string][]store.Pane {
+	servers := make(map[string][]store.Pane)
 	for _, entry := range listing {
 		snapshot := snapshotOf(entry)
-		named[snapshot.Server] = true
+		if _, named := servers[snapshot.Server]; !named {
+			servers[snapshot.Server] = nil
+		}
 		if snapshot.ID == "" {
 			k.cfg.Logger.WarnContext(ctx, "fleetctl: pane has no id", "host", host, "server", snapshot.Server,
 				"pane", snapshot.Pane)
 			continue
 		}
-		panes[snapshot.Server] = append(panes[snapshot.Server], paneOf(host, snapshot))
+		servers[snapshot.Server] = append(servers[snapshot.Server], paneOf(host, snapshot))
 	}
-	errs := make([]error, 0, len(named))
-	for _, server := range slices.Sorted(maps.Keys(named)) {
-		errs = append(errs, k.syncServer(ctx, host, server, panes[server], now))
-	}
-	stored, err := k.cfg.Store.HostServers(ctx, host)
-	if err != nil {
-		return errors.Join(append(errs, fmt.Errorf("list the servers of %s: %w", host, err))...)
-	}
-	for _, server := range stored {
-		if !named[server] {
-			errs = append(errs, k.syncServer(ctx, host, server, nil, now))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// syncServer syncs the rows of host on server to panes.
-func (k *Keeper) syncServer(ctx context.Context, host, server string, panes []store.Pane, now time.Time) error {
-	if err := k.cfg.Store.SyncServer(ctx, host, server, panes, now); err != nil {
-		return fmt.Errorf("sync the panes of %s on %q: %w", host, server, err)
-	}
-	return nil
+	return servers
 }
 
 // snapshotOf returns the node.PaneSnapshot of one HostPane: its tmux server and pane id, its orrery id, its session and

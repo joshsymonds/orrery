@@ -136,12 +136,12 @@ func greenToReview(build store.TaskBuild, run *store.EvidenceRun) store.TaskBuil
 }
 
 // greenStart returns the action that starts the green run of view's task at its commit, under the derived id of the
-// unit's attempt and rerun.
+// unit's attempt and rerun and the item the run is held to (RunID).
 func greenStart(view View) Action {
 	build := view.Task.Build
 	return Action{
 		Kind: ActStartRun, Phase: StageGreen, Revision: build.Revision,
-		ID: RunID(unitScope(view.Epic, view.Task), view.Task.Seq, StageGreen, build.Attempt, build.Rerun),
+		ID: RunID(unitScope(view.Epic, view.Task), view.Task, StageGreen, build.Attempt, build.Rerun),
 	}
 }
 
@@ -159,7 +159,7 @@ func decideRepro(view View) (Action, bool) {
 	if repro == nil {
 		return Action{
 			Kind: ActRepro, Revision: build.Revision,
-			ID: RunID(unitScope(view.Epic, view.Task), view.Task.Seq, unitRepro, build.Attempt, build.Rerun),
+			ID: RunID(unitScope(view.Epic, view.Task), view.Task, unitRepro, build.Attempt, build.Rerun),
 		}, true
 	}
 	if repro.State != store.NodeEnded {

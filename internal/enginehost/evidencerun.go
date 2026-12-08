@@ -108,7 +108,7 @@ type EvidenceConfig struct {
 // Evidence runs evidence items. A captured item is filed as a brief for the epic's gatherers, which capture it and attach the
 // capture (see Captures and Attach). A supplied item is stored and read by a drive that Run starts in the background. Each
 // run is judged and recorded once. cancels holds the cancel of each drive still under way, by run id, and Close cancels them
-// all.
+// all. A run has at most one drive (see driveOnce), so a judging run has one judge at a time however many paths take it up.
 type Evidence struct {
 	store     EvidenceStore
 	steps     EvidenceSteps
@@ -325,9 +325,9 @@ func (e *Evidence) logCut(raw []byte) bool {
 }
 
 // Close cancels every drive and waits for each to return. A supplied run whose read has ended is recorded even so, but a
-// canceled drive starts no judge, so its run is left judging with no judge step for a restart's Resume to give the verdict. A
-// read cut short is recorded as nothing, so its run stays waiting for a restart to read it again. Run returns an error from
-// then on.
+// canceled drive starts no judge, and a judge whose start it cuts short stores no step, so its run is left judging with no
+// judge step for a restart's Resume to give the verdict. A read cut short is recorded as nothing, so its run stays waiting
+// for a restart to read it again. Run returns an error from then on.
 func (e *Evidence) Close() {
 	defer e.calls.enter()()
 	e.mu.Lock()
@@ -406,21 +406,35 @@ func hostOfEpic(ctx context.Context, st epicHoster, hosts hostexec.Hosts, epic s
 	return host, nil
 }
 
-// start drives run at repo in the background, under a context that Close cancels, and that finish cancels with nil. It returns
-// an error when the runner is closed, and the run then stays as it was stored for a restart to resume.
+// start drives run at repo in the background, as driveOnce drives it. It returns an error when the runner is closed, and the
+// run then stays as it was stored for a restart to resume.
 func (e *Evidence) start(ctx context.Context, repo string, run store.EvidenceRun) error {
+	_, err := e.driveOnce(ctx, run.ID, func(driveCtx context.Context) { e.drive(driveCtx, repo, run) })
+	return err
+}
+
+// driveOnce runs work as the drive of the run with id, in the background, and reports whether it started it. It starts
+// nothing and reports false while a drive of the run is under way already, so a run has one drive, and a judging run one
+// judge, whichever path starts it: Run, Attach, Settle, Resume or the stall check's TakeUpJudging. work runs under a context
+// that keeps ctx's values but not its cancel or its mark as the interpreter pass's (hostexec.OffPass), that Close cancels,
+// and that finish cancels with nil once work returns. It returns errEvidenceClosed, starting nothing, once Close has been
+// called.
+func (e *Evidence) driveOnce(ctx context.Context, id string, work func(ctx context.Context)) (bool, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
-		return errEvidenceClosed
+		return false, errEvidenceClosed
 	}
-	driveCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	e.cancels[run.ID] = cancel
+	if _, driven := e.cancels[id]; driven {
+		return false, nil
+	}
+	driveCtx, cancel := context.WithCancelCause(hostexec.OffPass(ctx))
+	e.cancels[id] = cancel
 	e.drives.Go(func() {
-		e.drive(driveCtx, repo, run)
-		e.finish(run.ID)
+		work(driveCtx)
+		e.finish(id)
 	})
-	return nil
+	return true, nil
 }
 
 // finish cancels the drive of run id with nil and forgets it, once the drive has returned.
@@ -844,11 +858,15 @@ func judgeEndRow(rows []store.StepRow) (store.StepRow, bool) {
 	return store.StepRow{}, false
 }
 
-// recordVerdict records verdict and reason for run, and whether run passes its phase, unless ctx has ended. A write the
-// store refuses is retried until it lands or ctx ends (see retryStore), and a run left judging then gets its verdict from a
-// restart's Resume, which waits on its ended judge.
+// recordVerdict records verdict and reason for run, and whether run passes its phase, unless ctx has ended, which it logs
+// with the reason it did not record. A write the store refuses is retried until it lands or ctx ends (see retryStore), and a
+// run left judging then gets its verdict from a restart's Resume, which waits on its ended judge.
 func (e *Evidence) recordVerdict(ctx context.Context, run store.EvidenceRun, verdict, reason string) {
 	if ctx.Err() != nil {
+		e.logger.InfoContext(
+			ctx, "evidence verdict not recorded: the drive was stopped, so the run stays judging for the next start",
+			"run", run.ID, "reason", reason,
+		)
 		return
 	}
 	verdictRecord := store.EvidenceVerdict{
