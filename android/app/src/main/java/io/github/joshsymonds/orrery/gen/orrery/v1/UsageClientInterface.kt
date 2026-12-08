@@ -38,6 +38,12 @@ public interface UsageClientInterface {
   public suspend fun epicTotals(request: UsageEpicTotalsRequest, headers: Headers = emptyMap()): ResponseMessage<UsageEpicTotalsResponse>
 
   /**
+   *  FieldTotals returns, in one call, what each piece of a project has cost: each conversation, each epic and each
+   *  design.
+   */
+  public suspend fun fieldTotals(request: UsageFieldTotalsRequest, headers: Headers = emptyMap()): ResponseMessage<UsageFieldTotalsResponse>
+
+  /**
    *  Readings returns the usage limit readings, one for each account and claim.
    */
   public suspend fun readings(request: UsageReadingsRequest, headers: Headers = emptyMap()): ResponseMessage<UsageReadingsResponse>

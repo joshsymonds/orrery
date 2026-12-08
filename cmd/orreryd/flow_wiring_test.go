@@ -56,8 +56,7 @@ func TestSessionsHostLeavesCompletedEpicUnparked(t *testing.T) {
 	}
 	opts.fleet = controllerNodeFleet(t, st, flowWiringHost, opts, getenv)
 	host, err := startSessions(
-		ctx, opts, flowWiringHost, st, &recordingRouter{}, nil, slog.New(slog.DiscardHandler), getenv,
-	)
+		ctx, opts, flowWiringHost, st, &recordingRouter{}, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

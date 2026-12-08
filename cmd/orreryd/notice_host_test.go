@@ -1,16 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -29,6 +27,8 @@ const (
 	noticeHostCwd        = "/synthetic/project"
 	noticeHostProject    = "project"
 	noticeHostStart      = int64(1_800_000_000)
+	// inboxEndpoint is the one push endpoint the inbox tests subscribe, so each alert is published to it once.
+	inboxEndpoint = "https://synthetic.example/push"
 )
 
 // noticeHostPush is the part of a push a notice host test checks: the host and pane the push names, and its text.
@@ -82,24 +82,39 @@ func waitingPush(host string) noticeHostPush {
 	}
 }
 
-// newNoticeHostRelay returns the controller's relay for the notice host tests. Its router writes to sinks' desk and log
-// and reads sinks' clock, its phone is phone, and its own pane's read times are kept. Every pane the tests add with
-// observeRemote is a remote pane. The router is closed when the test ends.
-func newNoticeHostRelay(t *testing.T, sinks *paneSinks, phone route.PhoneSink) *relay {
+// viewPush is the push viewNotice builds for the controller's pane %3: its state and summary, and no project or texts.
+func viewPush() noticeHostPush {
+	return noticeHostPush{
+		host: noticeHostController, pane: noticeHostPane, state: protocol.StateWaiting, summary: "synthetic summary",
+	}
+}
+
+// subscribedInbox returns the inbox fixture over st, as newInboxFixture builds it, with one push subscription, so each
+// alert the inbox raises is published to it once.
+func subscribedInbox(t *testing.T, st *store.Store) *inboxFixture {
+	t.Helper()
+	f := newInboxFixture(t, st)
+	f.relay.SetSubscriptions([]push.Subscription{{Endpoint: inboxEndpoint}})
+	return f
+}
+
+// newInboxHostRelay returns the controller's relay for the notice host tests over the inbox f holds: newNoticeHostRelay's
+// router with f's inbox as its Config.Inbox and no phone, so each notice is raised as an alert. Its clock and desk are
+// f's clock. The router is closed when the test ends.
+func newInboxHostRelay(t *testing.T, f *inboxFixture) *relay {
 	t.Helper()
 	hub := newRelay(route.Config{
 		Host:       noticeHostController,
-		Now:        sinks.Now,
-		After:      sinks.After,
-		StoreAfter: sinks.After,
-		Desk:       sinks,
-		Phone:      phone,
-		Subscribed: sinks.Subscribed,
-		Log:        sinks,
+		Now:        f.clock.Now,
+		After:      f.clock.After,
+		StoreAfter: f.clock.After,
+		Desk:       f.clock,
+		Log:        f.clock,
 		Logger:     slog.New(slog.DiscardHandler),
+		Inbox:      f.inbox,
 	}, &relay{
 		orrery: noticeHostController, reads: newReadTimes(), views: newDoneViews(),
-		logger: slog.New(slog.DiscardHandler), now: sinks.Now,
+		logger: slog.New(slog.DiscardHandler), now: f.clock.Now,
 	})
 	t.Cleanup(hub.router.Close)
 	return hub
@@ -120,104 +135,159 @@ func wantDesk(t *testing.T, sinks *paneSinks, want ...deskstream.Notice) {
 	}
 }
 
-// wantPushes asserts the pushes sender recorded, in order. Each push's time is the clock's, and is not compared.
-func wantPushes(t *testing.T, sender *recordSender, want ...noticeHostPush) {
+// wantInboxPushes asserts the pushes the relay of f published, once the inbox's publishes have finished. Each push's
+// time is the clock's, and is not compared. The publishes run on their own goroutines, so the pushes are compared
+// sorted by host, pane and summary, not in the order they were raised.
+func wantInboxPushes(t *testing.T, f *inboxFixture, want ...noticeHostPush) {
 	t.Helper()
-	sender.mu.Lock()
-	defer sender.mu.Unlock()
-	got := make([]noticeHostPush, 0, len(sender.pushes))
-	for _, note := range sender.pushes {
+	f.inbox.Wait()
+	attempts := f.relay.Publishes()
+	got := make([]noticeHostPush, 0, len(attempts))
+	for _, attempt := range attempts {
+		note := attempt.Notification
 		got = append(got, noticeHostPush{
 			host: note.Host, pane: note.Pane, project: note.Project, state: note.State,
 			summary: note.Summary, label: note.Label, question: note.Question,
 		})
 	}
+	byText := func(a, b noticeHostPush) int {
+		return cmp.Or(
+			strings.Compare(a.host, b.host),
+			strings.Compare(a.pane, b.pane),
+			strings.Compare(a.summary, b.summary),
+		)
+	}
+	slices.SortFunc(got, byText)
+	slices.SortFunc(want, byText)
 	if !slices.Equal(got, want) {
-		t.Errorf("pushes = %+v, want %+v", got, want)
+		t.Errorf("published pushes = %+v, want %+v", got, want)
 	}
 }
 
-// TestNoticeHostTwoPanes checks that the waiting pane %3 on host a and the waiting pane %3 on host b hold two notices
-// apart. A change of a's pane ends a's notice alone, b's escalates with its own host, and a seen mark of b clears b's
-// push alone, so a's push is not cleared.
+// wantInboxClears asserts the clears the relay of f sent, in order, by the host, pane and seen time each names.
+func wantInboxClears(t *testing.T, f *inboxFixture, want ...push.Clear) {
+	t.Helper()
+	f.inbox.Wait()
+	clears := f.relay.Clears()
+	got := make([]push.Clear, 0, len(clears))
+	for _, attempt := range clears {
+		got = append(got, push.Clear{Host: attempt.Clear.Host, Pane: attempt.Clear.Pane, Seen: attempt.Clear.Seen})
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("cleared pushes = %+v, want %+v", got, want)
+	}
+}
+
+// noticeHostLine is the line the controller writes for a waiting pane %3 notice, at the fake clock's start, routed as
+// routed with reason.
+func noticeHostLine(routed, reason string) route.Line {
+	return route.Line{
+		Time: paneClock, Host: noticeHostController, Pane: noticeHostPane, State: string(protocol.StateWaiting),
+		Route: routed, Reason: reason,
+	}
+}
+
+// wantLines asserts the lines the sinks recorded, in order.
+func wantLines(t *testing.T, sinks *paneSinks, want ...route.Line) {
+	t.Helper()
+	sinks.mu.Lock()
+	got := slices.Clone(sinks.lines)
+	sinks.mu.Unlock()
+	if !slices.Equal(got, want) {
+		t.Errorf("lines = %+v, want %+v", got, want)
+	}
+}
+
+// TestNoticeHostTwoPanes checks that the waiting pane %3 on host a and the waiting pane %3 on host b are two alerts
+// apart. A change of a's pane ends a's notice alone and leaves b's alert open, and a seen mark of b clears b's alert
+// alone, so a's alert is not cleared.
 func TestNoticeHostTwoPanes(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
+	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
+	sinks := f.clock
+	hub := newInboxHostRelay(t, f)
 
-	// The desk is at hand, so each notice is held at the desk until its escalation, and both are held at once.
+	// Each waiting pane is raised as it waits, so its alert is open and its push is published, one after the other.
 	hub.observeRemote(ctx, noticeHostA, remoteEvent(noticeHostA, protocol.StateWorking, protocol.StateWaiting))
+	hub.router.Wait()
 	hub.observeRemote(ctx, noticeHostB, remoteEvent(noticeHostB, protocol.StateWorking, protocol.StateWaiting))
 	hub.router.Wait()
 	wantDesk(t, sinks, waitingDesk(noticeHostA), waitingDesk(noticeHostB))
-	if got := sinks.activeTimers(route.Escalation); got != 2 {
-		t.Fatalf("escalations waiting = %d, want 2: one per held notice", got)
+	wantInboxPushes(t, f, waitingPush(noticeHostA), waitingPush(noticeHostB))
+	aKey := store.NoticeHistoryKey{Host: noticeHostA, Pane: noticeHostPane}
+	bKey := store.NoticeHistoryKey{Host: noticeHostB, Pane: noticeHostPane}
+	if got := f.openAlertIDs(aKey); len(got) != 1 {
+		t.Fatalf("open alerts of host a's pane = %v, want one", got)
+	}
+	if got := f.openAlertIDs(bKey); len(got) != 1 {
+		t.Fatalf("open alerts of host b's pane = %v, want one", got)
 	}
 
-	// a's pane starts working, which ends a's notice alone. b's notice is still held, and escalates to the phone.
+	// a's pane starts working, which ends a's notice alone. b's alert is still open.
 	hub.observeRemote(ctx, noticeHostA, remoteEvent(noticeHostA, protocol.StateWaiting, protocol.StateWorking))
 	hub.router.Wait()
-	if got := sinks.activeTimers(route.Escalation); got != 1 {
-		t.Fatalf("escalations waiting after a's change = %d, want 1: b's notice alone", got)
+	if got := f.openAlertIDs(bKey); len(got) != 1 {
+		t.Errorf("open alerts of host b's pane after a's change = %v, want its one alert", got)
 	}
-	sinks.fire(t, route.Escalation)
-	hub.router.Wait()
-	notices.Wait()
-	wantPushes(t, sender, waitingPush(noticeHostB))
 
-	// a's pane waits again and escalates, so its push follows b's and carries host a.
-	hub.observeRemote(ctx, noticeHostA, remoteEvent(noticeHostA, protocol.StateWorking, protocol.StateWaiting))
-	hub.router.Wait()
-	sinks.fire(t, route.Escalation)
-	hub.router.Wait()
-	notices.Wait()
-	wantPushes(t, sender, waitingPush(noticeHostB), waitingPush(noticeHostA))
-
-	// A seen mark of b's pane clears b's push alone.
+	// A seen mark of b's pane clears b's alert and its push alone.
 	seen := sinks.Now().Unix()
 	hub.router.Seen(ctx, notice.Key{Pane: noticeHostPane, Host: noticeHostB}, seen)
-	notices.Wait()
-	sender.mu.Lock()
-	clears := slices.Clone(sender.clears)
-	sender.mu.Unlock()
-	want := []push.Clear{{Host: noticeHostB, Pane: noticeHostPane, Seen: seen}}
-	if !slices.Equal(clears, want) {
-		t.Errorf("clears = %+v, want %+v: a's push is not cleared", clears, want)
+	hub.router.Wait()
+	wantInboxClears(t, f, push.Clear{Host: noticeHostB, Pane: noticeHostPane, Seen: seen})
+	if got := f.openAlertIDs(aKey); len(got) != 1 {
+		t.Errorf("open alerts of host a's pane after b's seen = %v, want its one alert: a's push is not cleared", got)
 	}
+	if got := f.openAlertIDs(bKey); len(got) != 0 {
+		t.Errorf("open alerts of host b's pane after its seen = %v, want none", got)
+	}
+	wantLines(t, sinks,
+		noticeHostLine(route.Inbox, "raised"),
+		noticeHostLine(route.Inbox, "raised"),
+		noticeHostLine(route.None, "changed"),
+		noticeHostLine(route.None, "seen"),
+	)
 }
 
 // TestNoticeHostPaneOnlyReports checks that a seen or read report of the controller's node naming %3 alone touches only
-// the controller's %3. Its seen report ends the controller's notice and leaves the notice of %3 on host a, which then
-// escalates with host a, and its read time is kept for the controller's %3 alone.
+// the controller's %3. Its seen report ends the controller's alert and leaves the alert of %3 on host a open, and its
+// read time is kept for the controller's %3 alone.
 func TestNoticeHostPaneOnlyReports(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
+	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
+	sinks := f.clock
+	hub := newInboxHostRelay(t, f)
 	controller := notice.Key{Pane: noticeHostPane, Host: noticeHostController}
 	hostA := notice.Key{Pane: noticeHostPane, Host: noticeHostA}
 
 	hub.router.Notify(ctx, viewNotice(controller))
+	hub.router.Wait()
 	hub.observeRemote(ctx, noticeHostA, remoteEvent(noticeHostA, protocol.StateWorking, protocol.StateWaiting))
 	hub.router.Wait()
-	if got := sinks.activeTimers(route.Escalation); got != 2 {
-		t.Fatalf("escalations waiting = %d, want 2: the controller's and a's notices", got)
+	wantInboxPushes(t, f, viewPush(), waitingPush(noticeHostA))
+	if got := f.openAlertIDs(store.NoticeHistoryKey(controller)); len(got) != 1 {
+		t.Fatalf("open alerts of the controller's %s = %v, want one", noticeHostPane, got)
+	}
+	if got := f.openAlertIDs(store.NoticeHistoryKey(hostA)); len(got) != 1 {
+		t.Fatalf("open alerts of host %s's %s = %v, want one", noticeHostA, noticeHostPane, got)
 	}
 
 	hub.router.Seen(ctx, controller, noticeHostStart)
 	hub.router.Wait()
-	if got := sinks.activeTimers(route.Escalation); got != 1 {
-		t.Fatalf("escalations waiting after the seen report = %d, want 1: a's notice alone", got)
+	if got := f.openAlertIDs(store.NoticeHistoryKey(controller)); len(got) != 0 {
+		t.Errorf("open alerts of the controller's %s after the seen report = %v, want none", noticeHostPane, got)
 	}
-	sinks.fire(t, route.Escalation)
-	hub.router.Wait()
-	notices.Wait()
-	wantPushes(t, sender, waitingPush(noticeHostA))
+	if got := f.openAlertIDs(store.NoticeHistoryKey(hostA)); len(got) != 1 {
+		t.Errorf(
+			"open alerts of host %s's %s after the seen report = %v, want its one alert",
+			noticeHostA,
+			noticeHostPane,
+			got,
+		)
+	}
+	wantInboxClears(t, f, push.Clear{Host: noticeHostController, Pane: noticeHostPane, Seen: noticeHostStart})
 
 	now := sinks.Now()
 	fleetReports{reads: hub.reads}.Read(ctx, controller, now.Unix())
@@ -227,205 +297,4 @@ func TestNoticeHostPaneOnlyReports(t *testing.T) {
 	if hub.reads.recent(hostA, now) {
 		t.Errorf("the read report of %s was kept for host %s's %s", noticeHostPane, noticeHostA, noticeHostPane)
 	}
-}
-
-// noticeHostsWithA is a hosts file that lists one other host, noticeHostA.
-const noticeHostsWithA = `[[hosts]]
-name = "` + noticeHostA + `"
-address = "synthetic-host-a.example:7443"
-`
-
-// noticeHostEnv returns the getenv that locates a hosts file under a temp dir: a file holding contents, or no file when
-// contents is empty.
-func noticeHostEnv(t *testing.T, contents string) func(string) string {
-	t.Helper()
-	config := t.TempDir()
-	if contents != "" {
-		dir := filepath.Join(config, "orrery")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatalf("make hosts directory: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "hosts.toml"), []byte(contents), 0o600); err != nil {
-			t.Fatalf("write hosts file: %v", err)
-		}
-	}
-	return func(key string) string {
-		if key == "XDG_CONFIG_HOME" {
-			return config
-		}
-		return ""
-	}
-}
-
-// hostlessRelay returns the controller's relay for the hostless tests: a real Notices that sends through a
-// recordSender, and a router, both attached to st as serve attaches them. The clock is sinks'.
-func hostlessRelay(t *testing.T, sinks *paneSinks, st *store.Store) (*relay, *notice.Notices, *recordSender) {
-	t.Helper()
-	ctx := t.Context()
-	sender := &recordSender{}
-	notices := notice.New(
-		noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler),
-		notice.WithStoreDeadline(testStoreDeadline),
-	)
-	hub := newNoticeHostRelay(t, sinks, notices)
-	notices.Attach(ctx, st)
-	hub.router.Attach(ctx, st)
-	return hub, notices, sender
-}
-
-// wantPushedRows asserts the pushed rows st holds, in the order the store lists them.
-func wantPushedRows(t *testing.T, st *store.Store, want ...store.PushedRow) {
-	t.Helper()
-	got, err := st.Pushed(t.Context())
-	if err != nil {
-		t.Fatalf("list pushed: %v", err)
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("pushed rows = %+v, want %+v", got, want)
-	}
-}
-
-// wantHistoryRead asserts that key has at least one notice history row, and that each of its rows reads as read.
-func wantHistoryRead(t *testing.T, st *store.Store, key notice.Key, read bool) {
-	t.Helper()
-	rows, err := st.NoticeHistory(t.Context(), 0)
-	if err != nil {
-		t.Fatalf("list notice history: %v", err)
-	}
-	want := store.NoticeHistoryKey(key)
-	found := 0
-	for _, row := range rows {
-		if row.Key != want {
-			continue
-		}
-		found++
-		if row.Read != read {
-			t.Errorf("history row %d of %+v reads %t, want %t", row.ID, key, row.Read, read)
-		}
-	}
-	if found == 0 {
-		t.Errorf("notice history holds no row of %+v", key)
-	}
-}
-
-// TestNoticeHostHostlessSeenNoHostsFile checks that a seen report naming the pane %3 and no host is the controller's
-// own pane, while the hosts file lists no other host. It ends the controller's pending notice, clears its push,
-// deletes its pushed row and marks its history read. It checks a missing hosts file and one that lists no host alike.
-func TestNoticeHostHostlessSeenNoHostsFile(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, hostsFile string }{
-		{name: "no hosts.toml"},
-		{name: "a hosts.toml that lists no host", hostsFile: `name = "` + noticeHostController + `"` + "\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ctx := t.Context()
-			sinks := newPaneSinks(noticeHostStart, true)
-			st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-			hub, notices, sender := hostlessRelay(t, sinks, st)
-			controller := notice.Key{Pane: noticeHostPane, Host: noticeHostController}
-
-			// The controller's %3 is pushed once, so its push row is stored. It then waits again, held at the desk.
-			hub.router.Notify(ctx, viewNotice(controller))
-			hub.router.Wait()
-			sinks.fire(t, route.Escalation)
-			hub.router.Wait()
-			notices.Wait()
-			hub.router.Notify(ctx, viewNotice(controller))
-			hub.router.Wait()
-			if got := sinks.activeTimers(route.Escalation); got != 1 {
-				t.Fatalf("escalations waiting = %d, want 1: the controller's pending notice", got)
-			}
-			wantHistoryRead(t, st, controller, false)
-
-			pageNotices, err := controllerPageNotices(
-				inapp.NewHub(), hub.router, noticeHostController, sinks.Now, noticeHostEnv(t, tc.hostsFile),
-			)
-			if err != nil {
-				t.Fatalf("page notices: %v", err)
-			}
-			seen := sinks.Now().Unix()
-			pageNotices.Seen(ctx, notice.Key{Pane: noticeHostPane})
-			notices.Wait()
-
-			if got := sinks.activeTimers(route.Escalation); got != 0 {
-				t.Errorf("escalations waiting after the seen = %d, want 0: the pending notice ends", got)
-			}
-			sender.mu.Lock()
-			clears := slices.Clone(sender.clears)
-			sender.mu.Unlock()
-			wantClears := []push.Clear{{Host: noticeHostController, Pane: noticeHostPane, Seen: seen}}
-			if !slices.Equal(clears, wantClears) {
-				t.Errorf("clears = %+v, want %+v", clears, wantClears)
-			}
-			wantPushedRows(t, st)
-			wantHistoryRead(t, st, controller, true)
-		})
-	}
-}
-
-// TestNoticeHostHostlessSeenOtherHostListed checks that a seen report naming the pane %3 and no host is dropped once
-// the hosts file lists another host. The controller's %3 and host a's %3 both hold notices, and the report leaves both
-// pending, clears nothing, and keeps both pushed rows and unread history. A notice under the bare key %3 is a probe:
-// were the report passed on as it came, it would end that notice.
-func TestNoticeHostHostlessSeenOtherHostListed(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-	hub, notices, sender := hostlessRelay(t, sinks, st)
-	controller := notice.Key{Pane: noticeHostPane, Host: noticeHostController}
-	hostA := notice.Key{Pane: noticeHostPane, Host: noticeHostA}
-	probe := notice.Key{Pane: noticeHostPane}
-	// escalated is how many seconds one escalation takes to fire on the sinks' clock.
-	escalated := int64(route.Escalation / time.Second)
-
-	// Each of the controller's and host a's notices is pushed once, so each push row is stored, as the clock moves on.
-	hub.router.Notify(ctx, viewNotice(controller))
-	hub.router.Wait()
-	sinks.fire(t, route.Escalation)
-	hub.router.Wait()
-	notices.Wait()
-	hub.observeRemote(ctx, noticeHostA, remoteEvent(noticeHostA, protocol.StateWorking, protocol.StateWaiting))
-	hub.router.Wait()
-	sinks.fire(t, route.Escalation)
-	hub.router.Wait()
-	notices.Wait()
-
-	// The controller's %3, host a's %3 and the probe each wait at the desk.
-	hub.router.Notify(ctx, viewNotice(controller))
-	hub.observeRemote(ctx, noticeHostA, remoteEvent(noticeHostA, protocol.StateWorking, protocol.StateWaiting))
-	hub.router.Notify(ctx, viewNotice(probe))
-	hub.router.Wait()
-	if got := sinks.activeTimers(route.Escalation); got != 3 {
-		t.Fatalf("escalations waiting = %d, want 3: the controller's, host a's and the probe's notices", got)
-	}
-	wantHistoryRead(t, st, controller, false)
-	wantHistoryRead(t, st, hostA, false)
-
-	pageNotices, err := controllerPageNotices(
-		inapp.NewHub(), hub.router, noticeHostController, sinks.Now, noticeHostEnv(t, noticeHostsWithA),
-	)
-	if err != nil {
-		t.Fatalf("page notices: %v", err)
-	}
-	pageNotices.Seen(ctx, notice.Key{Pane: noticeHostPane})
-	notices.Wait()
-
-	if got := sinks.activeTimers(route.Escalation); got != 3 {
-		t.Errorf("escalations waiting after the seen = %d, want 3: every notice still pending", got)
-	}
-	sender.mu.Lock()
-	clears := slices.Clone(sender.clears)
-	sender.mu.Unlock()
-	if len(clears) != 0 {
-		t.Errorf("clears = %+v, want none", clears)
-	}
-	wantPushedRows(t, st,
-		store.PushedRow{Host: noticeHostController, Pane: noticeHostPane, Time: noticeHostStart + escalated},
-		store.PushedRow{Host: noticeHostA, Pane: noticeHostPane, Time: noticeHostStart + 2*escalated},
-	)
-	wantHistoryRead(t, st, controller, false)
-	wantHistoryRead(t, st, hostA, false)
-	wantHistoryRead(t, st, probe, false)
 }

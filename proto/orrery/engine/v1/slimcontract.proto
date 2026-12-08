@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package orrery.engine.v1;
+
+// SlimContract is a design's contract in its short shape: the result the owner asked for, the criteria that prove it as
+// pins on the design's blueprints, the decisions and how the work is done, and the planner's folder. It stands beside
+// EpicContract, which is the contract of today's shape, until the stage 3 epic that retires EpicContract deletes it.
+message SlimContract {
+  // The contract's id, "<repo-id>/<contract-slug>", as the caller names it.
+  string id = 1;
+
+  // The contract's name.
+  string title = 2;
+
+  // The result the owner asked for, in the owner's words.
+  string result = 3;
+
+  // The criteria: each one a pin of the design's sheets that must hold when the contract is done.
+  repeated SlimCriterion criteria = 4;
+
+  // The decisions the contract rests on, each with who made it.
+  repeated SlimDecision decisions = 5;
+
+  // How the work is done.
+  string how = 6;
+
+  // The planner's folder: the approach, the premises, the alternatives and what must not ship.
+  SlimFolder folder = 7;
+}
+
+// SlimCriterion is one criterion of a slim contract: a pin of the design's blueprints, named by its sheet and region.
+message SlimCriterion {
+  // The criterion's id, R<n>.
+  string id = 1;
+
+  // The sheet the pin is on, by its id in the design.
+  string sheet = 2;
+
+  // The region the pin is on, by its key within the sheet.
+  string region = 3;
+
+  // The sources the criterion is judged from, as paths in the repository.
+  repeated string sources = 4;
+}
+
+// SlimDecision is one decision a slim contract rests on, with who made it.
+message SlimDecision {
+  // The decision's id, a D followed by its number.
+  string id = 1;
+
+  // The question the decision answers.
+  string question = 2;
+
+  // The options the decision chooses between.
+  repeated string options = 3;
+
+  // The option the planner recommends.
+  string recommendation = 4;
+
+  // Why the question is asked.
+  string reason = 5;
+
+  // The answer, in the words it was given. Empty while the decision is open.
+  string answer = 6;
+
+  // Who made the decision: the owner by name, or the conversation that drafted the contract.
+  string maker = 7;
+}
+
+// SlimFolder is the planner's folder of a slim contract.
+message SlimFolder {
+  // The approach the work takes.
+  string approach = 1;
+
+  // The assumptions the contract makes, each with what changes if it is wrong.
+  repeated SlimPremise premises = 2;
+
+  // The approaches considered and why each was not chosen.
+  repeated SlimAlternative alternatives = 3;
+
+  // What the work must not ship.
+  repeated string must_not_ship = 4;
+}
+
+// SlimPremise is one assumption a slim contract makes.
+message SlimPremise {
+  // The premise's id, P<n>.
+  string id = 1;
+
+  // The assumption.
+  string text = 2;
+
+  // What changes if the assumption is wrong.
+  string if_wrong = 3;
+}
+
+// SlimAlternative is one approach a slim contract considered and did not choose.
+message SlimAlternative {
+  // The approach.
+  string alternative = 1;
+
+  // Why the approach was not chosen.
+  string why_not = 2;
+
+  // What would make the owner reconsider the approach.
+  string reconsider = 3;
+}

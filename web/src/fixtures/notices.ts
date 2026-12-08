@@ -1,4 +1,4 @@
-// The notice fixtures: the history the Notices service lists and the notices its Watch shows, shaped as the server shapes
+// The notice fixtures: the notice history the centre draws and the inbox's alerts made from it, as the server shapes
 // them. A session notice is titled "<dir> · session <first 8 of id>", an epic's by its id, and an alert's by its
 // summary under its name. Every epic notice reports waiting (internal/planner/attention.go attentionNotice); a
 // question's body is its Q line and advice lines, and a release step's its tell and advice. The times are the fixtures'
@@ -6,11 +6,12 @@
 
 import { create } from "@bufbuild/protobuf";
 
-import { type InAppNotice, InAppNoticeSchema, type ListedNotice, ListedNoticeSchema } from "../gen/orrery/v1/notice_pb";
+import { type Alert, AlertSchema } from "../gen/orrery/v1/inbox_pb";
+import { type ListedNotice, ListedNoticeSchema, type NoticeKey } from "../gen/orrery/v1/notice_pb";
 import { at } from "./clock";
 
-// noticeHistory is the notice history Notices.List answers with, newest first. tidepool's conversation and rota-export
-// are unread; the rest are read.
+// noticeHistory is the notice history, newest first, that the notice centre draws and the inbox's alerts are made from.
+// tidepool's conversation and rota-export are unread; the rest are read.
 export const noticeHistory: readonly ListedNotice[] = [
   create(ListedNoticeSchema, {
     key: { session: "sess-beacon-12" },
@@ -78,14 +79,52 @@ export const noticeHistory: readonly ListedNotice[] = [
   }),
 ];
 
-// noticeStack is what Notices.Watch shows at the desk: the five notices that are showing, in the order the stack draws
-// them. Each is a history row's own notice, without its time or read mark.
-export const noticeStack: readonly InAppNotice[] = noticeHistory.slice(0, 5).map((notice) =>
-  create(InAppNoticeSchema, {
-    key: notice.key,
+// alertKey names a notice's key as internal/alertinbox names an alert's: 'session:<id>', 'epic:<id>' or 'alert:<name>'. A
+// key that names none of those is a notice the fixtures do not turn into alerts, so it fails.
+function alertKey(key: NoticeKey | undefined): string {
+  if (key?.session) {
+    return `session:${key.session}`;
+  }
+  if (key?.epic) {
+    return `epic:${key.epic}`;
+  }
+  if (key?.alert) {
+    return `alert:${key.alert}`;
+  }
+  throw new Error("fixtures: notice key is not a session, epic or alert key");
+}
+
+// inboxAlerts are the alerts the inbox serves, oldest first: one alert for each row of noticeHistory, made from the row. An
+// alert whose row is read is seen, so its seen time is the row's own time, the only time the history holds for it. Take
+// sends it cleared as seen, and List leaves it out, as an alert no device has seen is left open.
+export const inboxAlerts: readonly Alert[] = [...noticeHistory].reverse().map((notice, index) =>
+  create(AlertSchema, {
+    id: `n-fixture-${index + 1}`,
+    key: alertKey(notice.key),
     state: notice.state,
     title: notice.title,
     body: notice.body,
-    block: notice.block,
+    block: notice.block?.kind ?? "",
+    message: notice.message,
+    time: notice.time,
+    quiet: false,
+    seen: notice.read ? notice.time : 0n,
+  }),
+);
+
+// stackAlerts are the alerts the stack draws: the first five rows of noticeHistory, each open, under the row's own key,
+// timed as its history row is, in the order the stack draws them.
+export const stackAlerts: readonly Alert[] = noticeHistory.slice(0, 5).map((notice, index) =>
+  create(AlertSchema, {
+    id: `n-stack-${index + 1}`,
+    key: alertKey(notice.key),
+    state: notice.state,
+    title: notice.title,
+    body: notice.body,
+    block: notice.block?.kind ?? "",
+    message: notice.message,
+    time: notice.time,
+    quiet: false,
+    seen: 0n,
   }),
 );

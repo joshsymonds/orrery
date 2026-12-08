@@ -17,10 +17,14 @@ import (
 // Every account, token and context is invented.
 
 // pinsKeptQueries returns the queries that read the rows of the tables the migration leaves as they were. route_contexts
-// is read without its account column, which the migration drops.
+// is read without its account column, which the migration drops. sessions names the columns it had at version 170, so
+// the columns 00209_magnum_columns.sql adds are not read.
 func pinsKeptQueries() []string {
 	return []string{
-		`SELECT * FROM sessions ORDER BY id`,
+		`SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session,
+			transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title,
+			headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id,
+			held, host, started, conversation_summary FROM sessions ORDER BY id`,
 		`SELECT id, name, provider, plan, token, fingerprint, created FROM llm_accounts ORDER BY id`,
 		`SELECT * FROM route_registry ORDER BY id`,
 		`SELECT * FROM route_seats ORDER BY id`,

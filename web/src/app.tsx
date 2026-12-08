@@ -8,6 +8,7 @@ import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
 import * as actions from "./actions";
 import type { Clients } from "./actions";
 import { ActivityLines } from "./activitylines";
+import { type AlertBook, centreRows, emptyBook, stackNotices, unreadCount, unseenIds } from "./alertbook";
 import { type AskTarget, conversationAsk } from "./askmodel";
 import { type AskState, askKey, observe, press, settle } from "./askstate";
 import { epicCallsOf } from "./card";
@@ -70,7 +71,6 @@ import {
 import { listHolds, listsEpic } from "./listholds";
 import { type Move, movesBetween, type Placed, spotsOf } from "./moves";
 import { NoticeCentre } from "./noticecentre";
-import { useNoticeLog } from "./noticelog";
 import { NoticeStack } from "./notices";
 import {
   bringBackRowOf,
@@ -92,7 +92,7 @@ import { type ContractCalls, type DesignCalls, newestItemKey, type ReaderHandle,
 import { flyoutOf, type FlyoutRow, railTiles } from "./railtiles";
 import { type Address, type Entry, formatAddress, type PageView, type View } from "./router";
 import type { Row } from "./rows";
-import { realClock, type SeenClock, type SeenWindow, watchSeen } from "./seen";
+import { realClock, type SeenClock, type SeenWindow, watchPresence, watchSeen } from "./seen";
 import { type SendKind, type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
 import {
   type AskCalls,
@@ -310,8 +310,8 @@ const moveMs = 280;
 const noContracts: readonly Contract[] = [];
 // The designs an App holds when none are given.
 const noDesigns: readonly Design[] = [];
-// The notices an App shows when none are given.
-const noNotices: InAppNotice[] = [];
+// The call an App makes for seen alerts when none is given: it makes none.
+const noAlertsSeen = (): void => {};
 
 export function App({
   rows: listedRows,
@@ -325,7 +325,9 @@ export function App({
   epics = noEpics,
   contracts = noContracts,
   designs = noDesigns,
-  notices = noNotices,
+  alerts = emptyBook,
+  onAlertsSeen = noAlertsSeen,
+  alertsFailed = false,
   host = null,
   onViewing,
   address,
@@ -347,7 +349,13 @@ export function App({
   epics?: EpicsView;
   contracts?: readonly Contract[];
   designs?: readonly Design[];
-  notices?: InAppNotice[];
+  // alerts is the page's alert inbox: the stack, the notice centre and both bells are drawn from it.
+  alerts?: AlertBook;
+  // onAlertsSeen receives the ids the owner has seen, and whether they leave the stack. Open and Answer on a stack row,
+  // its Dismiss and a click on a centre row leave it; Mark all read does not.
+  onAlertsSeen?: (ids: string[], leave: boolean) => void;
+  // alertsFailed is whether the latest read of the alert inbox failed, which the notice centre says.
+  alertsFailed?: boolean;
   host?: HostStatusResponse | null;
   onViewing?: (viewing: Viewing) => void;
   address?: Address;
@@ -2122,34 +2130,74 @@ export function App({
     renderAddress();
   }, [addressForm, flat, marked, answered, contracts]);
 
-  // The notice log: the page's history of notices, read again when the page shows, after each change of the notices
-  // showing, and after each Seen.
-  const noticeLog = useNoticeLog(clients, seenWindow ?? window, seenClock ?? realClock, notices);
+  // The stack's notices and the centre's rows are drawn from the alert book: each row's time is the alert's, and a row is
+  // read when its alert is read.
+  const stacked = stackNotices(alerts);
+  const alertRows = centreRows(alerts);
 
-  // markNoticeSeen sends the notice's key as seen, then lists the log again, so its unread count follows the report. A
-  // failed report is dropped; the notice stays in the stack until it ends.
-  const markNoticeSeen = (notice: NoticeFields) => {
-    void clients.notices.seen({ key: notice.key }).catch(() => undefined).then(noticeLog.relist);
+  // seenUnder reports the unread alerts under a notice's key as seen, and as having left the stack, as Open, Answer,
+  // Dismiss and a centre row's click do. A notice with no key names no alert, so it reports none.
+  const seenUnder = (key: NoticeKey | undefined) =>
+    onAlertsSeen(key === undefined ? [] : unseenIds(alerts, key), true);
+
+  // drawnStack holds the stack's rows the last commit drew, which the presence watch acks while the page is present.
+  // alertsNow holds the alert book and the seen call the last render was given, which an ack reads when it runs, so a
+  // later ack reads the book an earlier one drew.
+  const drawnStack = useRef<readonly InAppNotice[]>([]);
+  const presenceWatch = useRef<ReturnType<typeof watchPresence>>();
+  const alertsNow = useRef({ alerts, onAlertsSeen });
+  useLayoutEffect(() => {
+    alertsNow.current = { alerts, onAlertsSeen };
+    if (stacked.length === 0) {
+      // The stack is not drawn, so it draws no row to ack.
+      drawnStack.current = [];
+    }
+  });
+  // ackDrawn acks the unread alerts under each row the stack drew, as seen and without leaving the stack. Each row is
+  // acked in a call of its own, and each call draws the page, so a row reads the book the calls before it drew.
+  const ackDrawn = () => {
+    for (const notice of drawnStack.current) {
+      if (notice.key === undefined) {
+        continue;
+      }
+      const { alerts: book, onAlertsSeen: seen } = alertsNow.current;
+      const ids = unseenIds(book, notice.key);
+      // A call with no ids would draw the page again, and the draw would call it again, so none is made.
+      if (ids.length > 0) {
+        seen(ids, false);
+      }
+    }
   };
-
-  // markAllNoticesRead sends ReadAll, then lists the log again, so the centre's rows and the unread count follow it. A
-  // failed report is dropped.
-  const markAllNoticesRead = () => {
-    void clients.notices.readAll({}).catch(() => undefined).then(noticeLog.relist);
+  // onDrawn takes the rows the stack's commit drew. While the page is present, their unread alerts are acked once the
+  // commit has ended, since an ack draws the page and a draw inside a commit is not made.
+  const onDrawn = (notices: readonly InAppNotice[]) => {
+    drawnStack.current = notices;
+    if (notices.length > 0 && presenceWatch.current?.present() === true) {
+      queueMicrotask(ackDrawn);
+    }
   };
+  // The presence watch runs for the page's life. The page becoming present acks the rows still drawn. ackDrawn reads
+  // only refs, so the watch holds the one it was made with. Unmount stops the watch and forgets the rows.
+  useEffect(() => {
+    const watch = watchPresence(seenWindow ?? window, ackDrawn, seenClock);
+    presenceWatch.current = watch;
+    return () => {
+      watch.stop();
+      presenceWatch.current = undefined;
+      drawnStack.current = [];
+    };
+  }, [seenClock, seenWindow]);
 
-  // noticeAgeOf is a notice's age from the log's newest row under its key, or "" when the log holds none.
+  // noticeAgeOf is a notice's age from the centre's newest row under its key, or "" when the centre holds none.
   const noticeAgeOf = (notice: InAppNotice) => {
-    const row = noticeLog.rows.find((listed) => noticeKey(listed.key) === noticeKey(notice.key));
+    const row = alertRows.find((listed) => noticeKey(listed.key) === noticeKey(notice.key));
     return row === undefined ? "" : noticeAge(row.time, now);
   };
 
-  // openNotice counts a notice seen, then lands on what it names. An epic moves the cursor to its entry, wherever the
-  // list holds it, and lands its page on the block the notice names. A pane or a session moves the cursor to its row or
-  // step, when the list shows it. A design opens the design's page at the question, contract or step its key names, or
-  // at its top. A failed report is dropped; the notice stays in the stack until it ends.
+  // openNotice lands on what a notice names. An epic moves the cursor to its entry, wherever the list holds it, and
+  // lands its page on the block the notice names. A pane or a session moves the cursor to its row or step, when the list
+  // shows it. A design opens the design's page at the question, contract or step its key names, or at its top.
   const openNotice = navigated((notice: NoticeFields) => {
-    markNoticeSeen(notice);
     const design = notice.key?.design ?? "";
     if (design !== "") {
       openRecordDesign(design, designAnchorOf(notice.key));
@@ -3911,19 +3959,20 @@ export function App({
               expandInbox();
               openSearchField("");
             }}
-            unread={noticeLog.unread}
+            unread={unreadCount(alerts)}
             onNotices={() => setNoticesOpen(true)}
             onKeys={() => setHelpOpen(true)}
           />
         )}
-        {notices.length > 0 && (
+        {stacked.length > 0 && (
           <NoticeStack
-            notices={notices}
+            notices={stacked}
             head={(notice) => noticeHead(notice, tree, shownRows)}
             age={noticeAgeOf}
             act={(notice) => noticeAct(notice, shownRows)}
             bringBackRow={(notice) => bringBackRowOf(notice, shownRows)}
             onOpen={(notice) => {
+              seenUnder(notice.key);
               setNoticesOpen(false);
               openNotice(notice);
             }}
@@ -3936,22 +3985,24 @@ export function App({
                 changed: row.changed,
               })
             }
-            onRead={markNoticeSeen}
+            onRead={(notice) => seenUnder(notice.key)}
             onMore={() => setNoticesOpen(true)}
+            onDrawn={onDrawn}
           />
         )}
         {noticesOpen && (
           <NoticeCentre
-            rows={noticeLog.rows}
-            failed={noticeLog.failed}
+            rows={alertRows}
+            failed={alertsFailed}
             head={(row) => noticeHead(row, tree, shownRows)}
             now={now}
             narrow={!wide}
             onOpen={(row) => {
+              seenUnder(row.key);
               setNoticesOpen(false);
               openNotice(row);
             }}
-            onReadAll={markAllNoticesRead}
+            onReadAll={() => onAlertsSeen(unseenIds(alerts), false)}
             onClose={() => setNoticesOpen(false)}
           />
         )}
@@ -3976,7 +4027,7 @@ export function App({
             onView={openView}
             onRetry={onRetry}
             onNew={() => openStarter()}
-            unread={noticeLog.unread}
+            unread={unreadCount(alerts)}
             onNotices={() => setNoticesOpen(true)}
             onHosts={openHosts}
             onKeys={() => setHelpOpen(true)}

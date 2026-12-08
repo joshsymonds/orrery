@@ -10,7 +10,8 @@ import com.connectrpc.ServerOnlyStreamInterface
 
 /**
  *  Notices streams the notices open web pages show in-app, takes the page's word that the owner opened one, lists the
- *  notice history and marks it read. serve forwards every call to orreryd.
+ *  notice history and marks it read. serve no longer serves these calls: each answers as a path serve never served
+ *  does. They stay declared here, because the phone app's client still calls them.
  */
 public interface NoticesClientInterface {
   /**

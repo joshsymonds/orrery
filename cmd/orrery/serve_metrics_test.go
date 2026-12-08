@@ -32,12 +32,16 @@ func TestServeMetricsListenScrapesConnectSeries(t *testing.T) {
 
 	state := t.TempDir()
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
-	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}}
+	dbPath := serveStoreSeeded(t, getenv)
+	daemon := serveSessionSocket(t, func(mux *http.ServeMux) { mountServeDevices(mux, dbPath) })
+	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr, metricsAddr := serveStartWithMetrics(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
+	registerServeDevice(ctx, t, addr)
 
-	// The call answers unavailable with no daemon behind serve. The series counts the call whatever its answer.
+	// The session socket serves no Pools, so the call answers with an error. The series counts the call whatever its
+	// answer.
 	httpClient := &http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}
 	_, _ = orreryv1connect.NewPoolsClient(httpClient, "http://"+addr).Status(
 		ctx, connect.NewRequest(&orreryv1.PoolsStatusRequest{}))

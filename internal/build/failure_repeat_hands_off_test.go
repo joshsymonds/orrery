@@ -210,14 +210,14 @@ func TestFailureRepeatHandsOffGreenNotMetRepeatParks(t *testing.T) {
 	logs := repeatUseLogs(f)
 	repeatRoles(f)
 	f.setGreen(1, evidence.VerdictFails)
-	logs[passRunID(StageGreen, 1)] = testOutput("TestLedgerBalances", "0.03")
+	logs[f.runID(StageGreen, 1, 0)] = testOutput("TestLedgerBalances", "0.03")
 	before := len(f.steps.starts)
 	f.pass()
 	f.pass()
 	repeatTurnStarted(f, before)
 	ladderNextTry(f, writerImplementer)
 	f.setGreen(2, evidence.VerdictFails)
-	logs[passRunID(StageGreen, 2)] = testOutput("TestLedgerBalances", "7.41")
+	logs[f.runID(StageGreen, 2, 0)] = testOutput("TestLedgerBalances", "7.41")
 	before = len(f.steps.starts)
 	f.pass()
 	f.pass()
@@ -257,7 +257,7 @@ func TestFailureRepeatHandsOffConfirmedFindingRepeatParks(t *testing.T) {
 func repeatFindingAgain(f *passFixture, attempt int64, result string) {
 	f.t.Helper()
 	to := store.TaskBuild{
-		Stage: StageVerify, Base: f.base, Attempt: attempt, Revision: f.base, GreenRun: passRunID(StageGreen, 1),
+		Stage: StageVerify, Base: f.base, Attempt: attempt, Revision: f.base, GreenRun: f.runID(StageGreen, 1, 0),
 	}
 	review := store.TaskReview{
 		Attempt: attempt, Position: 0, Gate: "review", Step: passStep(StageReview, attempt, 0), Verdict: verdictFails,

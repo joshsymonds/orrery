@@ -109,6 +109,8 @@ type EpicRow struct {
 	ReleaseTag string
 	Report     EpicReport
 	Workflow   EpicWorkflow
+	// Landing is the time the epic landed: it reached a shipped phase. It is the zero time until the epic has landed.
+	Landing time.Time
 
 	Failures     []EpicFailure
 	Additions    []EpicAddition
@@ -1407,6 +1409,7 @@ func epicHeadOf(head sqlcgen.Epic) EpicRow {
 		Steerer:      head.Steerer,
 		Host:         head.Host,
 		ReleaseTag:   head.ReleaseTag,
+		Landing:      landingOf(head.Landing),
 		Workflow: EpicWorkflow{
 			Name: head.Workflow, Text: head.WorkflowText, SHA256: head.WorkflowSha256,
 		},

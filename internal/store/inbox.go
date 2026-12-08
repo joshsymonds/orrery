@@ -97,9 +97,7 @@ func (s *Store) QueueWorkSettling(
 			if resultErr != nil {
 				return fmt.Errorf("result of superseded item %d: %w", superseded, resultErr)
 			}
-			if _, settleErr := queries.SettleInboxItem(ctx, sqlcgen.SettleInboxItemParams{
-				Settled: now.Unix(), Result: result, Host: host, ID: superseded,
-			}); settleErr != nil {
+			if _, settleErr := settleInboxItem(ctx, queries, host, superseded, result, now); settleErr != nil {
 				return fmt.Errorf("settle superseded item %d: %w", superseded, settleErr)
 			}
 		}
@@ -109,6 +107,124 @@ func (s *Store) QueueWorkSettling(
 		return 0, fmt.Errorf("queue work for %s superseding %v: %w", host, supersedes, err)
 	}
 	return id, nil
+}
+
+// ErrUnknownMessage reports a QueueMessageWork for a client message that no client_messages row holds. A refused queue
+// writes nothing.
+var ErrUnknownMessage = errors.New("unknown client message")
+
+// MessageSend is the pane send that a send_text Work of a client message records: the pane it is sent to, its text, and
+// the client that sent it.
+type MessageSend struct {
+	Pane, Text, Client string
+}
+
+// QueueMessageWork queues work of kind for host as the Work of the client message message, in one write. It adds the item
+// to host's inbox, untaken and unsettled as QueueWork's item is, sets the message's work to the item's id, and, when send is
+// not nil, records send as a pane send to host at now, with its message set to message. A message whose work is already set
+// queues nothing: it returns the id that is set, with queued false, however often the message is sent. It returns an error
+// that matches ErrUnknownMessage when no client message holds message, and one that matches ErrEmptyPaneSend when send, or
+// host, names an empty pane, text or client. A refused queue writes nothing.
+func (s *Store) QueueMessageWork(
+	ctx context.Context,
+	message, host string,
+	kind fleetv1.WorkKind,
+	work []byte,
+	now time.Time,
+	send *MessageSend,
+) (int64, bool, error) {
+	if err := checkMessageSend(host, send); err != nil {
+		return 0, false, fmt.Errorf("send of message %s to %s: %w", message, host, err)
+	}
+	var id int64
+	queued := false
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		row, getErr := queries.GetClientMessage(ctx, message)
+		if errors.Is(getErr, sql.ErrNoRows) {
+			return fmt.Errorf("message %s: %w", message, ErrUnknownMessage)
+		}
+		if getErr != nil {
+			return fmt.Errorf("read message %s: %w", message, getErr)
+		}
+		set, isSet, workErr := setWorkOf(row)
+		if workErr != nil {
+			return fmt.Errorf("work of message %s: %w", message, workErr)
+		}
+		if isSet {
+			id = set
+			return nil
+		}
+		itemID, insertErr := queries.InsertInboxItem(ctx, insertInboxParams(host, kind, WorkOwner{}, work, now))
+		if insertErr != nil {
+			return fmt.Errorf("insert inbox item: %w", insertErr)
+		}
+		if setErr := queries.SetClientMessageWork(ctx, sqlcgen.SetClientMessageWorkParams{
+			Work: itemID, ID: message,
+		}); setErr != nil {
+			return fmt.Errorf("set work of message %s: %w", message, setErr)
+		}
+		if send != nil {
+			if sendErr := insertMessageSend(ctx, queries, message, host, send, now); sendErr != nil {
+				return sendErr
+			}
+		}
+		id, queued = itemID, true
+		return nil
+	})
+	if err != nil {
+		return 0, false, fmt.Errorf("queue work of message %s for %s: %w", message, host, err)
+	}
+	return id, queued, nil
+}
+
+// checkMessageSend returns an ErrEmptyPaneSend error when send is not nil and names an empty host, pane, text or client.
+func checkMessageSend(host string, send *MessageSend) error {
+	if send != nil && (host == "" || send.Pane == "" || send.Text == "" || send.Client == "") {
+		return ErrEmptyPaneSend
+	}
+	return nil
+}
+
+// setWorkOf returns the inbox item that the client message row names as its work, and whether it names one.
+func setWorkOf(row sqlcgen.ClientMessage) (int64, bool, error) {
+	if row.Work == nil {
+		return 0, false, nil
+	}
+	id, ok := row.Work.(int64)
+	if !ok {
+		return 0, false, fmt.Errorf("work holds %T, want int64", row.Work)
+	}
+	return id, true, nil
+}
+
+// insertMessageSend records send as a pane send to host at now, with its message set to message, in the write queries runs in.
+func insertMessageSend(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	message, host string,
+	send *MessageSend,
+	now time.Time,
+) error {
+	if err := queries.InsertMessagePaneSend(ctx, sqlcgen.InsertMessagePaneSendParams{
+		Host: host, Pane: send.Pane, Text: capText(send.Text, maxPaneSendText),
+		Client: capText(send.Client, maxPaneSendClient), At: now.Unix(), Message: message,
+	}); err != nil {
+		return fmt.Errorf("record send of message %s to pane %s: %w", message, send.Pane, err)
+	}
+	return nil
+}
+
+// MessageOfWork returns the id of the client message whose work is the inbox item id, and whether a message's work is that
+// item. It reads on the store's read connection.
+func (s *Store) MessageOfWork(ctx context.Context, id int64) (string, bool, error) {
+	message, err := sqlcgen.New(s.read).GetClientMessageOfWork(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read the message of work %d: %w", id, err)
+	}
+	return message, true, nil
 }
 
 // insertInboxParams returns the row of an inbox item of host, of kind and owned by owner, queued at now. The owner's
@@ -175,24 +291,145 @@ func (s *Store) MarkTaken(ctx context.Context, host string, id int64, now time.T
 	return nil
 }
 
-// SettleWork records result as the Result of item id in host's inbox, settled at now. The bool reports whether this
-// call settled the item: it is false when the item was already settled or host does not hold it.
-func (s *Store) SettleWork(ctx context.Context, host string, id int64, result []byte, now time.Time) (bool, error) {
-	var rows int64
+// ClaimWork marks taken at now each of ids that host holds untaken and unsettled, in one write, and returns each of ids
+// that host still holds unsettled, in id order. Each item is read inside that write, as it stands there, so a cursor
+// whose work was replaced before the claim comes back with its newest body. An id that host has settled, or does not
+// hold, is left out. It writes nothing when ids is empty.
+func (s *Store) ClaimWork(ctx context.Context, host string, ids []int64, now time.Time) ([]InboxItem, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	sorted := slices.Compact(slices.Sorted(slices.Values(ids)))
+	var items []InboxItem
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
-		var settleErr error
-		rows, settleErr = queries.SettleInboxItem(ctx, sqlcgen.SettleInboxItemParams{
-			Settled: now.Unix(), Result: result, Host: host, ID: id,
-		})
-		if settleErr != nil {
-			return fmt.Errorf("settle inbox item: %w", settleErr)
+		for _, id := range sorted {
+			if claimErr := queries.ClaimInboxItem(ctx, sqlcgen.ClaimInboxItemParams{
+				Taken: now.Unix(), Host: host, ID: id,
+			}); claimErr != nil {
+				return fmt.Errorf("claim inbox item %d: %w", id, claimErr)
+			}
+			row, readErr := queries.GetInboxItem(ctx, sqlcgen.GetInboxItemParams{Host: host, ID: id})
+			if errors.Is(readErr, sql.ErrNoRows) {
+				continue
+			}
+			if readErr != nil {
+				return fmt.Errorf("read inbox item %d: %w", id, readErr)
+			}
+			item, convErr := inboxItemOf(row)
+			if convErr != nil {
+				return fmt.Errorf("read inbox item %d: %w", id, convErr)
+			}
+			if item.Settled.IsZero() {
+				items = append(items, item)
+			}
 		}
 		return nil
 	})
 	if err != nil {
+		return nil, fmt.Errorf("claim %d work items of %s: %w", len(ids), host, err)
+	}
+	return items, nil
+}
+
+// SettleWork records result as the Result of item id in host's inbox, settled at now. A git or file item is deleted in
+// the same write rather than kept (see settleInboxItem). The bool reports whether this call settled the item: it is false
+// when the item was already settled or host does not hold it.
+func (s *Store) SettleWork(ctx context.Context, host string, id int64, result []byte, now time.Time) (bool, error) {
+	var settled bool
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var settleErr error
+		settled, settleErr = settleInboxItem(ctx, queries, host, id, result, now)
+		return settleErr
+	})
+	if err != nil {
 		return false, fmt.Errorf("settle work %d of %s: %w", id, host, err)
 	}
+	return settled, nil
+}
+
+// settleInboxItem settles item id of host with result, at settled, in the write queries runs in, and reports whether this
+// call settled it. A git or file item is deleted instead of settled: its Result is handed on from memory, and nothing reads
+// the row after it settles, so keeping it would only leave it for the retention prune. The delete is in the same write, and
+// it leaves a settled item alone, as the settle does. Every other item is settled and kept for the prune.
+func settleInboxItem(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	host string,
+	id int64,
+	result []byte,
+	settled time.Time,
+) (bool, error) {
+	cleared, err := queries.DeleteClearedInboxItem(ctx, sqlcgen.DeleteClearedInboxItemParams{
+		Host: host, ID: id,
+		GitKind:  int64(fleetv1.WorkKind_WORK_KIND_GIT),
+		FileKind: int64(fleetv1.WorkKind_WORK_KIND_FILE),
+	})
+	if err != nil {
+		return false, fmt.Errorf("clear inbox item: %w", err)
+	}
+	if cleared > 0 {
+		return true, nil
+	}
+	rows, err := queries.SettleInboxItem(ctx, sqlcgen.SettleInboxItemParams{
+		Settled: settled.Unix(), Result: result, Host: host, ID: id,
+	})
+	if err != nil {
+		return false, fmt.Errorf("settle inbox item: %w", err)
+	}
 	return rows > 0, nil
+}
+
+// Settle is one Result to record: Result is the marshaled orrery.fleet.v1.Result of item ID in host's inbox, and At
+// when it settles.
+type Settle struct {
+	Host   string
+	ID     int64
+	Result []byte
+	At     time.Time
+}
+
+// Settled is what SettleWorks did for one Settle. Item is the item as it was read before the settle, and the zero
+// Item when host holds no such item. Settled reports whether this settle settled it.
+type Settled struct {
+	Item    InboxItem
+	Settled bool
+}
+
+// SettleWorks records each of settles in one write, as SettleWork records one: each item host holds unsettled is
+// settled at its settle's time, and an item host has already settled, or does not hold, is left as it is. It returns
+// one Settled for each settle, in the order of settles.
+func (s *Store) SettleWorks(ctx context.Context, settles []Settle) ([]Settled, error) {
+	if len(settles) == 0 {
+		return nil, nil
+	}
+	var results []Settled
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		results = make([]Settled, 0, len(settles))
+		for _, settle := range settles {
+			row, readErr := queries.GetInboxItem(ctx, sqlcgen.GetInboxItemParams{Host: settle.Host, ID: settle.ID})
+			if errors.Is(readErr, sql.ErrNoRows) {
+				results = append(results, Settled{})
+				continue
+			}
+			if readErr != nil {
+				return fmt.Errorf("read inbox item %d of %s: %w", settle.ID, settle.Host, readErr)
+			}
+			item, convErr := inboxItemOf(row)
+			if convErr != nil {
+				return fmt.Errorf("read inbox item %d of %s: %w", settle.ID, settle.Host, convErr)
+			}
+			settled, settleErr := settleInboxItem(ctx, queries, settle.Host, settle.ID, settle.Result, settle.At)
+			if settleErr != nil {
+				return fmt.Errorf("settle inbox item %d of %s: %w", settle.ID, settle.Host, settleErr)
+			}
+			results = append(results, Settled{Item: item, Settled: settled})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("settle %d work items: %w", len(settles), err)
+	}
+	return results, nil
 }
 
 // PutCursor stores work, a cursor Work, in host's inbox for the follow named follow, queued at now. It replaces in place the

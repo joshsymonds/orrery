@@ -5,11 +5,12 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
+import { emptyBook, listAlerts } from "./alertbook";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
 import { EpicSchema, EpicStepSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
-import { type InAppNotice, InAppNoticeSchema, NoticeKeySchema } from "./gen/orrery/v1/notice_pb";
+import { type Alert, AlertSchema } from "./gen/orrery/v1/inbox_pb";
 import { type Address, formatAddress } from "./router";
 import type { Row } from "./rows";
 import { mockTimers } from "./testclock";
@@ -29,12 +30,12 @@ type Clients = ReturnType<typeof createClients>;
 // Report is one address App reported: its hash, and whether it pushed or replaced the entry it shows.
 type Report = [string, "push" | "replace"];
 
-// Setup is what one test renders App over: the rows and epics the poll holds, the notices, the conversation the reader
-// streams, and the address the prop holds.
+// Setup is what one test renders App over: the rows and epics the poll holds, the alerts the page holds, the conversation
+// the reader streams, and the address the prop holds.
 interface Setup {
   rows?: Row[];
   epics?: EpicsView;
-  notices?: InAppNotice[];
+  alerts?: Alert[];
   items?: object[];
   address?: Address;
   // width is the window's width: the wide window unless the test runs narrow.
@@ -199,7 +200,7 @@ function show(container: HTMLElement, clients: Clients, setup: Setup, reports: R
         now={now}
         clients={clients}
         epics={setup.epics}
-        notices={setup.notices}
+        alerts={listAlerts(emptyBook, setup.alerts ?? [])}
         address={setup.address}
         onAddress={(address, mode) => {
           reports.push([formatAddress(address), mode]);
@@ -354,9 +355,10 @@ test("HashRoute: a notice pushes the address of its row, and the first cursor ke
     t,
     {
       rows: historyRows(),
-      notices: [
-        create(InAppNoticeSchema, {
-          key: create(NoticeKeySchema, { session: "s1" }),
+      alerts: [
+        create(AlertSchema, {
+          id: "auth",
+          key: "session:s1",
           state: "open",
           title: "auth work needs you",
           body: "",

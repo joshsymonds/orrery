@@ -561,7 +561,9 @@ func nodeSends(
 		}
 		sends := make([]conversation.Send, 0, len(resp.Msg.GetSends()))
 		for _, send := range resp.Msg.GetSends() {
-			sends = append(sends, conversation.Send{Text: send.GetText(), Client: send.GetClient(), At: send.GetAt()})
+			sends = append(sends, conversation.Send{
+				Text: send.GetText(), Client: send.GetClient(), At: send.GetAt(), Message: send.GetMessage(),
+			})
 		}
 		return sends, nil
 	}

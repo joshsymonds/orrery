@@ -34,21 +34,26 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.ConversationAck
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
+import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
 import io.github.joshsymonds.orrery.ui.theme.spec
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -215,6 +220,7 @@ internal fun SessionScreen(
     var headNote by remember(sessionId) { mutableStateOf("") }
     var nowSeconds by remember { mutableLongStateOf(clock()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val streams = LocalLiveStreams.current
     val scope = rememberCoroutineScope()
     val sender = remember(sessionId) { SessionSender(client, sessionId) }
     val stepCalls = remember(sessionId) { StepCalls(client, sessionId) }
@@ -234,7 +240,7 @@ internal fun SessionScreen(
         }
     }
 
-    DisposableEffect(sessionId, lifecycle) {
+    DisposableEffect(sessionId, lifecycle, streams) {
         var stream: Job? = null
         var headPoll: Job? = null
         val observer = LifecycleEventObserver { _, event ->
@@ -246,6 +252,10 @@ internal fun SessionScreen(
                                 client.watchSession(sessionId, after = streamed?.seq ?: 0L) { delta ->
                                     val next = streamed.applyDelta(delta)
                                     streamed = next
+                                    // The position the stream now holds, which the live streams ack, named by the session.
+                                    streams?.conversationRead(
+                                        ConversationAck(pane = "", host = "", session = sessionId, transcript = next.transcript, seq = next.seq),
+                                    )
                                     // Forgotten here, in the write that holds the delta, so a prompt the stream trims later cannot bring it back.
                                     sentTexts = unsentTexts(sentTexts, next.conversation.items, next.queued)
                                     seenAtOpen = seenAtOpen ?: next.pane?.seen
@@ -604,6 +614,33 @@ internal fun SessionScreen(
                             open = running?.id,
                             onOpen = openActivity,
                         )
+                        // Sends the dock's text; [given] is a kept reply's id, or null for the sender to name one.
+                        val sendDraft: (String, String?) -> SentMessage = { text, given ->
+                            val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
+                            val after = held?.conversation?.items?.lastOrNull()
+                            val answer = if (step != null) {
+                                stepCalls.nudge(sent)
+                                scope.launch { sentTexts = sentTexts + SentText(sent, after) }
+                                // A nudge names no message id, so the dock watches no receipts for it.
+                                SentMessage(id = "", queued = false)
+                            } else {
+                                sendToSession(
+                                    sender = sender,
+                                    client = client,
+                                    scope = scope,
+                                    text = sent,
+                                    id = given,
+                                    show = { promptId ->
+                                        scope.launch { sentTexts = sentTexts + SentText(sent, after, promptId) }
+                                    },
+                                    hide = { promptId ->
+                                        scope.launch { sentTexts = sentTexts.filterNot { it.promptId == promptId } }
+                                    },
+                                )
+                            }
+                            if (about != null) onClearAbout()
+                            answer
+                        }
                         Dock(
                             facts = dockFactsOf(
                                 kind = if (step != null) DockKind.STEP else DockKind.SESSION,
@@ -616,19 +653,8 @@ internal fun SessionScreen(
                             nowSeconds = nowSeconds,
                             client = client,
                             draft = draft,
-                            send = { text ->
-                                val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
-                                val after = held?.conversation?.items?.lastOrNull()
-                                val promptId = if (step != null) {
-                                    stepCalls.nudge(sent)
-                                    ""
-                                } else {
-                                    sender.send(sent)
-                                }
-                                scope.launch { sentTexts = sentTexts + SentText(sent, after, promptId) }
-                                if (about != null) onClearAbout()
-                                false
-                            },
+                            send = { text -> sendDraft(text, null) },
+                            sendWithId = { text, id -> sendDraft(text, id) },
                             sessionId = sessionId,
                             queued = held?.queued.orEmpty(),
                             pending = held?.pending.orEmpty(),
@@ -643,6 +669,40 @@ internal fun SessionScreen(
         }
         usage.SheetIfOpen()
     }
+}
+
+/**
+ * Sends [text] to the session as a prompt through [sender], under [id] when a kept reply names it. [show] hears the prompt
+ * id before the send goes out, so the message shows as sending from then; [hide] hears the id again when the message is
+ * taken back, which is when the send fails, now or in a receipt the message gets after it. The receipts after the send
+ * are watched in [scope]. A failure is rethrown, so the dock keeps the draft and shows it.
+ */
+private fun sendToSession(
+    sender: SessionSender,
+    client: OrreryClient,
+    scope: CoroutineScope,
+    text: String,
+    id: String?,
+    show: (String) -> Unit,
+    hide: (String) -> Unit,
+): SentMessage {
+    var promptId = ""
+    val sent = try {
+        sender.send(text, id) { announced ->
+            promptId = announced
+            show(announced)
+        }
+    } catch (error: IOException) {
+        hide(promptId)
+        throw error
+    }
+    // Taken now, so the watch hears only the receipts the message gets after this send.
+    val later = client.receipts.laterReceipts(sent.id)
+    scope.launch {
+        val final = later.first { it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED }
+        if (final.state == ReceiptState.FAILED) hide(sent.id)
+    }
+    return sent
 }
 
 // Whether the sheet last open on a conversation's screen was a running thing's.

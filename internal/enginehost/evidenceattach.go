@@ -114,7 +114,8 @@ func (e *Evidence) attachRuns(ctx context.Context, briefs []string) ([]store.Evi
 }
 
 // attachCheck refuses an attach of capture to runs, which belong to one epic, unless the caller is that epic's running
-// gatherer and the capture is one that answers them: of the epic's repository, and at the commit each run is at. The
+// gatherer and the capture is one that answers them: of the epic's repository, at the commit each run is at, and on the host
+// each run runs on, since a capture is shared only by briefs on its host. The
 // capture may be ended or still running. It returns the repository of the epic.
 func (e *Evidence) attachCheck(
 	ctx context.Context, caller, capture string, runs []store.EvidenceRun,
@@ -140,10 +141,24 @@ func (e *Evidence) attachCheck(
 	case stored.Repository != row.Repository:
 		return "", attachRefused(fmt.Sprintf("capture %s belongs to another repository than epic %s", capture, epic))
 	}
+	storedHost, err := recordName(ctx, e.store, epic, stored.Host)
+	if err != nil {
+		return "", fmt.Errorf("attach evidence: capture %s: %w", capture, err)
+	}
 	for _, run := range runs {
 		if run.Revision != stored.Commit {
 			return "", attachRefused(fmt.Sprintf(
 				"brief %s is at commit %s, and capture %s is at %s", run.ID, run.Revision, capture, stored.Commit,
+			))
+		}
+		host, hostErr := runHostName(ctx, e.store, e.controller, epic, run.Spec)
+		if hostErr != nil {
+			return "", fmt.Errorf("attach evidence: brief %s: %w", run.ID, hostErr)
+		}
+		if host != storedHost {
+			return "", attachRefused(fmt.Sprintf(
+				"brief %s runs on host %s, and capture %s on host %s: a capture is shared only by briefs on its host",
+				run.ID, host, capture, storedHost,
 			))
 		}
 	}
@@ -165,22 +180,12 @@ func (e *Evidence) judgeAttached(ctx context.Context, repo string, attached []st
 	return nil
 }
 
-// driveAttached gives run its verdict in the background, as start drives a new run: under the cancel Close calls, and
-// finished once its drive returns. run is a judging run a capture was attached to. It returns an error when the runner is
-// closed.
+// driveAttached gives run its verdict in the background, as driveOnce drives a run. run is a judging run a capture was
+// attached to. A run whose drive is under way already, as one the stall check took up between the attach's write and this
+// call, keeps that drive, and no second judge starts. It returns an error when the runner is closed.
 func (e *Evidence) driveAttached(ctx context.Context, repo string, run store.EvidenceRun) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.closed {
-		return errEvidenceClosed
-	}
-	driveCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	e.cancels[run.ID] = cancel
-	e.drives.Go(func() {
-		e.judgeRun(driveCtx, repo, run)
-		e.finish(run.ID)
-	})
-	return nil
+	_, err := e.driveOnce(ctx, run.ID, func(driveCtx context.Context) { e.judgeRun(driveCtx, repo, run) })
+	return err
 }
 
 // attachRefused returns the refusal of an attach request for reason, which matches ErrAttachRefused.

@@ -23,6 +23,11 @@ const orphanedCallDetail = "orreryd stopped while the call was under way"
 // lost with orreryd, so the next pass reads again (see SettleOwned).
 const readAnswerLostDetail = "orreryd restarted before the read's answer arrived, so the read runs again"
 
+// lateResultReason is why SettleOwned wakes the epic of a Result whose call had already ended: the call's outcome was
+// recorded without the Result, so the Result is not applied to it, and the epic is decided again from the store.
+const lateResultReason = "the call had ended before this Result of a Work it owns came, so the Result is not applied " +
+	"to the call, and the epic is decided again from the store, which takes up again any work the Result leaves undone"
+
 // errRunnerStopped is the cause stopDrives cancels a drive's work with. A drive whose work returns with it as the cause
 // ends its call failed with orphanedCallDetail.
 var errRunnerStopped = errors.New("the interpreter stopped")
@@ -263,34 +268,62 @@ func (r *Runner) endOrphanedCalls(ctx context.Context) {
 	}
 }
 
-// SettleOwned settles the host call that owner names with result, a Result that settled a Work the call owns after the
-// call's drive went away (see fleetctl.Config.Owned). A drive goes away when orreryd restarts while its Work is under
-// way, since the goroutine that waited for the Result did not survive, so the Result is what ends the call. A call that
-// is not under way, or whose drive is under way in this process, is left alone: that drive's goroutine ends its own
-// call when its work returns. Any other call ends as ownedCallEnd says, and its epic is woken, so the next pass decides
-// the epic again.
+// SettleOwned settles the host call that owner names with result, a Result that settled a Work the call owns while no
+// caller in this process waited for it (see fleetctl.Config.Owned). A drive goes away when orreryd restarts while its Work
+// is under way, since the goroutine that waited for the Result did not survive, so the Result is what ends the call: a call
+// under way whose drive is not under way in this process ends as ownedCallEnd says, and its epic is woken, so the next pass
+// decides the epic again. A call under way whose drive is under way in this process is left to that drive, which stopped
+// waiting for the Work and ends its own call when its work returns; the Result is logged. A Result for a call that is not
+// under way, which ended before the Result came, or that the store does not hold, is a late Result (settleLate).
 func (r *Runner) SettleOwned(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result) {
 	r.mu.Lock()
 	_, alive := r.drives[owner.Epic]
 	r.mu.Unlock()
-	if alive {
-		return
-	}
 	call, open, err := r.store.OpenHostCall(ctx, owner.Epic)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "read the host call of a settled work", "epic", owner.Epic, "err", err)
 		return
 	}
-	if !open || call.Seq != owner.Seq {
-		r.logger.InfoContext(ctx, "result for a host call that is not under way", "epic", owner.Epic, "seq", owner.Seq)
-		return
+	switch {
+	case !open || call.Seq != owner.Seq:
+		r.settleLate(ctx, owner, result)
+	case alive:
+		r.logger.InfoContext(ctx, "result for a Work the drive under way stopped waiting for; the drive ends its call",
+			"epic", owner.Epic, "seq", owner.Seq, "ok", result.GetOk(), "detail", result.GetDetail())
+	default:
+		if err = r.store.EndHostCall(ctx, owner.Epic, owner.Seq, ownedCallEnd(call, result), r.now()); err != nil {
+			r.logger.ErrorContext(
+				ctx, "end the host call of a settled work", "epic", owner.Epic, "seq", owner.Seq, "err", err,
+			)
+			return
+		}
+		r.Wake([]string{owner.Epic})
 	}
-	if err = r.store.EndHostCall(ctx, owner.Epic, owner.Seq, ownedCallEnd(call, result), r.now()); err != nil {
-		r.logger.ErrorContext(
-			ctx, "end the host call of a settled work", "epic", owner.Epic, "seq", owner.Seq, "err", err,
-		)
-		return
+}
+
+// settleLate takes result, the Result of a Work that the host call owner names owns, which came after that call ended. The
+// call's outcome was recorded without it and the epic was decided on that outcome, so the Result is not applied to the
+// call: the Work's caller had stopped waiting for it, as a drive's work does when it gives up on a host call and ends its
+// call failed, or the Work was queued after the call ended by work the drive started that outlived it, such as a step's,
+// whose own caller took its outcome. What the Work did on the host may still matter to the epic, so the epic is woken and
+// decided again from the store, which retries the work its next pass finds undone, as it does after a failed call. A wake
+// that comes while another drive of the epic is under way waits for that drive to end (see takeWoken). The Result, the
+// call it names, as the store holds it, and lateResultReason are logged.
+func (r *Runner) settleLate(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result) {
+	attrs := []any{
+		"epic", owner.Epic, "seq", owner.Seq, "ok", result.GetOk(), "detail", result.GetDetail(),
+		"reason", lateResultReason,
 	}
+	call, found, err := r.store.HostCall(ctx, owner.Epic, owner.Seq)
+	switch {
+	case err != nil:
+		attrs = append(attrs, "call_err", err)
+	case !found:
+		attrs = append(attrs, "call", "none stored")
+	default:
+		attrs = append(attrs, "call", call.Call, "outcome", call.Outcome, "call_detail", call.Detail)
+	}
+	r.logger.InfoContext(ctx, "result for a host call that had ended; its epic is decided again", attrs...)
 	r.Wake([]string{owner.Epic})
 }
 

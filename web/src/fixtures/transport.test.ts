@@ -20,7 +20,7 @@ import {
   EpicsRetryResponseSchema,
   EpicsStopResponseSchema,
 } from "../gen/orrery/v1/epics_pb";
-import { NoticesReadAllResponseSchema, NoticesSeenResponseSchema, NoticesWatchResponseSchema } from "../gen/orrery/v1/notice_pb";
+import { InboxAckResponseSchema } from "../gen/orrery/v1/inbox_pb";
 import {
   AskResponseSchema,
   HostStatusResponseSchema,
@@ -34,7 +34,7 @@ import { assertNone, installTestDom, removeTestDom, teardownOnce } from "../test
 import { loadRows } from "../load";
 import { turn, until } from "../testwait";
 import { at } from "./clock";
-import { epicScenarios, noNoticeSlices, noticeStackSlices, shippedSlices } from "./slices";
+import { epicScenarios, noticeStackSlices, shippedSlices } from "./slices";
 import { createFixtureTransport } from "./transport";
 
 // wideWidth is the window width the stories draw at unless one names its own. It is past the 760px the wide layout starts
@@ -550,88 +550,63 @@ test("FixtureTransport: an open session stream sends the interrupt's then frame 
   assert.equal(await after.then(() => "ended", () => "aborted"), "aborted", "the abort ends the wait");
 });
 
-test("FixtureTransport answers Notices.List with the shipped history, newest first, each row with its fields set", async () => {
+test("FixtureInbox: List answers the open alerts", async () => {
   const fixture = createFixtureTransport();
-  const list = await fixture.clients.notices.list({});
-  const rows = list.notices.map((notice) => [
-    notice.key?.session || notice.key?.epic || notice.key?.alert,
-    notice.title,
-    notice.state,
-    notice.time,
-    notice.read,
-  ]);
-  assert.deepEqual(rows, [
-    ["sess-beacon-12", "tidepool · session sess-bea", "waiting", at("@14:41"), false],
-    ["lighthouse/rota-export", "lighthouse/rota-export", "waiting", at("@14:39"), false],
-    ["orrery/holder-scopes", "orrery/holder-scopes", "waiting", at("@09:52"), true],
-    ["tidepool/offline-tables", "tidepool/offline-tables", "waiting", at("@09:31"), true],
-    ["disk-full", "disk nearly full", "failed", at("@08:47"), true],
-    ["8b0e5d21-6c4a-4f19-a7e3-2d9c1b5f0a47", "orchard · session 8b0e5d21", "done", at("@-1d 18:20"), true],
-    ["c41f9a07-2e8b-4d63-9a15-7f0b3e6c2d98", "kelp · session c41f9a07", "failed", at("@-1d 16:02"), true],
-  ]);
-  assert.ok(
-    list.notices.every((notice) => notice.body !== ""),
-    "every notice has its body",
+  const list = await fixture.clients.inbox.list({});
+  assert.deepEqual(
+    list.alerts.map((alert) => [alert.id, alert.key, alert.title, alert.block, alert.time, alert.seen]),
+    [
+      ["n-fixture-6", "epic:lighthouse/rota-export", "lighthouse/rota-export", "question", at("@14:39"), 0n],
+      ["n-fixture-7", "session:sess-beacon-12", "tidepool · session sess-bea", "", at("@14:41"), 0n],
+    ],
+    "the two notices the history leaves unread are the open alerts, oldest first",
   );
-  const [, rota, holder, offline] = list.notices;
-  assert.deepEqual([rota.block?.kind, rota.block?.ref], ["question", "Q1"], "rota-export opens on its question Q1");
-  assert.deepEqual([holder.block?.kind, holder.block?.ref], ["report", ""], "holder-scopes opens on its report");
-  assert.deepEqual([offline.block?.kind, offline.block?.ref], ["release_step", "2"], "offline-tables opens on release step 2");
   assert.deepEqual([...fixture.unserved], [], "the list is not recorded as unserved");
 });
 
-test("FixtureTransport sends no Notices.Watch change on the shipped slices, and the stream stays open until its call aborts", async () => {
+test("FixtureInbox: Take sends the alerts and the clears in seq order and stays open", async () => {
   const fixture = createFixtureTransport();
   const stream = new AbortController();
-  const changes = fixture.clients.notices.watch({}, { signal: stream.signal })[Symbol.asyncIterator]();
-  const first = changes.next();
-  assert.equal(await Promise.race([first.then(() => "sent"), turn().then(() => "held")]), "held", "the stream sends no change");
-  stream.abort();
-  assert.equal(await first.then(() => "ended", () => "aborted"), "aborted", "the abort ends the wait");
-  assert.deepEqual([...fixture.unserved], [], "the watch is not recorded as unserved");
-});
-
-test("FixtureTransport sends the five shown Notices.Watch changes of noticeStackSlices in order, then holds open", async () => {
-  const fixture = createFixtureTransport(noticeStackSlices);
-  const stream = new AbortController();
-  const changes = fixture.clients.notices.watch({}, { signal: stream.signal })[Symbol.asyncIterator]();
-  const titles: string[] = [];
-  for (let index = 0; index < 5; index++) {
-    const next = await changes.next();
-    assert.ok(!next.done, `change ${index + 1} is sent`);
-    const change = next.value.change;
-    assert.equal(change.case, "shown", `change ${index + 1} shows a notice`);
-    const shown = noticeStackSlices.noticesShowing[index];
-    assert.ok(
-      equals(NoticesWatchResponseSchema, next.value, create(NoticesWatchResponseSchema, { change: { case: "shown", value: shown } })),
-      `change ${index + 1} is the stack's notice ${index + 1}`,
-    );
-    titles.push(change.case === "shown" ? change.value.title : "");
+  const items = fixture.clients.inbox.take({ after: 4n }, { signal: stream.signal })[Symbol.asyncIterator]();
+  const sent: [bigint, string, string, string][] = [];
+  for (let index = 0; index < 12; index++) {
+    const next = await items.next();
+    assert.ok(!next.done, `item ${index + 1} is sent`);
+    const { seq, item } = next.value;
+    const id = item.case === "alert" || item.case === "cleared" ? item.value.id : "";
+    const reason = item.case === "cleared" ? item.value.reason : "";
+    sent.push([seq, item.case ?? "", id, reason]);
   }
   assert.deepEqual(
-    titles,
-    ["tidepool · session sess-bea", "lighthouse/rota-export", "orrery/holder-scopes", "tidepool/offline-tables", "disk nearly full"],
-    "the five notices are in the order the stack draws them",
+    sent,
+    [
+      [5n, "alert", "n-fixture-1", ""],
+      [6n, "alert", "n-fixture-2", ""],
+      [7n, "alert", "n-fixture-3", ""],
+      [8n, "alert", "n-fixture-4", ""],
+      [9n, "alert", "n-fixture-5", ""],
+      [10n, "alert", "n-fixture-6", ""],
+      [11n, "alert", "n-fixture-7", ""],
+      [12n, "cleared", "n-fixture-1", "seen"],
+      [13n, "cleared", "n-fixture-2", "seen"],
+      [14n, "cleared", "n-fixture-3", "seen"],
+      [15n, "cleared", "n-fixture-4", "seen"],
+      [16n, "cleared", "n-fixture-5", "seen"],
+    ],
+    "the seven alerts come first, then the five read ones cleared as seen, numbered from the request's after",
   );
-  const sixth = changes.next();
-  assert.equal(await Promise.race([sixth.then(() => "sent"), turn().then(() => "held")]), "held", "the stream sends no sixth change");
+  const next = items.next();
+  assert.equal(await Promise.race([next.then(() => "sent"), turn().then(() => "held")]), "held", "the stream sends nothing more");
   stream.abort();
-  assert.equal(await sixth.then(() => "ended", () => "aborted"), "aborted", "the abort ends the wait");
+  assert.equal(await next.then(() => "ended", () => "aborted"), "aborted", "the abort ends the wait");
+  assert.deepEqual([...fixture.unserved], [], "the take is not recorded as unserved");
 });
 
-test("FixtureTransport answers Notices.List on noNoticeSlices with no notice", async () => {
-  const fixture = createFixtureTransport(noNoticeSlices);
-  const list = await fixture.clients.notices.list({});
-  assert.deepEqual(list.notices, [], "the history is empty");
-});
-
-test("FixtureTransport absorbs Notices.Seen and Notices.ReadAll: each answers an empty message, and records no call", async () => {
+test("FixtureInbox: Ack is absorbed and records no refusal", async () => {
   const fixture = createFixtureTransport();
-  const seen = await fixture.clients.notices.seen({ key: { session: "sess-beacon-12" } });
-  assert.deepEqual(toJson(NoticesSeenResponseSchema, seen), {}, "Seen answers an empty message");
-  const readAll = await fixture.clients.notices.readAll({});
-  assert.deepEqual(toJson(NoticesReadAllResponseSchema, readAll), {}, "ReadAll answers an empty message");
-  assert.deepEqual([...fixture.unserved], [], "the writes are not recorded as unserved");
+  const ack = await fixture.clients.inbox.ack({ through: 7n });
+  assert.deepEqual(toJson(InboxAckResponseSchema, ack), {}, "Ack answers an empty message");
+  assert.deepEqual([...fixture.unserved], [], "the ack is not recorded as unserved");
 });
 
 test("FixtureTransport: app/inbox draws the inbox rows, with the fixture's proposed contract on its epic", (t) => {
@@ -1972,7 +1947,7 @@ test("FixtureTransport: page/epic-unavailable draws the could-not-read line with
 
 test("FixtureTransport: page/convo-notices draws the first three notices Watch shows, and 2 more in Notices, with no refusal", (t) => {
   mockTimers(t, ["setTimeout"]);
-  const bodies = noticeStackSlices.noticesShowing.slice(0, 3).map((notice) => notice.body.split("\n")[0]);
+  const bodies = noticeStackSlices.alerts.slice(0, 3).map((alert) => alert.body.split("\n")[0]);
   return withStory(
     t,
     Page["convo-notices"],
@@ -1982,7 +1957,7 @@ test("FixtureTransport: page/convo-notices draws the first three notices Watch s
     (root) => {
       assertNoFailure(root);
       const drawn = [...root.querySelectorAll(".notices .notice .b")].map((line) => line.textContent);
-      assert.deepEqual(drawn, bodies, "the stack draws the first three notices in the order Watch shows them");
+      assert.deepEqual(drawn, bodies, "the stack draws the first three notices in the order the inbox serves them");
     },
   );
 });
@@ -2035,7 +2010,7 @@ test("FixtureTransport: page/notices-centre draws the centre open over the page,
   return withStory(
     t,
     Page["notices-centre"],
-    (root) => root.querySelectorAll(".ncentre .notice").length === shippedSlices.noticeLog.length,
+    (root) => root.querySelectorAll(".ncentre .notice").length === shippedSlices.alerts.length,
     (root) => {
       assertNoFailure(root);
       assert.equal(root.querySelector(".ncentre")?.getAttribute("role"), "dialog", "the centre is the wide overlay");
@@ -2065,7 +2040,7 @@ test("FixtureTransport: page/notices-page at 412 wide draws the Notices page, wi
   return withStory(
     t,
     Page["notices-page"],
-    (root) => root.querySelectorAll('section[aria-label="notices"].flat .notice').length === shippedSlices.noticeLog.length,
+    (root) => root.querySelectorAll('section[aria-label="notices"].flat .notice').length === shippedSlices.alerts.length,
     (root) => {
       assertNoFailure(root);
     },

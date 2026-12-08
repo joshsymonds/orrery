@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import com.google.protobuf.MessageLite
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.RecordedRequest
@@ -25,12 +27,13 @@ import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
@@ -48,7 +51,6 @@ import org.robolectric.annotation.Config
 
 private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val SAY_PATH = "/orrery.v1.Control/Say"
 private const val SEEN_PATH = "/orrery.v1.Control/Seen"
 private const val FIXTURE_CHANGED = 4102444800L
 private const val FIXTURE_SEEN = 4102444900L
@@ -74,8 +76,14 @@ class SessionScreenTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
+
     private fun setScreen(server: FakeOrreryServer, step: StepMode? = null) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client, step = step) }
         }
@@ -154,6 +162,14 @@ class SessionScreenTest {
         val length = ByteBuffer.wrap(body, 1, 4).int
         return SessionsWatchConversationRequest.parseFrom(body.copyOfRange(5, 5 + length))
     }
+
+    private fun failedReceipt(message: ClientMessage, code: Code, reason: String): MessageReceiptProto =
+        MessageReceiptProto.newBuilder()
+            .setId(message.id)
+            .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
+            .setCode(code.codeName)
+            .setReason(reason)
+            .build()
 
     private fun setDraft(text: String) {
         composeRule.runOnUiThread { editField().setText(text) }
@@ -235,17 +251,16 @@ class SessionScreenTest {
     fun doneSessionHintsMessageAndSendPostsTheDraftAsAPrompt() {
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
-            server.respond(SAY_PATH, SayResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag("head"))
             assertEquals(MESSAGE_HINT, editField().hint.toString())
 
             setDraft(SYNTHETIC_DRAFT)
             composeRule.onNodeWithText("Send").performClick()
-            composeRule.awaitUntil { countPosts(server, SAY_PATH) == 1 }
+            composeRule.awaitUntil { inbox.sent.size == 1 }
 
-            val request = server.requests.single { it.rawPath == SAY_PATH }
-            val say = SayRequest.parseFrom(request.body)
+            val say = inbox.sent.single().say
             assertEquals(SESSION_ID, say.id)
             assertEquals(SYNTHETIC_DRAFT, say.text)
             assertTrue(say.promptId.isNotEmpty())
@@ -256,7 +271,7 @@ class SessionScreenTest {
     fun resourceExhaustedRefusalKeepsTheDraft() {
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
-            server.fail(SAY_PATH, Code.RESOURCE_EXHAUSTED, "synthetic request body over 1 MiB")
+            FakeInbox(server).answerSends { failedReceipt(it, Code.RESOURCE_EXHAUSTED, "synthetic request body over 1 MiB") }
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag("composer"))
 

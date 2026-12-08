@@ -16,7 +16,12 @@ import {
 import { createClients } from "../client";
 import { Contracts } from "../gen/orrery/v1/contracts_pb";
 import { Epics, EpicsContinueResponseSchema, EpicsGetResponseSchema, Evidence, Steps } from "../gen/orrery/v1/epics_pb";
-import { Notices, NoticesListResponseSchema, NoticesWatchResponseSchema } from "../gen/orrery/v1/notice_pb";
+import {
+  AlertClearedSchema,
+  Inbox,
+  InboxListResponseSchema,
+  InboxTakeResponseSchema,
+} from "../gen/orrery/v1/inbox_pb";
 import {
   AskResponseSchema,
   Control,
@@ -31,6 +36,7 @@ import {
 } from "../gen/orrery/v1/orrery_pb";
 import { accountsServe } from "./accounts";
 import { evidenceArtifactKey } from "./epics";
+import { magnumServe } from "./magnum";
 import { type Slices, shippedSlices } from "./slices";
 import { usageServe } from "./usage";
 
@@ -222,9 +228,15 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
   // The usage fake starts from the slices' readings and spend, and serves Usage from its own state.
   const usage = usageServe({ readings: slices.readings, spend: slices.spend });
 
+  // The Magnum fake answers from the committed fixtures, with no state of its own.
+  const magnum = magnumServe();
+
   const transport = createRouterTransport((router) => {
     accounts.register(router);
     usage.register(router);
+    // Registered after the usage fake: the fake registers Usage.FieldTotals as unimplemented, and the router keeps the last
+    // handler it is given for a path, so the magnum fake's handler replaces it.
+    magnum.register(router);
     router.service(Panes, {
       list: () => panes,
       screen: refuse,
@@ -374,17 +386,28 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
     });
     router.service(Steps, { hold, nudge, stop: absorb });
     router.service(Presence, { report: absorb });
-    router.service(Notices, {
-      list: () => create(NoticesListResponseSchema, { notices: [...slices.noticeLog] }),
-      // Watch sends the showing notices, one shown change each, in order, then stays open until its call aborts.
-      watch: async function* (_request, context) {
-        for (const notice of slices.noticesShowing) {
-          yield create(NoticesWatchResponseSchema, { change: { case: "shown", value: notice } });
+    router.service(Inbox, {
+      // List answers the open alerts, the ones no device has seen, oldest first.
+      list: () => create(InboxListResponseSchema, { alerts: slices.alerts.filter((alert) => alert.seen === 0n) }),
+      // Take sends each alert, then a cleared item, as seen, for each alert a device has seen, numbering them in seq order
+      // from the request's after. It then stays open until its call aborts, as Notices.Watch does.
+      take: async function* (request, context) {
+        let seq = request.after;
+        for (const alert of slices.alerts) {
+          seq += 1n;
+          yield create(InboxTakeResponseSchema, { seq, item: { case: "alert", value: alert } });
+        }
+        for (const alert of slices.alerts) {
+          if (alert.seen !== 0n) {
+            seq += 1n;
+            const cleared = create(AlertClearedSchema, { id: alert.id, reason: "seen", seen: alert.seen });
+            yield create(InboxTakeResponseSchema, { seq, item: { case: "cleared", value: cleared } });
+          }
         }
         await held(context.signal);
       },
-      seen: absorb,
-      readAll: absorb,
+      ack: absorb,
+      send: refuse,
     });
     router.service(Host, { status: () => slices.host });
   }, { transport: { interceptors: [gate] } });

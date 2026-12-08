@@ -1,0 +1,124 @@
+{
+  "codes": [
+    {
+      "code": "mars",
+      "name": "Mars"
+    },
+    {
+      "code": "venus",
+      "name": "Venus"
+    },
+    {
+      "code": "jupiter",
+      "name": "Jupiter"
+    },
+    {
+      "code": "saturn",
+      "name": "Saturn"
+    },
+    {
+      "code": "sulphur",
+      "name": "Sulphur"
+    },
+    {
+      "code": "fire",
+      "name": "Fire"
+    },
+    {
+      "code": "water",
+      "name": "Water"
+    },
+    {
+      "code": "ceres",
+      "name": "Ceres"
+    },
+    {
+      "code": "mercury",
+      "name": "Mercury"
+    },
+    {
+      "code": "neptune",
+      "name": "Neptune"
+    },
+    {
+      "code": "salt",
+      "name": "Salt"
+    },
+    {
+      "code": "vulcan",
+      "name": "Vulcan"
+    },
+    {
+      "code": "calcination",
+      "name": "Calcination"
+    },
+    {
+      "code": "vitriol",
+      "name": "Vitriol"
+    },
+    {
+      "code": "fixation",
+      "name": "Fixation"
+    },
+    {
+      "code": "dissolution",
+      "name": "Dissolution"
+    },
+    {
+      "code": "digestion",
+      "name": "Digestion"
+    },
+    {
+      "code": "sublimation",
+      "name": "Sublimation"
+    },
+    {
+      "code": "multiplication",
+      "name": "Multiplication"
+    },
+    {
+      "code": "projection",
+      "name": "Projection"
+    },
+    {
+      "code": "aether",
+      "name": "Aether"
+    },
+    {
+      "code": "juno",
+      "name": "Juno"
+    },
+    {
+      "code": "crucible",
+      "name": "Crucible"
+    },
+    {
+      "code": "retort",
+      "name": "Retort"
+    },
+    {
+      "code": "uranus",
+      "name": "Uranus"
+    },
+    {
+      "code": "chiron",
+      "name": "Chiron"
+    },
+    {
+      "code": "vesta",
+      "name": "Vesta"
+    },
+    {
+      "code": "fermentation",
+      "name": "Fermentation"
+    },
+    {
+      "code": "athanor",
+      "name": "Athanor"
+    },
+    {
+      "code": "distillation",
+      "name": "Distillation"
+    }
+  ]
+}

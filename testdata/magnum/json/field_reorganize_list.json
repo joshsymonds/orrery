@@ -1,0 +1,39 @@
+{
+  "proposals": [
+    {
+      "id": "fleet",
+      "name": "Host fleet",
+      "reason": "The event protocol is host-side work, like hosts pushing their state and host capacity.",
+      "moves": [
+        {
+          "piece": "af02aac3",
+          "place": {
+            "column": 18,
+            "row": -2
+          }
+        },
+        {
+          "piece": "fleet-events",
+          "place": {
+            "column": 18,
+            "row": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "polish",
+      "name": "Interface polish",
+      "reason": "Round 11’s redesign affects the same pages as the inbox and usability work.",
+      "moves": [
+        {
+          "piece": "2b205aae",
+          "place": {
+            "column": 2,
+            "row": 10
+          }
+        }
+      ]
+    }
+  ]
+}

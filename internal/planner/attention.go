@@ -425,7 +425,8 @@ func RestoreNotice(_ context.Context, data []byte, _ int64) (route.Notice, error
 
 // attentionNotice is the waiting notice of stored, keyed by its epic, or by its session when it names one, with the desk
 // notice and push that show its body and the block it opens on. A park notice's desk notice is titled by the epic's
-// title, a session's by its title, and any other by its id. Notify and RestoreNotice both build it.
+// title, a session's by its title, and any other by its id. Its alert id is the stored notice's id. Notify and
+// RestoreNotice both build it.
 func attentionNotice(stored epicNotice) route.Notice {
 	deskTitle := stored.Epic
 	key := notice.Key{Epic: stored.Epic}
@@ -436,8 +437,9 @@ func attentionNotice(stored epicNotice) route.Notice {
 		deskTitle, key = stored.Title, notice.Key{Session: stored.Session}
 	}
 	return route.Notice{
-		Key:   key,
-		State: string(protocol.StateWaiting),
+		Key:     key,
+		State:   string(protocol.StateWaiting),
+		AlertID: stored.ID,
 		Desk: func(context.Context) (deskstream.Notice, error) {
 			return deskstream.Notice{
 				State: string(protocol.StateWaiting), Title: deskTitle, Body: stored.Body,
@@ -634,11 +636,12 @@ func questionBlock(seq int64) epicBlock {
 	return epicBlock{name: blockQuestion, ref: fmt.Sprintf("Q%d", seq)}
 }
 
-// reportedPhase reports whether an epic in phase ends with a report: released, done, ended_with_gaps, stopped or a closed
-// phase. An owner's close writes no tell, so an epic it closed has no notice that would open on this block.
+// reportedPhase reports whether an epic in phase ends with a report: released, verifying (a landed release, which counts as
+// released), done, ended_with_gaps, stopped or a closed phase. An owner's close writes no tell, so an epic it closed has no
+// notice that would open on this block.
 func reportedPhase(phase string) bool {
 	switch phase {
-	case "released", "done", "ended_with_gaps", store.PhaseStopped:
+	case "released", store.PhaseVerifying, "done", "ended_with_gaps", store.PhaseStopped:
 		return true
 	default:
 		return store.IsClosedPhase(phase)

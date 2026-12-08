@@ -22,15 +22,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.KeysResult
+import io.github.joshsymonds.orrery.api.MessageReceipt
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
+import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.spec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -53,14 +57,21 @@ private enum class NotSent(val reason: String) {
     NoAnswer("the server did not answer."),
 }
 
-/** What a key came to: sent, queued in the host's inbox for when the host answers, or not sent for [reason]. */
+/**
+ * What a key came to: sent, queued in the host's inbox for when the host answers, with [later] the receipts its message
+ * gets after the send, or not sent for [reason], with [detail] the failed receipt's reason, or null when none came.
+ */
 private sealed interface KeyAnswer {
     data object Sent : KeyAnswer
 
-    data object Queued : KeyAnswer
+    data class Queued(val later: Flow<MessageReceipt>) : KeyAnswer
 
-    data class Failed(val reason: NotSent) : KeyAnswer
+    data class Failed(val reason: NotSent, val detail: String? = null) : KeyAnswer
 }
+
+/** The words a key not sent shows: its label, why, then the failed receipt's reason when it has one. */
+private fun notSentWords(label: String, why: NotSent, detail: String?): String =
+    withReason("$label was not sent: ${why.reason}", detail)
 
 /** Label shown on the button, paired with the tmux key name it posts. */
 private val QUICK_KEYS = listOf(
@@ -79,8 +90,9 @@ private val QUICK_KEYS = listOf(
  * Ctrl-C is sent, a change of the pane's state or changed time within the window
  * shows what the pane is now. When the window ends with no change seen, one read
  * of the pane shows nothing changed, or what the pane is now. A key not sent says
- * why, in the error tone, until a later key is sent; a key the host queued says 'queued'. The row folds away while the
- * draft has text. [paneHost] is the host the pane runs on, which every pane call names.
+ * why, in the error tone, until a later key is sent. A key the host queued says 'queued' until a later failed receipt
+ * for its message says it was not sent, as a refused key does. The row folds away while the draft has text.
+ * [paneHost] is the host the pane runs on, which every pane call names.
  */
 @Composable
 fun QuickKeys(
@@ -116,6 +128,7 @@ private fun QuickKeysRow(
     var result by remember { mutableStateOf<String?>(null) }
     var window by remember { mutableStateOf<ReadWindow?>(null) }
     var windowClose by remember { mutableStateOf<Job?>(null) }
+    var receiptWatch by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(state, changed, window) {
         val open = window ?: return@LaunchedEffect
@@ -139,11 +152,27 @@ private fun QuickKeysRow(
                         result = null
                         window = null
                         windowClose?.cancel()
+                        receiptWatch?.cancel()
                         val sentAt = ReadWindow(label, state, changed)
                         scope.launch {
                             val answer = sendKey(client, paneId, paneHost, key)
-                            failure = (answer as? KeyAnswer.Failed)?.let { "$label was not sent: ${it.reason.reason}" }
-                            if (answer == KeyAnswer.Queued) result = DockLines.queued
+                            failure = (answer as? KeyAnswer.Failed)?.let { notSentWords(label, it.reason, it.detail) }
+                            if (answer is KeyAnswer.Queued) {
+                                result = DockLines.queued
+                                receiptWatch = scope.launch {
+                                    val final = answer.later.first {
+                                        it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED
+                                    }
+                                    if (final.state == ReceiptState.FAILED) {
+                                        result = null
+                                        failure = notSentWords(
+                                            label,
+                                            NotSent.Refused,
+                                            final.reason.ifEmpty { final.code },
+                                        )
+                                    }
+                                }
+                            }
                             if (answer == KeyAnswer.Sent && key in WINDOW_KEYS) {
                                 windowClose?.cancel()
                                 window = sentAt
@@ -199,17 +228,21 @@ private suspend fun readPane(client: OrreryClient, paneId: String, paneHost: Str
         }
     }
 
-/** Sends [key]: what the server made of it, or why it was not sent. */
+/**
+ * Sends [key]: what the server made of it, or why it was not sent, with the failed receipt's reason. A queued key takes
+ * the receipts its message gets after this send, here on the IO dispatcher so none is missed between the send and the
+ * take.
+ */
 private suspend fun sendKey(client: OrreryClient, paneId: String, paneHost: String, key: String): KeyAnswer =
     withContext(Dispatchers.IO) {
         try {
-            when (client.sendKeys(paneId, paneHost, listOf(key), expectQuestion = null)) {
+            when (val result = client.sendKeys(paneId, paneHost, listOf(key), expectQuestion = null)) {
                 KeysResult.Sent -> KeyAnswer.Sent
-                KeysResult.Queued -> KeyAnswer.Queued
+                is KeysResult.Queued -> KeyAnswer.Queued(client.receipts.laterReceipts(result.messageId))
                 KeysResult.PromptChanged -> KeyAnswer.Failed(NotSent.Refused)
             }
         } catch (e: OrreryCallException) {
-            KeyAnswer.Failed(if (e.code in NO_ANSWER_CODES) NotSent.NoAnswer else NotSent.Refused)
+            KeyAnswer.Failed(if (e.code in NO_ANSWER_CODES) NotSent.NoAnswer else NotSent.Refused, e.message)
         } catch (e: IOException) {
             KeyAnswer.Failed(NotSent.NoAnswer)
         }

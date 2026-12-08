@@ -1,0 +1,381 @@
+{
+  "fixtures": [
+    {
+      "file": "field_everyday.json",
+      "message": "orrery.v1.FieldGetResponse",
+      "format": "protojson",
+      "scene": "The everyday field: an ordinary day, the designs, conversations and parts as they stood on 1 Dec.",
+      "real": "Every conversation id, label, state and host (Sessions/ListHeadless, 1 Dec); every design, contract and epic id, start order, state, release tag and host (real.js); the contract stage's twelve contracts, their start order and tags (start-order.md); the meaning of every design and part title.",
+      "invented": "Every code and sigil; every title and description as the drawing wrote them (invented wording with the real meaning); every place; every cluster name; who holds a part and when it last moved, and its step; the designs marked inv; the conversations' own titles and sentences.",
+      "invitedIds": [
+        "usage-dashboard",
+        "spend-per-epic",
+        "limit-forecast"
+      ]
+    },
+    {
+      "file": "field_needs.json",
+      "message": "orrery.v1.FieldGetResponse",
+      "format": "protojson",
+      "scene": "The needs scene: the everyday field with the one part that asks him for a decision standing in it.",
+      "real": "Every conversation id, label, state and host (Sessions/ListHeadless, 1 Dec); every design, contract and epic id, start order, state, release tag and host (real.js); the contract stage's twelve contracts, their start order and tags (start-order.md); the meaning of every design and part title.",
+      "invented": "Every code and sigil; every title and description as the drawing wrote them (invented wording with the real meaning); every place; every cluster name; who holds a part and when it last moved, and its step; the designs marked inv; the conversations' own titles and sentences.",
+      "invitedIds": [
+        "usage-dashboard",
+        "spend-per-epic",
+        "limit-forecast"
+      ]
+    },
+    {
+      "file": "field_in_flight.json",
+      "message": "orrery.v1.FieldGetResponse",
+      "format": "protojson",
+      "scene": "Five epics in flight with one stalled: the contract stage as it stood on 23 Nov, its epics building and one of them stalled.",
+      "real": "Every conversation id, label, state and host (Sessions/ListHeadless, 1 Dec); every design, contract and epic id, start order, state, release tag and host (real.js); the contract stage's twelve contracts, their start order and tags (start-order.md); the meaning of every design and part title.",
+      "invented": "Every code and sigil; every title and description as the drawing wrote them (invented wording with the real meaning); every place; every cluster name; who holds a part and when it last moved, and its step; the designs marked inv; the conversations' own titles and sentences.",
+      "invitedIds": [
+        "usage-dashboard",
+        "spend-per-epic",
+        "limit-forecast"
+      ]
+    },
+    {
+      "file": "field_ready_proposal.json",
+      "message": "orrery.v1.FieldGetResponse",
+      "format": "protojson",
+      "scene": "A ready proposal: round 9 as proposed on 26 Nov, its four parts proposed and none begun.",
+      "real": "Every conversation id, label, state and host (Sessions/ListHeadless, 1 Dec); every design, contract and epic id, start order, state, release tag and host (real.js); the contract stage's twelve contracts, their start order and tags (start-order.md); the meaning of every design and part title.",
+      "invented": "Every code and sigil; every title and description as the drawing wrote them (invented wording with the real meaning); every place; every cluster name; who holds a part and when it last moved, and its step; the designs marked inv; the conversations' own titles and sentences.",
+      "invitedIds": [
+        "usage-dashboard",
+        "spend-per-epic",
+        "limit-forecast"
+      ]
+    },
+    {
+      "file": "field_scale.json",
+      "message": "orrery.v1.FieldGetResponse",
+      "format": "protojson",
+      "scene": "The field at scale: thirty conversations and a hundred designs, gathered by subject.",
+      "real": "Every conversation id, label, state and host (Sessions/ListHeadless, 1 Dec); every design, contract and epic id, start order, state, release tag and host (real.js); the contract stage's twelve contracts, their start order and tags (start-order.md); the meaning of every design and part title.",
+      "invented": "Every code and sigil; every title and description as the drawing wrote them (invented wording with the real meaning); every place; every cluster name; who holds a part and when it last moved, and its step; the designs marked inv; the conversations' own titles and sentences.",
+      "invitedIds": [
+        "x1",
+        "x0",
+        "x2"
+      ]
+    },
+    {
+      "file": "projects_list.json",
+      "message": "orrery.v1.ProjectsListResponse",
+      "format": "protojson",
+      "scene": "Every project directory as its card draws it. orrery's counts and minimap come from its everyday field.",
+      "real": "The five directories' names, paths and descriptions as the drawing gives them.",
+      "invented": "The other directories' counts, minimaps and pinned account (personal-1 is invented); every dot off orrery's field."
+    },
+    {
+      "file": "field_watch_since.json",
+      "message": "orrery.v1.FieldWatchResponse",
+      "format": "protojson-stream",
+      "scene": "What changed since he last looked, as the events arrive: four changes of 1 Dec.",
+      "real": "The four changes and what each piece became (1 Dec).",
+      "invented": "The time of the last look and the time of day."
+    },
+    {
+      "file": "field_watch_needs.json",
+      "message": "orrery.v1.FieldWatchResponse",
+      "format": "protojson-stream",
+      "scene": "The events of the needs scene: a step, a part asking him for a decision, and his answer.",
+      "real": "The part, its step and its question (1 Dec, the drawing).",
+      "invented": "The times, the need's id and the answer's words."
+    },
+    {
+      "file": "field_watch_hosts.json",
+      "message": "orrery.v1.FieldWatchResponse",
+      "format": "protojson-stream",
+      "scene": "Each machine's meters, then a conversation that could not start because its machine did not answer.",
+      "real": "The cpu and memory of each machine (30 Nov).",
+      "invented": "The disk and net readings, the reading times and the conversation's change of state."
+    },
+    {
+      "file": "field_watch_accounts_round9.json",
+      "message": "orrery.v1.FieldWatchResponse",
+      "format": "protojson-stream",
+      "scene": "The events of accounts-round9: each capture, batch and landing, the judges' rulings, what strayed, and its landing.",
+      "real": "The epics that landed, their tags, and the captures the drawing shows.",
+      "invented": "The batch dates after 3 Dec, the commits and the judges' rulings."
+    },
+    {
+      "file": "field_watch_hosts_push.json",
+      "message": "orrery.v1.FieldWatchResponse",
+      "format": "protojson-stream",
+      "scene": "The events of hosts-push: each capture, batch and landing, the judges' rulings, what strayed, and its landing.",
+      "real": "The epics that landed, their tags, and the captures the drawing shows.",
+      "invented": "The batch dates after 3 Dec, the commits and the judges' rulings."
+    },
+    {
+      "file": "field_watch_host_capacity.json",
+      "message": "orrery.v1.FieldWatchResponse",
+      "format": "protojson-stream",
+      "scene": "The events of host-capacity: each capture, batch and landing, the judges' rulings, what strayed, and its landing.",
+      "real": "The epics that landed, their tags, and the captures the drawing shows.",
+      "invented": "The batch dates after 3 Dec, the commits and the judges' rulings."
+    },
+    {
+      "file": "field_since.json",
+      "message": "orrery.v1.FieldSinceResponse",
+      "format": "protojson",
+      "scene": "What changed since he last looked, each change with its sentence.",
+      "real": "The changes and their sentences (1 Dec).",
+      "invented": "The time of the last look."
+    },
+    {
+      "file": "blueprints_get.json",
+      "message": "orrery.v1.BlueprintsGetResponse",
+      "format": "protojson",
+      "scene": "Round 9's blueprint record, as Blueprints.Get answers it.",
+      "real": "The design, its parts, start order, tags and requirements, and the epics the drawing says changed each sheet (real.js and the drawing).",
+      "invented": "Batch counts and dates after 3 Dec; capture commits; verdicts; what strayed; every picture (a schematic of the drawing's own regions); the planner's reasons; the drafter's checks; every measured figure."
+    },
+    {
+      "file": "blueprints_picture.json",
+      "message": "orrery.v1.BlueprintsPictureResponse",
+      "format": "protojson",
+      "scene": "A picture of round 9's head sheet at its last revision, the picture its record hashes.",
+      "real": "The sheet's own regions.",
+      "invented": "The picture: a schematic of the regions, not a capture."
+    },
+    {
+      "file": "blueprints_comment.json",
+      "message": "orrery.v1.BlueprintsCommentResponse",
+      "format": "protojson",
+      "scene": "Round 9's record after the owner's words on a pin. The record has no field for the words, so it is unchanged.",
+      "real": "The design, its parts, start order, tags and requirements, and the epics the drawing says changed each sheet (real.js and the drawing).",
+      "invented": "Batch counts and dates after 3 Dec; capture commits; verdicts; what strayed; every picture (a schematic of the drawing's own regions); the planner's reasons; the drafter's checks; every measured figure."
+    },
+    {
+      "file": "blueprints_resolve_stray.json",
+      "message": "orrery.v1.BlueprintsResolveStrayResponse",
+      "format": "protojson",
+      "scene": "Round 9's record after the owner settled its stray.",
+      "real": "The design, its parts, start order, tags and requirements, and the epics the drawing says changed each sheet (real.js and the drawing).",
+      "invented": "Batch counts and dates after 3 Dec; capture commits; verdicts; what strayed; every picture (a schematic of the drawing's own regions); the planner's reasons; the drafter's checks; every measured figure."
+    },
+    {
+      "file": "blueprints_offer.json",
+      "message": "orrery.v1.BlueprintsOfferResponse",
+      "format": "protojson",
+      "scene": "Host capacity's record after the owner's call on a goal with nothing to show it.",
+      "real": "The design, its parts, start order, tags and requirements, and the epics the drawing says changed each sheet (real.js and the drawing).",
+      "invented": "Batch counts and dates after 3 Dec; capture commits; verdicts; what strayed; every picture (a schematic of the drawing's own regions); the planner's reasons; the drafter's checks; every measured figure."
+    },
+    {
+      "file": "blueprints_language.json",
+      "message": "orrery.v1.BlueprintsLanguageResponse",
+      "format": "protojson",
+      "scene": "The blueprint language, section by section, with the record of its worked example.",
+      "real": "Every ink, mark and step's name and meaning (blueprint.js).",
+      "invented": "The worked example's own drawing and record."
+    },
+    {
+      "file": "blueprint_record_accounts_round9.json",
+      "message": "orrery.v1.BlueprintRecord",
+      "format": "protojson",
+      "scene": "Round 9's blueprint record: the form a store is seeded from.",
+      "real": "The design, its parts, start order, tags and requirements, and the epics the drawing says changed each sheet (real.js and the drawing).",
+      "invented": "Batch counts and dates after 3 Dec; capture commits; verdicts; what strayed; every picture (a schematic of the drawing's own regions); the planner's reasons; the drafter's checks; every measured figure."
+    },
+    {
+      "file": "blueprint_record_hosts_push.json",
+      "message": "orrery.v1.BlueprintRecord",
+      "format": "protojson",
+      "scene": "Hosts push their state's blueprint record: the form a store is seeded from.",
+      "real": "The design, its parts, start order, tags and requirements, and the epics the drawing says changed each sheet (real.js and the drawing).",
+      "invented": "Batch counts and dates after 3 Dec; capture commits; verdicts; what strayed; every picture (a schematic of the drawing's own regions); the planner's reasons; the drafter's checks; every measured figure."
+    },
+    {
+      "file": "blueprint_record_host_capacity.json",
+      "message": "orrery.v1.BlueprintRecord",
+      "format": "protojson",
+      "scene": "Host capacity's blueprint record: the form a store is seeded from.",
+      "real": "The design, its parts, start order, tags and requirements, and the epics the drawing says changed each sheet (real.js and the drawing).",
+      "invented": "Batch counts and dates after 3 Dec; capture commits; verdicts; what strayed; every picture (a schematic of the drawing's own regions); the planner's reasons; the drafter's checks; every measured figure."
+    },
+    {
+      "file": "designs_begin.json",
+      "message": "orrery.v1.DesignsBeginResponse",
+      "format": "protojson",
+      "scene": "Begin on round 9: the epics it started, in start order.",
+      "real": "The epics and their start order.",
+      "invented": "None: the response carries no data of the drawing."
+    },
+    {
+      "file": "usage_field_totals.json",
+      "message": "orrery.v1.UsageFieldTotalsResponse",
+      "format": "protojson",
+      "scene": "What each piece of orrery has cost, in tokens, for the pieces of the everyday field.",
+      "real": "Which pieces exist.",
+      "invented": "Every total: the drawing's own spend figures."
+    },
+    {
+      "file": "field_move.json",
+      "message": "orrery.v1.FieldMoveResponse",
+      "format": "protojson",
+      "scene": "A move, with the token Undo reverses it with.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_move_cluster.json",
+      "message": "orrery.v1.FieldMoveClusterResponse",
+      "format": "protojson",
+      "scene": "A cluster's move, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_tie.json",
+      "message": "orrery.v1.FieldTieResponse",
+      "format": "protojson",
+      "scene": "A conversation tied to a design, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_untie.json",
+      "message": "orrery.v1.FieldUntieResponse",
+      "format": "protojson",
+      "scene": "A design untied from its conversation, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_rename.json",
+      "message": "orrery.v1.FieldRenameResponse",
+      "format": "protojson",
+      "scene": "A rename: empty, since Undo does not reverse a title.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "None: the response carries no data of the drawing."
+    },
+    {
+      "file": "field_hand_back_title.json",
+      "message": "orrery.v1.FieldHandBackTitleResponse",
+      "format": "protojson",
+      "scene": "A title handed back to the model: empty.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "None: the response carries no data of the drawing."
+    },
+    {
+      "file": "field_name_cluster.json",
+      "message": "orrery.v1.FieldNameClusterResponse",
+      "format": "protojson",
+      "scene": "A cluster named, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_recolour_cluster.json",
+      "message": "orrery.v1.FieldRecolourClusterResponse",
+      "format": "protojson",
+      "scene": "A cluster given a swatch, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_add_to_cluster.json",
+      "message": "orrery.v1.FieldAddToClusterResponse",
+      "format": "protojson",
+      "scene": "A piece added to a cluster, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_draft.json",
+      "message": "orrery.v1.FieldDraftResponse",
+      "format": "protojson",
+      "scene": "A line he typed, drafted into a title and a description.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The typed line and the drafted title and description."
+    },
+    {
+      "file": "field_create_design.json",
+      "message": "orrery.v1.FieldCreateDesignResponse",
+      "format": "protojson",
+      "scene": "A design made where he clicked, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The design's id and its token."
+    },
+    {
+      "file": "field_put_away.json",
+      "message": "orrery.v1.FieldPutAwayResponse",
+      "format": "protojson",
+      "scene": "A design put away, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_bring_back.json",
+      "message": "orrery.v1.FieldBringBackResponse",
+      "format": "protojson",
+      "scene": "A design brought back onto the field, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_reorganize_list.json",
+      "message": "orrery.v1.FieldReorganizeListResponse",
+      "format": "protojson",
+      "scene": "The proposals Reorganize makes: each a set of moves, with its reason.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The proposals, their moves and reasons, all of the drawing's own."
+    },
+    {
+      "file": "field_reorganize_accept.json",
+      "message": "orrery.v1.FieldReorganizeAcceptResponse",
+      "format": "protojson",
+      "scene": "A proposal accepted, with its undo token.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "The undo token."
+    },
+    {
+      "file": "field_reorganize_skip.json",
+      "message": "orrery.v1.FieldReorganizeSkipResponse",
+      "format": "protojson",
+      "scene": "A proposal skipped: empty, since skipping moves nothing.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "None: the response carries no data of the drawing."
+    },
+    {
+      "file": "field_undo.json",
+      "message": "orrery.v1.FieldUndoResponse",
+      "format": "protojson",
+      "scene": "An undo: empty.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "None: the response carries no data of the drawing."
+    },
+    {
+      "file": "field_looked.json",
+      "message": "orrery.v1.FieldLookedResponse",
+      "format": "protojson",
+      "scene": "When he looked at the field.",
+      "real": "None: the response carries no data of the drawing.",
+      "invented": "When he looked: the drawing does not give it."
+    },
+    {
+      "file": "sigil_parts.json",
+      "message": "",
+      "format": "names",
+      "scene": "The names of the sigil parts, in the wireframe's order (sigils.js).",
+      "real": "The names and the drawings they name.",
+      "invented": "None: the response carries no data of the drawing."
+    },
+    {
+      "file": "sigil_codes.json",
+      "message": "",
+      "format": "names",
+      "scene": "The conversation codes, in the wireframe's order (sigils.js).",
+      "real": "The names and their order.",
+      "invented": "The glyphs and hues, which are not carried."
+    }
+  ]
+}

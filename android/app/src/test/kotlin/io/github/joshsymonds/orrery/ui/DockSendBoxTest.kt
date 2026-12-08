@@ -29,16 +29,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import io.github.joshsymonds.orrery.R
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.NoAnswerException
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
-import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import java.io.IOException
@@ -61,7 +64,7 @@ import org.robolectric.annotation.Config
 
 private const val PANE_ID = "%3"
 private const val PANE_HOST = "example-host"
-private const val TEXT_PATH = "/orrery.v1.Panes/SendText"
+private const val SEND_PATH = "/orrery.v1.Inbox/Send"
 private const val OTHER_PANE_ID = "%2"
 private const val DRAFT = "first line\nsecond line"
 private const val OTHER_DRAFT = "text for the other pane"
@@ -74,8 +77,7 @@ private val SEND_REFUSED_LABEL = DockLines.sendRefused
 private val SEND_UNKNOWN_LABEL = DockLines.sendUnknown
 private const val APPENDED_TEXT = "appended by the dock"
 private const val HANG_GUARD_SECONDS = 10L
-private const val COMPOSE_TIMEOUT_MS = 200
-private const val SLOW_ANSWER_MS = 2_000L
+private const val SEND_TIMEOUT_MS = 200
 private val CAPPED_FIELD_HEIGHT = 60.dp
 private const val LIST_ROWS = 40
 
@@ -86,7 +88,14 @@ class DockSendBoxTest {
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
     private val server = FakeOrreryServer()
+    private val inbox = FakeInbox(server)
     private val heldSendReply = CountDownLatch(1)
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+
+        override fun nextDeviceSeq(): Long = 1L
+    }
     private lateinit var boxDraft: DockDraft
 
     @After
@@ -135,7 +144,6 @@ class DockSendBoxTest {
 
     @Test
     fun sendPostsWholeDraftInOneCallAndClearsOnSuccess() {
-        server.respond(TEXT_PATH, SendTextResponse.getDefaultInstance())
         setBox()
         setDraft(DRAFT)
 
@@ -145,16 +153,16 @@ class DockSendBoxTest {
         assertEquals(1, server.requests.size)
         val request = server.requests.single()
         assertEquals("POST", request.method)
-        assertEquals(TEXT_PATH, request.rawPath)
+        assertEquals(SEND_PATH, request.rawPath)
         assertEquals(
             SendTextRequest.newBuilder().setPane(PANE_ID).setHost(PANE_HOST).setText(DRAFT).build(),
-            SendTextRequest.parseFrom(request.body),
+            InboxSendRequest.parseFrom(request.body).message.sendText,
         )
     }
 
     @Test
     fun failedSendKeepsDraftAndShowsSendRefused() {
-        server.fail(TEXT_PATH, Code.INTERNAL_ERROR, "boom")
+        server.fail(SEND_PATH, Code.INTERNAL_ERROR, "boom")
         setBox()
         setDraft(DRAFT)
 
@@ -170,7 +178,6 @@ class DockSendBoxTest {
 
     @Test
     fun answeredSendShowsNeitherLabel() {
-        server.respond(TEXT_PATH, SendTextResponse.getDefaultInstance())
         setBox()
         setDraft(DRAFT)
 
@@ -184,7 +191,7 @@ class DockSendBoxTest {
     @Test
     fun refusedConnectionKeepsDraftAndShowsSendRefused() {
         val closedPort = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-        setBox(client = OrreryClient("http://127.0.0.1:$closedPort"))
+        setBox(client = OrreryClient("http://127.0.0.1:$closedPort", device = device))
         setDraft(DRAFT)
 
         composeRule.onNodeWithText("Send").performClick()
@@ -198,7 +205,10 @@ class DockSendBoxTest {
 
     @Test
     fun slowSendKeepsDraftAndShowsSendUnknownNotSendRefused() {
-        server.respond(TEXT_PATH, SendTextResponse.getDefaultInstance(), delayMillis = SLOW_ANSWER_MS)
+        inbox.answerSends { message ->
+            heldSendReply.await()
+            sentReceipt(message.id)
+        }
         setBox(client = slowClient())
         setDraft(DRAFT)
 
@@ -215,9 +225,9 @@ class DockSendBoxTest {
 
     @Test
     fun nextSendClearsSendUnknownLabel() {
-        server.route(TEXT_PATH) {
+        inbox.answerSends { message ->
             heldSendReply.await()
-            Reply.Message(SendTextResponse.getDefaultInstance(), 0L)
+            sentReceipt(message.id)
         }
         setBox(client = slowClient())
         setDraft(DRAFT)
@@ -227,10 +237,9 @@ class DockSendBoxTest {
         }
 
         // FakeOrreryServer answers one request at a time, so the second request would queue behind the
-        // held answer and miss the compose timeout. Release that answer and wait until nothing is in flight.
+        // held answer and miss the send timeout. Release that answer and wait until nothing is in flight.
         heldSendReply.countDown()
         composeRule.awaitUntil("the held answer is sent") { Quiescence.inFlight() == null }
-        server.respond(TEXT_PATH, SendTextResponse.getDefaultInstance())
         composeRule.onNodeWithText("Send").performClick()
         composeRule.awaitUntil { editField().text.isEmpty() }
         composeRule.waitForIdle()
@@ -245,9 +254,9 @@ class DockSendBoxTest {
     // and enabled once it lands.
     @Test
     fun focusedFieldUnderAListIsDisabledWhileItsSendIsOut() {
-        server.route(TEXT_PATH) {
+        inbox.answerSends { message ->
             heldSendReply.await()
-            Reply.Message(SendTextResponse.getDefaultInstance(), 0L)
+            sentReceipt(message.id)
         }
         val client = slowClient()
         composeRule.setContent {
@@ -292,7 +301,6 @@ class DockSendBoxTest {
 
     @Test
     fun draftDoesNotFollowPaneChange() {
-        server.respond(TEXT_PATH, SendTextResponse.getDefaultInstance())
         val paneId = mutableStateOf(PANE_ID)
         setBox(paneId)
         setDraft(DRAFT)
@@ -308,10 +316,10 @@ class DockSendBoxTest {
 
         assertEquals(1, server.requests.size)
         val request = server.requests.single()
-        assertEquals(TEXT_PATH, request.rawPath)
+        assertEquals(SEND_PATH, request.rawPath)
         assertEquals(
             SendTextRequest.newBuilder().setPane(OTHER_PANE_ID).setHost(PANE_HOST).setText(OTHER_DRAFT).build(),
-            SendTextRequest.parseFrom(request.body),
+            InboxSendRequest.parseFrom(request.body).message.sendText,
         )
     }
 
@@ -455,7 +463,7 @@ class DockSendBoxTest {
         val sent = CopyOnWriteArrayList<Pair<String, Thread>>()
         setBox(send = { text ->
             sent.add(text to Thread.currentThread())
-            false
+            SentMessage(id = "", queued = false)
         })
         setDraft(DRAFT)
 
@@ -503,7 +511,7 @@ class DockSendBoxTest {
         setBox(send = { text ->
             sent.add(text)
             release.await(HANG_GUARD_SECONDS, TimeUnit.SECONDS)
-            false
+            SentMessage(id = "", queued = false)
         })
         setDraft(DRAFT)
 
@@ -547,7 +555,11 @@ class DockSendBoxTest {
         assertEquals(DRAFT, editField().text.toString())
     }
 
-    private fun slowClient(): OrreryClient = OrreryClient(server.baseUrl, composeReadTimeoutMillis = COMPOSE_TIMEOUT_MS)
+    private fun slowClient(): OrreryClient = OrreryClient(server.baseUrl, device = device, standardReadTimeoutMillis = SEND_TIMEOUT_MS)
+
+    /** The receipt the server answers a send of message [id] with: sent. */
+    private fun sentReceipt(id: String): MessageReceiptProto =
+        MessageReceiptProto.newBuilder().setId(id).setState(ReceiptStateProto.RECEIPT_STATE_SENT).build()
 
     private fun assertNoOutcomeLabel() {
         assertTrue(composeRule.onAllNodesWithText(SEND_REFUSED_LABEL).fetchSemanticsNodes().isEmpty())
@@ -560,8 +572,8 @@ class DockSendBoxTest {
         status: (@Composable () -> Unit)? = null,
         onDraftPresent: (Boolean) -> Unit = {},
         maxFieldHeight: Dp = Dp.Unspecified,
-        client: OrreryClient = OrreryClient(server.baseUrl),
-        send: ((String) -> Boolean)? = null,
+        client: OrreryClient = OrreryClient(server.baseUrl, device = device),
+        send: ((String) -> SentMessage)? = null,
         edge: ComposeEdge = ComposeEdge.IDLE,
     ) {
         composeRule.setContent {

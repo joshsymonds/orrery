@@ -3,8 +3,6 @@ package io.github.joshsymonds.orrery.api
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractVersion
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract
@@ -16,15 +14,13 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStage
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicContract
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicFailure
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicPremise
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicRequirement
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RecordMaker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -38,16 +34,33 @@ import org.junit.Test
 class OrreryClientContractFieldsTest {
     private companion object {
         const val DESIGNS_GET = "/orrery.v1.Designs/Get"
-        const val DESIGNS_ANSWER = "/orrery.v1.Designs/Answer"
-        const val DESIGNS_SAY = "/orrery.v1.Designs/Say"
         const val CONTRACTS_GET = "/orrery.v1.Contracts/Get"
         const val CONTRACTS_ANSWER = "/orrery.v1.Contracts/Answer"
+        const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val DESIGN = "example-owner/example-design"
         const val CONTRACT = "example-owner/example-alerts"
         const val FIRST = "example-owner/example-feed"
     }
 
     private val contractProto: Contract = Contract.newBuilder().setId(CONTRACT).setState("proposed").setVersion(2L).build()
+
+    private val device = object : ClientDevice {
+        private var seq = 0L
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = ++seq
+    }
+
+    private fun deliveredReceipt(id: String): MessageReceiptProto =
+        MessageReceiptProto.newBuilder().setId(id).setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED).build()
+
+    private fun failedReceipt(id: String, code: Code, reason: String): MessageReceiptProto =
+        MessageReceiptProto.newBuilder()
+            .setId(id)
+            .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
+            .setCode(code.codeName)
+            .setReason(reason)
+            .build()
 
     private fun contractGet(version: ContractVersion): ContractsGetResponse =
         ContractsGetResponse.newBuilder().setContract(contractProto).addVersions(version).build()
@@ -124,15 +137,18 @@ class OrreryClientContractFieldsTest {
     @Test
     fun answerContractDecisionSendsTheOwnersWordsAndAnswersTheContract() {
         FakeOrreryServer().use { server ->
-            server.respond(CONTRACTS_ANSWER, ContractsAnswerResponse.newBuilder().setContract(contractProto).build())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message -> deliveredReceipt(message.id) }
+            server.respond(CONTRACTS_GET, ContractsGetResponse.newBuilder().setContract(contractProto).build())
 
-            val result = OrreryClient(server.baseUrl).answerContractDecision(CONTRACT, "D1", "two days then", accept = false)
+            val result = OrreryClient(server.baseUrl, device = device)
+                .answerContractDecision(CONTRACT, "D1", "two days then", accept = false)
 
             assertEquals(CONTRACT, (result as ContractCallResult.Done).contract.id)
-            val request = server.requests.single()
-            assertEquals(CONTRACTS_ANSWER, request.rawPath)
+            assertEquals(0, server.requests.count { it.rawPath == CONTRACTS_ANSWER })
+            val request = server.requests.single { it.rawPath == INBOX_SEND }
             assertEquals("application/proto", request.headers["content-type"])
-            val sent = ContractsAnswerRequest.parseFrom(request.body)
+            val sent = inbox.sent.single().contractAnswer
             assertEquals(CONTRACT, sent.id)
             assertEquals("D1", sent.decision)
             assertEquals("two days then", sent.answer)
@@ -143,11 +159,13 @@ class OrreryClientContractFieldsTest {
     @Test
     fun anAcceptedContractDecisionSendsAcceptWithNoWords() {
         FakeOrreryServer().use { server ->
-            server.respond(CONTRACTS_ANSWER, ContractsAnswerResponse.newBuilder().setContract(contractProto).build())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message -> deliveredReceipt(message.id) }
+            server.respond(CONTRACTS_GET, ContractsGetResponse.newBuilder().setContract(contractProto).build())
 
-            OrreryClient(server.baseUrl).answerContractDecision(CONTRACT, "D2", "ignored", accept = true)
+            OrreryClient(server.baseUrl, device = device).answerContractDecision(CONTRACT, "D2", "ignored", accept = true)
 
-            val sent = ContractsAnswerRequest.parseFrom(server.requests.single().body)
+            val sent = inbox.sent.single().contractAnswer
             assertEquals("D2", sent.decision)
             assertEquals("", sent.answer)
             assertEquals(true, sent.accept)
@@ -155,12 +173,12 @@ class OrreryClientContractFieldsTest {
     }
 
     @Test
-    fun aRefusedContractDecisionAnswerAnswersRefusedWithTheServersReason() {
+    fun aRefusedContractDecisionAnswerAnswersRefusedWithTheReceiptsReason() {
         for (code in listOf(Code.FAILED_PRECONDITION, Code.INVALID_ARGUMENT, Code.ABORTED, Code.PERMISSION_DENIED, Code.NOT_FOUND)) {
             FakeOrreryServer().use { server ->
-                server.fail(CONTRACTS_ANSWER, code, "D1 is answered")
+                FakeInbox(server).answerSends { message -> failedReceipt(message.id, code, "D1 is answered") }
 
-                val result = OrreryClient(server.baseUrl).answerContractDecision(CONTRACT, "D1", "", accept = true)
+                val result = OrreryClient(server.baseUrl, device = device).answerContractDecision(CONTRACT, "D1", "", accept = true)
 
                 assertEquals(ContractCallResult.Refused("D1 is answered"), result)
             }
@@ -170,10 +188,10 @@ class OrreryClientContractFieldsTest {
     @Test
     fun anUnavailableContractDecisionAnswerThrows() {
         FakeOrreryServer().use { server ->
-            server.fail(CONTRACTS_ANSWER, Code.UNAVAILABLE, "unavailable")
+            FakeInbox(server).answerSends { message -> failedReceipt(message.id, Code.UNAVAILABLE, "unavailable") }
 
             assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).answerContractDecision(CONTRACT, "D1", "", accept = true)
+                OrreryClient(server.baseUrl, device = device).answerContractDecision(CONTRACT, "D1", "", accept = true)
             }
         }
     }
@@ -253,9 +271,11 @@ class OrreryClientContractFieldsTest {
                 .addIds("Q3")
                 .setWords("what does the office do today?")
                 .setPlace("phone")
-            server.respond(DESIGNS_SAY, DesignsSayResponse.newBuilder().setLine(line).build())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message -> deliveredReceipt(message.id) }
+            server.respond(DESIGNS_GET, DesignsGetResponse.newBuilder().setDesign(Design.newBuilder().setId(DESIGN)).addLog(line.build()).build())
 
-            val result = OrreryClient(server.baseUrl).sayInDesignQuestion(DESIGN, 3L, "what does the office do today?", "phone")
+            val result = OrreryClient(server.baseUrl, device = device).sayInDesignQuestion(DESIGN, 3L, "what does the office do today?", "phone")
 
             assertEquals(
                 DesignSayResult.Done(
@@ -271,9 +291,8 @@ class OrreryClientContractFieldsTest {
                 ),
                 result,
             )
-            val request = server.requests.single()
-            assertEquals(DESIGNS_SAY, request.rawPath)
-            val sent = DesignsSayRequest.parseFrom(request.body)
+            assertEquals(listOf(INBOX_SEND, DESIGNS_GET), server.requests.map { it.rawPath })
+            val sent = inbox.sent.single().designSay
             assertEquals(DESIGN, sent.design)
             assertEquals(3L, sent.question)
             assertEquals("what does the office do today?", sent.words)
@@ -285,9 +304,9 @@ class OrreryClientContractFieldsTest {
     fun aSayOnASettledQuestionAnswersRefusedWithTheServersReason() {
         for (code in listOf(Code.FAILED_PRECONDITION, Code.INVALID_ARGUMENT, Code.PERMISSION_DENIED, Code.NOT_FOUND)) {
             FakeOrreryServer().use { server ->
-                server.fail(DESIGNS_SAY, code, "Q3 is settled")
+                FakeInbox(server).answerSends { message -> failedReceipt(message.id, code, "Q3 is settled") }
 
-                val result = OrreryClient(server.baseUrl).sayInDesignQuestion(DESIGN, 3L, "why?", "design")
+                val result = OrreryClient(server.baseUrl, device = device).sayInDesignQuestion(DESIGN, 3L, "why?", "design")
 
                 assertEquals(DesignSayResult.Refused("Q3 is settled"), result)
             }
@@ -297,18 +316,19 @@ class OrreryClientContractFieldsTest {
     @Test
     fun anAnswerSendsThePlaceItWasGivenAndNoneWhenUnsaid() {
         FakeOrreryServer().use { server ->
-            server.respond(DESIGNS_ANSWER, DesignsAnswerResponse.newBuilder().setAnswer("mail").build())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message -> deliveredReceipt(message.id) }
             val answered = DesignQuestion.newBuilder().setId(4L).setAnswer("mail")
             server.respond(
                 DESIGNS_GET,
                 DesignsGetResponse.newBuilder().setDesign(Design.newBuilder().setId(DESIGN)).setStage(DesignStage.newBuilder().addQuestions(answered)).build(),
             )
-            val client = OrreryClient(server.baseUrl)
+            val client = OrreryClient(server.baseUrl, device = device)
 
             client.answerDesignQuestion(DESIGN, 4L, "", accept = true, place = "design")
             client.answerDesignQuestion(DESIGN, 4L, "", accept = true)
 
-            val places = server.requests.filter { it.rawPath == DESIGNS_ANSWER }.map { DesignsAnswerRequest.parseFrom(it.body).place }
+            val places = inbox.sent.map { it.designAnswer.place }
             assertEquals(listOf("design", ""), places)
         }
     }

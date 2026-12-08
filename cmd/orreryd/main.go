@@ -30,9 +30,11 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/agents"
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/alerts"
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/designnotice"
@@ -43,13 +45,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -193,14 +195,25 @@ type options struct {
 	// owned is the relay of the Results that settle a drive's Work, which startFlow sets the flow to. serve sets it to
 	// the hub's relay, and a test that starts sessions without one leaves it nil.
 	owned *ownedRelay
+	// clientSettled is the relay of the Results that settle a pane message's Work, which startClientSender sets to the
+	// client sender's Settled. serve sets it to the hub's relay, and a test that starts sessions without one leaves it
+	// nil.
+	clientSettled *clientSettledRelay
+	// clients and clientQueue are the device registry and item queue of the client inbox, which startSessions uses in
+	// place of the empty ones newSessionHost makes. Production leaves them nil.
+	clients     clientinbox.Registry
+	clientQueue clientinbox.Queue
+	// clientParts is the client inbox serve builds over the store, which startSessions gives the host. It is the zero
+	// clientInbox without a store, and in a start that does not come through serve.
+	clientParts clientInbox
 	// hostFiles is the relay's routed hosts, which startSessions sets to the Hosts it routes work through. serve sets it
 	// to the relay's own (see remoteFiles).
 	hostFiles *remoteFiles
 	// storeRetryAfter is a test seam: openStore waits on the channel it returns for a busy store open to be tried again,
 	// in place of time.After. Production leaves it nil.
 	storeRetryAfter func(time.Duration) <-chan time.Time
-	// tidyTicks is a test seam: the tidy runs its store prune and its notice retry at each value it delivers, in place of
-	// every tidyInterval. Production leaves it nil.
+	// tidyTicks is a test seam: the tidy runs its store prune at each value it delivers, in place of every tidyInterval.
+	// Production leaves it nil.
 	tidyTicks <-chan time.Time
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
@@ -706,12 +719,73 @@ func serveRelay(opts options, home string, logger *slog.Logger) *relay {
 	}
 }
 
-// serve serves the session socket and the notices of every host while it opens the store, so no call waits for the store.
+// clientInbox is the client inbox's parts over the store, which serve builds once and shares: the device registry and
+// the item queue, the handler parts of the Devices and Inbox services that sessions.sock serves, and the alert inbox
+// over them. The zero clientInbox is the client inbox without a store.
+type clientInbox struct {
+	devices  *clientinbox.DeviceRegistry
+	queue    *clientinbox.DeviceQueue
+	handlers *clientinbox.Handlers
+	inbox    *alertinbox.Inbox
+}
+
+// newClientInbox builds the device registry, the item queue and the handler parts of the client inbox over st. The
+// registry and the queue read the time from clock, and the queue renders each item with renderers, which the caller
+// fills before a Take reads one. The registry takes the queue's streams, so a Take holds its device's stream open.
+// Send and the conversation acks are set by startClientSender, and List and AckAlerts by the alert inbox.
+func newClientInbox(st *store.Store, clock clientinbox.Clock, renderers clientinbox.Renderers) clientInbox {
+	registry := clientinbox.NewRegistry(st, clock)
+	queue := clientinbox.NewQueue(st, registry, registry, clock, renderers)
+	handlers := clientinbox.NewHandlers()
+	handlers.SetRegister(registry.Register)
+	handlers.SetTake(queue.Take)
+	handlers.SetAckThrough(queue.AckThrough)
+	handlers.SetReport(registry.Report)
+	return clientInbox{devices: registry, queue: queue, handlers: handlers}
+}
+
+// buildClientInbox builds the client inbox serve shares with the sessions, the client sender and the tidy, over st on
+// the system clock. The alert inbox over its registry and queue raises the router's alerts on the devices, and renders
+// their alert and cleared items; its List and AckAlerts parts are the handlers'. The alert inbox is not started. With no
+// store, it returns the zero clientInbox.
+func buildClientInbox(
+	st *store.Store,
+	host string,
+	pushes *push.Publisher,
+	logger *slog.Logger,
+) clientInbox {
+	if st == nil {
+		return clientInbox{}
+	}
+	renderers := make(clientinbox.Renderers)
+	clients := newClientInbox(st, clientinbox.SystemClock{}, renderers)
+	inbox := alertinbox.New(alertinbox.Config{
+		Host: host, Registry: clients.devices, Queue: clients.queue, Users: st, Store: st, Relay: pushes,
+		Now: time.Now, After: func(d time.Duration, f func()) func() bool {
+			return time.AfterFunc(d, f).Stop
+		},
+		Logger: logger,
+	})
+	render := func(ctx context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+		return inbox.Item(ctx, item.Kind, item.Item)
+	}
+	renderers[clientinbox.ItemAlert] = render
+	renderers[clientinbox.ItemCleared] = render
+	clients.handlers.SetList(inbox.List)
+	clients.handlers.SetAckAlerts(inbox.AckAlerts)
+	clients.inbox = inbox
+	return clients
+}
+
+// serve opens the store before it builds the router, since a router with a store raises its notices as alerts in the
+// inbox. So while a busy store is retried the router does not exist yet, and POST /alerts answers 503 rather than
+// routing.
 // It binds sessions.sock and no hook or notices socket: the controller's machine reaches orreryd through its node, and
 // the desks reach the desk hub through the node's notices socket, through Fleet.WatchDesk. Once the store is open, the
-// tidy runs the store's retention prune and the notices' retry on its own timer, once the start has succeeded, and it
-// stops before the store closes. A failed sessions start stops serving and returns its error. Once the store is open,
-// serve returns only after the store is closed. serve sends systemd READY=1 once the sessions have started, or once the
+// tidy runs the store's retention prune and forgets the client inbox's devices gone past retention, on its own timer,
+// once the start has succeeded, and it stops before the store closes. A failed sessions start stops serving and returns
+// its error. Once the store is open, serve returns only after the store is closed. serve sends systemd READY=1 once the
+// sessions have started, or once the
 // store has opened when there are no sessions. With --metrics-listen, the ready time is recorded just before READY=1.
 // With a flight recorder, a start to READY over its threshold writes a start trace once READY=1 is sent. Once the store
 // is open, serve renames each row that names the machine's host name as the controller's one name, and names each row
@@ -725,7 +799,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		return err
 	}
 	opts.orrery = host
-	storePath, store, pushes, err := openPushes(opts, getenv)
+	storePath, pushes, err := openPushes(opts, getenv)
 	if err != nil {
 		return err
 	}
@@ -735,7 +809,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	// The log closes last, after the router and the notices that write to it have stopped.
 	defer closeLog(ctx, noticeLog, logger)
-	notices := notice.New(host, pushes, time.Now, logger)
+	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
 	// A failed sessions start cancels ctx, so everything that ctx ends stops as it does on a signal.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -745,42 +819,41 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// notices that post to it have stopped.
 	desk := deskstream.NewHub(host, logger)
 	defer shutdownPhase(logger, "desk", desk.Close)
-	// shutdownServe closes pages first, so its Watch streams end before the session socket stops.
-	pages := inapp.NewHub()
 	// The viewing tracker holds the notices of the key the web view views, and is fed by each input report.
 	viewing := newViewTracker(time.Now)
 	home := getenv("HOME")
-	hub := newRelay(routeConfig(serveRouteInputs{
+	clients := buildClientInbox(st, host, pushes, logger)
+	inbox := clients.inbox
+	inputs := serveRouteInputs{
 		Host:         host,
 		Now:          time.Now,
 		JudgeDelay:   routeJudgeDelay(opts.judgeDelay),
 		JudgeTimeout: opts.judgeTimeout,
 		Desk:         desk,
-		Phone:        notices,
-		Pages:        pages,
-		Subscribed:   hasSubscription(store),
 		Log:          noticeLog,
 		Logger:       logger,
-	}, viewing), serveRelay(opts, home, logger))
+	}
+	if inbox != nil {
+		inputs.Inbox = inbox
+	}
+	hub := newRelay(routeConfig(inputs, viewing), serveRelay(opts, home, logger))
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
 	// settle a drive's Work go to the hub's owned relay, which the flow sets (see ownedRelay).
 	opts.fleet, opts.owned, opts.hostFiles = &enginehost.Fleet{
 		Router: router,
 		Reports: fleetReports{
-			reads: hub.reads, viewing: viewing, desk: desk, orrery: host,
+			reads: hub.reads, viewing: viewing,
 		},
 		Sends: paneSendsReader(storePath),
 		Desk:  desk,
 	}, &hub.owned, &hub.hostFiles
-	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
-	// The notices the Notices service answers with. A hosts file that fails to load is a start error, as it is refused.
-	pageNotices, pageErr := controllerPageNotices(pages, router, host, time.Now, getenv)
+	opts.clientSettled = &hub.clientSettled
+	opts.clientParts = clients
 	// A row stored under the machine's host name reads the controller's one name, and a row from before the host column
 	// has no host until this names it, so every row reads the host it runs on before the manager reconciles it.
 	startErr := errors.Join(
-		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host),
-		pageErr)
+		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host))
 	// The Keeper is attached before the store restores each stored notice: a remote pane's notice rebuilds from the
 	// Keeper's snapshot of its pane, so the Keeper must be in place first. The Fleet service is served only once the
 	// sessions start, below, so the Keeper set here is in place before any report reads it. Without a store there is no
@@ -788,15 +861,20 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	if st != nil {
 		startErr = errors.Join(startErr, attachHostKeeper(ctx, opts, st, hub, logger, getenv))
 	}
-	attachStore(ctx, st, notices, router)
+	attachStore(ctx, st, router)
 	hub.attachVerdicts(st)
+	// The inbox starts once the store is attached, and before the sessions start.
+	if inbox != nil {
+		startErr = errors.Join(startErr, inbox.Start(ctx))
+	}
 	var sessions *sessionHost
 	if startErr == nil && opts.sessions {
-		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
+		sessions, startErr = startSessions(ctx, opts, host, st, router, logger, getenv)
 	}
 	// The tidy starts only once the start has succeeded. Its prune deletes the engine sessions that the liveness set does
 	// not name, and that set is empty until startSessions has reconciled, so an earlier prune would delete live sessions.
-	tidied := startTidy(ctx, st, notices, opts.tidyTicks, logger, startErr == nil)
+	// The devices it forgets are the client inbox's, which is none without a store.
+	tidied := startTidy(ctx, st, clients.devices, opts.tidyTicks, logger, startErr == nil)
 	publishCallerWake(&hub.callerWake, sessions)
 	if startErr != nil {
 		stop()
@@ -805,40 +883,39 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	<-ctx.Done()
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
-	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices, tidied)
+	sessionErr := shutdownServe(ctx, logger, st, hub, sessions, router, inbox, tidied)
 	return errors.Join(startErr, sessionErr)
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
 // It returns the store's path too, which the notice log lies beside.
-func openPushes(opts options, getenv func(string) string) (string, *push.Store, *push.Publisher, error) {
+func openPushes(opts options, getenv func(string) string) (string, *push.Publisher, error) {
 	storePath, err := push.DefaultStorePath(getenv)
 	if err != nil {
-		return "", nil, nil, fmt.Errorf("push store: %w", err)
+		return "", nil, fmt.Errorf("push store: %w", err)
 	}
 	store, err := push.NewStore(storePath, opts.pushHosts)
 	if err != nil {
-		return "", nil, nil, fmt.Errorf("push store: %w", err)
+		return "", nil, fmt.Errorf("push store: %w", err)
 	}
 	pushes, err := push.NewPublisher(store, &http.Client{Timeout: notifyTimeout}, opts.metrics)
 	if err != nil {
-		return "", nil, nil, fmt.Errorf("push publisher: %w", err)
+		return "", nil, fmt.Errorf("push publisher: %w", err)
 	}
-	return storePath, store, pushes, nil
+	return storePath, pushes, nil
 }
 
-// tidyInterval is how often the tidy runs the store's retention prune and retries the notice rows the store refused,
-// once the store is open.
+// tidyInterval is how often the tidy runs the store's retention prune, once the store is open.
 const tidyInterval = 10 * time.Second
 
-// startTidy retries the notice rows the store refused, once at its start, and then on each tick of ticks runs the store's
-// retention prune and retries them again, until ctx ends. Nil ticks is a ticker every tidyInterval. A failed prune is
-// logged, and the tidy goes on. The tidy runs only when started is true, which serve sets once the start has succeeded;
-// otherwise, and with no store, nothing is pruned or retried. The returned channel closes once the tidy has returned,
-// which is at once when it does not run.
+// startTidy runs the store's retention prune on each tick of ticks, then the registry's Tidy when clients is not nil,
+// until ctx ends. Nil ticks is a ticker every tidyInterval. A failed prune or tidy is logged, and the tidy goes on. The
+// tidy runs only when started is true, which serve sets once the start has succeeded; otherwise, and with no store,
+// nothing is pruned or forgotten. Once the tidy has returned, clients is closed. The returned channel closes once the
+// tidy has returned, which is at once when it does not run.
 func startTidy(
-	ctx context.Context, st *store.Store, notices *notice.Notices, ticks <-chan time.Time, logger *slog.Logger,
-	started bool,
+	ctx context.Context, st *store.Store, clients *clientinbox.DeviceRegistry,
+	ticks <-chan time.Time, logger *slog.Logger, started bool,
 ) <-chan struct{} {
 	done := make(chan struct{})
 	if st == nil || !started {
@@ -847,25 +924,38 @@ func startTidy(
 	}
 	go func() {
 		defer close(done)
+		if clients != nil {
+			defer clients.Close()
+		}
 		if ticks == nil {
 			ticker := time.NewTicker(tidyInterval)
 			defer ticker.Stop()
 			ticks = ticker.C
 		}
-		notices.Retry(ctx)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticks:
 			}
-			if err := st.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
-				logger.ErrorContext(ctx, "prune store", "error", err)
-			}
-			notices.Retry(ctx)
+			pruneAndForget(ctx, st, clients, logger)
 		}
 	}()
 	return done
+}
+
+// pruneAndForget runs the store's retention prune, and then the registry's Tidy when clients is not nil. A failure of
+// either is logged, unless ctx has ended, and the other still runs.
+func pruneAndForget(ctx context.Context, st *store.Store, clients *clientinbox.DeviceRegistry, logger *slog.Logger) {
+	if err := st.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
+		logger.ErrorContext(ctx, "prune store", "error", err)
+	}
+	if clients == nil {
+		return
+	}
+	if err := clients.Tidy(ctx); err != nil && ctx.Err() == nil {
+		logger.ErrorContext(ctx, "tidy client inbox", "error", err)
+	}
 }
 
 // stacksDir returns the flight traces directory beside the store, which a slow shutdown writes its goroutine stacks
@@ -953,32 +1043,31 @@ func (opts options) stopMetricsListener() {
 	}
 }
 
-// shutdownServe runs once serve's context has ended. It closes pages first, so the Watch streams open on it end before
-// the session socket stops serving. It waits for the pane closure checks and for the tidy, which must end before the
-// store closes, stops the sessions, then waits for the router and the notices, since the sessions can post to them,
-// clears the store hooks, and closes the store. It returns the sessions' stop error.
+// shutdownServe runs once serve's context has ended. It waits for the pane closure checks and for the tidy, which must end
+// before the store closes, stops the sessions, then waits for the router, since the sessions can post to it, closes the
+// inbox, which is nil without a store, clears the store hooks, and closes the store. It returns the sessions' stop error.
 func shutdownServe(
 	ctx context.Context,
 	logger *slog.Logger,
-	pages *inapp.Hub,
 	st *store.Store,
 	hub *relay,
 	sessions *sessionHost,
 	router *route.Router,
-	notices *notice.Notices,
+	inbox *alertinbox.Inbox,
 	tidied <-chan struct{},
 ) error {
-	shutdownPhase(logger, "pages", pages.Close)
 	shutdownPhase(logger, "pane closures", hub.wait)
 	shutdownPhase(logger, "tidy", func() { <-tidied })
 	var sessionErr error
 	if sessions != nil {
 		sessionErr = sessions.stop()
 	}
-	// Stopping the sessions can notify an interrupted turn, so the router and the notices are waited on after it. The
-	// notices close before the store, so a row write the store refused gets its last try while the store is open.
+	// Stopping the sessions can notify an interrupted turn, so the router is waited on after it. The inbox closes before
+	// the store, so a row write the store refused gets its last try while the store is open.
 	shutdownPhase(logger, "router", func() { shutdownRouter(router) })
-	shutdownPhase(logger, "notices", func() { notices.Close(ctx) })
+	if inbox != nil {
+		shutdownPhase(logger, "inbox", inbox.Close)
+	}
 	clearStoreHooks(st)
 	shutdownPhase(logger, "store", func() { closeStore(ctx, st, logger) })
 	return sessionErr
@@ -1033,10 +1122,15 @@ type sessionHost struct {
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
 
-	// clients is the client inbox's device registry and clientQueue its item queue. They are the empty ones until
-	// client-inbox-devices replaces them, and nothing reads them yet.
-	clients     clientinbox.Registry
-	clientQueue clientinbox.Queue
+	// clients and clientQueue are the client inbox's device registry and item queue, which the client sender reads too
+	// (see startClientSender). They are the empty ones without a store (see newSessionHost), or the ones wireStore gives
+	// the host. clientHandlers is the Devices and Inbox handler parts that sessions.sock serves, nil without a
+	// store. startClientSender sets their Send and conversation-ack parts once a store is open.
+	clients        clientinbox.Registry
+	clientQueue    clientinbox.Queue
+	clientHandlers *clientinbox.Handlers
+	// clientSender is the client sender, nil without a store. shutdown closes it before the store closes.
+	clientSender *clientsend.Sender
 
 	checks     *enginehost.NodeChecks
 	stopWriter context.CancelFunc
@@ -1139,7 +1233,7 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 		reportsDone:   make(chan struct{}),
 		serveDone:     make(chan error, 1),
 
-		// The client inbox has no registry or queue yet: client-inbox-devices replaces these empty ones.
+		// Without a store the client inbox has the empty registry and queue, and no handler parts (see wireStore).
 		clients:     clientinbox.EmptyRegistry{},
 		clientQueue: clientinbox.EmptyQueue{},
 	}
@@ -1167,18 +1261,19 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 // manager's DeliverCron, from one timer for the next due fire until stop (startCron); and the warden, built once the
 // evidence runs, captures and gatherers have resumed, is woken by the grants broker's warden wakes until stop
 // (startWarden). A readopt, reconcile, restore or resume failure is logged and serving goes on; a failed restore serves no Pools, which refuse as unavailable, and the
-// gates fail for want of pools. The Notices service on it answers from notices, and refuses as unavailable when notices
-// is nil. With st open, each call of the Epics service on it that names an epic records its session in st. The Changes
-// service on it relays the sessions each store write appends events to, from the change feed st publishes to. With
-// opts.relayListen set and a hosts file that lists a host, the relay of those agents serves the same calls on that
-// address, except the Hosts service, until stop (startRelay); a relay that fails to open fails startup.
+// gates fail for want of pools. With st open, each call of the Epics service on it that names an epic records its
+// session in st. The Changes service on it relays the sessions each store write appends events to, from the change feed
+// st publishes to. With st open, the Devices and Inbox services on it serve the client inbox over st (see
+// newClientInbox), and the client sender starts once the manager has reconciled, before the session socket serves
+// (startClientSender). With opts.relayListen set and a hosts file that lists a host, the relay of those agents serves
+// the same calls on that address, except the Hosts service, until stop (startRelay); a relay that fails to open fails
+// startup.
 func startSessions(
 	ctx context.Context,
 	opts options,
 	hostName string,
 	st *store.Store,
 	router enginehost.Router,
-	notices enginehost.NoticeSource,
 	logger *slog.Logger,
 	getenv func(string) string,
 ) (*sessionHost, error) {
@@ -1241,7 +1336,7 @@ func startSessions(
 		)
 		host.steps = steps
 		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, remotes)
-		host.wireStore(st)
+		host.wireStore(st, opts.clientParts)
 		commands, stepCommands = host.manager, host.steps
 		host.epics, host.steering, host.contracts, host.accounts, host.failures, host.runs = st,
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
@@ -1254,7 +1349,7 @@ func startSessions(
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
 		host.startEvidence(
-			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(remotes), rootListers(remotes), logger,
+			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, remotes, logger,
 		)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
@@ -1277,7 +1372,7 @@ func startSessions(
 		}
 	}
 	cfg := host.serveConfig(
-		commands, stepCommands, evidence, notices, crons, hostName, hosts, placement,
+		commands, stepCommands, evidence, crons, hostName, hosts, placement,
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
@@ -1316,6 +1411,13 @@ func (h *sessionHost) listenSessions(
 	getenv func(string) string,
 	logger *slog.Logger,
 ) (*sessionHost, error) {
+	// The client sender starts once the manager has reconciled and the Keeper has cancelled its orphans, before the
+	// session socket serves, so no Send is answered before the stored messages are resumed.
+	if st != nil {
+		if err := h.startClientSender(ctx, opts, st, cfg, logger); err != nil {
+			return nil, h.abortStart(err)
+		}
+	}
 	ln, err := enginehost.Listen(protocol.SessionSocketPath(opts.socket))
 	if err != nil {
 		h.shutdown()
@@ -1440,14 +1542,13 @@ func adoptSessionState(
 	return stateDir, childEnviron, nil
 }
 
-// serveConfig returns what the session socket serves: the services the host holds, and the given commands, evidence,
-// notices and crons, with handlerOpts on each handler, and hostName as the controller's host, which each epic is stamped
-// with and whose panes the socket's calls come from.
+// serveConfig returns what the session socket serves: the services the host holds, and the given commands, evidence and
+// crons, with handlerOpts on each handler, and hostName as the controller's host, which each epic is stamped with and
+// whose panes the socket's calls come from.
 func (h *sessionHost) serveConfig(
 	commands enginehost.Commands,
 	steps enginehost.StepCommands,
 	evidence enginehost.EvidenceCommands,
-	notices enginehost.NoticeSource,
 	crons enginehost.CronCommands,
 	hostName string,
 	hosts hostexec.Hosts,
@@ -1455,27 +1556,27 @@ func (h *sessionHost) serveConfig(
 	handlerOpts []connect.HandlerOption,
 ) enginehost.ServeConfig {
 	cfg := enginehost.ServeConfig{
-		Commands:   commands,
-		Steps:      steps,
-		Epics:      h.epics,
-		Steering:   h.steering,
-		Pools:      h.pools,
-		Evidence:   evidence,
-		Notices:    notices,
-		Crons:      crons,
-		Changes:    h.changes,
-		Contracts:  h.contracts,
-		Designs:    h.designs,
-		Stage:      h.stage,
-		Accounts:   h.accounts,
-		Failures:   h.failures,
-		Runs:       h.runs,
-		PaneSends:  h.paneSends,
-		Host:       hostName,
-		CallerHost: hostName,
-		Hosts:      hosts,
-		Placement:  placement,
-		Options:    handlerOpts,
+		Commands:    commands,
+		Steps:       steps,
+		Epics:       h.epics,
+		Steering:    h.steering,
+		Pools:       h.pools,
+		Evidence:    evidence,
+		Crons:       crons,
+		Changes:     h.changes,
+		Contracts:   h.contracts,
+		Designs:     h.designs,
+		Stage:       h.stage,
+		Accounts:    h.accounts,
+		Failures:    h.failures,
+		Runs:        h.runs,
+		PaneSends:   h.paneSends,
+		ClientInbox: h.clientHandlers,
+		Host:        hostName,
+		CallerHost:  hostName,
+		Hosts:       hosts,
+		Placement:   placement,
+		Options:     handlerOpts,
 	}
 	// A nil *Captures in the interface would not refuse CaptureEvidence as unavailable, so it stays unset without a store.
 	if h.captures != nil {
@@ -1792,31 +1893,33 @@ func (h *sessionHost) startEvidence(
 	opts options,
 	environ []string,
 	hosts hostexec.Hosts,
-	hostLoad func(context.Context, string) (node.Load, error),
-	roots map[string]hostrepo.RootLister,
+	hostName string,
+	remotes map[string]*fleethost.Host,
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
-		Store:    st,
-		Steps:    h.steps,
-		Deliver:  h.steps.DeliverChildEnd,
-		Hosts:    hosts,
-		Getenv:   os.Getenv,
-		Logger:   logger,
-		Worktree: h.gathererWorktree,
+		Store:      st,
+		Steps:      h.steps,
+		Deliver:    h.steps.DeliverChildEnd,
+		Hosts:      hosts,
+		Controller: hostName,
+		Getenv:     os.Getenv,
+		Logger:     logger,
+		Worktree:   h.gathererWorktree,
 	})
 	h.evidence = enginehost.NewEvidence(enginehost.EvidenceConfig{
-		Store:     st,
-		Steps:     h.steps,
-		Hosts:     hosts,
-		StateDir:  stateDir,
-		Logger:    logger,
-		Briefs:    st,
-		Gatherers: h.gatherers,
+		Store:      st,
+		Steps:      h.steps,
+		Hosts:      hosts,
+		Controller: hostName,
+		StateDir:   stateDir,
+		Logger:     logger,
+		Briefs:     st,
+		Gatherers:  h.gatherers,
 	})
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
-	h.buildCaptures(st, stateDir, opts, environ, hosts, hostLoad, roots, logger)
+	h.buildCaptures(st, stateDir, opts, environ, hosts, hostName, hostLoadOf(remotes), rootListers(remotes), logger)
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}
@@ -1844,14 +1947,15 @@ func (h *sessionHost) gathererWorktree(ctx context.Context, epic, commit string)
 // buildCaptures builds the capture runner over st, the steps and the pools, with its blobs and capture worktrees under stateDir
 // and its gates under stateDir/gates. Its gates run in environ, under the holder scope that opts names, and each ended capture
 // settles its briefs through the evidence runner, then is delivered to the step that asked for it through the steps'
-// DeliverChildEnd. Its captures run on the hosts of their epics, which hosts resolves. It is published to the gatherers as soon
-// as it is built.
+// DeliverChildEnd. Its captures run on the hosts of their epics, which hosts resolves, and a capture of briefs marked after
+// release runs on hostName, the controller's own. It is published to the gatherers as soon as it is built.
 func (h *sessionHost) buildCaptures(
 	st *store.Store,
 	stateDir string,
 	opts options,
 	environ []string,
 	hosts hostexec.Hosts,
+	hostName string,
 	hostLoad func(context.Context, string) (node.Load, error),
 	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
@@ -1862,6 +1966,7 @@ func (h *sessionHost) buildCaptures(
 		Briefs:       h.evidence,
 		Deliver:      h.steps.DeliverChildEnd,
 		Hosts:        hosts,
+		Controller:   hostName,
 		Pools:        h.pools,
 		Environ:      environ,
 		StateDir:     stateDir,
@@ -2037,8 +2142,8 @@ func (h *sessionHost) resumeNodeChecks(ctx context.Context, logger *slog.Logger)
 // each epic with pending triggers through a turn that starts no step. Each planned task's gate and judge are resolved
 // by resolve. The build runner moves the builds the flow gives it through the steps and the evidence runner. The check,
 // evidence and agent nodes of the flow run on the node checks, the evidence runner and the steps, and read the
-// environment through getenv. With a
-// router, the attention loop runs under the same context and routes the epics that need their owner through it,
+// environment through getenv. The evidence runner is the flow's Judges too, so the stall check takes up a judging run
+// nothing judges. With a router, the attention loop runs under the same context and routes the epics that need their owner through it,
 // passing at each value of attentionTicks when it is not nil. With flowTicks set, the flow passes at start and once per
 // SIGUSR1, and logs each pass to the file flowTicks names (flowSeam). Without flowTicks, each wake passes the flow too:
 // a store write that moves an epic, a step end or hold of an epic, and a freed step slot that refused an epic
@@ -2103,6 +2208,7 @@ func (h *sessionHost) startFlow(
 		Reviewers:  interpret.NewEpicReviewers(),
 		Ending:     st,
 		Gatherers:  h.gatherers,
+		Judges:     h.evidence,
 		StateDir:   stateDir,
 		Hosts:      hosts,
 		Controller: controller,
@@ -2280,13 +2386,19 @@ func (h *sessionHost) wireStage(
 	return service.AcceptCheck
 }
 
-// wireStore points st's engine liveness at the manager, and makes h.changes the change feed that st's session-events
-// hook publishes each event write to, for the Changes service to relay.
-func (h *sessionHost) wireStore(st *store.Store) {
+// wireStore points st's engine liveness at the manager, makes h.changes the change feed that st's session-events hook
+// publishes each event write to, for the Changes service to relay, and gives the host the client inbox: the parts serve
+// built in clients, or, for a start that does not come through serve and so is given none, parts built over st with no
+// renderer and no alert inbox.
+func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
 	st.SetEngineLive(h.manager.Live)
 	h.changes = enginehost.NewChangeFeed()
 	st.OnSessionEvents(h.changes.Publish)
 	h.paneSends = st
+	if clients.devices == nil {
+		clients = newClientInbox(st, clientinbox.SystemClock{}, make(clientinbox.Renderers))
+	}
+	h.clients, h.clientQueue, h.clientHandlers = clients.devices, clients.queue, clients.handlers
 }
 
 // subscribeFlowWake makes wake the flow's wake: the relay the steps and the manager hand epics to, and the store's
@@ -2831,15 +2943,18 @@ func (h *sessionHost) abortStart(err error) error {
 	return err
 }
 
-// shutdown stops the broker, stops the idle check, stops the flow and waits for it to return, which waits for the
-// planner's turns, and waits for the attention loop, the due pass, the limit prober when one runs, the cron fires, the
-// epic summaries, the session titles, the session headlines, the session closures and the
+// shutdown stops the broker, stops the idle check, closes the client sender and waits for its carries, stops the flow
+// and waits for it to return, which waits for the planner's turns, and waits for the attention loop, the due pass, the
+// limit prober when one runs, the cron fires, the epic summaries, the session titles, the session headlines, the session closures and the
 // epic reports to return, stops the caller-event delivery and waits for it to return, closes the warden and waits for its
 // drives, closes the captures and waits for their drives, closes the node checks, the evidence runner and the gatherers
 // and waits for their drives, ends every step loop, stops every live session, and ends the writer after its last flush. The notices the sessions started are
 // waited on in serve. Without a broker, manager and writer it does nothing.
 func (h *sessionHost) shutdown() {
 	h.stopBroker()
+	if h.clientSender != nil {
+		h.phase("client sender", h.clientSender.Close)
+	}
 	if h.manager != nil {
 		h.phase("idle check", func() {
 			h.stopIdle()
@@ -2967,17 +3082,13 @@ func openStore(
 	}
 }
 
-// attachStore attaches st to notices, which keep each key's last push in it. When the store opened, it also attaches st
-// to the router, which stores the notices already pending and restores the ones a previous orreryd left. The router
-// comes second, so a push it resends at its Attach has its time stored. With no store, notices gets an untyped nil, so
-// it keeps no rows. serve calls it before the sessions start, so a reconciled session's notice is newer than any it
-// restores.
-func attachStore(ctx context.Context, st *store.Store, notices *notice.Notices, router *route.Router) {
+// attachStore attaches st to the router, which stores the notices already pending and restores the ones a previous
+// orreryd left. Without a store there is nothing to attach. serve calls it before the sessions start, so a reconciled
+// session's notice is newer than any it restores.
+func attachStore(ctx context.Context, st *store.Store, router *route.Router) {
 	if st == nil {
-		notices.Attach(ctx, nil)
 		return
 	}
-	notices.Attach(ctx, st)
 	router.Attach(ctx, st)
 }
 
@@ -3014,24 +3125,13 @@ func tmuxClient(server tmuxctl.Server) (*tmuxctl.Client, error) {
 	return client, nil
 }
 
-// hasSubscription returns the router's Subscribed: whether the push store lists at least one subscription.
-func hasSubscription(store *push.Store) func() (bool, error) {
-	return func() (bool, error) {
-		subs, err := store.List()
-		if err != nil {
-			return false, fmt.Errorf("list push subscriptions: %w", err)
-		}
-		return len(subs) > 0, nil
-	}
-}
-
 // relay routes every host's pane notices. Each host's node reports its panes to the Keeper, which hands each transition
 // to observeRemote, the one path a pane's notice takes, whichever host the pane is on. The controller's own panes are
 // those of its node, under the controller's one name, so they take the same path as any other host's.
 type relay struct {
 	home    string
 	logger  *slog.Logger
-	router  *route.Router    // routes the waiting and done notices to the desk and the phone
+	router  *route.Router    // routes the waiting and done notices to the inbox, or to the desk alone without one
 	judge   *donejudge.Judge // decides whether a plain done needs the user before it routes
 	reads   *readTimes       // each pane's newest read report
 	webhook *alerts.Webhook  // the POST /alerts intake that routes to router; nil without --metrics-listen
@@ -3053,6 +3153,9 @@ type relay struct {
 	panes remotePanes
 	// owned hands the Results that settle a drive's Work to the flow (see ownedRelay). startFlow sets it.
 	owned ownedRelay
+	// clientSettled hands the Results that settle a pane message's Work to the client sender (see clientSettledRelay).
+	// startClientSender sets it.
+	clientSettled clientSettledRelay
 }
 
 // clock returns the time the relay's viewing checks compare the tmux clients' input with: r.now's, or time.Now's when
@@ -3174,12 +3277,12 @@ type serveRouteInputs struct {
 	JudgeTimeout time.Duration
 	Now          func() time.Time
 	After        func(d time.Duration, f func()) (stop func() bool)
+	StoreAfter   func(d time.Duration, f func()) (stop func() bool)
 	Desk         route.DeskSink
-	Phone        route.PhoneSink
-	Pages        route.PageSink
-	Subscribed   func() (bool, error)
 	Log          route.Recorder
 	Logger       *slog.Logger
+	// Inbox raises the router's notices as alerts. It is nil without a store, when the router posts to the desk alone.
+	Inbox route.InboxSink
 }
 
 // routeConfig returns the route.Config that serve builds its router from. Its Viewing check is viewing.viewed, so a
@@ -3189,15 +3292,14 @@ func routeConfig(in serveRouteInputs, viewing *viewTracker) route.Config {
 		Host:         in.Host,
 		Now:          in.Now,
 		After:        in.After,
+		StoreAfter:   in.StoreAfter,
 		JudgeDelay:   in.JudgeDelay,
 		JudgeTimeout: in.JudgeTimeout,
 		Desk:         in.Desk,
-		Phone:        in.Phone,
-		Pages:        in.Pages,
 		Viewing:      viewing.viewed,
-		Subscribed:   in.Subscribed,
 		Log:          in.Log,
 		Logger:       in.Logger,
+		Inbox:        in.Inbox,
 	}
 }
 

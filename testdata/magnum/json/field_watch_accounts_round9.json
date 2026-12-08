@@ -1,0 +1,415 @@
+[
+  {
+    "event": {
+      "seq": "1",
+      "time": "1795651200",
+      "captureTaken": {
+        "capture": "c1",
+        "epic": "",
+        "kind": "base",
+        "commit": "ca43863e67f8a0a18d1ed4086ebf4804b12760c4"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "2",
+      "time": "1795651200",
+      "batchPassed": {
+        "epic": "accounts-pins",
+        "batch": 1
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "3",
+      "time": "1795651200",
+      "captureTaken": {
+        "capture": "c2",
+        "epic": "accounts-pins",
+        "kind": "batch",
+        "commit": "27cf1cb72e69f9c550b8fd626768e7889d828226"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "4",
+      "time": "1795737600",
+      "landed": {
+        "epic": "accounts-pins",
+        "tag": "",
+        "commit": "ea24fc9588dc0178a7d63fbdd257b06baacece2e"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "5",
+      "time": "1795737600",
+      "captureTaken": {
+        "capture": "c3",
+        "epic": "accounts-pins",
+        "kind": "landing",
+        "commit": "ea24fc9588dc0178a7d63fbdd257b06baacece2e"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "6",
+      "time": "1795737600",
+      "verified": {
+        "epic": "accounts-pins",
+        "capture": "c3"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "7",
+      "time": "1795737600",
+      "pinRuled": {
+        "epic": "accounts-pins",
+        "pin": 8,
+        "capture": "c3",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "8",
+      "time": "1795737600",
+      "pinRuled": {
+        "epic": "accounts-pins",
+        "pin": 9,
+        "capture": "c3",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "9",
+      "time": "1796256000",
+      "landed": {
+        "epic": "accounts-round9-android",
+        "tag": "",
+        "commit": "195963ca86213a5b9c4fb4bd87f2383023b3f0f5"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "10",
+      "time": "1796256000",
+      "captureTaken": {
+        "capture": "c4",
+        "epic": "accounts-round9-android",
+        "kind": "landing",
+        "commit": "195963ca86213a5b9c4fb4bd87f2383023b3f0f5"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "11",
+      "time": "1796256000",
+      "verified": {
+        "epic": "accounts-round9-android",
+        "capture": "c4"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "12",
+      "time": "1796256000",
+      "pinRuled": {
+        "epic": "accounts-round9-android",
+        "pin": 5,
+        "capture": "c4",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "13",
+      "time": "1796342400",
+      "batchPassed": {
+        "epic": "accounts-round9-web-inbox",
+        "batch": 1
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "14",
+      "time": "1796342400",
+      "captureTaken": {
+        "capture": "c5",
+        "epic": "accounts-round9-web-inbox",
+        "kind": "batch",
+        "commit": "4b6be2535340607717e862f857d63f6162777653"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "15",
+      "time": "1796342400",
+      "landed": {
+        "epic": "accounts-round9-web-inbox",
+        "tag": "",
+        "commit": "6cf8d92a503523b8bab0b0e35ecc66903cd96df3"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "16",
+      "time": "1796342400",
+      "captureTaken": {
+        "capture": "c6",
+        "epic": "accounts-round9-web-inbox",
+        "kind": "landing",
+        "commit": "6cf8d92a503523b8bab0b0e35ecc66903cd96df3"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "17",
+      "time": "1796342400",
+      "verified": {
+        "epic": "accounts-round9-web-inbox",
+        "capture": "c6"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "18",
+      "time": "1796342400",
+      "pinRuled": {
+        "epic": "accounts-round9-web-inbox",
+        "pin": 6,
+        "capture": "c6",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "19",
+      "time": "1796342400",
+      "pinRuled": {
+        "epic": "accounts-round9-web-inbox",
+        "pin": 7,
+        "capture": "c6",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "20",
+      "time": "1796428800",
+      "batchPassed": {
+        "epic": "accounts-round9-web-head",
+        "batch": 1
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "21",
+      "time": "1796428800",
+      "captureTaken": {
+        "capture": "c7",
+        "epic": "accounts-round9-web-head",
+        "kind": "batch",
+        "commit": "953f4a0e028db761d6ef1d0b5b09ebdcf765678e"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "22",
+      "time": "1796428800",
+      "verified": {
+        "epic": "accounts-round9-web-head",
+        "capture": "c7"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "23",
+      "time": "1796428800",
+      "pinRuled": {
+        "epic": "accounts-round9-web-head",
+        "pin": 4,
+        "capture": "c7",
+        "outcome": "fails"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "24",
+      "time": "1796428800",
+      "batchPassed": {
+        "epic": "accounts-round9-web-head",
+        "batch": 2
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "25",
+      "time": "1796428800",
+      "batchPassed": {
+        "epic": "accounts-round9-web-head",
+        "batch": 3
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "26",
+      "time": "1796428800",
+      "captureTaken": {
+        "capture": "c9",
+        "epic": "accounts-round9-web-head",
+        "kind": "batch",
+        "commit": "d34fdbe17efd7633098815bf969483fec8687435"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "27",
+      "time": "1796428800",
+      "verified": {
+        "epic": "accounts-round9-web-head",
+        "capture": "c9"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "28",
+      "time": "1796428800",
+      "pinRuled": {
+        "epic": "accounts-round9-web-head",
+        "pin": 1,
+        "capture": "c9",
+        "outcome": "undetermined"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "29",
+      "time": "1796428800",
+      "landed": {
+        "epic": "accounts-round9-web-head",
+        "tag": "",
+        "commit": "f470f016d1addc0ffcdf769166061598e80b1f8e"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "30",
+      "time": "1796428800",
+      "captureTaken": {
+        "capture": "c10",
+        "epic": "accounts-round9-web-head",
+        "kind": "landing",
+        "commit": "f470f016d1addc0ffcdf769166061598e80b1f8e"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "31",
+      "time": "1796428800",
+      "verified": {
+        "epic": "accounts-round9-web-head",
+        "capture": "c10"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "32",
+      "time": "1796428800",
+      "pinRuled": {
+        "epic": "accounts-round9-web-head",
+        "pin": 1,
+        "capture": "c10",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "33",
+      "time": "1796428800",
+      "pinRuled": {
+        "epic": "accounts-round9-web-head",
+        "pin": 2,
+        "capture": "c10",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "34",
+      "time": "1796428800",
+      "pinRuled": {
+        "epic": "accounts-round9-web-head",
+        "pin": 3,
+        "capture": "c10",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "35",
+      "time": "1796428800",
+      "pinRuled": {
+        "epic": "accounts-round9-web-head",
+        "pin": 4,
+        "capture": "c10",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "36",
+      "time": "1796428800",
+      "strayFound": {
+        "epic": "accounts-round9-web-head",
+        "what": "The inbox’s empty state lost its “Start one” button"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "37",
+      "time": "1796428800",
+      "designLanded": {
+        "design": "accounts-round9"
+      }
+    }
+  }
+]

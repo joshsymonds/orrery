@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -58,8 +59,8 @@ func Listen(socketPath string) (net.Listener, error) {
 }
 
 // ServeConfig is what ServeWith serves. Each field but PaneSends, Accounts, Designs, Stage, Fleet, Failures and Runs is
-// one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet, Failures
-// and Runs are served by ServeWith alone. Options apply to each handler.
+// one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet, Failures,
+// Runs and ClientInbox are served by ServeWith alone. Options apply to each handler.
 type ServeConfig struct {
 	Commands  Commands
 	Steps     StepCommands
@@ -71,7 +72,6 @@ type ServeConfig struct {
 	Attacher  AttachCommands
 	Lister    CaptureListCommands
 	Leaver    LeaveCommands
-	Notices   NoticeSource
 	Crons     CronCommands
 	Changes   *ChangeFeed
 	Contracts *Contracts
@@ -87,6 +87,9 @@ type ServeConfig struct {
 	Failures FailureStore
 	// Runs is the process run record the Runs service reads. A nil Runs refuses every Runs RPC as unavailable.
 	Runs RunStore
+	// ClientInbox is the client inbox's handler parts, which serve the Devices and Inbox services. A nil ClientInbox
+	// refuses every Devices and Inbox RPC as unavailable.
+	ClientInbox *clientinbox.Handlers
 	// Host is the name of the controller's host: its create checks run on the Host that Hosts resolves it to, and with
 	// no Placement each epic the Epics service creates is stamped with it.
 	Host string
@@ -103,22 +106,21 @@ type ServeConfig struct {
 }
 
 // Serve answers the engine service on ln with commands, the steps service with steps, the epics service with epics and
-// steering, the pools service with pools, the evidence service with evidence, the notices service with notices, the
-// crons service with crons, the changes service with changes and the contracts service with contracts until ctx ends.
-// It then shuts down within shutdownWait and returns nil. A nil commands refuses every engine RPC as unavailable, a nil
-// steps refuses every step RPC as unavailable, a nil epics refuses every epic RPC as unavailable, a nil steering
-// refuses as unavailable each epic create that needs a steering session started, a nil pools refuses every Acquire as
-// unavailable, a nil evidence refuses every evidence RPC as unavailable, a nil notices refuses every notices RPC as
-// unavailable, a nil crons refuses every cron call as unavailable, a nil changes refuses every Watch as unavailable,
-// and a nil contracts refuses every Contracts RPC it serves as unavailable. The crons service answers each call for the
-// session in the Orrery-Session header, and refuses a call with no such header as InvalidArgument. With steps served,
-// the engine refuses Say, Answer, Interrupt, Stop and Resume on a step id, Decline on a headless step id, and NotNow
-// and BringBack on a headless step id, since a step is driven only through the Steps service. opts apply to each of the
-// ten handlers. Serve serves no pane sends, so the PaneSends service refuses every RPC as unavailable, no accounts, so
-// the Accounts service refuses every RPC as unavailable, no designs, so the Designs service refuses every RPC as
-// unavailable, no fleet, so the Fleet and Hosts services refuse every RPC they serve as unavailable, no failure
-// ledger, so the Failures service refuses every RPC as unavailable, and no process run store, so the Runs service
-// refuses every RPC as unavailable.
+// steering, the pools service with pools, the evidence service with evidence, the crons service with crons, the changes
+// service with changes and the contracts service with contracts until ctx ends. It then shuts down within shutdownWait
+// and returns nil. A nil commands refuses every engine RPC as unavailable, a nil steps refuses every step RPC as
+// unavailable, a nil epics refuses every epic RPC as unavailable, a nil steering refuses as unavailable each epic
+// create that needs a steering session started, a nil pools refuses every Acquire as unavailable, a nil evidence
+// refuses every evidence RPC as unavailable, a nil crons refuses every cron call as unavailable, a nil changes
+// refuses every Watch as unavailable, and a nil contracts refuses every Contracts RPC it serves as unavailable. The
+// crons service answers each call for the session in the Orrery-Session header, and refuses a call with no such header
+// as InvalidArgument. With steps served, the engine refuses Say, Answer, Interrupt, Stop and Resume on a step id,
+// Decline on a headless step id, and NotNow and BringBack on a headless step id, since a step is driven only through
+// the Steps service. opts apply to each of the nine handlers. Serve serves no pane sends, so the PaneSends service
+// refuses every RPC as unavailable, no accounts, so the Accounts service refuses every RPC as unavailable, no designs,
+// so the Designs service refuses every RPC as unavailable, no fleet, so the Fleet and Hosts services refuse every RPC
+// they serve as unavailable, no failure ledger, so the Failures service refuses every RPC as unavailable, and no
+// process run store, so the Runs service refuses every RPC as unavailable.
 func Serve(
 	ctx context.Context,
 	ln net.Listener,
@@ -128,7 +130,6 @@ func Serve(
 	steering SteeringSessions,
 	pools PoolCommands,
 	evidence EvidenceCommands,
-	notices NoticeSource,
 	crons CronCommands,
 	changes *ChangeFeed,
 	contracts *Contracts,
@@ -141,7 +142,6 @@ func Serve(
 		Steering:  steering,
 		Pools:     pools,
 		Evidence:  evidence,
-		Notices:   notices,
 		Crons:     crons,
 		Changes:   changes,
 		Contracts: contracts,
@@ -149,25 +149,26 @@ func Serve(
 	})
 }
 
-// NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, Hosts
-// included, with the nil rules and the options that ServeWith documents.
+// NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, Hosts and
+// the client inbox's Devices and Inbox included, with the nil rules and the options that ServeWith documents.
 func NewHandler(cfg ServeConfig) http.Handler {
 	mux := newServiceMux(cfg)
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
+	mountClientInbox(mux, cfg.ClientInbox, cfg.Options)
 	return mux
 }
 
 // NewRelayHandler returns the handler the relay of --relay-listen serves the calls it admits with: the mux that
-// NewHandler builds without the Hosts service. Hosts is served only on the controller's session socket, so a Hosts call
-// through the relay is answered as not found, which Connect reads as unimplemented, and never reaches the keeper. Every
-// other service is served as NewHandler serves it.
+// NewHandler builds without the Hosts, Devices and Inbox services. Those are served only on the controller's session
+// socket, so a call to one through the relay is answered as not found, which Connect reads as unimplemented, and never
+// reaches the keeper or the client inbox. Every other service is served as NewHandler serves it.
 func NewRelayHandler(cfg ServeConfig) http.Handler {
 	return newServiceMux(cfg)
 }
 
-// newServiceMux returns the mux that answers each service that cfg describes except Hosts, with the nil rules and the
-// options that ServeWith documents. NewHandler adds Hosts to it, and NewRelayHandler does not.
+// newServiceMux returns the mux that answers each service that cfg describes except Hosts, Devices and Inbox, with the
+// nil rules and the options that ServeWith documents. NewHandler adds those services to it, and NewRelayHandler does not.
 func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	path, handler := enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, steps: cfg.Steps}, opts...)
@@ -186,7 +187,6 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 			evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher,
 			lister: cfg.Lister, leaver: cfg.Leaver,
 		}, opts...)
-	noticesPath, noticesHandler := enginev1connect.NewNoticesHandler(&noticesService{notices: cfg.Notices}, opts...)
 	cronsPath, cronsHandler := enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...)
 	changesPath, changesHandler := NewChangesHandler(cfg.Changes, opts...)
 	contractsPath, contractsHandler := enginev1connect.NewContractsHandler(
@@ -206,13 +206,14 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	failuresPath, failuresHandler := enginev1connect.NewFailuresHandler(
 		&failureService{ledger: cfg.Failures, now: time.Now}, opts...)
 	runsPath, runsHandler := enginev1connect.NewRunsHandler(&runsService{runs: cfg.Runs}, opts...)
+	draftingPath, draftingHandler := enginev1connect.NewDraftingHandler(draftingStub{}, opts...)
+	straysPath, straysHandler := enginev1connect.NewStraysHandler(straysStub{}, opts...)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	mux.Handle(stepsPath, stepsHandler)
 	mux.Handle(epicsPath, epicsHandler)
 	mux.Handle(poolsPath, poolsHandler)
 	mux.Handle(evidencePath, evidenceHandler)
-	mux.Handle(noticesPath, noticesHandler)
 	mux.Handle(cronsPath, cronsHandler)
 	mux.Handle(changesPath, changesHandler)
 	mux.Handle(contractsPath, contractsHandler)
@@ -223,6 +224,8 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux.Handle(fleetPath, fleetHandler)
 	mux.Handle(failuresPath, failuresHandler)
 	mux.Handle(runsPath, runsHandler)
+	mux.Handle(draftingPath, draftingHandler)
+	mux.Handle(straysPath, straysHandler)
 	return mux
 }
 
@@ -265,6 +268,79 @@ func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 		return fmt.Errorf("serve engine: %w", err)
 	}
 	return nil
+}
+
+// mountClientInbox mounts the Devices and Inbox services on mux, served from parts, or refused as unavailable when parts
+// is nil.
+func mountClientInbox(mux *http.ServeMux, parts *clientinbox.Handlers, opts []connect.HandlerOption) {
+	var devices enginev1connect.DevicesHandler = unavailableClientInbox{}
+	var inbox enginev1connect.InboxHandler = unavailableClientInbox{}
+	if parts != nil {
+		sessions := parts.Sessions()
+		devices, inbox = sessions, sessions
+	}
+	devicesPath, devicesHandler := enginev1connect.NewDevicesHandler(devices, opts...)
+	inboxPath, inboxHandler := enginev1connect.NewInboxHandler(inbox, opts...)
+	mux.Handle(devicesPath, devicesHandler)
+	mux.Handle(inboxPath, inboxHandler)
+}
+
+// unavailableClientInbox refuses every Devices and Inbox RPC as unavailable, which is what a ServeConfig with no
+// ClientInbox answers.
+type unavailableClientInbox struct{}
+
+// Register refuses the call as unavailable.
+func (unavailableClientInbox) Register(
+	context.Context,
+	*connect.Request[v1.DevicesRegisterRequest],
+) (*connect.Response[v1.DevicesRegisterResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// Report refuses the call as unavailable.
+func (unavailableClientInbox) Report(
+	context.Context,
+	*connect.Request[v1.DevicesReportRequest],
+) (*connect.Response[v1.DevicesReportResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// Take refuses the call as unavailable.
+func (unavailableClientInbox) Take(
+	context.Context,
+	*connect.Request[v1.InboxTakeRequest],
+	*connect.ServerStream[v1.InboxTakeResponse],
+) error {
+	return clientInboxUnavailable()
+}
+
+// Ack refuses the call as unavailable.
+func (unavailableClientInbox) Ack(
+	context.Context,
+	*connect.Request[v1.InboxAckRequest],
+) (*connect.Response[v1.InboxAckResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// Send refuses the call as unavailable.
+func (unavailableClientInbox) Send(
+	context.Context,
+	*connect.Request[v1.InboxSendRequest],
+) (*connect.Response[v1.InboxSendResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// List refuses the call as unavailable.
+func (unavailableClientInbox) List(
+	context.Context,
+	*connect.Request[v1.InboxListRequest],
+) (*connect.Response[v1.InboxListResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// clientInboxUnavailable returns the refusal of a Devices or Inbox call that has no client inbox to serve it.
+func clientInboxUnavailable() error {
+	return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New(unavailableMessage)))
 }
 
 // stampCallerHost returns the handler that serves each request of next with its Orrery-Host set to host. It deletes

@@ -39,6 +39,9 @@ func TestLiveSessionSurvivesPrune(t *testing.T) {
 	if err := s.SyncServer(t.Context(), "", "-L a", nil, now); err != nil {
 		t.Fatalf("SyncServer while live: %v", err)
 	}
+	if err := s.Prune(t.Context(), now); err != nil {
+		t.Fatalf("Prune while live: %v", err)
+	}
 	if _, err := s.EngineSession(t.Context(), id); err != nil {
 		t.Fatalf("live session %s was pruned: %v", id, err)
 	}
@@ -51,6 +54,9 @@ func TestLiveSessionSurvivesPrune(t *testing.T) {
 	})
 	if err := s.SyncServer(t.Context(), "", "-L a", nil, now); err != nil {
 		t.Fatalf("SyncServer after stop: %v", err)
+	}
+	if err := s.Prune(t.Context(), now); err != nil {
+		t.Fatalf("Prune after stop: %v", err)
 	}
 	if _, err := s.EngineSession(t.Context(), id); !errors.Is(err, store.ErrNoEngineSession) {
 		t.Fatalf("stopped session %s after prune: error %v, want ErrNoEngineSession", id, err)

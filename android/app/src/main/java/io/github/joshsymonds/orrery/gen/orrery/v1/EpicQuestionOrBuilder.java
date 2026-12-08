@@ -226,4 +226,44 @@ public interface EpicQuestionOrBuilder extends
    * @return The offersOther.
    */
   boolean getOffersOther();
+
+  /**
+   * <pre>
+   * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+   * </pre>
+   *
+   * <code>string difference = 14 [json_name = "difference"];</code>
+   * @return The difference.
+   */
+  java.lang.String getDifference();
+  /**
+   * <pre>
+   * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+   * </pre>
+   *
+   * <code>string difference = 14 [json_name = "difference"];</code>
+   * @return The bytes for difference.
+   */
+  com.google.protobuf.ByteString
+      getDifferenceBytes();
+
+  /**
+   * <pre>
+   * The key of the need the question answers, in kebab-case. Empty when the question names none.
+   * </pre>
+   *
+   * <code>string need = 15 [json_name = "need"];</code>
+   * @return The need.
+   */
+  java.lang.String getNeed();
+  /**
+   * <pre>
+   * The key of the need the question answers, in kebab-case. Empty when the question names none.
+   * </pre>
+   *
+   * <code>string need = 15 [json_name = "need"];</code>
+   * @return The bytes for need.
+   */
+  com.google.protobuf.ByteString
+      getNeedBytes();
 }

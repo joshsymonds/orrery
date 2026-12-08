@@ -150,8 +150,7 @@ func TestSessionsHostRunsBuildAndParksWithoutRoleFile(t *testing.T) {
 	}
 	opts.fleet = controllerNodeFleet(t, st, buildWiringHost, opts, getenv)
 	host, err := startSessions(
-		ctx, opts, buildWiringHost, st, &recordingRouter{}, nil, slog.New(slog.DiscardHandler), getenv,
-	)
+		ctx, opts, buildWiringHost, st, &recordingRouter{}, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

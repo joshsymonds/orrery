@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -56,34 +57,70 @@ func TestStepIDDiffersWhenAnyInputDiffers(t *testing.T) {
 	}
 }
 
+// idTask returns task seq holding the evidence item whose conclusion is conclusion, as RunID reads a task.
+func idTask(seq int64, conclusion string) store.EpicTask {
+	return store.EpicTask{
+		Seq: seq, Evidence: evidence.Item{Capture: []string{"scripts/check"}, Limit: 60, Conclusion: conclusion},
+	}
+}
+
 func TestRunIDIsHexAndStable(t *testing.T) {
 	t.Parallel()
-	got := RunID("acme/epic", 3, StageGreen, 1, 0)
+	got := RunID("acme/epic", idTask(3, "it holds"), StageGreen, 1, 0)
 	if !isHex(got, idLength) {
 		t.Fatalf("RunID = %q, want %d lowercase hex digits", got, idLength)
 	}
-	if again := RunID("acme/epic", 3, StageGreen, 1, 0); again != got {
+	if again := RunID("acme/epic", idTask(3, "it holds"), StageGreen, 1, 0); again != got {
 		t.Errorf("RunID for equal inputs = %q, then %q", got, again)
 	}
 }
 
+// TestRunIDDiffersWhenAnyInputDiffers: each input changes the id, the item a run is held to among them, so a red run
+// held to a checking version's item has another id than one held to the task's own item.
 func TestRunIDDiffersWhenAnyInputDiffers(t *testing.T) {
 	t.Parallel()
-	base := RunID("acme/epic", 3, StageGreen, 1, 0)
+	task := idTask(3, "it holds")
+	base := RunID("acme/epic", task, StageGreen, 1, 0)
+	item := idTask(3, "the new conclusion holds").Evidence
+	checking := task
+	checking.Versions = []store.TaskVersion{{Version: 2, State: store.VersionChecking, Evidence: &item}}
 	variants := []struct {
 		name string
 		id   string
 	}{
-		{"epic", RunID("acme/other", 3, StageGreen, 1, 0)},
-		{"seq", RunID("acme/epic", 4, StageGreen, 1, 0)},
-		{"phase", RunID("acme/epic", 3, StageRed, 1, 0)},
-		{"attempt", RunID("acme/epic", 3, StageGreen, 2, 0)},
-		{"rerun", RunID("acme/epic", 3, StageGreen, 1, 1)},
+		{"epic", RunID("acme/other", task, StageGreen, 1, 0)},
+		{"seq", RunID("acme/epic", idTask(4, "it holds"), StageGreen, 1, 0)},
+		{"phase", RunID("acme/epic", task, StageRed, 1, 0)},
+		{"attempt", RunID("acme/epic", task, StageGreen, 2, 0)},
+		{"rerun", RunID("acme/epic", task, StageGreen, 1, 1)},
+		{"item", RunID("acme/epic", idTask(3, "it still holds"), StageGreen, 1, 0)},
 	}
 	for _, v := range variants {
 		if v.id == base {
 			t.Errorf("RunID with a different %s = base %q, want a different id", v.name, base)
 		}
+	}
+	if red, held := RunID(
+		"acme/epic",
+		task,
+		StageRed,
+		1,
+		0,
+	), RunID(
+		"acme/epic",
+		checking,
+		StageRed,
+		1,
+		0,
+	); red == held {
+		t.Errorf("red RunID under a checking version = %q, the id of the task's own item, want another", held)
+	}
+	if green := RunID("acme/epic", checking, StageGreen, 1, 0); green != base {
+		t.Errorf(
+			"green RunID under a checking version = %q, want %q: green is held to the task's own item",
+			green,
+			base,
+		)
 	}
 }
 

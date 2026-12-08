@@ -1,0 +1,4841 @@
+{
+  "pieces": [
+    {
+      "id": "d8cfd49a",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "Android bugs and the host fleet",
+      "description": "A conversation that began by diagnosing Android bugs and now steers the work on how hosts report to Orrery.",
+      "code": "mars",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_NEEDS_YOU",
+      "host": "ultraviolet",
+      "place": {
+        "column": 9,
+        "row": -12
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "af02aac3",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "An event-driven protocol for hosts",
+      "description": "A conversation designing an event protocol between hosts and the controller, so a dropped connection can’t leave them disagreeing.",
+      "code": "mercury",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_IDLE",
+      "host": "ultraviolet",
+      "place": {
+        "column": 17,
+        "row": 8
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "00e75975",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "Host capacity and the stall fixes",
+      "description": "A conversation that shaped the host capacity contracts, so many epics can start at once without overloading a machine. It also landed three stall fixes on main.",
+      "code": "jupiter",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_IDLE",
+      "host": "ultraviolet",
+      "place": {
+        "column": 11,
+        "row": -2
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "7c0c46d4",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "Claude Code usage dashboard and accounts",
+      "description": "A conversation about seeing Claude usage per account. It designs a usage dashboard and steers round 9, which shows which account each conversation spends from.",
+      "code": "sulphur",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_IDLE",
+      "host": "vermissian",
+      "place": {
+        "column": -14,
+        "row": -12
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "90a9dad7",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "Auditing the engine against CLAUDE.md rules",
+      "description": "A conversation that checks the engine against the principles in CLAUDE.md and turns each breach into an epic. All 6 epics of its second round are released.",
+      "code": "saturn",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_IDLE",
+      "host": "vermissian",
+      "place": {
+        "column": -8,
+        "row": 7
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "55642ea1",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "Usability tweaks and round 8 wrap-up",
+      "description": "A conversation for small usability fixes that also finished round 8’s server work. Still open: whether gate boxes run on spot machines.",
+      "code": "venus",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_IDLE",
+      "host": "vermissian",
+      "place": {
+        "column": 10,
+        "row": 11
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "9690a70c",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "Inbox clarity and Vermissian’s CPU load",
+      "description": "A conversation that made the inbox stop reordering itself and cut the CPU Orrery used on vermissian. Its one epic shipped.",
+      "code": "fire",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_IDLE",
+      "host": "vermissian",
+      "place": {
+        "column": 6,
+        "row": 8
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "d2d313db",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "Moving the controller to ultraviolet",
+      "description": "A conversation that moved Orrery’s controller to ultraviolet and made every machine a host in its own right. It is now shaping how every step’s output is kept.",
+      "code": "ceres",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_IDLE",
+      "host": "vermissian",
+      "place": {
+        "column": -14,
+        "row": 7
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "2b205aae",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "Host meters and the round 11 redesign",
+      "description": "A conversation that found why host meters fail on conversation pages, and is now drawing the round 11 redesign of the interface.",
+      "code": "water",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_WORKING",
+      "host": "vermissian",
+      "place": {
+        "column": -1,
+        "row": 9
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "712d8a34",
+      "kind": "FIELD_PIECE_KIND_CONVERSATION",
+      "title": "Dismissing toasts that need no action",
+      "description": "A conversation to remove notices that ask nothing of you: the move toasts and the quiet last-heard state. It couldn’t start because vermissian didn’t respond.",
+      "code": "neptune",
+      "sigil": "",
+      "state": "FIELD_PIECE_STATE_COULD_NOT_START",
+      "host": "vermissian",
+      "place": {
+        "column": 6,
+        "row": 14
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "hosts-push",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "Hosts push their state to Orrery",
+      "description": "Hosts report their conversations and status to Orrery on their own, so a silent host shows when it was last heard and nothing waits on it.",
+      "code": "",
+      "sigil": "tower@24,30,34 arrowUp@24,7,14",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "",
+      "place": {
+        "column": 9,
+        "row": -9
+      },
+      "design": "",
+      "conversation": "d8cfd49a",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "host-protocol",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Hosts and Orrery speak one protocol",
+      "description": "Defines the one protocol hosts and the controller use: a host reports its state and takes work from an inbox, so nothing waits on a host.",
+      "code": "",
+      "sigil": "link@24,24,44",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 18,
+        "row": -9
+      },
+      "design": "hosts-push",
+      "conversation": "",
+      "startsAfter": [
+        "host-restart-interrupts"
+      ],
+      "startOrder": 1
+    },
+    {
+      "id": "host-pane-work",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Pane calls go through the host’s inbox",
+      "description": "Routes calls to a remote pane through its host’s inbox, so a message to an offline host waits there and is delivered later.",
+      "code": "",
+      "sigil": "tray@24,31,34 arrowDown@24,11,17",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 22,
+        "row": -9
+      },
+      "design": "hosts-push",
+      "conversation": "",
+      "startsAfter": [
+        "host-protocol"
+      ],
+      "startOrder": 2
+    },
+    {
+      "id": "host-engine-work",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Engine work runs through the host’s inbox",
+      "description": "Runs the engine’s work on a host through that host’s inbox, which removes the controller’s last direct calls into hosts.",
+      "code": "",
+      "sigil": "doorway@24,29,36 sealbar@24,29,36 arrowUp@24,11,20",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 26,
+        "row": -13
+      },
+      "design": "hosts-push",
+      "conversation": "",
+      "startsAfter": [
+        "host-pane-work"
+      ],
+      "startOrder": 3
+    },
+    {
+      "id": "hosts-offline-web",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "The web says when hosts were heard",
+      "description": "The web app shows when each host was last heard from, marks it offline after 1 minute, and shows its inbox filling.",
+      "code": "",
+      "sigil": "window@24,24,44 moon@24,28,15",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 26,
+        "row": -9
+      },
+      "design": "hosts-push",
+      "conversation": "",
+      "startsAfter": [
+        "host-protocol",
+        "host-pane-work"
+      ],
+      "startOrder": 4
+    },
+    {
+      "id": "hosts-offline-android",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Android says when hosts were heard",
+      "description": "The Android app shows when each host was last heard from, marks it offline after 1 minute, and shows its inbox filling.",
+      "code": "",
+      "sigil": "phone@24,24,44 moon@24,25,13",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 26,
+        "row": -5
+      },
+      "design": "hosts-push",
+      "conversation": "",
+      "startsAfter": [
+        "host-protocol",
+        "host-pane-work"
+      ],
+      "startOrder": 5
+    },
+    {
+      "id": "host-restart-interrupts",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "A host restart interrupts, never fails",
+      "description": "When a host restarts or a process is lost, its conversation is marked interrupted and resumes on its own, where before it was marked failed.",
+      "code": "",
+      "sigil": "ouroboros@24,24,42 bars2@24,24,15",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 14,
+        "row": -9
+      },
+      "design": "hosts-push",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 6
+    },
+    {
+      "id": "gates-and-updates",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "Task gates and one-at-a-time host updates",
+      "description": "Two fixes: a task’s gate checks only what the task changed, and a host settles one Orrery update before taking the next.",
+      "code": "",
+      "sigil": "gate@24,24,44",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "",
+      "place": {
+        "column": 4,
+        "row": -9
+      },
+      "design": "",
+      "conversation": "d8cfd49a",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "gate-task-base",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "A task’s gate checks its own change",
+      "description": "Runs a task’s gate against the commit the task started from, so the gate judges only that task’s change.",
+      "code": "",
+      "sigil": "gate@24,29,34 delta@24,7,13",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 9,
+        "row": -9
+      },
+      "design": "gates-and-updates",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 1
+    },
+    {
+      "id": "host-update-settle",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Host updates settle one at a time",
+      "description": "Makes a host run one Orrery install at a time and finish each update it is given, so updates can’t collide.",
+      "code": "",
+      "sigil": "towerO@24,25,42 arrowDown@24,28,17",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": -1,
+        "row": -9
+      },
+      "design": "gates-and-updates",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 2
+    },
+    {
+      "id": "fleet-skew",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "One stale host never freezes the engine",
+      "description": "After one stale host blocked every epic for 40 minutes on Dec 1, this stops any single host from holding up the engine.",
+      "code": "",
+      "sigil": "tower@9,21,19 tower@24,29,19 tower@39,21,19",
+      "state": "FIELD_PIECE_STATE_OPEN",
+      "host": "",
+      "place": {
+        "column": 14,
+        "row": -9
+      },
+      "design": "",
+      "conversation": "d8cfd49a",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "fleet-skew-engine",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "No epic waits on another’s machine",
+      "description": "Moves the work an epic needs from a host off the engine’s main pass, so a host that doesn’t answer delays only that epic.",
+      "code": "",
+      "sigil": "furnace@24,24,44",
+      "state": "FIELD_PIECE_STATE_NEEDS_YOU",
+      "host": "vermissian",
+      "place": {
+        "column": 19,
+        "row": -9
+      },
+      "design": "fleet-skew",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 1
+    },
+    {
+      "id": "fleet-events",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "Hosts and Orrery talk by events",
+      "description": "A protocol in which hosts and the controller exchange events, so a lost connection delays delivery but never leaves the two disagreeing.",
+      "code": "",
+      "sigil": "tower@8,28,17 spark@24,20,19 tower@40,28,17",
+      "state": "FIELD_PIECE_STATE_SHAPING",
+      "host": "",
+      "place": {
+        "column": 17,
+        "row": 11
+      },
+      "design": "",
+      "conversation": "af02aac3",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "host-capacity",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "Many epics never crush a host",
+      "description": "Lets many epics start at once without overloading a machine: evidence builds each commit once, and heavy work waits until the host has room.",
+      "code": "",
+      "sigil": "flask@24,24,44 wave@24,33,21",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "",
+      "place": {
+        "column": 14,
+        "row": 1
+      },
+      "design": "",
+      "conversation": "00e75975",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "evidence-shared-captures",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Evidence builds each commit only once",
+      "description": "Builds each commit once for evidence and lets briefs share the capture, while each brief is still judged on its own tests.",
+      "code": "",
+      "sigil": "lens@24,24,42 one@20.5,20.5,14",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 19,
+        "row": 1
+      },
+      "design": "host-capacity",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 1
+    },
+    {
+      "id": "admission-queue-wake",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "A stuck queue wakes a model",
+      "description": "When queued heavy work stops draining, a short-lived model reads the board and the engine carries out what it decides.",
+      "code": "",
+      "sigil": "bell@24,19,32 dots3@24,43,17",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 27,
+        "row": 1
+      },
+      "design": "host-capacity",
+      "conversation": "",
+      "startsAfter": [
+        "host-admission"
+      ],
+      "startOrder": 2
+    },
+    {
+      "id": "host-admission",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Heavy work starts when hosts have room",
+      "description": "Starts heavy work only when a host has measured room for it, and records what each gate costs so the room it needs is known.",
+      "code": "",
+      "sigil": "doorway@24,27,38 balance@24,29,21",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 23,
+        "row": 1
+      },
+      "design": "host-capacity",
+      "conversation": "",
+      "startsAfter": [
+        "evidence-shared-captures"
+      ],
+      "startOrder": 3
+    },
+    {
+      "id": "release-skew-and-gate-leaks",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "Releases survive skew; gates stop leaking",
+      "description": "Fixes for two failures from Dec 1: a release that broke when the controller was newer than its hosts, and gate runs that left files behind.",
+      "code": "",
+      "sigil": "gate@24,21,34 drop@24,42,11",
+      "state": "FIELD_PIECE_STATE_SHAPING",
+      "host": "",
+      "place": {
+        "column": 8,
+        "row": 1
+      },
+      "design": "",
+      "conversation": "00e75975",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "accounts-round9",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "Round 9: account groups, pins and bands",
+      "description": "Shows which LLM account each conversation spends from, by group and with billed costs, and lets you pin a directory to an account.",
+      "code": "",
+      "sigil": "coins3@24,25,42",
+      "state": "FIELD_PIECE_STATE_OPEN",
+      "host": "",
+      "place": {
+        "column": -14,
+        "row": -9
+      },
+      "design": "",
+      "conversation": "7c0c46d4",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "accounts-pins",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Account groups, billed seats and pins",
+      "description": "The server side of round 9: Orrery stores account groups, billed seats, directory pins and a default account, and routes each request by directory.",
+      "code": "",
+      "sigil": "coin@24,31,28 pin@24,13,24",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": -9,
+        "row": -9
+      },
+      "design": "accounts-round9",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 1
+    },
+    {
+      "id": "accounts-round9-web-inbox",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "The inbox band and accounts page",
+      "description": "The web’s inbox gets a band for each account group with a popover, and a page listing accounts by group with their pins and billed seats.",
+      "code": "",
+      "sigil": "window@24,24,44 coin@17,28,11 coin@31,28,11",
+      "state": "FIELD_PIECE_STATE_NOT_STARTED",
+      "host": "",
+      "place": {
+        "column": -5,
+        "row": -11
+      },
+      "design": "accounts-round9",
+      "conversation": "",
+      "startsAfter": [
+        "accounts-pins"
+      ],
+      "startOrder": 2
+    },
+    {
+      "id": "accounts-round9-web-head",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "The head shows machine and account",
+      "description": "The top of each conversation on the web shows its host’s meters and the account it spends from, and lets you pin its directory to another account.",
+      "code": "",
+      "sigil": "crown@24,13,26 marks4@24,35,24",
+      "state": "FIELD_PIECE_STATE_NOT_STARTED",
+      "host": "",
+      "place": {
+        "column": -1,
+        "row": -12
+      },
+      "design": "accounts-round9",
+      "conversation": "",
+      "startsAfter": [
+        "accounts-round9-web-inbox"
+      ],
+      "startOrder": 3
+    },
+    {
+      "id": "accounts-round9-android",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Account groups and bands on Android",
+      "description": "Brings account groups, pins, the default account and the account band to the Android app.",
+      "code": "",
+      "sigil": "phone@24,24,44 coin@24,26,13",
+      "state": "FIELD_PIECE_STATE_NOT_STARTED",
+      "host": "",
+      "place": {
+        "column": -5,
+        "row": -7
+      },
+      "design": "accounts-round9",
+      "conversation": "",
+      "startsAfter": [
+        "accounts-pins"
+      ],
+      "startOrder": 4
+    },
+    {
+      "id": "principles-round2",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "The CLAUDE.md audit, round two",
+      "description": "The second round of fixes from auditing the engine against CLAUDE.md: the model now decides about failing tasks, parks, gaps and reviews.",
+      "code": "",
+      "sigil": "balance@24,24,44",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "",
+      "place": {
+        "column": -8,
+        "row": 10
+      },
+      "design": "",
+      "conversation": "90a9dad7",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "ladder-and-parks",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "A failing task is judged every try",
+      "description": "A failing task is judged again on every try: the orchestrator picks the next attempt, and only the planner can give up on it.",
+      "code": "",
+      "sigil": "ladder@24,24,44",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": -4,
+        "row": 7
+      },
+      "design": "principles-round2",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 1
+    },
+    {
+      "id": "nothing-repo-specific",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Release steps name no one repository",
+      "description": "Release steps become one generic command kind, so Orrery’s own pin, update and host switch live in its project config and not in the engine.",
+      "code": "",
+      "sigil": "scrollO@24,24,44 cross@25,22,13",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": -13,
+        "row": 7
+      },
+      "design": "principles-round2",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 2
+    },
+    {
+      "id": "gaps-and-review",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Gap rounds rerun the reviews held",
+      "description": "A gap round reruns the reviews it holds, a judge decides what counts as green, and stopping one review no longer pauses the epic.",
+      "code": "",
+      "sigil": "ouroboros@24,24,44 eye@24,24,21",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": -4,
+        "row": 13
+      },
+      "design": "principles-round2",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 3
+    },
+    {
+      "id": "task-parks",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "One task’s park holds only it",
+      "description": "A parked task holds up only itself, the planner releases it by name, and a step’s faults are reported to whatever called it.",
+      "code": "",
+      "sigil": "anchor@24,24,44",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": 0,
+        "row": 6
+      },
+      "design": "principles-round2",
+      "conversation": "",
+      "startsAfter": [
+        "ladder-and-parks"
+      ],
+      "startOrder": 4
+    },
+    {
+      "id": "reviewers-no-repository",
+      "kind": "FIELD_PIECE_KIND_PART",
+      "title": "Default reviewers name no one repository",
+      "description": "The engine’s default reviewers stop naming any repository, and Orrery’s test-cost review becomes its own reviewer in its project config.",
+      "code": "",
+      "sigil": "eye@24,24,44",
+      "state": "FIELD_PIECE_STATE_LANDED",
+      "host": "vermissian",
+      "place": {
+        "column": -13,
+        "row": 13
+      },
+      "design": "principles-round2",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 5
+    },
+    {
+      "id": "keep-all-output",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "Every step’s and call’s output is kept",
+      "description": "Keeps the output of every step and every LLM call, so any failure can be read after it happened.",
+      "code": "",
+      "sigil": "urn@24,25,42",
+      "state": "FIELD_PIECE_STATE_SHAPING",
+      "host": "",
+      "place": {
+        "column": -14,
+        "row": 10
+      },
+      "design": "",
+      "conversation": "d2d313db",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "usage-dashboard",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "A dashboard of Claude Code usage",
+      "description": "A dashboard of Claude Code token use by project and by day, to show where a week’s budget went.",
+      "code": "",
+      "sigil": "dial@24,26,44",
+      "state": "FIELD_PIECE_STATE_UNATTACHED",
+      "host": "",
+      "place": {
+        "column": -14,
+        "row": -2
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "spend-per-epic",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "What each finished epic cost",
+      "description": "Shows what each finished epic cost in tokens and dollars, so expensive kinds of work can be spotted.",
+      "code": "",
+      "sigil": "flask@24,24,44 coin@24,32,14",
+      "state": "FIELD_PIECE_STATE_UNATTACHED",
+      "host": "",
+      "place": {
+        "column": -9,
+        "row": -2
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    },
+    {
+      "id": "limit-forecast",
+      "kind": "FIELD_PIECE_KIND_DESIGN",
+      "title": "When each account hits its limit",
+      "description": "Estimates when each account will reach its limit at the current rate, so a large batch isn’t started on an account that can’t finish it.",
+      "code": "",
+      "sigil": "hourglass@21,26,36 spark@39,9,14",
+      "state": "FIELD_PIECE_STATE_UNATTACHED",
+      "host": "",
+      "place": {
+        "column": -4,
+        "row": -2
+      },
+      "design": "",
+      "conversation": "",
+      "startsAfter": [],
+      "startOrder": 0
+    }
+  ],
+  "areas": [
+    {
+      "design": "hosts-push",
+      "name": "Hosts push",
+      "cells": [
+        {
+          "column": 9,
+          "row": -9
+        },
+        {
+          "column": 10,
+          "row": -9
+        },
+        {
+          "column": 10,
+          "row": -10
+        },
+        {
+          "column": 9,
+          "row": -10
+        },
+        {
+          "column": 8,
+          "row": -9
+        },
+        {
+          "column": 9,
+          "row": -8
+        },
+        {
+          "column": 10,
+          "row": -8
+        },
+        {
+          "column": 11,
+          "row": -9
+        },
+        {
+          "column": 11,
+          "row": -10
+        },
+        {
+          "column": 11,
+          "row": -8
+        },
+        {
+          "column": 10,
+          "row": -11
+        },
+        {
+          "column": 9,
+          "row": -11
+        },
+        {
+          "column": 8,
+          "row": -11
+        },
+        {
+          "column": 8,
+          "row": -10
+        },
+        {
+          "column": 7,
+          "row": -9
+        },
+        {
+          "column": 8,
+          "row": -8
+        },
+        {
+          "column": 8,
+          "row": -7
+        },
+        {
+          "column": 9,
+          "row": -7
+        },
+        {
+          "column": 10,
+          "row": -7
+        }
+      ]
+    },
+    {
+      "design": "gates-and-updates",
+      "name": "Task gates",
+      "cells": [
+        {
+          "column": 4,
+          "row": -9
+        },
+        {
+          "column": 5,
+          "row": -9
+        },
+        {
+          "column": 5,
+          "row": -10
+        },
+        {
+          "column": 4,
+          "row": -10
+        },
+        {
+          "column": 3,
+          "row": -9
+        },
+        {
+          "column": 4,
+          "row": -8
+        },
+        {
+          "column": 5,
+          "row": -8
+        },
+        {
+          "column": 6,
+          "row": -9
+        },
+        {
+          "column": 6,
+          "row": -10
+        },
+        {
+          "column": 6,
+          "row": -8
+        },
+        {
+          "column": 5,
+          "row": -11
+        },
+        {
+          "column": 4,
+          "row": -11
+        },
+        {
+          "column": 3,
+          "row": -11
+        },
+        {
+          "column": 3,
+          "row": -10
+        },
+        {
+          "column": 2,
+          "row": -9
+        },
+        {
+          "column": 3,
+          "row": -8
+        },
+        {
+          "column": 3,
+          "row": -7
+        },
+        {
+          "column": 4,
+          "row": -7
+        },
+        {
+          "column": 5,
+          "row": -7
+        }
+      ]
+    },
+    {
+      "design": "fleet-skew",
+      "name": "One stale host",
+      "cells": [
+        {
+          "column": 14,
+          "row": -9
+        },
+        {
+          "column": 15,
+          "row": -9
+        },
+        {
+          "column": 15,
+          "row": -10
+        },
+        {
+          "column": 14,
+          "row": -10
+        },
+        {
+          "column": 13,
+          "row": -9
+        },
+        {
+          "column": 14,
+          "row": -8
+        },
+        {
+          "column": 15,
+          "row": -8
+        },
+        {
+          "column": 16,
+          "row": -9
+        },
+        {
+          "column": 16,
+          "row": -10
+        },
+        {
+          "column": 16,
+          "row": -8
+        },
+        {
+          "column": 15,
+          "row": -11
+        },
+        {
+          "column": 14,
+          "row": -11
+        },
+        {
+          "column": 13,
+          "row": -11
+        },
+        {
+          "column": 13,
+          "row": -10
+        },
+        {
+          "column": 12,
+          "row": -9
+        },
+        {
+          "column": 13,
+          "row": -8
+        },
+        {
+          "column": 13,
+          "row": -7
+        },
+        {
+          "column": 14,
+          "row": -7
+        },
+        {
+          "column": 15,
+          "row": -7
+        },
+        {
+          "column": 19,
+          "row": -9
+        },
+        {
+          "column": 20,
+          "row": -9
+        },
+        {
+          "column": 20,
+          "row": -10
+        },
+        {
+          "column": 19,
+          "row": -10
+        },
+        {
+          "column": 18,
+          "row": -9
+        },
+        {
+          "column": 19,
+          "row": -8
+        },
+        {
+          "column": 20,
+          "row": -8
+        }
+      ]
+    },
+    {
+      "design": "fleet-events",
+      "name": "Hosts and Orrery",
+      "cells": [
+        {
+          "column": 17,
+          "row": 11
+        },
+        {
+          "column": 18,
+          "row": 11
+        },
+        {
+          "column": 18,
+          "row": 10
+        },
+        {
+          "column": 17,
+          "row": 10
+        },
+        {
+          "column": 16,
+          "row": 11
+        },
+        {
+          "column": 17,
+          "row": 12
+        },
+        {
+          "column": 18,
+          "row": 12
+        },
+        {
+          "column": 19,
+          "row": 11
+        },
+        {
+          "column": 19,
+          "row": 10
+        },
+        {
+          "column": 19,
+          "row": 12
+        },
+        {
+          "column": 18,
+          "row": 9
+        },
+        {
+          "column": 17,
+          "row": 9
+        },
+        {
+          "column": 16,
+          "row": 9
+        },
+        {
+          "column": 16,
+          "row": 10
+        },
+        {
+          "column": 15,
+          "row": 11
+        },
+        {
+          "column": 16,
+          "row": 12
+        },
+        {
+          "column": 16,
+          "row": 13
+        },
+        {
+          "column": 17,
+          "row": 13
+        },
+        {
+          "column": 18,
+          "row": 13
+        }
+      ]
+    },
+    {
+      "design": "host-capacity",
+      "name": "Many epics",
+      "cells": [
+        {
+          "column": 14,
+          "row": 1
+        },
+        {
+          "column": 15,
+          "row": 1
+        },
+        {
+          "column": 15,
+          "row": 0
+        },
+        {
+          "column": 14,
+          "row": 0
+        },
+        {
+          "column": 13,
+          "row": 1
+        },
+        {
+          "column": 14,
+          "row": 2
+        },
+        {
+          "column": 15,
+          "row": 2
+        },
+        {
+          "column": 16,
+          "row": 1
+        },
+        {
+          "column": 16,
+          "row": 0
+        },
+        {
+          "column": 16,
+          "row": 2
+        },
+        {
+          "column": 15,
+          "row": -1
+        },
+        {
+          "column": 14,
+          "row": -1
+        },
+        {
+          "column": 13,
+          "row": -1
+        },
+        {
+          "column": 13,
+          "row": 0
+        },
+        {
+          "column": 12,
+          "row": 1
+        },
+        {
+          "column": 13,
+          "row": 2
+        },
+        {
+          "column": 13,
+          "row": 3
+        },
+        {
+          "column": 14,
+          "row": 3
+        },
+        {
+          "column": 15,
+          "row": 3
+        }
+      ]
+    },
+    {
+      "design": "release-skew-and-gate-leaks",
+      "name": "Releases survive skew",
+      "cells": [
+        {
+          "column": 8,
+          "row": 1
+        },
+        {
+          "column": 9,
+          "row": 1
+        },
+        {
+          "column": 9,
+          "row": 0
+        },
+        {
+          "column": 8,
+          "row": 0
+        },
+        {
+          "column": 7,
+          "row": 1
+        },
+        {
+          "column": 8,
+          "row": 2
+        },
+        {
+          "column": 9,
+          "row": 2
+        },
+        {
+          "column": 10,
+          "row": 1
+        },
+        {
+          "column": 10,
+          "row": 0
+        },
+        {
+          "column": 10,
+          "row": 2
+        },
+        {
+          "column": 9,
+          "row": -1
+        },
+        {
+          "column": 8,
+          "row": -1
+        },
+        {
+          "column": 7,
+          "row": -1
+        },
+        {
+          "column": 7,
+          "row": 0
+        },
+        {
+          "column": 6,
+          "row": 1
+        },
+        {
+          "column": 7,
+          "row": 2
+        },
+        {
+          "column": 7,
+          "row": 3
+        },
+        {
+          "column": 8,
+          "row": 3
+        },
+        {
+          "column": 9,
+          "row": 3
+        }
+      ]
+    },
+    {
+      "design": "accounts-round9",
+      "name": "Round 9",
+      "cells": [
+        {
+          "column": -14,
+          "row": -9
+        },
+        {
+          "column": -13,
+          "row": -9
+        },
+        {
+          "column": -13,
+          "row": -10
+        },
+        {
+          "column": -14,
+          "row": -10
+        },
+        {
+          "column": -15,
+          "row": -9
+        },
+        {
+          "column": -14,
+          "row": -8
+        },
+        {
+          "column": -13,
+          "row": -8
+        },
+        {
+          "column": -12,
+          "row": -9
+        },
+        {
+          "column": -12,
+          "row": -10
+        },
+        {
+          "column": -12,
+          "row": -8
+        },
+        {
+          "column": -13,
+          "row": -11
+        },
+        {
+          "column": -14,
+          "row": -11
+        },
+        {
+          "column": -15,
+          "row": -11
+        },
+        {
+          "column": -15,
+          "row": -10
+        },
+        {
+          "column": -16,
+          "row": -9
+        },
+        {
+          "column": -15,
+          "row": -8
+        },
+        {
+          "column": -15,
+          "row": -7
+        },
+        {
+          "column": -14,
+          "row": -7
+        },
+        {
+          "column": -13,
+          "row": -7
+        },
+        {
+          "column": -9,
+          "row": -9
+        },
+        {
+          "column": -8,
+          "row": -9
+        },
+        {
+          "column": -8,
+          "row": -10
+        },
+        {
+          "column": -9,
+          "row": -10
+        },
+        {
+          "column": -10,
+          "row": -9
+        },
+        {
+          "column": -9,
+          "row": -8
+        },
+        {
+          "column": -8,
+          "row": -8
+        },
+        {
+          "column": -5,
+          "row": -11
+        },
+        {
+          "column": -4,
+          "row": -11
+        },
+        {
+          "column": -4,
+          "row": -12
+        },
+        {
+          "column": -5,
+          "row": -12
+        },
+        {
+          "column": -6,
+          "row": -11
+        },
+        {
+          "column": -5,
+          "row": -10
+        },
+        {
+          "column": -4,
+          "row": -10
+        },
+        {
+          "column": -1,
+          "row": -12
+        },
+        {
+          "column": 0,
+          "row": -12
+        },
+        {
+          "column": -1,
+          "row": -13
+        },
+        {
+          "column": -2,
+          "row": -13
+        },
+        {
+          "column": -2,
+          "row": -12
+        },
+        {
+          "column": -2,
+          "row": -11
+        },
+        {
+          "column": -1,
+          "row": -11
+        },
+        {
+          "column": -5,
+          "row": -7
+        },
+        {
+          "column": -4,
+          "row": -7
+        },
+        {
+          "column": -4,
+          "row": -8
+        },
+        {
+          "column": -5,
+          "row": -8
+        },
+        {
+          "column": -6,
+          "row": -7
+        },
+        {
+          "column": -5,
+          "row": -6
+        },
+        {
+          "column": -4,
+          "row": -6
+        }
+      ]
+    },
+    {
+      "design": "principles-round2",
+      "name": "The CLAUDE.md audit",
+      "cells": [
+        {
+          "column": -8,
+          "row": 10
+        },
+        {
+          "column": -7,
+          "row": 10
+        },
+        {
+          "column": -8,
+          "row": 9
+        },
+        {
+          "column": -9,
+          "row": 9
+        },
+        {
+          "column": -9,
+          "row": 10
+        },
+        {
+          "column": -9,
+          "row": 11
+        },
+        {
+          "column": -8,
+          "row": 11
+        },
+        {
+          "column": -6,
+          "row": 10
+        },
+        {
+          "column": -7,
+          "row": 9
+        },
+        {
+          "column": -7,
+          "row": 11
+        },
+        {
+          "column": -7,
+          "row": 8
+        },
+        {
+          "column": -8,
+          "row": 8
+        },
+        {
+          "column": -9,
+          "row": 8
+        },
+        {
+          "column": -10,
+          "row": 9
+        },
+        {
+          "column": -10,
+          "row": 10
+        },
+        {
+          "column": -10,
+          "row": 11
+        },
+        {
+          "column": -9,
+          "row": 12
+        },
+        {
+          "column": -8,
+          "row": 12
+        },
+        {
+          "column": -7,
+          "row": 12
+        }
+      ]
+    },
+    {
+      "design": "keep-all-output",
+      "name": "Every step’s",
+      "cells": [
+        {
+          "column": -14,
+          "row": 10
+        },
+        {
+          "column": -13,
+          "row": 10
+        },
+        {
+          "column": -14,
+          "row": 9
+        },
+        {
+          "column": -15,
+          "row": 9
+        },
+        {
+          "column": -15,
+          "row": 10
+        },
+        {
+          "column": -15,
+          "row": 11
+        },
+        {
+          "column": -14,
+          "row": 11
+        },
+        {
+          "column": -12,
+          "row": 10
+        },
+        {
+          "column": -13,
+          "row": 9
+        },
+        {
+          "column": -13,
+          "row": 11
+        },
+        {
+          "column": -13,
+          "row": 8
+        },
+        {
+          "column": -14,
+          "row": 8
+        },
+        {
+          "column": -15,
+          "row": 8
+        },
+        {
+          "column": -16,
+          "row": 9
+        },
+        {
+          "column": -16,
+          "row": 10
+        },
+        {
+          "column": -16,
+          "row": 11
+        },
+        {
+          "column": -15,
+          "row": 12
+        },
+        {
+          "column": -14,
+          "row": 12
+        },
+        {
+          "column": -13,
+          "row": 12
+        }
+      ]
+    },
+    {
+      "design": "usage-dashboard",
+      "name": "A dashboard",
+      "cells": [
+        {
+          "column": -14,
+          "row": -2
+        },
+        {
+          "column": -13,
+          "row": -2
+        },
+        {
+          "column": -14,
+          "row": -3
+        },
+        {
+          "column": -15,
+          "row": -3
+        },
+        {
+          "column": -15,
+          "row": -2
+        },
+        {
+          "column": -15,
+          "row": -1
+        },
+        {
+          "column": -14,
+          "row": -1
+        },
+        {
+          "column": -12,
+          "row": -2
+        },
+        {
+          "column": -13,
+          "row": -3
+        },
+        {
+          "column": -13,
+          "row": -1
+        },
+        {
+          "column": -13,
+          "row": -4
+        },
+        {
+          "column": -14,
+          "row": -4
+        },
+        {
+          "column": -15,
+          "row": -4
+        },
+        {
+          "column": -16,
+          "row": -3
+        },
+        {
+          "column": -16,
+          "row": -2
+        },
+        {
+          "column": -16,
+          "row": -1
+        },
+        {
+          "column": -15,
+          "row": 0
+        },
+        {
+          "column": -14,
+          "row": 0
+        },
+        {
+          "column": -13,
+          "row": 0
+        }
+      ]
+    },
+    {
+      "design": "spend-per-epic",
+      "name": "What each finished",
+      "cells": [
+        {
+          "column": -9,
+          "row": -2
+        },
+        {
+          "column": -8,
+          "row": -2
+        },
+        {
+          "column": -9,
+          "row": -3
+        },
+        {
+          "column": -10,
+          "row": -3
+        },
+        {
+          "column": -10,
+          "row": -2
+        },
+        {
+          "column": -10,
+          "row": -1
+        },
+        {
+          "column": -9,
+          "row": -1
+        },
+        {
+          "column": -7,
+          "row": -2
+        },
+        {
+          "column": -8,
+          "row": -3
+        },
+        {
+          "column": -8,
+          "row": -1
+        },
+        {
+          "column": -8,
+          "row": -4
+        },
+        {
+          "column": -9,
+          "row": -4
+        },
+        {
+          "column": -10,
+          "row": -4
+        },
+        {
+          "column": -11,
+          "row": -3
+        },
+        {
+          "column": -11,
+          "row": -2
+        },
+        {
+          "column": -11,
+          "row": -1
+        },
+        {
+          "column": -10,
+          "row": 0
+        },
+        {
+          "column": -9,
+          "row": 0
+        },
+        {
+          "column": -8,
+          "row": 0
+        }
+      ]
+    },
+    {
+      "design": "limit-forecast",
+      "name": "When each account",
+      "cells": [
+        {
+          "column": -4,
+          "row": -2
+        },
+        {
+          "column": -3,
+          "row": -2
+        },
+        {
+          "column": -4,
+          "row": -3
+        },
+        {
+          "column": -5,
+          "row": -3
+        },
+        {
+          "column": -5,
+          "row": -2
+        },
+        {
+          "column": -5,
+          "row": -1
+        },
+        {
+          "column": -4,
+          "row": -1
+        },
+        {
+          "column": -2,
+          "row": -2
+        },
+        {
+          "column": -3,
+          "row": -3
+        },
+        {
+          "column": -3,
+          "row": -1
+        },
+        {
+          "column": -3,
+          "row": -4
+        },
+        {
+          "column": -4,
+          "row": -4
+        },
+        {
+          "column": -5,
+          "row": -4
+        },
+        {
+          "column": -6,
+          "row": -3
+        },
+        {
+          "column": -6,
+          "row": -2
+        },
+        {
+          "column": -6,
+          "row": -1
+        },
+        {
+          "column": -5,
+          "row": 0
+        },
+        {
+          "column": -4,
+          "row": 0
+        },
+        {
+          "column": -3,
+          "row": 0
+        }
+      ]
+    }
+  ],
+  "clusters": [
+    {
+      "id": "7c0c46d4+limit-forecast+spend-per-epic+usage-dashboard",
+      "name": "Accounts & spend",
+      "ownerNamed": false,
+      "colour": 4,
+      "members": [
+        "7c0c46d4",
+        "accounts-round9",
+        "limit-forecast",
+        "spend-per-epic",
+        "usage-dashboard"
+      ],
+      "cells": [
+        {
+          "column": -14,
+          "row": -2
+        },
+        {
+          "column": -13,
+          "row": -2
+        },
+        {
+          "column": -14,
+          "row": -3
+        },
+        {
+          "column": -15,
+          "row": -3
+        },
+        {
+          "column": -15,
+          "row": -2
+        },
+        {
+          "column": -15,
+          "row": -1
+        },
+        {
+          "column": -14,
+          "row": -1
+        },
+        {
+          "column": -12,
+          "row": -2
+        },
+        {
+          "column": -13,
+          "row": -3
+        },
+        {
+          "column": -13,
+          "row": -1
+        },
+        {
+          "column": -13,
+          "row": -4
+        },
+        {
+          "column": -14,
+          "row": -4
+        },
+        {
+          "column": -15,
+          "row": -4
+        },
+        {
+          "column": -16,
+          "row": -3
+        },
+        {
+          "column": -16,
+          "row": -2
+        },
+        {
+          "column": -16,
+          "row": -1
+        },
+        {
+          "column": -15,
+          "row": 0
+        },
+        {
+          "column": -14,
+          "row": 0
+        },
+        {
+          "column": -13,
+          "row": 0
+        },
+        {
+          "column": -16,
+          "row": 0
+        },
+        {
+          "column": -17,
+          "row": -1
+        },
+        {
+          "column": -17,
+          "row": 0
+        },
+        {
+          "column": -17,
+          "row": 1
+        },
+        {
+          "column": -16,
+          "row": 1
+        },
+        {
+          "column": -15,
+          "row": 1
+        },
+        {
+          "column": -14,
+          "row": 1
+        },
+        {
+          "column": -12,
+          "row": 0
+        },
+        {
+          "column": -13,
+          "row": 1
+        },
+        {
+          "column": -11,
+          "row": 0
+        },
+        {
+          "column": -12,
+          "row": -1
+        },
+        {
+          "column": -12,
+          "row": 1
+        },
+        {
+          "column": -16,
+          "row": 2
+        },
+        {
+          "column": -15,
+          "row": 2
+        },
+        {
+          "column": -14,
+          "row": 2
+        },
+        {
+          "column": -13,
+          "row": 2
+        },
+        {
+          "column": -12,
+          "row": 2
+        },
+        {
+          "column": -9,
+          "row": -2
+        },
+        {
+          "column": -8,
+          "row": -2
+        },
+        {
+          "column": -9,
+          "row": -3
+        },
+        {
+          "column": -10,
+          "row": -3
+        },
+        {
+          "column": -10,
+          "row": -2
+        },
+        {
+          "column": -10,
+          "row": -1
+        },
+        {
+          "column": -9,
+          "row": -1
+        },
+        {
+          "column": -7,
+          "row": -2
+        },
+        {
+          "column": -8,
+          "row": -3
+        },
+        {
+          "column": -8,
+          "row": -1
+        },
+        {
+          "column": -8,
+          "row": -4
+        },
+        {
+          "column": -9,
+          "row": -4
+        },
+        {
+          "column": -10,
+          "row": -4
+        },
+        {
+          "column": -11,
+          "row": -3
+        },
+        {
+          "column": -11,
+          "row": -2
+        },
+        {
+          "column": -11,
+          "row": -1
+        },
+        {
+          "column": -10,
+          "row": 0
+        },
+        {
+          "column": -9,
+          "row": 0
+        },
+        {
+          "column": -8,
+          "row": 0
+        },
+        {
+          "column": -11,
+          "row": 1
+        },
+        {
+          "column": -10,
+          "row": 1
+        },
+        {
+          "column": -9,
+          "row": 1
+        },
+        {
+          "column": -7,
+          "row": 0
+        },
+        {
+          "column": -8,
+          "row": 1
+        },
+        {
+          "column": -6,
+          "row": 0
+        },
+        {
+          "column": -7,
+          "row": -1
+        },
+        {
+          "column": -7,
+          "row": 1
+        },
+        {
+          "column": -11,
+          "row": 2
+        },
+        {
+          "column": -10,
+          "row": 2
+        },
+        {
+          "column": -9,
+          "row": 2
+        },
+        {
+          "column": -8,
+          "row": 2
+        },
+        {
+          "column": -7,
+          "row": 2
+        },
+        {
+          "column": -14,
+          "row": -12
+        },
+        {
+          "column": -13,
+          "row": -12
+        },
+        {
+          "column": -14,
+          "row": -13
+        },
+        {
+          "column": -15,
+          "row": -13
+        },
+        {
+          "column": -15,
+          "row": -12
+        },
+        {
+          "column": -15,
+          "row": -11
+        },
+        {
+          "column": -14,
+          "row": -11
+        },
+        {
+          "column": -16,
+          "row": -13
+        },
+        {
+          "column": -16,
+          "row": -12
+        },
+        {
+          "column": -16,
+          "row": -11
+        },
+        {
+          "column": -12,
+          "row": -12
+        },
+        {
+          "column": -13,
+          "row": -13
+        },
+        {
+          "column": -13,
+          "row": -11
+        },
+        {
+          "column": -17,
+          "row": -13
+        },
+        {
+          "column": -16,
+          "row": -14
+        },
+        {
+          "column": -17,
+          "row": -14
+        },
+        {
+          "column": -18,
+          "row": -13
+        },
+        {
+          "column": -17,
+          "row": -12
+        },
+        {
+          "column": -15,
+          "row": -14
+        },
+        {
+          "column": -14,
+          "row": -14
+        },
+        {
+          "column": -13,
+          "row": -14
+        },
+        {
+          "column": -12,
+          "row": -13
+        },
+        {
+          "column": -12,
+          "row": -14
+        },
+        {
+          "column": -11,
+          "row": -13
+        },
+        {
+          "column": -11,
+          "row": -14
+        },
+        {
+          "column": -11,
+          "row": -12
+        },
+        {
+          "column": -16,
+          "row": -15
+        },
+        {
+          "column": -17,
+          "row": -15
+        },
+        {
+          "column": -15,
+          "row": -15
+        },
+        {
+          "column": -14,
+          "row": -15
+        },
+        {
+          "column": -13,
+          "row": -15
+        },
+        {
+          "column": -12,
+          "row": -15
+        },
+        {
+          "column": -14,
+          "row": -9
+        },
+        {
+          "column": -13,
+          "row": -9
+        },
+        {
+          "column": -13,
+          "row": -10
+        },
+        {
+          "column": -14,
+          "row": -10
+        },
+        {
+          "column": -15,
+          "row": -9
+        },
+        {
+          "column": -14,
+          "row": -8
+        },
+        {
+          "column": -13,
+          "row": -8
+        },
+        {
+          "column": -12,
+          "row": -9
+        },
+        {
+          "column": -12,
+          "row": -10
+        },
+        {
+          "column": -12,
+          "row": -8
+        },
+        {
+          "column": -15,
+          "row": -10
+        },
+        {
+          "column": -16,
+          "row": -9
+        },
+        {
+          "column": -15,
+          "row": -8
+        },
+        {
+          "column": -15,
+          "row": -7
+        },
+        {
+          "column": -14,
+          "row": -7
+        },
+        {
+          "column": -13,
+          "row": -7
+        },
+        {
+          "column": -16,
+          "row": -7
+        },
+        {
+          "column": -16,
+          "row": -8
+        },
+        {
+          "column": -17,
+          "row": -7
+        },
+        {
+          "column": -16,
+          "row": -6
+        },
+        {
+          "column": -15,
+          "row": -6
+        },
+        {
+          "column": -14,
+          "row": -6
+        },
+        {
+          "column": -13,
+          "row": -6
+        },
+        {
+          "column": -12,
+          "row": -7
+        },
+        {
+          "column": -12,
+          "row": -6
+        },
+        {
+          "column": -11,
+          "row": -7
+        },
+        {
+          "column": -11,
+          "row": -8
+        },
+        {
+          "column": -11,
+          "row": -6
+        },
+        {
+          "column": -16,
+          "row": -5
+        },
+        {
+          "column": -15,
+          "row": -5
+        },
+        {
+          "column": -14,
+          "row": -5
+        },
+        {
+          "column": -13,
+          "row": -5
+        },
+        {
+          "column": -12,
+          "row": -5
+        },
+        {
+          "column": -9,
+          "row": -9
+        },
+        {
+          "column": -8,
+          "row": -9
+        },
+        {
+          "column": -8,
+          "row": -10
+        },
+        {
+          "column": -9,
+          "row": -10
+        },
+        {
+          "column": -10,
+          "row": -9
+        },
+        {
+          "column": -9,
+          "row": -8
+        },
+        {
+          "column": -8,
+          "row": -8
+        },
+        {
+          "column": -10,
+          "row": -10
+        },
+        {
+          "column": -11,
+          "row": -9
+        },
+        {
+          "column": -10,
+          "row": -8
+        },
+        {
+          "column": -7,
+          "row": -9
+        },
+        {
+          "column": -7,
+          "row": -10
+        },
+        {
+          "column": -7,
+          "row": -8
+        },
+        {
+          "column": -10,
+          "row": -7
+        },
+        {
+          "column": -9,
+          "row": -7
+        },
+        {
+          "column": -8,
+          "row": -7
+        },
+        {
+          "column": -6,
+          "row": -8
+        },
+        {
+          "column": -7,
+          "row": -7
+        },
+        {
+          "column": -10,
+          "row": -6
+        },
+        {
+          "column": -9,
+          "row": -6
+        },
+        {
+          "column": -8,
+          "row": -6
+        },
+        {
+          "column": -7,
+          "row": -6
+        },
+        {
+          "column": -5,
+          "row": -11
+        },
+        {
+          "column": -4,
+          "row": -11
+        },
+        {
+          "column": -4,
+          "row": -12
+        },
+        {
+          "column": -5,
+          "row": -12
+        },
+        {
+          "column": -6,
+          "row": -11
+        },
+        {
+          "column": -5,
+          "row": -10
+        },
+        {
+          "column": -4,
+          "row": -10
+        },
+        {
+          "column": -6,
+          "row": -12
+        },
+        {
+          "column": -7,
+          "row": -11
+        },
+        {
+          "column": -6,
+          "row": -10
+        },
+        {
+          "column": -3,
+          "row": -11
+        },
+        {
+          "column": -3,
+          "row": -12
+        },
+        {
+          "column": -3,
+          "row": -10
+        },
+        {
+          "column": -6,
+          "row": -9
+        },
+        {
+          "column": -5,
+          "row": -9
+        },
+        {
+          "column": -4,
+          "row": -9
+        },
+        {
+          "column": -2,
+          "row": -10
+        },
+        {
+          "column": -3,
+          "row": -9
+        },
+        {
+          "column": -5,
+          "row": -8
+        },
+        {
+          "column": -4,
+          "row": -8
+        },
+        {
+          "column": -3,
+          "row": -8
+        },
+        {
+          "column": -1,
+          "row": -12
+        },
+        {
+          "column": 0,
+          "row": -12
+        },
+        {
+          "column": -1,
+          "row": -13
+        },
+        {
+          "column": -2,
+          "row": -13
+        },
+        {
+          "column": -2,
+          "row": -12
+        },
+        {
+          "column": -2,
+          "row": -11
+        },
+        {
+          "column": -1,
+          "row": -11
+        },
+        {
+          "column": -3,
+          "row": -13
+        },
+        {
+          "column": 1,
+          "row": -12
+        },
+        {
+          "column": 0,
+          "row": -13
+        },
+        {
+          "column": 0,
+          "row": -11
+        },
+        {
+          "column": -1,
+          "row": -10
+        },
+        {
+          "column": 0,
+          "row": -10
+        },
+        {
+          "column": 1,
+          "row": -11
+        },
+        {
+          "column": 1,
+          "row": -10
+        },
+        {
+          "column": -2,
+          "row": -9
+        },
+        {
+          "column": -1,
+          "row": -9
+        },
+        {
+          "column": 0,
+          "row": -9
+        },
+        {
+          "column": -5,
+          "row": -7
+        },
+        {
+          "column": -4,
+          "row": -7
+        },
+        {
+          "column": -6,
+          "row": -7
+        },
+        {
+          "column": -5,
+          "row": -6
+        },
+        {
+          "column": -4,
+          "row": -6
+        },
+        {
+          "column": -6,
+          "row": -6
+        },
+        {
+          "column": -3,
+          "row": -7
+        },
+        {
+          "column": -3,
+          "row": -6
+        },
+        {
+          "column": -7,
+          "row": -5
+        },
+        {
+          "column": -6,
+          "row": -5
+        },
+        {
+          "column": -5,
+          "row": -5
+        },
+        {
+          "column": -4,
+          "row": -5
+        },
+        {
+          "column": -2,
+          "row": -6
+        },
+        {
+          "column": -3,
+          "row": -5
+        },
+        {
+          "column": -6,
+          "row": -4
+        },
+        {
+          "column": -5,
+          "row": -4
+        },
+        {
+          "column": -4,
+          "row": -4
+        },
+        {
+          "column": -3,
+          "row": -4
+        },
+        {
+          "column": -4,
+          "row": -2
+        },
+        {
+          "column": -3,
+          "row": -2
+        },
+        {
+          "column": -4,
+          "row": -3
+        },
+        {
+          "column": -5,
+          "row": -3
+        },
+        {
+          "column": -5,
+          "row": -2
+        },
+        {
+          "column": -5,
+          "row": -1
+        },
+        {
+          "column": -4,
+          "row": -1
+        },
+        {
+          "column": -2,
+          "row": -2
+        },
+        {
+          "column": -3,
+          "row": -3
+        },
+        {
+          "column": -3,
+          "row": -1
+        },
+        {
+          "column": -6,
+          "row": -3
+        },
+        {
+          "column": -6,
+          "row": -2
+        },
+        {
+          "column": -6,
+          "row": -1
+        },
+        {
+          "column": -5,
+          "row": 0
+        },
+        {
+          "column": -4,
+          "row": 0
+        },
+        {
+          "column": -3,
+          "row": 0
+        },
+        {
+          "column": -6,
+          "row": 1
+        },
+        {
+          "column": -5,
+          "row": 1
+        },
+        {
+          "column": -4,
+          "row": 1
+        },
+        {
+          "column": -2,
+          "row": 0
+        },
+        {
+          "column": -3,
+          "row": 1
+        },
+        {
+          "column": -1,
+          "row": 0
+        },
+        {
+          "column": -2,
+          "row": -1
+        },
+        {
+          "column": -2,
+          "row": 1
+        },
+        {
+          "column": -6,
+          "row": 2
+        },
+        {
+          "column": -5,
+          "row": 2
+        },
+        {
+          "column": -4,
+          "row": 2
+        },
+        {
+          "column": -3,
+          "row": 2
+        },
+        {
+          "column": -2,
+          "row": 2
+        },
+        {
+          "column": -12,
+          "row": -3
+        },
+        {
+          "column": -7,
+          "row": -3
+        }
+      ]
+    },
+    {
+      "id": "00e75975+d8cfd49a",
+      "name": "Host fleet",
+      "ownerNamed": false,
+      "colour": 2,
+      "members": [
+        "00e75975",
+        "d8cfd49a",
+        "fleet-skew",
+        "gates-and-updates",
+        "host-capacity",
+        "hosts-push",
+        "release-skew-and-gate-leaks"
+      ],
+      "cells": [
+        {
+          "column": 9,
+          "row": -12
+        },
+        {
+          "column": 10,
+          "row": -12
+        },
+        {
+          "column": 9,
+          "row": -13
+        },
+        {
+          "column": 8,
+          "row": -13
+        },
+        {
+          "column": 8,
+          "row": -12
+        },
+        {
+          "column": 8,
+          "row": -11
+        },
+        {
+          "column": 9,
+          "row": -11
+        },
+        {
+          "column": 7,
+          "row": -13
+        },
+        {
+          "column": 7,
+          "row": -12
+        },
+        {
+          "column": 7,
+          "row": -11
+        },
+        {
+          "column": 11,
+          "row": -12
+        },
+        {
+          "column": 10,
+          "row": -13
+        },
+        {
+          "column": 10,
+          "row": -11
+        },
+        {
+          "column": 6,
+          "row": -13
+        },
+        {
+          "column": 7,
+          "row": -14
+        },
+        {
+          "column": 6,
+          "row": -14
+        },
+        {
+          "column": 5,
+          "row": -13
+        },
+        {
+          "column": 6,
+          "row": -12
+        },
+        {
+          "column": 8,
+          "row": -14
+        },
+        {
+          "column": 9,
+          "row": -14
+        },
+        {
+          "column": 10,
+          "row": -14
+        },
+        {
+          "column": 11,
+          "row": -13
+        },
+        {
+          "column": 11,
+          "row": -14
+        },
+        {
+          "column": 12,
+          "row": -13
+        },
+        {
+          "column": 12,
+          "row": -14
+        },
+        {
+          "column": 12,
+          "row": -12
+        },
+        {
+          "column": 7,
+          "row": -15
+        },
+        {
+          "column": 6,
+          "row": -15
+        },
+        {
+          "column": 8,
+          "row": -15
+        },
+        {
+          "column": 9,
+          "row": -15
+        },
+        {
+          "column": 10,
+          "row": -15
+        },
+        {
+          "column": 11,
+          "row": -15
+        },
+        {
+          "column": 9,
+          "row": -9
+        },
+        {
+          "column": 10,
+          "row": -9
+        },
+        {
+          "column": 10,
+          "row": -10
+        },
+        {
+          "column": 9,
+          "row": -10
+        },
+        {
+          "column": 8,
+          "row": -9
+        },
+        {
+          "column": 9,
+          "row": -8
+        },
+        {
+          "column": 10,
+          "row": -8
+        },
+        {
+          "column": 11,
+          "row": -9
+        },
+        {
+          "column": 11,
+          "row": -10
+        },
+        {
+          "column": 11,
+          "row": -8
+        },
+        {
+          "column": 8,
+          "row": -10
+        },
+        {
+          "column": 7,
+          "row": -9
+        },
+        {
+          "column": 8,
+          "row": -8
+        },
+        {
+          "column": 8,
+          "row": -7
+        },
+        {
+          "column": 9,
+          "row": -7
+        },
+        {
+          "column": 10,
+          "row": -7
+        },
+        {
+          "column": 7,
+          "row": -7
+        },
+        {
+          "column": 7,
+          "row": -8
+        },
+        {
+          "column": 6,
+          "row": -7
+        },
+        {
+          "column": 7,
+          "row": -6
+        },
+        {
+          "column": 8,
+          "row": -6
+        },
+        {
+          "column": 9,
+          "row": -6
+        },
+        {
+          "column": 10,
+          "row": -6
+        },
+        {
+          "column": 11,
+          "row": -7
+        },
+        {
+          "column": 11,
+          "row": -6
+        },
+        {
+          "column": 12,
+          "row": -7
+        },
+        {
+          "column": 12,
+          "row": -8
+        },
+        {
+          "column": 12,
+          "row": -6
+        },
+        {
+          "column": 7,
+          "row": -5
+        },
+        {
+          "column": 8,
+          "row": -5
+        },
+        {
+          "column": 9,
+          "row": -5
+        },
+        {
+          "column": 10,
+          "row": -5
+        },
+        {
+          "column": 11,
+          "row": -5
+        },
+        {
+          "column": 4,
+          "row": -9
+        },
+        {
+          "column": 5,
+          "row": -9
+        },
+        {
+          "column": 5,
+          "row": -10
+        },
+        {
+          "column": 4,
+          "row": -10
+        },
+        {
+          "column": 3,
+          "row": -9
+        },
+        {
+          "column": 4,
+          "row": -8
+        },
+        {
+          "column": 5,
+          "row": -8
+        },
+        {
+          "column": 6,
+          "row": -9
+        },
+        {
+          "column": 6,
+          "row": -10
+        },
+        {
+          "column": 6,
+          "row": -8
+        },
+        {
+          "column": 5,
+          "row": -11
+        },
+        {
+          "column": 4,
+          "row": -11
+        },
+        {
+          "column": 3,
+          "row": -11
+        },
+        {
+          "column": 3,
+          "row": -10
+        },
+        {
+          "column": 2,
+          "row": -9
+        },
+        {
+          "column": 3,
+          "row": -8
+        },
+        {
+          "column": 3,
+          "row": -7
+        },
+        {
+          "column": 4,
+          "row": -7
+        },
+        {
+          "column": 5,
+          "row": -7
+        },
+        {
+          "column": 2,
+          "row": -7
+        },
+        {
+          "column": 2,
+          "row": -8
+        },
+        {
+          "column": 1,
+          "row": -7
+        },
+        {
+          "column": 2,
+          "row": -6
+        },
+        {
+          "column": 3,
+          "row": -6
+        },
+        {
+          "column": 4,
+          "row": -6
+        },
+        {
+          "column": 5,
+          "row": -6
+        },
+        {
+          "column": 6,
+          "row": -6
+        },
+        {
+          "column": 2,
+          "row": -5
+        },
+        {
+          "column": 3,
+          "row": -5
+        },
+        {
+          "column": 4,
+          "row": -5
+        },
+        {
+          "column": 5,
+          "row": -5
+        },
+        {
+          "column": 6,
+          "row": -5
+        },
+        {
+          "column": 14,
+          "row": -9
+        },
+        {
+          "column": 15,
+          "row": -9
+        },
+        {
+          "column": 15,
+          "row": -10
+        },
+        {
+          "column": 14,
+          "row": -10
+        },
+        {
+          "column": 13,
+          "row": -9
+        },
+        {
+          "column": 14,
+          "row": -8
+        },
+        {
+          "column": 15,
+          "row": -8
+        },
+        {
+          "column": 16,
+          "row": -9
+        },
+        {
+          "column": 16,
+          "row": -10
+        },
+        {
+          "column": 16,
+          "row": -8
+        },
+        {
+          "column": 15,
+          "row": -11
+        },
+        {
+          "column": 14,
+          "row": -11
+        },
+        {
+          "column": 13,
+          "row": -11
+        },
+        {
+          "column": 13,
+          "row": -10
+        },
+        {
+          "column": 12,
+          "row": -9
+        },
+        {
+          "column": 13,
+          "row": -8
+        },
+        {
+          "column": 13,
+          "row": -7
+        },
+        {
+          "column": 14,
+          "row": -7
+        },
+        {
+          "column": 15,
+          "row": -7
+        },
+        {
+          "column": 13,
+          "row": -6
+        },
+        {
+          "column": 14,
+          "row": -6
+        },
+        {
+          "column": 15,
+          "row": -6
+        },
+        {
+          "column": 16,
+          "row": -7
+        },
+        {
+          "column": 16,
+          "row": -6
+        },
+        {
+          "column": 17,
+          "row": -7
+        },
+        {
+          "column": 17,
+          "row": -8
+        },
+        {
+          "column": 17,
+          "row": -6
+        },
+        {
+          "column": 12,
+          "row": -5
+        },
+        {
+          "column": 13,
+          "row": -5
+        },
+        {
+          "column": 14,
+          "row": -5
+        },
+        {
+          "column": 15,
+          "row": -5
+        },
+        {
+          "column": 16,
+          "row": -5
+        },
+        {
+          "column": 19,
+          "row": -9
+        },
+        {
+          "column": 20,
+          "row": -9
+        },
+        {
+          "column": 20,
+          "row": -10
+        },
+        {
+          "column": 19,
+          "row": -10
+        },
+        {
+          "column": 18,
+          "row": -9
+        },
+        {
+          "column": 19,
+          "row": -8
+        },
+        {
+          "column": 20,
+          "row": -8
+        },
+        {
+          "column": 18,
+          "row": -10
+        },
+        {
+          "column": 17,
+          "row": -9
+        },
+        {
+          "column": 18,
+          "row": -8
+        },
+        {
+          "column": 21,
+          "row": -9
+        },
+        {
+          "column": 21,
+          "row": -10
+        },
+        {
+          "column": 21,
+          "row": -8
+        },
+        {
+          "column": 18,
+          "row": -7
+        },
+        {
+          "column": 19,
+          "row": -7
+        },
+        {
+          "column": 20,
+          "row": -7
+        },
+        {
+          "column": 22,
+          "row": -8
+        },
+        {
+          "column": 21,
+          "row": -7
+        },
+        {
+          "column": 18,
+          "row": -6
+        },
+        {
+          "column": 19,
+          "row": -6
+        },
+        {
+          "column": 20,
+          "row": -6
+        },
+        {
+          "column": 21,
+          "row": -6
+        },
+        {
+          "column": 6,
+          "row": -11
+        },
+        {
+          "column": 7,
+          "row": -10
+        },
+        {
+          "column": 11,
+          "row": -11
+        },
+        {
+          "column": 12,
+          "row": -11
+        },
+        {
+          "column": 12,
+          "row": -10
+        },
+        {
+          "column": 11,
+          "row": -2
+        },
+        {
+          "column": 12,
+          "row": -2
+        },
+        {
+          "column": 11,
+          "row": -3
+        },
+        {
+          "column": 10,
+          "row": -3
+        },
+        {
+          "column": 10,
+          "row": -2
+        },
+        {
+          "column": 10,
+          "row": -1
+        },
+        {
+          "column": 11,
+          "row": -1
+        },
+        {
+          "column": 9,
+          "row": -3
+        },
+        {
+          "column": 9,
+          "row": -2
+        },
+        {
+          "column": 9,
+          "row": -1
+        },
+        {
+          "column": 13,
+          "row": -2
+        },
+        {
+          "column": 12,
+          "row": -3
+        },
+        {
+          "column": 12,
+          "row": -1
+        },
+        {
+          "column": 8,
+          "row": -3
+        },
+        {
+          "column": 9,
+          "row": -4
+        },
+        {
+          "column": 8,
+          "row": -4
+        },
+        {
+          "column": 7,
+          "row": -3
+        },
+        {
+          "column": 8,
+          "row": -2
+        },
+        {
+          "column": 10,
+          "row": -4
+        },
+        {
+          "column": 11,
+          "row": -4
+        },
+        {
+          "column": 12,
+          "row": -4
+        },
+        {
+          "column": 13,
+          "row": -3
+        },
+        {
+          "column": 13,
+          "row": -4
+        },
+        {
+          "column": 14,
+          "row": -3
+        },
+        {
+          "column": 14,
+          "row": -4
+        },
+        {
+          "column": 14,
+          "row": -2
+        },
+        {
+          "column": 14,
+          "row": 1
+        },
+        {
+          "column": 15,
+          "row": 1
+        },
+        {
+          "column": 15,
+          "row": 0
+        },
+        {
+          "column": 14,
+          "row": 0
+        },
+        {
+          "column": 13,
+          "row": 1
+        },
+        {
+          "column": 14,
+          "row": 2
+        },
+        {
+          "column": 15,
+          "row": 2
+        },
+        {
+          "column": 16,
+          "row": 1
+        },
+        {
+          "column": 16,
+          "row": 0
+        },
+        {
+          "column": 16,
+          "row": 2
+        },
+        {
+          "column": 15,
+          "row": -1
+        },
+        {
+          "column": 14,
+          "row": -1
+        },
+        {
+          "column": 13,
+          "row": -1
+        },
+        {
+          "column": 13,
+          "row": 0
+        },
+        {
+          "column": 12,
+          "row": 1
+        },
+        {
+          "column": 13,
+          "row": 2
+        },
+        {
+          "column": 13,
+          "row": 3
+        },
+        {
+          "column": 14,
+          "row": 3
+        },
+        {
+          "column": 15,
+          "row": 3
+        },
+        {
+          "column": 12,
+          "row": 3
+        },
+        {
+          "column": 12,
+          "row": 2
+        },
+        {
+          "column": 11,
+          "row": 3
+        },
+        {
+          "column": 12,
+          "row": 4
+        },
+        {
+          "column": 13,
+          "row": 4
+        },
+        {
+          "column": 14,
+          "row": 4
+        },
+        {
+          "column": 15,
+          "row": 4
+        },
+        {
+          "column": 16,
+          "row": 3
+        },
+        {
+          "column": 16,
+          "row": 4
+        },
+        {
+          "column": 17,
+          "row": 3
+        },
+        {
+          "column": 17,
+          "row": 2
+        },
+        {
+          "column": 17,
+          "row": 4
+        },
+        {
+          "column": 12,
+          "row": 5
+        },
+        {
+          "column": 13,
+          "row": 5
+        },
+        {
+          "column": 14,
+          "row": 5
+        },
+        {
+          "column": 15,
+          "row": 5
+        },
+        {
+          "column": 16,
+          "row": 5
+        },
+        {
+          "column": 8,
+          "row": 1
+        },
+        {
+          "column": 9,
+          "row": 1
+        },
+        {
+          "column": 9,
+          "row": 0
+        },
+        {
+          "column": 8,
+          "row": 0
+        },
+        {
+          "column": 7,
+          "row": 1
+        },
+        {
+          "column": 8,
+          "row": 2
+        },
+        {
+          "column": 9,
+          "row": 2
+        },
+        {
+          "column": 10,
+          "row": 1
+        },
+        {
+          "column": 10,
+          "row": 0
+        },
+        {
+          "column": 10,
+          "row": 2
+        },
+        {
+          "column": 8,
+          "row": -1
+        },
+        {
+          "column": 7,
+          "row": -1
+        },
+        {
+          "column": 7,
+          "row": 0
+        },
+        {
+          "column": 6,
+          "row": 1
+        },
+        {
+          "column": 7,
+          "row": 2
+        },
+        {
+          "column": 7,
+          "row": 3
+        },
+        {
+          "column": 8,
+          "row": 3
+        },
+        {
+          "column": 9,
+          "row": 3
+        },
+        {
+          "column": 6,
+          "row": 3
+        },
+        {
+          "column": 6,
+          "row": 2
+        },
+        {
+          "column": 5,
+          "row": 3
+        },
+        {
+          "column": 6,
+          "row": 4
+        },
+        {
+          "column": 7,
+          "row": 4
+        },
+        {
+          "column": 8,
+          "row": 4
+        },
+        {
+          "column": 9,
+          "row": 4
+        },
+        {
+          "column": 10,
+          "row": 3
+        },
+        {
+          "column": 10,
+          "row": 4
+        },
+        {
+          "column": 11,
+          "row": 2
+        },
+        {
+          "column": 11,
+          "row": 4
+        },
+        {
+          "column": 6,
+          "row": 5
+        },
+        {
+          "column": 7,
+          "row": 5
+        },
+        {
+          "column": 8,
+          "row": 5
+        },
+        {
+          "column": 9,
+          "row": 5
+        },
+        {
+          "column": 10,
+          "row": 5
+        },
+        {
+          "column": 11,
+          "row": 0
+        },
+        {
+          "column": 12,
+          "row": 0
+        }
+      ]
+    },
+    {
+      "id": "90a9dad7+d2d313db",
+      "name": "Engine upkeep",
+      "ownerNamed": false,
+      "colour": 1,
+      "members": [
+        "90a9dad7",
+        "d2d313db",
+        "keep-all-output",
+        "principles-round2"
+      ],
+      "cells": [
+        {
+          "column": -8,
+          "row": 7
+        },
+        {
+          "column": -7,
+          "row": 7
+        },
+        {
+          "column": -7,
+          "row": 6
+        },
+        {
+          "column": -8,
+          "row": 6
+        },
+        {
+          "column": -9,
+          "row": 7
+        },
+        {
+          "column": -8,
+          "row": 8
+        },
+        {
+          "column": -7,
+          "row": 8
+        },
+        {
+          "column": -9,
+          "row": 6
+        },
+        {
+          "column": -10,
+          "row": 7
+        },
+        {
+          "column": -9,
+          "row": 8
+        },
+        {
+          "column": -6,
+          "row": 7
+        },
+        {
+          "column": -6,
+          "row": 6
+        },
+        {
+          "column": -6,
+          "row": 8
+        },
+        {
+          "column": -10,
+          "row": 6
+        },
+        {
+          "column": -10,
+          "row": 5
+        },
+        {
+          "column": -11,
+          "row": 5
+        },
+        {
+          "column": -11,
+          "row": 6
+        },
+        {
+          "column": -11,
+          "row": 7
+        },
+        {
+          "column": -9,
+          "row": 5
+        },
+        {
+          "column": -8,
+          "row": 5
+        },
+        {
+          "column": -7,
+          "row": 5
+        },
+        {
+          "column": -5,
+          "row": 6
+        },
+        {
+          "column": -6,
+          "row": 5
+        },
+        {
+          "column": -4,
+          "row": 6
+        },
+        {
+          "column": -5,
+          "row": 5
+        },
+        {
+          "column": -5,
+          "row": 7
+        },
+        {
+          "column": -9,
+          "row": 4
+        },
+        {
+          "column": -10,
+          "row": 4
+        },
+        {
+          "column": -8,
+          "row": 4
+        },
+        {
+          "column": -7,
+          "row": 4
+        },
+        {
+          "column": -6,
+          "row": 4
+        },
+        {
+          "column": -5,
+          "row": 4
+        },
+        {
+          "column": -8,
+          "row": 10
+        },
+        {
+          "column": -7,
+          "row": 10
+        },
+        {
+          "column": -8,
+          "row": 9
+        },
+        {
+          "column": -9,
+          "row": 9
+        },
+        {
+          "column": -9,
+          "row": 10
+        },
+        {
+          "column": -9,
+          "row": 11
+        },
+        {
+          "column": -8,
+          "row": 11
+        },
+        {
+          "column": -6,
+          "row": 10
+        },
+        {
+          "column": -7,
+          "row": 9
+        },
+        {
+          "column": -7,
+          "row": 11
+        },
+        {
+          "column": -10,
+          "row": 9
+        },
+        {
+          "column": -10,
+          "row": 10
+        },
+        {
+          "column": -10,
+          "row": 11
+        },
+        {
+          "column": -9,
+          "row": 12
+        },
+        {
+          "column": -8,
+          "row": 12
+        },
+        {
+          "column": -7,
+          "row": 12
+        },
+        {
+          "column": -10,
+          "row": 12
+        },
+        {
+          "column": -11,
+          "row": 11
+        },
+        {
+          "column": -11,
+          "row": 12
+        },
+        {
+          "column": -11,
+          "row": 13
+        },
+        {
+          "column": -10,
+          "row": 13
+        },
+        {
+          "column": -9,
+          "row": 13
+        },
+        {
+          "column": -8,
+          "row": 13
+        },
+        {
+          "column": -6,
+          "row": 12
+        },
+        {
+          "column": -7,
+          "row": 13
+        },
+        {
+          "column": -5,
+          "row": 12
+        },
+        {
+          "column": -6,
+          "row": 11
+        },
+        {
+          "column": -6,
+          "row": 13
+        },
+        {
+          "column": -10,
+          "row": 14
+        },
+        {
+          "column": -9,
+          "row": 14
+        },
+        {
+          "column": -8,
+          "row": 14
+        },
+        {
+          "column": -7,
+          "row": 14
+        },
+        {
+          "column": -6,
+          "row": 14
+        },
+        {
+          "column": -14,
+          "row": 7
+        },
+        {
+          "column": -13,
+          "row": 7
+        },
+        {
+          "column": -13,
+          "row": 6
+        },
+        {
+          "column": -14,
+          "row": 6
+        },
+        {
+          "column": -15,
+          "row": 7
+        },
+        {
+          "column": -14,
+          "row": 8
+        },
+        {
+          "column": -13,
+          "row": 8
+        },
+        {
+          "column": -15,
+          "row": 6
+        },
+        {
+          "column": -16,
+          "row": 7
+        },
+        {
+          "column": -15,
+          "row": 8
+        },
+        {
+          "column": -12,
+          "row": 7
+        },
+        {
+          "column": -12,
+          "row": 6
+        },
+        {
+          "column": -12,
+          "row": 8
+        },
+        {
+          "column": -16,
+          "row": 6
+        },
+        {
+          "column": -16,
+          "row": 5
+        },
+        {
+          "column": -17,
+          "row": 5
+        },
+        {
+          "column": -17,
+          "row": 6
+        },
+        {
+          "column": -17,
+          "row": 7
+        },
+        {
+          "column": -15,
+          "row": 5
+        },
+        {
+          "column": -14,
+          "row": 5
+        },
+        {
+          "column": -13,
+          "row": 5
+        },
+        {
+          "column": -12,
+          "row": 5
+        },
+        {
+          "column": -15,
+          "row": 4
+        },
+        {
+          "column": -16,
+          "row": 4
+        },
+        {
+          "column": -14,
+          "row": 4
+        },
+        {
+          "column": -13,
+          "row": 4
+        },
+        {
+          "column": -12,
+          "row": 4
+        },
+        {
+          "column": -11,
+          "row": 4
+        },
+        {
+          "column": -14,
+          "row": 10
+        },
+        {
+          "column": -13,
+          "row": 10
+        },
+        {
+          "column": -14,
+          "row": 9
+        },
+        {
+          "column": -15,
+          "row": 9
+        },
+        {
+          "column": -15,
+          "row": 10
+        },
+        {
+          "column": -15,
+          "row": 11
+        },
+        {
+          "column": -14,
+          "row": 11
+        },
+        {
+          "column": -12,
+          "row": 10
+        },
+        {
+          "column": -13,
+          "row": 9
+        },
+        {
+          "column": -13,
+          "row": 11
+        },
+        {
+          "column": -16,
+          "row": 9
+        },
+        {
+          "column": -16,
+          "row": 10
+        },
+        {
+          "column": -16,
+          "row": 11
+        },
+        {
+          "column": -15,
+          "row": 12
+        },
+        {
+          "column": -14,
+          "row": 12
+        },
+        {
+          "column": -13,
+          "row": 12
+        },
+        {
+          "column": -16,
+          "row": 12
+        },
+        {
+          "column": -17,
+          "row": 11
+        },
+        {
+          "column": -17,
+          "row": 12
+        },
+        {
+          "column": -17,
+          "row": 13
+        },
+        {
+          "column": -16,
+          "row": 13
+        },
+        {
+          "column": -15,
+          "row": 13
+        },
+        {
+          "column": -14,
+          "row": 13
+        },
+        {
+          "column": -12,
+          "row": 12
+        },
+        {
+          "column": -13,
+          "row": 13
+        },
+        {
+          "column": -12,
+          "row": 11
+        },
+        {
+          "column": -12,
+          "row": 13
+        },
+        {
+          "column": -16,
+          "row": 14
+        },
+        {
+          "column": -15,
+          "row": 14
+        },
+        {
+          "column": -14,
+          "row": 14
+        },
+        {
+          "column": -13,
+          "row": 14
+        },
+        {
+          "column": -12,
+          "row": 14
+        },
+        {
+          "column": -10,
+          "row": 8
+        },
+        {
+          "column": -11,
+          "row": 8
+        }
+      ]
+    },
+    {
+      "id": "55642ea1+712d8a34+9690a70c",
+      "name": "Inbox & notices",
+      "ownerNamed": false,
+      "colour": 3,
+      "members": [
+        "55642ea1",
+        "712d8a34",
+        "9690a70c"
+      ],
+      "cells": [
+        {
+          "column": 10,
+          "row": 11
+        },
+        {
+          "column": 11,
+          "row": 11
+        },
+        {
+          "column": 11,
+          "row": 10
+        },
+        {
+          "column": 10,
+          "row": 10
+        },
+        {
+          "column": 9,
+          "row": 11
+        },
+        {
+          "column": 10,
+          "row": 12
+        },
+        {
+          "column": 11,
+          "row": 12
+        },
+        {
+          "column": 9,
+          "row": 10
+        },
+        {
+          "column": 8,
+          "row": 11
+        },
+        {
+          "column": 9,
+          "row": 12
+        },
+        {
+          "column": 12,
+          "row": 11
+        },
+        {
+          "column": 12,
+          "row": 10
+        },
+        {
+          "column": 12,
+          "row": 12
+        },
+        {
+          "column": 8,
+          "row": 10
+        },
+        {
+          "column": 8,
+          "row": 9
+        },
+        {
+          "column": 7,
+          "row": 9
+        },
+        {
+          "column": 7,
+          "row": 10
+        },
+        {
+          "column": 7,
+          "row": 11
+        },
+        {
+          "column": 9,
+          "row": 9
+        },
+        {
+          "column": 10,
+          "row": 9
+        },
+        {
+          "column": 11,
+          "row": 9
+        },
+        {
+          "column": 13,
+          "row": 10
+        },
+        {
+          "column": 12,
+          "row": 9
+        },
+        {
+          "column": 14,
+          "row": 10
+        },
+        {
+          "column": 13,
+          "row": 9
+        },
+        {
+          "column": 13,
+          "row": 11
+        },
+        {
+          "column": 9,
+          "row": 8
+        },
+        {
+          "column": 8,
+          "row": 8
+        },
+        {
+          "column": 10,
+          "row": 8
+        },
+        {
+          "column": 11,
+          "row": 8
+        },
+        {
+          "column": 12,
+          "row": 8
+        },
+        {
+          "column": 13,
+          "row": 8
+        },
+        {
+          "column": 6,
+          "row": 8
+        },
+        {
+          "column": 7,
+          "row": 8
+        },
+        {
+          "column": 6,
+          "row": 7
+        },
+        {
+          "column": 5,
+          "row": 7
+        },
+        {
+          "column": 5,
+          "row": 8
+        },
+        {
+          "column": 5,
+          "row": 9
+        },
+        {
+          "column": 6,
+          "row": 9
+        },
+        {
+          "column": 4,
+          "row": 7
+        },
+        {
+          "column": 4,
+          "row": 8
+        },
+        {
+          "column": 4,
+          "row": 9
+        },
+        {
+          "column": 7,
+          "row": 7
+        },
+        {
+          "column": 3,
+          "row": 7
+        },
+        {
+          "column": 4,
+          "row": 6
+        },
+        {
+          "column": 3,
+          "row": 6
+        },
+        {
+          "column": 2,
+          "row": 7
+        },
+        {
+          "column": 3,
+          "row": 8
+        },
+        {
+          "column": 5,
+          "row": 6
+        },
+        {
+          "column": 6,
+          "row": 6
+        },
+        {
+          "column": 7,
+          "row": 6
+        },
+        {
+          "column": 8,
+          "row": 7
+        },
+        {
+          "column": 8,
+          "row": 6
+        },
+        {
+          "column": 9,
+          "row": 7
+        },
+        {
+          "column": 9,
+          "row": 6
+        },
+        {
+          "column": 4,
+          "row": 5
+        },
+        {
+          "column": 3,
+          "row": 5
+        },
+        {
+          "column": 5,
+          "row": 5
+        },
+        {
+          "column": 6,
+          "row": 14
+        },
+        {
+          "column": 7,
+          "row": 14
+        },
+        {
+          "column": 6,
+          "row": 13
+        },
+        {
+          "column": 5,
+          "row": 13
+        },
+        {
+          "column": 5,
+          "row": 14
+        },
+        {
+          "column": 5,
+          "row": 15
+        },
+        {
+          "column": 6,
+          "row": 15
+        },
+        {
+          "column": 4,
+          "row": 13
+        },
+        {
+          "column": 4,
+          "row": 14
+        },
+        {
+          "column": 4,
+          "row": 15
+        },
+        {
+          "column": 8,
+          "row": 14
+        },
+        {
+          "column": 7,
+          "row": 13
+        },
+        {
+          "column": 7,
+          "row": 15
+        },
+        {
+          "column": 3,
+          "row": 13
+        },
+        {
+          "column": 4,
+          "row": 12
+        },
+        {
+          "column": 3,
+          "row": 12
+        },
+        {
+          "column": 2,
+          "row": 13
+        },
+        {
+          "column": 3,
+          "row": 14
+        },
+        {
+          "column": 5,
+          "row": 12
+        },
+        {
+          "column": 6,
+          "row": 12
+        },
+        {
+          "column": 7,
+          "row": 12
+        },
+        {
+          "column": 8,
+          "row": 13
+        },
+        {
+          "column": 8,
+          "row": 12
+        },
+        {
+          "column": 9,
+          "row": 13
+        },
+        {
+          "column": 9,
+          "row": 14
+        },
+        {
+          "column": 4,
+          "row": 11
+        },
+        {
+          "column": 3,
+          "row": 11
+        },
+        {
+          "column": 5,
+          "row": 11
+        },
+        {
+          "column": 6,
+          "row": 11
+        },
+        {
+          "column": 6,
+          "row": 10
+        },
+        {
+          "column": 5,
+          "row": 10
+        }
+      ]
+    }
+  ]
+}

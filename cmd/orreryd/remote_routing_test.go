@@ -775,7 +775,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	ctx, cancel := context.WithCancel(context.Background())
 	f.cancel = cancel
 	runNodeOn(t, keeper, routingController, opts, getenv)
-	host, err := startSessions(ctx, opts, routingController, f.store, &recordingRouter{}, nil, logger, getenv)
+	host, err := startSessions(ctx, opts, routingController, f.store, &recordingRouter{}, logger, getenv)
 	if err != nil {
 		cancel()
 		t.Fatalf("startSessions: %v", err)

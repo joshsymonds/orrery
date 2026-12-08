@@ -31,16 +31,24 @@ func TestDecideGreenReproduction(t *testing.T) {
 	secondAttempt := store.TaskBuild{
 		Stage: StageGreen, Base: reproBase, Attempt: 2, Rerun: 2, Revision: reproRevision, RedRun: "red-run",
 	}
+	reproTask := store.EpicTask{Seq: 3, Build: build, Evidence: reproTestItem}
 	ended := func(exit int, timedOut bool, notRun string) *store.NodeCheck {
 		return &store.NodeCheck{
-			ID: RunID(decideEpic, 3, unitRepro, 1, 2), State: store.NodeEnded,
+			ID: RunID(decideEpic, reproTask, unitRepro, 1, 2), State: store.NodeEnded,
 			Exit: exit, TimedOut: timedOut, NotRun: notRun,
 		}
 	}
-	reproTask := store.EpicTask{Seq: 3, Build: build, Evidence: reproTestItem}
-	startGreen := Action{
-		Kind: ActStartRun, Phase: StageGreen, ID: RunID(decideEpic, 3, StageGreen, 1, 2), Revision: reproRevision,
+	startGreenOf := func(task store.EpicTask) Action {
+		return Action{
+			Kind:     ActStartRun,
+			Phase:    StageGreen,
+			ID:       RunID(decideEpic, task, StageGreen, 1, 2),
+			Revision: reproRevision,
+		}
 	}
+	startGreen := startGreenOf(reproTask)
+	captureTask := store.EpicTask{Seq: 3, Build: build, Evidence: evidence.Item{Kind: evidence.KindCapture}}
+	kindlessTask := store.EpicTask{Seq: 3, Build: build}
 	tests := []struct {
 		name string
 		view View
@@ -50,7 +58,7 @@ func TestDecideGreenReproduction(t *testing.T) {
 			name: "no reproduction asks for it at the commit",
 			view: View{Epic: decideEpic, Task: reproTask},
 			want: Action{
-				Kind: ActRepro, ID: RunID(decideEpic, 3, unitRepro, 1, 2), Revision: reproRevision,
+				Kind: ActRepro, ID: RunID(decideEpic, reproTask, unitRepro, 1, 2), Revision: reproRevision,
 			},
 		},
 		{
@@ -68,7 +76,7 @@ func TestDecideGreenReproduction(t *testing.T) {
 			view: View{
 				Epic: decideEpic,
 				Repro: &store.NodeCheck{
-					ID: RunID(decideEpic, 3, unitRepro, 1, 2), State: store.NodeRunning,
+					ID: RunID(decideEpic, reproTask, unitRepro, 1, 2), State: store.NodeRunning,
 				},
 				Task: reproTask,
 			},
@@ -131,24 +139,18 @@ func TestDecideGreenReproduction(t *testing.T) {
 		},
 		{
 			name: "capture item starts the green run with no reproduction",
-			view: View{
-				Epic: decideEpic,
-				Task: store.EpicTask{Seq: 3, Build: build, Evidence: evidence.Item{Kind: evidence.KindCapture}},
-			},
-			want: startGreen,
+			view: View{Epic: decideEpic, Task: captureTask},
+			want: startGreenOf(captureTask),
 		},
 		{
 			name: "capture item ignores a reproduction that exited 0",
-			view: View{
-				Epic: decideEpic, Repro: ended(0, false, ""),
-				Task: store.EpicTask{Seq: 3, Build: build, Evidence: evidence.Item{Kind: evidence.KindCapture}},
-			},
-			want: startGreen,
+			view: View{Epic: decideEpic, Repro: ended(0, false, ""), Task: captureTask},
+			want: startGreenOf(captureTask),
 		},
 		{
 			name: "kindless item starts the green run with no reproduction",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: build}},
-			want: startGreen,
+			view: View{Epic: decideEpic, Task: kindlessTask},
+			want: startGreenOf(kindlessTask),
 		},
 	}
 	for _, tc := range tests {
@@ -185,8 +187,8 @@ func TestDecideGreenReproductionJudge(t *testing.T) {
 	build := store.TaskBuild{
 		Stage: StageGreen, Base: reproBase, Attempt: 1, Rerun: 2, Revision: reproRevision, RedRun: "red-run",
 	}
-	repro := &store.NodeCheck{ID: RunID(decideEpic, 3, unitRepro, 1, 2), State: store.NodeEnded}
 	task := store.EpicTask{Seq: 3, Build: build, Evidence: evidence.Item{Kind: evidence.KindTest}}
+	repro := &store.NodeCheck{ID: RunID(decideEpic, task, unitRepro, 1, 2), State: store.NodeEnded}
 	first, second := reproJudgeID(decideEpic, 3, build, 0), reproJudgeID(decideEpic, 3, build, 1)
 	third, fourth := reproJudgeID(decideEpic, 3, build, 2), reproJudgeID(decideEpic, 3, build, 3)
 	const prefix = "T3 attempt 1 reproduction: exited 0 on the base with the commit's test files; "
@@ -200,7 +202,7 @@ func TestDecideGreenReproductionJudge(t *testing.T) {
 		return Action{Kind: ActMove, Next: build, Notes: []string{note}, Tells: []string{note}}
 	}
 	startGreen := Action{
-		Kind: ActStartRun, Phase: StageGreen, ID: RunID(decideEpic, 3, StageGreen, 1, 2), Revision: reproRevision,
+		Kind: ActStartRun, Phase: StageGreen, ID: RunID(decideEpic, task, StageGreen, 1, 2), Revision: reproRevision,
 	}
 	overtime := store.StepRow{ID: first, End: "overtime", Reason: "limit reached"}
 	crashed := store.StepRow{ID: second, End: "failed", Reason: "claude exited 1"}

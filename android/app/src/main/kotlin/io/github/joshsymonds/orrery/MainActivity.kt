@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,10 +38,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.joshsymonds.orrery.api.DesignKey
+import io.github.joshsymonds.orrery.api.LiveStreams
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepRow
@@ -116,6 +122,7 @@ class MainActivity : ComponentActivity() {
         }
         open(intent)
         val settings = ServerSettings(this)
+        registerDevice(settings)
         setContent {
             OrreryTheme {
                 val ground = MaterialTheme.colorScheme.background
@@ -126,10 +133,18 @@ class MainActivity : ComponentActivity() {
                         .semantics { set(RootColourKey, ground) },
                     color = ground,
                 ) {
-                    var client by remember { mutableStateOf(OrreryClient(settings.serverUrl)) }
+                    var client by remember { mutableStateOf(OrreryClient(settings.serverUrl, device = settings.device)) }
                     // With no server saved or built in, Welcome is the only page; the screen asked for (a
                     // notification's, say) shows once an address answers.
                     var hasServer by remember { mutableStateOf(settings.hasServer) }
+                    // The phone's live streams, one holder per client. They run while the activity is started, once a server
+                    // is set, and the screens reach them through LocalLiveStreams.
+                    val live = remember(client) { LiveStreams(client, settings.device) }
+                    val lifecycle = LocalLifecycleOwner.current.lifecycle
+                    LaunchedEffect(live, lifecycle, hasServer) {
+                        if (!hasServer) return@LaunchedEffect
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { live.run() }
+                    }
                     // A design notice's tap lands where its row on the notices page lands, against the tree read now,
                     // once a server answers.
                     val opening = designOpening
@@ -152,330 +167,332 @@ class MainActivity : ComponentActivity() {
                     // The host that directory is on, which the picker opens on; null reads as the serving host.
                     var pickerHost by remember { mutableStateOf<String?>(null) }
                     val animated = animationsOn()
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
-                                .testTag(ROOT_CONTENT_TAG),
-                        ) {
-                            // Each screen, drawn by itself. With animations on, a change of screen moves between the
-                            // two; at animator scale 0 the new screen replaces the old at once and no animation runs.
-                            val screenContent: @Composable (Screen) -> Unit = { current ->
-                                when (current) {
-                                    Screen.Panes -> PaneListScreen(
-                                        client = client,
-                                        onOpenPane = { screen = paneScreen(it) },
-                                        onStartedSession = { screen = Screen.Session(it) },
-                                        onOpenEpic = { screen = Screen.Epic(it) },
-                                        onOpenProject = { screen = Screen.Project(it) },
-                                        onOpenContract = { id -> screen = Screen.Contract(id, back = Screen.Panes) },
-                                        onOpenSheet = { pane, subject -> screen = paneScreen(pane, sheet = subject) },
-                                        onOpenDesign = { id -> screen = Screen.Design(id, back = Screen.Panes) },
-                                        onOpenSettings = { screen = Screen.Settings },
-                                        onOpenHosts = { screen = Screen.Hosts },
-                                        onOpenPools = { screen = Screen.Pools },
-                                        onOpenNotices = { screen = Screen.Notices },
-                                        onOpenAccounts = { screen = Screen.Accounts },
-                                        state = paneListState,
-                                    )
-                                    is Screen.Project -> {
-                                        BackHandler { screen = Screen.Panes }
-                                        ProjectPageScreen(
+                    CompositionLocalProvider(LocalLiveStreams provides live) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))
+                                    .testTag(ROOT_CONTENT_TAG),
+                            ) {
+                                // Each screen, drawn by itself. With animations on, a change of screen moves between the
+                                // two; at animator scale 0 the new screen replaces the old at once and no animation runs.
+                                val screenContent: @Composable (Screen) -> Unit = { current ->
+                                    when (current) {
+                                        Screen.Panes -> PaneListScreen(
                                             client = client,
-                                            projectKey = current.key,
-                                            state = paneListState,
-                                            onOpenPane = { screen = paneScreen(it, back = current) },
-                                            onOpenEpic = { screen = Screen.Epic(it, back = current) },
-                                            onNewHere = { host, dir ->
-                                                pickerHost = host
-                                                pickerDir = dir
-                                            },
-                                            onBack = { screen = Screen.Panes },
-                                            onOpenContract = { id -> screen = Screen.Contract(id, back = current) },
-                                            onOpenSheet = { pane, subject ->
-                                                screen = paneScreen(pane, back = current, sheet = subject)
-                                            },
-                                            onOpenDesign = { id -> screen = Screen.Design(id, back = current) },
-                                        )
-                                    }
-                                    is Screen.Design -> {
-                                        BackHandler { screen = current.back }
-                                        DesignScreen(
-                                            client = client,
-                                            designId = current.id,
-                                            onBack = { screen = current.back },
-                                            onOpenContract = { id -> screen = Screen.Contract(id, back = current) },
-                                            onOpenRow = { id, row -> screen = Screen.Contract(id, back = current, row = row) },
-                                        )
-                                    }
-                                    is Screen.Epic -> {
-                                        BackHandler { screen = current.back }
-                                        EpicScreen(
-                                            client = client,
-                                            epicId = current.id,
-                                            onBack = { screen = current.back },
-                                            onOpenStep = {
-                                                screen = Screen.Step(
-                                                    it.id,
-                                                    held = it.held,
-                                                    back = current,
-                                                    label = it.task.ifEmpty { it.agent },
-                                                    doing = it.doing,
-                                                    epic = current.id,
-                                                    task = it.task,
-                                                    host = it.host,
-                                                )
-                                            },
-                                            onOpenContract = {
-                                                screen = Screen.Contract(current.id, back = current.copy(open = null))
-                                            },
-                                            onOpenPhase = { task, phase ->
-                                                screen = Screen.Phase(
-                                                    current.id,
-                                                    task,
-                                                    phase,
-                                                    back = current.copy(open = null),
-                                                )
-                                            },
-                                            onTalk = openSteerer,
-                                            listedSteerer = listedSteerer,
-                                            onSteered = openSteerer,
-                                            listState = epicListStates.getOrPut(current.id) { LazyListState() },
-                                            openAt = current.open,
-                                        )
-                                    }
-                                    is Screen.Phase -> {
-                                        BackHandler { screen = current.back }
-                                        PhaseOutputScreen(
-                                            client = client,
-                                            epicId = current.epicId,
-                                            epic = current.epicId.substringAfterLast('/'),
-                                            task = current.task,
-                                            onOpenEpic = { screen = current.back },
-                                            onOpenTask = { task, phase ->
-                                                screen = Screen.Phase(current.epicId, task, phase, back = current.back)
-                                            },
-                                            onOpenSession = {
-                                                screen = Screen.Step(
-                                                    it.id,
-                                                    held = it.held,
-                                                    back = current,
-                                                    label = it.task.ifEmpty { it.agent },
-                                                    doing = it.doing,
-                                                    epic = current.epicId,
-                                                    task = it.task,
-                                                    host = it.host,
-                                                )
-                                            },
-                                        )
-                                    }
-                                    is Screen.Contract -> {
-                                        BackHandler { screen = current.back }
-                                        ContractScreen(
-                                            client = client,
-                                            epicId = current.epicId,
-                                            onBack = { screen = current.back },
-                                            onHome = { screen = Screen.Panes },
-                                            live = current.live,
-                                            onAbout = if (current.live) {
-                                                { about: RowAbout ->
-                                                    conversationAbout = ConversationAbout(current.talk, about)
-                                                    screen = current.talk
-                                                }
-                                            } else {
-                                                null
-                                            },
-                                            onTalk = if (current.live) { { screen = current.talk } } else null,
-                                            onOpenEpic = { id -> screen = Screen.Epic(id, back = current) },
-                                            onOpenContract = { id ->
-                                                screen = current.copy(epicId = id, row = null)
-                                            },
-                                            onOpenWriter = openSteerer,
-                                            writerOf = { id -> listedSteerer(id)?.let(::inboxTitleOf) },
-                                            row = current.row,
-                                        )
-                                    }
-                                    is Screen.Step -> {
-                                        BackHandler { screen = current.back }
-                                        SessionScreen(
-                                            sessionId = current.id,
-                                            client = client,
-                                            onBack = { screen = current.back },
-                                            step = StepMode(
-                                                held = current.held,
-                                                label = current.label,
-                                                doing = current.doing,
-                                                epic = current.epic,
-                                                task = current.task,
-                                                host = current.host,
-                                            ),
+                                            onOpenPane = { screen = paneScreen(it) },
+                                            onStartedSession = { screen = Screen.Session(it) },
                                             onOpenEpic = { screen = Screen.Epic(it) },
-                                            onOpenTask = { task, phase ->
-                                                screen = Screen.Phase(current.epic, task, phase, back = Screen.Epic(current.epic))
-                                            },
-                                            about = aboutOf(current),
-                                            onClearAbout = { conversationAbout = null },
-                                            onOpenContract = { id, live ->
-                                                screen = Screen.Contract(id, back = current, live = live)
-                                            },
-                                            onSteered = openSteerer,
-                                            onAbout = { about -> conversationAbout = ConversationAbout(current, about) },
-                                            onOpenStep = { epic, step -> screen = stepScreenOf(epic, step, back = current) },
-                                            onOpenPhase = { epic, task, phase ->
-                                                screen = Screen.Phase(epic, task, phase, back = current)
-                                            },
-                                            listedSteerer = listedSteerer,
-                                        )
-                                    }
-                                    is Screen.Pane -> {
-                                        BackHandler { screen = current.back }
-                                        PaneScreen(
-                                            paneId = current.id,
-                                            host = current.host,
-                                            client = client,
-                                            onBack = { screen = current.back },
-                                            onOpenEpic = { screen = Screen.Epic(it) },
-                                            about = aboutOf(current),
-                                            onClearAbout = { conversationAbout = null },
-                                            onOpenContract = { id, live ->
-                                                screen = Screen.Contract(id, back = current, live = live)
-                                            },
-                                            onAbout = { about -> conversationAbout = ConversationAbout(current, about) },
-                                            onOpenStep = { epic, step -> screen = stepScreenOf(epic, step, back = current) },
-                                            onOpenPhase = { epic, task, phase ->
-                                                screen = Screen.Phase(epic, task, phase, back = current)
-                                            },
-                                            listedSteerer = listedSteerer,
-                                            onSteered = openSteerer,
-                                            openSheet = current.sheet,
-                                            openAsked = current.asked,
-                                        )
-                                    }
-                                    is Screen.Session -> {
-                                        BackHandler { screen = current.back }
-                                        SessionScreen(
-                                            sessionId = current.id,
-                                            client = client,
-                                            onBack = { screen = current.back },
-                                            reason = current.reason,
-                                            onOpenEpic = { screen = Screen.Epic(it) },
-                                            about = aboutOf(current),
-                                            onClearAbout = { conversationAbout = null },
-                                            onOpenContract = { id, live ->
-                                                screen = Screen.Contract(id, back = current, live = live)
-                                            },
-                                            onSteered = openSteerer,
-                                            onAbout = { about -> conversationAbout = ConversationAbout(current, about) },
-                                            onOpenStep = { epic, step -> screen = stepScreenOf(epic, step, back = current) },
-                                            onOpenPhase = { epic, task, phase ->
-                                                screen = Screen.Phase(epic, task, phase, back = current)
-                                            },
-                                            listedSteerer = listedSteerer,
-                                            openSheet = current.sheet,
-                                            openAsked = current.asked,
-                                        )
-                                    }
-                                    Screen.Hosts -> {
-                                        BackHandler { screen = Screen.Panes }
-                                        HostsView(
-                                            client = client,
-                                            onBack = { screen = Screen.Panes },
-                                        )
-                                    }
-                                    Screen.Pools -> {
-                                        BackHandler { screen = Screen.Panes }
-                                        PoolsScreen(
-                                            client = client,
-                                            onBack = { screen = Screen.Panes },
-                                        )
-                                    }
-                                    Screen.Notices -> {
-                                        BackHandler { screen = Screen.Panes }
-                                        NoticesScreen(
-                                            client = client,
-                                            onBack = { screen = Screen.Panes },
-                                            onOpen = { row ->
-                                                targetScreen(
-                                                    row.pane,
-                                                    row.host,
-                                                    row.session,
-                                                    row.epic,
-                                                    row.blockKind,
-                                                    back = Screen.Notices,
-                                                )?.let { screen = it }
-                                            },
-                                            onOpenDesign = { landing -> screen = landingScreen(landing, back = Screen.Notices) },
-                                        )
-                                    }
-                                    Screen.Settings -> {
-                                        BackHandler { screen = Screen.Panes }
-                                        SettingsScreen(
-                                            settings = settings,
-                                            onBack = { screen = Screen.Panes },
+                                            onOpenProject = { screen = Screen.Project(it) },
+                                            onOpenContract = { id -> screen = Screen.Contract(id, back = Screen.Panes) },
+                                            onOpenSheet = { pane, subject -> screen = paneScreen(pane, sheet = subject) },
+                                            onOpenDesign = { id -> screen = Screen.Design(id, back = Screen.Panes) },
+                                            onOpenSettings = { screen = Screen.Settings },
+                                            onOpenHosts = { screen = Screen.Hosts },
+                                            onOpenPools = { screen = Screen.Pools },
+                                            onOpenNotices = { screen = Screen.Notices },
                                             onOpenAccounts = { screen = Screen.Accounts },
-                                            onSaved = {
-                                                client = OrreryClient(settings.serverUrl)
-                                                screen = Screen.Panes
-                                            },
-                                            startPushSetup = pushSetup::start,
+                                            state = paneListState,
                                         )
-                                    }
-                                    Screen.Accounts -> {
-                                        BackHandler { screen = Screen.Settings }
-                                        AccountsScreen(
-                                            client = client,
-                                            onBack = { screen = Screen.Settings },
-                                        )
+                                        is Screen.Project -> {
+                                            BackHandler { screen = Screen.Panes }
+                                            ProjectPageScreen(
+                                                client = client,
+                                                projectKey = current.key,
+                                                state = paneListState,
+                                                onOpenPane = { screen = paneScreen(it, back = current) },
+                                                onOpenEpic = { screen = Screen.Epic(it, back = current) },
+                                                onNewHere = { host, dir ->
+                                                    pickerHost = host
+                                                    pickerDir = dir
+                                                },
+                                                onBack = { screen = Screen.Panes },
+                                                onOpenContract = { id -> screen = Screen.Contract(id, back = current) },
+                                                onOpenSheet = { pane, subject ->
+                                                    screen = paneScreen(pane, back = current, sheet = subject)
+                                                },
+                                                onOpenDesign = { id -> screen = Screen.Design(id, back = current) },
+                                            )
+                                        }
+                                        is Screen.Design -> {
+                                            BackHandler { screen = current.back }
+                                            DesignScreen(
+                                                client = client,
+                                                designId = current.id,
+                                                onBack = { screen = current.back },
+                                                onOpenContract = { id -> screen = Screen.Contract(id, back = current) },
+                                                onOpenRow = { id, row -> screen = Screen.Contract(id, back = current, row = row) },
+                                            )
+                                        }
+                                        is Screen.Epic -> {
+                                            BackHandler { screen = current.back }
+                                            EpicScreen(
+                                                client = client,
+                                                epicId = current.id,
+                                                onBack = { screen = current.back },
+                                                onOpenStep = {
+                                                    screen = Screen.Step(
+                                                        it.id,
+                                                        held = it.held,
+                                                        back = current,
+                                                        label = it.task.ifEmpty { it.agent },
+                                                        doing = it.doing,
+                                                        epic = current.id,
+                                                        task = it.task,
+                                                        host = it.host,
+                                                    )
+                                                },
+                                                onOpenContract = {
+                                                    screen = Screen.Contract(current.id, back = current.copy(open = null))
+                                                },
+                                                onOpenPhase = { task, phase ->
+                                                    screen = Screen.Phase(
+                                                        current.id,
+                                                        task,
+                                                        phase,
+                                                        back = current.copy(open = null),
+                                                    )
+                                                },
+                                                onTalk = openSteerer,
+                                                listedSteerer = listedSteerer,
+                                                onSteered = openSteerer,
+                                                listState = epicListStates.getOrPut(current.id) { LazyListState() },
+                                                openAt = current.open,
+                                            )
+                                        }
+                                        is Screen.Phase -> {
+                                            BackHandler { screen = current.back }
+                                            PhaseOutputScreen(
+                                                client = client,
+                                                epicId = current.epicId,
+                                                epic = current.epicId.substringAfterLast('/'),
+                                                task = current.task,
+                                                onOpenEpic = { screen = current.back },
+                                                onOpenTask = { task, phase ->
+                                                    screen = Screen.Phase(current.epicId, task, phase, back = current.back)
+                                                },
+                                                onOpenSession = {
+                                                    screen = Screen.Step(
+                                                        it.id,
+                                                        held = it.held,
+                                                        back = current,
+                                                        label = it.task.ifEmpty { it.agent },
+                                                        doing = it.doing,
+                                                        epic = current.epicId,
+                                                        task = it.task,
+                                                        host = it.host,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        is Screen.Contract -> {
+                                            BackHandler { screen = current.back }
+                                            ContractScreen(
+                                                client = client,
+                                                epicId = current.epicId,
+                                                onBack = { screen = current.back },
+                                                onHome = { screen = Screen.Panes },
+                                                live = current.live,
+                                                onAbout = if (current.live) {
+                                                    { about: RowAbout ->
+                                                        conversationAbout = ConversationAbout(current.talk, about)
+                                                        screen = current.talk
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                                onTalk = if (current.live) { { screen = current.talk } } else null,
+                                                onOpenEpic = { id -> screen = Screen.Epic(id, back = current) },
+                                                onOpenContract = { id ->
+                                                    screen = current.copy(epicId = id, row = null)
+                                                },
+                                                onOpenWriter = openSteerer,
+                                                writerOf = { id -> listedSteerer(id)?.let(::inboxTitleOf) },
+                                                row = current.row,
+                                            )
+                                        }
+                                        is Screen.Step -> {
+                                            BackHandler { screen = current.back }
+                                            SessionScreen(
+                                                sessionId = current.id,
+                                                client = client,
+                                                onBack = { screen = current.back },
+                                                step = StepMode(
+                                                    held = current.held,
+                                                    label = current.label,
+                                                    doing = current.doing,
+                                                    epic = current.epic,
+                                                    task = current.task,
+                                                    host = current.host,
+                                                ),
+                                                onOpenEpic = { screen = Screen.Epic(it) },
+                                                onOpenTask = { task, phase ->
+                                                    screen = Screen.Phase(current.epic, task, phase, back = Screen.Epic(current.epic))
+                                                },
+                                                about = aboutOf(current),
+                                                onClearAbout = { conversationAbout = null },
+                                                onOpenContract = { id, live ->
+                                                    screen = Screen.Contract(id, back = current, live = live)
+                                                },
+                                                onSteered = openSteerer,
+                                                onAbout = { about -> conversationAbout = ConversationAbout(current, about) },
+                                                onOpenStep = { epic, step -> screen = stepScreenOf(epic, step, back = current) },
+                                                onOpenPhase = { epic, task, phase ->
+                                                    screen = Screen.Phase(epic, task, phase, back = current)
+                                                },
+                                                listedSteerer = listedSteerer,
+                                            )
+                                        }
+                                        is Screen.Pane -> {
+                                            BackHandler { screen = current.back }
+                                            PaneScreen(
+                                                paneId = current.id,
+                                                host = current.host,
+                                                client = client,
+                                                onBack = { screen = current.back },
+                                                onOpenEpic = { screen = Screen.Epic(it) },
+                                                about = aboutOf(current),
+                                                onClearAbout = { conversationAbout = null },
+                                                onOpenContract = { id, live ->
+                                                    screen = Screen.Contract(id, back = current, live = live)
+                                                },
+                                                onAbout = { about -> conversationAbout = ConversationAbout(current, about) },
+                                                onOpenStep = { epic, step -> screen = stepScreenOf(epic, step, back = current) },
+                                                onOpenPhase = { epic, task, phase ->
+                                                    screen = Screen.Phase(epic, task, phase, back = current)
+                                                },
+                                                listedSteerer = listedSteerer,
+                                                onSteered = openSteerer,
+                                                openSheet = current.sheet,
+                                                openAsked = current.asked,
+                                            )
+                                        }
+                                        is Screen.Session -> {
+                                            BackHandler { screen = current.back }
+                                            SessionScreen(
+                                                sessionId = current.id,
+                                                client = client,
+                                                onBack = { screen = current.back },
+                                                reason = current.reason,
+                                                onOpenEpic = { screen = Screen.Epic(it) },
+                                                about = aboutOf(current),
+                                                onClearAbout = { conversationAbout = null },
+                                                onOpenContract = { id, live ->
+                                                    screen = Screen.Contract(id, back = current, live = live)
+                                                },
+                                                onSteered = openSteerer,
+                                                onAbout = { about -> conversationAbout = ConversationAbout(current, about) },
+                                                onOpenStep = { epic, step -> screen = stepScreenOf(epic, step, back = current) },
+                                                onOpenPhase = { epic, task, phase ->
+                                                    screen = Screen.Phase(epic, task, phase, back = current)
+                                                },
+                                                listedSteerer = listedSteerer,
+                                                openSheet = current.sheet,
+                                                openAsked = current.asked,
+                                            )
+                                        }
+                                        Screen.Hosts -> {
+                                            BackHandler { screen = Screen.Panes }
+                                            HostsView(
+                                                client = client,
+                                                onBack = { screen = Screen.Panes },
+                                            )
+                                        }
+                                        Screen.Pools -> {
+                                            BackHandler { screen = Screen.Panes }
+                                            PoolsScreen(
+                                                client = client,
+                                                onBack = { screen = Screen.Panes },
+                                            )
+                                        }
+                                        Screen.Notices -> {
+                                            BackHandler { screen = Screen.Panes }
+                                            NoticesScreen(
+                                                client = client,
+                                                onBack = { screen = Screen.Panes },
+                                                onOpen = { row ->
+                                                    targetScreen(
+                                                        row.pane,
+                                                        row.host,
+                                                        row.session,
+                                                        row.epic,
+                                                        row.blockKind,
+                                                        back = Screen.Notices,
+                                                    )?.let { screen = it }
+                                                },
+                                                onOpenDesign = { landing -> screen = landingScreen(landing, back = Screen.Notices) },
+                                            )
+                                        }
+                                        Screen.Settings -> {
+                                            BackHandler { screen = Screen.Panes }
+                                            SettingsScreen(
+                                                settings = settings,
+                                                onBack = { screen = Screen.Panes },
+                                                onOpenAccounts = { screen = Screen.Accounts },
+                                                onSaved = {
+                                                    client = OrreryClient(settings.serverUrl, device = settings.device)
+                                                    screen = Screen.Panes
+                                                },
+                                                startPushSetup = pushSetup::start,
+                                            )
+                                        }
+                                        Screen.Accounts -> {
+                                            BackHandler { screen = Screen.Settings }
+                                            AccountsScreen(
+                                                client = client,
+                                                onBack = { screen = Screen.Settings },
+                                            )
+                                        }
                                     }
                                 }
+                                if (!hasServer) {
+                                    WelcomeScreen(
+                                        onConnected = {
+                                            client = OrreryClient(settings.serverUrl, device = settings.device)
+                                            hasServer = true
+                                        },
+                                        settings = settings,
+                                        startPushSetup = pushSetup::start,
+                                    )
+                                } else if (animated) {
+                                    AnimatedContent(
+                                        targetState = screen,
+                                        modifier = Modifier.fillMaxSize(),
+                                        transitionSpec = {
+                                            moveBetween(deeper = targetState.depth >= initialState.depth)
+                                        },
+                                    ) { screenContent(it) }
+                                } else {
+                                    screenContent(screen)
+                                }
                             }
-                            if (!hasServer) {
-                                WelcomeScreen(
-                                    onConnected = {
-                                        client = OrreryClient(settings.serverUrl)
-                                        hasServer = true
+                            pickerDir?.let { dir ->
+                                PickerPanel(
+                                    client = client,
+                                    onStarted = { sessionId ->
+                                        pickerDir = null
+                                        pickerHost = null
+                                        screen = Screen.Session(sessionId)
                                     },
-                                    settings = settings,
-                                    startPushSetup = pushSetup::start,
+                                    onClose = {
+                                        pickerDir = null
+                                        pickerHost = null
+                                    },
+                                    startIn = dir,
+                                    startHost = pickerHost,
                                 )
-                            } else if (animated) {
-                                AnimatedContent(
-                                    targetState = screen,
-                                    modifier = Modifier.fillMaxSize(),
-                                    transitionSpec = {
-                                        moveBetween(deeper = targetState.depth >= initialState.depth)
-                                    },
-                                ) { screenContent(it) }
-                            } else {
-                                screenContent(screen)
                             }
-                        }
-                        pickerDir?.let { dir ->
-                            PickerPanel(
-                                client = client,
-                                onStarted = { sessionId ->
-                                    pickerDir = null
-                                    pickerHost = null
-                                    screen = Screen.Session(sessionId)
-                                },
-                                onClose = {
-                                    pickerDir = null
-                                    pickerHost = null
-                                },
-                                startIn = dir,
-                                startHost = pickerHost,
+                            // A solid band over the status bar's inset, drawn last so nothing that
+                            // scrolls or slides up from the content shows behind the clock and battery.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .windowInsetsTopHeight(WindowInsets.safeDrawing)
+                                    .background(MaterialTheme.colorScheme.background)
+                                    .testTag(TOP_BAND_TAG),
                             )
                         }
-                        // A solid band over the status bar's inset, drawn last so nothing that
-                        // scrolls or slides up from the content shows behind the clock and battery.
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .windowInsetsTopHeight(WindowInsets.safeDrawing)
-                                .background(MaterialTheme.colorScheme.background)
-                                .testTag(TOP_BAND_TAG),
-                        )
                     }
                 }
             }
@@ -485,6 +502,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         open(intent)
+    }
+
+    /**
+     * Registers this phone as a device with the server it talks to, with the push endpoint it holds, or none. Every start
+     * does it, on its own thread. A failed Register shows nothing and changes nothing drawn.
+     */
+    private fun registerDevice(settings: ServerSettings) {
+        BackgroundWork.run("device registration") {
+            try {
+                OrreryClient(settings.serverUrl, device = settings.device).registerDevice(settings.device.push)
+            } catch (e: IOException) {
+                // Shows nothing: the next call the server refuses as unregistered registers the device again.
+            }
+        }
     }
 
     /**

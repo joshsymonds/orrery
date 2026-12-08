@@ -26,6 +26,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.Lifecycle
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import com.connectrpc.Code
 import com.google.protobuf.ByteString
@@ -36,6 +38,7 @@ import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitNone
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.awaitUntilAfterIdle
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
@@ -45,11 +48,11 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ScreenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import java.util.concurrent.atomic.AtomicInteger
@@ -62,12 +65,23 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+/** The device the client names, so its keys go as an inbox message. */
+private val device = object : ClientDevice {
+    override val id = "example-device"
+    override val name = "example phone"
+    override fun nextDeviceSeq(): Long = 1L
+}
+
+/** The receipt the server answers [message] with, as delivered. */
+private fun deliveredReceipt(message: ClientMessage): MessageReceiptProto = MessageReceiptProto.newBuilder()
+    .setId(message.id)
+    .setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED)
+    .build()
+
 private const val PANE_ID = "%3"
 private const val SCREEN_PATH = "/orrery.v1.Panes/Screen"
 private const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
 private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val KEYS_PATH = "/orrery.v1.Panes/SendKeys"
-private const val SEND_PATH = "/orrery.v1.Panes/SendText"
 private const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
 private const val HOST_PATH = "/orrery.v1.Host/Status"
 private const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
@@ -149,7 +163,7 @@ class PaneScreenTest {
         server.route(STREAM_PATH) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
         }
@@ -489,7 +503,7 @@ class PaneScreenTest {
     fun askAnswerRefreshesPaneImmediately() {
         FakeOrreryServer().use { server ->
             serve(server, question = toolQuestion)
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag("ask-option:1"))
             assertEquals(1, paneListRequests(server))
@@ -943,7 +957,8 @@ class PaneScreenTest {
     fun sendScrollsConversationToItsEndFromTheTop() {
         FakeOrreryServer().use { server ->
             servePane(server, conversation = numberedReplies(REPLY_COUNT))
-            server.respond(SEND_PATH, SendTextResponse.getDefaultInstance())
+            // A pane send goes as an inbox message; the fake answers each one as sent, so the send lands.
+            FakeInbox(server)
             setScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply $REPLY_COUNT"))
             composeRule.onNodeWithTag(CONVERSATION_LIST_TAG).performScrollToIndex(0)
@@ -962,7 +977,8 @@ class PaneScreenTest {
     fun replyArrivingAfterASendComesIntoViewOnItsOwn() {
         FakeOrreryServer().use { server ->
             servePane(server, conversation = numberedReplies(REPLY_COUNT))
-            server.respond(SEND_PATH, SendTextResponse.getDefaultInstance())
+            // A pane send goes as an inbox message; the fake answers each one as sent, so the send lands.
+            FakeInbox(server)
             setScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply $REPLY_COUNT"))
             composeRule.onNodeWithTag(CONVERSATION_LIST_TAG).performScrollToIndex(0)
@@ -982,7 +998,8 @@ class PaneScreenTest {
     fun aMessageSentFromTheComposerDrawsASendingBlockUntilItsPromptIsStored() {
         FakeOrreryServer().use { server ->
             servePane(server, conversation = conversationBody(conversationItem("reply", "synthetic reply 1")))
-            server.respond(SEND_PATH, SendTextResponse.getDefaultInstance())
+            // A pane send goes as an inbox message; the fake answers each one as sent, so the send lands.
+            FakeInbox(server)
             setScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply 1"))
 
@@ -1008,7 +1025,8 @@ class PaneScreenTest {
     fun aSentMessageIsForgottenOnceItsPromptHasLeftTheWindow() {
         FakeOrreryServer().use { server ->
             servePane(server, conversation = conversationBody(conversationItem("reply", "synthetic reply 1")))
-            server.respond(SEND_PATH, SendTextResponse.getDefaultInstance())
+            // A pane send goes as an inbox message; the fake answers each one as sent, so the send lands.
+            FakeInbox(server)
             setScreen(server)
             composeRule.awaitExactlyOne(hasText("synthetic reply 1"))
 

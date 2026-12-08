@@ -182,7 +182,7 @@ func (f *awaitFixture) start(t *testing.T, drive bool) *sessionHost {
 	}
 	done := make(chan started, 1)
 	go func() {
-		host, err := startSessions(ctx, opts, awaitController, f.store, f.router, nil, logger, f.getenv)
+		host, err := startSessions(ctx, opts, awaitController, f.store, f.router, logger, f.getenv)
 		done <- started{host: host, err: err}
 	}()
 	res := <-done

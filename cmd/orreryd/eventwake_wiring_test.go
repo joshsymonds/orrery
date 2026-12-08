@@ -98,7 +98,7 @@ func startEventWakeHost(
 		callerWakePane:    rig.wakePane,
 	}
 	opts.fleet = controllerNodeFleet(t, st, callerEventHost, opts, getenv)
-	host, err := startSessions(t.Context(), opts, callerEventHost, st, nil, nil, slog.New(slog.DiscardHandler), getenv)
+	host, err := startSessions(t.Context(), opts, callerEventHost, st, nil, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}
@@ -445,8 +445,8 @@ func TestStepEndPushWiringPaneStopFrame(t *testing.T) {
 	})
 	awaitCallerRound(passed)
 
-	sinks := newPaneSinks(noticeHostStart, true)
-	hub := newNoticeHostRelay(t, sinks, sinks)
+	sinks := newPaneSinks(noticeHostStart)
+	hub := newNoticeHostRelay(t, sinks)
 	publishCallerWake(&hub.callerWake, host)
 	tmuxSocket := tmuxSocketOf(t, client)
 	caller := syncWakePane(t, st, tmuxctl.Server{Socket: tmuxSocket}.Column(), pane)

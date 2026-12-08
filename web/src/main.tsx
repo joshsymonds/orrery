@@ -1,19 +1,20 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 
+import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } from "./alertbook";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
+import { pageDevice, register } from "./device";
 import { type EpicsView, epicsView, noEpics } from "./epics";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { Design } from "./gen/orrery/v1/designs_pb";
-import type { InAppNotice } from "./gen/orrery/v1/notice_pb";
 import type { HostStatusResponse, Pane, WatchResponse } from "./gen/orrery/v1/orrery_pb";
 import { localHeadStore } from "./headfold";
+import { watchInbox } from "./inboxtake";
 import { listHolds } from "./listholds";
 import { changedOnly, type HeldEpic, loadEpics, type Refetch } from "./loadepics";
 import { loadConversations, loadRows } from "./load";
 import { bundledBuild, holdsUnsentText, watchPageBuild } from "./pagebuild";
-import { watchNotices } from "./notices";
 import { type Viewing, watchPresence } from "./presence";
 import { type Affects, affectsOf, stepSessions } from "./refresh";
 import { type Address, type Entry, formatAddress, parseAddress } from "./router";
@@ -125,17 +126,18 @@ function pageStorage(): Storage | null {
 // delivered after retryMs. Once the stream ends or fails any other way, the poll reloads the rows, and the next
 // successful rows load reopens the stream.
 //
-// While win's document is hidden the page fetches nothing and holds no stream: hiding it closes Events.Watch and
-// Notices.Watch and marks the page stale, a tick does nothing, a rows load that lands opens no stream, and a page hidden
-// at start opens neither. When it becomes visible a stale page reopens the notices watch, reads the host, and reloads
-// the rows, whose load reopens Events.Watch, and the epics, asking Epics.Get for each live epic whose listed message
+// While win's document is hidden the page fetches nothing and holds no stream: hiding it closes Events.Watch and marks
+// the page stale, a tick does nothing, a rows load that lands opens no stream, and a page hidden at start opens none.
+// When it becomes visible a stale page reads the host, and reloads the rows, whose load reopens Events.Watch, and the
+// epics, asking Epics.Get for each live epic whose listed message
 // changed and for the epic the page shows. An epic's listed message carries its revision, which every write to the
 // epic but its steps' moves, so nothing an Epics.Get answers changes unseen. The usage the inbox band draws is read by
 // createUsageReads, which the page ticks at start, on each tick and on becoming visible, and which makes no call while
 // the page is hidden. The host's status is read under its own guard, and a refused read hands App null. The page also reports its input: watchPresence sends each Presence.Report request, its input age and
 // the view App shows, and a failed report is dropped. The returned function stops reloading, aborts the stream, stops
-// the presence watch, aborts the notices watch and unmounts App. The page also watches the in-app notices its banner
-// shows until each ends; a notices stream that fails reopens after retryMs. The page's address is bound to the URL
+// the presence watch, ends the inbox reader and unmounts App. The page's alert inbox is read once at start, and a read
+// that fails is read again after retryMs until one answers; its one inbox reader takes the items the inbox sends, and
+// each is drawn as the alert it is. The page's address is bound to the URL
 // hash: a loaded hash is given to App once the list its entry is in has answered, and falls back to its view when that
 // list lacks the entry. App's reports are written to the history, and a popstate applies the address Back or Forward
 // lands on.
@@ -152,7 +154,11 @@ export function start(
   page: PageBuild = bundledPage,
 ): () => void {
   let loaded: Loaded = { rows: [], error: "", epics: noEpics, epicsError: "", contracts: [], designs: [] };
-  let notices: InAppNotice[] = [];
+  // The page's alert inbox: book holds the alerts and their marks that the stack, the notice centre and both bells draw,
+  // and alertsFailed is whether the latest Inbox.List failed. alertsRetry is the timer that reads the list again.
+  let book: AlertBook = emptyBook;
+  let alertsFailed = false;
+  let alertsRetry: ReturnType<typeof setTimeout> | undefined;
   let host: HostStatusResponse | null = null;
   let now = 0;
   let stopped = false;
@@ -216,7 +222,10 @@ export function start(
         designs={loaded.designs}
         now={now}
         clients={clients}
-        notices={notices}
+        alerts={book}
+        alertsFailed={alertsFailed}
+        onAlertsSeen={onAlertsSeen}
+        seenWindow={win}
         host={host}
         onViewing={onViewing}
         address={address}
@@ -490,34 +499,56 @@ export function start(
     }
   };
 
-  // The notices watch, aborted while the page is hidden and made again when it shows. Null while none is open.
-  let noticesWatch: AbortController | null = null;
-  const openNotices = () => {
-    const controller = new AbortController();
-    noticesWatch = controller;
-    void watchNotices(
-      clients,
-      (list) => {
-        notices = list;
-        draw();
-      },
-      retryMs,
-      controller.signal,
-    );
-  };
-
-  // closeStreams ends Events.Watch and Notices.Watch. The stream slot is freed at once, so the rows load that showing
-  // the page starts reopens Events.Watch even before the aborted stream has wound down.
+  // closeStreams ends Events.Watch. The stream slot is freed at once, so the rows load that showing the page starts
+  // reopens Events.Watch even before the aborted stream has wound down.
   const closeStreams = () => {
     stream?.abort();
     stream = null;
-    noticesWatch?.abort();
-    noticesWatch = null;
   };
 
+  // onAlertsSeen marks the alerts the owner has seen on this device, and takes them off the stack when leave is true.
+  // It draws the page, then sends the seen acks at the time now, unix seconds.
+  const onAlertsSeen = (ids: string[], leave: boolean) => {
+    book = markSeen(book, ids);
+    if (leave) {
+      book = endHere(book, ids);
+    }
+    draw();
+    reader.seen(ids, BigInt(Math.floor(Date.now() / 1000)));
+  };
+
+  // readAlerts reads Inbox.List. A read that fails sets the notice centre's failed note, and is read again after retryMs,
+  // until one answers. Nothing else reads the list again.
+  const readAlerts = (): void => {
+    clients.inbox.list({}).then(
+      (response) => {
+        if (stopped) {
+          return;
+        }
+        book = listAlerts(book, response.alerts);
+        alertsFailed = false;
+        draw();
+      },
+      () => {
+        if (stopped) {
+          return;
+        }
+        alertsFailed = true;
+        draw();
+        alertsRetry = setTimeout(readAlerts, retryMs);
+      },
+    );
+  };
+
+  // reader is the page's one inbox reader. Each alert or cleared item it takes is applied to the book and drawn, and its
+  // seen acks go out through onAlertsSeen.
+  const reader = watchInbox(clients.inbox, pageStorage(), (response) => {
+    book = takeItem(book, response.item);
+    draw();
+  });
+
   // onVisibility closes the streams of a page that is hidden and marks it stale, and reloads a stale page as it becomes
-  // visible: the notices watch, the host, the rows, which reopen Events.Watch, and the epics that changed or that the
-  // page shows.
+  // visible: the host, the rows, which reopen Events.Watch, and the epics that changed or that the page shows.
   const onVisibility = () => {
     if (stopped) {
       return;
@@ -533,9 +564,6 @@ export function start(
       return;
     }
     stale = false;
-    if (noticesWatch === null) {
-      openNotices();
-    }
     void loadHostStatus();
     reloadRows();
     reloadEpics(shownEpic());
@@ -559,6 +587,7 @@ export function start(
     void loadHostStatus();
   }
   usageReads.tick();
+  readAlerts();
   const timer = setInterval(() => {
     build.check();
     if (hidden()) {
@@ -577,10 +606,6 @@ export function start(
     draw();
   }, intervalMs);
 
-  if (!hidden()) {
-    openNotices();
-  }
-
   return () => {
     stopped = true;
     window.removeEventListener("popstate", onPopState);
@@ -589,7 +614,9 @@ export function start(
     presence.stop();
     clearInterval(timer);
     clearTimeout(eventTimer);
+    clearTimeout(alertsRetry);
     closeStreams();
+    reader.stop();
     render(null, root);
   };
 }
@@ -597,5 +624,14 @@ export function start(
 // Importing this module in a test has no DOM to mount into, so it starts nothing.
 const mount = globalThis.document?.getElementById(pageRootId);
 if (mount) {
-  start(mount, createClients(createTransport()));
+  // Every load registers the page's device before start opens a stream, and before the inbox is taken from. A
+  // registration that is refused is dropped, and the page starts all the same: a call the server refuses as
+  // unregistered registers the device again.
+  const device = pageDevice();
+  const clients = createClients(createTransport({ device }));
+  void register(clients.devices, device)
+    .catch(() => undefined)
+    .then(() => {
+      start(mount, clients);
+    });
 }

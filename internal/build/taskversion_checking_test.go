@@ -69,7 +69,7 @@ func TestTaskVersionCheckingGreenAtTheBaseIsAccepted(t *testing.T) {
 
 	f.pass()
 	green := f.lastRun()
-	if want := RunID(passEpic, 1, StageGreen, 1, 0); green.id != want || green.revision != f.base {
+	if want := f.runID(StageGreen, 1, 0); green.id != want || green.revision != f.base {
 		t.Fatalf("green run %s at %s, want %s at the base %s", green.id, green.revision, want, f.base)
 	}
 	f.addRun(green.id, evidence.PhaseGreen, f.base, 0, evidence.VerdictHolds)
@@ -113,7 +113,7 @@ func TestTaskVersionChangeOfApproachSupersedesACheckingVersion(t *testing.T) {
 	}
 	attempt := f.task().Build.Attempt
 	red := f.lastRun()
-	if want := RunID(passEpic, 1, StageRed, attempt, 0); red.id != want || red.phase != StageRed {
+	if want := f.runID(StageRed, attempt, 0); red.id != want || red.phase != StageRed {
 		t.Fatalf("last run %+v, want red %s", red, want)
 	}
 	f.addRun(red.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
@@ -155,7 +155,7 @@ func TestTaskVersionCheckingVersionRunsRedAfterASendBack(t *testing.T) {
 	}
 	task := f.task()
 	red := f.lastRun()
-	if want := RunID(unitScope(passEpic, task), 1, StageRed, task.Build.Attempt, task.Build.Rerun); red.id != want {
+	if want := RunID(unitScope(passEpic, task), task, StageRed, task.Build.Attempt, task.Build.Rerun); red.id != want {
 		t.Fatalf("last run %+v, want red %s", red, want)
 	}
 	f.addRun(red.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)

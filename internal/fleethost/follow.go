@@ -18,10 +18,11 @@ import (
 
 // followProcess is the holderhost.Process of a session whose holder runs on a host, whose output the host's node pushes to
 // the controller as the follow of the session (see Keeper.Follow). Its stdout is the follow's feed: each byte is read once, in
-// offset order, and the offset the reader has consumed is stored, with the replay-from, as the follow's cursor, which the node
-// acks to the holder. Each stdin write is a write Work of the follow. A follow that settles with a Result the host does not
-// give the word of, a cancel or any other failure, is queued again at the offset the reader has taken, so the session ends
-// only with the host's word: the child's exit, GONE or UNATTACHABLE, or with a stop of its own that Stop stores.
+// offset order. The offset the store holds as consumed is stored, with the replay-from, as the follow's cursor once each Writer
+// flush has stored it (see StoreConsumed), and the node acks the cursor to the holder. Each stdin write is a write Work of the
+// follow. A follow that settles with a Result the host does not give the word of, a cancel or any other failure, is queued again
+// at the offset the reader has taken, so the session ends only with the host's word: the child's exit, GONE or UNATTACHABLE, or
+// with a stop of its own that Stop stores.
 type followProcess struct {
 	host    *Host
 	session string
@@ -274,7 +275,8 @@ func (p *followProcess) op() string {
 }
 
 // Read gives the child's stdout once each, in offset order. It waits while the follow has no bytes and has not ended, and it
-// returns io.EOF once the reads have ended. Each read stores the cursor of the bytes it returns.
+// returns io.EOF once the reads have ended. A read stores no cursor: StoreConsumed stores the cursor of the bytes read, once
+// the Writer has stored the output they lead to.
 func (p *followProcess) Read(b []byte) (int, error) {
 	for {
 		n, changed, err := p.readOnce(b)
@@ -299,9 +301,8 @@ func (p *followProcess) readOnce(buf []byte) (int, <-chan struct{}, error) {
 		n := copy(buf, p.buf)
 		p.buf = p.buf[n:]
 		p.consumed += int64(n)
-		followID, consumed, replayFrom := p.followID, p.consumed, p.replayFrom
 		p.mu.Unlock()
-		return n, nil, p.storeCursor(followID, consumed, replayFrom)
+		return n, nil, nil
 	}
 	feed, changed := p.feed, p.changed
 	p.mu.Unlock()
@@ -311,9 +312,8 @@ func (p *followProcess) readOnce(buf []byte) (int, <-chan struct{}, error) {
 		p.mu.Lock()
 		p.taken += int64(n)
 		p.consumed += int64(n)
-		followID, consumed, replayFrom := p.followID, p.consumed, p.replayFrom
 		p.mu.Unlock()
-		return n, nil, p.storeCursor(followID, consumed, replayFrom)
+		return n, nil, nil
 	case err != nil && !errors.Is(err, io.EOF):
 		return 0, nil, fmt.Errorf("fleethost: read the stdout of session %s: %w", p.session, err)
 	case err == nil:
@@ -335,26 +335,31 @@ func (p *followProcess) readOnce(buf []byte) (int, <-chan struct{}, error) {
 	}
 }
 
-// storeCursor stores the cursor of the follow followID: the offset consumed, and the replay-from, clamped to consumed. An error
-// is the error of the store.
-func (p *followProcess) storeCursor(followID string, consumed, replayFrom int64) error {
-	if err := p.host.cfg.Keeper.Cursor(context.Background(), p.host.cfg.Name, followID, consumed,
-		min(replayFrom, consumed)); err != nil {
-		return fmt.Errorf("fleethost: cursor of session %s on %s: %w", p.session, p.host.cfg.Name, err)
+// StoreConsumed stores the cursor of the follow once a Writer flush has stored the output it covers. consumed is the stdout
+// offset the store holds as consumed, and replayFrom the replay-from that flush stored, which raises the one SetReplayFrom
+// allowed and never lowers it. The cursor's replay-from is no higher than consumed. It stores nothing when consumed equals the
+// replay-from while the reads have taken bytes past consumed: the node restarts a stream whose cursor says it holds nothing
+// past its replay-from (node.tender.restartsLocked), and the controller holds those bytes already. The next flush that stores
+// past them stores the cursor. A cursor that cannot be stored is logged, and the next flush's cursor covers it.
+func (p *followProcess) StoreConsumed(consumed, replayFrom int64) {
+	p.mu.Lock()
+	p.replayFrom = max(p.replayFrom, replayFrom)
+	followID, read, stored := p.followID, p.consumed, min(p.replayFrom, consumed)
+	p.mu.Unlock()
+	if stored == consumed && read > consumed {
+		return
 	}
-	return nil
+	if err := p.host.cfg.Keeper.Cursor(context.Background(), p.host.cfg.Name, followID, consumed, stored); err != nil {
+		p.host.cfg.Logger.Warn("fleethost: store the cursor of a session", "session", p.session, "err", err)
+	}
 }
 
-// SetReplayFrom allows the holder to trim its spool below off, and stores the cursor that says so. It never lowers the offset,
-// so a call with a smaller off changes nothing. A cursor that cannot be stored is logged, since SetReplayFrom returns nothing.
+// SetReplayFrom allows the holder to trim its spool below off. It never lowers the offset, so a call with a smaller off changes
+// nothing. The cursor that carries the offset is stored by StoreConsumed, once the output it covers is stored.
 func (p *followProcess) SetReplayFrom(off int64) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.replayFrom = max(p.replayFrom, off)
-	followID, consumed, replayFrom := p.followID, p.consumed, p.replayFrom
-	p.mu.Unlock()
-	if err := p.storeCursor(followID, consumed, replayFrom); err != nil {
-		p.host.cfg.Logger.Warn("fleethost: store the replay-from of a session", "session", p.session, "err", err)
-	}
 }
 
 // Stdin returns the write end of the child's stdin.

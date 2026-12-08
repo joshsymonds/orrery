@@ -2,18 +2,17 @@ package server_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"connectrpc.com/connect"
+
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 )
 
-// unservedConnectPath is a Connect path no service serves, so the mux answers it 404. The client inbox's paths must
-// answer as it does until a later contract serves them.
-const unservedConnectPath = "/orrery.v1.Nothing/Call"
-
-// TestClientInboxUnservedPaths proves that the client inbox's orrery.v1 calls are not served yet: without an allowed
-// login each answers 403, and with the allowed login, the client header and a Connect content type each answers what an
-// unserved path answers.
+// TestClientInboxUnservedPaths proves the client inbox's orrery.v1 calls past the login check. Without an allowed login
+// each path answers 403. With the allowed login, Send answers unimplemented, since no part of it is set.
 func TestClientInboxUnservedPaths(t *testing.T) {
 	t.Parallel()
 	handler := newHandler(t, newTmuxClient(t))
@@ -37,15 +36,15 @@ func TestClientInboxUnservedPaths(t *testing.T) {
 					t.Fatalf("POST %s with login %q: status = %d, want 403", tc.path, login, rec.Code)
 				}
 			}
-
-			got := serve(t, handler, http.MethodPost, tc.path,
-				connectHeader(allowedLogin, "application/proto", true), "")
-			want := serve(t, handler, http.MethodPost, unservedConnectPath,
-				connectHeader(allowedLogin, "application/proto", true), "")
-			if got.Code != want.Code || got.Body.String() != want.Body.String() {
-				t.Fatalf("POST %s past the login check: status %d body %q, want the unserved path's status %d body %q",
-					tc.path, got.Code, got.Body.String(), want.Code, want.Body.String())
-			}
 		})
+	}
+
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
+	if _, err := orreryv1connect.NewInboxClient(httpClient, srv.URL).Send(
+		t.Context(), connect.NewRequest(&orreryv1.InboxSendRequest{}),
+	); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("Inbox.Send with the allowed login: %v, want unimplemented", err)
 	}
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,8 +10,8 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/exectest"
-	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // tmuxCallCounter puts a tmux shim first on PATH. Each tmux command run through it appends one line to the record it
@@ -53,10 +52,9 @@ func remoteDoneDesk(host string) deskstream.Notice {
 // path, starts nothing on the controller: it calls no tmux. Its transcript exists, so a summary the controller did start
 // would read it. The done notice still routes, from the snapshot the host sent.
 func TestPaneSummariesNotOnController(t *testing.T) {
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
+	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
+	sinks := f.clock
+	hub := newInboxHostRelay(t, f)
 	tmuxRecord := tmuxCallCounter(t)
 
 	transcript := filepath.Join(t.TempDir(), "session.jsonl")
@@ -70,6 +68,9 @@ func TestPaneSummariesNotOnController(t *testing.T) {
 	hub.router.Wait()
 
 	wantDesk(t, sinks, remoteDoneDesk(noticeHostA))
+	if got := f.openAlertIDs(store.NoticeHistoryKey{Host: noticeHostA, Pane: noticeHostPane}); len(got) != 1 {
+		t.Errorf("open alerts of host a's done pane = %v, want the one it routed", got)
+	}
 	if calls := tmuxCalls(t, tmuxRecord); calls != 0 {
 		t.Errorf("controller tmux calls for a remote pane = %d, want 0", calls)
 	}

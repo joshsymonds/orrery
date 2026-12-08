@@ -1,0 +1,628 @@
+{
+  "projects": [
+    {
+      "name": "Hookshot",
+      "path": "~/Personal/Hookshot",
+      "line": "",
+      "description": "A project of its own, with two conversations and one epic building.",
+      "counts": {
+        "conversations": 2,
+        "building": 1,
+        "needsYou": 0
+      },
+      "minimap": [
+        {
+          "column": -3,
+          "row": -2,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 3,
+          "row": 3,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -1,
+          "row": -1,
+          "dot": "PROJECT_DOT_PART_BUILDING"
+        }
+      ],
+      "pinnedAccount": ""
+    },
+    {
+      "name": "commonframe",
+      "path": "~/Personal/commonframe",
+      "line": "A space game you play by talking to your ship",
+      "description": "A conversational space game: you are an upload aboard a probe, and you act on the universe by telling Bosun what you want.",
+      "counts": {
+        "conversations": 4,
+        "designs": 6,
+        "parts": 33,
+        "building": 5,
+        "needsYou": 0
+      },
+      "minimap": [
+        {
+          "column": -10,
+          "row": -12,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -8,
+          "row": 3,
+          "colour": 3,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 14,
+          "row": -9,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -8,
+          "row": 13,
+          "colour": 3,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -10,
+          "row": -9,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -5,
+          "row": -9
+        },
+        {
+          "column": -1,
+          "row": -9
+        },
+        {
+          "column": 3,
+          "row": -11,
+          "dot": "PROJECT_DOT_PART_BUILDING"
+        },
+        {
+          "column": 3,
+          "row": -7,
+          "dot": "PROJECT_DOT_PART_BUILDING"
+        },
+        {
+          "column": 7,
+          "row": -12
+        },
+        {
+          "column": -8,
+          "row": 6,
+          "colour": 3,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -3,
+          "row": 6,
+          "colour": 3
+        },
+        {
+          "column": 1,
+          "row": 6,
+          "colour": 3
+        },
+        {
+          "column": 5,
+          "row": 6,
+          "colour": 3,
+          "dot": "PROJECT_DOT_PART_BUILDING"
+        },
+        {
+          "column": 9,
+          "row": 6,
+          "colour": 3
+        },
+        {
+          "column": 14,
+          "row": -6,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": 19,
+          "row": -6
+        },
+        {
+          "column": 23,
+          "row": -6
+        },
+        {
+          "column": -8,
+          "row": 16,
+          "colour": 3,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -3,
+          "row": 16
+        },
+        {
+          "column": 1,
+          "row": 16
+        },
+        {
+          "column": 8,
+          "row": 10,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": 13,
+          "row": 10
+        },
+        {
+          "column": 17,
+          "row": 10
+        },
+        {
+          "column": 20,
+          "row": 6
+        },
+        {
+          "column": 24,
+          "row": 2
+        },
+        {
+          "column": 22,
+          "row": -2
+        },
+        {
+          "column": 25,
+          "row": -4
+        },
+        {
+          "column": 28,
+          "row": -7
+        },
+        {
+          "column": 21,
+          "row": 10
+        },
+        {
+          "column": 20,
+          "row": 14
+        },
+        {
+          "column": 25,
+          "row": 6,
+          "dot": "PROJECT_DOT_PART_BUILDING"
+        },
+        {
+          "column": 32,
+          "row": 2,
+          "dot": "PROJECT_DOT_PART_BUILDING"
+        },
+        {
+          "column": 30,
+          "row": -11
+        },
+        {
+          "column": 24,
+          "row": 11
+        },
+        {
+          "column": 27,
+          "row": 1
+        },
+        {
+          "column": 36,
+          "row": 3
+        },
+        {
+          "column": 29,
+          "row": 6
+        },
+        {
+          "column": 31,
+          "row": -2
+        },
+        {
+          "column": 38,
+          "row": -6
+        },
+        {
+          "column": 35,
+          "row": -1
+        },
+        {
+          "column": 33,
+          "row": 8
+        },
+        {
+          "column": 24,
+          "row": -8,
+          "dot": "PROJECT_DOT_DESIGN"
+        }
+      ],
+      "pinnedAccount": ""
+    },
+    {
+      "name": "gambit",
+      "path": "~/Personal/gambit",
+      "line": "",
+      "description": "The contract and epic skills that Orrery is taking over, kept until the last of them is retired.",
+      "counts": {
+        "conversations": 2,
+        "building": 0,
+        "needsYou": 0
+      },
+      "minimap": [
+        {
+          "column": -1,
+          "row": -1,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 2,
+          "row": 1,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        }
+      ],
+      "pinnedAccount": ""
+    },
+    {
+      "name": "mirror",
+      "path": "~/Personal/mirror",
+      "line": "",
+      "description": "A service that runs on gnomon. One part of it needs you.",
+      "counts": {
+        "conversations": 1,
+        "building": 0,
+        "needsYou": 1
+      },
+      "minimap": [
+        {
+          "column": 0,
+          "row": -1,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 2,
+          "row": 1,
+          "dot": "PROJECT_DOT_PART_NEEDS_YOU"
+        }
+      ],
+      "pinnedAccount": ""
+    },
+    {
+      "name": "nix-config",
+      "path": "~/nix-config",
+      "line": "",
+      "description": "The NixOS configuration of every machine, including how Orrery is installed on each.",
+      "counts": {
+        "conversations": 3,
+        "building": 0,
+        "needsYou": 0
+      },
+      "minimap": [
+        {
+          "column": -4,
+          "row": -1,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 4,
+          "row": 2,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -2,
+          "row": 1,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        }
+      ],
+      "pinnedAccount": ""
+    },
+    {
+      "name": "orrery",
+      "path": "~/Personal/orrery",
+      "line": "Runs conversations and epics across machines",
+      "description": "Runs your conversations, contracts and epics across your machines, and shows where each one stands.",
+      "counts": {
+        "conversations": 10,
+        "designs": 12,
+        "parts": 21,
+        "building": 1,
+        "needsYou": 0
+      },
+      "minimap": [
+        {
+          "column": 9,
+          "row": -12,
+          "colour": 2,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 17,
+          "row": 8,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 11,
+          "row": -2,
+          "colour": 2,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -14,
+          "row": -12,
+          "colour": 4,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -8,
+          "row": 7,
+          "colour": 1,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 10,
+          "row": 11,
+          "colour": 3,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 6,
+          "row": 8,
+          "colour": 3,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -14,
+          "row": 7,
+          "colour": 1,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -1,
+          "row": 9,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 6,
+          "row": 14,
+          "colour": 3,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": 9,
+          "row": -9,
+          "colour": 2,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": 18,
+          "row": -9,
+          "colour": 2
+        },
+        {
+          "column": 22,
+          "row": -9
+        },
+        {
+          "column": 26,
+          "row": -13
+        },
+        {
+          "column": 26,
+          "row": -9
+        },
+        {
+          "column": 26,
+          "row": -5
+        },
+        {
+          "column": 14,
+          "row": -9,
+          "colour": 2
+        },
+        {
+          "column": 4,
+          "row": -9,
+          "colour": 2,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -1,
+          "row": -9,
+          "colour": 4
+        },
+        {
+          "column": 19,
+          "row": -9,
+          "colour": 2,
+          "dot": "PROJECT_DOT_PART_BUILDING"
+        },
+        {
+          "column": 17,
+          "row": 11,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": 14,
+          "row": 1,
+          "colour": 2,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": 19,
+          "row": 1
+        },
+        {
+          "column": 27,
+          "row": 1
+        },
+        {
+          "column": 23,
+          "row": 1
+        },
+        {
+          "column": 8,
+          "row": 1,
+          "colour": 2,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -14,
+          "row": -9,
+          "colour": 4,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -9,
+          "row": -9,
+          "colour": 4
+        },
+        {
+          "column": -5,
+          "row": -11,
+          "colour": 4
+        },
+        {
+          "column": -1,
+          "row": -12,
+          "colour": 4
+        },
+        {
+          "column": -5,
+          "row": -7,
+          "colour": 4
+        },
+        {
+          "column": -8,
+          "row": 10,
+          "colour": 1,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -4,
+          "row": 7
+        },
+        {
+          "column": -13,
+          "row": 7,
+          "colour": 1
+        },
+        {
+          "column": -4,
+          "row": 13
+        },
+        {
+          "column": 0,
+          "row": 6
+        },
+        {
+          "column": -13,
+          "row": 13,
+          "colour": 1
+        },
+        {
+          "column": -14,
+          "row": 10,
+          "colour": 1,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -14,
+          "row": -2,
+          "colour": 4,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -9,
+          "row": -2,
+          "colour": 4,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -4,
+          "row": -2,
+          "colour": 4,
+          "dot": "PROJECT_DOT_DESIGN"
+        }
+      ],
+      "pinnedAccount": "personal-1"
+    },
+    {
+      "name": "savecraft",
+      "path": "~/Personal/savecraft.gg",
+      "line": "Reads your game saves for an assistant",
+      "description": "Reads save files from the games on your machines, so an assistant can talk about your own characters and decks.",
+      "counts": {
+        "conversations": 2,
+        "designs": 4,
+        "parts": 5,
+        "building": 1,
+        "needsYou": 0
+      },
+      "minimap": [
+        {
+          "column": -7,
+          "row": -7,
+          "colour": 3,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -7,
+          "row": 5,
+          "colour": 1,
+          "dot": "PROJECT_DOT_CONVERSATION"
+        },
+        {
+          "column": -7,
+          "row": -4,
+          "colour": 3,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -2,
+          "row": -4,
+          "colour": 3
+        },
+        {
+          "column": 2,
+          "row": -4,
+          "colour": 3,
+          "dot": "PROJECT_DOT_PART_BUILDING"
+        },
+        {
+          "column": 6,
+          "row": -4,
+          "colour": 3
+        },
+        {
+          "column": -7,
+          "row": 8,
+          "colour": 1,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -2,
+          "row": 8,
+          "colour": 1
+        },
+        {
+          "column": 2,
+          "row": 8
+        },
+        {
+          "column": -12,
+          "row": -2,
+          "colour": 3,
+          "dot": "PROJECT_DOT_DESIGN"
+        },
+        {
+          "column": -2,
+          "row": 10,
+          "colour": 1,
+          "dot": "PROJECT_DOT_DESIGN"
+        }
+      ],
+      "pinnedAccount": ""
+    }
+  ]
+}

@@ -45,9 +45,8 @@ func TestSessionsEngineAnswersListEvidenceWithStore(t *testing.T) {
 	opts := evidenceWiringOptions(t)
 	opts.fleet = controllerNodeFleet(t, st, evidenceWiringHost, opts, getenv)
 	host, err := startSessions(
-		ctx, opts, evidenceWiringHost, st, &recordingRouter{}, nil,
-		slog.New(slog.DiscardHandler), getenv,
-	)
+		ctx, opts, evidenceWiringHost, st, &recordingRouter{},
+		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}
@@ -81,9 +80,8 @@ func TestSessionsHostTakesUpJudgingEvidenceRun(t *testing.T) {
 	opts.epicWrites = epicWrites
 	opts.fleet = controllerNodeFleet(t, st, evidenceWiringHost, opts, getenv)
 	host, err := startSessions(
-		ctx, opts, evidenceWiringHost, st, &recordingRouter{}, nil,
-		slog.New(slog.DiscardHandler), getenv,
-	)
+		ctx, opts, evidenceWiringHost, st, &recordingRouter{},
+		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}
@@ -116,9 +114,8 @@ func TestSessionsEngineAnswersListEvidenceUnavailableWithoutStore(t *testing.T) 
 	getenv := func(string) string { return "" }
 	opts := evidenceWiringOptions(t)
 	host, err := startSessions(
-		ctx, opts, evidenceWiringHost, nil, &recordingRouter{}, nil,
-		slog.New(slog.DiscardHandler), getenv,
-	)
+		ctx, opts, evidenceWiringHost, nil, &recordingRouter{},
+		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

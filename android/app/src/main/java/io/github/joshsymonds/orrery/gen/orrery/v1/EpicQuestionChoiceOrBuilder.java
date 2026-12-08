@@ -49,4 +49,14 @@ public interface EpicQuestionChoiceOrBuilder extends
    */
   com.google.protobuf.ByteString
       getDoesBytes();
+
+  /**
+   * <pre>
+   * Whether the choice can be undone once it is taken.
+   * </pre>
+   *
+   * <code>bool reversible = 3 [json_name = "reversible"];</code>
+   * @return The reversible.
+   */
+  boolean getReversible();
 }

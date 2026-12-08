@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -10,7 +11,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Synthetic values only. The send goes to one pane of one host, and its failed Result names a reason.
@@ -79,11 +81,10 @@ func reportSendNoticeResult(t *testing.T, keeper *fleetctl.Keeper, host string, 
 func TestOfflineSendQueuesNoticeOnFailedLanding(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	f := subscribedInbox(t, st)
+	sinks := f.clock
+	hub := newInboxHostRelay(t, f)
 	noHosts := func(string) string { return "" }
 	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts)
 	if err != nil {
@@ -103,10 +104,16 @@ func TestOfflineSendQueuesNoticeOnFailedLanding(t *testing.T) {
 	stop()
 
 	hub.router.Wait()
-	wantDesk(t, sinks, deskstream.Notice{
-		State: firing,
-		Title: "send to pane " + sendNoticePane + " on " + sendNoticeHost + " did not land",
-		Body:  "reason: " + sendNoticeReason + "\n" + sendNoticeText,
+	title := "send to pane " + sendNoticePane + " on " + sendNoticeHost + " did not land"
+	body := "reason: " + sendNoticeReason + "\n" + sendNoticeText
+	wantDesk(t, sinks, deskstream.Notice{State: firing, Title: title, Body: body})
+	// The notice is raised as one alert under the key of its send, and its push goes to the subscription once.
+	key := store.NoticeHistoryKey{Alert: fmt.Sprintf("queued send %s on %s", id, sendNoticeHost)}
+	if got := f.openAlertIDs(key); len(got) != 1 {
+		t.Errorf("open alerts of the queued send = %v, want one", got)
+	}
+	wantInboxPushes(t, f, noticeHostPush{
+		host: inboxHost, project: title, state: protocol.State(firing), summary: body,
 	})
 }
 
@@ -115,11 +122,10 @@ func TestOfflineSendQueuesNoticeOnFailedLanding(t *testing.T) {
 func TestOfflineSendQueuesNoticeNoneWhenAnswered(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	f := subscribedInbox(t, st)
+	sinks := f.clock
+	hub := newInboxHostRelay(t, f)
 	noHosts := func(string) string { return "" }
 	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts)
 	if err != nil {
@@ -154,6 +160,10 @@ func TestOfflineSendQueuesNoticeNoneWhenAnswered(t *testing.T) {
 	}
 	hub.router.Wait()
 	wantDesk(t, sinks)
+	if open := f.openAlerts(); len(open) != 0 {
+		t.Errorf("open alerts = %+v, want none: the caller was answered", open)
+	}
+	wantInboxPushes(t, f)
 }
 
 // sendNoticeAnswer is what a Send answered with, other than its id, which the test does not read.

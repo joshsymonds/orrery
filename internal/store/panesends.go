@@ -21,10 +21,12 @@ const (
 // ErrEmptyPaneSend reports a send that names an empty pane, text or client. A refused send writes nothing.
 var ErrEmptyPaneSend = errors.New("empty pane send")
 
-// PaneSend is one text sent to a pane: the text, the client that sent it, and the time it was sent in unix seconds.
+// PaneSend is one text sent to a pane: the text, the client that sent it, the time it was sent in unix seconds, and the
+// id of the message it carries, or empty for a send that carries none.
 type PaneSend struct {
 	Text, Client string
 	At           int64
+	Message      string
 }
 
 // RecordPaneSend stores one text that client sent to pane of host at at. The text is cut to 4096 bytes and the client
@@ -85,7 +87,7 @@ func readPaneSends(ctx context.Context, db *sql.DB, host, pane string, from, to 
 	}
 	sends := make([]PaneSend, 0, len(rows))
 	for _, row := range rows {
-		sends = append(sends, PaneSend{Text: row.Text, Client: row.Client, At: row.At})
+		sends = append(sends, PaneSend{Text: row.Text, Client: row.Client, At: row.At, Message: row.Message})
 	}
 	return sends, nil
 }

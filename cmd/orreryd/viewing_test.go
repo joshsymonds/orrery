@@ -2,9 +2,8 @@ package main
 
 import (
 	"context"
-	"log/slog"
-	"slices"
-	"sync"
+	"maps"
+	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
@@ -12,69 +11,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 const (
-	viewHost    = "synthetic-view-host"
 	viewStart   = int64(1_700_000_000)
 	viewSession = "synthetic-view-session"
 	viewEpic    = "synthetic-view-epic"
 	viewPane    = "%synthetic-view"
 	viewOther   = "synthetic-view-other"
 )
-
-// viewPages is the PageSink the viewing tests wire into the router. It records each Show and End, in order.
-type viewPages struct {
-	mu    sync.Mutex
-	shown []notice.Key
-	ended []notice.Key
-}
-
-// Show records a notice shown on a page for key.
-func (p *viewPages) Show(key notice.Key, _ deskstream.Notice) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.shown = append(p.shown, key)
-}
-
-// End records a page's notice for key ending.
-func (p *viewPages) End(key notice.Key) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.ended = append(p.ended, key)
-}
-
-// check asserts the notices shown on pages, in order, and that no page notice ended.
-func (p *viewPages) check(t *testing.T, shown []notice.Key) {
-	t.Helper()
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !slices.Equal(p.shown, shown) {
-		t.Errorf("page shows = %+v, want %+v", p.shown, shown)
-	}
-	if len(p.ended) != 0 {
-		t.Errorf("page ends = %+v, want none", p.ended)
-	}
-}
-
-// newViewRouter returns the router serve builds: the config from routeConfig, which serve calls too, with sinks as
-// its desk, phone, log and clock, and pages as its page sink. It is closed when the test ends.
-func newViewRouter(t *testing.T, sinks *paneSinks, pages *viewPages, viewing *viewTracker) *route.Router {
-	t.Helper()
-	hub := newRelay(routeConfig(serveRouteInputs{
-		Host:       viewHost,
-		Now:        sinks.Now,
-		After:      sinks.After,
-		Desk:       sinks,
-		Phone:      sinks,
-		Pages:      pages,
-		Subscribed: sinks.Subscribed,
-		Log:        sinks,
-		Logger:     slog.New(slog.DiscardHandler),
-	}, viewing), &relay{})
-	t.Cleanup(hub.router.Close)
-	return hub.router
-}
 
 // viewNotice builds a waiting notice for key, whose desk and push builds succeed. It has no watching check.
 func viewNotice(key notice.Key) route.Notice {
@@ -101,11 +47,12 @@ func viewDeskPost() deskstream.Notice {
 	return deskstream.Notice{State: "waiting", Title: "synthetic title", Body: "synthetic body"}
 }
 
-// viewLine is the log line for a waiting notice at key, written at at.
+// viewLine is the log line of the waiting notice at key, written at at, which routed as routed gives for reason. It names
+// the fixture's host, as the router writes it.
 func viewLine(key notice.Key, at int64, routed, reason string) route.Line {
 	return route.Line{
 		Time:    at,
-		Host:    viewHost,
+		Host:    inboxHost,
 		Pane:    key.Pane,
 		Session: key.Session,
 		Epic:    key.Epic,
@@ -115,9 +62,34 @@ func viewLine(key notice.Key, at int64, routed, reason string) route.Line {
 	}
 }
 
+// wantPages fails the test unless the open alerts the inbox lists, other than the quiet ones, are exactly the notices at
+// keys. The pages show each alert the inbox lists until the alert is cleared.
+func wantPages(t *testing.T, f *inboxFixture, keys ...notice.Key) {
+	t.Helper()
+	got := f.listedShown()
+	want := map[notice.Key]bool{}
+	for _, key := range keys {
+		want[key] = true
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("listed as shown = %v, want %v", got, want)
+	}
+}
+
+// wantHeld fails the test unless the notice at key is held: no alert of it is open, the inbox lists none as shown, and
+// the inbox publishes none.
+func wantHeld(t *testing.T, f *inboxFixture, key notice.Key) {
+	t.Helper()
+	if got := f.openAlertIDs(store.NoticeHistoryKey(key)); len(got) != 0 {
+		t.Errorf("open alerts of %+v = %v, want none while the notice is held", key, got)
+	}
+	wantPages(t, f)
+	f.wantPublishes()
+}
+
 // TestViewingHoldsSessionAndEpicNoticesOnEverySurface wires the viewing tracker into the router orreryd builds, on one
 // synthetic clock. While the reports name the notice's key and are under 30 s old, the notice shows on no surface: no
-// desk post, no page show and no push. Once the reports stop, the notice routes at the first recheck that finds its
+// desk post, no alert and no push. Once the reports stop, the notice is raised at the first recheck that finds its
 // newest report 30 s old.
 func TestViewingHoldsSessionAndEpicNoticesOnEverySurface(t *testing.T) {
 	t.Parallel()
@@ -132,51 +104,53 @@ func TestViewingHoldsSessionAndEpicNoticesOnEverySurface(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			sinks := newPaneSinks(viewStart, true)
-			pages := &viewPages{}
-			tracker := newViewTracker(sinks.Now)
-			r := newViewRouter(t, sinks, pages, tracker)
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), viewStart)
+			f.subscribe()
+			r := f.router(f.clock, nil)
+			held := viewLine(tc.key, viewStart, route.None, reasonWatching)
 
-			tracker.noteFrom(noticeHostController, sinks.Now().Unix(), tc.view)
+			f.viewing.noteFrom(inboxHost, f.clock.Now().Unix(), tc.view)
 			r.Notify(t.Context(), viewNotice(tc.key))
 			r.Wait()
-			sinks.check(t, []route.Line{viewLine(tc.key, viewStart, route.None, "watching")}, nil, nil)
-			pages.check(t, nil)
+			f.clock.check(t, []route.Line{held}, nil)
+			wantHeld(t, f, tc.key)
 
 			// The reports continue for 25 s, one before each recheck, so the notice stays held at each recheck.
 			for range 5 {
-				tracker.noteFrom(noticeHostController, sinks.Now().Unix(), tc.view)
-				sinks.fire(t, route.WatchRecheck)
+				f.viewing.noteFrom(inboxHost, f.clock.Now().Unix(), tc.view)
+				f.clock.fire(t, route.WatchRecheck)
 				r.Wait()
 			}
-			sinks.check(t, []route.Line{viewLine(tc.key, viewStart, route.None, "watching")}, nil, nil)
-			pages.check(t, nil)
+			f.clock.check(t, []route.Line{held}, nil)
+			wantHeld(t, f, tc.key)
 
-			// The reports stop. The last one is at +20 s, so the notice is held through +45 s and routes at +50 s.
+			// The reports stop. The last one is at +20 s, so the notice is held through +45 s and is raised at +50 s.
 			for range 4 {
-				sinks.fire(t, route.WatchRecheck)
+				f.clock.fire(t, route.WatchRecheck)
 				r.Wait()
 			}
-			sinks.check(t, []route.Line{viewLine(tc.key, viewStart, route.None, "watching")}, nil, nil)
-			pages.check(t, nil)
+			f.clock.check(t, []route.Line{held}, nil)
+			wantHeld(t, f, tc.key)
 
-			sinks.fire(t, route.WatchRecheck)
+			f.clock.fire(t, route.WatchRecheck)
 			r.Wait()
-			sinks.check(t,
-				[]route.Line{
-					viewLine(tc.key, viewStart, route.None, "watching"),
-					viewLine(tc.key, viewStart+50, route.Desk, "at the desk"),
-				},
+			f.clock.check(t,
+				[]route.Line{held, viewLine(tc.key, viewStart+50, route.Inbox, reasonRaised)},
 				[]deskstream.Notice{viewDeskPost()},
-				nil,
 			)
-			pages.check(t, []notice.Key{tc.key})
+			ids := f.openAlertIDs(store.NoticeHistoryKey(tc.key))
+			if len(ids) != 1 {
+				t.Fatalf("open alerts of %+v = %v, want one once the notice is raised", tc.key, ids)
+			}
+			wantPages(t, f, tc.key)
+			f.wantQueuedOnce(ids[0])
+			f.wantPublishes(ids[0])
 		})
 	}
 }
 
 // TestViewingReportForAnotherKeyDoesNotHold checks that a viewing report naming another key, or no key, leaves a
-// notice unheld: it routes at once, as it does with no viewing report.
+// notice unheld: it is raised at once, as it is with no viewing report.
 func TestViewingReportForAnotherKeyDoesNotHold(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -192,18 +166,23 @@ func TestViewingReportForAnotherKeyDoesNotHold(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			sinks := newPaneSinks(viewStart, true)
-			pages := &viewPages{}
-			tracker := newViewTracker(sinks.Now)
-			r := newViewRouter(t, sinks, pages, tracker)
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), viewStart)
+			f.subscribe()
+			r := f.router(f.clock, nil)
 
-			tracker.noteFrom(noticeHostController, sinks.Now().Unix(), tc.view)
+			f.viewing.noteFrom(inboxHost, f.clock.Now().Unix(), tc.view)
 			r.Notify(t.Context(), viewNotice(tc.key))
 			r.Wait()
-			sinks.check(t, []route.Line{viewLine(tc.key, viewStart, route.Desk, "at the desk")},
-				[]deskstream.Notice{viewDeskPost()}, nil)
-			pages.check(t, []notice.Key{tc.key})
-			if got := sinks.activeTimers(route.WatchRecheck); got != 0 {
+			f.clock.check(t, []route.Line{viewLine(tc.key, viewStart, route.Inbox, reasonRaised)},
+				[]deskstream.Notice{viewDeskPost()})
+			ids := f.openAlertIDs(store.NoticeHistoryKey(tc.key))
+			if len(ids) != 1 {
+				t.Fatalf("open alerts of %+v = %v, want one", tc.key, ids)
+			}
+			wantPages(t, f, tc.key)
+			f.wantQueuedOnce(ids[0])
+			f.wantPublishes(ids[0])
+			if got := f.clock.activeTimers(route.WatchRecheck); got != 0 {
 				t.Errorf("active recheck timers = %d, want none", got)
 			}
 		})
@@ -211,30 +190,35 @@ func TestViewingReportForAnotherKeyDoesNotHold(t *testing.T) {
 }
 
 // TestViewingReportNamingAnotherKeyRoutesAtNextRecheck holds a session notice on its viewing report, then has the page
-// name an epic instead. The notice routes at the next recheck, as it does once the page stops viewing it.
+// name an epic instead. The notice is raised at the next recheck, as it is once the page stops viewing it.
 func TestViewingReportNamingAnotherKeyRoutesAtNextRecheck(t *testing.T) {
 	t.Parallel()
-	sinks := newPaneSinks(viewStart, true)
-	pages := &viewPages{}
-	tracker := newViewTracker(sinks.Now)
-	r := newViewRouter(t, sinks, pages, tracker)
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), viewStart)
+	f.subscribe()
+	r := f.router(f.clock, nil)
 	key := notice.Key{Session: viewSession}
 
-	tracker.noteFrom(noticeHostController, sinks.Now().Unix(), protocol.ViewKey{Session: viewSession})
+	f.viewing.noteFrom(inboxHost, f.clock.Now().Unix(), protocol.ViewKey{Session: viewSession})
 	r.Notify(t.Context(), viewNotice(key))
 	r.Wait()
-	sinks.check(t, []route.Line{viewLine(key, viewStart, route.None, "watching")}, nil, nil)
+	f.clock.check(t, []route.Line{viewLine(key, viewStart, route.None, reasonWatching)}, nil)
+	wantHeld(t, f, key)
 
-	tracker.noteFrom(noticeHostController, sinks.Now().Unix(), protocol.ViewKey{Epic: viewEpic})
-	sinks.fire(t, route.WatchRecheck)
+	f.viewing.noteFrom(inboxHost, f.clock.Now().Unix(), protocol.ViewKey{Epic: viewEpic})
+	f.clock.fire(t, route.WatchRecheck)
 	r.Wait()
-	sinks.check(t,
+	f.clock.check(t,
 		[]route.Line{
-			viewLine(key, viewStart, route.None, "watching"),
-			viewLine(key, viewStart+5, route.Desk, "at the desk"),
+			viewLine(key, viewStart, route.None, reasonWatching),
+			viewLine(key, viewStart+5, route.Inbox, reasonRaised),
 		},
 		[]deskstream.Notice{viewDeskPost()},
-		nil,
 	)
-	pages.check(t, []notice.Key{key})
+	ids := f.openAlertIDs(store.NoticeHistoryKey(key))
+	if len(ids) != 1 {
+		t.Fatalf("open alerts of the session = %v, want one", ids)
+	}
+	wantPages(t, f, key)
+	f.wantQueuedOnce(ids[0])
+	f.wantPublishes(ids[0])
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -97,29 +99,65 @@ func donePush(host string) noticeHostPush {
 	}
 }
 
-// checkEveryHostNotify drives host's pane %3 from working to state, and checks the desk post and the push that the
-// pane's notice escalates to, each keyed by host.
+// noticeHostRelay returns the controller's relay over f's inbox, for the notice host tests: the controller's relay, with
+// its own pane's read times and done views, and f's clock.
+func noticeHostRelay(f *inboxFixture) *relay {
+	return f.routeRelay(f.clock, &relay{
+		orrery: noticeHostController, reads: newReadTimes(), views: newDoneViews(),
+		logger: slog.New(slog.DiscardHandler), now: f.clock.Now,
+	})
+}
+
+// pushOf returns the part of a published notification the notice host tests check.
+func pushOf(note push.Notification) noticeHostPush {
+	return noticeHostPush{
+		host: note.Host, pane: note.Pane, project: note.Project, state: note.State,
+		summary: note.Summary, label: note.Label, question: note.Question,
+	}
+}
+
+// wantPublished fails the test unless the inbox published each of the pushes want names, once, and no other. Each
+// publish's alert is waited for first, and the pushes are compared sorted by host, since publishes come in no fixed order.
+func wantPublished(t *testing.T, f *inboxFixture, want ...noticeHostPush) {
+	t.Helper()
+	attempts := f.publishes()
+	got := make([]noticeHostPush, 0, len(attempts))
+	for _, p := range attempts {
+		got = append(got, pushOf(p.Notification))
+	}
+	byHost := func(a, b noticeHostPush) int { return strings.Compare(a.host, b.host) }
+	slices.SortFunc(got, byHost)
+	sorted := slices.Clone(want)
+	slices.SortFunc(sorted, byHost)
+	if !slices.Equal(got, sorted) {
+		t.Errorf("published pushes = %+v, want %+v", got, sorted)
+	}
+}
+
+// checkEveryHostNotify drives host's pane %3 from working to state, and checks the desk post and the alert the pane's
+// notice raises: the alert is queued to each device, and the inbox publishes it once, keyed by host.
 func checkEveryHostNotify(
 	t *testing.T, host string, state protocol.State, desk deskstream.Notice, want noticeHostPush,
 ) {
 	t.Helper()
 	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+	f.subscribe()
+	hub := noticeHostRelay(f)
 
 	hub.observeRemote(ctx, host, remoteEvent(host, protocol.StateWorking, state))
 	hub.router.Wait()
-	wantDesk(t, sinks, desk)
-	sinks.fire(t, route.Escalation)
-	hub.router.Wait()
-	notices.Wait()
-	wantPushes(t, sender, want)
+	wantDesk(t, f.clock, desk)
+	ids := f.openAlertIDs(store.NoticeHistoryKey{Host: host, Pane: noticeHostPane})
+	if len(ids) != 1 {
+		t.Fatalf("open alerts of %s's pane = %v, want one", host, ids)
+	}
+	f.wantQueuedOnce(ids[0])
+	wantPublished(t, f, want)
 }
 
 // TestPaneNoticesEveryHostPathNotifies checks that a waiting and a done transition of a host's pane notify, keyed by the
-// host's name: the desk posts the pane's notice, and the escalated push names the same host.
+// host's name: the desk posts the pane's notice, and the alert it raises is published once, naming the same host.
 func TestPaneNoticesEveryHostPathNotifies(t *testing.T) {
 	t.Parallel()
 	for _, host := range everyHosts() {
@@ -143,10 +181,8 @@ func TestPaneNoticesEveryHostPathClosure(t *testing.T) {
 		t.Run(host, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			sinks := newPaneSinks(noticeHostStart, true)
-			sender := &recordSender{}
-			notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-			hub := newNoticeHostRelay(t, sinks, notices)
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+			hub := noticeHostRelay(f)
 			caller := &closureCaller{reply: json.RawMessage(closureReply)}
 			writer := &closureWriter{}
 			var verdicts verdictStore = writer
@@ -182,8 +218,8 @@ func TestPaneNoticesEveryHostPathClosure(t *testing.T) {
 			if got.verdict != want {
 				t.Errorf("stored verdict = %+v, want %+v", got.verdict, want)
 			}
-			if !got.at.Equal(sinks.Now()) {
-				t.Errorf("stored at = %v, want the relay's clock %v", got.at, sinks.Now())
+			if !got.at.Equal(f.clock.Now()) {
+				t.Errorf("stored at = %v, want the relay's clock %v", got.at, f.clock.Now())
 			}
 		})
 	}
@@ -197,11 +233,9 @@ func TestPaneNoticesEveryHostPathEndForgets(t *testing.T) {
 		t.Run(ended, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			sinks := newPaneSinks(noticeHostStart, true)
-			sender := &recordSender{}
-			notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-			hub := newNoticeHostRelay(t, sinks, notices)
-			now := sinks.Now()
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+			hub := noticeHostRelay(f)
+			now := f.clock.Now()
 			for _, host := range everyHosts() {
 				key := notice.Key{Pane: noticeHostPane, Host: host}
 				hub.reads.note(key, now.Unix())
@@ -235,7 +269,7 @@ func TestPaneNoticesEveryHostPathEndForgets(t *testing.T) {
 }
 
 // TestPaneNoticesEveryHostPathDoneView checks that a host's done is watched when its transition was viewed, or when the
-// host reported a recent read of the pane. A done that is neither is not watched, and routes to the desk.
+// host reported a recent read of the pane. A done that is neither is not watched, and is raised as an alert.
 func TestPaneNoticesEveryHostPathDoneView(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -253,12 +287,11 @@ func TestPaneNoticesEveryHostPathDoneView(t *testing.T) {
 			t.Run(tc.name+"/"+host, func(t *testing.T) {
 				t.Parallel()
 				ctx := t.Context()
-				sinks := newPaneSinks(noticeHostStart, true)
-				sender := &recordSender{}
-				notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-				hub := newNoticeHostRelay(t, sinks, notices)
+				f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+				hub := noticeHostRelay(f)
+				key := notice.Key{Pane: noticeHostPane, Host: host}
 				if tc.read {
-					hub.reads.note(notice.Key{Pane: noticeHostPane, Host: host}, sinks.Now().Unix())
+					hub.reads.note(key, f.clock.Now().Unix())
 				}
 
 				event := remoteEvent(host, protocol.StateWorking, protocol.StateDone)
@@ -267,11 +300,17 @@ func TestPaneNoticesEveryHostPathDoneView(t *testing.T) {
 				hub.router.Wait()
 
 				if !tc.watched {
-					wantDesk(t, sinks, remoteDoneDesk(host))
+					wantDesk(t, f.clock, remoteDoneDesk(host))
+					if got := f.openAlertIDs(store.NoticeHistoryKey(key)); len(got) != 1 {
+						t.Errorf("open alerts of %s's pane = %v, want one: the done notice is raised", host, got)
+					}
 					return
 				}
-				wantDesk(t, sinks)
-				if got := sinks.activeTimers(route.WatchRecheck); got != 1 {
+				wantDesk(t, f.clock)
+				if got := f.openAlertIDs(store.NoticeHistoryKey(key)); len(got) != 0 {
+					t.Errorf("open alerts of %s's pane = %v, want none: the done notice is held", host, got)
+				}
+				if got := f.clock.activeTimers(route.WatchRecheck); got != 1 {
 					t.Errorf("watch rechecks waiting = %d, want 1: the done notice of %s's pane is held", got, host)
 				}
 			})
@@ -288,10 +327,8 @@ func TestPaneNoticesEveryHostPathSummary(t *testing.T) {
 		t.Run(host, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			sinks := newPaneSinks(noticeHostStart, true)
-			sender := &recordSender{}
-			notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-			hub := newNoticeHostRelay(t, sinks, notices)
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+			hub := noticeHostRelay(f)
 			caller := &paneJudgeCaller{}
 			hub.judge = donejudge.New(caller, nil)
 			hub.hostFiles.set(hostexec.Map{host: &everyHostFiles{}})
@@ -302,8 +339,8 @@ func TestPaneNoticesEveryHostPathSummary(t *testing.T) {
 			event.Transition.LastMessage = closureFinal
 			hub.observeRemote(ctx, host, event)
 			hub.router.Wait()
-			wantDesk(t, sinks)
-			sinks.fire(t, route.JudgeDelay)
+			wantDesk(t, f.clock)
+			f.clock.fire(t, route.JudgeDelay)
 			hub.router.Wait()
 
 			want := deskstream.Notice{
@@ -311,7 +348,10 @@ func TestPaneNoticesEveryHostPathSummary(t *testing.T) {
 				Title: deskstream.PaneTitle(noticeHostProject, "synthetic-session-"+host, 2),
 				Body:  turnSummary,
 			}
-			wantDesk(t, sinks, want)
+			wantDesk(t, f.clock, want)
+			if open := f.openAlerts(); len(open) != 1 || open[0].Body != turnSummary {
+				t.Errorf("open alerts = %+v, want one raised with the turn's summary %q", open, turnSummary)
+			}
 			if len(caller.inputs) != 1 {
 				t.Errorf("judge calls = %d, want 1", len(caller.inputs))
 			}

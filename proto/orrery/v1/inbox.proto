@@ -128,6 +128,9 @@ message Alert {
 
   // The unix seconds the owner first saw the alert, or 0 when the owner has not seen it.
   int64 seen = 10;
+
+  // The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+  string need_key = 11;
 }
 
 // AlertCleared records that an alert is no longer open.

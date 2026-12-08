@@ -45,6 +45,8 @@ const (
 	DesignsContinueProcedure = "/orrery.v1.Designs/Continue"
 	// DesignsDisposeProcedure is the fully-qualified name of the Designs's Dispose RPC.
 	DesignsDisposeProcedure = "/orrery.v1.Designs/Dispose"
+	// DesignsBeginProcedure is the fully-qualified name of the Designs's Begin RPC.
+	DesignsBeginProcedure = "/orrery.v1.Designs/Begin"
 )
 
 // DesignsClient is a client for the orrery.v1.Designs service.
@@ -63,6 +65,8 @@ type DesignsClient interface {
 	// Dispose stores the owner's disposition of a ledger item of a design, and returns the item. serve forwards each call
 	// to orreryd.
 	Dispose(context.Context, *connect.Request[v1.DesignsDisposeRequest]) (*connect.Response[v1.DesignsDisposeResponse], error)
+	// Begin starts every part of a proposed design in one call, or none.
+	Begin(context.Context, *connect.Request[v1.DesignsBeginRequest]) (*connect.Response[v1.DesignsBeginResponse], error)
 }
 
 // NewDesignsClient constructs a client for the orrery.v1.Designs service. By default, it uses the
@@ -112,6 +116,12 @@ func NewDesignsClient(httpClient connect.HTTPClient, baseURL string, opts ...con
 			connect.WithSchema(designsMethods.ByName("Dispose")),
 			connect.WithClientOptions(opts...),
 		),
+		begin: connect.NewClient[v1.DesignsBeginRequest, v1.DesignsBeginResponse](
+			httpClient,
+			baseURL+DesignsBeginProcedure,
+			connect.WithSchema(designsMethods.ByName("Begin")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -123,6 +133,7 @@ type designsClient struct {
 	say       *connect.Client[v1.DesignsSayRequest, v1.DesignsSayResponse]
 	_continue *connect.Client[v1.DesignsContinueRequest, v1.DesignsContinueResponse]
 	dispose   *connect.Client[v1.DesignsDisposeRequest, v1.DesignsDisposeResponse]
+	begin     *connect.Client[v1.DesignsBeginRequest, v1.DesignsBeginResponse]
 }
 
 // List calls orrery.v1.Designs.List.
@@ -155,6 +166,11 @@ func (c *designsClient) Dispose(ctx context.Context, req *connect.Request[v1.Des
 	return c.dispose.CallUnary(ctx, req)
 }
 
+// Begin calls orrery.v1.Designs.Begin.
+func (c *designsClient) Begin(ctx context.Context, req *connect.Request[v1.DesignsBeginRequest]) (*connect.Response[v1.DesignsBeginResponse], error) {
+	return c.begin.CallUnary(ctx, req)
+}
+
 // DesignsHandler is an implementation of the orrery.v1.Designs service.
 type DesignsHandler interface {
 	// List returns every design, with its contracts.
@@ -171,6 +187,8 @@ type DesignsHandler interface {
 	// Dispose stores the owner's disposition of a ledger item of a design, and returns the item. serve forwards each call
 	// to orreryd.
 	Dispose(context.Context, *connect.Request[v1.DesignsDisposeRequest]) (*connect.Response[v1.DesignsDisposeResponse], error)
+	// Begin starts every part of a proposed design in one call, or none.
+	Begin(context.Context, *connect.Request[v1.DesignsBeginRequest]) (*connect.Response[v1.DesignsBeginResponse], error)
 }
 
 // NewDesignsHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -216,6 +234,12 @@ func NewDesignsHandler(svc DesignsHandler, opts ...connect.HandlerOption) (strin
 		connect.WithSchema(designsMethods.ByName("Dispose")),
 		connect.WithHandlerOptions(opts...),
 	)
+	designsBeginHandler := connect.NewUnaryHandler(
+		DesignsBeginProcedure,
+		svc.Begin,
+		connect.WithSchema(designsMethods.ByName("Begin")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.v1.Designs/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DesignsListProcedure:
@@ -230,6 +254,8 @@ func NewDesignsHandler(svc DesignsHandler, opts ...connect.HandlerOption) (strin
 			designsContinueHandler.ServeHTTP(w, r)
 		case DesignsDisposeProcedure:
 			designsDisposeHandler.ServeHTTP(w, r)
+		case DesignsBeginProcedure:
+			designsBeginHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -261,4 +287,8 @@ func (UnimplementedDesignsHandler) Continue(context.Context, *connect.Request[v1
 
 func (UnimplementedDesignsHandler) Dispose(context.Context, *connect.Request[v1.DesignsDisposeRequest]) (*connect.Response[v1.DesignsDisposeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Designs.Dispose is not implemented"))
+}
+
+func (UnimplementedDesignsHandler) Begin(context.Context, *connect.Request[v1.DesignsBeginRequest]) (*connect.Response[v1.DesignsBeginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Designs.Begin is not implemented"))
 }

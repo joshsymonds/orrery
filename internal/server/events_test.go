@@ -316,11 +316,14 @@ func TestWatchRefusesCursorOlderThanPrunedLog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 3)
-	// A sync a retention period and an hour later prunes every event written at eventAt.
+	// A sync a retention period and an hour later, then its prune, removes every event written at eventAt.
 	later := time.Unix(eventAt, 0).Add(store.EventRetention + time.Hour)
 	pane := store.Pane{ID: eventPane, Pane: "%1", Fields: store.Fields{State: "fresh"}}
 	if err := s.SyncServer(t.Context(), "", "-L a", []store.Pane{pane}, later); err != nil {
 		t.Fatalf("SyncServer after retention: %v", err)
+	}
+	if err := s.Prune(t.Context(), later); err != nil {
+		t.Fatalf("Prune after retention: %v", err)
 	}
 	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 

@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/exectest"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -42,9 +43,12 @@ import (
 const (
 	serveTestLogin = "user@example.test"
 	serveTestEvent = "orrery-1"
+	// serveTestDevice is the device the serve tests register for serveTestLogin with Devices.Register, and send with
+	// each call.
+	serveTestDevice = "serve-test-device"
 )
 
-// serveLoginTransport sends each request with the login and client headers the guard requires.
+// serveLoginTransport sends each request with the login, client and device headers the guard requires.
 type serveLoginTransport struct {
 	base http.RoundTripper
 }
@@ -54,6 +58,7 @@ func (t serveLoginTransport) RoundTrip(req *http.Request) (*http.Response, error
 	clone := req.Clone(req.Context())
 	clone.Header.Set(server.HeaderLogin, serveTestLogin)
 	clone.Header.Set(server.HeaderClient, "synthetic-client")
+	clone.Header.Set(clientinbox.HeaderDevice, serveTestDevice)
 	return t.base.RoundTrip(clone)
 }
 
@@ -303,10 +308,13 @@ func TestServeReportsInputToDaemon(t *testing.T) {
 	got := receiveFrame(ln)
 	state := t.TempDir()
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
+	dbPath := serveStoreSeeded(t, getenv)
+	serveSessionSocketAt(t, daemon, func(mux *http.ServeMux) { mountServeDevices(mux, dbPath) })
 	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
+	registerServeDevice(ctx, t, addr)
 
 	presence := orreryv1connect.NewPresenceClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
@@ -356,10 +364,13 @@ func TestServeReportsViewingKeyWithInput(t *testing.T) {
 	got := receiveFrame(ln)
 	state := t.TempDir()
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
+	dbPath := serveStoreSeeded(t, getenv)
+	serveSessionSocketAt(t, daemon, func(mux *http.ServeMux) { mountServeDevices(mux, dbPath) })
 	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
+	registerServeDevice(ctx, t, addr)
 
 	presence := orreryv1connect.NewPresenceClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
@@ -610,30 +621,41 @@ func (f *servePools) Free(
 	return connect.NewResponse(&enginev1.PoolsFreeResponse{}), nil
 }
 
-// serveNotices is a fake orreryd Notices. It records the key of each Seen and answers each with no fields. Watch comes
-// from the embedded UnimplementedNoticesHandler, since serve's forwarding test does not open it.
-type serveNotices struct {
-	enginev1connect.UnimplementedNoticesHandler
+// serveSteps is a fake orreryd Steps. It answers StepStatus with a step labeled with an epic, which serve's Steps
+// forwarding requires before it holds a step, and records the id of each HoldStep. The other calls come from the
+// embedded UnimplementedStepsHandler, since serve's forwarding test holds one step only.
+type serveSteps struct {
+	enginev1connect.UnimplementedStepsHandler
 	mu   sync.Mutex
-	seen []*enginev1.NoticeKey
+	held []string
 }
 
-// Seen implements enginev1connect.NoticesHandler.
-func (f *serveNotices) Seen(
+// StepStatus implements enginev1connect.StepsHandler.
+func (f *serveSteps) StepStatus(
 	_ context.Context,
-	req *connect.Request[enginev1.NoticesSeenRequest],
-) (*connect.Response[enginev1.NoticesSeenResponse], error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.seen = append(f.seen, req.Msg.GetKey())
-	return connect.NewResponse(&enginev1.NoticesSeenResponse{}), nil
+	req *connect.Request[enginev1.StepStatusRequest],
+) (*connect.Response[enginev1.StepStatusResponse], error) {
+	return connect.NewResponse(&enginev1.StepStatusResponse{
+		Step: &enginev1.Step{Id: req.Msg.GetId(), Epic: "serve-test-epic"},
+	}), nil
 }
 
-// keys returns the keys the fake has received, in order.
-func (f *serveNotices) keys() []*enginev1.NoticeKey {
+// HoldStep implements enginev1connect.StepsHandler.
+func (f *serveSteps) HoldStep(
+	_ context.Context,
+	req *connect.Request[enginev1.HoldStepRequest],
+) (*connect.Response[enginev1.HoldStepResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.seen)
+	f.held = append(f.held, req.Msg.GetId())
+	return connect.NewResponse(&enginev1.HoldStepResponse{}), nil
+}
+
+// heldIDs returns the ids the fake has held, in order.
+func (f *serveSteps) heldIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.held)
 }
 
 // serveSessionSocket serves the handlers register mounts on the session socket beside a daemon socket in a temporary
@@ -641,6 +663,14 @@ func (f *serveNotices) keys() []*enginev1.NoticeKey {
 func serveSessionSocket(t *testing.T, register func(mux *http.ServeMux)) string {
 	t.Helper()
 	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	serveSessionSocketAt(t, daemon, register)
+	return daemon
+}
+
+// serveSessionSocketAt serves the handlers register mounts on the session socket beside daemon, a daemon socket path
+// the test already holds. The server is closed at cleanup.
+func serveSessionSocketAt(t *testing.T, daemon string, register func(mux *http.ServeMux)) {
+	t.Helper()
 	ln, err := net.Listen("unix", protocol.SessionSocketPath(daemon))
 	if err != nil {
 		t.Fatalf("listen on the session socket: %v", err)
@@ -654,7 +684,68 @@ func serveSessionSocket(t *testing.T, register func(mux *http.ServeMux)) string 
 			t.Errorf("close session server: %v", err)
 		}
 	})
-	return daemon
+}
+
+// serveDevices is an in-process orreryd Devices for the serve tests. Register records the device it names for the login
+// it is called for in the store at dbPath, as orreryd's Devices does, and answers the device.
+type serveDevices struct {
+	enginev1connect.UnimplementedDevicesHandler
+	dbPath string
+}
+
+// Register implements enginev1connect.DevicesHandler.
+func (f serveDevices) Register(
+	ctx context.Context,
+	req *connect.Request[enginev1.DevicesRegisterRequest],
+) (*connect.Response[enginev1.DevicesRegisterResponse], error) {
+	id, login := req.Msg.GetRequest().GetId(), req.Msg.GetLogin()
+	if err := f.record(ctx, id, login); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&enginev1.DevicesRegisterResponse{Response: &orreryv1.DevicesRegisterResponse{
+		Device: &orreryv1.Device{Id: id, User: login},
+	}}), nil
+}
+
+// record writes the device id for login into the store at f.dbPath.
+func (f serveDevices) record(ctx context.Context, id, login string) (err error) {
+	writer, err := store.Open(ctx, f.dbPath, storetest.NoSync())
+	if err != nil {
+		return fmt.Errorf("open store: %w", err)
+	}
+	defer func() { err = errors.Join(err, writer.Close()) }()
+	_, err = writer.RegisterDevice(ctx, id, login, "android", "serve test", time.Unix(1_700_000_000, 0))
+	return err
+}
+
+// mountServeDevices mounts the Devices fake on mux, recording into the store at dbPath.
+func mountServeDevices(mux *http.ServeMux, dbPath string) {
+	path, handler := enginev1connect.NewDevicesHandler(serveDevices{dbPath: dbPath})
+	mux.Handle(path, handler)
+}
+
+// serveStoreSeeded seeds the store that serve reads under getenv's state home, and returns its path. The store holds no
+// device until Devices.Register records one.
+func serveStoreSeeded(t *testing.T, getenv func(string) string) string {
+	t.Helper()
+	dbPath, err := store.Path(getenv)
+	if err != nil {
+		t.Fatalf("store path: %v", err)
+	}
+	storetest.Seed(t, dbPath)
+	return dbPath
+}
+
+// registerServeDevice registers serveTestDevice for serveTestLogin through Devices.Register at addr, so the calls that
+// follow pass the device check. It fails the test when the registration is refused.
+func registerServeDevice(ctx context.Context, t *testing.T, addr string) {
+	t.Helper()
+	devices := orreryv1connect.NewDevicesClient(
+		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
+	req := connect.NewRequest(&orreryv1.DevicesRegisterRequest{Id: serveTestDevice})
+	if _, err := devices.Register(ctx, req); err != nil {
+		t.Fatalf("Devices.Register: %v", err)
+	}
 }
 
 // serveFakePools serves fake as Pools on the session socket beside a daemon socket in a temporary directory. It
@@ -663,16 +754,6 @@ func serveFakePools(t *testing.T, fake *servePools) string {
 	t.Helper()
 	return serveSessionSocket(t, func(mux *http.ServeMux) {
 		path, handler := enginev1connect.NewPoolsHandler(fake)
-		mux.Handle(path, handler)
-	})
-}
-
-// serveFakeNotices serves fake as Notices on the session socket beside a daemon socket in a temporary directory. It
-// returns the daemon socket path that `--socket` names.
-func serveFakeNotices(t *testing.T, fake *serveNotices) string {
-	t.Helper()
-	return serveSessionSocket(t, func(mux *http.ServeMux) {
-		path, handler := enginev1connect.NewNoticesHandler(fake)
 		mux.Handle(path, handler)
 	})
 }
@@ -766,13 +847,19 @@ func TestServeForwardsPools(t *testing.T) {
 		}},
 		Holds: []*enginev1.PoolHold{{Member: "builds-2", Since: 1_700_000_000}},
 	}}
-	daemon := serveFakePools(t, fake)
 	state := t.TempDir()
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
+	dbPath := serveStoreSeeded(t, getenv)
+	daemon := serveSessionSocket(t, func(mux *http.ServeMux) {
+		path, handler := enginev1connect.NewPoolsHandler(fake)
+		mux.Handle(path, handler)
+		mountServeDevices(mux, dbPath)
+	})
 	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
+	registerServeDevice(ctx, t, addr)
 
 	pools := orreryv1connect.NewPoolsClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
@@ -811,30 +898,32 @@ func TestServeForwardsPools(t *testing.T) {
 	}
 }
 
-// TestServeForwardsNoticeSeen runs serve through runServe with --socket naming a daemon socket whose session socket
-// serves a fake orreryd Notices. A phone's Notices.Seen through the guard reaches that Notices with the key.
-func TestServeForwardsNoticeSeen(t *testing.T) {
+// TestServeForwardsStepHold runs serve through runServe with --socket naming a daemon socket whose session socket serves
+// a fake orreryd Steps. A phone's Steps.Hold through the guard reaches that Steps with the step's id.
+func TestServeForwardsStepHold(t *testing.T) {
 	t.Parallel()
-	fake := &serveNotices{}
-	daemon := serveFakeNotices(t, fake)
+	fake := &serveSteps{}
 	state := t.TempDir()
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
+	dbPath := serveStoreSeeded(t, getenv)
+	daemon := serveSessionSocket(t, func(mux *http.ServeMux) {
+		path, handler := enginev1connect.NewStepsHandler(fake)
+		mux.Handle(path, handler)
+		mountServeDevices(mux, dbPath)
+	})
 	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
+	registerServeDevice(ctx, t, addr)
 
-	notices := orreryv1connect.NewNoticesClient(
+	steps := orreryv1connect.NewStepsClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-	callCtx := ctx
-	if _, err := notices.Seen(callCtx, connect.NewRequest(&orreryv1.NoticesSeenRequest{
-		Key: &orreryv1.NoticeKey{Pane: "%7"},
-	})); err != nil {
-		t.Fatalf("Notices.Seen: %v", err)
+	if _, err := steps.Hold(ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{Id: "step-7"})); err != nil {
+		t.Fatalf("Steps.Hold: %v", err)
 	}
-	wantKey := &enginev1.NoticeKey{Pane: "%7"}
-	if got := fake.keys(); len(got) != 1 || !proto.Equal(got[0], wantKey) {
-		t.Errorf("orreryd received keys %v, want [%v]", got, wantKey)
+	if got := fake.heldIDs(); !slices.Equal(got, []string{"step-7"}) {
+		t.Errorf("orreryd held steps %q, want [step-7]", got)
 	}
 
 	cancel()

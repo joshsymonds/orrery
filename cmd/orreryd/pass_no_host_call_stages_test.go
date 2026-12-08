@@ -79,7 +79,7 @@ func startStageRig(t *testing.T, seed func(t *testing.T, st *store.Store)) *pass
 	}
 	opts.fleet = controllerNodeFleet(t, st, passWiringController, opts, getenv)
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
-	host, err := startSessions(t.Context(), opts, passWiringController, st, &recordingRouter{}, nil, logger, getenv)
+	host, err := startSessions(t.Context(), opts, passWiringController, st, &recordingRouter{}, logger, getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

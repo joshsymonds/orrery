@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,10 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
+	"github.com/joshsymonds/orrery/internal/alertinbox/alertinboxtest"
+	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/orrery/internal/designnotice"
 	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/inapp"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
@@ -50,39 +54,16 @@ const (
 	notesClosure     = "step-closure"
 )
 
-// notesNever is the After and StoreAfter of the test Router: a timer that never fires, so the Router's waits end only
+// notesNever is the After and StoreAfter of the test Router and Inbox: a timer that never fires, so the waits end only
 // when the test ends them, and no real timer runs.
 func notesNever(time.Duration, func()) func() bool {
 	return func() bool { return true }
 }
 
-// notesDesk is the Router's desk. The owner is at it, so a notice about an epic shows on the desk rather than going away.
-type notesDesk struct{ at time.Time }
+// notesDesk is the Router's desk. It takes posts and reports no web input, so the owner is away from it.
+type notesDesk struct{}
 
-func (d notesDesk) Post(deskstream.Notice) {}
-
-func (d notesDesk) Desk() int64 { return d.at.Unix() }
-
-// notesPhone is the Router's phone. It records each push and each clear, so a test sees whether any reached it.
-type notesPhone struct {
-	mu       sync.Mutex
-	notified []notice.Key
-	seen     []notice.Key
-}
-
-func (p *notesPhone) Notify(
-	_ context.Context, key notice.Key, _ func(context.Context) (push.Notification, error), _ func(),
-) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.notified = append(p.notified, key)
-}
-
-func (p *notesPhone) Seen(_ context.Context, key notice.Key, _ int64) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.seen = append(p.seen, key)
-}
+func (notesDesk) Post(deskstream.Notice) {}
 
 // notesLog is the Router's notice log. It keeps each line the Router writes.
 type notesLog struct {
@@ -97,48 +78,20 @@ func (l *notesLog) Write(line route.Line) error {
 	return nil
 }
 
-// notesPages is the Router's pages. It keeps the notices shown, each under its key with what it shows.
-type notesPages struct {
-	mu    sync.Mutex
-	shown map[notice.Key]deskstream.Notice
-}
-
-func (p *notesPages) Show(key notice.Key, n deskstream.Notice) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.shown[key] = n
-}
-
-func (p *notesPages) End(key notice.Key) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	delete(p.shown, key)
-}
-
-// snapshot returns a copy of the notices the pages show now.
-func (p *notesPages) snapshot() map[notice.Key]deskstream.Notice {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	shown := make(map[notice.Key]deskstream.Notice, len(p.shown))
-	for key, n := range p.shown {
-		shown[key] = n
-	}
-	return shown
-}
-
-// notesFixture is a design notice pass over a real store, wired to a real Router whose history the engine's Notices
-// service lists. The clock is fixed: a test moves nothing in time, and no timer fires.
+// notesFixture is a design notice pass over a real store, wired to a real Router that raises each notice in a real
+// alert inbox on that store. The inbox's relay accepts every push. The inbox is also the notice history the tests list,
+// and the notices the pages show are its open alerts that are not quiet. The clock is fixed: a test moves nothing in
+// time, and no timer fires.
 type notesFixture struct {
-	t       *testing.T
-	path    string
-	store   *store.Store
-	router  *route.Router
-	pass    *designnotice.Pass
-	pages   *notesPages
-	phone   *notesPhone
-	log     *notesLog
-	notices *enginehost.PageNotices
-	now     time.Time
+	t      *testing.T
+	path   string
+	store  *store.Store
+	router *route.Router
+	inbox  *alertinbox.Inbox
+	relay  *alertinboxtest.Relay
+	pass   *designnotice.Pass
+	log    *notesLog
+	now    time.Time
 }
 
 // newNotesFixture returns a fixture over an empty store that holds the session of the design's working conversation and
@@ -158,9 +111,10 @@ func newNotesFixture(t *testing.T) *notesFixture {
 		}
 	})
 	f := &notesFixture{
-		t: t, path: path, store: st, pages: &notesPages{shown: make(map[notice.Key]deskstream.Notice)},
-		phone: &notesPhone{}, log: &notesLog{}, now: time.Unix(notesStart, 0),
+		t: t, path: path, store: st,
+		relay: alertinboxtest.NewRelay(), log: &notesLog{}, now: time.Unix(notesStart, 0),
 	}
+	f.relay.SetSubscriptions([]push.Subscription{{Endpoint: notesEndpoint}})
 	if err = st.ApplyEngine(ctx, []store.EngineOp{
 		store.EngineAdd{ID: notesSession, Dir: "/work/notes", State: "idle", Kind: store.KindEngine},
 	}, f.now); err != nil {
@@ -171,19 +125,43 @@ func newNotesFixture(t *testing.T) *notesFixture {
 	}); err != nil {
 		t.Fatalf("CreateDesign: %v", err)
 	}
+	f.inbox = alertinbox.New(alertinbox.Config{
+		Host: notesHost, Registry: clientinboxtest.NewRegistry(), Queue: clientinboxtest.NewQueue(),
+		Users: &clientinboxtest.Users{}, Store: st, Relay: f.relay, Now: f.clock, After: notesNever,
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	t.Cleanup(f.inbox.Close)
 	f.router = route.New(route.Config{
 		Host: notesHost, Now: f.clock, After: notesNever, StoreAfter: notesNever,
-		Desk:       notesDesk{at: f.now},
-		Phone:      f.phone,
-		Subscribed: func() (bool, error) { return true, nil },
-		Log:        f.log,
-		Pages:      f.pages,
+		Desk:  notesDesk{},
+		Log:   f.log,
+		Inbox: holdingInbox{inbox: f.inbox},
 	})
 	t.Cleanup(f.router.Close)
 	f.router.Attach(ctx, st)
 	f.pass = designnotice.NewPass(designnotice.Config{Store: st, Router: f.router, Now: f.clock})
-	f.notices = enginehost.NewPageNotices(inapp.NewHub(), f.router, f.router, f.clock)
 	return f
+}
+
+// notesEndpoint is the push endpoint the fixture's relay is subscribed to, so each alert is pushed to it.
+const notesEndpoint = "https://push.example/synthetic-notes"
+
+// holdingInbox is the InboxSink of the fixture's Router: the fixture's alert inbox, with each raise's settled call not
+// run. Once the inbox has settled an alert, the Router deletes the notice's row, and the design pass finds a notice by
+// its row to end it when its cause goes. A phone that never reports its publish left the row stored, so the raise here
+// does the same.
+type holdingInbox struct {
+	inbox *alertinbox.Inbox
+}
+
+// Raise raises a in the inbox, and drops settled, so the notice's row stays stored.
+func (h holdingInbox) Raise(ctx context.Context, a alertinbox.Alert, _ func()) error {
+	return h.inbox.Raise(ctx, a, func() {})
+}
+
+// SeenKey records that the owner saw the notices of key at at.
+func (h holdingInbox) SeenKey(ctx context.Context, key notice.Key, at int64) {
+	h.inbox.SeenKey(ctx, key, at)
 }
 
 // clock returns the fixture's fixed time.
@@ -191,11 +169,13 @@ func (f *notesFixture) clock() time.Time {
 	return f.now
 }
 
-// once makes one pass and waits until the Router has routed what the pass gave it.
+// once makes one pass and waits until the Router has routed what the pass gave it, and the inbox has published each
+// push it started.
 func (f *notesFixture) once() {
 	f.t.Helper()
 	f.pass.Once(f.t.Context())
 	f.router.Wait()
+	f.inbox.Wait()
 }
 
 // apply applies ops to the store in one engine write.
@@ -371,7 +351,7 @@ func (f *notesFixture) seedAllFive() {
 	f.heldEpic(notesHeld)
 }
 
-// routeOwnEpicNotice routes a notice about the epic key, as the planner's own epic notice is, at the desk, and waits.
+// routeOwnEpicNotice raises a notice about the epic key, as the planner's own epic notice is, and waits.
 func (f *notesFixture) routeOwnEpicNotice(key notice.Key) {
 	f.t.Helper()
 	f.router.Notify(f.t.Context(), route.Notice{
@@ -400,27 +380,76 @@ func (f *notesFixture) eventSeq(kind, text string) int64 {
 	return 0
 }
 
-// listed returns the notice history the engine's Notices service lists.
+// listed returns the notice history the store holds timed within the 14 days before the fixture's clock, newest first.
 func (f *notesFixture) listed() []store.NoticeHistoryRow {
 	f.t.Helper()
-	rows, err := f.notices.List(f.t.Context())
+	rows, err := f.store.NoticeHistory(f.t.Context(), f.now.Add(-store.EventRetention).Unix())
 	if err != nil {
-		f.t.Fatalf("List: %v", err)
+		f.t.Fatalf("NoticeHistory: %v", err)
 	}
 	return rows
 }
 
-// requireShown fails the test unless the pages show exactly the notices under keys.
+// requireShown fails the test unless the inbox's List shows exactly the notices under keys: its open alerts that are not
+// quiet, each under its key.
 func (f *notesFixture) requireShown(keys ...notice.Key) {
 	f.t.Helper()
-	shown := f.pages.snapshot()
+	shown := f.listedShown()
 	for _, key := range keys {
-		if _, ok := shown[key]; !ok {
-			f.t.Fatalf("pages do not show %+v; they show %+v", key, shown)
+		if !shown[key] {
+			f.t.Fatalf("the inbox's List does not show %+v; it shows %+v", key, shown)
 		}
 	}
 	if len(shown) != len(keys) {
-		f.t.Fatalf("pages show %d notices, want %d: %+v", len(shown), len(keys), shown)
+		f.t.Fatalf("the inbox's List shows %d notices, want %d: %+v", len(shown), len(keys), shown)
+	}
+}
+
+// listedShown returns the keys of the open alerts the inbox's List answers, other than the quiet ones.
+func (f *notesFixture) listedShown() map[notice.Key]bool {
+	f.t.Helper()
+	listed, err := f.inbox.List(f.t.Context(), clientinbox.Caller{}, &orreryv1.InboxListRequest{})
+	if err != nil {
+		f.t.Fatalf("List: %v", err)
+	}
+	shown := map[notice.Key]bool{}
+	for _, a := range listed.GetAlerts() {
+		if a.GetQuiet() {
+			continue
+		}
+		row, err := f.store.Alert(f.t.Context(), a.GetId())
+		if err != nil {
+			f.t.Fatalf("Alert %s: %v", a.GetId(), err)
+		}
+		shown[notice.Key(row.Key)] = true
+	}
+	return shown
+}
+
+// openAlert returns the one open alert under key, and fails the test unless there is exactly one.
+func (f *notesFixture) openAlert(key notice.Key) store.AlertRow {
+	f.t.Helper()
+	open, err := f.store.OpenAlerts(f.t.Context())
+	if err != nil {
+		f.t.Fatalf("OpenAlerts: %v", err)
+	}
+	var found []store.AlertRow
+	for _, row := range open {
+		if notice.Key(row.Key) == key {
+			found = append(found, row)
+		}
+	}
+	if len(found) != 1 {
+		f.t.Fatalf("open alerts under %+v = %d, want 1", key, len(found))
+	}
+	return found[0]
+}
+
+// designKeyOf returns the design key a push or clear names, with its host left out.
+func designKeyOf(c push.Clear) notice.Key {
+	return notice.Key{
+		Design: c.Design, DesignEpic: c.DesignEpic, DesignContract: c.DesignContract,
+		DesignQuestion: c.DesignQuestion, DesignStep: c.DesignStep,
 	}
 }
 
@@ -522,20 +551,19 @@ func TestDesignNoticesEachEventRaisesOneNoticeInItsState(t *testing.T) {
 			t.Fatalf("state under %+v = %q, want %q", w.key, got, w.state)
 		}
 	}
-	shown := f.pages.snapshot()
-	if len(shown) != len(want) {
-		t.Fatalf("pages show %d notices, want %d", len(shown), len(want))
+	f.requireShown(notesQuestionKey(1), notesStepKey(notesDiscovery), notesContractKey(notesProposed),
+		notesEpicKey(notesHeld))
+	if released := f.openAlert(notesEpicKey(notesReleased)); !released.Quiet || released.State != "done" {
+		t.Fatalf("release alert = %+v, want done and quiet", released)
 	}
-	if released := shown[notesEpicKey(notesReleased)]; !released.Quiet || released.State != "done" {
-		t.Fatalf("release shown = %+v, want done and quiet", released)
-	}
-	if waiting := shown[notesQuestionKey(1)]; waiting.Quiet {
-		t.Fatalf("question shown = %+v, want not quiet", waiting)
+	if waiting := f.openAlert(notesQuestionKey(1)); waiting.Quiet {
+		t.Fatalf("question alert = %+v, want not quiet", waiting)
 	}
 }
 
-// TestDesignNoticesTwoQuestionsAndReleaseShowTogether checks that two open questions and a release on one design show
-// together, and that answering one question clears its notice and leaves the other question's and the release's.
+// TestDesignNoticesTwoQuestionsAndReleaseShowTogether checks that two open questions on one design show together, and
+// that the release on it is an open quiet alert, which the pages do not show. Answering one question clears its notice
+// and leaves the other question's notice and the release's alert open.
 func TestDesignNoticesTwoQuestionsAndReleaseShowTogether(t *testing.T) {
 	t.Parallel()
 	f := newNotesFixture(t)
@@ -544,11 +572,17 @@ func TestDesignNoticesTwoQuestionsAndReleaseShowTogether(t *testing.T) {
 	f.releasedContract(notesReleased)
 
 	f.once()
-	f.requireShown(notesQuestionKey(first), notesQuestionKey(second), notesEpicKey(notesReleased))
+	f.requireShown(notesQuestionKey(first), notesQuestionKey(second))
+	if released := f.openAlert(notesEpicKey(notesReleased)); !released.Quiet {
+		t.Fatalf("release alert = %+v, want quiet", released)
+	}
 
 	f.answer(first)
 	f.once()
-	f.requireShown(notesQuestionKey(second), notesEpicKey(notesReleased))
+	f.requireShown(notesQuestionKey(second))
+	if released := f.openAlert(notesEpicKey(notesReleased)); !released.Quiet {
+		t.Fatalf("release alert after the answer = %+v, want quiet", released)
+	}
 }
 
 // TestDesignNoticesSteelmanClearsWhenNoFindingIsOpen checks that the steelman notice of a discovery return and of a
@@ -634,7 +668,7 @@ func TestDesignNoticesCannotStartClearsWhenEpicStartsOrIsClosed(t *testing.T) {
 	f.requireShown()
 }
 
-// TestDesignNoticesListServesDesignPartAndAskingMessage checks that the Notices service lists each design notice under
+// TestDesignNoticesListServesDesignPartAndAskingMessage checks that the notice history lists each design notice under
 // its design key, with the design's part of it, and that the question and the proposed contract carry the message that
 // asks them, while the other notices carry none.
 func TestDesignNoticesListServesDesignPartAndAskingMessage(t *testing.T) {
@@ -663,11 +697,10 @@ func TestDesignNoticesListServesDesignPartAndAskingMessage(t *testing.T) {
 	}
 }
 
-// TestDesignNoticesKeysSetNoEngineFieldAndPhoneClearsSeen checks that a design notice's key sets only its design and one
-// design part, so no pane, session, epic or alert field, that no line the Router writes names one of those fields, that
-// the phone is pushed none of the five while they are at the desk, and that the phone is cleared of each one the owner
-// sees.
-func TestDesignNoticesKeysSetNoEngineFieldAndPhoneClearsSeen(t *testing.T) {
+// TestDesignNoticesKeysSetNoEngineFieldAndClearOnSeen checks that a design notice's key sets only its design and one
+// design part, so no pane, session, epic or alert field, that no line the Router writes names one of those fields, and
+// that the inbox's relay is sent a clear of each of the five design notices the owner sees.
+func TestDesignNoticesKeysSetNoEngineFieldAndClearOnSeen(t *testing.T) {
 	t.Parallel()
 	f := newNotesFixture(t)
 	f.seedAllFive()
@@ -697,30 +730,25 @@ func TestDesignNoticesKeysSetNoEngineFieldAndPhoneClearsSeen(t *testing.T) {
 		}
 	}
 	f.log.mu.Unlock()
-	f.phone.mu.Lock()
-	notified := len(f.phone.notified)
-	f.phone.mu.Unlock()
-	if notified != 0 {
-		t.Fatalf("phone notified %d pushes while the notices are at the desk, want none before they escalate", notified)
-	}
 	for _, row := range rows {
 		f.router.Seen(t.Context(), notice.Key(row.Key), f.now.Unix())
 	}
-	f.phone.mu.Lock()
-	defer f.phone.mu.Unlock()
-	if len(f.phone.seen) != len(rows) {
-		t.Fatalf("phone cleared %+v, want a clear for each of the %d design notices", f.phone.seen, len(rows))
+	clears := f.relay.Clears()
+	if len(clears) != len(rows) {
+		t.Fatalf("clears sent = %+v, want a clear for each of the %d design notices", clears, len(rows))
 	}
 	for _, row := range rows {
-		if !slices.Contains(f.phone.seen, notice.Key(row.Key)) {
-			t.Fatalf("phone cleared %+v, want the clear of %+v", f.phone.seen, row.Key)
+		if !slices.ContainsFunc(clears, func(c alertinboxtest.ClearAttempt) bool {
+			return designKeyOf(c.Clear) == notice.Key(row.Key)
+		}) {
+			t.Fatalf("clears sent = %+v, want the clear of %+v", clears, row.Key)
 		}
 	}
 }
 
 // TestDesignNoticesClearLeavesTheEpicsOwnNotice checks that the design notice of a held epic that cannot start clears
-// when the epic starts, and that the epic's own notice, keyed by the epic alone, is left showing. The phone is cleared of
-// the design notice alone.
+// when the epic starts, and that the epic's own notice, keyed by the epic alone, is left showing. The relay is sent the
+// clear of the design notice alone.
 func TestDesignNoticesClearLeavesTheEpicsOwnNotice(t *testing.T) {
 	t.Parallel()
 	f := newNotesFixture(t)
@@ -735,9 +763,9 @@ func TestDesignNoticesClearLeavesTheEpicsOwnNotice(t *testing.T) {
 	f.startEpic(notesStarts)
 	f.once()
 	f.requireShown(own)
-	f.phone.mu.Lock()
-	defer f.phone.mu.Unlock()
-	if want := []notice.Key{notesEpicKey(notesStarts)}; !slices.Equal(f.phone.seen, want) {
-		t.Fatalf("phone cleared %+v, want %+v: the design notice's clear and not the epic's own", f.phone.seen, want)
+	clears := f.relay.Clears()
+	if len(clears) != 1 || designKeyOf(clears[0].Clear) != notesEpicKey(notesStarts) {
+		t.Fatalf("clears sent = %+v, want the one clear of the design notice %+v and not the epic's own",
+			clears, notesEpicKey(notesStarts))
 	}
 }
