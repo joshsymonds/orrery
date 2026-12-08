@@ -164,7 +164,9 @@ func TestPlannerAfterReleaseBatchCapturesNothingForAMarkedRequirement(t *testing
 // only when it is unmarked, so a plan that leaves a marked one unclaimed is complete.
 func TestPlannerAfterReleaseUnbuiltLeavesAMarkedRequirementUnnamed(t *testing.T) {
 	t.Parallel()
-	marked := kinds.Rows{Epic: store.EpicRow{Requirements: []store.EpicRequirement{afterReleaseRequirement("R2", true)}}}
+	marked := kinds.Rows{Epic: store.EpicRow{
+		Requirements: []store.EpicRequirement{afterReleaseRequirement("R2", true)},
+	}}
 	if got := kinds.Unbuilt(marked); got != nil {
 		t.Errorf("Unbuilt of a marked unclaimed Requirement = %q, want none", got)
 	}
