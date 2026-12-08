@@ -61,8 +61,10 @@ type closeEnd struct {
 // notice of their own close and the steerer is still sent each. Its running turn ends free, which never counts toward a
 // park, and the triggers it claimed return to pending. Every pending trigger of the epic is then consumed when its closed
 // phase is set, as a write that sets any final phase consumes them (setEpicPhase), so the planner has nothing to claim.
-// Its running node runs end and its due resumes close, and its standing wait, if it holds one, ends. An evidence
-// amendment of the epic that is checking is refused, with the planner action that asked for it, and one that is
+// Its running node runs end and its due resumes close, and its standing wait, if it holds one, ends. A verifying epic's
+// verifying ends the same way: the closed phase replaces verifying, so the epic is never served as verifying, and the
+// close appends no verified event. An evidence amendment of the epic that is checking is refused, with the planner
+// action that asked for it, and one that is
 // capturing, whose item is applied already, is applied. A planner close also adds one tell, which says the epic is
 // closed and is the ending the owner is told; an owner close adds no such tell.
 //

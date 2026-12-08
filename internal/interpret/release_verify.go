@@ -60,7 +60,8 @@ func (r *Runner) failAfterRelease(
 
 // recordAfterRelease records the after-release check act names once its evidence run has ended: the run's verdict is the
 // check's, and the record keeps the run's id as the evidence it ran. A run that did not pass is recorded failed with the
-// reason afterReleaseReason gives, and the release stops on it at its next decision.
+// reason afterReleaseReason gives. One whose judge ruled it cannot be told yet keeps that verdict as its end
+// (store.ReleaseEndUndetermined), so the release verifies at its next decision rather than stops (verifyRelease).
 func (r *Runner) recordAfterRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	run, err := afterReleaseRun(act, at)
 	if err != nil {
@@ -71,10 +72,29 @@ func (r *Runner) recordAfterRelease(ctx context.Context, epic store.EpicRow, act
 		return fmt.Errorf("read after-release check %s of epic %s: %w", run.Step, epic.ID, err)
 	}
 	run.Evidence, run.Passed, run.Reason = ran.ID, ran.Passed, afterReleaseReason(ran)
+	if undeterminedCheck(ran) {
+		run.End = store.ReleaseEndUndetermined
+	}
 	if err = r.store.RecordRelease(ctx, epic.ID, run); err != nil {
 		return fmt.Errorf("record after-release check %s of epic %s: %w", run.Step, epic.ID, err)
 	}
 	return nil
+}
+
+// verifyRelease moves epic to verifying for the after-release check act's run recorded undetermined, with act's output as
+// the judge's reason (store.VerifyRelease). A repeat changes nothing, since the epic is then verifying already.
+func (r *Runner) verifyRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+	if err := r.store.VerifyRelease(ctx, epic.ID, act.Run.Attempt, act.Output, at); err != nil {
+		return fmt.Errorf("verify release of epic %s: %w", epic.ID, err)
+	}
+	return nil
+}
+
+// undeterminedCheck reports whether the after-release check whose evidence run is ran was ruled by its judge as one that
+// cannot be told yet: its capture ran, it did not pass, and its verdict is undetermined. It is the case afterReleaseReason
+// names as undetermined.
+func undeterminedCheck(ran store.EvidenceRun) bool {
+	return !ran.Passed && ran.NotCaptured == "" && ran.Verdict == evidence.VerdictUndetermined
 }
 
 // afterReleaseRun returns the after-release record act's items name, at act's attempt and at the time at, with its

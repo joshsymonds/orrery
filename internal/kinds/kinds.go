@@ -177,6 +177,7 @@ const (
 	phaseReleased      = "released"
 	phaseDone          = "done"
 	phaseStopped       = "stopped"
+	phaseVerifying     = "verifying"
 	// taskFailed is the status of a task that failed, which a build waiting on it reads as lost.
 	taskFailed = "failed"
 	// taskGap is the status of a task that ended its ladder as a gap and still holds the Requirements it claims.
@@ -400,11 +401,12 @@ func composedSeqs(result string) ([]int64, error) {
 	return seqs, nil
 }
 
-// Ended reports whether phase is a phase an epic ends in: the ended phases, and the closed phases a close ends an epic
-// in. Every other phase, the empty one included, is not ended.
+// Ended reports whether phase is a phase an epic ends in: the ended phases, verifying, a landed release that is read again
+// rather than worked on, and the closed phases a close ends an epic in. Every other phase, the empty one included, is not
+// ended.
 func Ended(phase string) bool {
 	switch phase {
-	case phaseClean, phaseEndedWithGaps, phaseReleased, phaseDone, phaseStopped:
+	case phaseClean, phaseEndedWithGaps, phaseReleased, phaseDone, phaseStopped, phaseVerifying:
 		return true
 	}
 	return store.IsClosedPhase(phase)

@@ -48,7 +48,8 @@ type releaseResume struct {
 	unfinished int64
 }
 
-// resumeRelease releases epic in the caller's write, as ReleaseEpic does, for maker.
+// resumeRelease releases epic in the caller's write, as ReleaseEpic does, for maker. A verifying epic reads its checks
+// again (resumeVerifying).
 func resumeRelease(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, maker Maker, at time.Time,
 ) error {
@@ -59,19 +60,25 @@ func resumeRelease(
 	if head.Phase == phaseEndedWithGaps {
 		return releaseEndedWithGaps(ctx, queries, head.ID, maker, at)
 	}
+	if head.Phase == PhaseVerifying {
+		return resumeVerifying(ctx, queries, head, at)
+	}
 	return resumeStoppedRelease(ctx, queries, head, at)
 }
 
 // resumeReleaseByPlanner resumes the stopped release of epic for a planner's resume_release action, in the caller's
-// write. It runs only for an epic in phase stopped whose owner did not stop the release at the attempt of its parked
-// release node run: a release the owner stopped stays with the owner, and is refused. It refuses a release whose judge
-// stopped it with a verdict at that attempt (judgeVerdictAt): the planner grades its own epic, so it does not overrule
-// its judge, and the refusal sends it to ask the steerer, who resumes the release through ReleaseEpic. Otherwise it
-// resumes the release as ReleaseEpic does.
+// write. A verifying epic reads its checks again (resumeVerifying). It runs only for an epic in phase stopped whose owner
+// did not stop the release at the attempt of its parked release node run: a release the owner stopped stays with the
+// owner, and is refused. It refuses a release whose judge stopped it with a verdict at that attempt (judgeVerdictAt): the
+// planner grades its own epic, so it does not overrule its judge, and the refusal sends it to ask the steerer, who resumes
+// the release through ReleaseEpic. Otherwise it resumes the release as ReleaseEpic does.
 func resumeReleaseByPlanner(ctx context.Context, queries *sqlcgen.Queries, epic string, at time.Time) error {
 	head, err := epicHead(ctx, queries, epic)
 	if err != nil {
 		return err
+	}
+	if head.Phase == PhaseVerifying {
+		return resumeVerifying(ctx, queries, head, at)
 	}
 	if head.Phase != PhaseStopped {
 		return RefusalError(fmt.Sprintf("epic %s is not stopped", epic))
@@ -138,6 +145,38 @@ func resumeStoppedRelease(ctx context.Context, queries *sqlcgen.Queries, head sq
 		return fmt.Errorf("move epic %s to releasing: %w", epic, err)
 	}
 	return insertTell(ctx, queries, epic, resumedReleaseText(resume.steps, resume.unfinished), at)
+}
+
+// resumeVerifying reads the checks of the verifying release of head again, in the caller's write. Its running release node
+// run moves to its next attempt, which reads every after-release check afresh, since a check is keyed by its attempt
+// (afterReleaseCheck), and epic moves back to releasing. As a new attempt does, the release keeps its candidate and the
+// steps it passed, and its judge runs again. No tell is added: the planner or the owner asked for the read, and the
+// release's next decision says what it found.
+func resumeVerifying(ctx context.Context, queries *sqlcgen.Queries, head sqlcgen.Epic, at time.Time) error {
+	run, err := runningReleaseRun(ctx, queries, head.ID)
+	if err != nil {
+		return err
+	}
+	if _, err = queries.NextEpicNodeRunAttempt(ctx, sqlcgen.NextEpicNodeRunAttemptParams{
+		Epic: head.ID, Path: run.Path, Attempt: run.Attempt,
+	}); err != nil {
+		return fmt.Errorf("move node run %s of epic %s to its next attempt: %w", run.Path, head.ID, err)
+	}
+	return setEpicPhase(ctx, queries, head.ID, PhaseReleasing, at)
+}
+
+// runningReleaseRun returns the running release node run of epic, or a RefusalError when it has none.
+func runningReleaseRun(ctx context.Context, queries *sqlcgen.Queries, epic string) (NodeRun, error) {
+	runs, err := readNodeRuns(ctx, queries, epic)
+	if err != nil {
+		return NodeRun{}, err
+	}
+	for _, run := range runs {
+		if run.Kind == releaseKind && run.State == NodeRunning {
+			return run, nil
+		}
+	}
+	return NodeRun{}, RefusalError(fmt.Sprintf("epic %s has no running release run", epic))
 }
 
 // releaseEndedWithGaps releases epic, which ended with gaps, in the caller's write: it records maker's decision,
