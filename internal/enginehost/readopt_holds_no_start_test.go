@@ -27,11 +27,19 @@ type withheldState struct {
 	texts      int
 }
 
-// snapshotWithheld reads the withheldState of ids on rig.
+// snapshotWithheld reads the withheldState of ids on rig. The reason a wait records (see AwaitingHolderReason) is left out of the rows, since
+// a session that waits records it, and nothing else about its row changes.
 func snapshotWithheld(t *testing.T, rig unreachableRig, ids ...string) withheldState {
 	t.Helper()
+	rows := engineRowsOf(t, rig.s, ids...)
+	for id, row := range rows {
+		if IsAwaitingHolderReason(row.Reason) {
+			row.Reason = ""
+			rows[id] = row
+		}
+	}
 	state := withheldState{
-		rows:       engineRowsOf(t, rig.s, ids...),
+		rows:       rows,
 		deliveries: make(map[string]int, len(withheldKinds())),
 		texts:      countRows(t, rig.path, "engine_text"),
 	}

@@ -680,6 +680,8 @@ type adoption struct {
 	timer      *time.Timer
 	heldCh     chan struct{}
 	doneCh     chan struct{}
+	// left closes once the re-adoption has ended and is no longer held as waiting (see leaveAttachWait).
+	left chan struct{}
 
 	mu        sync.Mutex
 	held      bool
@@ -687,12 +689,21 @@ type adoption struct {
 	process   holderhost.Process
 	readopted bool
 	drained   bool
+
+	// handoff guards sealed, stopped and settling. sealed is set once the re-adoption has read the prompts its session is owed (see
+	// sealPrompts), after which no prompt is queued for the session (see queueWaiting). stopped is set while Stop ends the holder of a
+	// waiting session (see stopWaiting), so the re-adoption settles nothing. settling is set once the re-adoption has returned and begins to
+	// settle its session (see adopt), so the session is no longer waited for, and Stop waits for the settle instead of ending the holder.
+	handoff  sync.Mutex
+	sealed   bool
+	stopped  bool
+	settling bool
 }
 
 // newAdoption returns the adoption of session id, and the ctx its re-adoption runs under. That ctx is cancelled when parent ends, until
 // the re-adoption is held. It keeps parent's values and not its cancellation, since a held re-adoption outlives the call that starts it.
 func newAdoption(parent context.Context, id string) (*adoption, context.Context) {
-	ado := &adoption{id: id, heldCh: make(chan struct{}), doneCh: make(chan struct{})}
+	ado := &adoption{id: id, heldCh: make(chan struct{}), doneCh: make(chan struct{}), left: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	ado.cancel = cancel
 	ado.stopParent = context.AfterFunc(parent, cancel)
@@ -712,10 +723,19 @@ func (m *Manager) adopt(parent, ctx context.Context, ado *adoption, row store.En
 	ado.mu.Unlock()
 	switch {
 	case !held:
+		// No wait was held, so none records a reason now. A reason an earlier manager stored for a wait it ended is cleared here, so the
+		// session that re-adopts without waiting does not list that wait (see recordWait).
+		m.clearWait(context.WithoutCancel(parent), row.ID)
 		ado.finish(m.readoptOutcome(parent, row, err))
 	case m.checkOpen() != nil:
 		ado.finish(false, false)
+	case !ado.beginSettle():
+		// Stop ends the holder and records the session stopped (see stopWaiting), so nothing settles here.
+		m.clearWait(context.WithoutCancel(parent), row.ID)
+		ado.finish(false, false)
 	default:
+		// The wait's reason is cleared before the session settles, so the settle's own reason, if it stores one, is what the row keeps.
+		m.clearWait(context.WithoutCancel(parent), row.ID)
 		m.settleHeld(context.WithoutCancel(parent), ado, row, listed, err)
 	}
 	ado.cancel()
@@ -830,23 +850,33 @@ func processWait(process holderhost.Process) (hostexec.AttachWait, <-chan struct
 
 // attached records process as the process of ado, which readopt has attached, and watches its attach wait when it reports one (see
 // watchWait).
-func (m *Manager) attached(ado *adoption, process holderhost.Process) {
+func (m *Manager) attached(ctx context.Context, ado *adoption, process holderhost.Process) {
 	ado.mu.Lock()
 	ado.process = process
 	ado.mu.Unlock()
 	if waiter, ok := process.(hostexec.AttachWaiter); ok {
-		go m.watchWait(ado, waiter)
+		go m.watchWait(ctx, ado, waiter)
 	}
 }
 
-// watchWait holds ado once waiter reports an attach wait (see holdAdoption), and ends once ado has settled. A process that reports no wait,
-// or whose follow has settled, reports none, so it is only waited for until ado settles.
-func (m *Manager) watchWait(ado *adoption, waiter hostexec.AttachWaiter) {
+// watchWait holds ado once waiter reports an attach wait (see holdAdoption), and records the wait as its session's reason, since the wait's
+// start (see recordWait). When the holder answers, the wait ends and its reason is cleared (see clearWait). It ends once ado has settled. A
+// process that reports no wait, or whose follow has settled, reports none, so it is only waited for until ado settles. Its writes keep ctx's
+// values, not its cancellation, since a held re-adoption outlives the call that starts it.
+func (m *Manager) watchWait(ctx context.Context, ado *adoption, waiter hostexec.AttachWaiter) {
+	ctx = context.WithoutCancel(ctx)
+	waiting := false
 	for {
 		wait, changed := waiter.AttachWait()
-		if wait.Waiting {
-			m.holdAdoption(ado)
-			return
+		switch {
+		case wait.Waiting && !waiting:
+			waiting = true
+			if m.holdAdoption(ado) {
+				m.recordWait(ctx, ado, wait.Since)
+			}
+		case !wait.Waiting && waiting:
+			waiting = false
+			m.clearWait(ctx, ado.id)
 		}
 		select {
 		case <-changed:
@@ -859,12 +889,15 @@ func (m *Manager) watchWait(ado *adoption, waiter hostexec.AttachWaiter) {
 // holdAdoption holds ado, which is not yet settled, as waiting for its holder's answer: it has reported an attach wait, or it has not
 // settled by the end of clearTimeout (see readoptHolder). Its session is then held (see awaitingAttach) until ado settles, and its re-adoption
 // runs with no deadline: a cancel of the caller's ctx no longer reaches it. A hold made once Close has begun is cancelled at once, since Close
-// ends each waiting re-adoption. Nothing is held once ado has returned from readopt.
-func (m *Manager) holdAdoption(ado *adoption) {
+// ends each waiting re-adoption. Nothing is held once ado has returned from readopt. It reports whether ado is held when it returns.
+func (m *Manager) holdAdoption(ado *adoption) bool {
 	ado.mu.Lock()
 	defer ado.mu.Unlock()
-	if ado.held || ado.returned {
-		return
+	if ado.returned {
+		return false
+	}
+	if ado.held {
+		return true
 	}
 	ado.held = true
 	ado.timer.Stop()
@@ -879,6 +912,95 @@ func (m *Manager) holdAdoption(ado *adoption) {
 	if closing {
 		ado.cancel()
 	}
+	return true
+}
+
+// recordWait stores the reason of ado's session, that its re-adoption waits for its holder's answer since since (see AwaitingHolderReason).
+// Only the reason is written, so the session keeps its state. It is written under ado's handoff, and only while the re-adoption has not
+// begun to settle its session or Stop has not begun on it, so the write lands before adopt clears the reason (see clearWait) and never
+// after it.
+func (m *Manager) recordWait(ctx context.Context, ado *adoption, since time.Time) {
+	ado.handoff.Lock()
+	defer ado.handoff.Unlock()
+	if ado.settling || ado.stopped {
+		return
+	}
+	m.setReason(ctx, ado.id, AwaitingHolderReason(since))
+}
+
+// clearWait clears the reason that recordWait stored for session id, once its wait has ended. A reason that is not a wait's is left as it
+// is, since a settle of the session may have stored one.
+func (m *Manager) clearWait(ctx context.Context, id string) {
+	if m.closing() {
+		return
+	}
+	row, err := m.store.EngineSession(ctx, id)
+	if err != nil {
+		if !errors.Is(err, store.ErrNoEngineSession) {
+			m.logger.WarnContext(ctx, "read session reason", "session", id, "err", err)
+		}
+		return
+	}
+	if IsAwaitingHolderReason(row.Reason) {
+		m.setReason(ctx, id, "")
+	}
+}
+
+// setReason stores reason as the reason of session id, or clears the reason when it is "", and returns once it is stored. It writes nothing
+// once the manager has closed, since Close records nothing for a waiting re-adoption (see Close). A failed write is logged.
+func (m *Manager) setReason(ctx context.Context, id, reason string) {
+	if m.closing() {
+		return
+	}
+	changes := store.EngineChanges{Reason: &reason}
+	if err := m.writer.Commit(ctx, id, store.EngineSet{ID: id, Changes: changes}); err != nil {
+		m.logger.WarnContext(ctx, "record session reason", "session", id, "err", err)
+	}
+}
+
+// closing reports whether Close has begun.
+func (m *Manager) closing() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.closed
+}
+
+// beginStop marks that Stop ends the holder of ado's session (see stopWaiting). It reports false, marking nothing, once the re-adoption
+// has begun to settle its session, since the session is then settled and not waited for.
+func (ado *adoption) beginStop() bool {
+	ado.handoff.Lock()
+	defer ado.handoff.Unlock()
+	if ado.settling {
+		return false
+	}
+	ado.stopped = true
+	return true
+}
+
+// setStopped clears the mark beginStop set, when the holder could not be ended, so the re-adoption settles its session as it would.
+func (ado *adoption) setStopped(stopped bool) {
+	ado.handoff.Lock()
+	defer ado.handoff.Unlock()
+	ado.stopped = stopped
+}
+
+// beginSettle marks that the re-adoption settles its session (see adopt). It reports false, marking nothing, once Stop has begun ending the
+// holder, which then settles nothing.
+func (ado *adoption) beginSettle() bool {
+	ado.handoff.Lock()
+	defer ado.handoff.Unlock()
+	if ado.stopped {
+		return false
+	}
+	ado.settling = true
+	return true
+}
+
+// isSettling reports whether the re-adoption has begun to settle its session (see beginSettle).
+func (ado *adoption) isSettling() bool {
+	ado.handoff.Lock()
+	defer ado.handoff.Unlock()
+	return ado.settling
 }
 
 // attachWaitsLocked returns the re-adoptions that wait for their holders' answers. The caller holds m.mu.
@@ -899,13 +1021,75 @@ func (m *Manager) awaitingAttach(id string) bool {
 	return waiting
 }
 
-// leaveAttachWait ends the waiting of ado, once ado has settled, so its session is no longer held as waiting.
+// leaveAttachWait ends the waiting of ado, once ado has settled, so its session is no longer held as waiting. It closes ado's left, which
+// a caller that waits on the session's holder waits for (see awaitEnded).
 func (m *Manager) leaveAttachWait(ado *adoption) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.attachWaits[ado.id] == ado {
 		delete(m.attachWaits, ado.id)
 	}
+	close(ado.left)
+}
+
+// stopWaiting stops session id, whose re-adoption ado waits for its holder's answer, as Stop stops a live session. A holder that holds its
+// lock and has not answered its attach gives no answer to a stop, so it is killed as a holder that gave no answer is (see killUnanswered),
+// and the re-adoption, which settles nothing once stopped, ends with the holder. A re-adoption that has begun to settle its session is
+// waited for instead, and the holder is not touched. Once the re-adoption has ended, a session that went live is stopped as a live one is,
+// and any other is recorded stopped, with its text and unsent prompts discarded, and its holder directory cleared (see recordStoppedWait).
+// A failed kill of the holder is returned with the wait unchanged, so the session still waits.
+//
+// lock is the host lock Stop holds for id. The re-adoption may need that lock to settle its session, so stopWaiting releases it while it
+// waits for the re-adoption to end, and takes it again before it records the session, so the caller's unlock still holds.
+func (m *Manager) stopWaiting(ctx context.Context, id string, ado *adoption, lock *sync.Mutex) error {
+	row, err := m.engineRow(ctx, id)
+	if err != nil {
+		return fmt.Errorf("stop session %s: %w", id, err)
+	}
+	place, err := m.hostOf(row)
+	if err != nil {
+		return fmt.Errorf("stop session %s: %w", id, err)
+	}
+	if ado.beginStop() {
+		killCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+		err = place.host.Kill(killCtx, id)
+		cancel()
+		if err != nil {
+			ado.setStopped(false)
+			return fmt.Errorf("kill holder of session %s: %w", id, err)
+		}
+	}
+	lock.Unlock()
+	<-ado.left
+	lock.Lock()
+	m.mu.Lock()
+	live := m.sessions[id]
+	m.mu.Unlock()
+	if live != nil {
+		return m.stopLive(ctx, live)
+	}
+	return m.recordStoppedWait(ctx, place, row)
+}
+
+// recordStoppedWait records the session of row stopped once its re-adoption has ended without settling it (see stopWaiting), with its
+// unfinished text removed and each prompt it has not sent discarded, as stopLive records a live session stopped. It then clears the holder
+// directory on its host, once the host is reachable, as clearStopped does.
+func (m *Manager) recordStoppedWait(ctx context.Context, place placedHost, row store.EngineRow) error {
+	stopped := stateStopped
+	ops := []store.EngineOp{
+		store.EngineTextClear{ID: row.ID}, store.EnginePromptsDiscard{ID: row.ID},
+		store.EngineSet{ID: row.ID, Changes: store.EngineChanges{State: &stopped}},
+	}
+	if err := m.writer.Commit(ctx, row.ID, ops...); err != nil {
+		return fmt.Errorf("stop session %s: record it stopped: %w", row.ID, err)
+	}
+	if row.Kind != store.KindStep {
+		m.changed(ctx, row.ID)
+	}
+	if hostReachable(place.host) {
+		m.clearHolder(context.WithoutCancel(ctx), place.host, row.ID)
+	}
+	return nil
 }
 
 // readoptOutcome settles the session of row once its re-adoption has returned err, and reports what readoptHolder reports. When the
@@ -1148,7 +1332,7 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 	if err != nil {
 		return fmt.Errorf("attach holder of session %s: %w", row.ID, err)
 	}
-	m.attached(ado, process)
+	m.attached(ctx, ado, process)
 	owed, err := m.owedPrompts(ctx, row.ID, written)
 	if err != nil {
 		return errors.Join(err, process.Detach())
@@ -1172,7 +1356,12 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 	rec.claudeSession = row.ClaudeSession
 	re := &readoption{
 		row: row, lines: lines, written: written, draining: draining, followed: !sp.step && !readsSpools(place.host),
-		process: process,
+		process: process, ado: ado,
+	}
+	// A session whose holder has not answered its attach is not registered until it answers: the wait is held (see watchWait), so the
+	// session is left as it is meanwhile, however little the replay needed of its holder.
+	if err = awaitAttached(ctx, process); err != nil {
+		return errors.Join(err, sess.Detach())
 	}
 	if _, err = m.register(ctx, sess, row.ID, row.Dir, sp, rec, re); err != nil {
 		if re.followed && followSettles(err) {
@@ -1189,6 +1378,23 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 		return errors.Join(registerErr(row.ID, process, err), sess.Detach())
 	}
 	return nil
+}
+
+// awaitAttached waits until process, a followed holder, has answered its attach, if it reports an attach wait (see hostexec.AttachWaiter).
+// A session is registered only once its holder answers, since its writes go to the holder. The wait is not bounded here: the re-adoption it
+// is part of is held while it lasts (see watchWait), so the caller is not held up by it. It returns an error wrapping ctx's when ctx ends first.
+func awaitAttached(ctx context.Context, process holderhost.Process) error {
+	for {
+		wait, changed := processWait(process)
+		if !wait.Waiting {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return fmt.Errorf("wait for the holder's answer: %w", ctx.Err())
+		}
+	}
 }
 
 // followSettles reports whether a register or a write that failed with err failed because its follow had settled: a write to

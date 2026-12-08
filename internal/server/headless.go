@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -163,11 +164,13 @@ func promptWords(prompt string) string {
 	return strings.Join(strings.Fields(prompt), " ")
 }
 
-// headlessSummary is the question while the session waits on one, else the reason of a failed, interrupted or lost
-// session, else its newest reply. It is cut to summaryRunes runes.
+// headlessSummary is the reason of a session whose re-adoption waits for its holder's answer, else the question while the session
+// waits on one, else the reason of a failed, interrupted or lost session, else its newest reply. It is cut to summaryRunes runes.
 func headlessSummary(row store.HeadlessRow) string {
 	summary := row.Reply
 	switch {
+	case enginehost.IsAwaitingHolderReason(row.Reason):
+		summary = row.Reason
 	case row.State == string(protocol.StateWaiting) && row.Question != "":
 		summary = row.Question
 	case (row.State == stateFailed || row.State == stateInterrupted || row.State == stateLost) && row.Reason != "":
