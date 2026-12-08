@@ -1,9 +1,17 @@
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { conversationAsk, type AskTarget } from "./askmodel";
 import type { createClients } from "./client";
 import type { Conversation } from "./conversation";
-import type { PickerRow, StartProposal } from "./gen/orrery/v1/orrery_pb";
+import { ReceiptState } from "./gen/orrery/v1/inbox_pb";
+import {
+  type PickerRow,
+  SayRequestSchema,
+  SendTextRequestSchema,
+  type StartProposal,
+} from "./gen/orrery/v1/orrery_pb";
+import { type OutboxBody, failureOf } from "./outbox";
 import type { Row } from "./rows";
 
 export type Clients = ReturnType<typeof createClients>;
@@ -119,20 +127,26 @@ export function decline(clients: Clients, target: AskTarget): Promise<string> {
 }
 
 // SendOutcome is what a send resolves with: queued when the host was not connected, so the text waits in its inbox to
-// land.
+// land, and id, the message id the send went under.
 export interface SendOutcome {
   queued: boolean;
+  id: string;
 }
 
-// send sends text to the row's Claude Code: SendText for a pane, Say for a session with the given prompt id. It
-// resolves the pane's SendTextResponse.queued, and false for a session's Say.
+// send sends text to the row's Claude Code through the outbox, under the prompt id as the message's id: a send_text to a
+// pane, and a say to a session that carries the prompt id too. It resolves queued from the receipt Send answers, and the
+// id the message went under. It rejects with the refusal Send answers, or with the failure a receipt Send answers as
+// failed names.
 export async function send(clients: Clients, row: Row, text: string, promptId: string): Promise<SendOutcome> {
-  if (row.kind === "pane") {
-    const reply = await clients.panes.sendText({ pane: row.id, host: row.host, text });
-    return { queued: reply.queued };
+  const body: OutboxBody =
+    row.kind === "pane"
+      ? { case: "sendText", value: create(SendTextRequestSchema, { pane: row.id, host: row.host, text }) }
+      : { case: "say", value: create(SayRequestSchema, { id: row.id, text, promptId }) };
+  const { id, receipt } = await clients.outbox.send(body, promptId);
+  if (receipt.state === ReceiptState.FAILED) {
+    throw failureOf(receipt);
   }
-  await clients.control.say({ id: row.id, text, promptId });
-  return { queued: false };
+  return { queued: receipt.queued, id };
 }
 
 // pullQueued takes back a pane's queued messages and resolves their text. A session stream carries no queue, so a

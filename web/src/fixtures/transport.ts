@@ -16,6 +16,12 @@ import {
 import { createClients } from "../client";
 import { Contracts } from "../gen/orrery/v1/contracts_pb";
 import { Epics, EpicsContinueResponseSchema, EpicsGetResponseSchema, Evidence, Steps } from "../gen/orrery/v1/epics_pb";
+import {
+  Inbox,
+  InboxSendResponseSchema,
+  MessageReceiptSchema,
+  ReceiptState,
+} from "../gen/orrery/v1/inbox_pb";
 import { Notices, NoticesListResponseSchema, NoticesWatchResponseSchema } from "../gen/orrery/v1/notice_pb";
 import {
   AskResponseSchema,
@@ -94,8 +100,8 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
     }
   };
 
-  // say answers Control.Say as the slices choose: absorbed when they set no say, and failed as a refusal or as a call
-  // with no answer when they set one.
+  // say answers a say the page sends through Inbox.Send as the slices choose: absorbed when they set no say, and failed as
+  // a refusal or as a call with no answer when they set one.
   const say = () => {
     if (slices.say === "refused") {
       throw new ConnectError("the session is not taking messages", Code.FailedPrecondition);
@@ -229,10 +235,6 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       list: () => panes,
       screen: refuse,
       conversation: refuse,
-      sendText: (request) => {
-        named(request);
-        return {};
-      },
       sendKeys: (request) => {
         named(request);
         return sendKeys(request.pane);
@@ -299,9 +301,29 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       shown: (request) => ({ rows: request.rows }),
     });
     router.service(Events, { watch: quiet });
+    // Inbox.Send carries the page's say and send-text messages to the fakes that answer them, as Control.Say and
+    // Panes.SendText did: a refusal fails the Send itself, so the page shows the same line, and an answer is a receipt in
+    // state sent, with nothing queued.
+    router.service(Inbox, {
+      send: (request, context) => {
+        const message = request.message;
+        if (message === undefined) {
+          throw new ConnectError("the send names no message", Code.InvalidArgument);
+        }
+        if (message.body.case === "say") {
+          say();
+        } else if (message.body.case === "sendText") {
+          named(message.body.value);
+        } else {
+          return refuse(request, context);
+        }
+        return create(InboxSendResponseSchema, {
+          receipt: create(MessageReceiptSchema, { id: message.id, state: ReceiptState.SENT }),
+        });
+      },
+    });
     router.service(Control, {
       start: () => ({ id: "fixture-new-session" }),
-      say,
       answer: absorb,
       interrupt: (request) => interrupt(request.id),
       stop: absorb,

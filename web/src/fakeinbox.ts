@@ -1,5 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError, type ConnectRouter, createRouterTransport, type Transport } from "@connectrpc/connect";
+import {
+  Code,
+  ConnectError,
+  type ConnectRouter,
+  createClient,
+  createRouterTransport,
+  type Transport,
+} from "@connectrpc/connect";
 
 import { createClients } from "./client";
 import type { ContractsAnswerRequest } from "./gen/orrery/v1/contracts_pb";
@@ -17,7 +24,7 @@ import {
   ReceiptState,
 } from "./gen/orrery/v1/inbox_pb";
 import type { AnswerRequest, SayRequest, SendKeysRequest, SendTextRequest } from "./gen/orrery/v1/orrery_pb";
-import { codeName, type OutboxBody } from "./outbox";
+import { codeName, createOutbox, type Outbox, type OutboxBody } from "./outbox";
 import { turn } from "./testwait";
 
 // Handler is the handler of one old call the fake carries a body to. It returns the call's response, which says it is
@@ -84,7 +91,7 @@ export class FakeInbox {
   private readonly handlers: FakeHandlers;
   private readonly manual: boolean;
   private target?: { take(item: InboxTakeResponse): void };
-  private refusal?: { error: ConnectError; meanwhile?: () => void };
+  private refusal?: { error: ConnectError; meanwhile?: () => void | Promise<void> };
   private readonly held = new Map<string, (queued: boolean) => void>();
   private takeSeq = 0n;
 
@@ -130,8 +137,9 @@ export class FakeInbox {
     return clients;
   }
 
-  // refuseNext refuses the next Send with error, after meanwhile has run. The refused message is still recorded.
-  refuseNext(error: ConnectError, meanwhile?: () => void): void {
+  // refuseNext refuses the next Send with error, after meanwhile has run and settled, so a test can hold the Send pending
+  // until it is refused. The refused message is still recorded.
+  refuseNext(error: ConnectError, meanwhile?: () => void | Promise<void>): void {
     this.refusal = { error, meanwhile };
   }
 
@@ -166,7 +174,7 @@ export class FakeInbox {
     if (this.refusal !== undefined) {
       const { error, meanwhile } = this.refusal;
       this.refusal = undefined;
-      meanwhile?.();
+      await meanwhile?.();
       throw error;
     }
     const outcome = await this.carry(this.callOf(body));
@@ -226,4 +234,14 @@ export class FakeInbox {
     this.held.delete(id);
     answer?.(queued);
   }
+}
+
+// outboxThrough makes the outbox that sends through fake, and attaches it so fake hands it the receipts. The messages reach
+// fake's Send in process, on a router of their own, so the page's other calls keep the transport they have. Each message
+// is composed at time 0, and its device_seq rises from 1.
+export function outboxThrough(fake: FakeInbox): Outbox {
+  const transport = createRouterTransport((router) => fake.register(router));
+  const outbox = createOutbox(createClient(Inbox, transport), null, { now: () => 0 });
+  fake.attach(outbox);
+  return outbox;
 }

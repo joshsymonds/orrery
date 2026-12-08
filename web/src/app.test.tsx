@@ -22,6 +22,7 @@ import {
   type EpicsGetResponse,
   EpicsGetResponseSchema,
 } from "./gen/orrery/v1/epics_pb";
+import type { ClientMessage } from "./gen/orrery/v1/inbox_pb";
 import { type HostStatusResponse, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
 import type { Viewing } from "./presence";
 import type { Row } from "./rows";
@@ -96,8 +97,13 @@ interface Call {
 class FakeServer {
   readonly calls: Call[] = [];
   // inbox takes the page's Inbox.Send messages. An epic answer is carried to epicAnswer, which refuses it as refuseNext
-  // queues for its path.
-  readonly inbox = new FakeInbox({ epics: { answer: () => this.epicAnswer() } });
+  // queues for its path. A say is carried to Control.Say and a send-text to Panes.SendText, and each answers at once,
+  // unless the test holds its path.
+  readonly inbox = new FakeInbox({
+    epics: { answer: () => this.epicAnswer() },
+    control: { say: () => this.carry(sayPath) },
+    panes: { sendText: () => this.carry(sendTextPath) },
+  });
   // failNext holds the unary paths whose next call the server refuses with a Connect error, once each.
   readonly failNext = new Set<string>();
   // refuseNext maps a unary path to the message its next call is refused with as failed_precondition, once each.
@@ -105,7 +111,8 @@ class FakeServer {
   // replies queues the bodies a unary path answers with, one per call in order. A path with none queued answers as
   // it did.
   readonly replies = new Map<string, object[]>();
-  // holds maps a unary path to the gate its next call waits on, once: the call answers only after the gate opens.
+  // holds maps a path to the gate its next call waits on, once: the call answers only after the gate opens. A say or a
+  // send-text the inbox carries waits on the gate of its path the same way.
   readonly holds = new Map<string, Promise<void>>();
   // seen is the page the seen watch reads: the test emits its input, sets its focus, and advances its clock.
   readonly seen = fakeSeen();
@@ -162,6 +169,16 @@ class FakeServer {
     if (refusal !== undefined) {
       this.refuseNext.delete(answerEpicPath);
       throw new ConnectError(refusal, Code.FailedPrecondition);
+    }
+    return {};
+  }
+
+  // carry answers a message the inbox carries to the old call at path, once the gate the test holds for path opens.
+  private async carry(path: string): Promise<object> {
+    const gate = this.holds.get(path);
+    if (gate !== undefined) {
+      this.holds.delete(path);
+      await gate;
     }
     return {};
   }
@@ -430,6 +447,20 @@ function until(signal: AbortSignal, check: () => boolean, what: string): Promise
 }
 
 // untilTurn waits as until does, but each round steps by turn inside act, so the wait reads no clock and arms no timer.
+// sentTextIn is the pane, host and text of the send-text a message carries, which the test asserts it is.
+function sentTextIn(message: ClientMessage): { pane: string; host: string; text: string } {
+  assert.ok(message.body.case === "sendText", "the message is a send_text");
+  const { pane, host, text } = message.body.value;
+  return { pane, host, text };
+}
+
+// sayIn is the id, text and prompt id of the say a message carries, which the test asserts it is.
+function sayIn(message: ClientMessage): { id: string; text: string; promptId: string } {
+  assert.ok(message.body.case === "say", "the message is a say");
+  const { id, text, promptId } = message.body.value;
+  return { id, text, promptId };
+}
+
 function untilTurn(signal: AbortSignal, check: () => boolean, what: string): Promise<void> {
   return waitUntil(signal, check, what, { step: () => act(turn) });
 }
@@ -1192,19 +1223,19 @@ test("leaving the page stops the cursor's stream", (t) =>
     assert.equal(stream.signal.aborted, true, "the stream was aborted on unmount");
   }));
 
-test("Enter in the composer sends the text to the pane with Panes.SendText", (t) =>
+test("Enter in the composer sends the text to the pane as a send_text through Inbox.Send", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await press("i");
     const box = composer(container);
     assert.equal(document.activeElement === box, true);
     await typeInto(box, "keep going");
     await pressIn(box, "Enter");
-    await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the send");
+    assert.deepEqual(sentTextIn(fake.inbox.messages[0]), { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => box.value === "", "the sent draft cleared");
   }));
 
-test("a click on the send button sends the cursor's text once with Panes.SendText", (t) =>
+test("a click on the send button sends the cursor's text once as a send_text through Inbox.Send", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await press("i");
     const box = composer(container);
@@ -1212,10 +1243,10 @@ test("a click on the send button sends the cursor's text once with Panes.SendTex
     await act(() => {
       composerSendButton(container).dispatchEvent(clickEvent());
     });
-    await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the send");
     await settle();
-    assert.equal(fake.callsTo(sendTextPath).length, 1, "the click sent once");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
+    assert.equal(fake.inbox.messages.length, 1, "the click sent once");
+    assert.deepEqual(sentTextIn(fake.inbox.messages[0]), { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => box.value === "", "the sent draft cleared");
   }));
 
@@ -1358,17 +1389,17 @@ test("a row's queued messages draw in no other foot: the pin keeps its own, and 
     assert.equal(container.querySelector(".reply[hidden] .tray") === null, true, "a's hidden composer draws no tray");
   }));
 
-test("Enter in a session's composer sends the text with Control.Say and a prompt id", (t) =>
+test("Enter in a session's composer sends the text as a say through Inbox.Send, with a prompt id", (t) =>
   withApp(t.signal, { rows: [sessionRow] }, async (container, fake) => {
     await press("i");
     const box = composer(container);
     await typeInto(box, "keep going");
     await pressIn(box, "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 1, "the say");
-    const [say] = fake.callsTo(sayPath);
-    assert.equal(say.body.id, "s1");
-    assert.equal(say.body.text, "keep going");
-    assert.match(String(say.body.promptId), /^[0-9a-f-]{36}$/);
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the say");
+    const [say] = fake.inbox.messages.map(sayIn);
+    assert.equal(say.id, "s1");
+    assert.equal(say.text, "keep going");
+    assert.match(say.promptId, /^[0-9a-f-]{36}$/);
   }));
 
 const sendUnknownNote = "No answer from the server. It may have been sent: check the conversation before sending again.";
@@ -1382,8 +1413,8 @@ test("a message sent to a headless session draws at once as a sending row, and i
     await press("i");
     await typeInto(composer(container), "keep going");
     await pressIn(composer(container), "Enter");
-    await untilTurn(t.signal, () => fake.callsTo(sayPath).length === 1, "the say");
-    const [say] = fake.callsTo(sayPath);
+    await untilTurn(t.signal, () => fake.inbox.messages.length === 1, "the say");
+    const [say] = fake.inbox.messages.map(sayIn);
     assert.equal(sendingRows(container).length, 1, "the row draws while the say is pending");
     assert.equal(sendingRows(container)[0].textContent?.includes("keep going"), true, "the row holds the text");
     assert.equal(sendingMark(sendingRows(container)[0]), "SENDING", "the row is marked sending");
@@ -1396,7 +1427,7 @@ test("a message sent to a headless session draws at once as a sending row, and i
       transcript: "t1",
       seq: "2",
       reset: false,
-      items: [{ kind: "prompt", text: "keep going", promptId: String(say.body.promptId) }],
+      items: [{ kind: "prompt", text: "keep going", promptId: say.promptId }],
     });
     await untilTurn(t.signal, () => sendingRows(container).length === 0, "the sending row leaves");
     assert.equal(ordinaryPromptRows(container).length, 1, "the stored prompt is the one ordinary prompt row");
@@ -1415,7 +1446,7 @@ test("a message sent to a pane draws as a sending row until the pane's stream de
     await press("i");
     await typeInto(composer(container), "keep going");
     await pressIn(composer(container), "Enter");
-    await untilTurn(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
+    await untilTurn(t.signal, () => fake.inbox.messages.length === 1, "the send");
     await untilTurn(t.signal, () => composer(container).value === "", "the sent draft cleared");
     assert.equal(sendingRows(container).length, 1, "the row draws while the stream has not shown the prompt");
     assert.equal(sendingMark(sendingRows(container)[0]), "SENDING");
@@ -1444,8 +1475,8 @@ test("a message sent from the pinned composer draws as a sending row in the pinn
       pinnedComposer(container).focus();
     });
     await pressIn(pinnedComposer(container), "Enter");
-    await untilTurn(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
+    await untilTurn(t.signal, () => fake.inbox.messages.length === 1, "the send");
+    assert.deepEqual(sentTextIn(fake.inbox.messages[0]), { pane: "a", host: "box", text: "keep going" });
     assert.equal(sendingRows(container, "pinned reader").length, 1, "the pinned reader draws the sending row");
     assert.equal(sendingRows(container).length, 0, "the cursor's reader on d draws none");
 
@@ -1456,12 +1487,15 @@ test("a message sent from the pinned composer draws as a sending row in the pinn
 
 test("a failed send to a session leaves no sending row, and keeps the draft and its error line", (t) =>
   withApp(t.signal, { rows: [{ ...sessionRow, state: "done" }] }, async (container, fake) => {
-    const releaseSay = fake.holdNext(sayPath);
-    fake.failNext.add(sayPath);
+    let releaseSay: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      releaseSay = resolve;
+    });
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable), () => held);
     await press("i");
     await typeInto(composer(container), "keep going");
     await pressIn(composer(container), "Enter");
-    await untilTurn(t.signal, () => fake.callsTo(sayPath).length === 1, "the say");
+    await untilTurn(t.signal, () => fake.inbox.messages.length === 1, "the say");
     assert.equal(sendingRows(container).length, 1, "the row draws while the say is pending");
     releaseSay();
     await untilTurn(t.signal, () => container.querySelector('.dock .inote') !== null, "the failed send's line");
@@ -1527,7 +1561,7 @@ test("a draft survives moving the cursor away and back", (t) =>
 
 test("a failed send keeps its prompt id when the cursor moves away and back", (t) =>
   withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container, fake) => {
-    fake.failNext.add(sayPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("j");
     assert.equal(cursorKey(container), "s1");
     await press("i");
@@ -1544,15 +1578,15 @@ test("a failed send keeps its prompt id when the cursor moves away and back", (t
     assert.equal(cursorKey(container), "s1");
     assert.equal(composer(container).value, "keep going", "the draft survived");
     await pressIn(composer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 2, "the second say");
-    const [first, second] = fake.callsTo(sayPath);
-    assert.equal(second.body.text, "keep going");
-    assert.equal(second.body.promptId, first.body.promptId, "the retry reused the prompt id");
+    await until(t.signal, () => fake.inbox.messages.length === 2, "the second say");
+    const [first, second] = fake.inbox.messages.map(sayIn);
+    assert.equal(second.text, "keep going");
+    assert.equal(second.promptId, first.promptId, "the retry reused the prompt id");
   }));
 
 test("a failed send keeps its draft and prompt id through a poll that lists no sessions", (t) =>
   withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container, fake) => {
-    fake.failNext.add(sayPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("j");
     assert.equal(cursorKey(container), "s1");
     await press("i");
@@ -1571,9 +1605,9 @@ test("a failed send keeps its draft and prompt id through a poll that lists no s
     assert.equal(cursorKey(container), "s1");
     assert.equal(composer(container).value, "keep going", "the draft survived the poll");
     await pressIn(composer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 2, "the second say");
-    const [first, second] = fake.callsTo(sayPath);
-    assert.equal(second.body.promptId, first.body.promptId, "the retry reused the prompt id");
+    await until(t.signal, () => fake.inbox.messages.length === 2, "the second say");
+    const [first, second] = fake.inbox.messages.map(sayIn);
+    assert.equal(second.promptId, first.promptId, "the retry reused the prompt id");
   }));
 
 test("keys typed in the composer never act as list keys, and Escape leaves it", (t) =>
@@ -1899,7 +1933,7 @@ test("Enter in a composer sends its text and writes no seen, even for keys typed
     await pressIn(box, "x");
     await pressIn(box, "e");
     await pressIn(box, "Enter");
-    await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the send");
     await settle();
     assert.equal(fake.callsTo(markPanePath).length, 0);
     assert.equal(fake.callsTo(markSessionPath).length, 0);
@@ -2487,8 +2521,8 @@ test("the pinned column's draft survives the cursor's moves, and Enter sends it 
       pinnedComposer(container).focus();
     });
     await pressIn(pinnedComposer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the send");
+    assert.deepEqual(sentTextIn(fake.inbox.messages[0]), { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => pinnedComposer(container).value === "", "the sent draft cleared");
     assert.equal(fake.callsTo(markPanePath).length, 0, "the send writes no seen for the cursor's row");
   }));
@@ -2559,7 +2593,7 @@ test("a failed send in the pinned column keeps its prompt id through a close and
   withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container, fake) => {
     await press("j");
     assert.equal(cursorKey(container), "s1");
-    fake.failNext.add(sayPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("|");
     assert.ok(pinnedColumn(container), "the pinned column is shown");
     await act(() => {
@@ -2567,7 +2601,7 @@ test("a failed send in the pinned column keeps its prompt id through a close and
     });
     await typeInto(pinnedComposer(container), "keep going");
     await pressIn(pinnedComposer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 1, "the failed say");
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the failed say");
     await until(t.signal, () => pinnedColumn(container)?.querySelector('.dock .inote') !== null, "the failed send's line");
     await act(() => {
       pinnedComposer(container).blur();
@@ -2576,10 +2610,10 @@ test("a failed send in the pinned column keeps its prompt id through a close and
     await press("|");
     assert.equal(pinnedComposer(container).value, "keep going", "the draft survived the close");
     await pressIn(pinnedComposer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 2, "the second say");
-    const [first, second] = fake.callsTo(sayPath);
-    assert.equal(second.body.text, "keep going");
-    assert.equal(second.body.promptId, first.body.promptId, "the retry reused the prompt id");
+    await until(t.signal, () => fake.inbox.messages.length === 2, "the second say");
+    const [first, second] = fake.inbox.messages.map(sayIn);
+    assert.equal(second.text, "keep going");
+    assert.equal(second.promptId, first.promptId, "the retry reused the prompt id");
   }));
 
 const askRow = row({

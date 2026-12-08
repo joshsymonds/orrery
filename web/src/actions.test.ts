@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 
 import {
   answer,
@@ -19,7 +19,13 @@ import {
 } from "./actions";
 import { createClients, createTransport } from "./client";
 import type { Conversation } from "./conversation";
-import { ConversationStateSchema, OpenRequestSchema } from "./gen/orrery/v1/orrery_pb";
+import { FakeInbox, outboxThrough } from "./fakeinbox";
+import {
+  ConversationStateSchema,
+  OpenRequestSchema,
+  SayRequestSchema,
+  SendTextRequestSchema,
+} from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 
 // Synthetic fixtures only: a pane and a headless session with made-up ids and text.
@@ -191,20 +197,28 @@ test("answer on a session whose request has no option at the digit's position se
   assert.equal(calls.length, 0);
 });
 
-test("send to a pane calls Panes.SendText with the pane id and the text", async () => {
-  const { clients, calls } = fakeClients();
-  await send(clients, paneRow, "keep going", "unused-for-panes");
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Panes/SendText");
-  assert.deepEqual(calls[0].body, { pane: "%3", host: "box", text: "keep going" });
+test("send to a pane sends a send_text message through Inbox.Send, under the prompt id, with the pane id and the text", async () => {
+  const fake = new FakeInbox({ panes: { sendText: () => ({}) } });
+  const clients = { ...fakeClients().clients, outbox: outboxThrough(fake) };
+  const outcome = await send(clients, paneRow, "keep going", "prompt-2");
+  assert.deepEqual(outcome, { queued: false, id: "prompt-2" });
+  assert.equal(fake.messages.length, 1);
+  assert.equal(fake.messages[0].id, "prompt-2");
+  const body = fake.messages[0].body;
+  assert.ok(body.case === "sendText", "the message is a send_text");
+  assert.deepEqual(toJson(SendTextRequestSchema, body.value), { pane: "%3", host: "box", text: "keep going" });
 });
 
-test("send to a session calls Control.Say with the given prompt id", async () => {
-  const { clients, calls } = fakeClients();
-  await send(clients, sessionRow, "keep going", "prompt-1");
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/Say");
-  assert.deepEqual(calls[0].body, { id: "s1", text: "keep going", promptId: "prompt-1" });
+test("send to a session sends a say through Inbox.Send, under the given prompt id, with the session id, the text and the prompt id", async () => {
+  const fake = new FakeInbox({ control: { say: () => ({}) } });
+  const clients = { ...fakeClients().clients, outbox: outboxThrough(fake) };
+  const outcome = await send(clients, sessionRow, "keep going", "prompt-1");
+  assert.deepEqual(outcome, { queued: false, id: "prompt-1" });
+  assert.equal(fake.messages.length, 1);
+  assert.equal(fake.messages[0].id, "prompt-1");
+  const body = fake.messages[0].body;
+  assert.ok(body.case === "say", "the message is a say");
+  assert.deepEqual(toJson(SayRequestSchema, body.value), { id: "s1", text: "keep going", promptId: "prompt-1" });
 });
 
 test("pullQueued on a pane returns the text Panes.PullQueued took back", async () => {

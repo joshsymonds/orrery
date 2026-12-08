@@ -171,5 +171,5 @@ export const convoWorkingSlices: Slices = {
 // convoSentWords are the words convo-blocks types into its reply box and sends. The say call is held, so they stay sending.
 export const convoSentWords = "Keep the pin and skip the Lisbon case.";
 
-// convoSendingSlices is convoSlices with Control.Say held unanswered, so a message the reply box sends stays sending.
-export const convoSendingSlices: Slices = { ...convoSlices, hold: new Set(["orrery.v1.Control/Say"]) };
+// convoSendingSlices is convoSlices with Inbox.Send held unanswered, so a message the reply box sends stays sending.
+export const convoSendingSlices: Slices = { ...convoSlices, hold: new Set(["orrery.v1.Inbox/Send"]) };
