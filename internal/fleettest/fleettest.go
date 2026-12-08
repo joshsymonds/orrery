@@ -117,7 +117,7 @@ type refuser struct {
 }
 
 // agentRig is one started agent: the relay that admits it, the cancel and the end of its Take and Report loops, the
-// clock of its loops, and whether it has been stopped.
+// clock of its loops, the clock its attach waits run on, and whether it has been stopped.
 type agentRig struct {
 	relay       *hostrelay.Relay
 	relayCancel context.CancelFunc
@@ -126,6 +126,7 @@ type agentRig struct {
 	takeDone    chan error
 	reportDone  chan error
 	clock       *fakeClock
+	attach      *fakeClock
 	stopped     atomic.Bool
 	stop        sync.Once
 }
@@ -550,6 +551,7 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		takeDone:    make(chan error, 1),
 		reportDone:  make(chan error, 1),
 		clock:       newFakeClock(fleetEpoch()),
+		attach:      newFakeClock(fleetEpoch()),
 	}
 	agent, err := node.NewAgent(node.AgentConfig{
 		Holders: holderhost.NewLocal(holderhost.LocalConfig{
@@ -562,7 +564,7 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		Roots:    []string{root},
 		Local:    hostexec.NewLocal(),
 		WakePane: f.opts.WakePane,
-		Clock:    rig.clock,
+		Clock:    rig.attach,
 	})
 	if err != nil {
 		tb.Fatalf("new agent %s: %v", name, err)
@@ -747,6 +749,27 @@ func (f *Fleet) WaitReach(tb testing.TB, name string, want bool) {
 		}
 	}
 	<-changed
+}
+
+// AwaitAttachTimer waits until the agent named name has armed a timer on the clock its attach waits run on: an attach attempt's
+// bound, or the wait before the next attempt. Nothing else the agent does times its waits on that clock.
+func (f *Fleet) AwaitAttachTimer(tb testing.TB, name string) {
+	tb.Helper()
+	f.rig(tb, name).attach.awaitTimer()
+}
+
+// AdvanceAttachClock moves the clock the agent named name's attach waits run on by d, and fires each timer it passes. An attach
+// attempt whose bound passes gives up, and a wait before the next attempt ends.
+func (f *Fleet) AdvanceAttachClock(tb testing.TB, name string, d time.Duration) {
+	tb.Helper()
+	clock := f.rig(tb, name).attach
+	clock.advanceTo(clock.Now().Add(d))
+}
+
+// AttachClockNow returns the time of the clock the agent named name's attach waits run on.
+func (f *Fleet) AttachClockNow(tb testing.TB, name string) time.Time {
+	tb.Helper()
+	return f.rig(tb, name).attach.Now()
 }
 
 // AwaitUndelivered waits until the Keeper has passed a send to its Undelivered: a send that landed with a failed Result when no

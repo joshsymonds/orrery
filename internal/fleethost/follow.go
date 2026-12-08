@@ -62,8 +62,11 @@ type followProcess struct {
 	stdoutClosed bool
 }
 
-// Compile-time check that a followProcess is a holderhost.Process.
-var _ holderhost.Process = (*followProcess)(nil)
+// Compile-time checks that a followProcess is a holderhost.Process, and that it reports the attach wait of its follow.
+var (
+	_ holderhost.Process    = (*followProcess)(nil)
+	_ hostexec.AttachWaiter = (*followProcess)(nil)
+)
 
 // startFollow starts the follow of the session on h at replayFrom, speaking version. It queues the follow in the host's inbox,
 // or finds the unsettled follow of the session, then registers the follow's feed from replayFrom and stores its cursor, which
@@ -442,6 +445,26 @@ func (p *followProcess) Detach() error {
 	return nil
 }
 
+// AttachWait returns the attach wait that the follow's node reports, read from the feed the process takes its pushes from, and the
+// channel that closes at its next change. Once queueAgain replaces the feed, it reads the wait of the follow queued again. A follow
+// with no report reads as attached.
+func (p *followProcess) AttachWait() (hostexec.AttachWait, <-chan struct{}) {
+	p.mu.Lock()
+	feed := p.feed
+	p.mu.Unlock()
+	return feedAttachWait(feed)
+}
+
+// feedAttachWait returns the attach wait of feed, when feed reports one as an AttachWaitFeed does, and reads as attached otherwise,
+// with no channel, since such a feed does not change.
+func feedAttachWait(feed FollowFeed) (hostexec.AttachWait, <-chan struct{}) {
+	waiting, ok := feed.(AttachWaitFeed)
+	if !ok {
+		return hostexec.AttachWait{}, nil
+	}
+	return waiting.AttachWait()
+}
+
 // Exit returns the exit record of the settled follow, and whether the holder wrote one. Before the follow settles it returns
 // no record.
 func (p *followProcess) Exit() (holder.Exit, bool) {
@@ -599,8 +622,11 @@ type gateHold struct {
 	found bool
 }
 
-// Compile-time check that a gateHold is a hostexec.Held.
-var _ hostexec.Held = (*gateHold)(nil)
+// Compile-time checks that a gateHold is a hostexec.Held, and that it reports the attach wait of its follow.
+var (
+	_ hostexec.Held         = (*gateHold)(nil)
+	_ hostexec.AttachWaiter = (*gateHold)(nil)
+)
 
 // startGateFollow queues the follow of the gate whose holder directory is dir on h, or finds its unsettled follow, registers the
 // follow's feed, and returns the gateHold that waits for the follow to settle. An error names the gate and the host.
@@ -641,6 +667,15 @@ func (g *gateHold) Detach() error {
 		return fmt.Errorf("fleethost: close the feed of gate %s: %w", g.dir, err)
 	}
 	return nil
+}
+
+// AttachWait returns the attach wait that the follow's node reports, read from the feed of the follow queued now, and the channel that
+// closes at its next change. A follow with no report reads as attached.
+func (g *gateHold) AttachWait() (hostexec.AttachWait, <-chan struct{}) {
+	g.mu.Lock()
+	feed := g.feed
+	g.mu.Unlock()
+	return feedAttachWait(feed)
 }
 
 // Exit returns the exit record of the settled follow, and whether the holder wrote one. Before the follow settles it returns no
