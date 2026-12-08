@@ -186,10 +186,14 @@ func costBlock(number, total int, slowdown runcost.Slowdown) []string {
 	return lines
 }
 
-// costTaskNumbers returns the numbers of the tasks a slowdown names, in ascending order, separated by commas, or none.
+// costNone is what a block gives for a list of tasks that is empty.
+const costNone = "none"
+
+// costTaskNumbers returns the numbers of the tasks a slowdown names, in ascending order, separated by commas, or
+// costNone.
 func costTaskNumbers(seqs []int64) string {
 	if len(seqs) == 0 {
-		return "none"
+		return costNone
 	}
 	numbers := make([]string, 0, len(seqs))
 	for _, seq := range slices.Sorted(slices.Values(seqs)) {

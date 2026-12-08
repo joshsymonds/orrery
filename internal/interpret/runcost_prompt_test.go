@@ -72,6 +72,7 @@ func TestCostPromptHoldsNoDiff(t *testing.T) {
 	prompt := costReviewerStartOf(t, s, epic, candidate).Prompt
 
 	t.Run("each_task_once_with_files_and_diff_command", func(t *testing.T) {
+		t.Parallel()
 		for n := 1; n <= costPromptTasks; n++ {
 			entry := fmt.Sprintf("- task %d %q, files %s", n, costPromptTitle(n), costPromptFile(n))
 			command := fmt.Sprintf("  diff: git diff %s %s -- %s", epic.Base, candidate, costPromptFile(n))
@@ -85,6 +86,7 @@ func TestCostPromptHoldsNoDiff(t *testing.T) {
 	})
 
 	t.Run("blocks_name_tasks_by_number", func(t *testing.T) {
+		t.Parallel()
 		numbers := make([]string, 0, costPromptTasks)
 		for n := 1; n <= costPromptTasks; n++ {
 			numbers = append(numbers, fmt.Sprint(n))
@@ -107,6 +109,7 @@ func TestCostPromptHoldsNoDiff(t *testing.T) {
 	})
 
 	t.Run("no_diff_line", func(t *testing.T) {
+		t.Parallel()
 		for _, marker := range []string{"+++ ", "--- a/", "@@ "} {
 			if strings.Contains(prompt, marker) {
 				t.Errorf("prompt holds the diff marker %q:\n%s", marker, prompt)
@@ -123,6 +126,7 @@ func TestCostPromptHoldsNoDiff(t *testing.T) {
 	})
 
 	t.Run("same_length_2kB_and_2MB", func(t *testing.T) {
+		t.Parallel()
 		largeS, largeEpic, largeCandidate := costPromptFixture(t, costPromptLarge)
 		large := costReviewerStartOf(t, largeS, largeEpic, largeCandidate).Prompt
 		t.Logf("prompt of the 2 kB change: %d bytes", len(prompt))
