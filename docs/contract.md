@@ -5459,3 +5459,124 @@ orrery store throughput (store-throughput) changes these behaviors, and they are
 orrery run ids held to their item (a red that sat on a settled version's run moved on) changes these behaviors, and they are not additive: `build.RunID` takes the task, where it took its seq, and hashes the item a run of the task in the phase is held to (`store.EpicTask.RunItem`) after the attempt and rerun, so the derived id of every red run, green run and reproduction check changes. A task holding two checking versions, as a store written before `store.supersedeChecking` can, ran the oldest version's red run, settled that version, returned to red for the next at the same attempt and rerun, and asked for the run its id already named, which was held to the settled version's item: `RunTask` returned that stored run and started nothing, so the build sat at red on every pass. The next version's red run now has an id of its own and starts. A red or green run, or a reproduction, in flight when orreryd moves to this release is not found under its unit's new id, so the unit starts its run once more, and an earlier rerun's run from before the move is not compared with a later one that exited `75`.
 
 orrery client inbox sends (client-inbox-sends) added, additively: the `queued`, `begun` and `told` columns of `client_messages`, which migration `00206_client_message_marks.sql` adds (see [Client inbox](#client-inbox)); the `message` field (4) of the fleet `PaneSend`, with `FleetProtocolVersion` staying at 5 and `TestFleetProtocolCoversWire` re-pinning version 5's fingerprint in `wireFingerprints`; the `ConversationItem.message` field, which is now set on a session's prompt item that a say made and on a pane's prompt item that echoes a send_text carrying a message (see [Conversation stream](#conversation-stream)); the `internal/clientsend` package, whose sender stores each `Inbox.Send` message, answers its receipt and carries it out through `enginehost.ClientCarrier`, with the Engine's `Say` and `Answer`, the Epics `AnswerEpic`, the Stage handler's calls and the Keeper's `SendMessage`; the store's client message writes and the conversation ack write (`store.Store.StoreClientMessage`, `store.Store.ChangeClientMessage`, `store.Store.ToldClientMessage`, `store.Store.BeginClientMessage`, `store.Store.QueueMessageWork` and `store.Store.RecordConversationAcks`); and the Send and conversation-ack parts, which `cmd/orreryd.sessionHost.startClientSender` sets on orreryd's handlers and `clientinbox.NewAckConversations` builds. No handler is mounted, so no client sees a change: the Send and Ack calls are still listed as not yet served, and the existing send calls are unchanged. No existing name or value changes.
+
+## 14. Magnum
+
+Magnum is the field: every conversation, design and epic of a project drawn in its place, each with its state, the blueprints a design is judged by, the slim contract that replaces `EpicContract`, and the clients that draw them. The owner unfroze this document for Magnum (his call 1 of 2026-12-07). This section names what the interfaces epic `orrery-0668c87/magnum-interfaces` (stage 1) built, the stage 2 epic that fills in each part and the path it owns, and what the stage 3 epic `orrery-0668c87/magnum-retire` deletes. Stage 3 also rewrites this document as built. Until then the sections above describe the contract as it stands, and this section says what Magnum adds to it.
+
+### 14.1 What stage 1 changes
+
+Stage 1 changes no behaviour except two things: the release check of [14.10](#1410-an-epic-is-accomplished-once-it-is-verified), and the strip of the six release-step keys from every stored contract body (`00210_strip_release_step_keys.sql`). Everything else is interface. Nothing reads or writes the new records outside tests and stubs, and the live serve answers each new call unimplemented, naming the stage 2 epic that fills it in.
+
+### 14.2 Services
+
+Stage 1 adds these serve calls: `Projects.List`; `Field.Get` and the arrangement calls; `Field.Watch`, `Field.Since` and `Field.Looked`; `Blueprints.Get`, `Blueprints.Picture`, `Blueprints.ResolveStray`, `Blueprints.Language`, `Blueprints.Comment` and `Blueprints.Offer`; `Designs.Begin`; and `Usage.FieldTotals`. It adds these engine calls: the `Drafting` calls, the `Strays` call `Settle`, and the `Changes` fields. Each service is declared in `proto/orrery/v1` (the serve API, with `Projects`, `Field`, `Blueprints`, `Designs` and `Usage`) or in `proto/orrery/engine/v1` (the engine's API, with `Drafting`, `Strays` and `Changes`). Each new call answers unimplemented until its stage 2 epic fills it in. The exception is `Changes.Watch`, which is live today and carries the two new fields of stage 1, which nothing sends until its stage 2 epic does.
+
+| Service and calls | Declared in | Stage 2 epic | Path it owns |
+|---|---|---|---|
+| `orrery.v1.Projects`: `List` | `proto/orrery/v1/projects.proto` | `magnum-server` | `internal/server` |
+| `orrery.v1.Field`: `Get`, `Move`, `MoveCluster`, `Tie`, `Untie`, `Rename`, `HandBackTitle`, `NameCluster`, `RecolourCluster`, `AddToCluster`, `CreateDesign`, `PutAway`, `BringBack`, `Draft`, `ReorganizeList`, `ReorganizeAccept`, `ReorganizeSkip`, `Undo` | `proto/orrery/v1/field.proto` | `magnum-server` | `internal/server` and the field tables |
+| `orrery.v1.Field`: `Watch`, `Since`, `Looked` | `proto/orrery/v1/field.proto` | `magnum-stall-pulse` | `internal/server` and the change feed in `internal/enginehost` |
+| `orrery.v1.Blueprints`: `Get`, `Picture`, `ResolveStray` | `proto/orrery/v1/blueprints.proto` | `magnum-diff-judge` | `internal/server` |
+| `orrery.v1.Blueprints`: `Language`, `Comment`, `Offer` | `proto/orrery/v1/blueprints.proto` | `magnum-contract-stage` | `internal/server` |
+| `orrery.v1.Designs`: `Begin` | `proto/orrery/v1/designs.proto` | `magnum-contract-stage` | `internal/server` |
+| `orrery.v1.Usage`: `FieldTotals` | `proto/orrery/v1/usage.proto` | `magnum-server` | `internal/server` |
+| `orrery.engine.v1.Drafting`: `PutSheet`, `PutRevision`, `Pin`, `MarkWontBuild`, `Picture`, `JudgeReadability` | `proto/orrery/engine/v1/blueprint.proto` | `magnum-contract-stage` | `internal/enginehost` |
+| `orrery.engine.v1.Drafting`: `Capture` (the design-time capture) | `proto/orrery/engine/v1/blueprint.proto` | `magnum-capture-verify` | `internal/enginehost` |
+| `orrery.engine.v1.Strays`: `Settle` | `proto/orrery/engine/v1/blueprint.proto` | `magnum-diff-judge` | `internal/enginehost` |
+| `orrery.engine.v1.Changes`: `Watch`, whose messages gain `epic_changes` (`EpicChange`) and `design_changes` (`DesignChange`), each with the `FieldEvent`s that changed | `proto/orrery/engine/v1/changes.proto` | `magnum-stall-pulse` | `internal/enginehost` and `internal/server` (the change feed) |
+
+The stubs are in `internal/server` (`magnumstubs.go` and `magnumstubs_blueprints.go`) and `internal/enginehost` (`magnumstubs.go`). `magnum-cutover` deletes what is left of them when serve answers every Magnum call from the store.
+
+A `Field` arrangement call that can be reversed returns an undo token, and `Undo` reverses the change that token names. `Watch` streams one project's events in order from a sequence number the reader names, so a reader that has seen up to a sequence resumes after it.
+
+### 14.3 Records
+
+- **The blueprint record.** `orrery.v1.BlueprintRecord` (`proto/orrery/v1/blueprint.proto`) is one design's blueprints: its `Sheet`s with their `Revision`s and `Region`s (each with a stable key and a disposition), its `BlueprintPin`s, its `Capture`s, its `Diff`s with their `Restyled` marks, its `Verdict`s with their findings, its `LandingSentence`s and its `Stray`s. `store.Store.BlueprintRecord` reads it from the blueprint tables of [14.4](#144-tables-columns-and-their-queries). Stage 2: `magnum-contract-stage` writes the sheets, revisions, regions and pins; `magnum-capture-verify` writes the captures and landing sentences; `magnum-diff-judge` writes the diffs, verdicts and strays; `magnum-blueprint-renderer` draws it.
+- **`FieldEvent`.** `orrery.v1.FieldEvent` (`proto/orrery/v1/fieldevent.proto`) is one event of a project's field: its `seq`, its `time` in unix seconds, and one payload of thirteen kinds: `step_moved`, `batch_passed`, `capture_taken`, `landed`, `verified`, `design_landed`, `pin_ruled`, `stray_found`, `need_raised`, `need_settled`, `piece_changed`, `conversation_state` and `host_reading`. `store.Store.AppendFieldEvent` appends one and returns its sequence. Stage 2: `magnum-stall-pulse` appends the events and names what appends each kind; `magnum-capture-verify` appends `capture_taken`.
+- **The slim contract.** `orrery.engine.v1.SlimContract` (`proto/orrery/engine/v1/slimcontract.proto`) is a design's contract in its short shape: `id`, `title`, `result`, `criteria` (each a `SlimCriterion`, a pin of the design's sheets with its sources), `decisions` (each a `SlimDecision`, with who made it), `how`, and `folder` (a `SlimFolder` with its `SlimPremise`s and `SlimAlternative`s, and what must not ship). It stands beside `EpicContract` until stage 3. Stage 2: `magnum-contract-stage` writes it and Let's begin; `magnum-cutover` rewrites every stored body to it, and `magnum-retire` applies the rewrite.
+- **The evidence item.** `orrery.engine.v1.EvidenceItem` gains `sources`, a list of `EvidenceSource`s (the repository-relative `path` the item reads and the `commit` it is read at), and `after_release` (field 10), which marks an item read after the epic is released. `orrery.v1.EpicRequirement` carries the mark as `after_release`. Stage 2: `magnum-diff-judge` reads the sources at their pinned commit; `magnum-capture-verify` writes the after-release captures.
+
+### 14.4 Tables, columns and their queries
+
+Migrations `00209_magnum_columns.sql` through `00213_evidence_capture_host.sql` add the tables and columns below. The store's queries are split by area. sqlc reads `internal/store/queries.sql`, unchanged, and beside it the directory `internal/store/queries/`, one file per area. Every Magnum query lives in one of those area files, so a stage 2 epic adds its queries to its own file, and no existing query, generated method or doc cite moves.
+
+| Area query file | Table or column | Migration | Stage 2 epic |
+|---|---|---|---|
+| `internal/store/queries/blueprints.sql` | tables `blueprint_sheets`, `blueprint_capture_lists`, `blueprint_revisions`, `blueprint_judge_notes`, `blueprint_regions`, `blueprint_region_epics`, `blueprint_pins` | `00211_magnum_blueprints.sql` | `magnum-contract-stage` |
+| `internal/store/queries/captures.sql` | tables `blueprint_captures`, `blueprint_landing_sentences` | `00211_magnum_blueprints.sql` | `magnum-capture-verify` |
+| `internal/store/queries/captures.sql` | tables `blueprint_diffs`, `blueprint_diff_changes`, `blueprint_diff_change_epics`, `blueprint_restyled`, `blueprint_verdicts`, `blueprint_verdict_findings`, `blueprint_strays` | `00211_magnum_blueprints.sql` | `magnum-diff-judge` |
+| `internal/store/queries/field.sql` | tables `field_places`, `field_clusters`, `field_piece_words`, `field_reorganize`, `field_reorganize_moves` | `00212_magnum_field.sql` | `magnum-server` |
+| `internal/store/queries/field.sql` | tables `field_events` (with the index `field_events_dir_seq`) and `field_looked` | `00212_magnum_field.sql` | `magnum-stall-pulse` |
+| `internal/store/queries/pieces.sql` | `designs`: `description`, `sigil`, `area_name`, `place` | `00209_magnum_columns.sql` | `magnum-server` |
+| `internal/store/queries/pieces.sql` | `epics`: `short_title`, `description`, `sigil` | `00209_magnum_columns.sql` | `magnum-server` |
+| `internal/store/queries/pieces.sql` | `sessions`: `code`, `colour`, `symbol`, `place`, `description`, `title_by_owner` | `00209_magnum_columns.sql` | `magnum-server` |
+| `internal/store/queries/pieces.sql` | `epic_questions`: `difference`, `need_key`, `reversibility` | `00209_magnum_columns.sql` | `magnum-stall-pulse` |
+| `internal/store/queries/pieces.sql` | `evidence_captures`: `design`, `sheet`, `kind` | `00209_magnum_columns.sql` | `magnum-capture-verify` |
+| `internal/store/queries/evidencehost.sql` | `evidence_captures`: `host` | `00213_evidence_capture_host.sql` | `magnum-capture-verify` |
+| `internal/store/queries/epics.sql` | `epics`: `number`, `colour_index`, `landing` | `00209_magnum_columns.sql` | `number` and `colour_index`: `magnum-contract-stage` (`Designs.Begin`) and `magnum-cutover` (the epics made since, by its rule); `landing`: set by stage 1 (14.10) |
+
+- The blueprint tables hold one design's record, keyed by design and then by the key each message names. A repeated field is a table of its own, numbered by position. An enum stores its number, and the times are unix seconds.
+- The `epics` columns are the epic's fixed `number` within its design, counted from 1 in start order (1 for an epic whose contract joined no design); its `colour_index` (its number less one, modulo the eight hues); its `short_title`, `description` and `sigil`; and its `landing`, the unix second it reached a shipped phase (`released`, `done` or `closed_shipped`), 0 while it has not shipped. `00209` numbers and colours every existing epic and gives each that shipped its landing. The landing is set by the release path of [14.10](#1410-an-epic-is-accomplished-once-it-is-verified).
+- The `designs` columns hold a design's words, its drawn mark, the short name of its area and its place on the field. The `sessions` columns hold a conversation's handle, colour, glyph, place, words and whether the owner wrote its title.
+- Text columns read `''` for none, as the store already stores none, and integer columns read 0, so no table is rebuilt.
+- `00210_strip_release_step_keys.sql` removes the six release-step keys (`flake`, `input`, `url`, `units`, `package` and `nix`) from the release steps of every stored contract version, working copy and draft. A body that holds none of them stays byte for byte. Its Down restores nothing.
+- The store's reads and writes of these tables are in `internal/store` beside the rest of each record (`blueprints.go`, `blueprintcaptures.go`, `field.go`, `epicmagnum.go`). None is called outside tests and stubs.
+
+### 14.5 The project file's `[blueprints]` table
+
+`.orrery/project.toml` may hold a `[blueprints]` table with one `[blueprints.KIND]` table for each artifact kind: `web`, `phone`, `tui`, `cli`, `api`, `seq`, `fault`, `config`, `schema`, `code`, `measure` and `scenario`. Each kind's table holds `argv` (the capture command, required), `limit` (the longest it may run, in seconds, bounded) and `paths` (the harness paths it needs, optional). An argv element holding `{moment}` marks a kind that reads the running system. `gates.ParseBlueprints` reads the table and refuses an unknown kind or key by name. Every other unknown top-level key is still refused, and the engine names no repository.
+
+Stage 2: `magnum-capture-verify` runs each kind's command at five moments (at design time with no epic, at an epic's base twice, at each passed batch, at the release candidate, and after release); `magnum-printers` declares orrery's own commands in its project file. The path it owns is `internal/gates`.
+
+### 14.6 The outline grammar and `orrery blueprint check`
+
+`internal/blueprint/outline` defines the one grammar every printer writes and every reader parses. An outline is documents, each with an ID and an optional looks fingerprint, of keyed regions, one region to a line, nested by indentation. A region has its key, its kind (`outline.Kinds`, the kinds the blueprint language names), its target text and its attributes. `outline.Print` writes the grammar and `outline.Parse` reads it back unchanged. A malformed line is refused with its line number and why, and every fault is named.
+
+`orrery blueprint check FILE` (`cmd/orrery.blueprintCommand`) exits 0 and prints nothing for a valid outline. Otherwise it names each fault.
+
+Stage 2: `magnum-printers` writes the outlines of the web, text, phone, fleet and terminal screens, in `web/src/outline`, `internal/termoutline`, `internal/tui`, `internal/fleettest` and the Android outline tests; `magnum-diff-judge` reads them for the diff, attribution and alignment.
+
+### 14.7 Fixtures
+
+- `scripts/magnum-fixtures.mjs` runs the round 11 wireframe's scripts (`web/visual/wireframe/round11/alchemy`) in one node vm and writes protojson fixtures, one file each, with `manifest.json` naming each file's message and marking real and invented data as the wireframe does, into `testdata/magnum/json`. `just magnum-fixtures` regenerates them and writes the protobuf binary of each `orrery.v1` fixture beside them in `testdata/magnum/binpb`.
+- `magnumfixtures.NewServer` loads the fixtures, and `magnumfixtures.Server.Handler` answers `Projects`, `Field`, `Blueprints`, `Designs` and `Usage` from them, for tests. The live serve does not mount it.
+- `web/src/fixtures/magnum.ts` answers the same calls in the web fixture transport. `MagnumFixtures.kt` and `MagnumFixturesTest.kt` in the Android test `api` package load the binary fixtures.
+
+No stage 2 epic fills the fixtures in. They are the answers the stage 2 epics test against, and `magnum-cutover` keeps them, loaded by tests only.
+
+### 14.8 The web and Android shells
+
+The web shell is `web/src/magnum/`. `route.ts` is the Magnum route: a hash naming the field, a design or part, a conversation, and the layout (the field, a pane beside it, a conversation, or a piece with the conversation that steers it). `state.ts` holds the shell's state: the lens, the openings, the rooms, the About tag, the toast, the lit lineage and the undo stack. `slots.tsx` names the seven directories and four slots (`cropInWork`, `sheetsInSlate`, `transcriptAndHelp` and `askAndFoot`). `shell.tsx` draws each directory's mount point. The directories `field`, `arrange`, `blueprint`, `slate`, `work`, `conv` and `hud` each hold an `index.tsx` that draws a placeholder. The live app draws none of it, and its entry and routes are unchanged.
+
+- `web/src/magnum/field`, `arrange`, `slate`, `work`, `conv` and `hud`: `magnum-web`.
+- `web/src/magnum/blueprint`: `magnum-blueprint-renderer`.
+
+The shell does not yet call `Field.Get`, `Field.Watch` or `Blueprints.Get`.
+
+The Android shell is the `magnum` package at `android/app/src/main/kotlin/io/github/joshsymonds/orrery/magnum/`. `MagnumRoute.kt` holds its routes: the field, a piece opened, a conversation with its about line, and an Ask. Each of six packages has one entry point, a placeholder: `field/FieldEntry.kt`, `cards/CardsEntry.kt`, `conversation/ConversationEntry.kt`, `ask/AskEntry.kt`, `surfaces/SurfacesEntry.kt` and `arrange/ArrangeEntry.kt`. The phone's launch path is unchanged.
+
+- The six packages `field`, `cards`, `conversation`, `ask`, `surfaces` and `arrange`, under `android/app/src/main/kotlin/io/github/joshsymonds/orrery/magnum/`: `magnum-android`.
+
+### 14.9 Stage 2 and stage 3
+
+Stage 2 fills in the parts above. Ten epics do it: `magnum-server`, `magnum-stall-pulse`, `magnum-diff-judge`, `magnum-contract-stage`, `magnum-capture-verify`, `magnum-printers`, `magnum-blueprint-renderer`, `magnum-web`, `magnum-android` and `magnum-cutover`. `magnum-planner-settles`, `magnum-phone-wireframe` and `magnum-judge-calibration` fill in none of these parts. `magnum-cutover` makes Magnum what runs. It serves every Magnum call from the store, swaps the web page's and the phone app's entries to Magnum, and deletes the old pages in the same release: the web app's pages and router, and the phone's inbox, epic, contract, design and notice screens. The old pages go at the swap, in stage 2, not in stage 3.
+
+Stage 3, `magnum-retire`, runs once both clients have swapped. It deletes `EpicContract`, the rest of today's records, calls and code, and the tables nothing reads:
+
+- the calls and messages `Contracts.Keep`, `Contracts.Strike` and `Contracts.Shown`, with their messages; `ContractLength` and the `length` field that carried it; `Design.state` and `Design.of_one`; `Epics.Seen`; the Notices service's `List`, `Seen` and `ReadAll`, and its `Watch` if nothing calls it; `Designs.Continue`, `Epics.Move` and `Control.Rename`; the session's headline field; and both `EpicContract` messages;
+- the handlers of those calls, the reader of today's contract shape, the evidence amendments, today's Requirement evidence runs, the design state phrase, the epic report paragraph and the notice centre's server side;
+- the tables `contract_shown` and `epic_seen`, the `care` and `approved` columns of `epics`, the amendment tables, the `epic_*` section tables for release steps, gates, reviewers and checks, and each notice table the alert inbox does not read. `notice_history` and `pending_notices` stay;
+- `scripts/magnum`, whose store rehearsal moves to `scripts/store-rehearse`.
+
+Stage 3 also makes this document and `docs/designs.md` read as one account of the system as it runs, and deletes what its deletions made untrue.
+
+### 14.10 An epic is accomplished once it is verified
+
+An epic is accomplished only once it is released and verified on the running system, with its evidence logged. Stage 1 builds the mechanism:
+
+1. **The after-release mark.** An evidence item with `after_release` set is read after release. Its requirement is left out of what must be green before release (`kinds.Unbuilt`).
+2. **The check.** The check runs as the release's last step, however the release ends its steps: after a judge rules on its Then, after steps that each name a kind and settle it with no judge, and, for an epic with no release steps, before it ends `done`. `interpret.Runner.startAfterRelease` starts it. It captures each such requirement on the controller at the released commit, or at the final commit when nothing is released, and keeps the output and the judge's ruling as the requirement's evidence.
+3. **The verifying phase.** A check ends one of three ways. It holds. Or it fails: the epic stops with the judge's findings as its reason and the planner is woken, as any release stop does, and the planner chooses what follows. Or it cannot be told yet, because the running system has not yet done what the check reads: the epic enters `verifying` (`store.Store.VerifyRelease`), which is not a stop, and the planner chooses when the check is read again.
+4. **The landing.** An epic's landing is the moment it would have ended `released` or `done` before this rule: after its last release step, or at once when it has no release steps. It is stored once in `epics.landing` (`store.Store.SetEpicLanding`) and no later phase moves it. From its landing the epic counts as released for the epics that start after it. A close ends an epic's verifying, so a closed epic is never served as verified.
+5. **Accomplished.** The epic is accomplished when every such check holds. A fix after a failed check is captured and judged again, and earlier runs stay listed. An epic with no such requirement ends as it did before.
