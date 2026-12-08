@@ -489,4 +489,3 @@ message ContractsAnswerRequest {
   // True when the owner accepts the decision's recommendation as the answer, in which case answer is empty.
   bool accept = 4;
 }
-
