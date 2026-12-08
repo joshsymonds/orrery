@@ -78,13 +78,16 @@ func (f *fakeDevicesEngine) reported() []*enginev1.DevicesReportRequest {
 }
 
 // fakeInboxEngine is a recording orreryd Inbox. Take records its request, sends its items in order and ends. Ack
-// records its request. Each call is recorded.
+// records its request. Send records its request and answers what answerSend set. Each call is recorded.
 type fakeInboxEngine struct {
 	enginev1connect.UnimplementedInboxHandler
-	items []*enginev1.InboxTakeResponse
-	mu    sync.Mutex
-	takes []*enginev1.InboxTakeRequest
-	acks  []*enginev1.InboxAckRequest
+	items      []*enginev1.InboxTakeResponse
+	mu         sync.Mutex
+	takes      []*enginev1.InboxTakeRequest
+	acks       []*enginev1.InboxAckRequest
+	sends      []*enginev1.InboxSendRequest
+	sendAnswer *enginev1.InboxSendResponse
+	sendErr    error
 }
 
 // Take records req, then sends each of the fake's items on stream.
@@ -115,6 +118,28 @@ func (f *fakeInboxEngine) Ack(
 	return connect.NewResponse(&enginev1.InboxAckResponse{}), nil
 }
 
+// Send records req, then answers the response answerSend set, or else its error.
+func (f *fakeInboxEngine) Send(
+	_ context.Context,
+	req *connect.Request[enginev1.InboxSendRequest],
+) (*connect.Response[enginev1.InboxSendResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sends = append(f.sends, req.Msg)
+	if f.sendErr != nil {
+		return nil, f.sendErr
+	}
+	return connect.NewResponse(f.sendAnswer), nil
+}
+
+// answerSend sets what Send answers: res, or else err when err is not nil.
+func (f *fakeInboxEngine) answerSend(res *enginev1.InboxSendResponse, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sendAnswer = res
+	f.sendErr = err
+}
+
 // taken returns the Inbox.Take requests the fake has received, in order.
 func (f *fakeInboxEngine) taken() []*enginev1.InboxTakeRequest {
 	f.mu.Lock()
@@ -127,6 +152,13 @@ func (f *fakeInboxEngine) acked() []*enginev1.InboxAckRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.acks)
+}
+
+// sent returns the Inbox.Send requests the fake has received, in order.
+func (f *fakeInboxEngine) sent() []*enginev1.InboxSendRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.sends)
 }
 
 // forwardRig is a guarded orreryd serve whose Devices and Inbox forward to fake engine services on loopback, with a
@@ -289,6 +321,59 @@ func takeItems(
 		t.Fatalf("Inbox.Take stream: %v", err)
 	}
 	return items
+}
+
+// TestServeForwardsInboxSend checks that Inbox.Send forwards the caller's login, its device and the message to the
+// engine, and answers the receipt the engine returns. An engine refusal reaches the caller with its code.
+func TestServeForwardsInboxSend(t *testing.T) {
+	t.Parallel()
+	message := &orreryv1.ClientMessage{
+		Id:        "synthetic-message",
+		DeviceSeq: 3,
+		Composed:  1_700_000_000,
+		Body:      &orreryv1.ClientMessage_Say{Say: &orreryv1.SayRequest{Id: "synthetic-session", Text: "hello"}},
+	}
+
+	t.Run("receipt", func(t *testing.T) {
+		t.Parallel()
+		rig := newForwardRig(t)
+		receipt := &orreryv1.InboxSendResponse{Receipt: &orreryv1.MessageReceipt{
+			Id:    message.GetId(),
+			State: orreryv1.ReceiptState_RECEIPT_STATE_SENT,
+			At:    1_700_000_001,
+		}}
+		rig.inbox.answerSend(&enginev1.InboxSendResponse{Response: receipt}, nil)
+
+		req := connect.NewRequest(&orreryv1.InboxSendRequest{Message: message})
+		req.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
+		res, err := orreryv1connect.NewInboxClient(rig.client, rig.url).Send(t.Context(), req)
+		if err != nil {
+			t.Fatalf("Inbox.Send: %v", err)
+		}
+		if !proto.Equal(res.Msg, receipt) {
+			t.Fatalf("Inbox.Send receipt = %v, want %v", res.Msg, receipt)
+		}
+
+		sends := rig.inbox.sent()
+		if len(sends) != 1 || sends[0].GetLogin() != allowedLogin || sends[0].GetDevice() != syntheticDevice ||
+			!proto.Equal(sends[0].GetRequest().GetMessage(), message) {
+			t.Fatalf("engine Inbox.Send calls = %v, want one for login %q device %q with message %v",
+				sends, allowedLogin, syntheticDevice, message)
+		}
+	})
+
+	t.Run("refusal", func(t *testing.T) {
+		t.Parallel()
+		rig := newForwardRig(t)
+		rig.inbox.answerSend(nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("synthetic refusal")))
+
+		req := connect.NewRequest(&orreryv1.InboxSendRequest{Message: message})
+		req.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
+		_, err := orreryv1connect.NewInboxClient(rig.client, rig.url).Send(t.Context(), req)
+		if got := connect.CodeOf(err); got != connect.CodeFailedPrecondition {
+			t.Fatalf("Inbox.Send refused with code %v (%v), want %v", got, err, connect.CodeFailedPrecondition)
+		}
+	})
 }
 
 // TestDevicePresenceForwarded checks that a presence report carrying a device forwards its foreground to the engine's
