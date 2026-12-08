@@ -237,4 +237,15 @@ public interface EpicRequirementOrBuilder extends
    */
   com.google.protobuf.ByteString
       getTestsBytes(int index);
+
+  /**
+   * <pre>
+   * Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+   * before release; false for a requirement whose item is not marked.
+   * </pre>
+   *
+   * <code>bool after_release = 10 [json_name = "afterRelease"];</code>
+   * @return The afterRelease.
+   */
+  boolean getAfterRelease();
 }
