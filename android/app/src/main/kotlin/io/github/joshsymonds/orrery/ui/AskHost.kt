@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.joshsymonds.orrery.api.KeysResult
 import io.github.joshsymonds.orrery.api.MessageReceipt
+import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.StepCallResult
@@ -26,6 +27,15 @@ import kotlinx.coroutines.withContext
 private const val ANSWER_REFUSED =
     "Not answered: the question changed before your answer arrived. This is what it asks now."
 private const val STEP_NOT_SENT = "Not sent."
+
+/**
+ * [words] with the refusal's [reason] after them, when it has one: the reason with its trailing periods and spaces
+ * removed, then a period. A null or blank reason leaves [words] as they are.
+ */
+internal fun withReason(words: String, reason: String?): String {
+    val text = reason.orEmpty().trim().trimEnd { it == '.' || it.isWhitespace() }
+    return if (text.isEmpty()) words else "$words $text."
+}
 
 /** Where a pane's or session's answer stands: in flight, taken by the server (the stream has not shown it gone), or refused. */
 internal enum class AnswerPhase { SENDING, TAKEN, REFUSED }
@@ -70,31 +80,37 @@ internal class AskLife(private val scope: CoroutineScope) {
         scope.launch {
             val call = try {
                 withContext(Dispatchers.IO) { answerCall(client, target, n) }
+            } catch (e: OrreryCallException) {
+                AnswerCall.Refused(e.message)
             } catch (e: IOException) {
-                AnswerCall.Refused
+                AnswerCall.Refused(null)
             }
-            if (call is AnswerCall.Taken) {
-                val taken = pending.copy(phase = AnswerPhase.TAKEN)
-                answer = taken
-                call.later?.let { later -> watchQueued(later, taken, questionKey) }
-                onRefresh()
-            } else {
-                answer = pending.copy(phase = AnswerPhase.REFUSED)
-                note = AskNote(questionKey, ANSWER_REFUSED)
+            when (call) {
+                is AnswerCall.Taken -> {
+                    val taken = pending.copy(phase = AnswerPhase.TAKEN)
+                    answer = taken
+                    call.later?.let { later -> watchQueued(later, taken, questionKey) }
+                    onRefresh()
+                }
+                is AnswerCall.Refused -> {
+                    answer = pending.copy(phase = AnswerPhase.REFUSED)
+                    note = AskNote(questionKey, withReason(ANSWER_REFUSED, call.reason))
+                }
             }
         }
     }
 
     /**
      * Waits for the final receipt of a pane answer the host queued. A failed one shows the refusal a refused answer
-     * shows, if [taken] is still the answer shown; a delivered one changes nothing.
+     * shows, with the receipt's reason (its code when that is empty), if [taken] is still the answer shown; a delivered
+     * one changes nothing.
      */
     private fun watchQueued(later: Flow<MessageReceipt>, taken: PendingAnswer, questionKey: String) {
         scope.launch {
             val final = later.first { it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED }
             if (final.state == ReceiptState.FAILED && answer === taken) {
                 answer = taken.copy(phase = AnswerPhase.REFUSED)
-                note = AskNote(questionKey, ANSWER_REFUSED)
+                note = AskNote(questionKey, withReason(ANSWER_REFUSED, final.reason.ifEmpty { final.code }))
             }
         }
     }
@@ -217,7 +233,8 @@ private sealed interface AnswerCall {
     /** [later] is the receipts a queued pane answer gets after the send; null when the answer was not queued. */
     data class Taken(val later: Flow<MessageReceipt>?) : AnswerCall
 
-    data object Refused : AnswerCall
+    /** [reason] is the failed receipt's reason, or the code's name when it has none; null when no receipt said why. */
+    data class Refused(val reason: String?) : AnswerCall
 }
 
 /**
@@ -228,7 +245,7 @@ private fun answerCall(client: OrreryClient, target: AskTarget, n: Int): AnswerC
     is PaneTarget -> when (val result = client.sendKeys(target.id, target.host, listOf("$n"), target.questionHash)) {
         KeysResult.Sent -> AnswerCall.Taken(later = null)
         is KeysResult.Queued -> AnswerCall.Taken(client.receipts.laterReceipts(result.messageId))
-        KeysResult.PromptChanged -> AnswerCall.Refused
+        KeysResult.PromptChanged -> AnswerCall.Refused(reason = null)
     }
     is HeadlessTarget -> {
         client.answer(target.id, target.requestId, target.options[n - 1])

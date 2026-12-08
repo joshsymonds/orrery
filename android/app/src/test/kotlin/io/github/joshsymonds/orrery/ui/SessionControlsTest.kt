@@ -35,7 +35,7 @@ private const val OPTION_ONE = "Synthetic one"
 private const val NOW = 1_700_000_000L
 private const val UNANSWERABLE = "This question cannot be answered from here. Reply in words below."
 private const val REFUSED_NOTE =
-    "Not answered: the question changed before your answer arrived. This is what it asks now."
+    "Not answered: the question changed before your answer arrived. This is what it asks now. synthetic refusal."
 
 /** The device the client names, so its answers go as inbox messages. */
 private val device = object : ClientDevice {

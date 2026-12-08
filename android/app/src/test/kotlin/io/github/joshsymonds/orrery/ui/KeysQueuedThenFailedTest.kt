@@ -41,10 +41,11 @@ private const val PANE_NAME = "synthetic pane"
 private const val NOW = 1_700_000_000L
 private const val CHANGED = 1_000L
 private const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo synthetic"}}"""
-private const val ESC_REFUSED = "Esc was not sent: the server refused it."
+private const val ESC_REFUSED = "Esc was not sent: the server refused it. boom."
 private const val INTERRUPT_FAILED = "could not interrupt"
 private const val ASK_REFUSED =
     "Not answered: the question changed before your answer arrived. This is what it asks now."
+private const val ASK_REFUSED_BOOM = "$ASK_REFUSED boom."
 private const val INTERRUPT_TAG = "dock-interrupt"
 private const val ASK_NOTE_TAG = "ask-note"
 private const val ASK_SENDING_TAG = "ask-sending"
@@ -82,7 +83,7 @@ class KeysQueuedThenFailedTest {
             composeRule.onNodeWithText("Esc").performClick()
             awaitNote(NoteTone.Ok, DockLines.queued)
 
-            handOver(client, inbox.sent.single().id, ReceiptState.FAILED)
+            handOver(client, inbox.sent.single().id, ReceiptState.FAILED, reason = "boom")
 
             awaitNote(NoteTone.Error, ESC_REFUSED)
             assertTrue("the queued line goes", shownNotes(NoteTone.Ok).isEmpty())
@@ -155,10 +156,10 @@ class KeysQueuedThenFailedTest {
             composeRule.awaitUntil("the answer is taken") { refreshes == 1 }
             composeRule.onNodeWithTag(ASK_SENDING_TAG).assertIsDisplayed()
 
-            handOver(client, inbox.sent.single().id, ReceiptState.FAILED)
+            handOver(client, inbox.sent.single().id, ReceiptState.FAILED, reason = "boom")
 
             composeRule.awaitUntil("the refusal shows") { shownByTag(ASK_NOTE_TAG) }
-            composeRule.onNodeWithTag(ASK_NOTE_TAG).assertTextEquals(ASK_REFUSED)
+            composeRule.onNodeWithTag(ASK_NOTE_TAG).assertTextEquals(ASK_REFUSED_BOOM)
             assertEquals(1, refreshes)
         }
     }
@@ -197,11 +198,11 @@ class KeysQueuedThenFailedTest {
 
     private fun clientFor(server: FakeOrreryServer): OrreryClient = OrreryClient(server.baseUrl, device = device)
 
-    /** Hands a receipt of [state] for message [id] to [client]'s receipts, as a live Take does, on the main thread. */
-    private fun handOver(client: OrreryClient, id: String, state: ReceiptState) {
+    /** Hands a receipt of [state] for message [id], with [reason] when it failed, to [client]'s receipts, as a live Take does. */
+    private fun handOver(client: OrreryClient, id: String, state: ReceiptState, reason: String = "") {
         composeRule.runOnIdle {
             client.receipts.receivedFromTake(
-                MessageReceipt(id, state, code = "", reason = "", queued = false),
+                MessageReceipt(id, state, code = "", reason = reason, queued = false),
                 takeOpen = true,
             )
         }
