@@ -13,6 +13,9 @@ interface ClientDevice {
     /** The name the device gave itself. */
     val name: String
 
+    /** The seq of the last inbox item the device has taken, or 0 before any, and for a device that keeps none. */
+    val takeCursor: Long get() = 0L
+
     /** The device_seq the next message takes; each call returns the next one. */
     fun nextDeviceSeq(): Long
 }
@@ -34,7 +37,7 @@ class DeviceIdentity(context: Context) : ClientDevice {
     override fun nextDeviceSeq(): Long = TODO("the device store's next device_seq")
 
     /** The seq of the last inbox item the device has taken, or 0 before any. */
-    var takeCursor: Long
+    override var takeCursor: Long
         get() = TODO("the device store's Take cursor")
         set(value) = TODO("the device store's Take cursor")
 }
