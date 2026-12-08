@@ -14,10 +14,19 @@ func TestAfterReleaseControllerCaptureHostRoundTrips(t *testing.T) {
 	ctx := t.Context()
 	s := openEpicStore(t)
 	shareAddCapture(t, s, Capture{
-		ID: "cap-ctl", Epic: shareEpicA, Step: shareGathererA, Host: "ctl", Commit: shareCommit, Created: shareTime(100),
+		ID:      "cap-ctl",
+		Epic:    shareEpicA,
+		Step:    shareGathererA,
+		Host:    "ctl",
+		Commit:  shareCommit,
+		Created: shareTime(100),
 	})
 	shareAddCapture(t, s, Capture{
-		ID: "cap-epic", Epic: shareEpicA, Step: shareGathererA, Commit: shareCommit, Created: shareTime(200),
+		ID:      "cap-epic",
+		Epic:    shareEpicA,
+		Step:    shareGathererA,
+		Commit:  shareCommit,
+		Created: shareTime(200),
 	})
 	wantHost := map[string]string{"cap-ctl": "ctl", "cap-epic": ""}
 
@@ -72,9 +81,12 @@ func TestAfterReleaseControllerCaptureHostMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, provider := storeAtVersion(t, 212)
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO evidence_captures (id, epic, repository, step, role, runner,
+	if _, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO evidence_captures (id, epic, repository, step, role, runner,
 		commit_sha, argv, files, limit_seconds, state, created) VALUES ('cap-before', 'orrery-host-epic', '/repo-host',
-		'gate', 'gate', 'sh', 'abc1234', '[]', '[]', 60, 'ended', 1700000000)`); err != nil {
+		'gate', 'gate', 'sh', 'abc1234', '[]', '[]', 60, 'ended', 1700000000)`,
+	); err != nil {
 		t.Fatalf("seed capture row: %v", err)
 	}
 	rowBefore := rowsOf(t, s.db.DB, "evidence_captures")
@@ -84,7 +96,8 @@ func TestAfterReleaseControllerCaptureHostMigration(t *testing.T) {
 		t.Fatalf("Up of 00213: %v", err)
 	}
 	var host string
-	if err := s.db.QueryRowContext(ctx, `SELECT host FROM evidence_captures WHERE id = 'cap-before'`).Scan(&host); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT host FROM evidence_captures WHERE id = 'cap-before'`).
+		Scan(&host); err != nil {
 		t.Fatalf("read host of cap-before after Up: %v", err)
 	}
 	if host != "" {
@@ -98,6 +111,9 @@ func TestAfterReleaseControllerCaptureHostMigration(t *testing.T) {
 		t.Errorf("evidence_captures after Up and Down = %v, want %v", got, rowBefore)
 	}
 	if got := schemaLines(t, s.db.DB); !slices.Equal(got, schemaBefore) {
-		t.Errorf("schema after Up and Down differs from version 212:\n%s", lineDiff(got, schemaBefore))
+		t.Errorf(
+			"schema after Up and Down differs from version 212:\n%s",
+			lineDiff(got, schemaBefore),
+		)
 	}
 }
