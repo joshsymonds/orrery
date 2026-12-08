@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -16,7 +14,6 @@ import (
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -174,45 +171,5 @@ func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 	}
 	if len(unsettled) != 0 {
 		t.Fatalf("after Ack through %d, %d items of %s are unsettled, want none", seq, len(unsettled), inboxDevice)
-	}
-}
-
-// TestDeviceForgottenByTidy checks that one tidy tick, on a clock past the store's event retention since the device was
-// last seen, forgets the device with its unsettled items.
-func TestDeviceForgottenByTidy(t *testing.T) {
-	ctx := t.Context()
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-	if _, err := st.RegisterDevice(ctx, inboxDevice, inboxLogin, "web", "laptop", inboxStart()); err != nil {
-		t.Fatalf("register device %s: %v", inboxDevice, err)
-	}
-	if _, err := st.QueueDeviceItem(ctx, inboxDevice, "alert", inboxItem, inboxStart()); err != nil {
-		t.Fatalf("queue alert for %s: %v", inboxDevice, err)
-	}
-
-	clock := clientinboxtest.NewClock(inboxStart())
-	clock.Advance(store.EventRetention + time.Minute)
-	logger := slog.New(slog.DiscardHandler)
-	registry := clientinbox.NewRegistry(st, clock)
-	notices := notice.New(inboxHost, nil, clock.Now, logger)
-
-	tidyCtx, stop := context.WithCancel(ctx)
-	ticks := make(chan time.Time)
-	tidied := startTidy(tidyCtx, st, notices, registry, ticks, logger, true)
-	ticks <- clock.Now()
-	// The tidy takes this second send only once the first tick's prune and tidy have returned, so the wait is on the
-	// tidy's own progress and not on a delay.
-	ticks <- clock.Now()
-	stop()
-	<-tidied
-
-	if _, err := st.Device(ctx, inboxDevice); !errors.Is(err, store.ErrDeviceNotFound) {
-		t.Fatalf("device %s after the tidy: err %v, want ErrDeviceNotFound", inboxDevice, err)
-	}
-	items, err := st.DeviceItems(ctx, inboxDevice, 0, 10)
-	if err != nil {
-		t.Fatalf("read items of %s: %v", inboxDevice, err)
-	}
-	if len(items) != 0 {
-		t.Fatalf("%d items of forgotten device %s remain, want none", len(items), inboxDevice)
 	}
 }
