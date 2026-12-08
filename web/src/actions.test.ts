@@ -200,7 +200,8 @@ test("answer on a session whose request has no option at the digit's position se
 test("send to a pane sends a send_text message through Inbox.Send, under the prompt id, with the pane id and the text", async () => {
   const fake = new FakeInbox({ panes: { sendText: () => ({}) } });
   const clients = { ...fakeClients().clients, outbox: outboxThrough(fake) };
-  await send(clients, paneRow, "keep going", "prompt-2");
+  const outcome = await send(clients, paneRow, "keep going", "prompt-2");
+  assert.deepEqual(outcome, { queued: false, id: "prompt-2" });
   assert.equal(fake.messages.length, 1);
   assert.equal(fake.messages[0].id, "prompt-2");
   const body = fake.messages[0].body;
@@ -211,7 +212,8 @@ test("send to a pane sends a send_text message through Inbox.Send, under the pro
 test("send to a session sends a say through Inbox.Send, under the given prompt id, with the session id, the text and the prompt id", async () => {
   const fake = new FakeInbox({ control: { say: () => ({}) } });
   const clients = { ...fakeClients().clients, outbox: outboxThrough(fake) };
-  await send(clients, sessionRow, "keep going", "prompt-1");
+  const outcome = await send(clients, sessionRow, "keep going", "prompt-1");
+  assert.deepEqual(outcome, { queued: false, id: "prompt-1" });
   assert.equal(fake.messages.length, 1);
   assert.equal(fake.messages[0].id, "prompt-1");
   const body = fake.messages[0].body;
