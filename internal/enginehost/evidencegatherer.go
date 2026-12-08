@@ -77,23 +77,25 @@ type GathererStore interface {
 
 // GatherersConfig configures Gatherers. Store records the gatherers and takes their briefs, Steps starts the gatherer
 // steps and subscribes to their ends, and Deliver sends a step its text. Hosts resolves the host each epic is stored on to
-// the Host its project file is read through, and a nil Hosts is hostexec.LocalHosts. Getenv reads the environment a step
-// runs under. A nil Now is time.Now, and a nil Logger discards. After returns the channel a wake waits on before it reads an
-// epic again, and nil is time.After. NewTimer arms a timer that sends on its channel once, after a duration, and
-// returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Getenv is os.Getenv. Worktree gives the path of the
-// worktree of an epic's repository at a commit, and the func that releases it, as Captures.WorktreeAt does; the state argvs
-// of the runners run in it.
+// the Host its project file is read through, and a nil Hosts is hostexec.LocalHosts. Controller is the name Hosts gives the
+// controller's own host, which the project file of a brief marked after release is read through. Getenv reads the
+// environment a step runs under. A nil Now is time.Now, and a nil Logger discards. After returns the channel a wake waits on
+// before it reads an epic again, and nil is time.After. NewTimer arms a timer that sends on its channel once, after a
+// duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Getenv is os.Getenv. Worktree gives the
+// path of the worktree of an epic's repository at a commit, and the func that releases it, as Captures.WorktreeAt does; the
+// state argvs of the runners run in it.
 type GatherersConfig struct {
-	Store    GathererStore
-	Steps    EvidenceSteps
-	Deliver  func(context.Context, DeliverRequest) error
-	Hosts    hostexec.Hosts
-	Getenv   func(string) string
-	Now      func() time.Time
-	Logger   *slog.Logger
-	After    func(time.Duration) <-chan time.Time
-	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
-	Worktree func(ctx context.Context, epic, commit string) (string, func(), error)
+	Store      GathererStore
+	Steps      EvidenceSteps
+	Deliver    func(context.Context, DeliverRequest) error
+	Hosts      hostexec.Hosts
+	Controller string
+	Getenv     func(string) string
+	Now        func() time.Time
+	Logger     *slog.Logger
+	After      func(time.Duration) <-chan time.Time
+	NewTimer   func(time.Duration) (<-chan time.Time, func() bool)
+	Worktree   func(ctx context.Context, epic, commit string) (string, func(), error)
 }
 
 // Gatherers starts the gatherer step of an epic whose briefs wait, watches it, and delivers each brief filed while it
@@ -669,17 +671,24 @@ func (g *Gatherers) briefText(ctx context.Context, row store.EpicRow, run store.
 	if err != nil {
 		return "", err
 	}
-	runners, states, err := g.runnersAt(ctx, row)
+	field, err := recordHost(run.Spec.AfterRelease, g.cfg.Controller)
+	if err != nil {
+		return "", err
+	}
+	runners, states, err := g.runnersAt(ctx, row, field)
 	if err != nil {
 		return "", err
 	}
 	return block + "\n\n" + strings.Join(runnerLines(runners, states), "\n"), nil
 }
 
-// runnersAt returns the runners the project of row names at its base, read on the host the epic lives on, and the state each
-// runner that names a state argv gives (see runnerStates).
-func (g *Gatherers) runnersAt(ctx context.Context, row store.EpicRow) ([]ProjectRunner, map[string]string, error) {
-	host, err := hostOfEpic(ctx, g.cfg.Store, g.cfg.Hosts, row.ID)
+// runnersAt returns the runners the project of row names at its base, read on the host a record whose Host is field runs on
+// (see recordName), and the state each runner that names a state argv gives (see runnerStates). The state argvs run in the
+// epic's worktree, which is on the host the epic is stored on, so they run there.
+func (g *Gatherers) runnersAt(
+	ctx context.Context, row store.EpicRow, field string,
+) ([]ProjectRunner, map[string]string, error) {
+	_, host, err := hostOfRecord(ctx, g.cfg.Store, g.cfg.Hosts, row.ID, field)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -687,7 +696,11 @@ func (g *Gatherers) runnersAt(ctx context.Context, row store.EpicRow) ([]Project
 	if err != nil {
 		return nil, nil, fmt.Errorf("runners of epic %s: %w", row.ID, err)
 	}
-	return runners, g.runnerStates(ctx, host, row, runners), nil
+	epicHost, err := hostOfEpic(ctx, g.cfg.Store, g.cfg.Hosts, row.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return runners, g.runnerStates(ctx, epicHost, row, runners), nil
 }
 
 // block returns the block a gatherer is told of run, as briefBlock gives it: the brief, every capture at its commit in the
@@ -764,7 +777,7 @@ func (g *Gatherers) earlierJudged(
 func (g *Gatherers) prompt(
 	ctx context.Context, row store.EpicRow, open []store.EvidenceRun, asks []gathererAsk,
 ) (string, error) {
-	runners, states, err := g.runnersAt(ctx, row)
+	runners, states, err := g.runnersAt(ctx, row, "")
 	if err != nil {
 		return "", err
 	}
