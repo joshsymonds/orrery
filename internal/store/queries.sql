@@ -540,14 +540,14 @@ SELECT member, since FROM holds WHERE host = '' ORDER BY member;
 DELETE FROM holds WHERE host = '';
 
 -- name: UpsertPendingNotice :exec
-INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step, alert_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session, state = excluded.state,
     time = excluded.time, phase = excluded.phase, due = excluded.due, delay_served = excluded.delay_served,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
     silent = excluded.silent, epic = excluded.epic, host = excluded.host,
     design = excluded.design, design_epic = excluded.design_epic, design_contract = excluded.design_contract,
-    design_question = excluded.design_question, design_step = excluded.design_step;
+    design_question = excluded.design_question, design_step = excluded.design_step, alert_id = excluded.alert_id;
 
 -- name: NameUnhostedPaneNotices :execrows
 UPDATE pending_notices SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -3280,3 +3280,52 @@ UPDATE pending_notices SET alert_id = sqlc.arg(alert_id) WHERE id = sqlc.arg(id)
 
 -- name: SetPaneSendMessage :exec
 UPDATE pane_sends SET message = sqlc.arg(message) WHERE id = sqlc.arg(id);
+
+-- name: InsertAlertNoticeHistory :exec
+INSERT INTO notice_history (host, pane, session, epic, alert, account, design, design_epic, design_contract, design_question, design_step, state, title, body, block, block_ref, time, message, alert_id, user, quiet)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetAlertNoticeHistory :one
+SELECT * FROM notice_history WHERE alert_id = ? AND alert_id <> '';
+
+-- name: ListOpenAlertNoticeHistory :many
+SELECT * FROM notice_history WHERE alert_id <> '' AND cleared = 0 ORDER BY time, id;
+
+-- name: MarkAlertNoticeHistoryRead :exec
+UPDATE notice_history SET read = 1 WHERE alert_id = ? AND cleared = 0;
+
+-- name: ClearAlertNoticeHistory :execrows
+UPDATE notice_history SET cleared = ?, cleared_reason = ? WHERE alert_id = ? AND cleared = 0;
+
+-- name: UpsertAlertAck :execrows
+INSERT INTO alert_acks (alert, device, delivered, seen) VALUES (sqlc.arg(alert), sqlc.arg(device), sqlc.narg(delivered), sqlc.narg(seen))
+ON CONFLICT (alert, device) DO UPDATE SET
+    delivered = CASE WHEN alert_acks.delivered IS NULL THEN excluded.delivered
+        WHEN excluded.delivered IS NULL THEN alert_acks.delivered
+        ELSE MIN(alert_acks.delivered, excluded.delivered) END,
+    seen = CASE WHEN alert_acks.seen IS NULL THEN excluded.seen
+        WHEN excluded.seen IS NULL THEN alert_acks.seen
+        ELSE MIN(alert_acks.seen, excluded.seen) END
+WHERE (excluded.delivered IS NOT NULL AND (alert_acks.delivered IS NULL OR excluded.delivered < alert_acks.delivered))
+    OR (excluded.seen IS NOT NULL AND (alert_acks.seen IS NULL OR excluded.seen < alert_acks.seen));
+
+-- name: ListAlertAcks :many
+SELECT alert, device, CAST(COALESCE(delivered, 0) AS INTEGER) AS delivered, CAST(COALESCE(seen, 0) AS INTEGER) AS seen
+FROM alert_acks WHERE alert = ? ORDER BY device;
+
+-- name: InsertAlertPushIfNew :execrows
+INSERT INTO alert_pushes (alert, device, endpoint, published, accepted) VALUES (?, ?, ?, ?, NULL)
+ON CONFLICT (alert, device, endpoint) DO NOTHING;
+
+-- name: SetAlertPushAccepted :exec
+UPDATE alert_pushes SET accepted = ? WHERE alert = ? AND device = ? AND endpoint = ? AND accepted IS NULL;
+
+-- name: ListAlertPushesByAlert :many
+SELECT alert, device, endpoint, published, CAST(COALESCE(accepted, 0) AS INTEGER) AS accepted
+FROM alert_pushes WHERE alert = ? ORDER BY device, endpoint;
+
+-- name: ListUnacceptedAlertPushes :many
+SELECT alert, device, endpoint, published FROM alert_pushes WHERE accepted IS NULL ORDER BY alert, device, endpoint;
+
+-- name: ListUsers :many
+SELECT login FROM users ORDER BY login;
