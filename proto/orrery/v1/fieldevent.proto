@@ -1,0 +1,199 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+// FieldEvent is one event of a project directory's field, in the order the field saw it. Exactly one of its payloads is
+// set, by the event's kind. This file imports no other file, so a client reads it without the blueprint records.
+message FieldEvent {
+  // The event's sequence number, the field's monotonic position. A reader that has seen up to a seq resumes after it.
+  int64 seq = 1;
+
+  // When the event happened, in unix seconds.
+  int64 time = 2;
+
+  // The payload for the event's kind.
+  oneof payload {
+    // An epic's step moved to a new step.
+    StepMoved step_moved = 3;
+
+    // A batch of an epic passed.
+    BatchPassed batch_passed = 4;
+
+    // A capture was taken.
+    CaptureTaken capture_taken = 5;
+
+    // An epic landed.
+    Landed landed = 6;
+
+    // A judge verified an epic at a capture.
+    Verified verified = 7;
+
+    // A design landed: every one of its epics has landed.
+    DesignLanded design_landed = 8;
+
+    // A judge ruled on a pin.
+    PinRuled pin_ruled = 9;
+
+    // A change was found outside the contract.
+    StrayFound stray_found = 10;
+
+    // A part asked the owner for a decision.
+    NeedRaised need_raised = 11;
+
+    // A decision the owner was asked for was settled.
+    NeedSettled need_settled = 12;
+
+    // A piece of the field changed its state.
+    PieceChanged piece_changed = 13;
+
+    // A conversation changed its state.
+    ConversationStateChanged conversation_state = 14;
+
+    // A machine's meters were read.
+    HostReading host_reading = 15;
+  }
+}
+
+// StepMoved carries an epic's move to a new step.
+message StepMoved {
+  // The epic whose step moved, by id.
+  string epic = 1;
+
+  // The step the epic moved to, in the words the field shows.
+  string step = 2;
+}
+
+// BatchPassed carries a batch of an epic that passed.
+message BatchPassed {
+  // The epic whose batch passed, by id.
+  string epic = 1;
+
+  // The batch, counted from 1 for the epic's first.
+  int32 batch = 2;
+}
+
+// CaptureTaken carries a capture that was taken.
+message CaptureTaken {
+  // The capture, by its id.
+  string capture = 1;
+
+  // The epic the capture belongs to, by id. Empty for the base.
+  string epic = 2;
+
+  // Why the capture was taken: base, batch, landing, candidate, post_release, gap or recut.
+  string kind = 3;
+
+  // The commit the capture was taken at.
+  string commit = 4;
+}
+
+// Landed carries an epic that landed.
+message Landed {
+  // The epic that landed, by id.
+  string epic = 1;
+
+  // The release tag the epic landed as.
+  string tag = 2;
+
+  // The commit the epic landed at.
+  string commit = 3;
+}
+
+// Verified carries a judge's verification of an epic at a capture. The rulings on its pins follow as pin_ruled events.
+message Verified {
+  // The epic verified, by id.
+  string epic = 1;
+
+  // The capture verified at, by its id.
+  string capture = 2;
+}
+
+// DesignLanded carries a design that landed: every one of its epics has landed.
+message DesignLanded {
+  // The design, by id.
+  string design = 1;
+}
+
+// PinRuled carries a judge's ruling on one pin at one capture.
+message PinRuled {
+  // The epic the pin is for, by id.
+  string epic = 1;
+
+  // The pin ruled on, by its number on its sheet.
+  int32 pin = 2;
+
+  // The capture the pin was ruled on at, by its id.
+  string capture = 3;
+
+  // The ruling: holds, fails, or undetermined.
+  string outcome = 4;
+}
+
+// StrayFound carries a change found outside the contract.
+message StrayFound {
+  // The epic that made the change, by id.
+  string epic = 1;
+
+  // What changed outside the contract.
+  string what = 2;
+}
+
+// NeedRaised carries a part's request to the owner for a decision it cannot make.
+message NeedRaised {
+  // The request, by its id.
+  string need = 1;
+
+  // The epic that asks, by id.
+  string epic = 2;
+
+  // The question the owner is asked.
+  string question = 3;
+}
+
+// NeedSettled carries the settling of a request to the owner.
+message NeedSettled {
+  // The request settled, by its id.
+  string need = 1;
+
+  // The owner's answer, in the words he gave it.
+  string answer = 2;
+}
+
+// PieceChanged carries a piece of the field changing its state.
+message PieceChanged {
+  // The piece, by its id: a conversation, a design or an epic.
+  string piece = 1;
+
+  // The piece's state now, in the words the field shows.
+  string state = 2;
+}
+
+// ConversationStateChanged carries a conversation changing its state.
+message ConversationStateChanged {
+  // The conversation, by id.
+  string conversation = 1;
+
+  // The conversation's state now, in the words the field shows.
+  string state = 2;
+}
+
+// HostReading is one reading of a machine's meters.
+message HostReading {
+  // The machine read, by its name.
+  string host = 1;
+
+  // The machine's cpu in use, as a percentage.
+  double cpu = 2;
+
+  // The machine's memory in use, as a percentage.
+  double memory = 3;
+
+  // The machine's disk in use, as a percentage.
+  double disk = 4;
+
+  // The machine's network traffic, in megabytes per second.
+  double net_mb_per_second = 5;
+
+  // When the reading was taken, in unix seconds.
+  int64 time = 6;
+}
