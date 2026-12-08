@@ -187,7 +187,8 @@ func (s *Sender) Start(ctx context.Context) error {
 		return fmt.Errorf("list untold client messages: %w", err)
 	}
 	for _, msg := range untold {
-		if err = s.queueReceipt(ctx, msg); err != nil {
+		err = s.queueReceipt(ctx, msg)
+		if err != nil {
 			return err
 		}
 	}
@@ -196,7 +197,8 @@ func (s *Sender) Start(ctx context.Context) error {
 		return fmt.Errorf("list pending client messages: %w", err)
 	}
 	for _, msg := range pending {
-		if err = s.resume(ctx, msg); err != nil {
+		err = s.resume(ctx, msg)
+		if err != nil {
 			return err
 		}
 	}
