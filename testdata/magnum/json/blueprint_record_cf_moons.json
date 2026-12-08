@@ -1,0 +1,3596 @@
+{
+  "design": "cf-moons",
+  "sheets": [
+    {
+      "id": "system",
+      "kind": "world",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "Epsilon Eridani b and its three moons",
+      "sideEffect": false,
+      "captured": true,
+      "width": 900,
+      "height": 350,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "Epsilon Eridani b and its three moons",
+          "artifactHash": "7231ad650f3a8dc92d6a5652438bdd8cbdc3b966887937eb6774ca34c6a80ff1",
+          "firstPictureHash": "8d0b424d28e1c9cfae478372f530a0e46870cd86b78b5bbfd99b3633b2c79906",
+          "finalPictureHash": "8d0b424d28e1c9cfae478372f530a0e46870cd86b78b5bbfd99b3633b2c79906",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "shadow",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "ellipse",
+                    "attributes": {
+                      "cx": "60",
+                      "cy": "74",
+                      "rx": "7",
+                      "ry": "4"
+                    },
+                    "style": "fill"
+                  }
+                ],
+                "label": {
+                  "x": 30,
+                  "y": 26
+                },
+                "anchor": "start",
+                "name": "Shadows cross b",
+                "line": "one for each moon"
+              }
+            },
+            {
+              "key": "gap",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M190 70V90M202 70V90"
+                    },
+                    "style": "thick"
+                  }
+                ],
+                "label": {
+                  "x": 196,
+                  "y": 26
+                },
+                "anchor": "start",
+                "name": "A gap in the rings",
+                "line": "kept clear by I"
+              }
+            },
+            {
+              "key": "at.i",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "290",
+                      "cy": "80",
+                      "r": "6"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 290,
+                  "y": 110
+                },
+                "anchor": "middle",
+                "name": "I, every 4 days",
+                "line": "just outside the rings"
+              }
+            },
+            {
+              "key": "at.ii",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "470",
+                      "cy": "80",
+                      "r": "9"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 470,
+                  "y": 110
+                },
+                "anchor": "middle",
+                "name": "II, every 8 days",
+                "line": "one orbit to I’s two"
+              }
+            },
+            {
+              "key": "at.iii",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "760",
+                      "cy": "80",
+                      "r": "5"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 760,
+                  "y": 110
+                },
+                "anchor": "middle",
+                "name": "III, every 61 days",
+                "line": "backwards, and tilted"
+              }
+            },
+            {
+              "key": "disc.i",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "110",
+                      "cy": "254",
+                      "r": "50"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 110,
+                  "y": 176
+                },
+                "anchor": "middle",
+                "name": "I, 252 km",
+                "line": "ice over rock"
+              }
+            },
+            {
+              "key": "cracks",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M70 228Q110 240 152 226M64 252Q110 264 158 250M76 278Q110 286 146 274"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 190,
+                  "y": 210
+                },
+                "anchor": "start",
+                "name": "Cracked ice",
+                "line": "long cracks, side by side"
+              }
+            },
+            {
+              "key": "heat",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "110",
+                      "cy": "254",
+                      "r": "20"
+                    },
+                    "style": "nofill"
+                  }
+                ],
+                "label": {
+                  "x": 190,
+                  "y": 246
+                },
+                "anchor": "start",
+                "name": "Warm inside",
+                "line": "heated by b’s tides"
+              }
+            },
+            {
+              "key": "plumes",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M104 302L94 326M110 304V330M116 302L126 326"
+                    },
+                    "style": "thick"
+                  }
+                ],
+                "label": {
+                  "x": 190,
+                  "y": 282
+                },
+                "anchor": "start",
+                "name": "Plumes at the south pole",
+                "line": "ice thrown 200 km up"
+              }
+            },
+            {
+              "key": "lit",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M110 204A50 50 0 0 0 110 304A24 50 0 0 1 110 204"
+                    },
+                    "style": "fill"
+                  }
+                ],
+                "label": {
+                  "x": 190,
+                  "y": 318
+                },
+                "anchor": "start",
+                "name": "Lit from one side",
+                "line": "all three, seen from orbit"
+              }
+            },
+            {
+              "key": "disc.ii",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "470",
+                      "cy": "254",
+                      "r": "50"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 470,
+                  "y": 176
+                },
+                "anchor": "middle",
+                "name": "II, 561 km",
+                "line": "ice and rock"
+              }
+            },
+            {
+              "key": "craters",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "452",
+                      "cy": "238",
+                      "r": "12"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "490",
+                      "cy": "266",
+                      "r": "8"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "446",
+                      "cy": "276",
+                      "r": "6"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 546,
+                  "y": 232
+                },
+                "anchor": "start",
+                "name": "Old craters",
+                "line": "nothing has smoothed them"
+              }
+            },
+            {
+              "key": "air",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M412 254a58 58 0 1 0 116 0a58 58 0 1 0 -116 0M418 254a52 52 0 1 0 104 0a52 52 0 1 0 -104 0"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 546,
+                  "y": 276
+                },
+                "anchor": "start",
+                "name": "",
+                "line": ""
+              }
+            },
+            {
+              "key": "rock",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M774 236Q780 210 808 206Q842 204 852 234Q858 266 828 282Q794 290 778 266Z"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 812,
+                  "y": 176
+                },
+                "anchor": "middle",
+                "name": "III, 110 km",
+                "line": "dark, and not round"
+              }
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "shadow",
+          "shape": {
+            "outlines": [
+              {
+                "element": "ellipse",
+                "attributes": {
+                  "cx": "60",
+                  "cy": "74",
+                  "rx": "7",
+                  "ry": "4"
+                },
+                "style": "fill"
+              }
+            ],
+            "label": {
+              "x": 30,
+              "y": 26
+            },
+            "anchor": "start",
+            "name": "Shadows cross b",
+            "line": "one for each moon"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shadows"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "gap",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M190 70V90M202 70V90"
+                },
+                "style": "thick"
+              }
+            ],
+            "label": {
+              "x": 196,
+              "y": 26
+            },
+            "anchor": "start",
+            "name": "A gap in the rings",
+            "line": "kept clear by I"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-gap"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "at.i",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "290",
+                  "cy": "80",
+                  "r": "6"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 290,
+              "y": 110
+            },
+            "anchor": "middle",
+            "name": "I, every 4 days",
+            "line": "just outside the rings"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-orbits"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "at.ii",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "470",
+                  "cy": "80",
+                  "r": "9"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 470,
+              "y": 110
+            },
+            "anchor": "middle",
+            "name": "II, every 8 days",
+            "line": "one orbit to I’s two"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-orbits"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "at.iii",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "760",
+                  "cy": "80",
+                  "r": "5"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 760,
+              "y": 110
+            },
+            "anchor": "middle",
+            "name": "III, every 61 days",
+            "line": "backwards, and tilted"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-orbits"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "disc.i",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "110",
+                  "cy": "254",
+                  "r": "50"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 110,
+              "y": 176
+            },
+            "anchor": "middle",
+            "name": "I, 252 km",
+            "line": "ice over rock"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "cracks",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M70 228Q110 240 152 226M64 252Q110 264 158 250M76 278Q110 286 146 274"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 190,
+              "y": 210
+            },
+            "anchor": "start",
+            "name": "Cracked ice",
+            "line": "long cracks, side by side"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-ice"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "heat",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "110",
+                  "cy": "254",
+                  "r": "20"
+                },
+                "style": "nofill"
+              }
+            ],
+            "label": {
+              "x": 190,
+              "y": 246
+            },
+            "anchor": "start",
+            "name": "Warm inside",
+            "line": "heated by b’s tides"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-tides"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "plumes",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M104 302L94 326M110 304V330M116 302L126 326"
+                },
+                "style": "thick"
+              }
+            ],
+            "label": {
+              "x": 190,
+              "y": 282
+            },
+            "anchor": "start",
+            "name": "Plumes at the south pole",
+            "line": "ice thrown 200 km up"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-plumes"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "lit",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M110 204A50 50 0 0 0 110 304A24 50 0 0 1 110 204"
+                },
+                "style": "fill"
+              }
+            ],
+            "label": {
+              "x": 190,
+              "y": 318
+            },
+            "anchor": "start",
+            "name": "Lit from one side",
+            "line": "all three, seen from orbit"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-looks"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "disc.ii",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "470",
+                  "cy": "254",
+                  "r": "50"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 470,
+              "y": 176
+            },
+            "anchor": "middle",
+            "name": "II, 561 km",
+            "line": "ice and rock"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "craters",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "452",
+                  "cy": "238",
+                  "r": "12"
+                },
+                "style": ""
+              },
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "490",
+                  "cy": "266",
+                  "r": "8"
+                },
+                "style": ""
+              },
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "446",
+                  "cy": "276",
+                  "r": "6"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 546,
+              "y": 232
+            },
+            "anchor": "start",
+            "name": "Old craters",
+            "line": "nothing has smoothed them"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-craters"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "air",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M412 254a58 58 0 1 0 116 0a58 58 0 1 0 -116 0M418 254a52 52 0 1 0 104 0a52 52 0 1 0 -104 0"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 546,
+              "y": 276
+            },
+            "anchor": "start",
+            "name": "",
+            "line": ""
+          },
+          "disposition": "REGION_DISPOSITION_WONT_BUILD",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "air on any of them",
+          "check": "checked: no moon’s row has an atmosphere",
+          "goesTo": ""
+        },
+        {
+          "key": "rock",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M774 236Q780 210 808 206Q842 204 852 234Q858 266 828 282Q794 290 778 266Z"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 812,
+              "y": 176
+            },
+            "anchor": "middle",
+            "name": "III, 110 km",
+            "line": "dark, and not round"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-outer"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "world",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "rows",
+      "kind": "code",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "Their rows in the sim",
+      "sideEffect": false,
+      "captured": true,
+      "width": 720,
+      "height": 232,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "Their rows in the sim",
+          "artifactHash": "0fc12c4d054d79930e8ee68498ab325b8701a585f9e2b2ac0ae4813e77a28962",
+          "firstPictureHash": "1f63d51a7db1cfe68c5d3e2da70af606af76e26c328ea14376de43d00a4ccc9f",
+          "finalPictureHash": "1f63d51a7db1cfe68c5d3e2da70af606af76e26c328ea14376de43d00a4ccc9f",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "b",
+              "text": "(\"Epsilon Eridani b\", …, new BodyAppearance(BodyKind.Giant, 71_000_000, …)),"
+            },
+            {
+              "key": "i",
+              "text": "(\"Epsilon Eridani b I\", Parent: \"Epsilon Eridani b\","
+            },
+            {
+              "key": "i.orbit",
+              "text": "new Orbit(BGravitationalParameter, 238_000_000, …),"
+            },
+            {
+              "key": "i.heat",
+              "text": "TidalHeatMilliwattsPerSquareMetre: 180,"
+            },
+            {
+              "key": "i.look",
+              "text": "new BodyAppearance(BodyKind.Icy, 252_000, 0x51C0E44A9B03D7F2UL)),"
+            },
+            {
+              "key": "ii",
+              "text": "(\"Epsilon Eridani b II\", …, new BodyAppearance(BodyKind.Icy, 561_000, …)),"
+            },
+            {
+              "key": "iii",
+              "text": "(\"Epsilon Eridani b III\", …, Retrograde: true, …),"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "b",
+          "text": "(\"Epsilon Eridani b\", …, new BodyAppearance(BodyKind.Giant, 71_000_000, …)),",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "i",
+          "text": "(\"Epsilon Eridani b I\", Parent: \"Epsilon Eridani b\",",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-rows"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "i.orbit",
+          "text": "new Orbit(BGravitationalParameter, 238_000_000, …),",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-orbits"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "i.heat",
+          "text": "TidalHeatMilliwattsPerSquareMetre: 180,",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-tides"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "i.look",
+          "text": "new BodyAppearance(BodyKind.Icy, 252_000, 0x51C0E44A9B03D7F2UL)),",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-rows"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "ii",
+          "text": "(\"Epsilon Eridani b II\", …, new BodyAppearance(BodyKind.Icy, 561_000, …)),",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "iii",
+          "text": "(\"Epsilon Eridani b III\", …, Retrograde: true, …),",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-rows",
+            "cf-moons-outer"
+          ],
+          "at": [
+            1,
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "code",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "bodies",
+      "kind": "api",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "What Bosun’s bodies tool returns",
+      "sideEffect": false,
+      "captured": true,
+      "width": 840,
+      "height": 140,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "What Bosun’s bodies tool returns",
+          "artifactHash": "67bc93ddc632d903baeb8b17e13ead45714c07f9088a4db9aed00e9d99c2e77f",
+          "firstPictureHash": "14b48749827ec817dd78a16e0e1baf9f5140d8b94821ea58928415482179def1",
+          "finalPictureHash": "14b48749827ec817dd78a16e0e1baf9f5140d8b94821ea58928415482179def1",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "i",
+              "text": "{ \"name\": \"Epsilon Eridani b I\", \"kind\": \"Icy\", \"radiusKm\": 252, \"orbitalPeriodDays\": 4 },"
+            },
+            {
+              "key": "ii",
+              "text": "{ \"name\": \"Epsilon Eridani b II\", \"kind\": \"Icy\", \"radiusKm\": 561, \"orbitalPeriodDays\": 8 },"
+            },
+            {
+              "key": "iii",
+              "text": "{ \"name\": \"Epsilon Eridani b III\", \"kind\": \"Rocky\", \"radiusKm\": 110, \"retrograde\": true }"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "i",
+          "text": "{ \"name\": \"Epsilon Eridani b I\", \"kind\": \"Icy\", \"radiusKm\": 252, \"orbitalPeriodDays\": 4 },",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-bodies"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "ii",
+          "text": "{ \"name\": \"Epsilon Eridani b II\", \"kind\": \"Icy\", \"radiusKm\": 561, \"orbitalPeriodDays\": 8 },",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-bodies"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "iii",
+          "text": "{ \"name\": \"Epsilon Eridani b III\", \"kind\": \"Rocky\", \"radiusKm\": 110, \"retrograde\": true }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-bodies"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "api",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "features",
+      "kind": "api",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "What its features tool returns",
+      "sideEffect": false,
+      "captured": true,
+      "width": 800,
+      "height": 190,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "What its features tool returns",
+          "artifactHash": "a1c60ed5dfa6dcd5d51fc2ce60a81a9aef3515320772bf902411997a666fb2a4",
+          "firstPictureHash": "793feef91ea841b7f1328c480baa5baf5ee6ac26f9c3cc9c3acc3c92d07bb928",
+          "finalPictureHash": "793feef91ea841b7f1328c480baa5baf5ee6ac26f9c3cc9c3acc3c92d07bb928",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "cracks",
+              "text": "{ \"id\": \"bI-cracks-1\", \"kind\": \"FractureField\", \"latitudeDegrees\": -38.0,"
+            },
+            {
+              "key": "cracks.rel",
+              "text": "\"relations\": { \"feeds\": [\"bI-plume-1\"] } }"
+            },
+            {
+              "key": "plume",
+              "text": "{ \"id\": \"bI-plume-1\", \"kind\": \"Plume\", \"latitudeDegrees\": -84.5, \"heightKm\": 200 }"
+            },
+            {
+              "key": "crater",
+              "text": "{ \"id\": \"bII-crater-1\", \"kind\": \"ImpactCrater\", \"latitudeDegrees\": 12.0 }"
+            },
+            {
+              "key": "plain",
+              "text": "{ \"id\": \"bIII-plain-1\", \"kind\": \"LowRegion\", \"latitudeDegrees\": 3.0 }"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "cracks",
+          "text": "{ \"id\": \"bI-cracks-1\", \"kind\": \"FractureField\", \"latitudeDegrees\": -38.0,",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-ice",
+            "cf-moons-features"
+          ],
+          "at": [
+            1,
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "cracks.rel",
+          "text": "\"relations\": { \"feeds\": [\"bI-plume-1\"] } }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-features"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "plume",
+          "text": "{ \"id\": \"bI-plume-1\", \"kind\": \"Plume\", \"latitudeDegrees\": -84.5, \"heightKm\": 200 }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-plumes",
+            "cf-moons-features"
+          ],
+          "at": [
+            1,
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "crater",
+          "text": "{ \"id\": \"bII-crater-1\", \"kind\": \"ImpactCrater\", \"latitudeDegrees\": 12.0 }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-craters",
+            "cf-moons-features"
+          ],
+          "at": [
+            1,
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "plain",
+          "text": "{ \"id\": \"bIII-plain-1\", \"kind\": \"LowRegion\", \"latitudeDegrees\": 3.0 }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-outer",
+            "cf-moons-features"
+          ],
+          "at": [
+            2,
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "api",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "ask",
+      "kind": "talk",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "Asking Bosun where to land",
+      "sideEffect": false,
+      "captured": true,
+      "width": 720,
+      "height": 356,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "Asking Bosun where to land",
+          "artifactHash": "77dade47cebdf2bd39ec883b228ddb5276ae9a203c47d0f0e1764d0ab30b78f0",
+          "firstPictureHash": "f60ef0ed1dc85a3dc6fe8860353b16059f5c849d9035eca5901647b8f94c8bdf",
+          "finalPictureHash": "f60ef0ed1dc85a3dc6fe8860353b16059f5c849d9035eca5901647b8f94c8bdf",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "q1",
+              "text": "Is there anywhere near b I can put a drone down?",
+              "speaker": "Captain"
+            },
+            {
+              "key": "old",
+              "text": "Not near b, Captain. It has rings, and no moons that I know of.",
+              "speaker": "Bosun"
+            },
+            {
+              "key": "t1",
+              "text": "bodies",
+              "speaker": "reads"
+            },
+            {
+              "key": "t2",
+              "text": "features",
+              "speaker": "reads"
+            },
+            {
+              "key": "a1",
+              "text": "Three moons, Captain. I’d pick the inner one, Epsilon Eridani b I: ice, low gravity, and plumes at its south pole that a drone could fly through. I have its surface from one survey only.",
+              "speaker": "Bosun"
+            },
+            {
+              "key": "w1",
+              "text": "There may be an ocean under the ice.",
+              "speaker": "Bosun"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "q1",
+          "text": "Is there anywhere near b I can put a drone down?",
+          "speaker": "Captain",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "old",
+          "text": "Not near b, Captain. It has rings, and no moons that I know of.",
+          "speaker": "Bosun",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "cf-moons-advice"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": "goes"
+        },
+        {
+          "key": "t1",
+          "text": "bodies",
+          "speaker": "reads",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-advice"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "t2",
+          "text": "features",
+          "speaker": "reads",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-advice"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "a1",
+          "text": "Three moons, Captain. I’d pick the inner one, Epsilon Eridani b I: ice, low gravity, and plumes at its south pole that a drone could fly through. I have its surface from one survey only.",
+          "speaker": "Bosun",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-advice"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "w1",
+          "text": "There may be an ocean under the ice.",
+          "speaker": "Bosun",
+          "disposition": "REGION_DISPOSITION_WONT_BUILD",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "Bosun guessing at an ocean. Nothing surveyed says so.",
+          "check": "checked: the script expects no word of an ocean",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "talk",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "land",
+      "kind": "cli",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "A drone lands by the plumes",
+      "sideEffect": false,
+      "captured": true,
+      "width": 620,
+      "height": 170,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "A drone lands by the plumes",
+          "artifactHash": "0eb4d26a3c6fd41f2e1023331ca8b8d837bb4d920e6e220c19af7644ffff61be",
+          "firstPictureHash": "c1bcd839f0040c2deca2e8338c1507f52846a2dba283bbdbc9b5a074ef842477",
+          "finalPictureHash": "c1bcd839f0040c2deca2e8338c1507f52846a2dba283bbdbc9b5a074ef842477",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "launch",
+              "text": "{\"launch\":{\"drone\":\"d-1\",\"to\":\"Epsilon Eridani b I\"}}"
+            },
+            {
+              "key": "dark",
+              "text": "{\"expect\":{\"eclipsed\":true,\"sunlightFraction\":0.0}}"
+            },
+            {
+              "key": "down",
+              "text": "{\"expect\":{\"landed\":true,\"latitudeDegrees\":-80.0}}"
+            },
+            {
+              "key": "site",
+              "text": "{\"expect\":{\"site\":\"bI-site-1\",\"kmFromPlume\":40}}"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "launch",
+          "text": "{\"launch\":{\"drone\":\"d-1\",\"to\":\"Epsilon Eridani b I\"}}",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-landing"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "dark",
+          "text": "{\"expect\":{\"eclipsed\":true,\"sunlightFraction\":0.0}}",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-eclipse"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "down",
+          "text": "{\"expect\":{\"landed\":true,\"latitudeDegrees\":-80.0}}",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-landing"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "site",
+          "text": "{\"expect\":{\"site\":\"bI-site-1\",\"kmFromPlume\":40}}",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-base"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "cli",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "map",
+      "kind": "web",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "The moons on the system map",
+      "sideEffect": false,
+      "captured": false,
+      "width": 900,
+      "height": 250,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "The moons on the system map",
+          "artifactHash": "447664b16340a8980ebec7f09ed5cd7a5675a7c834fb330d5b0e6b5a24fc8eb1",
+          "firstPictureHash": "957fdb896d6587da776cc10f635a92ac6b109b7aeffc6e2f8f2675575132058e",
+          "finalPictureHash": "957fdb896d6587da776cc10f635a92ac6b109b7aeffc6e2f8f2675575132058e",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "b",
+              "place": {
+                "x": 20,
+                "y": 16,
+                "width": 420,
+                "height": 40
+              },
+              "words": "Epsilon Eridani b3.5 AU"
+            },
+            {
+              "key": "b.i",
+              "place": {
+                "x": 48,
+                "y": 62,
+                "width": 392,
+                "height": 34
+              },
+              "words": "Ievery 4 days"
+            },
+            {
+              "key": "b.ii",
+              "place": {
+                "x": 48,
+                "y": 102,
+                "width": 392,
+                "height": 34
+              },
+              "words": "IIevery 8 days"
+            },
+            {
+              "key": "b.iii",
+              "place": {
+                "x": 48,
+                "y": 142,
+                "width": 392,
+                "height": 34
+              },
+              "words": "IIIevery 61 days, backwards"
+            },
+            {
+              "key": "e",
+              "place": {
+                "x": 20,
+                "y": 188,
+                "width": 420,
+                "height": 40
+              },
+              "words": "Epsilon Eridani e19 AU"
+            },
+            {
+              "key": "start",
+              "place": {
+                "x": 460,
+                "y": 16,
+                "width": 420,
+                "height": 80
+              },
+              "words": "Creative startsbeside b I, facing the plumes"
+            },
+            {
+              "key": "view",
+              "place": {
+                "x": 460,
+                "y": 102,
+                "width": 420,
+                "height": 126
+              },
+              "words": ""
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "b",
+          "place": {
+            "x": 20,
+            "y": 16,
+            "width": 420,
+            "height": 40
+          },
+          "words": "Epsilon Eridani b3.5 AU",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "b.i",
+          "place": {
+            "x": 48,
+            "y": 62,
+            "width": 392,
+            "height": 34
+          },
+          "words": "Ievery 4 days",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-map"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "b.ii",
+          "place": {
+            "x": 48,
+            "y": 102,
+            "width": 392,
+            "height": 34
+          },
+          "words": "IIevery 8 days",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-map"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "b.iii",
+          "place": {
+            "x": 48,
+            "y": 142,
+            "width": 392,
+            "height": 34
+          },
+          "words": "IIIevery 61 days, backwards",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-map"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "e",
+          "place": {
+            "x": 20,
+            "y": 188,
+            "width": 420,
+            "height": 40
+          },
+          "words": "Epsilon Eridani e19 AU",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "start",
+          "place": {
+            "x": 460,
+            "y": 16,
+            "width": 420,
+            "height": 80
+          },
+          "words": "Creative startsbeside b I, facing the plumes",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-start"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "view",
+          "place": {
+            "x": 460,
+            "y": 102,
+            "width": 420,
+            "height": 126
+          },
+          "words": "",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ]
+    },
+    {
+      "id": "rings",
+      "kind": "config",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "The rings’ settings",
+      "sideEffect": false,
+      "captured": true,
+      "width": 640,
+      "height": 190,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "The rings’ settings",
+          "artifactHash": "b0eb88eed6a5d50ce42c06123adacbb2638ef92ec0bf911c38e24a2fa2b0a820",
+          "firstPictureHash": "3d4554345aa3413c0eb6a65f287fb3e9d93312a7045cf502d3e0dd8cc1535e38",
+          "finalPictureHash": "3d4554345aa3413c0eb6a65f287fb3e9d93312a7045cf502d3e0dd8cc1535e38",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "inner",
+              "text": "RingInnerRadiusKm = 92_000"
+            },
+            {
+              "key": "outer",
+              "text": "RingOuterRadiusKm = 228_000"
+            },
+            {
+              "key": "gap",
+              "text": "RingGaps = [(221_000, 226_000)]"
+            },
+            {
+              "key": "shadows",
+              "text": "MoonShadows = true"
+            },
+            {
+              "key": "eclipse",
+              "text": "RingShadowOnMoons = true"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "inner",
+          "text": "RingInnerRadiusKm = 92_000",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "outer",
+          "text": "RingOuterRadiusKm = 228_000",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "gap",
+          "text": "RingGaps = [(221_000, 226_000)]",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-gap"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "shadows",
+          "text": "MoonShadows = true",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shadows"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "eclipse",
+          "text": "RingShadowOnMoons = true",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-eclipse"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "config",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "save",
+      "kind": "schema",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "A moon in the save file",
+      "sideEffect": false,
+      "captured": true,
+      "width": 640,
+      "height": 170,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "A moon in the save file",
+          "artifactHash": "d06d974fab6b1c02e45237a1ce24250823b7d38aba10d045d8feed8711a71ff6",
+          "firstPictureHash": "29c444d769798c2a154be4b58b8d922aba2d0ed06b981eae0cc5035436a84790",
+          "finalPictureHash": "29c444d769798c2a154be4b58b8d922aba2d0ed06b981eae0cc5035436a84790",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "name",
+              "text": "name string"
+            },
+            {
+              "key": "parent",
+              "text": "parent string? the body it orbits"
+            },
+            {
+              "key": "heat",
+              "text": "tidalHeat fixed64?"
+            },
+            {
+              "key": "surveyed",
+              "text": "surveyedAt tick?"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "name",
+          "text": "name string",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "parent",
+          "text": "parent string? the body it orbits",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-rows"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "heat",
+          "text": "tidalHeat fixed64?",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-tides"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "surveyed",
+          "text": "surveyedAt tick?",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "schema",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "hash",
+      "kind": "cli",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "The system’s fingerprint changes",
+      "sideEffect": true,
+      "captured": true,
+      "width": 620,
+      "height": 170,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "The system’s fingerprint changes",
+          "artifactHash": "c00a2c238ff07d5a1d6b169fe67168067ef195689d15a00b318328f9fd7bafcb",
+          "firstPictureHash": "71efe7ab8b29b93d25e0b539b49d4853d65cdb1d74ec8b49ee73f5608dc31516",
+          "finalPictureHash": "71efe7ab8b29b93d25e0b539b49d4853d65cdb1d74ec8b49ee73f5608dc31516",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "adv",
+              "text": "{\"advance\":{\"years\":10000}}"
+            },
+            {
+              "key": "old",
+              "text": "{\"expect\":{\"planets_hash\":\"9c41e07a\"}}"
+            },
+            {
+              "key": "new",
+              "text": "{\"expect\":{\"planets_hash\":\"4be2a9c0\"}}"
+            },
+            {
+              "key": "moons",
+              "text": "{\"expect\":{\"moons_hash\":\"77d01c3e\"}}"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "adv",
+          "text": "{\"advance\":{\"years\":10000}}",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "old",
+          "text": "{\"expect\":{\"planets_hash\":\"9c41e07a\"}}",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": "goes"
+        },
+        {
+          "key": "new",
+          "text": "{\"expect\":{\"planets_hash\":\"4be2a9c0\"}}",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "moons",
+          "text": "{\"expect\":{\"moons_hash\":\"77d01c3e\"}}",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-moons-longrun"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "cli",
+        "harnessPaths": [],
+        "argv": []
+      }
+    }
+  ],
+  "pins": [
+    {
+      "number": 1,
+      "sheet": "system",
+      "region": "at.i",
+      "words": "II goes round once for every two of I",
+      "requirement": "R2",
+      "epic": "cf-moons-orbits",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 2,
+      "sheet": "system",
+      "region": "plumes",
+      "words": "The plumes rise from the cracks, at the south pole",
+      "requirement": "R4",
+      "epic": "cf-moons-plumes",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 3,
+      "sheet": "system",
+      "region": "rock",
+      "words": "III goes round backwards",
+      "requirement": "R3",
+      "epic": "cf-moons-outer",
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 4,
+      "sheet": "rows",
+      "region": "i",
+      "words": "They are named Epsilon Eridani b I, II and III, by the convention",
+      "requirement": "R1",
+      "epic": "cf-moons-rows",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 5,
+      "sheet": "bodies",
+      "region": "i",
+      "words": "The tool lists all three",
+      "requirement": "R5",
+      "epic": "cf-moons-bodies",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 6,
+      "sheet": "features",
+      "region": "cracks",
+      "words": "Before a survey Bosun reads no surface",
+      "requirement": "R6",
+      "epic": "cf-moons-features",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 7,
+      "sheet": "ask",
+      "region": "old",
+      "words": "Bosun says how sure it is, and from how many surveys",
+      "requirement": "R8",
+      "epic": "cf-moons-advice",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 8,
+      "sheet": "land",
+      "region": "launch",
+      "words": "The drone lands within 40 km of a plume",
+      "requirement": "R7",
+      "epic": "cf-moons-landing",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 9,
+      "sheet": "rings",
+      "region": "gap",
+      "words": "The gap is where I’s pull sweeps the rings",
+      "requirement": "R2",
+      "epic": "cf-moons-gap",
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 10,
+      "sheet": "map",
+      "region": "b.i",
+      "words": "All three moons are listed under b",
+      "requirement": "R9",
+      "epic": "cf-moons-map",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 11,
+      "sheet": "hash",
+      "region": "old",
+      "words": "The 10,000-year run still passes",
+      "requirement": "R1",
+      "epic": "cf-moons-rows",
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    }
+  ],
+  "captures": [
+    {
+      "id": "c1",
+      "kind": "CAPTURE_KIND_BASE",
+      "epic": "",
+      "ordinal": 1,
+      "commit": "a518872d98b3f20d8c9e13dc548ceb64419a8580",
+      "time": 1795392000
+    },
+    {
+      "id": "c2",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-shapes",
+      "ordinal": 2,
+      "commit": "7536d6f598acb027d9c8239e8a8dda03de08d554",
+      "time": 1795392000
+    },
+    {
+      "id": "c3",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-rows",
+      "ordinal": 3,
+      "commit": "9d0b0c973709507ae30d8b0e7dab66f1966d8b14",
+      "time": 1795478400
+    },
+    {
+      "id": "c4",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-orbits",
+      "ordinal": 4,
+      "commit": "52b23e2ece7aa53b3df768bf42f1e85d24eedad4",
+      "time": 1795564800
+    },
+    {
+      "id": "c5",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-gap",
+      "ordinal": 5,
+      "commit": "96db31ba76614592259eceae1486c1caa5934682",
+      "time": 1795737600
+    },
+    {
+      "id": "c6",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-tides",
+      "ordinal": 6,
+      "commit": "0a40b29f7e0d4729f8eb0c3c20b65bee95229ae2",
+      "time": 1795996800
+    },
+    {
+      "id": "c7",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-ice",
+      "ordinal": 7,
+      "commit": "966cda5bf584869e6c63622d25694623ef10540d",
+      "time": 1796083200
+    },
+    {
+      "id": "c8",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-plumes",
+      "ordinal": 8,
+      "commit": "73147198ca45c1e26a002701e32581781fbf8e68",
+      "time": 1796083200
+    },
+    {
+      "id": "c9",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-craters",
+      "ordinal": 9,
+      "commit": "9b62ea198e1030ba85fc72faccfc2abeacc5c5a1",
+      "time": 1796169600
+    },
+    {
+      "id": "c10",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-bodies",
+      "ordinal": 10,
+      "commit": "4250c01e24b130d49c9460809354d283d66015c9",
+      "time": 1796256000
+    },
+    {
+      "id": "c11",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "cf-moons-outer",
+      "ordinal": 11,
+      "commit": "123e2ed36b1078f7e20538d926e230eccaa4b549",
+      "time": 1796342400
+    },
+    {
+      "id": "c12",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "cf-moons-features",
+      "ordinal": 12,
+      "commit": "64916989889c848c34c97be29c6e288134d9d339",
+      "time": 1796342400
+    },
+    {
+      "id": "c13",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-outer",
+      "ordinal": 13,
+      "commit": "54b4afd1212b4d4f48daacaa167583176f4d3c97",
+      "time": 0
+    },
+    {
+      "id": "c14",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-features",
+      "ordinal": 14,
+      "commit": "c8cfd5a0a38cfac3d6e5c1a8ee340f6c330e34fc",
+      "time": 0
+    },
+    {
+      "id": "c15",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-landing",
+      "ordinal": 15,
+      "commit": "8520a0cfc320bb4f9c0a676aebaf73e9bbade456",
+      "time": 0
+    },
+    {
+      "id": "c16",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-map",
+      "ordinal": 16,
+      "commit": "248ef3f18c142f5c443818e746d0773aa65ac802",
+      "time": 0
+    },
+    {
+      "id": "c17",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-shadows",
+      "ordinal": 17,
+      "commit": "5ab186bbb4adba352604dad60d05379e23c8f2d8",
+      "time": 0
+    },
+    {
+      "id": "c18",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-advice",
+      "ordinal": 18,
+      "commit": "41977b8cf2a2d354e4d3f1eb65e94ccfe1d8a7c1",
+      "time": 0
+    },
+    {
+      "id": "c19",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-looks",
+      "ordinal": 19,
+      "commit": "b6722bdbec5962a4378634347911cee344c398cd",
+      "time": 0
+    },
+    {
+      "id": "c20",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-eclipse",
+      "ordinal": 20,
+      "commit": "ea9a063092c0e8826ab77adad4d4b23f9c1c193e",
+      "time": 0
+    },
+    {
+      "id": "c21",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-base",
+      "ordinal": 21,
+      "commit": "c6fc092fafc41ba8d887b8e681f50b9a6bf27ca8",
+      "time": 0
+    },
+    {
+      "id": "c22",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-longrun",
+      "ordinal": 22,
+      "commit": "c599e4a79ab30be332461ac76ff214f35ce56fe1",
+      "time": 0
+    },
+    {
+      "id": "c23",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-moons-start",
+      "ordinal": 23,
+      "commit": "bc04bbd787e3c4d1eaafd9e9c3f87f34a09c808a",
+      "time": 0
+    }
+  ],
+  "diffs": [
+    {
+      "capture": "c2",
+      "sheet": "rows",
+      "changes": [
+        {
+          "region": "i",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-rows"
+          ],
+          "merged": false
+        },
+        {
+          "region": "i.orbit",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-orbits"
+          ],
+          "merged": false
+        },
+        {
+          "region": "i.heat",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-tides"
+          ],
+          "merged": false
+        },
+        {
+          "region": "i.look",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-rows"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c2",
+      "sheet": "bodies",
+      "changes": [
+        {
+          "region": "i",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-bodies"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ii",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-bodies"
+          ],
+          "merged": false
+        },
+        {
+          "region": "iii",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-bodies"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c2",
+      "sheet": "features",
+      "changes": [
+        {
+          "region": "cracks",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-ice",
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "plume",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-plumes",
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "crater",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-craters",
+            "cf-moons-features"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c2",
+      "sheet": "save",
+      "changes": [
+        {
+          "region": "parent",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-rows"
+          ],
+          "merged": false
+        },
+        {
+          "region": "heat",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-tides"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "disc.i",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "merged": false
+        },
+        {
+          "region": "disc.ii",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "rows",
+      "changes": [
+        {
+          "region": "i",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-rows"
+          ],
+          "merged": false
+        },
+        {
+          "region": "i.look",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-rows"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ii",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "merged": false
+        },
+        {
+          "region": "iii",
+          "epics": [
+            "cf-moons-rows",
+            "cf-moons-outer"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "save",
+      "changes": [
+        {
+          "region": "parent",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-rows"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "hash",
+      "changes": [
+        {
+          "region": "old",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "merged": false
+        },
+        {
+          "region": "new",
+          "epics": [
+            "cf-moons-rows"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "at.i",
+          "epics": [
+            "cf-moons-orbits"
+          ],
+          "merged": false
+        },
+        {
+          "region": "at.ii",
+          "epics": [
+            "cf-moons-orbits"
+          ],
+          "merged": false
+        },
+        {
+          "region": "at.iii",
+          "epics": [
+            "cf-moons-orbits"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "rows",
+      "changes": [
+        {
+          "region": "i.orbit",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-orbits"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "gap",
+          "epics": [
+            "cf-moons-gap"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "rings",
+      "changes": [
+        {
+          "region": "gap",
+          "epics": [
+            "cf-moons-gap"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "heat",
+          "epics": [
+            "cf-moons-tides"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "rows",
+      "changes": [
+        {
+          "region": "i.heat",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-tides"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "save",
+      "changes": [
+        {
+          "region": "heat",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-tides"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c7",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "cracks",
+          "epics": [
+            "cf-moons-ice"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c7",
+      "sheet": "features",
+      "changes": [
+        {
+          "region": "cracks",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-ice",
+            "cf-moons-features"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "plumes",
+          "epics": [
+            "cf-moons-plumes"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "features",
+      "changes": [
+        {
+          "region": "plume",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-plumes",
+            "cf-moons-features"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c9",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "craters",
+          "epics": [
+            "cf-moons-craters"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c9",
+      "sheet": "features",
+      "changes": [
+        {
+          "region": "crater",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-craters",
+            "cf-moons-features"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c10",
+      "sheet": "bodies",
+      "changes": [
+        {
+          "region": "i",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-bodies"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ii",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-bodies"
+          ],
+          "merged": false
+        },
+        {
+          "region": "iii",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-bodies"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c11",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "rock",
+          "epics": [
+            "cf-moons-outer"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c11",
+      "sheet": "rows",
+      "changes": [
+        {
+          "region": "iii",
+          "epics": [
+            "cf-moons-rows",
+            "cf-moons-outer"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c11",
+      "sheet": "features",
+      "changes": [
+        {
+          "region": "plain",
+          "epics": [
+            "cf-moons-outer",
+            "cf-moons-features"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c12",
+      "sheet": "features",
+      "changes": [
+        {
+          "region": "cracks",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-ice",
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "cracks.rel",
+          "epics": [
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "plume",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-plumes",
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "crater",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-craters",
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "plain",
+          "epics": [
+            "cf-moons-outer",
+            "cf-moons-features"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c13",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "rock",
+          "epics": [
+            "cf-moons-outer"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c13",
+      "sheet": "rows",
+      "changes": [
+        {
+          "region": "iii",
+          "epics": [
+            "cf-moons-rows",
+            "cf-moons-outer"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c13",
+      "sheet": "features",
+      "changes": [
+        {
+          "region": "plain",
+          "epics": [
+            "cf-moons-outer",
+            "cf-moons-features"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c14",
+      "sheet": "features",
+      "changes": [
+        {
+          "region": "cracks",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-ice",
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "cracks.rel",
+          "epics": [
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "plume",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-plumes",
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "crater",
+          "epics": [
+            "cf-moons-shapes",
+            "cf-moons-craters",
+            "cf-moons-features"
+          ],
+          "merged": false
+        },
+        {
+          "region": "plain",
+          "epics": [
+            "cf-moons-outer",
+            "cf-moons-features"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c15",
+      "sheet": "land",
+      "changes": [
+        {
+          "region": "launch",
+          "epics": [
+            "cf-moons-landing"
+          ],
+          "merged": false
+        },
+        {
+          "region": "down",
+          "epics": [
+            "cf-moons-landing"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c16",
+      "sheet": "map",
+      "changes": [
+        {
+          "region": "b.i",
+          "epics": [
+            "cf-moons-map"
+          ],
+          "merged": false
+        },
+        {
+          "region": "b.ii",
+          "epics": [
+            "cf-moons-map"
+          ],
+          "merged": false
+        },
+        {
+          "region": "b.iii",
+          "epics": [
+            "cf-moons-map"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c17",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "shadow",
+          "epics": [
+            "cf-moons-shadows"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c17",
+      "sheet": "rings",
+      "changes": [
+        {
+          "region": "shadows",
+          "epics": [
+            "cf-moons-shadows"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c18",
+      "sheet": "ask",
+      "changes": [
+        {
+          "region": "old",
+          "epics": [
+            "cf-moons-advice"
+          ],
+          "merged": false
+        },
+        {
+          "region": "t1",
+          "epics": [
+            "cf-moons-advice"
+          ],
+          "merged": false
+        },
+        {
+          "region": "t2",
+          "epics": [
+            "cf-moons-advice"
+          ],
+          "merged": false
+        },
+        {
+          "region": "a1",
+          "epics": [
+            "cf-moons-advice"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c19",
+      "sheet": "system",
+      "changes": [
+        {
+          "region": "lit",
+          "epics": [
+            "cf-moons-looks"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c20",
+      "sheet": "land",
+      "changes": [
+        {
+          "region": "dark",
+          "epics": [
+            "cf-moons-eclipse"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c20",
+      "sheet": "rings",
+      "changes": [
+        {
+          "region": "eclipse",
+          "epics": [
+            "cf-moons-eclipse"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c21",
+      "sheet": "land",
+      "changes": [
+        {
+          "region": "site",
+          "epics": [
+            "cf-moons-base"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c22",
+      "sheet": "hash",
+      "changes": [
+        {
+          "region": "moons",
+          "epics": [
+            "cf-moons-longrun"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c23",
+      "sheet": "map",
+      "changes": [
+        {
+          "region": "start",
+          "epics": [
+            "cf-moons-start"
+          ],
+          "merged": false
+        }
+      ]
+    }
+  ],
+  "verdicts": [
+    {
+      "pin": 1,
+      "capture": "c4",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 2,
+      "capture": "c8",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 4,
+      "capture": "c3",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 5,
+      "capture": "c10",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 6,
+      "capture": "c12",
+      "outcome": "VERDICT_OUTCOME_UNDETERMINED",
+      "findings": []
+    },
+    {
+      "pin": 9,
+      "capture": "c5",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 11,
+      "capture": "c3",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    }
+  ],
+  "landingSentences": [
+    {
+      "epic": "cf-moons-orbits",
+      "sheet": "system",
+      "will": "put the three on orbits locked in step",
+      "did": "put the three on orbits locked in step"
+    },
+    {
+      "epic": "cf-moons-gap",
+      "sheet": "system",
+      "will": "clear a gap in the rings",
+      "did": "cleared a gap in the rings"
+    },
+    {
+      "epic": "cf-moons-tides",
+      "sheet": "system",
+      "will": "warm the inner moon from inside",
+      "did": "warmed the inner moon from inside"
+    },
+    {
+      "epic": "cf-moons-outer",
+      "sheet": "system",
+      "will": "make the outer moon a dark captured rock",
+      "did": "made the outer moon a dark captured rock"
+    },
+    {
+      "epic": "cf-moons-shapes",
+      "sheet": "rows",
+      "will": "fix the shape of a moon’s row",
+      "did": "fixed the shape of a moon’s row"
+    },
+    {
+      "epic": "cf-moons-rows",
+      "sheet": "rows",
+      "will": "add a row for each moon",
+      "did": "added a row for each moon"
+    },
+    {
+      "epic": "cf-moons-orbits",
+      "sheet": "rows",
+      "will": "give the inner moon its orbit",
+      "did": "gave the inner moon its orbit"
+    },
+    {
+      "epic": "cf-moons-tides",
+      "sheet": "rows",
+      "will": "add its tidal heat",
+      "did": "added its tidal heat"
+    },
+    {
+      "epic": "cf-moons-outer",
+      "sheet": "rows",
+      "will": "turn the outer moon backwards",
+      "did": "turned the outer moon backwards"
+    },
+    {
+      "epic": "cf-moons-shapes",
+      "sheet": "features",
+      "will": "fix what the features tool returns",
+      "did": "fixed what the features tool returns"
+    },
+    {
+      "epic": "cf-moons-ice",
+      "sheet": "features",
+      "will": "add the cracks in the ice",
+      "did": "added the cracks in the ice"
+    },
+    {
+      "epic": "cf-moons-plumes",
+      "sheet": "features",
+      "will": "add the plume",
+      "did": "added the plume"
+    },
+    {
+      "epic": "cf-moons-craters",
+      "sheet": "features",
+      "will": "add a crater",
+      "did": "added a crater"
+    },
+    {
+      "epic": "cf-moons-outer",
+      "sheet": "features",
+      "will": "add its one dark plain",
+      "did": "added its one dark plain"
+    },
+    {
+      "epic": "cf-moons-features",
+      "sheet": "features",
+      "will": "make the tool answer for each moon",
+      "did": "made the tool answer for each moon"
+    },
+    {
+      "epic": "cf-moons-landing",
+      "sheet": "land",
+      "will": "land a drone by the plumes",
+      "did": "landed a drone by the plumes"
+    },
+    {
+      "epic": "cf-moons-eclipse",
+      "sheet": "land",
+      "will": "make the drone wait out an eclipse",
+      "did": "made the drone wait out an eclipse"
+    },
+    {
+      "epic": "cf-moons-base",
+      "sheet": "land",
+      "will": "mark a base site within 40 km",
+      "did": "marked a base site within 40 km"
+    },
+    {
+      "epic": "cf-moons-map",
+      "sheet": "map",
+      "will": "list the three moons under b",
+      "did": "listed the three moons under b"
+    },
+    {
+      "epic": "cf-moons-start",
+      "sheet": "map",
+      "will": "start Creative beside the inner moon",
+      "did": "started Creative beside the inner moon"
+    },
+    {
+      "epic": "cf-moons-gap",
+      "sheet": "rings",
+      "will": "add the gap that I sweeps",
+      "did": "added the gap that I sweeps"
+    },
+    {
+      "epic": "cf-moons-shadows",
+      "sheet": "rings",
+      "will": "turn on the moons’ shadows",
+      "did": "turned on the moons’ shadows"
+    },
+    {
+      "epic": "cf-moons-eclipse",
+      "sheet": "rings",
+      "will": "turn on the rings’ shadow on a moon",
+      "did": "turned on the rings’ shadow on a moon"
+    },
+    {
+      "epic": "cf-moons-shapes",
+      "sheet": "save",
+      "will": "fix the two fields a moon adds",
+      "did": "fixed the two fields a moon adds"
+    },
+    {
+      "epic": "cf-moons-rows",
+      "sheet": "save",
+      "will": "fill in what each moon orbits",
+      "did": "filled in what each moon orbits"
+    },
+    {
+      "epic": "cf-moons-tides",
+      "sheet": "save",
+      "will": "fill in its tidal heat",
+      "did": "filled in its tidal heat"
+    },
+    {
+      "epic": "cf-moons-rows",
+      "sheet": "hash",
+      "will": "change the system’s fingerprint",
+      "did": "changed the system’s fingerprint"
+    },
+    {
+      "epic": "cf-moons-longrun",
+      "sheet": "hash",
+      "will": "add a fingerprint of the moons",
+      "did": "added a fingerprint of the moons"
+    },
+    {
+      "epic": "cf-moons-bodies",
+      "sheet": "bodies",
+      "will": "list all three under b, each with its parent",
+      "did": "listed all three under b, each with its parent"
+    },
+    {
+      "epic": "cf-moons-advice",
+      "sheet": "ask",
+      "will": "have Bosun say which moon to visit",
+      "did": "had Bosun say which moon to visit"
+    },
+    {
+      "epic": "cf-moons-looks",
+      "sheet": "system",
+      "will": "light each moon from one side",
+      "did": "lit each moon from one side"
+    }
+  ],
+  "strays": [],
+  "parts": [
+    {
+      "epic": "cf-moons-shapes",
+      "number": 1,
+      "title": "The shapes a moon fills",
+      "shortTitle": "Shapes",
+      "interface": true
+    },
+    {
+      "epic": "cf-moons-rows",
+      "number": 2,
+      "title": "Three moons in the sim",
+      "shortTitle": "Three rows",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-orbits",
+      "number": 3,
+      "title": "Their orbits, locked in step",
+      "shortTitle": "Orbits",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-craters",
+      "number": 4,
+      "title": "The middle moon’s craters",
+      "shortTitle": "Craters",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-bodies",
+      "number": 5,
+      "title": "Bosun’s bodies tool lists the moons",
+      "shortTitle": "Bodies tool",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-tides",
+      "number": 6,
+      "title": "Tides heat the inner moon",
+      "shortTitle": "Tidal heat",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-gap",
+      "number": 7,
+      "title": "The inner moon clears a gap in the rings",
+      "shortTitle": "Ring gap",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-outer",
+      "number": 8,
+      "title": "The outer moon, dark and captured",
+      "shortTitle": "Outer moon",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-map",
+      "number": 9,
+      "title": "The moons on the system map",
+      "shortTitle": "System map",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-ice",
+      "number": 10,
+      "title": "The inner moon’s cracked ice",
+      "shortTitle": "Cracked ice",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-shadows",
+      "number": 11,
+      "title": "The moons’ shadows cross b",
+      "shortTitle": "Shadows",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-looks",
+      "number": 12,
+      "title": "How each moon looks from orbit",
+      "shortTitle": "From orbit",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-plumes",
+      "number": 13,
+      "title": "Plumes at its south pole",
+      "shortTitle": "Plumes",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-features",
+      "number": 14,
+      "title": "Bosun reads each moon’s features",
+      "shortTitle": "Features tool",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-eclipse",
+      "number": 15,
+      "title": "The rings eclipse the inner moon",
+      "shortTitle": "Eclipses",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-start",
+      "number": 16,
+      "title": "Creative starts beside the inner moon",
+      "shortTitle": "Start view",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-landing",
+      "number": 17,
+      "title": "A drone lands by the plumes",
+      "shortTitle": "Landing",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-advice",
+      "number": 18,
+      "title": "Bosun says which moon to visit",
+      "shortTitle": "Bosun’s advice",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-longrun",
+      "number": 19,
+      "title": "The long run covers the moons",
+      "shortTitle": "Long run",
+      "interface": false
+    },
+    {
+      "epic": "cf-moons-base",
+      "number": 20,
+      "title": "A base site near the plumes",
+      "shortTitle": "Base site",
+      "interface": false
+    }
+  ]
+}

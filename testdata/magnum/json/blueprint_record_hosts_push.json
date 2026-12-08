@@ -8,6 +8,16 @@
       "name": "Who calls whom, to run work on a host",
       "sideEffect": false,
       "captured": true,
+      "width": 900,
+      "height": 348,
+      "lanes": [
+        "Panes",
+        "The engine",
+        "The host’s inbox",
+        "The host"
+      ],
+      "columns": 0,
+      "how": "",
       "revisions": [
         {
           "number": 1,
@@ -17,118 +27,239 @@
           "finalPictureHash": "7e3e4cc6962d353f8b5e43a161d0c9a5eece1a28b36986061882aed2b65502aa",
           "judgeNotes": [],
           "whatChanged": "",
-          "selfCheck": ""
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "old.pane",
+              "text": "send keys to a pane",
+              "fromLane": 0,
+              "toLane": 3
+            },
+            {
+              "key": "old.ping",
+              "text": "ping, every 5 s",
+              "fromLane": 1,
+              "toLane": 3
+            },
+            {
+              "key": "old.run",
+              "text": "run this step",
+              "fromLane": 1,
+              "toLane": 3
+            },
+            {
+              "key": "report",
+              "text": "report: my sessions and status",
+              "fromLane": 3,
+              "toLane": 2
+            },
+            {
+              "key": "take",
+              "text": "take my work",
+              "fromLane": 3,
+              "toLane": 2
+            },
+            {
+              "key": "leave.pane",
+              "text": "leave: send to a pane",
+              "fromLane": 0,
+              "toLane": 2
+            },
+            {
+              "key": "leave.step",
+              "text": "leave: launch, say, stop, git, files, gates",
+              "fromLane": 1,
+              "toLane": 2
+            },
+            {
+              "key": "link",
+              "text": "dial the session’s link",
+              "fromLane": 3,
+              "toLane": 1
+            },
+            {
+              "key": "result",
+              "text": "result",
+              "fromLane": 3,
+              "toLane": 2
+            },
+            {
+              "key": "wont.link",
+              "text": "",
+              "fromLane": 1,
+              "toLane": 3
+            }
+          ]
         }
       ],
       "regions": [
         {
           "key": "old.pane",
+          "text": "send keys to a pane",
+          "fromLane": 0,
+          "toLane": 3,
           "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "host-pane-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "send keys to a pane"
+          "goesTo": "goes"
         },
         {
           "key": "old.ping",
+          "text": "ping, every 5 s",
+          "fromLane": 1,
+          "toLane": 3,
           "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "ping, every 5 s"
+          "goesTo": "goes"
         },
         {
           "key": "old.run",
+          "text": "run this step",
+          "fromLane": 1,
+          "toLane": 3,
           "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            2
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "run this step"
+          "goesTo": "goes"
         },
         {
           "key": "report",
+          "text": "report: my sessions and status",
+          "fromLane": 3,
+          "toLane": 2,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "report: my sessions and status"
+          "goesTo": ""
         },
         {
           "key": "take",
+          "text": "take my work",
+          "fromLane": 3,
+          "toLane": 2,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "take my work"
+          "goesTo": ""
         },
         {
           "key": "leave.pane",
+          "text": "leave: send to a pane",
+          "fromLane": 0,
+          "toLane": 2,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-pane-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "leave: send to a pane"
+          "goesTo": ""
         },
         {
           "key": "leave.step",
+          "text": "leave: launch, say, stop, git, files, gates",
+          "fromLane": 1,
+          "toLane": 2,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "leave: launch, say, stop, git, files, gates"
+          "goesTo": ""
         },
         {
           "key": "link",
+          "text": "dial the session’s link",
+          "fromLane": 3,
+          "toLane": 1,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            2
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "dial the session’s link"
+          "goesTo": ""
         },
         {
           "key": "result",
+          "text": "result",
+          "fromLane": 3,
+          "toLane": 2,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol",
             "host-engine-work"
           ],
+          "at": [
+            2,
+            2
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "result"
+          "goesTo": ""
         },
         {
           "key": "wont.link",
+          "text": "",
+          "fromLane": 1,
+          "toLane": 3,
           "disposition": "REGION_DISPOSITION_WONT_BUILD",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "a session link the controller dials",
           "check": "checked: not seen in the 4 captured runs",
-          "text": ""
+          "goesTo": ""
         }
       ],
       "captureRef": {
@@ -144,6 +275,17 @@
       "name": "A host goes quiet, then comes back",
       "sideEffect": false,
       "captured": true,
+      "width": 900,
+      "height": 240,
+      "lanes": [
+        "The fault",
+        "ultraviolet",
+        "The controller",
+        "A step on it",
+        "Every other epic"
+      ],
+      "columns": 6,
+      "how": "",
       "revisions": [
         {
           "number": 1,
@@ -153,146 +295,324 @@
           "finalPictureHash": "a7f3d8fe5f178390f751c18f29ff4c997bc30cc47deb1f0ad0214395175040b6",
           "judgeNotes": [],
           "whatChanged": "",
-          "selfCheck": ""
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "fault.stop",
+              "text": "stops answering",
+              "lane": 0,
+              "step": 2,
+              "span": 3
+            },
+            {
+              "key": "fault.back",
+              "text": "answers again",
+              "lane": 0,
+              "step": 5,
+              "span": 1
+            },
+            {
+              "key": "host.reports",
+              "text": "reports every few seconds",
+              "lane": 1,
+              "step": 0,
+              "span": 2
+            },
+            {
+              "key": "host.return",
+              "text": "reports",
+              "lane": 1,
+              "step": 5,
+              "span": 1
+            },
+            {
+              "key": "ctl.heard",
+              "text": "heard 4 s ago",
+              "lane": 2,
+              "step": 0,
+              "span": 2
+            },
+            {
+              "key": "ctl.quiet",
+              "text": "60 s unheard: quiet",
+              "lane": 2,
+              "step": 2,
+              "span": 1
+            },
+            {
+              "key": "ctl.refuse",
+              "text": "refuses work for it: “last heard 14:02”",
+              "lane": 2,
+              "step": 3,
+              "span": 2
+            },
+            {
+              "key": "ctl.return",
+              "text": "its return",
+              "lane": 2,
+              "step": 5,
+              "span": 1
+            },
+            {
+              "key": "step.run",
+              "text": "running",
+              "lane": 3,
+              "step": 0,
+              "span": 2
+            },
+            {
+              "key": "step.cut",
+              "text": "interrupted, not failed",
+              "lane": 3,
+              "step": 2,
+              "span": 3
+            },
+            {
+              "key": "step.resume",
+              "text": "picks up again",
+              "lane": 3,
+              "step": 5,
+              "span": 1
+            },
+            {
+              "key": "rest.frozen",
+              "text": "frozen: the engine waits on the host",
+              "lane": 4,
+              "step": 2,
+              "span": 3
+            },
+            {
+              "key": "rest.moves",
+              "text": "keeps moving",
+              "lane": 4,
+              "step": 0,
+              "span": 6
+            }
+          ]
         }
       ],
       "regions": [
         {
           "key": "fault.stop",
+          "text": "stops answering",
+          "lane": 0,
+          "step": 2,
+          "span": 3,
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "stops answering"
+          "goesTo": ""
         },
         {
           "key": "fault.back",
+          "text": "answers again",
+          "lane": 0,
+          "step": 5,
+          "span": 1,
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "answers again"
+          "goesTo": ""
         },
         {
           "key": "host.reports",
+          "text": "reports every few seconds",
+          "lane": 1,
+          "step": 0,
+          "span": 2,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "reports every few seconds"
+          "goesTo": ""
         },
         {
           "key": "host.return",
+          "text": "reports",
+          "lane": 1,
+          "step": 5,
+          "span": 1,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "reports"
+          "goesTo": ""
         },
         {
           "key": "ctl.heard",
+          "text": "heard 4 s ago",
+          "lane": 2,
+          "step": 0,
+          "span": 2,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            2
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "heard 4 s ago"
+          "goesTo": ""
         },
         {
           "key": "ctl.quiet",
+          "text": "60 s unheard: quiet",
+          "lane": 2,
+          "step": 2,
+          "span": 1,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "60 s unheard: quiet"
+          "goesTo": ""
         },
         {
           "key": "ctl.refuse",
+          "text": "refuses work for it: “last heard 14:02”",
+          "lane": 2,
+          "step": 3,
+          "span": 2,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "refuses work for it: “last heard 14:02”"
+          "goesTo": ""
         },
         {
           "key": "ctl.return",
+          "text": "its return",
+          "lane": 2,
+          "step": 5,
+          "span": 1,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            2
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "its return"
+          "goesTo": ""
         },
         {
           "key": "step.run",
+          "text": "running",
+          "lane": 3,
+          "step": 0,
+          "span": 2,
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "running"
+          "goesTo": ""
         },
         {
           "key": "step.cut",
+          "text": "interrupted, not failed",
+          "lane": 3,
+          "step": 2,
+          "span": 3,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-restart-interrupts"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "interrupted, not failed"
+          "goesTo": ""
         },
         {
           "key": "step.resume",
+          "text": "picks up again",
+          "lane": 3,
+          "step": 5,
+          "span": 1,
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-restart-interrupts"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "picks up again"
+          "goesTo": ""
         },
         {
           "key": "rest.frozen",
+          "text": "frozen: the engine waits on the host",
+          "lane": 4,
+          "step": 2,
+          "span": 3,
           "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "host-protocol"
           ],
-          "unchecked": false,
-          "wontBuildWhy": "",
-          "check": "",
-          "text": "frozen: the engine waits on the host"
-        },
-        {
-          "key": "rest.moves",
-          "disposition": "REGION_DISPOSITION_COMES",
-          "epics": [
-            "host-protocol"
+          "at": [
+            2
           ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "keeps moving"
+          "goesTo": "goes"
+        },
+        {
+          "key": "rest.moves",
+          "text": "keeps moving",
+          "lane": 4,
+          "step": 0,
+          "span": 6,
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
         }
       ],
       "captureRef": {
@@ -308,6 +628,11 @@
       "name": "A host takes its work",
       "sideEffect": false,
       "captured": true,
+      "width": 640,
+      "height": 262,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
       "revisions": [
         {
           "number": 1,
@@ -317,87 +642,146 @@
           "finalPictureHash": "76206ec60d34a862e0df7ed4a050899a674a417f998626485153731cc0a5dc20",
           "judgeNotes": [],
           "whatChanged": "",
-          "selfCheck": ""
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "req",
+              "text": "POST /orrery.fleet.v1.Fleet/Take"
+            },
+            {
+              "key": "req.body",
+              "text": "{ \"host\": \"ultraviolet\", \"after\": 418 }"
+            },
+            {
+              "key": "work",
+              "text": "{ \"work\": ["
+            },
+            {
+              "key": "work.pane",
+              "text": "{ \"id\": 419, \"kind\": \"PANE_SEND\", \"pane\": \"%12\" },"
+            },
+            {
+              "key": "work.step",
+              "text": "{ \"id\": 420, \"kind\": \"STEP_LAUNCH\", \"step\": \"7b6a…\" },"
+            },
+            {
+              "key": "work.attach",
+              "text": "{ \"id\": 421, \"kind\": \"ATTACH\", \"dial\": \"holder\" } ],"
+            },
+            {
+              "key": "protocol",
+              "text": "\"protocol\": 1 }"
+            }
+          ]
         }
       ],
       "regions": [
         {
           "key": "req",
+          "text": "POST /orrery.fleet.v1.Fleet/Take",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "POST /orrery.fleet.v1.Fleet/Take"
+          "goesTo": ""
         },
         {
           "key": "req.body",
+          "text": "{ \"host\": \"ultraviolet\", \"after\": 418 }",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "{ \"host\": \"ultraviolet\", \"after\": 418 }"
+          "goesTo": ""
         },
         {
           "key": "work",
+          "text": "{ \"work\": [",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "{ \"work\": ["
+          "goesTo": ""
         },
         {
           "key": "work.pane",
+          "text": "{ \"id\": 419, \"kind\": \"PANE_SEND\", \"pane\": \"%12\" },",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-pane-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "{ \"id\": 419, \"kind\": \"PANE_SEND\", \"pane\": \"%12\" },"
+          "goesTo": ""
         },
         {
           "key": "work.step",
+          "text": "{ \"id\": 420, \"kind\": \"STEP_LAUNCH\", \"step\": \"7b6a…\" },",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "{ \"id\": 420, \"kind\": \"STEP_LAUNCH\", \"step\": \"7b6a…\" },"
+          "goesTo": ""
         },
         {
           "key": "work.attach",
+          "text": "{ \"id\": 421, \"kind\": \"ATTACH\", \"dial\": \"holder\" } ],",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            2
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "{ \"id\": 421, \"kind\": \"ATTACH\", \"dial\": \"holder\" } ],"
+          "goesTo": ""
         },
         {
           "key": "protocol",
+          "text": "\"protocol\": 1 }",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-pane-work",
             "host-engine-work"
           ],
+          "at": [
+            1,
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "\"protocol\": 1 }"
+          "goesTo": ""
         }
       ],
       "captureRef": {
@@ -413,6 +797,11 @@
       "name": "What “orrery pools” prints",
       "sideEffect": false,
       "captured": true,
+      "width": 700,
+      "height": 240,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
       "revisions": [
         {
           "number": 1,
@@ -422,78 +811,128 @@
           "finalPictureHash": "32d80a4554b2ecc6069795dba580b145501cbcad9b6959ef34bfe2aa491950da",
           "judgeNotes": [],
           "whatChanged": "",
-          "selfCheck": ""
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "gate",
+              "text": "gate on vermissian (cap 64)"
+            },
+            {
+              "key": "gate.heard",
+              "text": "heard 4 s ago"
+            },
+            {
+              "key": "gate.1",
+              "text": "gate-1 admitted granted … just check-changed 1m"
+            },
+            {
+              "key": "gate.2",
+              "text": "gate-2 awake free"
+            },
+            {
+              "key": "gnomon",
+              "text": "gate on gnomon (cap 16)"
+            },
+            {
+              "key": "gnomon.ping",
+              "text": "unreachable: ping timed out"
+            },
+            {
+              "key": "gnomon.quiet",
+              "text": "quiet since 14:02 · 3 waiting in its inbox"
+            }
+          ]
         }
       ],
       "regions": [
         {
           "key": "gate",
+          "text": "gate on vermissian (cap 64)",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "gate on vermissian (cap 64)"
+          "goesTo": ""
         },
         {
           "key": "gate.heard",
+          "text": "heard 4 s ago",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "heard 4 s ago"
+          "goesTo": ""
         },
         {
           "key": "gate.1",
+          "text": "gate-1 admitted granted … just check-changed 1m",
           "disposition": "REGION_DISPOSITION_VARIES",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "gate-1 admitted granted … just check-changed 1m"
+          "goesTo": ""
         },
         {
           "key": "gate.2",
+          "text": "gate-2 awake free",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "gate-2 awake free"
+          "goesTo": ""
         },
         {
           "key": "gnomon",
+          "text": "gate on gnomon (cap 16)",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "gate on gnomon (cap 16)"
+          "goesTo": ""
         },
         {
           "key": "gnomon.ping",
+          "text": "unreachable: ping timed out",
           "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "host-engine-work"
           ],
-          "unchecked": false,
-          "wontBuildWhy": "",
-          "check": "",
-          "text": "unreachable: ping timed out"
-        },
-        {
-          "key": "gnomon.quiet",
-          "disposition": "REGION_DISPOSITION_COMES",
-          "epics": [
-            "host-engine-work"
+          "at": [
+            1
           ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "quiet since 14:02 · 3 waiting in its inbox"
+          "goesTo": "goes"
+        },
+        {
+          "key": "gnomon.quiet",
+          "text": "quiet since 14:02 · 3 waiting in its inbox",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
         }
       ],
       "captureRef": {
@@ -509,6 +948,11 @@
       "name": "The unit that starts a host",
       "sideEffect": false,
       "captured": true,
+      "width": 640,
+      "height": 240,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
       "revisions": [
         {
           "number": 1,
@@ -518,65 +962,105 @@
           "finalPictureHash": "54dcd25d2fbe39ed95fb535be68ceaa00e8b47cb6fa7ffdd4edfe55f4a9c873c",
           "judgeNotes": [],
           "whatChanged": "",
-          "selfCheck": ""
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "exec",
+              "text": "ExecStart = orrery node \\"
+            },
+            {
+              "key": "controller",
+              "text": "--controller ultraviolet \\"
+            },
+            {
+              "key": "relay",
+              "text": "--relay ultraviolet:7716 \\"
+            },
+            {
+              "key": "secret",
+              "text": "--secret-file /run/secrets/fleet"
+            },
+            {
+              "key": "listen",
+              "text": "--listen 0.0.0.0:7717"
+            },
+            {
+              "key": "listen.kept",
+              "text": "--listen, taken and ignored"
+            }
+          ]
         }
       ],
       "regions": [
         {
           "key": "exec",
+          "text": "ExecStart = orrery node \\",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "ExecStart = orrery node \\"
+          "goesTo": ""
         },
         {
           "key": "controller",
+          "text": "--controller ultraviolet \\",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "--controller ultraviolet \\"
+          "goesTo": ""
         },
         {
           "key": "relay",
+          "text": "--relay ultraviolet:7716 \\",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "--relay ultraviolet:7716 \\"
+          "goesTo": ""
         },
         {
           "key": "secret",
+          "text": "--secret-file /run/secrets/fleet",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "--secret-file /run/secrets/fleet"
+          "goesTo": ""
         },
         {
           "key": "listen",
+          "text": "--listen 0.0.0.0:7717",
           "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            2
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "--listen 0.0.0.0:7717"
+          "goesTo": "goes"
         },
         {
           "key": "listen.kept",
+          "text": "--listen, taken and ignored",
           "disposition": "REGION_DISPOSITION_WONT_BUILD",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "a flag kept for old units",
           "check": "checked: the word is in none of the 4 captured states",
-          "text": "--listen, taken and ignored"
+          "goesTo": ""
         }
       ],
       "captureRef": {
@@ -592,6 +1076,11 @@
       "name": "What the node and fleet packages offer",
       "sideEffect": false,
       "captured": true,
+      "width": 660,
+      "height": 290,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
       "revisions": [
         {
           "number": 1,
@@ -601,95 +1090,159 @@
           "finalPictureHash": "51478f2944bbb5024ad6c8fdb1097548f703598b1825aff5efacbd4dc59a1680",
           "judgeNotes": [],
           "whatChanged": "",
-          "selfCheck": ""
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "ping",
+              "text": "func (c *Client) Ping(ctx) error"
+            },
+            {
+              "key": "reach",
+              "text": "func (c *Client) Reach(host string) bool"
+            },
+            {
+              "key": "listen",
+              "text": "func (a *Agent) Listen(addr string) error"
+            },
+            {
+              "key": "run",
+              "text": "func (a *Agent) Run(ctx) error"
+            },
+            {
+              "key": "work",
+              "text": "type Work struct { ID uint64; Kind Kind }"
+            },
+            {
+              "key": "leave",
+              "text": "func (i *Inbox) Leave(host string, w Work) error"
+            },
+            {
+              "key": "take",
+              "text": "func (i *Inbox) Take(host string, after uint64) []Work"
+            },
+            {
+              "key": "heard",
+              "text": "func (i *Inbox) Heard(host string) (time.Time, bool)"
+            }
+          ]
         }
       ],
       "regions": [
         {
           "key": "ping",
+          "text": "func (c *Client) Ping(ctx) error",
           "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "func (c *Client) Ping(ctx) error"
+          "goesTo": "goes"
         },
         {
           "key": "reach",
+          "text": "func (c *Client) Reach(host string) bool",
           "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "func (c *Client) Reach(host string) bool"
+          "goesTo": "goes"
         },
         {
           "key": "listen",
+          "text": "func (a *Agent) Listen(addr string) error",
           "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            2
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "func (a *Agent) Listen(addr string) error"
+          "goesTo": "goes"
         },
         {
           "key": "run",
+          "text": "func (a *Agent) Run(ctx) error",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "func (a *Agent) Run(ctx) error"
+          "goesTo": ""
         },
         {
           "key": "work",
+          "text": "type Work struct { ID uint64; Kind Kind }",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "type Work struct { ID uint64; Kind Kind }"
+          "goesTo": ""
         },
         {
           "key": "leave",
+          "text": "func (i *Inbox) Leave(host string, w Work) error",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "func (i *Inbox) Leave(host string, w Work) error"
+          "goesTo": ""
         },
         {
           "key": "take",
+          "text": "func (i *Inbox) Take(host string, after uint64) []Work",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-protocol"
           ],
+          "at": [
+            2
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "func (i *Inbox) Take(host string, after uint64) []Work"
+          "goesTo": ""
         },
         {
           "key": "heard",
+          "text": "func (i *Inbox) Heard(host string) (time.Time, bool)",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "host-engine-work"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "func (i *Inbox) Heard(host string) (time.Time, bool)"
+          "goesTo": ""
         }
       ],
       "captureRef": {
@@ -705,6 +1258,11 @@
       "name": "Hosts, on the phone",
       "sideEffect": false,
       "captured": false,
+      "width": 900,
+      "height": 300,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
       "revisions": [
         {
           "number": 1,
@@ -714,99 +1272,185 @@
           "finalPictureHash": "a1fd462b55df4350e9c90f67ee446aa87f7d03e2cdf7966565837b56a3cf5440",
           "judgeNotes": [],
           "whatChanged": "",
-          "selfCheck": ""
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "title",
+              "place": {
+                "x": 310,
+                "y": 22,
+                "width": 280,
+                "height": 40
+              },
+              "words": "Hosts"
+            },
+            {
+              "key": "uv",
+              "place": {
+                "x": 310,
+                "y": 68,
+                "width": 280,
+                "height": 40
+              },
+              "words": "ultraviolet3 conversations"
+            },
+            {
+              "key": "uv.heard",
+              "place": {
+                "x": 310,
+                "y": 112,
+                "width": 280,
+                "height": 30
+              },
+              "words": "heard 4 s ago"
+            },
+            {
+              "key": "gn",
+              "place": {
+                "x": 310,
+                "y": 150,
+                "width": 280,
+                "height": 40
+              },
+              "words": "gnomon1 conversation"
+            },
+            {
+              "key": "gn.down",
+              "place": {
+                "x": 310,
+                "y": 194,
+                "width": 280,
+                "height": 30
+              },
+              "words": "unreachable"
+            },
+            {
+              "key": "gn.quiet",
+              "place": {
+                "x": 310,
+                "y": 228,
+                "width": 280,
+                "height": 30
+              },
+              "words": "quiet since 14:02 · 3 waiting"
+            }
+          ]
         }
       ],
       "regions": [
         {
           "key": "title",
-          "disposition": "REGION_DISPOSITION_STAYS",
-          "epics": [],
-          "unchecked": false,
-          "wontBuildWhy": "",
-          "check": "",
           "place": {
             "x": 310,
             "y": 22,
             "width": 280,
             "height": 40
-          }
-        },
-        {
-          "key": "uv",
+          },
+          "words": "Hosts",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "uv",
           "place": {
             "x": 310,
             "y": 68,
             "width": 280,
             "height": 40
-          }
-        },
-        {
-          "key": "uv.heard",
-          "disposition": "REGION_DISPOSITION_COMES",
-          "epics": [
-            "hosts-offline-android"
-          ],
+          },
+          "words": "ultraviolet3 conversations",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "uv.heard",
           "place": {
             "x": 310,
             "y": 112,
             "width": 280,
             "height": 30
-          }
-        },
-        {
-          "key": "gn",
-          "disposition": "REGION_DISPOSITION_STAYS",
-          "epics": [],
+          },
+          "words": "heard 4 s ago",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "hosts-offline-android"
+          ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "gn",
           "place": {
             "x": 310,
             "y": 150,
             "width": 280,
             "height": 40
-          }
-        },
-        {
-          "key": "gn.down",
-          "disposition": "REGION_DISPOSITION_GOES",
-          "epics": [
-            "hosts-offline-android"
-          ],
+          },
+          "words": "gnomon1 conversation",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "gn.down",
           "place": {
             "x": 310,
             "y": 194,
             "width": 280,
             "height": 30
-          }
-        },
-        {
-          "key": "gn.quiet",
-          "disposition": "REGION_DISPOSITION_COMES",
+          },
+          "words": "unreachable",
+          "disposition": "REGION_DISPOSITION_GOES",
           "epics": [
             "hosts-offline-android"
+          ],
+          "at": [
+            1
           ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
+          "goesTo": "goes"
+        },
+        {
+          "key": "gn.quiet",
           "place": {
             "x": 310,
             "y": 228,
             "width": 280,
             "height": 30
-          }
+          },
+          "words": "quiet since 14:02 · 3 waiting",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "hosts-offline-android"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
         }
       ]
     },
@@ -817,6 +1461,11 @@
       "name": "The pane tree, with a quiet host",
       "sideEffect": false,
       "captured": false,
+      "width": 560,
+      "height": 164,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
       "revisions": [
         {
           "number": 1,
@@ -826,51 +1475,83 @@
           "finalPictureHash": "0bb4e62a049258c3416a3a6cf95e2f99d9b071c43cab41b43d7e9e51ab241476",
           "judgeNotes": [],
           "whatChanged": "",
-          "selfCheck": ""
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "uv",
+              "text": "▾ ultraviolet heard 4 s ago"
+            },
+            {
+              "key": "uv.1",
+              "text": "orrery · Mars working"
+            },
+            {
+              "key": "gn",
+              "text": "▾ gnomon quiet since 14:02"
+            },
+            {
+              "key": "gn.1",
+              "text": "hookshot · Vulcan 3 waiting"
+            }
+          ]
         }
       ],
       "regions": [
         {
           "key": "uv",
+          "text": "▾ ultraviolet heard 4 s ago",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "hosts-offline-web"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "▾ ultraviolet heard 4 s ago"
+          "goesTo": ""
         },
         {
           "key": "uv.1",
+          "text": "orrery · Mars working",
           "disposition": "REGION_DISPOSITION_STAYS",
           "epics": [],
+          "at": [],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "orrery · Mars working"
+          "goesTo": ""
         },
         {
           "key": "gn",
+          "text": "▾ gnomon quiet since 14:02",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "hosts-offline-web"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "▾ gnomon quiet since 14:02"
+          "goesTo": ""
         },
         {
           "key": "gn.1",
+          "text": "hookshot · Vulcan 3 waiting",
           "disposition": "REGION_DISPOSITION_COMES",
           "epics": [
             "hosts-offline-web"
           ],
+          "at": [
+            1
+          ],
           "unchecked": false,
           "wontBuildWhy": "",
           "check": "",
-          "text": "hookshot · Vulcan 3 waiting"
+          "goesTo": ""
         }
       ]
     }
@@ -883,7 +1564,11 @@
       "words": "Nothing on the controller calls a host",
       "requirement": "R3",
       "epic": "host-engine-work",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "by a scan of every package",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 2,
@@ -892,7 +1577,11 @@
       "words": "A host that accepts no connection runs a step end to end",
       "requirement": "R1",
       "epic": "host-engine-work",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 3,
@@ -901,7 +1590,11 @@
       "words": "A host reports, and takes its own work",
       "requirement": "R2",
       "epic": "host-protocol",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 4,
@@ -910,7 +1603,11 @@
       "words": "Unheard for 60 s is quiet",
       "requirement": "R2",
       "epic": "host-engine-work",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 5,
@@ -919,7 +1616,11 @@
       "words": "Refused work says when the host was last heard",
       "requirement": "R2",
       "epic": "host-engine-work",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 6,
@@ -928,7 +1629,11 @@
       "words": "Nothing else waits on a quiet host",
       "requirement": "R4",
       "epic": "host-protocol",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 7,
@@ -937,7 +1642,11 @@
       "words": "The unit passes no --listen",
       "requirement": "R3",
       "epic": "host-engine-work",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 8,
@@ -946,7 +1655,11 @@
       "words": "A quiet host says since when, and what waits",
       "requirement": "R2",
       "epic": "host-engine-work",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 9,
@@ -955,7 +1668,11 @@
       "words": "Engine work rides the same inbox as pane work",
       "requirement": "R1",
       "epic": "host-engine-work",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 11,
@@ -964,7 +1681,11 @@
       "words": "A quiet host says since when, on the phone",
       "requirement": "R2",
       "epic": "hosts-offline-android",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     },
     {
       "number": 10,
@@ -973,7 +1694,11 @@
       "words": "Ping, Reach and Listen are gone",
       "requirement": "R3",
       "epic": "host-engine-work",
-      "movedAtRevision": 0
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
     }
   ],
   "captures": [
@@ -2094,5 +2819,49 @@
       "did": "said when each host was heard, in the tree"
     }
   ],
-  "strays": []
+  "strays": [],
+  "parts": [
+    {
+      "epic": "host-restart-interrupts",
+      "number": 1,
+      "title": "A host restart interrupts, never fails",
+      "shortTitle": "Restarts",
+      "interface": false
+    },
+    {
+      "epic": "host-protocol",
+      "number": 2,
+      "title": "Hosts and Orrery speak one protocol",
+      "shortTitle": "One protocol",
+      "interface": false
+    },
+    {
+      "epic": "host-pane-work",
+      "number": 3,
+      "title": "Pane calls go through the host’s inbox",
+      "shortTitle": "Pane calls",
+      "interface": false
+    },
+    {
+      "epic": "host-engine-work",
+      "number": 4,
+      "title": "Engine work runs through the host’s inbox",
+      "shortTitle": "Engine work",
+      "interface": false
+    },
+    {
+      "epic": "hosts-offline-web",
+      "number": 5,
+      "title": "The web says when hosts were heard",
+      "shortTitle": "Heard, on web",
+      "interface": false
+    },
+    {
+      "epic": "hosts-offline-android",
+      "number": 6,
+      "title": "Android says when hosts were heard",
+      "shortTitle": "Heard, on Android",
+      "interface": false
+    }
+  ]
 }

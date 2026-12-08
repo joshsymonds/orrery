@@ -9,6 +9,17 @@
         "name": "Who decides when a gate starts",
         "sideEffect": false,
         "captured": true,
+        "width": 900,
+        "height": 348,
+        "lanes": [
+          "The engine",
+          "The broker",
+          "The store",
+          "The host",
+          "The holder"
+        ],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -18,117 +29,237 @@
             "finalPictureHash": "cb6dca85186a1c1a86dbc3019f412646f43840b6c418c59b2b2a5ed7f69fb4ec",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "old.each",
+                "text": "a capture for every brief of a commit",
+                "fromLane": 0,
+                "toLane": 1
+              },
+              {
+                "key": "one",
+                "text": "one capture for a commit; its briefs share it",
+                "fromLane": 0,
+                "toLane": 1
+              },
+              {
+                "key": "ask",
+                "text": "ask for a grant: command, project, kind",
+                "fromLane": 0,
+                "toLane": 1
+              },
+              {
+                "key": "cost",
+                "text": "what did this command cost last time?",
+                "fromLane": 1,
+                "toLane": 2
+              },
+              {
+                "key": "read",
+                "text": "every 5 s: pressure, free memory, each run’s memory",
+                "fromLane": 1,
+                "toLane": 3
+              },
+              {
+                "key": "old.cap",
+                "text": "a seat is free: start it",
+                "fromLane": 1,
+                "toLane": 4
+              },
+              {
+                "key": "admit",
+                "text": "it fits: start it",
+                "fromLane": 1,
+                "toLane": 4
+              },
+              {
+                "key": "exit",
+                "text": "on exit: CPU-seconds and peak memory",
+                "fromLane": 4,
+                "toLane": 2
+              },
+              {
+                "key": "wake",
+                "text": "nothing started for a while: wake a model with the board",
+                "fromLane": 1,
+                "toLane": 0
+              },
+              {
+                "key": "refuse",
+                "text": "",
+                "fromLane": 1,
+                "toLane": 0
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "old.each",
+            "text": "a capture for every brief of a commit",
+            "fromLane": 0,
+            "toLane": 1,
             "disposition": "REGION_DISPOSITION_GOES",
             "epics": [
               "evidence-shared-captures"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "a capture for every brief of a commit"
+            "goesTo": "goes"
           },
           {
             "key": "one",
+            "text": "one capture for a commit; its briefs share it",
+            "fromLane": 0,
+            "toLane": 1,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "evidence-shared-captures"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "one capture for a commit; its briefs share it"
+            "goesTo": ""
           },
           {
             "key": "ask",
+            "text": "ask for a grant: command, project, kind",
+            "fromLane": 0,
+            "toLane": 1,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "ask for a grant: command, project, kind"
+            "goesTo": ""
           },
           {
             "key": "cost",
+            "text": "what did this command cost last time?",
+            "fromLane": 1,
+            "toLane": 2,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "what did this command cost last time?"
+            "goesTo": ""
           },
           {
             "key": "read",
+            "text": "every 5 s: pressure, free memory, each run’s memory",
+            "fromLane": 1,
+            "toLane": 3,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "every 5 s: pressure, free memory, each run’s memory"
+            "goesTo": ""
           },
           {
             "key": "old.cap",
+            "text": "a seat is free: start it",
+            "fromLane": 1,
+            "toLane": 4,
             "disposition": "REGION_DISPOSITION_GOES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "a seat is free: start it"
+            "goesTo": "goes"
           },
           {
             "key": "admit",
+            "text": "it fits: start it",
+            "fromLane": 1,
+            "toLane": 4,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "it fits: start it"
+            "goesTo": ""
           },
           {
             "key": "exit",
+            "text": "on exit: CPU-seconds and peak memory",
+            "fromLane": 4,
+            "toLane": 2,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "on exit: CPU-seconds and peak memory"
+            "goesTo": ""
           },
           {
             "key": "wake",
+            "text": "nothing started for a while: wake a model with the board",
+            "fromLane": 1,
+            "toLane": 0,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "admission-queue-wake"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "nothing started for a while: wake a model with the board"
+            "goesTo": ""
           },
           {
             "key": "refuse",
+            "text": "",
+            "fromLane": 1,
+            "toLane": 0,
             "disposition": "REGION_DISPOSITION_WONT_BUILD",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "a request refused, or a count of tries",
             "check": "checked: not seen in the captured runs",
-            "text": ""
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -144,6 +275,18 @@
         "name": "28 gates ask at once on an idle host",
         "sideEffect": false,
         "captured": true,
+        "width": 900,
+        "height": 290,
+        "lanes": [
+          "The fault",
+          "Without this",
+          "Asking",
+          "Started",
+          "The host’s memory",
+          "A model"
+        ],
+        "columns": 6,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -153,128 +296,282 @@
             "finalPictureHash": "1b57bb437c746129bac9330c1cccbfc82bd2d0a0f93845383871f63ab0efcc76",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "f.burst",
+                "text": "28 gates ask together",
+                "lane": 0,
+                "step": 0,
+                "span": 2
+              },
+              {
+                "key": "old.all",
+                "text": "all 28 start at once",
+                "lane": 1,
+                "step": 0,
+                "span": 3
+              },
+              {
+                "key": "old.oom",
+                "text": "memory runs out; gates die",
+                "lane": 1,
+                "step": 3,
+                "span": 3
+              },
+              {
+                "key": "ask.wait",
+                "text": "each waits its turn, and says why",
+                "lane": 2,
+                "step": 0,
+                "span": 5
+              },
+              {
+                "key": "adm.1",
+                "text": "4 start",
+                "lane": 3,
+                "step": 0,
+                "span": 1
+              },
+              {
+                "key": "adm.2",
+                "text": "more, as their memory shows",
+                "lane": 3,
+                "step": 1,
+                "span": 2
+              },
+              {
+                "key": "adm.3",
+                "text": "a few at a time",
+                "lane": 3,
+                "step": 3,
+                "span": 2
+              },
+              {
+                "key": "adm.4",
+                "text": "all 28 done",
+                "lane": 3,
+                "step": 5,
+                "span": 1
+              },
+              {
+                "key": "mem.rise",
+                "text": "rises with each run that starts",
+                "lane": 4,
+                "step": 0,
+                "span": 4
+              },
+              {
+                "key": "mem.flat",
+                "text": "never past what is free",
+                "lane": 4,
+                "step": 4,
+                "span": 2
+              },
+              {
+                "key": "wake",
+                "text": "no start for a while: it reads the board",
+                "lane": 5,
+                "step": 2,
+                "span": 3
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "f.burst",
+            "text": "28 gates ask together",
+            "lane": 0,
+            "step": 0,
+            "span": 2,
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "28 gates ask together"
+            "goesTo": ""
           },
           {
             "key": "old.all",
+            "text": "all 28 start at once",
+            "lane": 1,
+            "step": 0,
+            "span": 3,
             "disposition": "REGION_DISPOSITION_GOES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "all 28 start at once"
+            "goesTo": "goes"
           },
           {
             "key": "old.oom",
+            "text": "memory runs out; gates die",
+            "lane": 1,
+            "step": 3,
+            "span": 3,
             "disposition": "REGION_DISPOSITION_GOES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "memory runs out; gates die"
+            "goesTo": "goes"
           },
           {
             "key": "ask.wait",
+            "text": "each waits its turn, and says why",
+            "lane": 2,
+            "step": 0,
+            "span": 5,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "each waits its turn, and says why"
+            "goesTo": ""
           },
           {
             "key": "adm.1",
+            "text": "4 start",
+            "lane": 3,
+            "step": 0,
+            "span": 1,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "4 start"
+            "goesTo": ""
           },
           {
             "key": "adm.2",
+            "text": "more, as their memory shows",
+            "lane": 3,
+            "step": 1,
+            "span": 2,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "more, as their memory shows"
+            "goesTo": ""
           },
           {
             "key": "adm.3",
+            "text": "a few at a time",
+            "lane": 3,
+            "step": 3,
+            "span": 2,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "a few at a time"
+            "goesTo": ""
           },
           {
             "key": "adm.4",
+            "text": "all 28 done",
+            "lane": 3,
+            "step": 5,
+            "span": 1,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "all 28 done"
+            "goesTo": ""
           },
           {
             "key": "mem.rise",
+            "text": "rises with each run that starts",
+            "lane": 4,
+            "step": 0,
+            "span": 4,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "rises with each run that starts"
+            "goesTo": ""
           },
           {
             "key": "mem.flat",
+            "text": "never past what is free",
+            "lane": 4,
+            "step": 4,
+            "span": 2,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "never past what is free"
+            "goesTo": ""
           },
           {
             "key": "wake",
+            "text": "no start for a while: it reads the board",
+            "lane": 5,
+            "step": 2,
+            "span": 3,
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "admission-queue-wake"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "no start for a while: it reads the board"
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -290,6 +587,11 @@
         "name": "What “orrery pools” prints, with a queue",
         "sideEffect": false,
         "captured": true,
+        "width": 740,
+        "height": 296,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -299,89 +601,147 @@
             "finalPictureHash": "b862bb845036b20a9e013cb04abcd51dbda27b92c64d2a757cab3b55ceb8e23a",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "gate",
+                "text": "gate on vermissian (cap 64)"
+              },
+              {
+                "key": "host",
+                "text": "host: pressure 0.0 · 41.2 GB free · gates use 12% cpu, 6.3 GB"
+              },
+              {
+                "key": "gate.1",
+                "text": "gate-1 admitted granted … just check-changed 1m"
+              },
+              {
+                "key": "gate.2",
+                "text": "gate-2 awake free"
+              },
+              {
+                "key": "wait",
+                "text": "waiting 2"
+              },
+              {
+                "key": "wait.1",
+                "text": "go test ./internal/grants expects 2.1 GB, 41 s 12 s memory"
+              },
+              {
+                "key": "wait.2",
+                "text": "just web-check not measured yet 3 s settling"
+              },
+              {
+                "key": "refused",
+                "text": "refused: over the limit"
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "gate",
+            "text": "gate on vermissian (cap 64)",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "gate on vermissian (cap 64)"
+            "goesTo": ""
           },
           {
             "key": "host",
+            "text": "host: pressure 0.0 · 41.2 GB free · gates use 12% cpu, 6.3 GB",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "host: pressure 0.0 · 41.2 GB free · gates use 12% cpu, 6.3 GB"
+            "goesTo": ""
           },
           {
             "key": "gate.1",
+            "text": "gate-1 admitted granted … just check-changed 1m",
             "disposition": "REGION_DISPOSITION_VARIES",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "gate-1 admitted granted … just check-changed 1m"
+            "goesTo": ""
           },
           {
             "key": "gate.2",
+            "text": "gate-2 awake free",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "gate-2 awake free"
+            "goesTo": ""
           },
           {
             "key": "wait",
+            "text": "waiting 2",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "waiting 2"
+            "goesTo": ""
           },
           {
             "key": "wait.1",
+            "text": "go test ./internal/grants expects 2.1 GB, 41 s 12 s memory",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "go test ./internal/grants expects 2.1 GB, 41 s 12 s memory"
+            "goesTo": ""
           },
           {
             "key": "wait.2",
+            "text": "just web-check not measured yet 3 s settling",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "just web-check not measured yet 3 s settling"
+            "goesTo": ""
           },
           {
             "key": "refused",
+            "text": "refused: over the limit",
             "disposition": "REGION_DISPOSITION_WONT_BUILD",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "a refusal. A request only waits.",
             "check": "checked: the word is in no captured output",
-            "text": "refused: over the limit"
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -397,6 +757,11 @@
         "name": "What the store keeps for each gate",
         "sideEffect": false,
         "captured": true,
+        "width": 660,
+        "height": 266,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -406,89 +771,147 @@
             "finalPictureHash": "06a0b506cc5ed4ac64368fb12ed7451847ad6654dfa5aa921f0fd5fceb8bdcd1",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "cap",
+                "text": "table evidence_captures"
+              },
+              {
+                "key": "cap.cols",
+                "text": "id, epic, commit, argv, exit"
+              },
+              {
+                "key": "cap.share",
+                "text": "shared_by the briefs this capture answers"
+              },
+              {
+                "key": "cap.cost",
+                "text": "cpu_seconds, peak_bytes"
+              },
+              {
+                "key": "node",
+                "text": "table epic_node_checks"
+              },
+              {
+                "key": "node.cost",
+                "text": "cpu_seconds, peak_bytes"
+              },
+              {
+                "key": "step",
+                "text": "table step_checks"
+              },
+              {
+                "key": "step.cost",
+                "text": "cpu_seconds, peak_bytes"
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "cap",
+            "text": "table evidence_captures",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "table evidence_captures"
+            "goesTo": ""
           },
           {
             "key": "cap.cols",
+            "text": "id, epic, commit, argv, exit",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "id, epic, commit, argv, exit"
+            "goesTo": ""
           },
           {
             "key": "cap.share",
+            "text": "shared_by the briefs this capture answers",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "evidence-shared-captures"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "shared_by the briefs this capture answers"
+            "goesTo": ""
           },
           {
             "key": "cap.cost",
+            "text": "cpu_seconds, peak_bytes",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "cpu_seconds, peak_bytes"
+            "goesTo": ""
           },
           {
             "key": "node",
+            "text": "table epic_node_checks",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "table epic_node_checks"
+            "goesTo": ""
           },
           {
             "key": "node.cost",
+            "text": "cpu_seconds, peak_bytes",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "cpu_seconds, peak_bytes"
+            "goesTo": ""
           },
           {
             "key": "step",
+            "text": "table step_checks",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "table step_checks"
+            "goesTo": ""
           },
           {
             "key": "step.cost",
+            "text": "cpu_seconds, peak_bytes",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "cpu_seconds, peak_bytes"
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -504,6 +927,11 @@
         "name": "The slice gates run in",
         "sideEffect": false,
         "captured": true,
+        "width": 660,
+        "height": 270,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -513,78 +941,128 @@
             "finalPictureHash": "fdc031db20a5d8b57feebbd1257644c44b8c377954072f41e881763f9119c509",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "app",
+                "text": "app.slice"
+              },
+              {
+                "key": "app.conv",
+                "text": "each conversation’s scope"
+              },
+              {
+                "key": "gates",
+                "text": "app-orrerygates.slice"
+              },
+              {
+                "key": "gates.w",
+                "text": "CPUWeight=20"
+              },
+              {
+                "key": "cap",
+                "text": "MemoryMax=48G"
+              },
+              {
+                "key": "run",
+                "text": "systemd-run --user --scope \\"
+              },
+              {
+                "key": "run.slice",
+                "text": "--slice app-orrerygates.slice \\"
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "app",
+            "text": "app.slice",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "app.slice"
+            "goesTo": ""
           },
           {
             "key": "app.conv",
+            "text": "each conversation’s scope",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "each conversation’s scope"
+            "goesTo": ""
           },
           {
             "key": "gates",
+            "text": "app-orrerygates.slice",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "app-orrerygates.slice"
+            "goesTo": ""
           },
           {
             "key": "gates.w",
+            "text": "CPUWeight=20",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "CPUWeight=20"
+            "goesTo": ""
           },
           {
             "key": "cap",
+            "text": "MemoryMax=48G",
             "disposition": "REGION_DISPOSITION_WONT_BUILD",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "a fixed cap or headroom. Memory is read, not reserved.",
             "check": "checked: the word is in no captured unit",
-            "text": "MemoryMax=48G"
+            "goesTo": ""
           },
           {
             "key": "run",
+            "text": "systemd-run --user --scope \\",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "systemd-run --user --scope \\"
+            "goesTo": ""
           },
           {
             "key": "run.slice",
+            "text": "--slice app-orrerygates.slice \\",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              2
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "--slice app-orrerygates.slice \\"
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -600,6 +1078,11 @@
         "name": "What the Pools service answers",
         "sideEffect": false,
         "captured": true,
+        "width": 720,
+        "height": 232,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -609,60 +1092,98 @@
             "finalPictureHash": "bb9a18b5bc95d7bfd9a2f84ecf856cac9d67a9e600629c175e2d117976dc2d65",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "req",
+                "text": "POST /orrery.engine.v1.Pools/List"
+              },
+              {
+                "key": "pool",
+                "text": "{ \"pools\": [ { \"name\": \"gate\", \"host\": \"vermissian\", \"cap\": 64,"
+              },
+              {
+                "key": "state",
+                "text": "\"host_state\": { \"pressure\": 0.0, \"mem_available\": 44237, \"gate_cpu\": 0.12 },"
+              },
+              {
+                "key": "waiting",
+                "text": "\"waiting\": [ { \"argv\": [\"go\", \"test\", \"./internal/grants\"],"
+              },
+              {
+                "key": "waiting.why",
+                "text": "\"expected_peak\": 2254857830, \"waited\": \"12s\", \"why\": \"MEMORY\" } ] } ] }"
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "req",
+            "text": "POST /orrery.engine.v1.Pools/List",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "POST /orrery.engine.v1.Pools/List"
+            "goesTo": ""
           },
           {
             "key": "pool",
+            "text": "{ \"pools\": [ { \"name\": \"gate\", \"host\": \"vermissian\", \"cap\": 64,",
             "disposition": "REGION_DISPOSITION_STAYS",
             "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "{ \"pools\": [ { \"name\": \"gate\", \"host\": \"vermissian\", \"cap\": 64,"
+            "goesTo": ""
           },
           {
             "key": "state",
+            "text": "\"host_state\": { \"pressure\": 0.0, \"mem_available\": 44237, \"gate_cpu\": 0.12 },",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "\"host_state\": { \"pressure\": 0.0, \"mem_available\": 44237, \"gate_cpu\": 0.12 },"
+            "goesTo": ""
           },
           {
             "key": "waiting",
+            "text": "\"waiting\": [ { \"argv\": [\"go\", \"test\", \"./internal/grants\"],",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "\"waiting\": [ { \"argv\": [\"go\", \"test\", \"./internal/grants\"],"
+            "goesTo": ""
           },
           {
             "key": "waiting.why",
+            "text": "\"expected_peak\": 2254857830, \"waited\": \"12s\", \"why\": \"MEMORY\" } ] } ] }",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "host-admission"
             ],
+            "at": [
+              3
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "text": "\"expected_peak\": 2254857830, \"waited\": \"12s\", \"why\": \"MEMORY\" } ] } ] }"
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -680,7 +1201,11 @@
         "words": "A request waits its turn and is never refused",
         "requirement": "R3",
         "epic": "host-admission",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 2,
@@ -689,7 +1214,11 @@
         "words": "A gate starts when its host’s memory holds it",
         "requirement": "R3",
         "epic": "host-admission",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "on a fake host, with a fake clock",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 3,
@@ -698,7 +1227,11 @@
         "words": "A commit is built once for evidence",
         "requirement": "R1",
         "epic": "evidence-shared-captures",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": false,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 4,
@@ -707,7 +1240,11 @@
         "words": "Never all at once: a few, then more as memory shows",
         "requirement": "R3",
         "epic": "host-admission",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 5,
@@ -716,7 +1253,11 @@
         "words": "A stall wakes a model, not a rule",
         "requirement": "R1",
         "epic": "admission-queue-wake",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 6,
@@ -725,7 +1266,11 @@
         "words": "Each waiting request says what it expects and why it waits",
         "requirement": "R4",
         "epic": "host-admission",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 7,
@@ -734,7 +1279,11 @@
         "words": "Every gate’s cost is kept",
         "requirement": "R1",
         "epic": "host-admission",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 8,
@@ -743,7 +1292,11 @@
         "words": "All gates together weigh less than one conversation",
         "requirement": "R5",
         "epic": "host-admission",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 9,
@@ -752,7 +1305,11 @@
         "words": "The service says the same as the command",
         "requirement": "R4",
         "epic": "host-admission",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       }
     ],
     "captures": [
@@ -1727,6 +2284,29 @@
         "did": "added the host’s state and the queue"
       }
     ],
-    "strays": []
+    "strays": [],
+    "parts": [
+      {
+        "epic": "evidence-shared-captures",
+        "number": 1,
+        "title": "Evidence builds each commit only once",
+        "shortTitle": "Evidence once",
+        "interface": false
+      },
+      {
+        "epic": "host-admission",
+        "number": 2,
+        "title": "Heavy work starts when hosts have room",
+        "shortTitle": "Admission",
+        "interface": false
+      },
+      {
+        "epic": "admission-queue-wake",
+        "number": 3,
+        "title": "A stuck queue wakes a model",
+        "shortTitle": "Queue wake",
+        "interface": false
+      }
+    ]
   }
 }

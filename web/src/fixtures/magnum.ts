@@ -2,11 +2,11 @@
 // the protojson fixtures committed in testdata/magnum/json, decoded with the generated schemas, so a fixture the schemas do
 // not describe fails when this module loads, not on the call that reads it.
 //
-// The fixtures hold orrery's everyday field and round 9's design records, and host capacity's offer. Projects.List names
-// every project directory, but Field.Get, Field.Watch and Usage.FieldTotals answer orrery alone, and Designs.Begin and the
-// Blueprints calls answer round 9 (Blueprints.Offer answers host capacity). A call that names any other project or design
-// is not found. Every other request gets its fixture's answer, as the fixture transport's writes do. Nothing here reads a
-// clock, and no answer changes between calls.
+// The fixtures hold orrery's everyday field, the blueprint records of seven designs, and host capacity's offer. Projects.List
+// names every project directory, but Field.Get, Field.Watch and Usage.FieldTotals answer orrery alone. Blueprints.Get answers
+// each of the seven designs from its record; Designs.Begin and the other Blueprints calls answer round 9 (Blueprints.Offer
+// answers host capacity). A call that names any other project or design is not found. Every other request gets its
+// fixture's answer, as the fixture transport's writes do. Nothing here reads a clock, and no answer changes between calls.
 
 import { type DescMessage, fromJson, type JsonValue, type MessageShape } from "@bufbuild/protobuf";
 import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
@@ -20,6 +20,7 @@ import {
   BlueprintsPictureResponseSchema,
   BlueprintsResolveStrayResponseSchema,
 } from "../gen/orrery/v1/blueprints_pb";
+import type { BlueprintRecord } from "../gen/orrery/v1/blueprint_pb";
 import { Designs, DesignsBeginResponseSchema } from "../gen/orrery/v1/designs_pb";
 import {
   Field,
@@ -64,6 +65,13 @@ import blueprintsLanguageJson from "../../../testdata/magnum/json/blueprints_lan
 import blueprintsOfferJson from "../../../testdata/magnum/json/blueprints_offer.json";
 import blueprintsPictureJson from "../../../testdata/magnum/json/blueprints_picture.json";
 import blueprintsResolveStrayJson from "../../../testdata/magnum/json/blueprints_resolve_stray.json";
+import blueprintRecordAccountsJson from "../../../testdata/magnum/json/blueprint_record_accounts_round9.json";
+import blueprintRecordCfFlightJson from "../../../testdata/magnum/json/blueprint_record_cf_flight.json";
+import blueprintRecordCfMoonsJson from "../../../testdata/magnum/json/blueprint_record_cf_moons.json";
+import blueprintRecordCfPlanetJson from "../../../testdata/magnum/json/blueprint_record_cf_planet.json";
+import blueprintRecordHostCapacityJson from "../../../testdata/magnum/json/blueprint_record_host_capacity.json";
+import blueprintRecordHostsPushJson from "../../../testdata/magnum/json/blueprint_record_hosts_push.json";
+import blueprintRecordScLinkJson from "../../../testdata/magnum/json/blueprint_record_sc_link.json";
 import designsBeginJson from "../../../testdata/magnum/json/designs_begin.json";
 import projectsListJson from "../../../testdata/magnum/json/projects_list.json";
 import usageFieldTotalsJson from "../../../testdata/magnum/json/usage_field_totals.json";
@@ -108,6 +116,35 @@ const blueprintsResolveStray = decodeFixture(BlueprintsResolveStrayResponseSchem
 const blueprintsOffer = decodeFixture(BlueprintsOfferResponseSchema, blueprintsOfferJson);
 const designsBegin = decodeFixture(DesignsBeginResponseSchema, designsBeginJson);
 const usageFieldTotals = decodeFixture(UsageFieldTotalsResponseSchema, usageFieldTotalsJson);
+
+// blueprintRecordFixtures holds the blueprint record of each of the seven designs, as its fixture gives it.
+const blueprintRecordFixtures: Record<string, unknown> = {
+  "accounts-round9": blueprintRecordAccountsJson,
+  "hosts-push": blueprintRecordHostsPushJson,
+  "host-capacity": blueprintRecordHostCapacityJson,
+  "cf-planet": blueprintRecordCfPlanetJson,
+  "cf-flight": blueprintRecordCfFlightJson,
+  "cf-moons": blueprintRecordCfMoonsJson,
+  "sc-link": blueprintRecordScLinkJson,
+};
+
+// blueprintAnswers is Blueprints.Get's answer for each design those fixtures hold a record of, decoded from its record.
+const blueprintAnswers = new Map(
+  Object.entries(blueprintRecordFixtures).map(([design, record]) => [
+    design,
+    decodeFixture(BlueprintsGetResponseSchema, { record }),
+  ]),
+);
+
+// blueprintRecordOf is the blueprint record of a design the fixtures hold one of, as Blueprints.Get answers it. It throws for any
+// other design, so a test that names one the fixtures do not hold fails where it is written.
+export function blueprintRecordOf(design: string): BlueprintRecord {
+  const record = blueprintAnswers.get(design)?.record;
+  if (!record) {
+    throw new Error(`design ${design} has no blueprint record in the fixtures`);
+  }
+  return record;
+}
 
 // pictureHash is the hash round 9's record gives its head sheet's picture at the last revision, the picture
 // blueprints_picture.json holds.
@@ -203,7 +240,13 @@ export function magnumServe(): MagnumServe {
         undo: () => undo,
       });
       router.service(Blueprints, {
-        get: ({ design }) => forDesign(design, roundNine, blueprintsGet),
+        get: ({ design }) => {
+          const answer = blueprintAnswers.get(design);
+          if (!answer) {
+            throw notFound(`design ${design} has no blueprint record in the fixtures`);
+          }
+          return answer;
+        },
         language: () => blueprintsLanguage,
         picture: ({ design, hash }) => {
           const answer = forDesign(design, roundNine, blueprintsPicture);
