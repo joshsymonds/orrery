@@ -761,6 +761,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 	shutdown := make(chan struct{})
 	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push = handlerOptions, logins, tmux, pushStore
 	cfg.Sessions, cfg.Shutdown, cfg.Home = sessions, shutdown, home
+	cfg.Devices = sessions
 	if err := setServeHosts(&cfg, getenv, *fleetSecret); err != nil {
 		return err
 	}
