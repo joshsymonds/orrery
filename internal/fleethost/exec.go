@@ -26,6 +26,16 @@ type Exec struct {
 	host *Host
 }
 
+// Compile-time check that Exec resolves agent folders.
+var _ hostexec.AgentFolders = (*Exec)(nil)
+
+// AgentFolder resolves an agent name on the host. The host's call is not served yet, so it fails with an error that
+// wraps hostexec.ErrCallUnknown and names the host.
+func (e *Exec) AgentFolder(_ context.Context, _ hostexec.AgentFolderCall) (hostexec.AgentFolderAnswer, error) {
+	return hostexec.AgentFolderAnswer{}, fmt.Errorf("fleethost: agent folder on %s: %w",
+		e.host.cfg.Name, hostexec.ErrCallUnknown)
+}
+
 // Git runs the git run call describes on the host, and returns its stdout untrimmed. A git that exits non-zero, or is
 // killed, returns a *hostexec.GitError with the stdout and stderr it wrote. A git that could not start returns an error
 // that is not one.

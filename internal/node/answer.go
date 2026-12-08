@@ -89,6 +89,11 @@ func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fl
 		return a.declinePane(ctx, kind.DeclinePane)
 	case *fleetv1.Work_OpenPane:
 		return a.openPane(ctx, kind.OpenPane, result)
+	case *fleetv1.Work_AgentFolder:
+		return codedError{
+			code: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,
+			err:  fmt.Errorf("node: Answer does not serve work kind %s", KindName(work)),
+		}
 	default:
 		return codedError{
 			code: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,

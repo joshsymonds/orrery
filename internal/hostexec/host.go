@@ -19,6 +19,10 @@ var ErrUnknownHost = errors.New("hostexec: unknown host")
 // ErrNotRegular means a path named by ReadRooted is not a regular file.
 var ErrNotRegular = errors.New("hostexec: not a regular file")
 
+// ErrCallUnknown means the host's build does not know the call asked of it, so an AgentFolder error wraps it when the
+// host does not serve agent folder resolution.
+var ErrCallUnknown = errors.New("hostexec: call unknown to the host's build")
+
 // ErrGone means no holder holds the session: the session has ended. It is holder.ErrGone.
 var ErrGone = holder.ErrGone
 
@@ -200,6 +204,39 @@ type Processes interface {
 // holder by Stop alone.
 type Killer interface {
 	Kill(ctx context.Context, dir string) error
+}
+
+// AgentFolderCall describes one agent-name resolution on a Host: the name, and the environment of the step's claude
+// process that the name is resolved in. ConfigDir and Managed are empty when unset.
+type AgentFolderCall struct {
+	// Name is the agent name to resolve.
+	Name string
+	// Dir is the directory the step's claude process runs in.
+	Dir string
+	// Home is the HOME of the step's claude process.
+	Home string
+	// ConfigDir is the CLAUDE_CONFIG_DIR of the step's claude process, or empty when it is unset.
+	ConfigDir string
+	// Managed is the managed settings root of the step's claude process, or empty when it reads none.
+	Managed string
+}
+
+// AgentFolderAnswer is the answer of an AgentFolder call. Checked is set only when the name does not resolve, and
+// ReadError only when a read or parse failed.
+type AgentFolderAnswer struct {
+	// Resolves is whether the name resolves on the host.
+	Resolves bool
+	// Checked lists the places checked for the name, set only when the name does not resolve.
+	Checked []string
+	// ReadError is the read or parse error that stopped the check, set only when a read or parse failed.
+	ReadError string
+}
+
+// AgentFolders is the optional interface of a Files that resolves an agent name on its host, as agents.Resolve does.
+// A Files that does not offer it cannot resolve a name there. AgentFolder returns an error that wraps ErrCallUnknown
+// when the host's build does not know the call.
+type AgentFolders interface {
+	AgentFolder(ctx context.Context, call AgentFolderCall) (AgentFolderAnswer, error)
 }
 
 // Orrery is the program a Launch's Path, and the first element of a gate's or a check's argv, names to run Orrery's own
