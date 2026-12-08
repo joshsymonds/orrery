@@ -16,7 +16,9 @@ import (
 // back to planning when the integrator stopped on a change to the candidate or a release reviewer refused it, starts the
 // plan that replans it for an owner's correction and resumes it once that plan has ended, has its release reviewers hold
 // the candidate before the first release step, starts each release step in order, stores each end first, stops on any
-// failure, judges the postconditions, and ends the epic released, or done when it has no release steps.
+// failure, judges the postconditions, and ends the epic released, or done when it has no release steps. Before it ends
+// either way, it runs the after-release check of each Requirement marked after_release that does not hold yet, and
+// stops on one that fails (releaseEnding).
 type Release struct{}
 
 // The actions a release run takes beyond the ones every kind shares.
@@ -30,7 +32,15 @@ const (
 	ActEnding     ActionKind = "ending"
 	ActReplan     ActionKind = "replan"
 	ActResume     ActionKind = "resume"
+	// ActAfterRelease starts the after-release check of one Requirement marked after_release: its evidence run under IDs[0],
+	// with Items naming the part, the Requirement, the revision it is checked at and its position among the epic's
+	// Requirements, as the record of the check names them.
+	ActAfterRelease ActionKind = "after_release"
 )
+
+// AfterReleaseItems is the number of items an after-release check's start or record carries: its part, its Requirement,
+// the revision it checks and its position.
+const AfterReleaseItems = 4
 
 // phaseCorrecting is the phase an epic is in while its review's ledger is corrected, and while its release is planned
 // again for a change to its candidate.
@@ -98,7 +108,7 @@ func releaseDecision(phase string) (func(store.NodeRun, Rows) Action, bool) {
 	case phaseReleased, phaseDone:
 		return releaseEnded, true
 	case store.PhaseClean:
-		return func(_ store.NodeRun, rows Rows) Action { return releaseClean(rows) }, true
+		return releaseClean, true
 	case store.PhaseReleasing:
 		return releaseRun, true
 	case store.PhaseStopped:
@@ -154,12 +164,70 @@ func endingAction(outcome string, rows Rows) Action {
 	}
 }
 
-// releaseClean ends a clean epic with no release steps done, and otherwise begins its release at once.
-func releaseClean(rows Rows) Action {
+// releaseClean ends a clean epic with no release steps done, once its after-release checks hold at its stored base, the
+// commit nothing was released from, and otherwise begins its release at once.
+func releaseClean(run store.NodeRun, rows Rows) Action {
 	if len(rows.Epic.ReleaseSteps) == 0 {
-		return endingAction(outcomeDone, rows)
+		return releaseEnding(run, rows, rows.Epic.StoredBase, outcomeDone)
 	}
 	return Action{Kind: ActBegin}
+}
+
+// releaseEnding returns the ending that ends a release of run's epic with outcome, once its steps have ended at
+// revision: the ending itself when every Requirement marked after_release holds, and otherwise the next after-release
+// check (afterReleaseCheck).
+func releaseEnding(run store.NodeRun, rows Rows, revision, outcome string) Action {
+	for i, requirement := range rows.Epic.Requirements {
+		if !requirement.Item.AfterRelease {
+			continue
+		}
+		if act, deciding := afterReleaseCheck(run, rows, requirement, int64(i+1), revision); deciding {
+			return act
+		}
+	}
+	return endingAction(outcome, rows)
+}
+
+// afterReleaseCheck decides the after-release check of requirement, the position-th of the epic's Requirements, at
+// revision, for the release run at its attempt. It reports deciding false when the Requirement holds at this attempt, and
+// otherwise the action that moves its check on:
+//   - a record of the check that did not pass stops the release with that record's reason, so the judge's findings reach
+//     the planner;
+//   - a check with no evidence run starts its run (ActAfterRelease), as the run's id names it;
+//   - a run still gathering, capturing or judging waits (ActNone);
+//   - a run that has ended is recorded (ActRecord), and a record that passed lets the release move on to the next.
+//
+// Each check is keyed by its attempt and Requirement, so a release that runs again after a fix is checked afresh.
+func afterReleaseCheck(
+	run store.NodeRun, rows Rows, requirement store.EpicRequirement, position int64, revision string,
+) (Action, bool) {
+	recorded, found := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
+		return r.Part == store.ReleasePartAfterRelease && r.Attempt == run.Attempt && r.Step == requirement.ID
+	})
+	if found {
+		if !recorded.Passed {
+			return Action{Kind: ActStop, Output: recorded.Reason}, true
+		}
+		return Action{}, false
+	}
+	id := afterReleaseWorkID(run, requirement.ID)
+	items := []string{
+		store.ReleasePartAfterRelease, requirement.ID, revision, strconv.FormatInt(position, 10),
+	}
+	ran, found := firstMatch(rows.Evidence, func(e store.EvidenceRun) bool { return e.ID == id })
+	switch {
+	case !found:
+		return Action{Kind: ActAfterRelease, IDs: []string{id}, Items: items}, true
+	case ran.State != runEnded:
+		return Action{Kind: ActNone}, true
+	}
+	return Action{Kind: ActRecord, IDs: []string{id}, Items: items}, true
+}
+
+// afterReleaseWorkID returns the id of the evidence run that checks the Requirement requirementID after the release run
+// run, at its attempt.
+func afterReleaseWorkID(run store.NodeRun, requirementID string) string {
+	return store.NodeWorkID(run.ID, run.Attempt, "after release "+requirementID)
 }
 
 // ownerStopped reports whether the owner stopped the release at attempt: a stop release run of that attempt is stored.
@@ -455,20 +523,20 @@ func ReleaseRefusalClaims(row store.StepRow) []string {
 
 // judgeAction decides the judge after the last release step, from the candidate. A release whose every step names a kind
 // has no judge: each step's postcondition was checked in code before its run passed, so it ends released at once.
-// Otherwise it ends released when the judge of this attempt passed, stops on one that failed, and otherwise starts the
-// judge, waits while it runs, or records it. It stops without starting the judge when the owner stopped the release at
-// this attempt.
+// Otherwise it ends released when the judge of this attempt passed (releaseEnding), stops on one that failed, and
+// otherwise starts the judge, waits while it runs, or records it. It stops without starting the judge when the owner
+// stopped the release at this attempt.
 func judgeAction(run store.NodeRun, rows Rows, candidate string) Action {
 	steps := rows.Epic.ReleaseSteps
 	if len(steps) > 0 && !slices.ContainsFunc(steps, func(step store.EpicReleaseStep) bool { return step.Kind == "" }) {
-		return endingAction(outcomeReleased, rows)
+		return releaseEnding(run, rows, candidate, outcomeReleased)
 	}
 	judged, ok := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
 		return r.Part == store.ReleasePartJudge && r.Attempt == run.Attempt
 	})
 	if ok {
 		if judged.Passed {
-			return endingAction(outcomeReleased, rows)
+			return releaseEnding(run, rows, candidate, outcomeReleased)
 		}
 		return Action{Kind: ActStop, Output: judged.Reason}
 	}
