@@ -607,7 +607,7 @@ if (mount) {
   void register(clients.devices, device)
     .catch(() => undefined)
     .then(() => {
-      watchInbox(clients.inbox, pageStorage(), () => undefined);
+      watchInbox(clients.inbox, pageStorage(), clients.places, () => undefined);
       start(mount, clients);
     });
 }
