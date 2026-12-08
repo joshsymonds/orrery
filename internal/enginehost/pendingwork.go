@@ -2,6 +2,8 @@ package enginehost
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -42,7 +44,47 @@ func NewPendingWorkEvents(cfg PendingWorkEventsConfig) *PendingWorkEvents {
 	return &PendingWorkEvents{store: cfg.Store, sender: cfg.Sender, kinds: cfg.Kinds, logger: cfg.Logger}
 }
 
-// Pass is one pass over the pending work's ends. It satisfies CallerPass. It is a stub that sends nothing yet.
-func (*PendingWorkEvents) Pass(context.Context) error {
+// Pass is one pass over the pending work's ends. It satisfies CallerPass. It sends the end of each owed row to its
+// caller through CallerSender.SendStepEnd, with the text its registered WorkKind renders. A row whose kind is not
+// registered stays owed, and the pass goes on to the other rows. It returns the read error of the owed work, or else
+// the errors of the rows that failed, joined.
+func (p *PendingWorkEvents) Pass(ctx context.Context) error {
+	owed, err := p.store.OwedWork(ctx)
+	if err != nil {
+		return fmt.Errorf("read owed work: %w", err)
+	}
+	errs := make([]error, 0, len(owed))
+	for _, row := range owed {
+		errs = append(errs, p.send(ctx, row))
+	}
+	return errors.Join(errs...)
+}
+
+// send renders the end of row with the WorkKind registered under its kind, and sends it to its caller. It returns the
+// error of the render or of the send, and names the kind when no kind is registered.
+func (p *PendingWorkEvents) send(ctx context.Context, row store.OwedWork) error {
+	kind, ok := p.kindNamed(row.Work.Kind)
+	if !ok {
+		return fmt.Errorf("pending work %s: no work kind registered under %q", row.Work.Work, row.Work.Kind)
+	}
+	text, err := kind.EndBlock(ctx, row.Work)
+	if err != nil {
+		return fmt.Errorf("render end of %s work %s: %w", row.Work.Kind, row.Work.Work, err)
+	}
+	if sendErr := p.sender.SendStepEnd(ctx, row.Caller, row.Work.Event, text); sendErr != nil {
+		return fmt.Errorf(
+			"send end of %s work %s to caller %s: %w", row.Work.Kind, row.Work.Work, row.Caller.ID, sendErr,
+		)
+	}
 	return nil
+}
+
+// kindNamed returns the WorkKind registered under name, and false when none is.
+func (p *PendingWorkEvents) kindNamed(name string) (WorkKind, bool) {
+	for _, kind := range p.kinds {
+		if kind.Name == name {
+			return kind, true
+		}
+	}
+	return WorkKind{}, false
 }
