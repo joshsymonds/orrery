@@ -520,7 +520,7 @@ func (r *Router) routeInbox(ctx context.Context, ent *entry, clause string) {
 		r.endUnbuilt(ent, reason)
 		return
 	}
-	r.raise(ctx, ent, dn, built, false, reasonRaised+clause)
+	r.raise(ctx, ent, dn, built, built && dn.Quiet, reasonRaised+clause)
 }
 
 // raise raises ent's alert in the Inbox and writes the one line of it, with reason. dn is ent's desk notice: it is

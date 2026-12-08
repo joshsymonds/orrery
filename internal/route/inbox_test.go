@@ -228,6 +228,63 @@ func TestRouterInboxUnneededNoticeRaisesAQuietAlert(t *testing.T) {
 	f.checkActiveTimers(t, 0)
 }
 
+func TestRouterInboxQuietDeskNoticeRaisesAQuietAlert(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		judged bool
+		quiet  bool
+	}{
+		{name: "no judge, quiet", quiet: true},
+		{name: "no judge, loud"},
+		{name: "judge says needed, quiet", judged: true, quiet: true},
+		{name: "judge says needed, loud", judged: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFake()
+			inbox := &fakeInbox{}
+			r := newInboxRouter(t, f, inbox, nil)
+			c := &canned{verdict: route.Verdict{Needed: true, Why: testWhy}}
+			n := f.notice(testPane, stateDone, false)
+			n.AlertID = testAlertID
+			n.Desk = func(context.Context) (deskstream.Notice, error) {
+				dn := deskPost(stateDone)
+				dn.Quiet = tc.quiet
+				return dn, nil
+			}
+			wantPush := phonePush(testPane, stateDone)
+			if tc.quiet {
+				wantPush = silentPush(testPane, stateDone)
+			}
+			if tc.judged {
+				n.Judge = c.judge
+			}
+
+			r.Notify(t.Context(), n)
+			r.Wait()
+			reason, at := "raised", clockStart
+			if tc.judged {
+				f.fire(t, route.JudgeDelay)
+				r.Wait()
+				c.checkCalls(t, 1)
+				reason, at = "raised; needed: "+testWhy, clockStart+judgeSeconds
+			}
+
+			dn := deskPost(stateDone)
+			dn.Quiet = tc.quiet
+			f.check(t, []route.Line{lineOf(testPane, at, stateDone, route.Inbox, reason)},
+				[]deskstream.Notice{dn}, nil)
+			inbox.checkRaised(t, raisedAlert{
+				ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+				Quiet: tc.quiet, Push: wantPush,
+			})
+			f.checkActiveTimers(t, 0)
+		})
+	}
+}
+
 func TestRouterInboxMintedIDIsStoredAndReusedAfterARestart(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

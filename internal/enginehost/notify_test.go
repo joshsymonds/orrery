@@ -2,15 +2,14 @@ package enginehost
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -241,7 +240,7 @@ func TestNotifyIgnoresCancellationOfCallerContext(t *testing.T) {
 	}
 }
 
-// sessionDesk is a desk the owner is at. It records the notices posted to it.
+// sessionDesk is the desk of the restart tests. It records the notices posted to it, and the owner is away from it.
 type sessionDesk struct {
 	mu    sync.Mutex
 	posts []deskstream.Notice
@@ -253,7 +252,7 @@ func (d *sessionDesk) Post(n deskstream.Notice) {
 	d.posts = append(d.posts, n)
 }
 
-func (d *sessionDesk) Desk() int64 { return fixedClock().Unix() }
+func (d *sessionDesk) Desk() int64 { return 0 }
 
 // got returns a copy of the notices posted so far.
 func (d *sessionDesk) got() []deskstream.Notice {
@@ -262,42 +261,29 @@ func (d *sessionDesk) got() []deskstream.Notice {
 	return append([]deskstream.Notice(nil), d.posts...)
 }
 
-// sessionPhone records the pushes the phone is sent, each built as the phone builds it. buildErr joins the errors
-// those builds returned.
-type sessionPhone struct {
-	mu       sync.Mutex
-	pushes   []push.Notification
-	buildErr error
+// holdingInbox is the route.InboxSink of the restart tests: an alert inbox with each raise's settled call dropped. Once
+// the inbox settles an alert, the Router deletes the notice's row and a restart restores nothing. The restart tests
+// start from a row still stored, as a notice is whose alert was raised but not yet settled, so the calls are dropped.
+type holdingInbox struct {
+	inbox *alertinbox.Inbox
 }
 
-func (p *sessionPhone) Notify(
-	ctx context.Context,
-	_ notice.Key,
-	build func(context.Context) (push.Notification, error),
-	_ func(),
-) {
-	note, err := build(ctx)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.pushes = append(p.pushes, note)
-	p.buildErr = errors.Join(p.buildErr, err)
+// Raise raises a in the inbox, and drops settled, so the notice's row stays stored.
+func (h holdingInbox) Raise(ctx context.Context, a alertinbox.Alert, _ func()) error {
+	return h.inbox.Raise(ctx, a, func() {})
 }
 
-func (p *sessionPhone) Seen(context.Context, notice.Key, int64) {}
-
-// got returns a copy of the pushes sent so far and the errors their builds returned.
-func (p *sessionPhone) got() ([]push.Notification, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return append([]push.Notification(nil), p.pushes...), p.buildErr
+// SeenKey records that the owner saw the notices of key at at.
+func (h holdingInbox) SeenKey(ctx context.Context, key notice.Key, at int64) {
+	h.inbox.SeenKey(ctx, key, at)
 }
 
-// restartRig is a Router attached to rows, with the desk and phone it sends to and the timers it arms.
+// restartRig is a Router attached to a store, with the desk it posts to, the alert inbox it raises in, and the
+// inbox's relay.
 type restartRig struct {
 	router *route.Router
 	desk   *sessionDesk
-	phone  *sessionPhone
-	after  *fakeAfter
+	inbox  notifyInbox
 }
 
 // storeBoundNeverFires is a store-call bound that never fires: the Router's store writes are never read as late.
@@ -305,23 +291,23 @@ func storeBoundNeverFires(time.Duration, func()) func() bool {
 	return func() bool { return true }
 }
 
-// newRestartRig returns a Router attached to rows that restores session notices with RestoreNotice. The owner is at
-// the desk, the phone is subscribed, and the Router's clock is fixedClock.
-func newRestartRig(t *testing.T, rows route.Rows) restartRig {
+// newRestartRig returns a Router attached to s that restores session notices with RestoreNotice and raises each one in
+// an alert inbox on s, which keeps each raise's row stored. The owner is away from the desk, and the Router's clock is
+// fixedClock.
+func newRestartRig(t *testing.T, s *store.Store) restartRig {
 	t.Helper()
-	rig := restartRig{desk: &sessionDesk{}, phone: &sessionPhone{}, after: &fakeAfter{}}
+	rig := restartRig{desk: &sessionDesk{}, inbox: newNotifyInbox(t, s, fixedClock)}
 	rig.router = route.New(route.Config{
-		Now:        fixedClock,
-		After:      rig.after.After,
-		Desk:       rig.desk,
-		Phone:      rig.phone,
-		Subscribed: func() (bool, error) { return true, nil },
-		Log:        &fakeRouteLog{},
-		Rebuild:    map[string]route.Rebuild{SessionSource: RestoreNotice},
+		Now:     fixedClock,
+		After:   storeBoundNeverFires,
+		Desk:    rig.desk,
+		Log:     &fakeRouteLog{},
+		Rebuild: map[string]route.Rebuild{SessionSource: RestoreNotice},
 		// The store-call bound never fires: a row write slower than the real bound under load would read as failed.
 		StoreAfter: storeBoundNeverFires,
+		Inbox:      holdingInbox{inbox: rig.inbox.inbox},
 	})
-	rig.router.Attach(t.Context(), rows)
+	rig.router.Attach(t.Context(), s)
 	return rig
 }
 
@@ -341,49 +327,34 @@ func TestSessionResumes(t *testing.T) {
 	t.Parallel()
 	waiting := Notice{Session: notifierSession, Dir: notifierDir, State: "waiting", Body: "which file?"}
 
-	t.Run("waiting notice escalates once after a restart", func(t *testing.T) {
+	t.Run("waiting notice is pushed once and not pushed again after a restart", func(t *testing.T) {
 		t.Parallel()
-		straight := newRestartRig(t, openRestartStore(t, filepath.Join(t.TempDir(), "orrery.db")))
-		NewNotifier(NotifierConfig{Route: straight.router}).Notify(t.Context(), waiting)
-		straight.router.Wait()
-		if n := straight.after.armed(); n != 1 {
-			t.Fatalf("timers armed without a restart = %d, want the escalation", n)
-		}
-		straight.after.fire(0)
-		straight.router.Wait()
-		want, buildErr := straight.phone.got()
-		if buildErr != nil || len(want) != 1 {
-			t.Fatalf("pushes without a restart = %+v, %v, want exactly one", want, buildErr)
-		}
-
 		path := filepath.Join(t.TempDir(), "orrery.db")
 		first := openRestartStore(t, path)
 		rig := newRestartRig(t, first)
 		NewNotifier(NotifierConfig{Route: rig.router}).Notify(t.Context(), waiting)
 		rig.router.Wait()
+		rig.inbox.inbox.Wait()
+		if got := rig.inbox.pushes(); len(got) != 1 {
+			t.Fatalf("pushes before the restart = %+v, want exactly one", got)
+		}
 		if got := rig.desk.got(); len(got) != 1 {
 			t.Fatalf("desk posts before the restart = %+v, want exactly one", got)
 		}
 
-		// The restart drops the router without Close and closes the store before it is opened again.
+		// The restart drops the router without Close and closes the store before it is opened again. The restarted
+		// router has its own inbox and relay, and the push went out before the restart, so its relay is sent none.
 		if err := first.Close(); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
 		restarted := newRestartRig(t, openRestartStore(t, path))
 		restarted.router.Wait()
+		restarted.inbox.inbox.Wait()
 		if got := restarted.desk.got(); len(got) != 0 {
 			t.Fatalf("desk posts after the restart = %+v, want none", got)
 		}
-		if n := restarted.after.armed(); n != 1 {
-			t.Fatalf("timers armed after the restart = %d, want the escalation", n)
-		}
-		restarted.after.fire(0)
-		restarted.router.Wait()
-		got, buildErr := restarted.phone.got()
-		if buildErr != nil || !slices.EqualFunc(got, want, func(a, b push.Notification) bool {
-			return reflect.DeepEqual(a, b)
-		}) {
-			t.Fatalf("pushes after the restart = %+v, %v, want %+v", got, buildErr, want)
+		if got := restarted.inbox.pushes(); len(got) != 0 {
+			t.Fatalf("pushes after the restart = %+v, want none: the push went out before the restart", got)
 		}
 	})
 
