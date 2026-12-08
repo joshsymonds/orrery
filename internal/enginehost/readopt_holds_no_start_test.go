@@ -363,21 +363,30 @@ func checkWithheldSettleResumes(t *testing.T) {
 
 	resumeWithheld(t, rig, second, id, pid)
 	waittest.Until(t, nil, "the notice of the settled turn", func() bool {
-		return len(sink.got()) > 0
+		return len(interruptedNotices(sink.got())) > 0
 	})
 	requireSettledResumed(t, sink, dir)
 }
 
-// requireSettledResumed fails unless the owner is told that the settled turn was interrupted, once, and then that it was resumed, with the
+// interruptedNotices returns the notices that record a turn interrupted, which are the settled turn's notice and no other. A resumed
+// turn's own later notices, such as its end, are not among them.
+func interruptedNotices(notices []Notice) []Notice {
+	var interrupted []Notice
+	for _, notice := range notices {
+		if notice.State == stateInterrupted {
+			interrupted = append(interrupted, notice)
+		}
+	}
+	return interrupted
+}
+
+// requireSettledResumed fails unless the owner is told once that the settled turn was interrupted, and then that it was resumed, with the
 // resume prompt sent once, or else sees the interruption alone.
 func requireSettledResumed(t *testing.T, sink *fakeSink, dir string) {
 	t.Helper()
-	notices := sink.got()
+	notices := interruptedNotices(sink.got())
 	if len(notices) != 1 {
-		t.Fatalf("notices of the settled turn = %+v, want one", notices)
-	}
-	if notices[0].State != stateInterrupted {
-		t.Fatalf("state of the settled turn's notice = %q, want %q", notices[0].State, stateInterrupted)
+		t.Fatalf("interrupted notices of the settled turn = %+v, want one", notices)
 	}
 	switch notices[0].Body {
 	case resumedBody:
