@@ -29,8 +29,10 @@ const (
 	inboxHost       = "controller"
 )
 
-// inboxTime is the time the client inbox tests' clock starts at, which the device and its items are stored at.
-var inboxTime = time.Date(2026, time.December, 1, 9, 0, 0, 0, time.UTC)
+// inboxStart is the time the client inbox tests' clock starts at, which the device and its items are stored at.
+func inboxStart() time.Time {
+	return time.Date(2026, time.December, 1, 9, 0, 0, 0, time.UTC)
+}
 
 // alertRenderer renders an alert item as an alert whose id is the item's name.
 func alertRenderer(_ context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
@@ -95,7 +97,7 @@ func registerRequest(login, id string) *connect.Request[enginev1.DevicesRegister
 func TestDeviceRegisterThroughSessionsSock(t *testing.T) {
 	ctx := t.Context()
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-	_, sock := clientInboxSocket(t, st, clientinboxtest.NewClock(inboxTime), clientinbox.Renderers{})
+	_, sock := clientInboxSocket(t, st, clientinboxtest.NewClock(inboxStart()), make(clientinbox.Renderers))
 	devices, _ := inboxClients(t, sock)
 
 	if _, err := devices.Register(ctx, registerRequest(inboxLogin, inboxDevice)); err != nil {
@@ -114,7 +116,8 @@ func TestDeviceRegisterThroughSessionsSock(t *testing.T) {
 		t.Fatalf("Register of %s for %s was accepted, want permission_denied", inboxDevice, inboxOtherLogin)
 	}
 	if code := connect.CodeOf(err); code != connect.CodePermissionDenied {
-		t.Fatalf("Register of %s for %s: code %v, want %v", inboxDevice, inboxOtherLogin, code, connect.CodePermissionDenied)
+		t.Fatalf("Register of %s for %s: code %v, want %v",
+			inboxDevice, inboxOtherLogin, code, connect.CodePermissionDenied)
 	}
 	stored, err = st.Device(ctx, inboxDevice)
 	if err != nil {
@@ -130,8 +133,9 @@ func TestDeviceRegisterThroughSessionsSock(t *testing.T) {
 func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 	ctx := t.Context()
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-	renderers := clientinbox.Renderers{clientinbox.ItemAlert: alertRenderer}
-	host, sock := clientInboxSocket(t, st, clientinboxtest.NewClock(inboxTime), renderers)
+	renderers := make(clientinbox.Renderers)
+	renderers[clientinbox.ItemAlert] = alertRenderer
+	host, sock := clientInboxSocket(t, st, clientinboxtest.NewClock(inboxStart()), renderers)
 	devices, inbox := inboxClients(t, sock)
 	if _, err := devices.Register(ctx, registerRequest(inboxLogin, inboxDevice)); err != nil {
 		t.Fatalf("Register of %s for %s: %v", inboxDevice, inboxLogin, err)
@@ -178,14 +182,14 @@ func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 func TestDeviceForgottenByTidy(t *testing.T) {
 	ctx := t.Context()
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-	if _, err := st.RegisterDevice(ctx, inboxDevice, inboxLogin, "web", "laptop", inboxTime); err != nil {
+	if _, err := st.RegisterDevice(ctx, inboxDevice, inboxLogin, "web", "laptop", inboxStart()); err != nil {
 		t.Fatalf("register device %s: %v", inboxDevice, err)
 	}
-	if _, err := st.QueueDeviceItem(ctx, inboxDevice, "alert", inboxItem, inboxTime); err != nil {
+	if _, err := st.QueueDeviceItem(ctx, inboxDevice, "alert", inboxItem, inboxStart()); err != nil {
 		t.Fatalf("queue alert for %s: %v", inboxDevice, err)
 	}
 
-	clock := clientinboxtest.NewClock(inboxTime)
+	clock := clientinboxtest.NewClock(inboxStart())
 	clock.Advance(store.EventRetention + time.Minute)
 	logger := slog.New(slog.DiscardHandler)
 	registry := clientinbox.NewRegistry(st, clock)

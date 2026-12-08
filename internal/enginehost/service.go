@@ -159,11 +159,7 @@ func NewHandler(cfg ServeConfig) http.Handler {
 	mux := newServiceMux(cfg)
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
-	clientInbox := clientInboxHandlerOf(cfg.ClientInbox)
-	devicesPath, devicesHandler := enginev1connect.NewDevicesHandler(clientInbox, cfg.Options...)
-	mux.Handle(devicesPath, devicesHandler)
-	inboxPath, inboxHandler := enginev1connect.NewInboxHandler(clientInbox, cfg.Options...)
-	mux.Handle(inboxPath, inboxHandler)
+	mountClientInbox(mux, cfg.ClientInbox, cfg.Options)
 	return mux
 }
 
@@ -276,26 +272,24 @@ func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	return nil
 }
 
-// clientInboxHandler is the Devices and Inbox handler NewHandler mounts on the session socket.
-type clientInboxHandler interface {
-	enginev1connect.DevicesHandler
-	enginev1connect.InboxHandler
-}
-
-// clientInboxHandlerOf returns the handler that serves the Devices and Inbox services from parts, and
-// unavailableClientInbox when parts is nil.
-func clientInboxHandlerOf(parts *clientinbox.Handlers) clientInboxHandler {
-	if parts == nil {
-		return unavailableClientInbox{}
+// mountClientInbox mounts the Devices and Inbox services on mux, served from parts, or refused as unavailable when parts
+// is nil.
+func mountClientInbox(mux *http.ServeMux, parts *clientinbox.Handlers, opts []connect.HandlerOption) {
+	var devices enginev1connect.DevicesHandler = unavailableClientInbox{}
+	var inbox enginev1connect.InboxHandler = unavailableClientInbox{}
+	if parts != nil {
+		sessions := parts.Sessions()
+		devices, inbox = sessions, sessions
 	}
-	return parts.Sessions()
+	devicesPath, devicesHandler := enginev1connect.NewDevicesHandler(devices, opts...)
+	inboxPath, inboxHandler := enginev1connect.NewInboxHandler(inbox, opts...)
+	mux.Handle(devicesPath, devicesHandler)
+	mux.Handle(inboxPath, inboxHandler)
 }
 
 // unavailableClientInbox refuses every Devices and Inbox RPC as unavailable, which is what a ServeConfig with no
 // ClientInbox answers.
 type unavailableClientInbox struct{}
-
-var _ clientInboxHandler = unavailableClientInbox{}
 
 // Register refuses the call as unavailable.
 func (unavailableClientInbox) Register(
@@ -348,7 +342,7 @@ func (unavailableClientInbox) List(
 
 // clientInboxUnavailable returns the refusal of a Devices or Inbox call that has no client inbox to serve it.
 func clientInboxUnavailable() error {
-	return connect.NewError(connect.CodeUnavailable, errors.New(unavailableMessage))
+	return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New(unavailableMessage)))
 }
 
 // stampCallerHost returns the handler that serves each request of next with its Orrery-Host set to host. It deletes

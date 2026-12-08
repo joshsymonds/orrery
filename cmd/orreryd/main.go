@@ -860,18 +860,25 @@ func startTidy(
 				return
 			case <-ticks:
 			}
-			if err := st.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
-				logger.ErrorContext(ctx, "prune store", "error", err)
-			}
-			if clients != nil {
-				if err := clients.Tidy(ctx); err != nil && ctx.Err() == nil {
-					logger.ErrorContext(ctx, "tidy client inbox", "error", err)
-				}
-			}
+			pruneAndForget(ctx, st, clients, logger)
 			notices.Retry(ctx)
 		}
 	}()
 	return done
+}
+
+// pruneAndForget runs the store's retention prune, and then the registry's Tidy when clients is not nil. A failure of
+// either is logged, unless ctx has ended, and the other still runs.
+func pruneAndForget(ctx context.Context, st *store.Store, clients *clientinbox.DeviceRegistry, logger *slog.Logger) {
+	if err := st.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
+		logger.ErrorContext(ctx, "prune store", "error", err)
+	}
+	if clients == nil {
+		return
+	}
+	if err := clients.Tidy(ctx); err != nil && ctx.Err() == nil {
+		logger.ErrorContext(ctx, "tidy client inbox", "error", err)
+	}
 }
 
 // stacksDir returns the flight traces directory beside the store, which a slow shutdown writes its goroutine stacks
@@ -1271,7 +1278,6 @@ func startSessions(
 		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
-		host.newClientInbox(st, clientinbox.SystemClock{}, clientinbox.Renderers{})
 		host.startWriter(ctx)
 		host.reconcile(ctx, logger, opts.holdReconcile, opts.flight, opts.flightNow)
 		host.startCallerEvents(ctx)
@@ -2279,13 +2285,15 @@ func (h *sessionHost) wireStage(
 	return service.AcceptCheck
 }
 
-// wireStore points st's engine liveness at the manager, and makes h.changes the change feed that st's session-events
-// hook publishes each event write to, for the Changes service to relay.
+// wireStore points st's engine liveness at the manager, makes h.changes the change feed that st's session-events hook
+// publishes each event write to, for the Changes service to relay, and builds the client inbox over st (see
+// newClientInbox), which no item renders through yet.
 func (h *sessionHost) wireStore(st *store.Store) {
 	st.SetEngineLive(h.manager.Live)
 	h.changes = enginehost.NewChangeFeed()
 	st.OnSessionEvents(h.changes.Publish)
 	h.paneSends = st
+	h.newClientInbox(st, clientinbox.SystemClock{}, make(clientinbox.Renderers))
 }
 
 // subscribeFlowWake makes wake the flow's wake: the relay the steps and the manager hand epics to, and the store's
