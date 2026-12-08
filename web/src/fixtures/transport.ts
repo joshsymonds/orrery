@@ -22,7 +22,6 @@ import {
   InboxListResponseSchema,
   InboxTakeResponseSchema,
 } from "../gen/orrery/v1/inbox_pb";
-import { Notices, NoticesListResponseSchema, NoticesWatchResponseSchema } from "../gen/orrery/v1/notice_pb";
 import {
   AskResponseSchema,
   Control,
@@ -380,18 +379,6 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
     });
     router.service(Steps, { hold, nudge, stop: absorb });
     router.service(Presence, { report: absorb });
-    router.service(Notices, {
-      list: () => create(NoticesListResponseSchema, { notices: [...slices.noticeLog] }),
-      // Watch sends the showing notices, one shown change each, in order, then stays open until its call aborts.
-      watch: async function* (_request, context) {
-        for (const notice of slices.noticesShowing) {
-          yield create(NoticesWatchResponseSchema, { change: { case: "shown", value: notice } });
-        }
-        await held(context.signal);
-      },
-      seen: absorb,
-      readAll: absorb,
-    });
     router.service(Inbox, {
       // List answers the open alerts, the ones no device has seen, oldest first.
       list: () => create(InboxListResponseSchema, { alerts: slices.alerts.filter((alert) => alert.seen === 0n) }),
