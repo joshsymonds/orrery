@@ -41,6 +41,7 @@
 #     android/ (gen-diff keeps it committed), so it selects android-test too; one that does not reach it selects nothing.
 #   - gate-remote-test when scripts/gate-remote.sh or its test changed.
 #   - box-cache-test when scripts/box-cache.sh or its test changed.
+#   - lint-cache-test when scripts/lint-cache-test.sh, devenv-base.nix or internal/store/sqlitestats.go changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
 #   - check-changed-test when scripts/check-changed.sh or its test changed.
@@ -226,6 +227,7 @@ if printf '%s\n' "$changed" | grep -E '^(web/|android/app/src/main/kotlin/io/git
 if has '^observability/'; then just alert-check; fi
 if has '^scripts/gate-remote(-test)?\.sh$'; then just gate-remote-test; fi
 if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
+if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|internal/store/sqlitestats\.go)$'; then just lint-cache-test; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
 if has '^scripts/check-changed(-test)?\.sh$'; then bash scripts/check-changed-test.sh; fi
