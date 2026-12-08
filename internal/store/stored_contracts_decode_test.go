@@ -6,8 +6,9 @@ import (
 	"reflect"
 	"testing"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"google.golang.org/protobuf/encoding/protojson"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 // storedContractBody is one invented contract body the test stores under key. keyed is true when the body holds one of
@@ -23,26 +24,46 @@ type storedContractBody struct {
 // JSON.
 func storedContractBodies() []storedContractBody {
 	return []storedContractBody{
-		{key: "contract-pinned", keyed: true, body: `{"id":"contract-pinned","repository":"/work/alpha","title":"Alpha",` +
-			`"care":"serious","approach":"Pin the flake and push main.","releaseSteps":[` +
-			`{"step":"Push main","target":"origin","undo":"Revert the commit","kind":"push-main","params":{"branch":"main"}},` +
-			`{"step":"Pin the flake","target":"~/flake","undo":"Pin the previous tag","kind":"pin-flake",` +
-			`"params":{"branch":"main","prefix":"v","flake":"~/flake","input":"orrery",` +
-			`"url":"github:joshsymonds/orrery/{tag}","units":["orrery-update.service"],"package":"orrery",` +
-			`"nix":["nix","build",".#orrery"]}}],"releaseThen":"The flake is pinned."}`},
-		{key: "contract-hosts", keyed: true, body: `{"id":"contract-hosts","repository":"/work/beta","title":"Beta",` +
-			`"care":"limited","releaseSteps":[` +
-			`{"step":"Tag the candidate","target":"origin","undo":"Delete the tag","kind":"tag","params":{"prefix":"v"}},` +
-			`{"step":"Install on the hosts","target":"hosts","undo":"Remove the package","kind":"hosts",` +
-			`"params":{"package":"orrery-agent","nix":["nix","build",".#agent"]}}]}`},
-		{key: "contract-command", keyed: false, body: `{ "id": "contract-command", "repository": "/work/gamma", ` +
-			`"title": "Gamma", "care": "limited", "releaseSteps": [ ` +
-			`{"step":"Push main","target":"origin","undo":"Revert the commit","kind":"push-main","params":{"branch":"main"}}, ` +
-			`{"step":"Run the deploy","target":"hosts","undo":"Run the rollback","kind":"command", ` +
-			`"params":{"run":["sh","-c","rollback {candidate}"],"check":["sh","-c","check {candidate}"],"on":"controller"}}, ` +
-			`{"step":"Announce the release","target":"owner","undo":"","kind":""}]}`},
-		{key: "contract-bare", keyed: false, body: `{"id":"contract-bare","repository":"/work/delta","title":"Delta",` +
-			`"care":"limited","approach":"Nothing leaves the machine."}`},
+		{
+			key:   "contract-pinned",
+			keyed: true,
+			body: `{"id":"contract-pinned","repository":"/work/alpha","title":"Alpha",` +
+				`"care":"serious","approach":"Pin the flake and push main.","releaseSteps":[` +
+				`{"step":"Push main","target":"origin","undo":"Revert the commit",` +
+				`"kind":"push-main","params":{"branch":"main"}},` +
+				`{"step":"Pin the flake","target":"~/flake","undo":"Pin the previous tag","kind":"pin-flake",` +
+				`"params":{"branch":"main","prefix":"v","flake":"~/flake","input":"orrery",` +
+				`"url":"github:joshsymonds/orrery/{tag}","units":["orrery-update.service"],"package":"orrery",` +
+				`"nix":["nix","build",".#orrery"]}}],"releaseThen":"The flake is pinned."}`,
+		},
+		{
+			key:   "contract-hosts",
+			keyed: true,
+			body: `{"id":"contract-hosts","repository":"/work/beta","title":"Beta",` +
+				`"care":"limited","releaseSteps":[` +
+				`{"step":"Tag the candidate","target":"origin","undo":"Delete the tag",` +
+				`"kind":"tag","params":{"prefix":"v"}},` +
+				`{"step":"Install on the hosts","target":"hosts","undo":"Remove the package","kind":"hosts",` +
+				`"params":{"package":"orrery-agent","nix":["nix","build",".#agent"]}}]}`,
+		},
+		{
+			key:   "contract-command",
+			keyed: false,
+			body: `{ "id": "contract-command", "repository": "/work/gamma", ` +
+				`"title": "Gamma", "care": "limited", "releaseSteps": [ ` +
+				`{"step":"Push main","target":"origin","undo":"Revert the commit",` +
+				`"kind":"push-main","params":{"branch":"main"}}, ` +
+				`{"step":"Run the deploy","target":"hosts","undo":"Run the rollback","kind":"command", ` +
+				`"params":{"run":["sh","-c","rollback {candidate}"],` +
+				`"check":["sh","-c","check {candidate}"],"on":"controller"}}, ` +
+				`{"step":"Announce the release","target":"owner","undo":"","kind":""}]}`,
+		},
+		{
+			key:   "contract-bare",
+			keyed: false,
+			body: `{"id":"contract-bare","repository":"/work/delta","title":"Delta",` +
+				`"care":"limited","approach":"Nothing leaves the machine."}`,
+		},
 	}
 }
 
@@ -55,10 +76,10 @@ type storedBodyTable struct {
 }
 
 // TestStoredContractsDecode checks that the migration 00210 leaves every stored contract body decoding strictly. A
-// store at version 209 holds bodies with the removed release step params in contract versions, working copies and
-// drafts, and bodies without them. Once the migration runs, each body with the params decodes strictly and reads as its
-// original without them, each body without them is byte-identical, and the Down of the migration leaves the stripped
-// bodies as they are.
+// store at the version before it holds bodies with the removed release step params in contract versions, working
+// copies and drafts, and bodies without them. Once the migration runs, each body with the params decodes strictly and
+// reads as its original without them, each body without them is byte-identical, and the Down of the migration leaves
+// the stripped bodies as they are.
 func TestStoredContractsDecode(t *testing.T) {
 	t.Parallel()
 	tables := []storedBodyTable{
@@ -81,8 +102,9 @@ func TestStoredContractsDecode(t *testing.T) {
 			name: "working copies",
 			write: func(t *testing.T, s *Store, key, body string) {
 				t.Helper()
-				mustFixtureExec(t, s, `INSERT INTO contract_working (contract, version, body, decisions, writer, created,
-					updated) VALUES (?, 1, ?, '[]', 'claude-writer', 1700000300, 1700000400)`, key, body)
+				mustFixtureExec(t, s, `INSERT INTO contract_working
+					(contract, version, body, decisions, writer, created, updated)
+					VALUES (?, 1, ?, '[]', 'claude-writer', 1700000300, 1700000400)`, key, body)
 			},
 			read: func(t *testing.T, s *Store, key string) string {
 				t.Helper()
@@ -93,8 +115,9 @@ func TestStoredContractsDecode(t *testing.T) {
 			name: "drafts",
 			write: func(t *testing.T, s *Store, key, body string) {
 				t.Helper()
-				mustFixtureExec(t, s, `INSERT INTO contract_drafts (id, design, repository, title, body, decisions, words,
-					writer, created, updated) VALUES (?, 'design-one', '/work/alpha', 'Alpha', ?, '[]', 'Store the draft',
+				mustFixtureExec(t, s, `INSERT INTO contract_drafts
+					(id, design, repository, title, body, decisions, words, writer, created, updated)
+					VALUES (?, 'design-one', '/work/alpha', 'Alpha', ?, '[]', 'Store the draft',
 					'claude-writer', 1700000300, 1700000400)`, key, body)
 			},
 			read: func(t *testing.T, s *Store, key string) string {
@@ -145,7 +168,8 @@ func checkStoredBodies(t *testing.T, table storedBodyTable) {
 		stored := table.read(t, s, b.key)
 		before[b.key] = stored
 		if refused := strictDecode(stored) != nil; refused != b.keyed {
-			t.Fatalf("%s %s before the migration: strict decode refused = %t, want %t", table.name, b.key, refused, b.keyed)
+			t.Fatalf("%s %s before the migration: strict decode refused = %t, want %t",
+				table.name, b.key, refused, b.keyed)
 		}
 	}
 
@@ -195,7 +219,8 @@ func checkStrippedBody(t *testing.T, table string, b storedContractBody, before,
 		t.Fatalf("%s %s after the migration is still %s, want the removed params stripped", table, b.key, after)
 	}
 	if want, got := withoutRemovedParams(t, before), decodedDocument(t, after); !reflect.DeepEqual(got, want) {
-		t.Fatalf("%s %s after the migration = %v, want its original without the removed params %v", table, b.key, got, want)
+		t.Fatalf("%s %s after the migration = %v, want its original without the removed params %v",
+			table, b.key, got, want)
 	}
 	t.Logf("%s %s: removed params stripped, decodes strictly, differs from the original only by those keys",
 		table, b.key)
