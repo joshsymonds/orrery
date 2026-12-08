@@ -62,7 +62,7 @@ import {
   tidecacheGapsHistory,
 } from "./epics";
 import { host } from "./host";
-import { inboxAlerts, noticeHistory, noticeStack } from "./notices";
+import { inboxAlerts, noticeHistory, noticeStack, stackAlerts } from "./notices";
 import { panes, paneStreams } from "./panes";
 import { headless, sessions, sessionStreams } from "./sessions";
 import { taskRecordStories } from "./taskrecord";
@@ -163,8 +163,8 @@ export const shippedSlices: Slices = {
 };
 
 // noticeStackSlices are the shipped slices with the five notices the stack draws showing, so Notices.Watch sends
-// them.
-export const noticeStackSlices: Slices = { ...shippedSlices, noticesShowing: noticeStack };
+// them, and the inbox serves those five as open alerts, which the stack draws.
+export const noticeStackSlices: Slices = { ...shippedSlices, noticesShowing: noticeStack, alerts: stackAlerts };
 
 // noNoticeSlices are the shipped slices with no notice in the history and none showing, and so no alert.
 export const noNoticeSlices: Slices = { ...shippedSlices, noticeLog: [], noticesShowing: [], alerts: [] };

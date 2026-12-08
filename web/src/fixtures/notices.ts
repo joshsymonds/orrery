@@ -129,3 +129,20 @@ export const inboxAlerts: readonly Alert[] = [...noticeHistory].reverse().map((n
     seen: notice.read ? notice.time : 0n,
   }),
 );
+
+// stackAlerts are the alerts the stack draws when the five notices of noticeStack are showing: each is open, under the
+// notice's own key, timed as its history row is, in the order the stack draws them.
+export const stackAlerts: readonly Alert[] = noticeHistory.slice(0, 5).map((notice, index) =>
+  create(AlertSchema, {
+    id: `n-stack-${index + 1}`,
+    key: alertKey(notice.key),
+    state: notice.state,
+    title: notice.title,
+    body: notice.body,
+    block: notice.block?.kind ?? "",
+    message: notice.message,
+    time: notice.time,
+    quiet: false,
+    seen: 0n,
+  }),
+);
