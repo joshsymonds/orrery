@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
+import { FakeInbox, outboxThrough } from "./fakeinbox";
 import { liveEpoch } from "./fixtures/clock";
 import {
   HeadlessSessionSchema,
@@ -16,6 +17,8 @@ import {
   HostStatusResponseSchema,
   type Pane,
   PaneSchema,
+  SayRequestSchema,
+  SendTextRequestSchema,
 } from "./gen/orrery/v1/orrery_pb";
 import { type Row, rowsFrom } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -34,10 +37,8 @@ const serving = "halyard";
 const den = "den";
 const heardSecondsAgo = 180;
 
-const sendTextPath = "/orrery.v1.Panes/SendText";
 const sendKeysPath = "/orrery.v1.Panes/SendKeys";
 const pullPath = "/orrery.v1.Panes/PullQueued";
-const sayPath = "/orrery.v1.Control/Say";
 const interruptPath = "/orrery.v1.Control/Interrupt";
 const sentText = "keep going";
 
@@ -87,10 +88,12 @@ interface Call {
   body: Record<string, unknown>;
 }
 
-// Recording is the transport the app talks through, with every call it made in order. A stream it opens stays open with no
-// message, as a conversation whose host does not answer gives. Each unary path answers with its reply here, else with {}.
+// Recording is the transport the app talks through, with every call it made in order, and the inbox its messages are
+// sent through. A stream it opens stays open with no message, as a conversation whose host does not answer gives. Each
+// unary path answers with its reply here, else with {}.
 interface Recording {
   calls: Call[];
+  inbox: FakeInbox;
   clients: ReturnType<typeof createClients>;
   callsTo(path: string): Call[];
 }
@@ -102,6 +105,10 @@ const replies: Record<string, object> = {
 
 function recording(): Recording {
   const calls: Call[] = [];
+  const inbox = new FakeInbox({
+    control: { say: () => ({}) },
+    panes: { sendText: () => ({}) },
+  });
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
@@ -119,8 +126,11 @@ function recording(): Recording {
       headers: { "content-type": "application/json" },
     });
   };
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
-  return { calls, clients, callsTo: (path) => calls.filter((call) => call.path === path) };
+  const clients = {
+    ...createClients(createTransport({ baseUrl: "https://orrery.test", fetch })),
+    outbox: outboxThrough(inbox),
+  };
+  return { calls, inbox, clients, callsTo: (path) => calls.filter((call) => call.path === path) };
 }
 
 // until waits as escape.test.tsx's does: each round steps by turn inside act, so the renders it lets through apply.
@@ -192,13 +202,8 @@ async function press(key: string): Promise<void> {
   });
 }
 
-// sendFromDock types text into the cursor's dock and presses its Send, then waits for the call that sends it.
-async function sendFromDock(
-  signal: AbortSignal,
-  container: HTMLElement,
-  recorded: Recording,
-  path: string,
-): Promise<void> {
+// sendFromDock types text into the cursor's dock and presses its Send, then waits for the message that sends it.
+async function sendFromDock(signal: AbortSignal, container: HTMLElement, recorded: Recording): Promise<void> {
   const dock = dockOf(container);
   const box = dock.querySelector("textarea");
   const send = dock.querySelector<HTMLButtonElement>('button[aria-label="send"]');
@@ -210,7 +215,7 @@ async function sendFromDock(
   await act(() => {
     send.click();
   });
-  await until(signal, () => recorded.callsTo(path).length === 1, `the call to ${path}`);
+  await until(signal, () => recorded.inbox.messages.length === 1, "the message sent through Inbox.Send");
 }
 
 test("HostsOffline dock: an offline working pane's conversation draws its dock's text box, Send and Interrupt, with no does-not-answer line", (t) =>
@@ -249,17 +254,20 @@ test("HostsOffline dock: Escape on an offline working headless session interrupt
     assert.equal(recorded.callsTo(sendKeysPath).length, 0, "a session is not sent the Escape key");
   }));
 
-test("HostsOffline dock: Send on an offline working pane sends its text through SendText and draws it in the queue", (t) =>
+test("HostsOffline dock: Send on an offline working pane sends its text as a send_text through Inbox.Send and draws it in the queue", (t) =>
   withApp(t.signal, rowsFrom([pane("%5")], []), status(), async (container, recorded) => {
-    await sendFromDock(t.signal, container, recorded, sendTextPath);
-    assert.deepEqual(recorded.callsTo(sendTextPath)[0].body, { pane: "%5", host: den, text: sentText });
+    await sendFromDock(t.signal, container, recorded);
+    const body = recorded.inbox.messages[0].body;
+    assert.ok(body.case === "sendText", "the message is a send_text");
+    assert.deepEqual(toJson(SendTextRequestSchema, body.value), { pane: "%5", host: den, text: sentText });
     assert.deepEqual(queueTexts(container), [sentText], "the message is drawn in the queue");
   }));
 
-test("HostsOffline dock: Send on an offline working headless session sends its text through Say and draws it in the queue", (t) =>
+test("HostsOffline dock: Send on an offline working headless session sends its text as a say through Inbox.Send and draws it in the queue", (t) =>
   withApp(t.signal, rowsFrom([], [], [session("s-1")]), status(), async (container, recorded) => {
-    await sendFromDock(t.signal, container, recorded, sayPath);
-    assert.equal(recorded.callsTo(sayPath)[0].body.id, "s-1");
-    assert.equal(recorded.callsTo(sayPath)[0].body.text, sentText);
+    await sendFromDock(t.signal, container, recorded);
+    const message = recorded.inbox.messages[0];
+    assert.ok(message.body.case === "say", "the message is a say");
+    assert.deepEqual(toJson(SayRequestSchema, message.body.value), { id: "s-1", text: sentText, promptId: message.id });
     assert.deepEqual(queueTexts(container), [sentText], "the message is drawn in the queue");
   }));

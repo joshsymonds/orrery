@@ -21,14 +21,16 @@ import {
   EpicsStopResponseSchema,
 } from "../gen/orrery/v1/epics_pb";
 import { NoticesReadAllResponseSchema, NoticesSeenResponseSchema, NoticesWatchResponseSchema } from "../gen/orrery/v1/notice_pb";
+import { ReceiptState } from "../gen/orrery/v1/inbox_pb";
 import {
   AskResponseSchema,
   HostStatusResponseSchema,
   PanesListResponseSchema,
-  SayResponseSchema,
+  SayRequestSchema,
   SessionsWatchConversationResponseSchema,
   WatchConversationResponseSchema,
 } from "../gen/orrery/v1/orrery_pb";
+import type { OutboxBody } from "../outbox";
 import { mockTimers } from "../testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "../testdom";
 import { loadRows } from "../load";
@@ -310,24 +312,30 @@ test("FixtureTransport absorbs Epics.Pause: it answers an empty message, and rec
   assert.deepEqual([...fixture.unserved], [], "the write is not recorded");
 });
 
-test("FixtureTransport absorbs Control.Say when the slices set no say: it answers an empty message, and records no call", async () => {
+// sayBody is the say body the page sends a session's message in, under the prompt id given.
+function sayBody(text: string, promptId: string): OutboxBody {
+  return { case: "say", value: create(SayRequestSchema, { id: "fixture-new-session", text, promptId }) };
+}
+
+test("FixtureTransport absorbs a say the page sends through Inbox.Send when the slices set no say: its receipt is sent, and records no call", async () => {
   const fixture = createFixtureTransport();
-  const answer = await fixture.clients.control.say({ id: "fixture-new-session", text: "hello" });
-  assert.deepEqual(toJson(SayResponseSchema, answer), {}, "the answer is empty");
+  const { receipt } = await fixture.clients.outbox.send(sayBody("hello", "prompt-1"), "prompt-1");
+  assert.equal(receipt.state, ReceiptState.SENT, "the receipt is sent");
+  assert.equal(receipt.queued, false, "nothing is queued");
   assert.deepEqual([...fixture.unserved], [], "the write is not recorded");
 });
 
-test("FixtureTransport refuses Control.Say with FailedPrecondition when the slices say refused, and records no call", async () => {
+test("FixtureTransport refuses a say the page sends through Inbox.Send with FailedPrecondition when the slices say refused, and records no call", async () => {
   const fixture = createFixtureTransport({ ...shippedSlices, say: "refused" });
-  const error = await refusal(fixture.clients.control.say({ id: "fixture-new-session", text: "hello" }));
+  const error = await refusal(fixture.clients.outbox.send(sayBody("hello", "prompt-1"), "prompt-1"));
   assert.equal(error.code, Code.FailedPrecondition);
   assert.equal(error.rawMessage, "the session is not taking messages");
   assert.deepEqual([...fixture.unserved], [], "a refused write is no unserved call");
 });
 
-test("FixtureTransport fails Control.Say with Unavailable when the slices say unanswered, and records no call", async () => {
+test("FixtureTransport fails a say the page sends through Inbox.Send with Unavailable when the slices say unanswered, and records no call", async () => {
   const fixture = createFixtureTransport({ ...shippedSlices, say: "unanswered" });
-  const error = await refusal(fixture.clients.control.say({ id: "fixture-new-session", text: "hello" }));
+  const error = await refusal(fixture.clients.outbox.send(sayBody("hello", "prompt-1"), "prompt-1"));
   assert.equal(error.code, Code.Unavailable);
   assert.equal(error.rawMessage, "no answer");
   assert.deepEqual([...fixture.unserved], [], "an unanswered write is no unserved call");

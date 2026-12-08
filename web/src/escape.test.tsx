@@ -8,7 +8,10 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { epicsView, type EpicsView } from "./epics";
+import { FakeInbox, outboxThrough } from "./fakeinbox";
 import { EpicSchema, EpicStepSchema } from "./gen/orrery/v1/epics_pb";
+import type { ClientMessage } from "./gen/orrery/v1/inbox_pb";
+import type { SayRequest } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -19,7 +22,6 @@ import { turn, until as waitUntil } from "./testwait";
 const now = 1000;
 const queuedText = "queued words";
 const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
-const sayPath = "/orrery.v1.Control/Say";
 const withdrawPath = "/orrery.v1.Control/Withdraw";
 const interruptPath = "/orrery.v1.Control/Interrupt";
 const pullPath = "/orrery.v1.Panes/PullQueued";
@@ -41,6 +43,8 @@ interface Call {
 // test feeds through emit. Every call is recorded, and a unary path answers with its queued reply, else an empty one.
 class FakeServer {
   readonly calls: Call[] = [];
+  // inbox is the fake the page's messages are sent through. A say it carries is answered at once, as Control.Say was.
+  readonly inbox = new FakeInbox({ control: { say: () => ({}) } });
   // failNext holds the unary paths whose next call the server fails with a Connect error, once each.
   readonly failNext = new Set<string>();
   // refuseNext holds the unary paths whose next call the server refuses with the given Connect code, once each.
@@ -85,7 +89,10 @@ class FakeServer {
     return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
   };
 
-  readonly clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  readonly clients: Clients = {
+    ...createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch })),
+    outbox: outboxThrough(this.inbox),
+  };
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -289,8 +296,14 @@ async function emitQueued(
   await until(signal, () => queueTexts(container).length === queued.length, "the queued messages' rows");
 }
 
-// sendFromComposer types text into the cursor's composer and sends it with Enter, then waits for its Say and its
-// sending row. It returns the prompt id the Say carried.
+// sayOf is the say a message carries, which the test asserts it is.
+function sayOf(message: ClientMessage): SayRequest {
+  assert.ok(message.body.case === "say", "the message is a say");
+  return message.body.value;
+}
+
+// sendFromComposer types text into the cursor's composer and sends it with Enter, then waits for its message and its
+// sending row. It returns the prompt id the say carried.
 async function sendFromComposer(
   signal: AbortSignal,
   container: HTMLElement,
@@ -300,9 +313,9 @@ async function sendFromComposer(
   await press("i");
   await typeInto(composer(container), text);
   await pressIn(composer(container), "Enter");
-  await until(signal, () => fake.callsTo(sayPath).length === 1, "the say");
+  await until(signal, () => fake.inbox.messages.length === 1, "the say");
   await until(signal, () => sendingRowCount(container) === 1, "the sending row");
-  return String(fake.callsTo(sayPath)[0].body.promptId);
+  return sayOf(fake.inbox.messages[0]).promptId;
 }
 
 test("DockQueue: Escape on a working headless session puts its returned messages in the box in send order, before it calls Control.Interrupt", (t) =>
