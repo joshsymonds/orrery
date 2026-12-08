@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/deskstream"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
@@ -40,18 +41,16 @@ func waitingPaneReport(host string) *fleetv1.ReportRequest {
 }
 
 // TestHostReportsTransitionReachesHub checks that a pane report of host a whose transition is to waiting reaches the
-// controller's router as a remote pane notice, as observeRemote routes an event of a's pane watch. The desk gets the
-// waiting notice of a's pane, and that notice is held at the desk until it escalates.
+// controller's router as a remote pane notice, as observeRemote routes an event of a's pane watch. The notice is raised
+// as an alert of a's pane, which is queued to each device and published once, and the desk posts the waiting notice.
 func TestHostReportsTransitionReachesHub(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+	f.subscribe()
+	hub := noticeHostRelay(f)
 	noHosts := func(string) string { return "" }
-	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts)
+	keeper, err := newHostKeeper(ctx, f.store, hub, f.clock.Now, slog.New(slog.DiscardHandler), noHosts)
 	if err != nil {
 		t.Fatalf("newHostKeeper: %v", err)
 	}
@@ -60,30 +59,36 @@ func TestHostReportsTransitionReachesHub(t *testing.T) {
 		t.Fatalf("Report of %s: %v", noticeHostA, err)
 	}
 	hub.router.Wait()
-	wantDesk(t, sinks, waitingDesk(noticeHostA))
-	if got := sinks.activeTimers(route.Escalation); got != 1 {
-		t.Errorf("escalations waiting = %d, want 1: the notice of %s's pane is held", got, noticeHostA)
+	key := notice.Key{Pane: noticeHostPane, Host: noticeHostA}
+	f.clock.check(t,
+		[]route.Line{viewLine(key, noticeHostStart, route.Inbox, reasonRaised)},
+		[]deskstream.Notice{waitingDesk(noticeHostA)})
+	ids := f.openAlertIDs(store.NoticeHistoryKey(key))
+	if len(ids) != 1 {
+		t.Fatalf("open alerts of %s's pane = %v, want one", noticeHostA, ids)
 	}
+	f.wantQueuedOnce(ids[0])
+	wantPublished(t, f, waitingPush(noticeHostA))
 }
 
 // TestHostReportsTransitionReachesHubWhenStoreFails checks that a pane report of host a whose store write fails still
 // routes its transition: the node does not retry a failed report, so the notice is routed once here, and the store
-// error goes back to the node, which the next heartbeat's rows then repair.
+// error goes back to the node, which the next heartbeat's rows then repair. The store is closed, so the alert is not
+// recorded and nothing is published.
 func TestHostReportsTransitionReachesHubWhenStoreFails(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
+	f := newInboxFixtureAt(t, st, noticeHostStart)
+	f.subscribe()
+	hub := noticeHostRelay(f)
 	noHosts := func(string) string { return "" }
-	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts)
+	keeper, err := newHostKeeper(ctx, st, hub, f.clock.Now, slog.New(slog.DiscardHandler), noHosts)
 	if err != nil {
 		t.Fatalf("newHostKeeper: %v", err)
 	}
@@ -95,8 +100,9 @@ func TestHostReportsTransitionReachesHubWhenStoreFails(t *testing.T) {
 		t.Fatalf("Report of %s with its store closed: no error, want the store error", noticeHostA)
 	}
 	hub.router.Wait()
-	wantDesk(t, sinks, waitingDesk(noticeHostA))
-	if got := sinks.activeTimers(route.Escalation); got != 1 {
-		t.Errorf("escalations waiting = %d, want 1: the notice of %s's pane is held", got, noticeHostA)
-	}
+	key := notice.Key{Pane: noticeHostPane, Host: noticeHostA}
+	f.clock.check(t,
+		[]route.Line{viewLine(key, noticeHostStart, route.Inbox, reasonRaised)},
+		[]deskstream.Notice{waitingDesk(noticeHostA)})
+	f.wantPublishes()
 }

@@ -136,23 +136,6 @@ func wantDesk(t *testing.T, sinks *paneSinks, want ...deskstream.Notice) {
 	}
 }
 
-// wantPushes asserts the pushes sender recorded, in order. Each push's time is the clock's, and is not compared.
-func wantPushes(t *testing.T, sender *recordSender, want ...noticeHostPush) {
-	t.Helper()
-	sender.mu.Lock()
-	defer sender.mu.Unlock()
-	got := make([]noticeHostPush, 0, len(sender.pushes))
-	for _, note := range sender.pushes {
-		got = append(got, noticeHostPush{
-			host: note.Host, pane: note.Pane, project: note.Project, state: note.State,
-			summary: note.Summary, label: note.Label, question: note.Question,
-		})
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("pushes = %+v, want %+v", got, want)
-	}
-}
-
 // wantInboxPushes asserts the pushes the relay of f published, once the inbox's publishes have finished. Each push's
 // time is the clock's, and is not compared. The publishes run on their own goroutines, so the pushes are compared
 // sorted by host, pane and summary, not in the order they were raised.

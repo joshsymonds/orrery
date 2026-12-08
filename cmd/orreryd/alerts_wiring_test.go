@@ -25,6 +25,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
@@ -142,11 +143,18 @@ type inboxFixture struct {
 	inbox    *alertinbox.Inbox
 }
 
-// newInboxFixture returns the fixture over st, with its inbox built and started on the fake clock. The inbox closes
-// when the test ends.
+// newInboxFixture returns the fixture over st, with its inbox built and started on the fake clock, which starts at
+// paneClock. The inbox closes when the test ends.
 func newInboxFixture(t *testing.T, st *store.Store) *inboxFixture {
 	t.Helper()
-	clock := newPaneSinks(paneClock, false)
+	return newInboxFixtureAt(t, st, paneClock)
+}
+
+// newInboxFixtureAt returns the fixture over st, as newInboxFixture does, on a fake clock that starts at start, in unix
+// seconds.
+func newInboxFixtureAt(t *testing.T, st *store.Store, start int64) *inboxFixture {
+	t.Helper()
+	clock := newPaneSinks(start, false)
 	f := &inboxFixture{
 		t: t, store: st, clock: clock, registry: clientinboxtest.NewRegistry(), queue: clientinboxtest.NewQueue(),
 		users: &clientinboxtest.Users{}, relay: alertinboxtest.NewRelay(), pages: inapp.NewHub(),
@@ -167,12 +175,18 @@ func newInboxFixture(t *testing.T, st *store.Store) *inboxFixture {
 	return f
 }
 
-// router returns the router serve builds with the inbox: routeConfig with the inbox, and newRelay around it, with the
-// fixture's clock, desk, pages and viewing. webhook, when not nil, is the Alertmanager intake newRelay attaches. The
-// router is closed when the test ends.
+// router returns the router serve builds with the inbox, as routeRelay builds it. webhook, when not nil, is the
+// Alertmanager intake the router attaches. The router is closed when the test ends.
 func (f *inboxFixture) router(desk route.DeskSink, webhook *alerts.Webhook) *route.Router {
 	f.t.Helper()
-	hub := newRelay(routeConfig(serveRouteInputs{
+	return f.routeRelay(desk, &relay{webhook: webhook}).router
+}
+
+// routeRelay returns hub with the router serve builds with the inbox: routeConfig with the inbox, and newRelay around
+// it, with the fixture's clock, pages and viewing, and desk as its desk. The router is closed when the test ends.
+func (f *inboxFixture) routeRelay(desk route.DeskSink, hub *relay) *relay {
+	f.t.Helper()
+	hub = newRelay(routeConfig(serveRouteInputs{
 		Host:       inboxHost,
 		Now:        f.clock.Now,
 		After:      f.clock.After,
@@ -183,9 +197,52 @@ func (f *inboxFixture) router(desk route.DeskSink, webhook *alerts.Webhook) *rou
 		Log:        f.clock,
 		Logger:     slog.New(slog.DiscardHandler),
 		Inbox:      f.inbox,
-	}, f.viewing), &relay{webhook: webhook})
+	}, f.viewing), hub)
 	f.t.Cleanup(hub.router.Close)
-	return hub.router
+	return hub
+}
+
+// subscribe gives the fake relay one push subscription, so the inbox publishes each alert it raises to it.
+func (f *inboxFixture) subscribe() {
+	f.relay.SetSubscriptions([]push.Subscription{{Endpoint: inboxEndpoint}})
+}
+
+// publishes waits for the inbox's publish attempts in flight, and returns each publish the fake relay recorded.
+func (f *inboxFixture) publishes() []alertinboxtest.PublishAttempt {
+	f.inbox.Wait()
+	return f.relay.Publishes()
+}
+
+// wantPublishes fails the test unless the inbox published each alert with ids once, and no other alert.
+func (f *inboxFixture) wantPublishes(ids ...string) {
+	f.t.Helper()
+	attempts := f.publishes()
+	got := make([]string, 0, len(attempts))
+	for _, p := range attempts {
+		got = append(got, p.Notification.ID)
+	}
+	want := slices.Clone(ids)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		f.t.Errorf("published alerts = %v, want %v", got, want)
+	}
+}
+
+// wantClears fails the test unless the relay was sent a clear of each alert with ids once, and of no other alert.
+func (f *inboxFixture) wantClears(ids ...string) {
+	f.t.Helper()
+	clears := f.relay.Clears()
+	got := make([]string, 0, len(clears))
+	for _, c := range clears {
+		got = append(got, c.Clear.ID)
+	}
+	want := slices.Clone(ids)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		f.t.Errorf("cleared alerts sent to the relay = %v, want %v", got, want)
+	}
 }
 
 // openAlerts returns the open alerts of the store.

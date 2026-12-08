@@ -130,7 +130,7 @@ func (s *paneSinks) Post(n deskstream.Notice) {
 }
 
 // Notify records the push and its sent callback. The Router calls Notify holding its lock and sent takes that lock,
-// so sent runs later, in publish, as the phone runs it when the push's publish returns.
+// so Notify does not run sent; no test that routes to this phone runs it.
 func (s *paneSinks) Notify(
 	ctx context.Context, _ notice.Key, build func(context.Context) (push.Notification, error), sent func(),
 ) {
@@ -143,18 +143,6 @@ func (s *paneSinks) Notify(
 	s.pushes = append(s.pushes, note)
 	if sent != nil {
 		s.sents = append(s.sents, sent)
-	}
-}
-
-// publish runs the sent callbacks Notify recorded, in order, outside s.mu, as the phone does when each publish
-// returns.
-func (s *paneSinks) publish() {
-	s.mu.Lock()
-	sents := s.sents
-	s.sents = nil
-	s.mu.Unlock()
-	for _, sent := range sents {
-		sent()
 	}
 }
 
@@ -209,8 +197,9 @@ func (s *paneSinks) waiting(d time.Duration) []*paneTimer {
 	return due
 }
 
-// check asserts the lines, desk posts and phone pushes the sinks recorded, in order, and that every push built.
-func (s *paneSinks) check(t *testing.T, lines []route.Line, posts []deskstream.Notice, pushes []push.Notification) {
+// check asserts the lines and desk posts the sinks recorded, in order, and that no phone push was built or recorded:
+// the routers the tests build raise their notices in the inbox and have no phone.
+func (s *paneSinks) check(t *testing.T, lines []route.Line, posts []deskstream.Notice) {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -223,8 +212,8 @@ func (s *paneSinks) check(t *testing.T, lines []route.Line, posts []deskstream.N
 	if !slices.Equal(s.posts, posts) {
 		t.Errorf("desk posts = %+v, want %+v", s.posts, posts)
 	}
-	if !slices.EqualFunc(s.pushes, pushes, func(a, b push.Notification) bool { return reflect.DeepEqual(a, b) }) {
-		t.Errorf("phone pushes = %+v, want %+v", s.pushes, pushes)
+	if len(s.pushes) > 0 {
+		t.Errorf("phone pushes = %+v, want none", s.pushes)
 	}
 }
 
@@ -440,12 +429,12 @@ func dueAt(from int64, d time.Duration) int64 {
 	return time.Unix(from, 0).Add(d).UnixMilli()
 }
 
-// expectedLine is the log line a notice in pane and state writes at at.
-func expectedLine(at int64, pane string, state protocol.State, routed, reason string) route.Line {
+// expectedLine is the log line a notice in paneTestPane and state writes at at.
+func expectedLine(at int64, state protocol.State, routed, reason string) route.Line {
 	return route.Line{
 		Time:  at,
 		Host:  paneHost,
-		Pane:  pane,
+		Pane:  paneTestPane,
 		State: string(state),
 		Route: routed,
 		// Reason is the words a router writes for the route.
@@ -591,9 +580,8 @@ func resumeDeciding(t *testing.T) {
 	hub.router.Wait()
 
 	sinks.check(t,
-		[]route.Line{expectedLine(restartAt, paneTestPane, protocol.StateWaiting, route.Inbox, reasonRaised)},
-		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)},
-		nil)
+		[]route.Line{expectedLine(restartAt, protocol.StateWaiting, route.Inbox, reasonRaised)},
+		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)})
 	wantInboxPushes(t, f, panePush(protocol.StateWaiting))
 	checkRows(t, s)
 }
@@ -622,8 +610,7 @@ func resumeHeld(t *testing.T) {
 	hub.router.Wait()
 	first.check(
 		t,
-		[]route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.None, reasonWatching)},
-		nil,
+		[]route.Line{expectedLine(paneClock, protocol.StateWaiting, route.None, reasonWatching)},
 		nil,
 	)
 	id := alertIDOf(t, s)
@@ -638,7 +625,7 @@ func resumeHeld(t *testing.T) {
 	t.Cleanup(hub2.router.Close)
 	hub2.router.Wait()
 
-	second.check(t, nil, nil, nil)
+	second.check(t, nil, nil)
 	wantInboxPushes(t, secondInbox)
 	checkRows(t, s, keptAlert(logged(paneRow(protocol.StateWaiting, phaseHeld,
 		dueAt(restartAt, route.WatchRecheck), sourceOf(t, transition))), id))
@@ -663,7 +650,7 @@ func resumeDelayed(t *testing.T) {
 	hub := startInboxProcess(t, first, s, home, caller, nil, panes, firstInbox.inbox, nil)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
-	first.check(t, nil, nil, nil)
+	first.check(t, nil, nil)
 	id := alertIDOf(t, s)
 	checkRows(t, s, keptAlert(delayServed(paneRow(protocol.StateDone, phaseDelayed,
 		dueAt(paneClock, route.JudgeDelay), sourceOf(t, transition))), id))
@@ -693,10 +680,9 @@ func resumeDelayed(t *testing.T) {
 	second.check(
 		t,
 		[]route.Line{
-			expectedLine(dueSecs, paneTestPane, protocol.StateDone, route.Inbox, reasonRaised+"; needed: "+paneWhy),
+			expectedLine(dueSecs, protocol.StateDone, route.Inbox, reasonRaised+"; needed: "+paneWhy),
 		},
 		[]deskstream.Notice{expectedPost(protocol.StateDone, paneSummary)},
-		nil,
 	)
 	key := store.NoticeHistoryKey{Host: paneHost, Pane: paneTestPane}
 	if got := secondInbox.openAlertIDs(key); !slices.Equal(got, []string{id}) {
@@ -732,7 +718,7 @@ func resumeRaised(t *testing.T) {
 	t.Cleanup(hub.router.Close)
 	hub.router.Wait()
 
-	sinks.check(t, nil, nil, nil)
+	sinks.check(t, nil, nil)
 	key := store.NoticeHistoryKey{Host: paneHost, Pane: paneTestPane}
 	if got := f.openAlertIDs(key); !slices.Equal(got, []string{id}) {
 		t.Errorf("open alerts after the restart = %v, want the raised alert %q", got, id)

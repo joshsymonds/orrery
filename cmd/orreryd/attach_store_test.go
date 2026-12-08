@@ -24,29 +24,6 @@ const (
 	phaseSending = "sending"
 )
 
-// recordSender is the fake sender a real Notices posts through. It records each push and clear it is given.
-type recordSender struct {
-	mu     sync.Mutex
-	pushes []push.Notification
-	clears []push.Clear
-}
-
-// Publish records the push.
-func (s *recordSender) Publish(_ context.Context, note push.Notification) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pushes = append(s.pushes, note)
-	return nil
-}
-
-// PublishClear records the clear.
-func (s *recordSender) PublishClear(_ context.Context, c push.Clear) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.clears = append(s.clears, c)
-	return nil
-}
-
 // recordInbox is the fake Inbox the no-store test gives its router. It records each alert raised and each key seen.
 type recordInbox struct {
 	mu     sync.Mutex
@@ -133,6 +110,5 @@ func TestRouterWithoutStoreRaisesToInbox(t *testing.T) {
 			},
 		},
 		[]deskstream.Notice{desk},
-		nil,
 	)
 }
