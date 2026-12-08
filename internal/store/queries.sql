@@ -564,16 +564,6 @@ SELECT * FROM pending_notices ORDER BY id;
 -- name: GetNoticeIDFloor :one
 SELECT high FROM pending_notice_ids WHERE id = 1;
 
--- name: UpsertPushedNotice :exec
-INSERT INTO pushed_notices (host, pane, session, time) VALUES (?, ?, ?, ?)
-ON CONFLICT (host, pane, session) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedNotice :exec
-DELETE FROM pushed_notices WHERE host = ? AND pane = ? AND session = ?;
-
--- name: ListPushedNotices :many
-SELECT * FROM pushed_notices ORDER BY host, pane, session;
-
 -- name: DeleteUnhostedPaneDuplicatePushes :exec
 DELETE FROM pushed_notices WHERE host = '' AND pane <> ''
     AND EXISTS (SELECT 1 FROM pushed_notices AS named WHERE named.host = sqlc.arg(host)
@@ -581,49 +571,6 @@ DELETE FROM pushed_notices WHERE host = '' AND pane <> ''
 
 -- name: NameUnhostedPanePushes :execrows
 UPDATE pushed_notices SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
-
--- name: UpsertPushedEpicNotice :exec
-INSERT INTO pushed_epic_notices (epic, time) VALUES (?, ?)
-ON CONFLICT (epic) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedEpicNotice :exec
-DELETE FROM pushed_epic_notices WHERE epic = ?;
-
--- name: ListPushedEpicNotices :many
-SELECT * FROM pushed_epic_notices ORDER BY epic;
-
--- name: UpsertPushedAlertNotice :exec
-INSERT INTO pushed_alert_notices (alert, time) VALUES (?, ?)
-ON CONFLICT (alert) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedAlertNotice :exec
-DELETE FROM pushed_alert_notices WHERE alert = ?;
-
--- name: ListPushedAlertNotices :many
-SELECT * FROM pushed_alert_notices ORDER BY alert;
-
--- name: UpsertPushedAccountNotice :exec
-INSERT INTO pushed_account_notices (account_key, time) VALUES (?, ?)
-ON CONFLICT (account_key) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedAccountNotice :exec
-DELETE FROM pushed_account_notices WHERE account_key = ?;
-
--- name: ListPushedAccountNotices :many
-SELECT * FROM pushed_account_notices ORDER BY account_key;
-
--- name: UpsertPushedDesignNotice :exec
-INSERT INTO pushed_design_notices (design, design_epic, design_contract, design_question, design_step, time)
-VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (design, design_epic, design_contract, design_question, design_step) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedDesignNotice :exec
-DELETE FROM pushed_design_notices WHERE design = ? AND design_epic = ? AND design_contract = ?
-    AND design_question = ? AND design_step = ?;
-
--- name: ListPushedDesignNotices :many
-SELECT * FROM pushed_design_notices
-ORDER BY design, design_epic, design_contract, design_question, design_step;
 
 -- name: UpdateUnreadNoticeHistory :execrows
 UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
