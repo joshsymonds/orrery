@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"sync"
+	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -17,6 +18,22 @@ import (
 
 // holdersName is the subdirectory of the state directory that holds each session's holder directory.
 const holdersName = "holders"
+
+// Clock is the clock an Agent reads its time from and times its waits on. Now is its time, and After returns a channel that
+// receives once d has passed.
+type Clock interface {
+	Now() time.Time
+	After(d time.Duration) <-chan time.Time
+}
+
+// wallClock is the Clock of a running agent: the wall clock.
+type wallClock struct{}
+
+// Now returns the wall clock's time.
+func (wallClock) Now() time.Time { return time.Now() }
+
+// After returns time.After(d).
+func (wallClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
 
 // AgentConfig configures an Agent: the holders of this machine that it serves, the state directory those holders live in,
 // the scope they run in, and its logger.
@@ -51,6 +68,8 @@ type AgentConfig struct {
 	// WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did.
 	// Nil wakes no pane.
 	WakePane func(ctx context.Context, server, pane, text string) (bool, error)
+	// Clock is the clock the agent's waits are timed on. Nil takes the wall clock.
+	Clock Clock
 	// Logger receives the agent's diagnostics. Nil discards them.
 	Logger *slog.Logger
 }
@@ -76,6 +95,9 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 	}
 	if cfg.Local == nil {
 		cfg.Local = hostexec.NewLocal()
+	}
+	if cfg.Clock == nil {
+		cfg.Clock = wallClock{}
 	}
 	return &Agent{
 		cfg:     cfg,

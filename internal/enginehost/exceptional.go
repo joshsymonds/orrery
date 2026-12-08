@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -35,7 +36,8 @@ const (
 // host it runs on, and Run is its entry on that host's board. Purpose says what the run is for. History holds the past
 // runs of its command, newest first, and HistoryErr says why the history was not read. Newest is the newest line the run
 // has printed. KeyLines are the lines of its output that name what it is doing. Load is the load of its host, and LoadErr
-// says why the load could not be read. Choices are the choices the ruling may make, and only those are carried out.
+// says why the load could not be read. AttachWait is the wait of a re-adopted gate whose holder holds its lock and has not
+// answered, as its follow reports it. Choices are the choices the ruling may make, and only those are carried out.
 type ExceptionalRun struct {
 	Host       string
 	Run        grants.BoardRun
@@ -46,6 +48,7 @@ type ExceptionalRun struct {
 	KeyLines   []string
 	Load       node.Load
 	LoadErr    string
+	AttachWait hostexec.AttachWait
 	Choices    []ExceptionalChoice
 }
 
