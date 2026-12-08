@@ -1,0 +1,2 @@
+/* The blueprint renderer's styles: its sheets, regions, pins and title block. style.css imports this file, so the page and the
+   catalog both bundle it. It holds no rules until the drawings that use them land. */
