@@ -1,6 +1,8 @@
 // Package ratecard prices an LLM request at list price, from the rate card embedded in claude.json. A card entry gives
 // a model's price for each token kind in nano-USD per million tokens, and the entry names the page its prices came
-// from. Prices are integers throughout, so a request's cost is exact to the nano-USD and never a float.
+// from. An entry may also give a long-prompt tier: other prices for each kind that a request pays in full when its
+// prompt is over the tier's token count. Prices are integers throughout, so a request's cost is exact to the nano-USD
+// and never a float.
 package ratecard
 
 import (
@@ -31,63 +33,110 @@ func (c Cost) Total() int64 {
 	return c.Input + c.Output + c.CacheRead + c.CacheWrite
 }
 
-// entry is one model's record in claude.json. Each rate is nano-USD per million tokens.
+// entry is one model's record in claude.json. Each rate is nano-USD per million tokens. LongPrompt is the model's
+// long-prompt tier, nil when the model has one price at every prompt length.
 type entry struct {
-	Model            string `json:"model"`
-	Source           string `json:"source"`
-	InputRate        int64  `json:"inputNanoUsdPerMtok"`
-	OutputRate       int64  `json:"outputNanoUsdPerMtok"`
-	CacheReadRate    int64  `json:"cacheReadNanoUsdPerMtok"`
-	CacheWrite5mRate int64  `json:"cacheWrite5mNanoUsdPerMtok"`
-	CacheWrite1hRate int64  `json:"cacheWrite1hNanoUsdPerMtok"`
+	Model  string `json:"model"`
+	Source string `json:"source"`
+	entryRates
+	LongPrompt *longPromptEntry `json:"longPrompt"`
 }
 
-// rate is one model's price for each token kind, in nano-USD per million tokens.
-type rate struct {
+// entryRates is a price for each token kind, as claude.json writes it, in nano-USD per million tokens.
+type entryRates struct {
+	InputRate        int64 `json:"inputNanoUsdPerMtok"`
+	OutputRate       int64 `json:"outputNanoUsdPerMtok"`
+	CacheReadRate    int64 `json:"cacheReadNanoUsdPerMtok"`
+	CacheWrite5mRate int64 `json:"cacheWrite5mNanoUsdPerMtok"`
+	CacheWrite1hRate int64 `json:"cacheWrite1hNanoUsdPerMtok"`
+}
+
+// longPromptEntry is a long-prompt tier as claude.json writes it: the prices a request pays for every kind when its
+// prompt is over OverTokens tokens.
+type longPromptEntry struct {
+	OverTokens int64 `json:"overTokens"`
+	entryRates
+}
+
+// rates is a price for each token kind, in nano-USD per million tokens.
+type rates struct {
 	input, output, cacheRead, cacheWrite5m, cacheWrite1h int64
 }
 
-// loadCard parses a rate card and returns its rates by model. It fails for a card that does not parse, or that names
-// a model twice.
+// rate is one model's prices: base at every prompt length, and long for a prompt over longOver tokens when hasLong.
+type rate struct {
+	base     rates
+	long     rates
+	longOver int64
+	hasLong  bool
+}
+
+// ratesOf returns the prices written as written.
+func ratesOf(written entryRates) rates {
+	return rates{
+		input:        written.InputRate,
+		output:       written.OutputRate,
+		cacheRead:    written.CacheReadRate,
+		cacheWrite5m: written.CacheWrite5mRate,
+		cacheWrite1h: written.CacheWrite1hRate,
+	}
+}
+
+// loadCard parses a rate card and returns its rates by model. It fails for a card that does not parse, that names a
+// model twice, or whose long-prompt tier starts at no positive token count.
 func loadCard(data []byte) (map[string]rate, error) {
 	var items []entry
 	if err := json.Unmarshal(data, &items); err != nil {
 		return nil, fmt.Errorf("parse rate card: %w", err)
 	}
-	rates := make(map[string]rate, len(items))
+	card := make(map[string]rate, len(items))
 	for _, item := range items {
-		if _, dup := rates[item.Model]; dup {
+		if _, dup := card[item.Model]; dup {
 			return nil, fmt.Errorf("rate card names model %q twice", item.Model)
 		}
-		rates[item.Model] = rate{
-			input:        item.InputRate,
-			output:       item.OutputRate,
-			cacheRead:    item.CacheReadRate,
-			cacheWrite5m: item.CacheWrite5mRate,
-			cacheWrite1h: item.CacheWrite1hRate,
+		model := rate{base: ratesOf(item.entryRates)}
+		if item.LongPrompt != nil {
+			if item.LongPrompt.OverTokens <= 0 {
+				return nil, fmt.Errorf("rate card's long-prompt tier for %q starts at %d tokens, want more than 0",
+					item.Model, item.LongPrompt.OverTokens)
+			}
+			model.long = ratesOf(item.LongPrompt.entryRates)
+			model.longOver = item.LongPrompt.OverTokens
+			model.hasLong = true
 		}
+		card[item.Model] = model
 	}
-	return rates, nil
+	return card, nil
 }
 
-// Price returns the list cost of usage at model's list price. It returns false, and a zero Cost, for a model the card
-// does not name, so an unknown model has no list cost rather than a zero one. The embedded card is parsed on each call;
-// it is small, and TestGatewayListPriceCardLoads fails the build's tests if it does not load, so a broken card never
-// prices a request as unknown without a failing test.
+// Prompt returns the length of usage's prompt: its input tokens, cache reads and cache writes together.
+func (u Usage) Prompt() int64 {
+	return u.Input + u.CacheRead + u.CacheWrite5m + u.CacheWrite1h
+}
+
+// Price returns the list cost of usage at model's list price. A request whose prompt is over the token count of the
+// model's long-prompt tier pays the tier's price for every kind, its output too. It returns false, and a zero Cost, for
+// a model the card does not name, so an unknown model has no list cost rather than a zero one. The embedded card is
+// parsed on each call; it is small, and TestGatewayListPriceCardLoads fails the build's tests if it does not load, so a
+// broken card never prices a request as unknown without a failing test.
 func Price(model string, usage Usage) (Cost, bool) {
-	rates, err := loadCard(claudeCard)
+	card, err := loadCard(claudeCard)
 	if err != nil {
 		return Cost{}, false
 	}
-	card, ok := rates[model]
+	priced, ok := card[model]
 	if !ok {
 		return Cost{}, false
 	}
+	prices := priced.base
+	if priced.hasLong && usage.Prompt() > priced.longOver {
+		prices = priced.long
+	}
 	return Cost{
-		Input:      perMTok(usage.Input, card.input),
-		Output:     perMTok(usage.Output, card.output),
-		CacheRead:  perMTok(usage.CacheRead, card.cacheRead),
-		CacheWrite: perMTok(usage.CacheWrite5m, card.cacheWrite5m) + perMTok(usage.CacheWrite1h, card.cacheWrite1h),
+		Input:      perMTok(usage.Input, prices.input),
+		Output:     perMTok(usage.Output, prices.output),
+		CacheRead:  perMTok(usage.CacheRead, prices.cacheRead),
+		CacheWrite: perMTok(usage.CacheWrite5m, prices.cacheWrite5m) + perMTok(usage.CacheWrite1h, prices.cacheWrite1h),
 	}, true
 }
 

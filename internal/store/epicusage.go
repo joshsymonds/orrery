@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -136,11 +137,12 @@ func epicSharedSessions(ctx context.Context, queries *sqlcgen.Queries, epic stri
 	return shared, nil
 }
 
-// StepEpics returns, for each Claude session in claudeSessions, the ids of the epics whose step sessions ran on it,
-// sorted. A Claude session no step ran on has no entry. An empty id is skipped, and a duplicate is read once. It runs
-// no query when no id is left. It returns an error that matches ErrUnavailable when the file is missing or the database
-// is busy. It never creates the file and never writes the database.
-func (r *Reader) StepEpics(ctx context.Context, claudeSessions []string) (map[string][]string, error) {
+// claudeSessionChunk is the most Claude session ids one IN list binds, well under SQLite's limit on the parameters of
+// one statement, so a read over any number of ids runs as several queries in one transaction.
+const claudeSessionChunk = 500
+
+// distinctClaudeSessions returns the non-empty ids of claudeSessions, each once, in the order they first appear.
+func distinctClaudeSessions(claudeSessions []string) []string {
 	seen := make(map[string]bool, len(claudeSessions))
 	ids := make([]string, 0, len(claudeSessions))
 	for _, id := range claudeSessions {
@@ -150,22 +152,81 @@ func (r *Reader) StepEpics(ctx context.Context, claudeSessions []string) (map[st
 		seen[id] = true
 		ids = append(ids, id)
 	}
-	epics := map[string][]string{}
+	return ids
+}
+
+// readClaudeSessionChunks runs read once for each chunk of at most claudeSessionChunk of ids, in order, in one read
+// transaction. It runs nothing when ids is empty.
+func (r *Reader) readClaudeSessionChunks(
+	ctx context.Context,
+	ids []string,
+	read func(queries *sqlcgen.Queries, chunk []string) error,
+) error {
 	if len(ids) == 0 {
-		return epics, nil
+		return nil
 	}
-	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
-		rows, readErr := queries.ListStepEpicsOfClaudeSessions(ctx, ids)
-		if readErr != nil {
-			return fmt.Errorf("list step epics: %w", readErr)
-		}
-		for _, row := range rows {
-			epics[row.ClaudeSession] = append(epics[row.ClaudeSession], row.Epic)
+	return r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+		for chunk := range slices.Chunk(ids, claudeSessionChunk) {
+			if err := read(queries, chunk); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
+}
+
+// StepEpics returns, for each Claude session in claudeSessions, the ids of the epics whose step sessions ran on it,
+// sorted. A Claude session no step ran on has no entry. An empty id is skipped, and a duplicate is read once. It runs
+// no query when no id is left. It returns an error that matches ErrUnavailable when the file is missing or the database
+// is busy. It never creates the file and never writes the database.
+func (r *Reader) StepEpics(ctx context.Context, claudeSessions []string) (map[string][]string, error) {
+	epics := map[string][]string{}
+	err := r.readClaudeSessionChunks(ctx, distinctClaudeSessions(claudeSessions),
+		func(queries *sqlcgen.Queries, chunk []string) error {
+			rows, readErr := queries.ListStepEpicsOfClaudeSessions(ctx, chunk)
+			if readErr != nil {
+				return fmt.Errorf("list step epics: %w", readErr)
+			}
+			for _, row := range rows {
+				epics[row.ClaudeSession] = append(epics[row.ClaudeSession], row.Epic)
+			}
+			return nil
+		})
 	if err != nil {
 		return nil, err
 	}
 	return epics, nil
+}
+
+// SessionUse is what an orrery session that made requests was: its kind, as sessions.kind holds it (KindStep,
+// KindEngine, or "" for a pane session), and, for a step session, Agent, the agent the step ran as.
+type SessionUse struct {
+	Kind  string
+	Agent string
+}
+
+// SessionUses returns, for each Claude session in claudeSessions that an orrery session carries, what that session
+// was. When several sessions carry one Claude session, the one with the least id answers. A Claude session no orrery
+// session carries has no entry. An empty id is skipped, and a duplicate is read once. It runs no query when no id is
+// left. It returns an error that matches ErrUnavailable when the file is missing or the database is busy. It never
+// creates the file and never writes the database.
+func (r *Reader) SessionUses(ctx context.Context, claudeSessions []string) (map[string]SessionUse, error) {
+	uses := map[string]SessionUse{}
+	err := r.readClaudeSessionChunks(ctx, distinctClaudeSessions(claudeSessions),
+		func(queries *sqlcgen.Queries, chunk []string) error {
+			rows, readErr := queries.ListSessionUsesOfClaudeSessions(ctx, chunk)
+			if readErr != nil {
+				return fmt.Errorf("list session uses: %w", readErr)
+			}
+			for _, row := range rows {
+				if _, answered := uses[row.ClaudeSession]; !answered {
+					uses[row.ClaudeSession] = SessionUse{Kind: row.Kind, Agent: row.Agent}
+				}
+			}
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	return uses, nil
 }

@@ -153,10 +153,14 @@ func (g *Gateway) finishRecord(ctx context.Context, rec *ledgerRecord, capture *
 	}
 }
 
-// setListCosts prices a request at its resolved model's list price, in the four token kinds, from the rate card. A
-// model the card does not name has no list cost, so every one of the five costs stays nil.
+// setListCosts prices a request at its resolved model's list price, in the four token kinds, from the rate card. An
+// answer that returned no usage used no tokens, so each of the five costs is 0, as its billed cost is. Otherwise a model
+// the card does not name has no list cost, so every one of the five costs stays nil.
 func setListCosts(finish *ledger.Finish, summary Summary) {
 	cost, ok := ratecard.Price(summary.ResolvedModel, cardUsage(summary))
+	if !summary.UsagePresent {
+		cost, ok = ratecard.Cost{}, true
+	}
 	if !ok {
 		return
 	}

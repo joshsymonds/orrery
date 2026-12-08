@@ -34,5 +34,22 @@
     "cacheReadNanoUsdPerMtok": 200000000,
     "cacheWrite5mNanoUsdPerMtok": 10000000000,
     "cacheWrite1hNanoUsdPerMtok": 16000000000
+  },
+  {
+    "model": "claude-haiku-5-5",
+    "source": "Anthropic published pricing, https://platform.claude.com/docs/en/about-claude/pricing: Model pricing table, the two Claude Haiku 5.5 rows: prompts up to 100,000 tokens ($0.10 input, $0.50 output, $0.125 5m cache write, $0.20 1h cache write, $0.01 cache read) and prompts over 100,000 tokens ($0.50 input, $2.50 output, $0.625 5m cache write, $1 1h cache write, $0.05 cache read); Long context pricing: a prompt's length counts all its input tokens, cache reads and cache writes included. Read 2026-12-08",
+    "inputNanoUsdPerMtok": 100000000,
+    "outputNanoUsdPerMtok": 500000000,
+    "cacheReadNanoUsdPerMtok": 10000000,
+    "cacheWrite5mNanoUsdPerMtok": 125000000,
+    "cacheWrite1hNanoUsdPerMtok": 200000000,
+    "longPrompt": {
+      "overTokens": 100000,
+      "inputNanoUsdPerMtok": 500000000,
+      "outputNanoUsdPerMtok": 2500000000,
+      "cacheReadNanoUsdPerMtok": 50000000,
+      "cacheWrite5mNanoUsdPerMtok": 625000000,
+      "cacheWrite1hNanoUsdPerMtok": 1000000000
+    }
   }
 ]

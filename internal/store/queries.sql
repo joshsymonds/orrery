@@ -1877,6 +1877,12 @@ FROM steps JOIN sessions ON sessions.id = steps.id
 WHERE sessions.claude_session IN (sqlc.slice(claude_sessions))
 ORDER BY sessions.claude_session, steps.epic;
 
+-- name: ListSessionUsesOfClaudeSessions :many
+SELECT sessions.claude_session, sessions.kind, CAST(COALESCE(steps.agent, '') AS TEXT) AS agent
+FROM sessions LEFT JOIN steps ON steps.id = sessions.id
+WHERE sessions.claude_session IN (sqlc.slice(claude_sessions))
+ORDER BY sessions.claude_session, sessions.id;
+
 -- name: ListBilledAccountSeats :many
 SELECT id, seat FROM llm_accounts WHERE kind = 'billed' AND seat <> '' ORDER BY id;
 

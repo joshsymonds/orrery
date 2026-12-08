@@ -17060,6 +17060,52 @@ func (q *Queries) ListSessionEpicDecisions(ctx context.Context, session string) 
 	return items, nil
 }
 
+const listSessionUsesOfClaudeSessions = `-- name: ListSessionUsesOfClaudeSessions :many
+SELECT sessions.claude_session, sessions.kind, CAST(COALESCE(steps.agent, '') AS TEXT) AS agent
+FROM sessions LEFT JOIN steps ON steps.id = sessions.id
+WHERE sessions.claude_session IN (/*SLICE:claude_sessions*/?)
+ORDER BY sessions.claude_session, sessions.id
+`
+
+type ListSessionUsesOfClaudeSessionsRow struct {
+	ClaudeSession string
+	Kind          string
+	Agent         string
+}
+
+func (q *Queries) ListSessionUsesOfClaudeSessions(ctx context.Context, claudeSessions []string) ([]ListSessionUsesOfClaudeSessionsRow, error) {
+	query := listSessionUsesOfClaudeSessions
+	var queryParams []interface{}
+	if len(claudeSessions) > 0 {
+		for _, v := range claudeSessions {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:claude_sessions*/?", strings.Repeat(",?", len(claudeSessions))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:claude_sessions*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSessionUsesOfClaudeSessionsRow
+	for rows.Next() {
+		var i ListSessionUsesOfClaudeSessionsRow
+		if err := rows.Scan(&i.ClaudeSession, &i.Kind, &i.Agent); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessions = `-- name: ListSessions :many
 SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE kind = '' ORDER BY id
 `

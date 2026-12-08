@@ -93,6 +93,8 @@ subcommands:
                                                 and each HOST's notices, until SIGINT or SIGTERM
   list --json                                   print the panes of the tmux server as a JSON array
   events --url URL [--after N] [--follow]       print the event stream of serve as JSON lines
+  usage --url URL [--days N] [--json]           print the LLM requests of serve's ledger over the last N days (7)
+                                                by model, session kind and step role, with their list cost
   session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
   session start [--model MODEL] DIR PROMPT      start a headless session in DIR and print its id
   session say ID TEXT                           send TEXT to a session
@@ -382,8 +384,11 @@ func dispatchLocal(
 	stdout, stderr io.Writer,
 	getenv func(string) string,
 ) error {
-	if name == "blueprint" {
+	switch name {
+	case "blueprint":
 		return blueprintCommand(args, stderr)
+	case "usage":
+		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
 	}
 	return dispatchTmux(ctx, opts, name, args, stdin, stdout, getenv)
 }

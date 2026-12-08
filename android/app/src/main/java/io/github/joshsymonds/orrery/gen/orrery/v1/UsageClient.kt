@@ -99,6 +99,22 @@ public class UsageClient(
 
 
   /**
+   *  ModelTotals returns, for each model, session kind and step role of the finalized requests that started in the
+   *  half-open span &#91;from, to), the requests' count, tokens and costs.
+   */
+  override suspend fun modelTotals(request: UsageModelTotalsRequest, headers: Headers): ResponseMessage<UsageModelTotalsResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Usage/ModelTotals",
+      io.github.joshsymonds.orrery.gen.orrery.v1.UsageModelTotalsRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.UsageModelTotalsResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
    *  Readings returns the usage limit readings, one for each account and claim.
    */
   override suspend fun readings(request: UsageReadingsRequest, headers: Headers): ResponseMessage<UsageReadingsResponse> = client.unary(

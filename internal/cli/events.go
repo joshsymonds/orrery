@@ -61,7 +61,7 @@ func (t clientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone.Header.Set(serveClientHeader, serveClientValue)
 	resp, err := t.base.RoundTrip(clone)
 	if err != nil {
-		return nil, fmt.Errorf("orrery events: request: %w", err)
+		return nil, fmt.Errorf("request serve: %w", err)
 	}
 	return resp, nil
 }

@@ -1040,7 +1040,7 @@ func guardAdmits(r *http.Request, connectPaths []string) bool {
 }
 
 // cliClient is the HeaderClient value the orrery CLI sends with its calls to serve (internal/cli/events.go). A call
-// the CLI makes names no device, so the device check admits it on the Sessions, Events and Control services.
+// the CLI makes names no device, so the device check admits it on the Sessions, Events, Control and Usage services.
 const cliClient = "orrery events"
 
 // Messages of the device refusals. A client reads them to learn what to do: update the app, or register the device.
@@ -1101,7 +1101,9 @@ func deviceAdmitted(r *http.Request) bool {
 		return false
 	}
 	// The prefixes are the services a CLI call with cliClient may reach without a device.
-	for _, prefix := range []string{"/orrery.v1.Sessions/", "/orrery.v1.Events/", "/orrery.v1.Control/"} {
+	for _, prefix := range []string{
+		"/orrery.v1.Sessions/", "/orrery.v1.Events/", "/orrery.v1.Control/", "/orrery.v1.Usage/",
+	} {
 		if strings.HasPrefix(r.URL.Path, prefix) {
 			return true
 		}
