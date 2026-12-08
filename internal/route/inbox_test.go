@@ -242,6 +242,7 @@ func TestRouterInboxQuietDeskNoticeRaisesAQuietAlert(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newFake()
 			inbox := &fakeInbox{}
 			r := newInboxRouter(t, f, inbox, nil)
