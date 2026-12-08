@@ -72,23 +72,6 @@ func newFake() *fake {
 	return &fake{now: clockStart, subscribed: true}
 }
 
-// newRouter returns a Router wired to f, closed when the test ends.
-func newRouter(t *testing.T, f *fake) *route.Router {
-	t.Helper()
-	r := route.New(route.Config{
-		Host:       testHost,
-		Now:        f.Now,
-		After:      f.After,
-		Desk:       f,
-		Phone:      f,
-		Subscribed: f.Subscribed,
-		Log:        f,
-		StoreAfter: storeBoundNever,
-	})
-	t.Cleanup(r.Close)
-	return r
-}
-
 func (f *fake) Now() time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -306,7 +289,7 @@ func lineOf(pane string, at int64, state, routed, reason string) route.Line {
 
 func TestSilentNoticeWritesSilenceAndSendsNothing(t *testing.T) {
 	f := newFake()
-	r := newRouter(t, f)
+	r := newInboxRouter(t, f, &fakeInbox{}, nil)
 
 	r.Notify(t.Context(), route.Notice{Key: notice.Key{Pane: testPane}, State: stateDone, Silent: quietReason})
 	r.Wait()
@@ -317,7 +300,7 @@ func TestSilentNoticeWritesSilenceAndSendsNothing(t *testing.T) {
 
 func TestSilentSessionNoticeLineNamesTheSession(t *testing.T) {
 	f := newFake()
-	r := newRouter(t, f)
+	r := newInboxRouter(t, f, &fakeInbox{}, nil)
 
 	r.Notify(t.Context(), route.Notice{Key: notice.Key{Session: testSession}, State: stateDone, Silent: quietReason})
 	r.Wait()
@@ -336,7 +319,7 @@ func TestSilentSessionNoticeLineNamesTheSession(t *testing.T) {
 func TestSilentNoticeEndsPendingNoticeAsChanged(t *testing.T) {
 	f := newFake()
 	f.setWatching(true, nil)
-	r := newRouter(t, f)
+	r := newInboxRouter(t, f, &fakeInbox{}, nil)
 
 	r.Notify(t.Context(), f.notice(testPane, stateWaiting, true))
 	r.Wait()
@@ -354,28 +337,37 @@ func TestSilentNoticeEndsPendingNoticeAsChanged(t *testing.T) {
 func TestNewNoticeReplacesPendingNoticeAsChanged(t *testing.T) {
 	f := newFake()
 	f.setWatching(true, nil)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 
 	r.Notify(t.Context(), f.notice(testPane, stateWaiting, true))
 	r.Wait()
-	f.setDesk(clockStart)
-	r.Notify(t.Context(), f.notice(testPane, stateDone, false))
+	replacement := f.notice(testPane, stateDone, false)
+	replacement.AlertID = testAlertID
+	r.Notify(t.Context(), replacement)
 	r.Wait()
 
 	f.check(t, []route.Line{
 		lineOf(testPane, clockStart, stateWaiting, route.None, "watching"),
 		lineOf(testPane, clockStart, stateWaiting, route.None, "changed"),
-		lineOf(testPane, clockStart, stateDone, route.Desk, "at the desk"),
+		lineOf(testPane, clockStart, stateDone, route.Inbox, "raised"),
 	}, []deskstream.Notice{deskPost(stateDone)}, nil)
-	f.checkActiveTimers(t, 1)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateDone),
+	})
+	f.checkActiveTimers(t, 0)
 }
 
 func TestWatchingHoldsThenRoutesWhenItLapses(t *testing.T) {
 	f := newFake()
 	f.setWatching(true, nil)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
+	n := f.notice(testPane, stateWaiting, true)
+	n.AlertID = testAlertID
 
-	r.Notify(t.Context(), f.notice(testPane, stateWaiting, true))
+	r.Notify(t.Context(), n)
 	r.Wait()
 	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.None, "watching")}, nil, nil)
 
@@ -389,15 +381,20 @@ func TestWatchingHoldsThenRoutesWhenItLapses(t *testing.T) {
 	r.Wait()
 	f.check(t, []route.Line{
 		lineOf(testPane, clockStart, stateWaiting, route.None, "watching"),
-		lineOf(testPane, clockStart+10, stateWaiting, route.DeskPhone, "away"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{phonePush(testPane, stateWaiting)})
+		lineOf(testPane, clockStart+10, stateWaiting, route.Inbox, "raised"),
+	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateWaiting, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateWaiting),
+	})
 	f.checkActiveTimers(t, 0)
 }
 
 func TestWatchingEndedBySeen(t *testing.T) {
 	f := newFake()
 	f.setWatching(true, nil)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 	key := notice.Key{Pane: testPane}
 
 	r.Notify(t.Context(), f.notice(testPane, stateWaiting, true))
@@ -409,14 +406,15 @@ func TestWatchingEndedBySeen(t *testing.T) {
 		lineOf(testPane, clockStart, stateWaiting, route.None, "watching"),
 		lineOf(testPane, clockStart, stateWaiting, route.None, "seen"),
 	}, nil, nil)
-	f.checkSeen(t, seenCall{key: key, seen: clockStart})
+	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart})
 	f.checkActiveTimers(t, 0)
 }
 
 func TestSeenBeforeNoticeDoesNotEndIt(t *testing.T) {
 	f := newFake()
 	f.setWatching(true, nil)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 	key := notice.Key{Pane: testPane}
 
 	r.Notify(t.Context(), f.notice(testPane, stateWaiting, true))
@@ -425,14 +423,14 @@ func TestSeenBeforeNoticeDoesNotEndIt(t *testing.T) {
 	r.Wait()
 
 	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.None, "watching")}, nil, nil)
-	f.checkSeen(t, seenCall{key: key, seen: clockStart - 1})
+	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart - 1})
 	f.checkActiveTimers(t, 1)
 }
 
 func TestWatchingEndedByChanged(t *testing.T) {
 	f := newFake()
 	f.setWatching(true, nil)
-	r := newRouter(t, f)
+	r := newInboxRouter(t, f, &fakeInbox{}, nil)
 
 	r.Notify(t.Context(), f.notice(testPane, stateWaiting, true))
 	r.Wait()
@@ -450,7 +448,7 @@ func TestChangedDuringWatchCheckWritesNoSecondLine(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	f := newFake()
-	r := newRouter(t, f)
+	r := newInboxRouter(t, f, &fakeInbox{}, nil)
 
 	n := f.notice(testPane, stateWaiting, false)
 	n.Watching = func(context.Context) (bool, error) {
@@ -469,241 +467,115 @@ func TestChangedDuringWatchCheckWritesNoSecondLine(t *testing.T) {
 	f.checkActiveTimers(t, 0)
 }
 
-func TestAtDeskByDeskInputEscalatesAfterFiveMinutesUnseen(t *testing.T) {
+func TestRaisedNoticeEndedBySeen(t *testing.T) {
 	f := newFake()
-	f.setDesk(clockStart)
-	r := newRouter(t, f)
-
-	r.Notify(t.Context(), f.notice(testPane, stateWaiting, false))
-	r.Wait()
-	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
-
-	f.fire(t, route.Escalation)
-	r.Wait()
-	f.check(t, []route.Line{
-		lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk"),
-		lineOf(testPane, clockStart+300, stateWaiting, route.Phone, "unseen after 5 minutes"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{phonePush(testPane, stateWaiting)})
-	f.checkActiveTimers(t, 0)
-}
-
-func TestAtDeskByDeskInputEndedBySeen(t *testing.T) {
-	f := newFake()
-	f.setDesk(clockStart)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 	key := notice.Key{Pane: testPane}
+	n := f.notice(testPane, stateWaiting, false)
+	n.AlertID = testAlertID
 
-	r.Notify(t.Context(), f.notice(testPane, stateWaiting, false))
+	r.Notify(t.Context(), n)
 	r.Wait()
-	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk")},
+	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
 		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
 
 	r.Seen(t.Context(), key, clockStart)
 	r.Wait()
 	f.check(t, []route.Line{
-		lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk"),
+		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 		lineOf(testPane, clockStart, stateWaiting, route.None, "seen"),
 	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
-	f.checkSeen(t, seenCall{key: key, seen: clockStart})
+	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart})
 	f.checkActiveTimers(t, 0)
 }
 
-func TestWebInputWithoutDeskLinkRoutesAtDesk(t *testing.T) {
+func TestFailedDeskBuildRaisesWithoutDeskNotice(t *testing.T) {
 	f := newFake()
-	f.setDesk(clockStart)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 
-	r.Notify(t.Context(), f.notice(testPane, stateWaiting, false))
+	n := f.notice(testPane, stateWaiting, false)
+	n.AlertID = testAlertID
+	n.Desk = func(context.Context) (deskstream.Notice, error) {
+		return deskstream.Notice{}, errors.New("synthetic desk build failure")
+	}
+	r.Notify(t.Context(), n)
 	r.Wait()
-	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
 
-	f.fire(t, route.Escalation)
-	r.Wait()
-	f.check(t, []route.Line{
-		lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk"),
-		lineOf(testPane, clockStart+300, stateWaiting, route.Phone, "unseen after 5 minutes"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{phonePush(testPane, stateWaiting)})
+	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised; desk notice failed")},
+		nil, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, Push: phonePush(testPane, stateWaiting),
+	})
 	f.checkActiveTimers(t, 0)
-}
-
-func TestDeskInputWindowDecidesRoute(t *testing.T) {
-	cases := []struct {
-		name   string
-		input  int64
-		routed string
-		reason string
-		posts  []deskstream.Notice
-		pushes []push.Notification
-	}{
-		{
-			name:   "input at the window edge is at the desk",
-			input:  clockStart - 120,
-			routed: route.Desk,
-			reason: "at the desk",
-			posts:  []deskstream.Notice{deskPost(stateWaiting)},
-		},
-		{
-			name:   "input older than the window is away",
-			input:  clockStart - 121,
-			routed: route.DeskPhone,
-			reason: "away",
-			posts:  []deskstream.Notice{deskPost(stateWaiting)},
-			pushes: []push.Notification{phonePush(testPane, stateWaiting)},
-		},
-		{
-			name:   "no web input is away",
-			input:  0,
-			routed: route.DeskPhone,
-			reason: "away",
-			posts:  []deskstream.Notice{deskPost(stateWaiting)},
-			pushes: []push.Notification{phonePush(testPane, stateWaiting)},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFake()
-			f.setDesk(tc.input)
-			r := newRouter(t, f)
-
-			r.Notify(t.Context(), f.notice(testPane, stateWaiting, false))
-			r.Wait()
-
-			f.check(
-				t,
-				[]route.Line{lineOf(testPane, clockStart, stateWaiting, tc.routed, tc.reason)},
-				tc.posts,
-				tc.pushes,
-			)
-		})
-	}
-}
-
-func TestNoSubscriptionAtDeskEscalatesToNone(t *testing.T) {
-	f := newFake()
-	f.setDesk(clockStart)
-	f.setSubscribed(false, nil)
-	r := newRouter(t, f)
-
-	r.Notify(t.Context(), f.notice(testPane, stateWaiting, false))
-	r.Wait()
-	f.fire(t, route.Escalation)
-	r.Wait()
-
-	f.check(t, []route.Line{
-		lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk"),
-		lineOf(testPane, clockStart+300, stateWaiting, route.None, "unseen after 5 minutes; no push subscription"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
-	f.checkActiveTimers(t, 0)
-}
-
-func TestNoSubscriptionAwayRoutesDeskOnly(t *testing.T) {
-	f := newFake()
-	f.setSubscribed(false, nil)
-	r := newRouter(t, f)
-
-	r.Notify(t.Context(), f.notice(testPane, stateWaiting, false))
-	r.Wait()
-
-	f.check(t, []route.Line{
-		lineOf(testPane, clockStart, stateWaiting, route.Desk, "away; no push subscription"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
-	f.checkActiveTimers(t, 0)
-}
-
-func TestFailedDeskBuildRoutesAwayWithoutDeskNotice(t *testing.T) {
-	cases := []struct {
-		name       string
-		input      int64
-		subscribed bool
-		routed     string
-		reason     string
-		pushes     []push.Notification
-	}{
-		{
-			name:       "at the desk routes away to the phone",
-			input:      clockStart,
-			subscribed: true,
-			routed:     route.Phone,
-			reason:     "away; desk notice failed",
-			pushes:     []push.Notification{phonePush(testPane, stateWaiting)},
-		},
-		{
-			name:       "away without a subscription routes nowhere",
-			input:      0,
-			subscribed: false,
-			routed:     route.None,
-			reason:     "away; desk notice failed; no push subscription",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFake()
-			f.setDesk(tc.input)
-			f.setSubscribed(tc.subscribed, nil)
-			r := newRouter(t, f)
-
-			n := f.notice(testPane, stateWaiting, false)
-			n.Desk = func(context.Context) (deskstream.Notice, error) {
-				return deskstream.Notice{}, errors.New("synthetic desk build failure")
-			}
-			r.Notify(t.Context(), n)
-			r.Wait()
-
-			f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, tc.routed, tc.reason)}, nil, tc.pushes)
-			f.checkActiveTimers(t, 0)
-		})
-	}
 }
 
 func TestErrorsReadAsDefaults(t *testing.T) {
 	f := newFake()
 	err := errors.New("synthetic read failure")
 	f.setWatching(true, err)
-	f.setDesk(clockStart - 3600)
-	f.setSubscribed(false, err)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
+	n := f.notice(testPane, stateWaiting, true)
+	n.AlertID = testAlertID
 
-	r.Notify(t.Context(), f.notice(testPane, stateWaiting, true))
+	r.Notify(t.Context(), n)
 	r.Wait()
 
-	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.DeskPhone, "away")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{phonePush(testPane, stateWaiting)})
+	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
+		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateWaiting, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateWaiting),
+	})
 	f.checkActiveTimers(t, 0)
 }
 
 func TestLogErrorStillRoutes(t *testing.T) {
 	f := newFake()
 	f.setLogErr(errors.New("synthetic log failure"))
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
+	n := f.notice(testPane, stateWaiting, false)
+	n.AlertID = testAlertID
 
-	r.Notify(t.Context(), f.notice(testPane, stateWaiting, false))
+	r.Notify(t.Context(), n)
 	r.Wait()
 
-	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.DeskPhone, "away")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{phonePush(testPane, stateWaiting)})
+	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
+		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateWaiting, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateWaiting),
+	})
 }
 
 func TestCloseWritesShutdownForEachPendingNoticeAndStopsTimers(t *testing.T) {
 	f := newFake()
 	f.setWatching(true, nil)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 
 	r.Notify(t.Context(), f.notice(testPane, stateWaiting, true))
 	r.Wait()
-	f.setDesk(clockStart)
-	r.Notify(t.Context(), f.notice(otherPane, stateDone, false))
+	other := f.notice(otherPane, stateDone, false)
+	other.AlertID = testAlertID
+	r.Notify(t.Context(), other)
 	r.Wait()
 
 	r.Close()
 
 	f.check(t, []route.Line{
 		lineOf(testPane, clockStart, stateWaiting, route.None, "watching"),
-		lineOf(otherPane, clockStart, stateDone, route.Desk, "at the desk"),
+		lineOf(otherPane, clockStart, stateDone, route.Inbox, "raised"),
 		lineOf(testPane, clockStart, stateWaiting, route.None, "shutdown"),
 		lineOf(otherPane, clockStart, stateDone, route.None, "shutdown"),
 	}, []deskstream.Notice{deskPost(stateDone)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: otherPane}, State: stateDone, Title: testTitle, Body: testBody,
+		Push: phonePush(otherPane, stateDone),
+	})
 	f.checkActiveTimers(t, 0)
 }
 
@@ -765,7 +637,7 @@ func TestJudgeWaitsTheConfiguredDelay(t *testing.T) {
 	c := &canned{verdict: route.Verdict{Needed: true}}
 	r := route.New(route.Config{
 		Host: testHost, Now: f.Now, After: f.After, JudgeDelay: delay,
-		Desk: f, Phone: f, Subscribed: f.Subscribed, Log: f,
+		Desk: f, Inbox: &fakeInbox{}, Log: f,
 		StoreAfter: storeBoundNever,
 	})
 	t.Cleanup(r.Close)
@@ -791,7 +663,7 @@ func TestJudgeAtOnceWithNoJudgeDelay(t *testing.T) {
 	c := &canned{verdict: route.Verdict{Needed: true}}
 	r := route.New(route.Config{
 		Host: testHost, Now: f.Now, After: f.After, JudgeDelay: route.NoJudgeDelay,
-		Desk: f, Phone: f, Subscribed: f.Subscribed, Log: f,
+		Desk: f, Inbox: &fakeInbox{}, Log: f,
 		StoreAfter: storeBoundNever,
 	})
 	t.Cleanup(r.Close)
@@ -807,13 +679,15 @@ func TestJudgeAtOnceWithNoJudgeDelay(t *testing.T) {
 	c.checkCalls(t, 1)
 }
 
-func TestJudgeNoCallBeforeDelayThenNeededRoutesAsToday(t *testing.T) {
+func TestJudgeNoCallBeforeDelayThenNeededRaises(t *testing.T) {
 	f := newFake()
 	c := &canned{verdict: route.Verdict{Needed: true}}
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 
 	n := f.notice(testPane, stateDone, false)
 	n.Judge = c.judge
+	n.AlertID = testAlertID
 	r.Notify(t.Context(), n)
 	r.Wait()
 	c.checkCalls(t, 0)
@@ -823,79 +697,63 @@ func TestJudgeNoCallBeforeDelayThenNeededRoutesAsToday(t *testing.T) {
 	f.fire(t, route.JudgeDelay)
 	r.Wait()
 	c.checkCalls(t, 1)
-	f.check(t, []route.Line{lineOf(testPane, clockStart+10, stateDone, route.DeskPhone, "away; needed")},
-		[]deskstream.Notice{deskPost(stateDone)}, []push.Notification{phonePush(testPane, stateDone)})
+	f.check(t, []route.Line{lineOf(testPane, clockStart+10, stateDone, route.Inbox, "raised; needed")},
+		[]deskstream.Notice{deskPost(stateDone)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateDone),
+	})
 	f.checkActiveTimers(t, 0)
 }
 
-func TestJudgeUnneededGoesQuietToDeskAndSilentToPhone(t *testing.T) {
+func TestJudgeUnneededGoesQuietToInbox(t *testing.T) {
 	cases := []struct {
-		name       string
-		why        string
-		subscribed bool
-		deskFails  bool
-		atDesk     bool
-		routed     string
-		reason     string
-		posts      []deskstream.Notice
-		pushes     []push.Notification
+		name      string
+		why       string
+		deskFails bool
+		reason    string
+		posts     []deskstream.Notice
+		alert     raisedAlert
 	}{
 		{
-			name:       "with why and a subscription",
-			why:        testWhy,
-			subscribed: true,
-			routed:     route.DeskPhone,
-			reason:     "unneeded: synthetic why",
-			posts:      []deskstream.Notice{quietDonePost()},
-			pushes:     []push.Notification{silentDonePush()},
-		},
-		{
-			name:       "without why",
-			subscribed: true,
-			routed:     route.DeskPhone,
-			reason:     "unneeded",
-			posts:      []deskstream.Notice{quietDonePost()},
-			pushes:     []push.Notification{silentDonePush()},
-		},
-		{
-			name:   "without a subscription the push is dropped",
+			name:   "with why",
 			why:    testWhy,
-			routed: route.Desk,
-			reason: "unneeded: synthetic why; no push subscription",
+			reason: "unneeded: synthetic why",
 			posts:  []deskstream.Notice{quietDonePost()},
+			alert: raisedAlert{
+				ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+				Quiet: true, Push: silentDonePush(),
+			},
 		},
 		{
-			name:       "at the desk it still goes to both at once",
-			why:        testWhy,
-			subscribed: true,
-			atDesk:     true,
-			routed:     route.DeskPhone,
-			reason:     "unneeded: synthetic why",
-			posts:      []deskstream.Notice{quietDonePost()},
-			pushes:     []push.Notification{silentDonePush()},
+			name:   "without why",
+			reason: "unneeded",
+			posts:  []deskstream.Notice{quietDonePost()},
+			alert: raisedAlert{
+				ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+				Quiet: true, Push: silentDonePush(),
+			},
 		},
 		{
-			name:       "a failed desk build sends the push alone",
-			why:        testWhy,
-			subscribed: true,
-			deskFails:  true,
-			routed:     route.Phone,
-			reason:     "unneeded: synthetic why; desk notice failed",
-			pushes:     []push.Notification{silentDonePush()},
+			name:      "a failed desk build raises the push alone",
+			why:       testWhy,
+			deskFails: true,
+			reason:    "unneeded: synthetic why; desk notice failed",
+			alert: raisedAlert{
+				ID: testAlertID, Key: notice.Key{Pane: testPane}, Quiet: true, Push: silentDonePush(),
+			},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake()
-			f.setSubscribed(tc.subscribed, nil)
-			if tc.atDesk {
-				f.setDesk(clockStart)
-			}
 			c := &canned{verdict: route.Verdict{Needed: false, Why: tc.why}}
-			r := newRouter(t, f)
+			inbox := &fakeInbox{}
+			r := newInboxRouter(t, f, inbox, nil)
 
 			n := f.notice(testPane, stateDone, false)
 			n.Judge = c.judge
+			n.AlertID = testAlertID
 			if tc.deskFails {
 				n.Desk = func(context.Context) (deskstream.Notice, error) {
 					return deskstream.Notice{}, errors.New("synthetic desk build failure")
@@ -907,55 +765,62 @@ func TestJudgeUnneededGoesQuietToDeskAndSilentToPhone(t *testing.T) {
 			r.Wait()
 
 			c.checkCalls(t, 1)
-			f.check(t, []route.Line{lineOf(testPane, clockStart+10, stateDone, tc.routed, tc.reason)},
-				tc.posts, tc.pushes)
+			f.check(t, []route.Line{lineOf(testPane, clockStart+10, stateDone, route.Inbox, tc.reason)},
+				tc.posts, nil)
+			inbox.checkRaised(t, tc.alert)
 			f.checkActiveTimers(t, 0)
 		})
 	}
 }
 
-func TestJudgeNeededRoutesAsTodayWithVerdictClause(t *testing.T) {
+func TestJudgeNeededRaisesWithVerdictClause(t *testing.T) {
 	cases := []struct {
 		name      string
 		why       string
 		deskFails bool
-		routed    string
 		reason    string
 		posts     []deskstream.Notice
-		pushes    []push.Notification
+		alert     raisedAlert
 	}{
 		{
-			name:   "away with why",
+			name:   "with why",
 			why:    testWhy,
-			routed: route.DeskPhone,
-			reason: "away; needed: synthetic why",
+			reason: "raised; needed: synthetic why",
 			posts:  []deskstream.Notice{deskPost(stateDone)},
-			pushes: []push.Notification{phonePush(testPane, stateDone)},
+			alert: raisedAlert{
+				ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+				Push: phonePush(testPane, stateDone),
+			},
 		},
 		{
-			name:   "away without why",
-			routed: route.DeskPhone,
-			reason: "away; needed",
+			name:   "without why",
+			reason: "raised; needed",
 			posts:  []deskstream.Notice{deskPost(stateDone)},
-			pushes: []push.Notification{phonePush(testPane, stateDone)},
+			alert: raisedAlert{
+				ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+				Push: phonePush(testPane, stateDone),
+			},
 		},
 		{
 			name:      "failed desk build keeps the clause",
 			why:       testWhy,
 			deskFails: true,
-			routed:    route.Phone,
-			reason:    "away; needed: synthetic why; desk notice failed",
-			pushes:    []push.Notification{phonePush(testPane, stateDone)},
+			reason:    "raised; needed: synthetic why; desk notice failed",
+			alert: raisedAlert{
+				ID: testAlertID, Key: notice.Key{Pane: testPane}, Push: phonePush(testPane, stateDone),
+			},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake()
 			c := &canned{verdict: route.Verdict{Needed: true, Why: tc.why}}
-			r := newRouter(t, f)
+			inbox := &fakeInbox{}
+			r := newInboxRouter(t, f, inbox, nil)
 
 			n := f.notice(testPane, stateDone, false)
 			n.Judge = c.judge
+			n.AlertID = testAlertID
 			if tc.deskFails {
 				n.Desk = func(context.Context) (deskstream.Notice, error) {
 					return deskstream.Notice{}, errors.New("synthetic desk build failure")
@@ -967,48 +832,23 @@ func TestJudgeNeededRoutesAsTodayWithVerdictClause(t *testing.T) {
 			r.Wait()
 
 			c.checkCalls(t, 1)
-			f.check(t, []route.Line{lineOf(testPane, clockStart+10, stateDone, tc.routed, tc.reason)},
-				tc.posts, tc.pushes)
+			f.check(t, []route.Line{lineOf(testPane, clockStart+10, stateDone, route.Inbox, tc.reason)},
+				tc.posts, nil)
+			inbox.checkRaised(t, tc.alert)
 			f.checkActiveTimers(t, 0)
 		})
 	}
 }
 
-func TestJudgeNeededAtDeskEscalatesAsToday(t *testing.T) {
-	f := newFake()
-	f.setDesk(clockStart)
-	c := &canned{verdict: route.Verdict{Needed: true, Why: testWhy}}
-	r := newRouter(t, f)
-
-	n := f.notice(testPane, stateDone, false)
-	n.Judge = c.judge
-	r.Notify(t.Context(), n)
-	r.Wait()
-	f.fire(t, route.JudgeDelay)
-	r.Wait()
-	f.check(
-		t,
-		[]route.Line{lineOf(testPane, clockStart+10, stateDone, route.Desk, "at the desk; needed: synthetic why")},
-		[]deskstream.Notice{deskPost(stateDone)},
-		nil,
-	)
-
-	f.fire(t, route.Escalation)
-	r.Wait()
-	f.check(t, []route.Line{
-		lineOf(testPane, clockStart+10, stateDone, route.Desk, "at the desk; needed: synthetic why"),
-		lineOf(testPane, clockStart+310, stateDone, route.Phone, "unseen after 5 minutes"),
-	}, []deskstream.Notice{deskPost(stateDone)}, []push.Notification{phonePush(testPane, stateDone)})
-	f.checkActiveTimers(t, 0)
-}
-
 func TestJudgeFailureRoutesAsNeededWithReason(t *testing.T) {
 	f := newFake()
+	inbox := &fakeInbox{}
 	c := &canned{err: errors.New("synthetic judge failure")}
-	r := newRouter(t, f)
+	r := newInboxRouter(t, f, inbox, nil)
 
 	n := f.notice(testPane, stateDone, false)
 	n.Judge = c.judge
+	n.AlertID = testAlertID
 	r.Notify(t.Context(), n)
 	r.Wait()
 	f.fire(t, route.JudgeDelay)
@@ -1018,20 +858,26 @@ func TestJudgeFailureRoutesAsNeededWithReason(t *testing.T) {
 	f.check(
 		t,
 		[]route.Line{
-			lineOf(testPane, clockStart+10, stateDone, route.DeskPhone, "away; judge failed: synthetic judge failure"),
+			lineOf(testPane, clockStart+10, stateDone, route.Inbox, "raised; judge failed: synthetic judge failure"),
 		},
 		[]deskstream.Notice{deskPost(stateDone)},
-		[]push.Notification{phonePush(testPane, stateDone)},
+		nil,
 	)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateDone),
+	})
 	f.checkActiveTimers(t, 0)
 }
 
 func TestJudgeLateRoutesAsNeededWithReasonWhateverJudgeReturned(t *testing.T) {
 	started := make(chan struct{})
 	f := newFake()
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 
 	n := f.notice(testPane, stateDone, false)
+	n.AlertID = testAlertID
 	n.Judge = func(ctx context.Context) (route.Verdict, error) {
 		close(started)
 		<-ctx.Done()
@@ -1045,8 +891,12 @@ func TestJudgeLateRoutesAsNeededWithReasonWhateverJudgeReturned(t *testing.T) {
 	<-done
 	r.Wait()
 
-	f.check(t, []route.Line{lineOf(testPane, clockStart+25, stateDone, route.DeskPhone, "away; judge late")},
-		[]deskstream.Notice{deskPost(stateDone)}, []push.Notification{phonePush(testPane, stateDone)})
+	f.check(t, []route.Line{lineOf(testPane, clockStart+25, stateDone, route.Inbox, "raised; judge late")},
+		[]deskstream.Notice{deskPost(stateDone)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateDone),
+	})
 	f.checkActiveTimers(t, 0)
 }
 
@@ -1054,9 +904,11 @@ func TestJudgeTimeoutCancelsJudgeContext(t *testing.T) {
 	started := make(chan struct{})
 	canceled := make(chan error, 1)
 	f := newFake()
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 
 	n := f.notice(testPane, stateDone, false)
+	n.AlertID = testAlertID
 	n.Judge = func(ctx context.Context) (route.Verdict, error) {
 		close(started)
 		<-ctx.Done()
@@ -1079,15 +931,19 @@ func TestJudgeTimeoutCancelsJudgeContext(t *testing.T) {
 	default:
 		t.Error("judge context was not canceled")
 	}
-	f.check(t, []route.Line{lineOf(testPane, clockStart+25, stateDone, route.DeskPhone, "away; judge late")},
-		[]deskstream.Notice{deskPost(stateDone)}, []push.Notification{phonePush(testPane, stateDone)})
+	f.check(t, []route.Line{lineOf(testPane, clockStart+25, stateDone, route.Inbox, "raised; judge late")},
+		[]deskstream.Notice{deskPost(stateDone)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateDone),
+	})
 }
 
 func TestJudgeEndedWhileRunningWritesNothingMore(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	f := newFake()
-	r := newRouter(t, f)
+	r := newInboxRouter(t, f, &fakeInbox{}, nil)
 
 	n := f.notice(testPane, stateDone, false)
 	n.Judge = func(context.Context) (route.Verdict, error) {
@@ -1111,10 +967,12 @@ func TestJudgeEndedWhileRunningWritesNothingMore(t *testing.T) {
 func TestJudgeWatchedAfterDelayHoldsWithoutCallThenJudgedWithoutSecondDelay(t *testing.T) {
 	f := newFake()
 	c := &canned{verdict: route.Verdict{Needed: true}}
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 
 	n := f.notice(testPane, stateDone, true)
 	n.Judge = c.judge
+	n.AlertID = testAlertID
 	r.Notify(t.Context(), n)
 	r.Wait()
 	f.checkActiveTimers(t, 1)
@@ -1132,12 +990,16 @@ func TestJudgeWatchedAfterDelayHoldsWithoutCallThenJudgedWithoutSecondDelay(t *t
 	c.checkCalls(t, 1)
 	f.check(t, []route.Line{
 		lineOf(testPane, clockStart+10, stateDone, route.None, "watching"),
-		lineOf(testPane, clockStart+15, stateDone, route.DeskPhone, "away; needed"),
-	}, []deskstream.Notice{deskPost(stateDone)}, []push.Notification{phonePush(testPane, stateDone)})
+		lineOf(testPane, clockStart+15, stateDone, route.Inbox, "raised; needed"),
+	}, []deskstream.Notice{deskPost(stateDone)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateDone),
+	})
 	f.checkActiveTimers(t, 0)
 }
 
-func TestJudgeWaitEndedAsToday(t *testing.T) {
+func TestJudgeWaitEnded(t *testing.T) {
 	cases := []struct {
 		name string
 		end  func(ctx context.Context, r *route.Router, key notice.Key)
@@ -1179,7 +1041,7 @@ func TestJudgeWaitEndedAsToday(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake()
 			c := &canned{verdict: route.Verdict{Needed: false}}
-			r := newRouter(t, f)
+			r := newInboxRouter(t, f, &fakeInbox{}, nil)
 
 			n := f.notice(testPane, stateDone, false)
 			n.Judge = c.judge
