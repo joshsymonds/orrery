@@ -95,6 +95,14 @@ func (s sessionsServer) List(
 	return connect.NewResponse(&orreryv1.ListResponse{Sessions: sessions, Seq: snap.Seq}), nil
 }
 
+// Blocking answers unimplemented until its task serves the turns of a session.
+func (s sessionsServer) Blocking(
+	context.Context,
+	*connect.Request[orreryv1.SessionsBlockingRequest],
+) (*connect.Response[orreryv1.SessionsBlockingResponse], error) {
+	return nil, errors.Join(connect.NewError(connect.CodeUnimplemented, errors.New("Sessions.Blocking is not served yet")))
+}
+
 // listError returns a Connect error with a fixed message. The store's own error never reaches the client.
 func listError(code connect.Code, message string) error {
 	return errors.Join(connect.NewError(code, errors.New(message)))
