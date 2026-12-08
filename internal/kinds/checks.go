@@ -327,25 +327,24 @@ func prepare(rows Rows) Action {
 // atBase is the at setting of a node that runs at the epic's base, as the built-in epic's red node does.
 const atBase = "base"
 
-// Decide decides an evidence run. It ends passed with a note when no Requirement names an evidence item. A node at base
-// runs the items of the Requirements not marked read after release (atBaseItems), and ends passed with a note when every
-// item is marked. Otherwise it prepares the run's revision, starts a run for each Requirement that has none, and starts
-// the rerun of a capture lost at a restart or that exited store.EnvironmentExit, unless it repeated an earlier run of its
-// Requirement (evidenceOutcome). Otherwise it waits until every run has ended, checks the run's refs, and ends passed
-// when every run passed.
+// Decide decides an evidence run. It ends passed with a note when no Requirement names an evidence item. Otherwise it
+// runs the items of the Requirements not marked read after release (preReleaseItems), and ends passed with a note when
+// every item is marked: a node at base says so as it did before, and any other node says none runs before release.
+// Otherwise it prepares the run's revision, starts a run for each Requirement that has none, and starts the rerun of a
+// capture lost at a restart or that exited store.EnvironmentExit, unless it repeated an earlier run of its Requirement
+// (evidenceOutcome). Otherwise it waits until every run has ended, checks the run's refs, and ends passed when every
+// run passed.
 func (Evidence) Decide(node Node, rows Rows) Action {
-	items := itemRequirements(rows.Epic.Requirements)
-	if len(items) == 0 {
+	if len(itemRequirements(rows.Epic.Requirements)) == 0 {
 		return Action{Kind: ActEnd, Outcome: outcomePassed, Output: "no Requirement names an evidence item"}
 	}
-	if runsAtBase(node) {
-		items = atBaseItems(items)
-		if len(items) == 0 {
-			return Action{
-				Kind: ActEnd, Outcome: outcomePassed,
-				Output: "every Requirement's evidence item is read after release, so none runs at base",
-			}
+	items := preReleaseItems(rows.Epic.Requirements)
+	if len(items) == 0 {
+		note := "every Requirement's evidence item is read after release, so none runs before release"
+		if runsAtBase(node) {
+			note = "every Requirement's evidence item is read after release, so none runs at base"
 		}
+		return Action{Kind: ActEnd, Outcome: outcomePassed, Output: note}
 	}
 	if node.Run.Revision == "" {
 		return prepare(rows)
@@ -395,10 +394,10 @@ func runsAtBase(node Node) bool {
 	return node.Def.Settings != nil && node.Def.Settings.At == atBase
 }
 
-// atBaseItems returns the Requirements of items that an evidence node at base runs, in order: all but those whose item is
-// marked read after release, which the epic reads only once it is released. It returns a new slice.
-func atBaseItems(items []store.EpicRequirement) []store.EpicRequirement {
-	return slices.DeleteFunc(slices.Clone(items), func(requirement store.EpicRequirement) bool {
+// preReleaseItems returns the Requirements that name an evidence item, in contract order, except those whose item is
+// marked read after release: the epic reads those only once it is released (afterReleaseCheck). It returns a new slice.
+func preReleaseItems(requirements []store.EpicRequirement) []store.EpicRequirement {
+	return slices.DeleteFunc(itemRequirements(requirements), func(requirement store.EpicRequirement) bool {
 		return requirement.Item.AfterRelease
 	})
 }
