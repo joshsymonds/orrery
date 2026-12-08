@@ -224,6 +224,10 @@ type stepRunConfig struct {
 	// hostState, when set, rebuilds the grant and the return check of a re-adopted step from its host. The run calls it
 	// once, before it first checks a return, and keeps what it returns in grant and returnCheck (see restoreHostState).
 	hostState func(context.Context) (stepHostState, error)
+	// holderWait, when set, reads the attach wait of the step's holder by its session id, as Manager.HolderWait does, and
+	// the channel that closes at the wait's next change. A re-adopted step has one; a step that is not re-adopted reads
+	// none, so a nil holderWait reads no wait (see readHolderWait).
+	holderWait func(id string) (hostexec.AttachWait, <-chan struct{})
 }
 
 // stepHostState is what a re-adopted step's run rebuilds from its host: its named gate's grant and its return check.
@@ -332,6 +336,9 @@ type stepRun struct {
 	heldEndSig chan struct{}
 	// wakes is a one-slot channel Event signals after it hands an event to the watch, so the loop re-arms its deadline.
 	wakes chan struct{}
+	// holderChanged is the channel that closes at the next change in the holder's attach wait, as the last read of it gave
+	// (see readHolderWait), which the loop is woken by once it closes; nil when the last read gave none.
+	holderChanged <-chan struct{}
 	// doingWake is a one-slot channel Event signals once it has noted a top-level tool call's doing line, so the loop
 	// writes it. It is its own channel, since arm drains wakes.
 	doingWake chan struct{}
@@ -540,11 +547,12 @@ func (r *stepRun) tick(ctx context.Context) bool {
 	return r.watchGateLimit(ctx) && r.watchTick(ctx)
 }
 
-// arm keeps the run's deadline timer armed for the earliest moment a check is due, as nextCheck gives it. It drains the
-// wakes first, so the moment reflects every event handed to the watch before it. While the armed timer's moment is the
-// one due, the timer stays. A changed moment stops the timer and arms one for the time left, and no moment arms none. A
-// run with no newTimer arms none.
+// arm keeps the run's deadline timer armed for the earliest moment a check is due, as nextCheck gives it. It first reads the
+// holder's attach wait (see readHolderWait), and it drains the wakes next, so the moment reflects every event handed to the
+// watch before it. While the armed timer's moment is the one due, the timer stays. A changed moment stops the timer and
+// arms one for the time left, and no moment arms none. A run with no newTimer arms none.
 func (r *stepRun) arm() {
+	r.readHolderWait(r.now())
 	if r.newTimer == nil {
 		return
 	}
