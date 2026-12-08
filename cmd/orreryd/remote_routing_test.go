@@ -723,6 +723,11 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser,
 		routingWarden, routingGatherer,
 	))
+	writeRoutingFile(t, filepath.Join(env.config, "orrery", "role-definitions.toml"), roleDefinitionsText(
+		"planner", "implementer", "reviewer", "judge", "release", "warden", "evidence",
+		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser, routingWarden,
+		routingGatherer,
+	))
 	for _, agent := range []string{
 		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser, routingWarden, routingGatherer,
 	} {
@@ -864,6 +869,16 @@ func writeRoutingFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
+}
+
+// roleDefinitionsText returns a role-definitions file that gives each of names the claude harness and nothing else: one
+// table per name, in the order given.
+func roleDefinitionsText(names ...string) string {
+	tables := make([]string, 0, len(names))
+	for _, name := range names {
+		tables = append(tables, fmt.Sprintf("[%q]\nharness = \"claude\"\n", name))
+	}
+	return strings.Join(tables, "\n")
 }
 
 // routingRepo makes a repository at dir with one commit, and returns its path and that commit. Its project file declares

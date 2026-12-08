@@ -262,6 +262,8 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	))
 	writeRoutingFile(t, filepath.Join(env.claudeDir, "agents", routingImplementer+".md"),
 		"---\nname: "+routingImplementer+"\ndescription: A synthetic agent\n---\n")
+	writeRoutingFile(t, filepath.Join(env.config, "orrery", "role-definitions.toml"),
+		roleDefinitionsText(routingImplementer))
 	f.repo, f.base = restartRepo(t, filepath.Join(env.home, "repo"))
 	f.storePath = mustStorePath(t, f.getenv)
 	storetest.Seed(t, f.storePath)

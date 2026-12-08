@@ -66,6 +66,8 @@ func newReleaseRig(t *testing.T) *buildRig {
 	r := newNodesRig(t)
 	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "roles.toml"),
 		fmt.Sprintf("release = %q\njudge = %q\n", releaseAgent, judgeAgent))
+	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "role-definitions.toml"),
+		roleDefinitionsText("release", "judge", releaseAgent, judgeAgent))
 	claude := filepath.Join(r.f.root, "home", ".claude")
 	for _, agent := range []string{releaseAgent, judgeAgent} {
 		stepReadoptWrite(t, filepath.Join(claude, "agents", agent+".md"),

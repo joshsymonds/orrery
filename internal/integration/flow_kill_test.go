@@ -64,6 +64,8 @@ func newFlowRig(t *testing.T) *buildRig {
 	)
 	stepReadoptWrite(t, filepath.Join(config, "orrery", "roles.toml"),
 		fmt.Sprintf("%s = %q\n", buildRigRole, buildRigAgent))
+	stepReadoptWrite(t, filepath.Join(config, "orrery", "role-definitions.toml"),
+		roleDefinitionsText(buildRigRole, buildRigAgent))
 	stepReadoptWrite(t, filepath.Join(home, ".claude", "agents", buildRigAgent+".md"),
 		"---\nname: "+buildRigAgent+"\ndescription: Implements a task\n---\n")
 

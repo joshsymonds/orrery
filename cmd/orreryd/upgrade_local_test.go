@@ -265,6 +265,8 @@ func TestUpgradeKeepsLocalWork(t *testing.T) {
 	getenv, root := upgradeEnv(t)
 	writeRoutingFile(t, filepath.Join(root, "home", ".claude", "agents", routingImplementer+".md"),
 		"---\nname: "+routingImplementer+"\ndescription: A synthetic agent\n---\n")
+	writeRoutingFile(t, filepath.Join(root, "config", "orrery", "role-definitions.toml"),
+		roleDefinitionsText(routingImplementer))
 	repo, base := restartRepo(t, filepath.Join(root, "repo"))
 	path := mustStorePath(t, getenv)
 	stateDir, err := stateDirOf(getenv)
