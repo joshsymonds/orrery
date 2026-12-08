@@ -135,7 +135,7 @@ func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 			"ran no test, or not the tests the conclusion names, the same command at a commit with the same tests " +
 			"shows the same. Change the command so it runs what the conclusion names: a capture may run any argv, " +
 			"not only the brief's capture argv. When no command at the brief's commit can show it, leave the brief " +
-			"with `orrery evidence leave`, and a reason that names the item and the judge's reason and says that the " +
+			"with evidence_leave, and a reason that names the item and the judge's reason and says that the " +
 			"item's evidence needs amending.\n",
 		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or before a " +
 			"later task adds them, the brief may take any capture that shows its tests are not there yet, the cheapest " +

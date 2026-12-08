@@ -642,7 +642,8 @@ func gathererBarLines(runs []store.EvidenceRun) []string {
 	lines := []string{
 		"These briefs you hold have no capture: none you started, attached or joined for them is running or " +
 			"waiting to be settled, and you did not leave them. Start, attach or join a capture for each, or " +
-			"leave it with `orrery evidence leave` and a reason, then return again:",
+			"leave it with evidence_leave (the MCP tool, or `orrery tool evidence_leave` with its JSON on stdin) and a " +
+			"reason, then return again:",
 	}
 	for _, run := range runs {
 		lines = append(lines, fmt.Sprintf("  %s: item %s, phase %s, commit %s, capture argv %s; conclusion: %s",
@@ -871,15 +872,15 @@ func briefHistoryLines(history store.BriefHistory) []string {
 }
 
 // gathererPrompt returns the prompt of the gatherer of epic. It says what the gatherer is for, lists the runners a
-// capture can run under, with local first and each runner's state (see runnerLines), names the orrery commands that
-// capture, list, attach and leave evidence, which the gatherer runs from its shell, since a step has no orrery MCP
-// tools, and says that a capture reaches its briefs when it ends, so the gatherer does not wait for it. It states the
-// rules it gathers by: what a command costs, how captures are shared, that a command an earlier judged run showed to run
-// no test, or not the tests its conclusion names, is changed rather than run again, and that a brief no command can show
-// is left with `orrery evidence leave` and a reason that names its item's evidence as needing amending. blocks are the
-// briefs, each as briefBlock gives it. asks are the warden's messages, each as askText gives it, which the prompt
-// holds after the briefs; with none, the prompt holds no such section. states holds the state of each runner that
-// names a state argv, by runner name.
+// capture can run under, with local first and each runner's state (see runnerLines), names the evidence tools that
+// capture, list, attach, leave and get evidence, each reached as the MCP tool of its name or as `orrery tool NAME` with
+// its JSON arguments on stdin, and says that a capture reaches its briefs when it ends, so the gatherer does not wait
+// for it. It states the rules it gathers by: what a command costs, how captures are shared, that a command an earlier
+// judged run showed to run no test, or not the tests its conclusion names, is changed rather than run again, and that a
+// brief no command can show is left with evidence_leave and a reason that names its item's evidence as needing
+// amending. blocks are the briefs, each as briefBlock gives it. asks are the warden's messages, each as askText gives
+// it, which the prompt holds after the briefs; with none, the prompt holds no such section. states holds the state of
+// each runner that names a state argv, by runner name.
 func gathererPrompt(
 	epic string, runners []ProjectRunner, states map[string]string, blocks []string, asks ...string,
 ) string {
@@ -887,8 +888,8 @@ func gathererPrompt(
 	lines = append(lines,
 		"You are the evidence gatherer of epic "+epic+". Each brief below asks for evidence that one conclusion holds "+
 			"at one commit, in one phase. Evidence reaches a brief only as a capture: a command orrery runs at a commit, "+
-			"which you start with `orrery evidence capture` and attach with `orrery evidence attach`, both run from your "+
-			"shell. This step is read-only: change no file.",
+			"which you start with evidence_capture and attach with evidence_attach, both of the tools listed under Tools "+
+			"below. This step is read-only: change no file.",
 		"",
 		"Briefs:",
 	)
@@ -910,18 +911,19 @@ func gathererPrompt(
 	lines = append(
 		lines,
 		"",
-		"Commands, run from your shell:",
-		"  orrery evidence capture --commit SHA --brief RUN [--brief RUN]... [--runner NAME] [--file PATH]... -- "+
-			"ARGV...: runs ARGV at SHA under the runner (local when --runner is left out), as a capture of each brief "+
-			"RUN it answers, and keeps each file listed. It prints the capture's id. When the capture ends, orrery "+
-			"attaches it to each of those briefs still open, so do not wait for it or attach it yourself.",
-		"  orrery evidence captures --commit SHA: lists every capture at SHA, from every epic, with its state (queued, "+
+		"Tools, each reached as the MCP tool of its name or as `orrery tool NAME` with its JSON arguments on stdin:",
+		"  evidence_capture {\"commit\":\"SHA\",\"argv\":[\"ARG\",...],\"briefs\":[\"RUN\",...],\"runner\":\"NAME\","+
+			"\"files\":[\"PATH\",...]}: runs argv at SHA under the runner (local when runner is left out), as a capture "+
+			"of each brief RUN it answers, and keeps each file listed. It prints the capture's id. When the capture ends, "+
+			"orrery attaches it to each of those briefs still open, so do not wait for it or attach it yourself.",
+		"  evidence_captures {\"commit\":\"SHA\"}: lists every capture at SHA, from every epic, with its state (queued, "+
 			"running or ended) and the briefs it answers.",
-		"  orrery evidence attach CAPTURE RUN...: attaches a capture to the briefs it answers and prints each run it "+
-			"moved. The capture may be queued or running as well as ended, such as an earlier one at a brief's commit: "+
-			"a capture that has not ended joins its briefs, so it reaches them when it ends.",
-		"  orrery evidence leave RUN... --reason TEXT: leaves each brief RUN without a capture, with TEXT as the reason.",
-		"  orrery evidence get RUN [NAME]: writes an evidence run's kept file NAME, or its log, to stdout.",
+		"  evidence_attach {\"capture\":\"CAPTURE\",\"briefs\":[\"RUN\",...]}: attaches a capture to the briefs it answers "+
+			"and prints each run it moved. The capture may be queued or running as well as ended, such as an earlier one "+
+			"at a brief's commit: a capture that has not ended joins its briefs, so it reaches them when it ends.",
+		"  evidence_leave {\"briefs\":[\"RUN\",...],\"reason\":\"TEXT\"}: leaves each brief RUN without a capture, "+
+			"with TEXT as the reason.",
+		"  evidence_get {\"run\":\"RUN\",\"name\":\"NAME\"}: writes an evidence run's kept file NAME, or its log, to stdout.",
 		"",
 		"Rules:",
 		"  A command costs what it builds, not what it runs: a test-name filter still builds and links every package "+
@@ -933,7 +935,8 @@ func gathererPrompt(
 			"and attach to one that shows the brief, queued or running, rather than start the same build again.",
 		"  Captures at one commit take turns in one worktree.",
 		"  A capture keeps only the newest 1 MiB of its stdout and of its stderr, so a shared command must keep every "+
-			"brief's results within that. A brief whose item names artifacts needs a capture that keeps them, with --file.",
+			"brief's results within that. A brief whose item names artifacts needs a capture that keeps them, "+
+			"listed in its \"files\".",
 		"  Run the narrowest command that shows each conclusion.",
 		"  Run a heavy command on the runner whose note favors it.",
 		"  Choose a runner by its state as well as its note, since captures already queued or running on it start later.",
@@ -943,7 +946,7 @@ func gathererPrompt(
 			"ran no test, or not the tests the conclusion names, the same command at a commit with the same tests "+
 			"shows the same. Change the command so it runs what the conclusion names: a capture may run any argv, "+
 			"not only the brief's capture argv. When no command at the brief's commit can show it, leave the brief "+
-			"with `orrery evidence leave`, and a reason that names the item and the judge's reason and says that the "+
+			"with evidence_leave, and a reason that names the item and the judge's reason and says that the "+
 			"item's evidence needs amending.",
 		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or before a "+
 			"later task adds them, the brief may take any capture that shows its tests are not there yet, the cheapest "+
@@ -951,7 +954,7 @@ func gathererPrompt(
 			"finds no test, such as pytest's exit 5, is the evidence that the conclusion does not hold there yet; the "+
 			"judge records it. Such a brief is never left without a capture.",
 		"",
-		"Finish once every brief has a capture started, attached or joined, or is left with `orrery evidence leave`, "+
+		"Finish once every brief has a capture started, attached or joined, or is left with evidence_leave, "+
 			"with status done and a note: what you started, attached or joined, and the reason any brief is left. A "+
 			"capture that captures nothing brings its brief back to a gatherer.",
 	)

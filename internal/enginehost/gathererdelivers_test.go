@@ -174,7 +174,8 @@ func gathererDeliversBrief() store.EvidenceRun {
 // gathererDeliversBarText is the reason the judge gives while gathererDeliversBrief has no capture.
 const gathererDeliversBarText = "These briefs you hold have no capture: none you started, attached or joined for them is " +
 	"running or waiting to be settled, and you did not leave them. Start, attach or join a capture for each, or leave " +
-	"it with `orrery evidence leave` and a reason, then return again:\n" +
+	"it with evidence_leave (the MCP tool, or `orrery tool evidence_leave` with its JSON on stdin) and a reason, " +
+	"then return again:\n" +
 	`  brief-unserved: item R1, phase red, commit abc1234, capture argv ["go","test","./..."]; ` +
 	"conclusion: the parser rejects a bad flag"
 
