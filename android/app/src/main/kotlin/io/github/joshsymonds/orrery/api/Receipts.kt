@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration
 
 private const val MILLIS_PER_SECOND = 1_000L
 
@@ -91,11 +92,12 @@ class Receipts internal constructor(private val client: OrreryClient) {
      * The final receipt of message [id], delivered or failed. A send's own receipt that is final counts, else the wait
      * takes the receipt a live Take hands over, or while no live Take is open, one a Take of its own takes from the stored
      * cursor. A failed message throws [OrreryCallException] with the Connect code it names and its reason as the message.
-     * Throws [NoAnswerException] when no final receipt comes within the standard read timeout.
+     * [timeout] is the read timeout of the tier the send went on. Throws [NoAnswerException] when no final receipt comes
+     * within it.
      */
-    suspend fun awaitFinal(id: String): MessageReceipt {
+    suspend fun awaitFinal(id: String, timeout: Duration): MessageReceipt {
         val final = held.value.finalOf(id) ?: try {
-            withTimeout(client.standardReadTimeoutMillis.toLong()) { awaitOnLive(id) }
+            withTimeout(timeout) { awaitOnLive(id) }
         } catch (_: TimeoutCancellationException) {
             throw NoAnswerException(SocketTimeoutException("no final receipt for message $id"))
         } catch (e: SocketTimeoutException) {

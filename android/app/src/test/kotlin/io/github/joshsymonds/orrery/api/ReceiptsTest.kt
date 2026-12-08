@@ -9,11 +9,18 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageRecei
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
 import java.util.UUID
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -23,8 +30,8 @@ private const val INBOX_SEND = "/orrery.v1.Inbox/Send"
 private const val INBOX_TAKE = "/orrery.v1.Inbox/Take"
 private const val ENVELOPE_HEADER_BYTES = 5
 
-/** The read timeout a test's standard tier waits for an answer: short, so a wait that never gets one ends quickly. */
-private const val STANDARD_LIMIT_MILLIS = 300
+/** The standard tier's read timeout, the limit a wait of a standard call has: the default of [OrreryClient]. */
+private val STANDARD_WAIT_LIMIT: Duration = 10.seconds
 
 /** A device that counts its device_seq up from 1 and keeps the Take cursor the test gives it. */
 private class CountingDevice(override val takeCursor: Long = 0L) : ClientDevice {
@@ -149,7 +156,7 @@ class ReceiptsTest {
             val receipts = OrreryClient(server.baseUrl, device = CountingDevice()).receipts
             val sent = receipts.send(sendText("delivered"))
 
-            val final = runBlocking { receipts.awaitFinal(sent.id) }
+            val final = runBlocking { receipts.awaitFinal(sent.id, STANDARD_WAIT_LIMIT) }
 
             assertEquals(MessageReceipt(sent.id, ReceiptState.DELIVERED, "", "", queued = false), final)
             assertEquals(0, server.requests.count { it.rawPath == INBOX_TAKE })
@@ -166,7 +173,7 @@ class ReceiptsTest {
             val delivered = MessageReceipt(sent.id, ReceiptState.DELIVERED, "", "", queued = false)
 
             val final = runBlocking {
-                val waiting = async { receipts.awaitFinal(sent.id) }
+                val waiting = async { receipts.awaitFinal(sent.id, STANDARD_WAIT_LIMIT) }
                 yield()
                 receipts.receivedFromTake(delivered, takeOpen = true)
                 waiting.await()
@@ -187,7 +194,7 @@ class ReceiptsTest {
             val failed = MessageReceipt(sent.id, ReceiptState.FAILED, "failed_precondition", "the pane is gone", queued = false)
 
             val outcome = runBlocking {
-                val waiting = async { runCatching { receipts.awaitFinal(sent.id) } }
+                val waiting = async { runCatching { receipts.awaitFinal(sent.id, STANDARD_WAIT_LIMIT) } }
                 yield()
                 receipts.receivedFromTake(failed, takeOpen = true)
                 waiting.await()
@@ -208,7 +215,7 @@ class ReceiptsTest {
             val delivered = receiptProto(sent.id, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
 
             val final = runBlocking {
-                val waiting = async { receipts.awaitFinal(sent.id) }
+                val waiting = async { receipts.awaitFinal(sent.id, STANDARD_WAIT_LIMIT) }
                 inbox.pushReceipt(8L, delivered)
                 waiting.await()
             }
@@ -222,17 +229,37 @@ class ReceiptsTest {
     }
 
     @Test
-    fun aWaitWithNoFinalReceiptThrowsNoAnswerWhenTheStandardLimitPasses() {
+    fun aWaitWithNoFinalReceiptThrowsNoAnswerWhenTheStandardLimitPasses() = runTest {
         FakeOrreryServer().use { server ->
             FakeInbox(server)
-            val client = OrreryClient(
-                server.baseUrl,
-                standardReadTimeoutMillis = STANDARD_LIMIT_MILLIS,
-                device = CountingDevice(),
-            )
+            val client = OrreryClient(server.baseUrl, device = CountingDevice())
             val sent = client.receipts.send(sendText("unanswered"))
 
-            assertThrows(NoAnswerException::class.java) { runBlocking { client.receipts.awaitFinal(sent.id) } }
+            val outcome = runCatching {
+                client.receipts.awaitFinal(sent.id, client.standardReadTimeoutMillis.milliseconds)
+            }
+
+            assertTrue(checkNotNull(outcome.exceptionOrNull()) is NoAnswerException)
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aFinalReceiptAfterTheStandardLimitStillEndsAComposeWait() = runTest {
+        FakeOrreryServer().use { server ->
+            FakeInbox(server)
+            val client = OrreryClient(server.baseUrl, device = CountingDevice())
+            val receipts = client.receipts
+            val sent = receipts.send(sendText("composed"))
+            receipts.receivedFromTake(sent, takeOpen = true)
+            val delivered = MessageReceipt(sent.id, ReceiptState.DELIVERED, "", "", queued = false)
+
+            val waiting = async { receipts.awaitFinal(sent.id, client.composeReadTimeoutMillis.milliseconds) }
+            advanceTimeBy(client.standardReadTimeoutMillis.milliseconds + 1.seconds)
+            assertFalse(waiting.isCompleted)
+            receipts.receivedFromTake(delivered, takeOpen = true)
+
+            assertEquals(delivered, waiting.await())
         }
     }
 
