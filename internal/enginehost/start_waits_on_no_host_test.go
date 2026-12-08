@@ -146,13 +146,13 @@ func TestStartWaitsOnNoHost(t *testing.T) {
 		Host:         "controller",
 		Hosts:        hostexec.Map{"b": host},
 		// The orchestrator's return check is read from its epic's host, as build.ReadoptCheck reads it.
-		ReadoptCheck: func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
+		ReadoptCheck: func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 			if row.ID == noHostCheckedStep {
 				if _, err := host.Stat(ctx, row.Workspace); err != nil {
 					return nil, err
 				}
 			}
-			return func(json.RawMessage) []string { return nil }, nil
+			return func(context.Context, json.RawMessage) []string { return nil }, nil
 		},
 	})
 	t.Cleanup(steps.Close)

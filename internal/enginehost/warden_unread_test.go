@@ -98,7 +98,7 @@ func TestUnreadHostWaitAdmitReturnCheck(t *testing.T) {
 		{"sound admit", unreadAdmitReturn, ""},
 	}
 	for _, tt := range tests {
-		failures := check(json.RawMessage(tt.result))
+		failures := check(t.Context(), json.RawMessage(tt.result))
 		if tt.want == "" {
 			if len(failures) != 0 {
 				t.Errorf("%s: return check refuses %s: %v", tt.name, tt.result, failures)

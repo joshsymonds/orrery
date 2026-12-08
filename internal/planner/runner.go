@@ -981,7 +981,7 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 // the spent lines and the park's history are not refusals: the prompt names them. When epic holds a planner-class park,
 // a return with no action and no question gets one more line from checkPark, which names the park reason, unless
 // waiting: a standing wait keeps the park, so such a return passes. A question park is not checked, since its park
-// question answers it. The gate resolves under ctx without its
+// question answers it. The gate and the judge resolve under ctx without its
 // cancellation, so the turn that started the step ending does not refuse its return.
 func returnCheck(
 	ctx context.Context,
@@ -990,7 +990,7 @@ func returnCheck(
 	resolve Resolver,
 	waiting bool,
 	gaps []string,
-) func(value json.RawMessage) []string {
+) func(context.Context, json.RawMessage) []string {
 	requirements := make([]string, 0, len(epic.Requirements))
 	for _, requirement := range epic.Requirements {
 		requirements = append(requirements, requirement.ID)
@@ -1006,8 +1006,8 @@ func returnCheck(
 	}
 	gateCtx := context.WithoutCancel(ctx)
 	gate := func(name string) error { return resolve.Gate(gateCtx, epic, name) }
-	judge := func(name string) error { return resolve.Judge(epic, name) }
-	return func(value json.RawMessage) []string {
+	judge := func(name string) error { return resolve.Judge(gateCtx, epic, name) }
+	return func(_ context.Context, value json.RawMessage) []string {
 		ret, err := Parse(value)
 		if err != nil {
 			return []string{err.Error()}
@@ -1024,9 +1024,10 @@ func returnCheck(
 
 // withTaskParks returns check with the refusals of checkTaskParks added to each of its returns, for the tasks woken whose
 // task park the turn's triggers name. A return that does not parse is refused by check already, and gets no task line.
-func withTaskParks(check func(value json.RawMessage) []string, woken []store.EpicTask) func(json.RawMessage) []string {
-	return func(value json.RawMessage) []string {
-		refusals := check(value)
+func withTaskParks(check func(context.Context, json.RawMessage) []string,
+	woken []store.EpicTask) func(context.Context, json.RawMessage) []string {
+	return func(ctx context.Context, value json.RawMessage) []string {
+		refusals := check(ctx, value)
 		ret, err := Parse(value)
 		if err != nil {
 			return refusals

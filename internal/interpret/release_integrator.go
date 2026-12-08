@@ -626,14 +626,14 @@ func mergeTreeOf(ctx context.Context, host hostexec.Host, merge integratorMerge)
 // git's own merge writes is computed once, here.
 func integratorCheck(
 	ctx context.Context, host hostexec.Host, merge integratorMerge, facts integratorFacts,
-) (func(json.RawMessage) []string, error) {
+) (func(context.Context, json.RawMessage) []string, error) {
 	tree, err := mergeTreeOf(ctx, host, merge)
 	if err != nil {
 		return nil, err
 	}
 	checkCtx := context.WithoutCancel(ctx)
 	gates, listed := doneGatesOf(facts.gates), reviewerNames(facts.earlier)
-	return func(value json.RawMessage) []string {
+	return func(_ context.Context, value json.RawMessage) []string {
 		ret, decodeErr := parseIntegratorReturn(value)
 		if decodeErr != nil {
 			return []string{"release integrator return: " + decodeErr.Error()}
@@ -983,8 +983,8 @@ func ReadoptCheck(
 	},
 	hosts hostexec.Hosts,
 	getenv func(string) string,
-) func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
-	return func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
+) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
+	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		if row.Schema == TriageSchema {
 			return readoptTriageCheck(ctx, epics, row)
 		}
