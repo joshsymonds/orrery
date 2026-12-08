@@ -71,7 +71,7 @@ class NudgeNoAnswerRaceTest {
                                 releaseSecondSend.await()
                             }
                             steps.nudge(text)
-                            false
+                            SentMessage(id = "", queued = false)
                         },
                     )
                 }

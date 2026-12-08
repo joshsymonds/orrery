@@ -63,8 +63,10 @@ class DeviceIdentity(context: Context) : ClientDevice {
 
     /** The seq of the last inbox item the device has taken, or 0 before any. */
     override var takeCursor: Long
-        get() = TODO("the device store's Take cursor")
-        set(value) = TODO("the device store's Take cursor")
+        get() = preferences.getLong(TAKE_CURSOR_KEY, 0L)
+        set(value) {
+            preferences.edit { putLong(TAKE_CURSOR_KEY, value) }
+        }
 
     private companion object {
         const val PREFERENCES_NAME = "orrery-device"
@@ -72,6 +74,7 @@ class DeviceIdentity(context: Context) : ClientDevice {
         const val PUSH_KEY = "push-endpoint"
         const val SEQ_KEY = "next-device-seq"
         const val FIRST_DEVICE_SEQ = 1L
+        const val TAKE_CURSOR_KEY = "take-cursor"
 
         // Two readers of a first start must not each mint an id: the first to mint keeps its id for both.
         val MINT_LOCK = Any()
