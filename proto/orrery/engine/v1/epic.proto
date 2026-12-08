@@ -1221,6 +1221,10 @@ message StoredEpic {
   // The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
   // a step passed.
   string release_tag = 36;
+
+  // When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+  // closed as shipped when it had no landing. 0 until it has landed.
+  int64 landing = 37;
 }
 
 // EpicAction is one action taken on an epic's steering or controls, such as a move.

@@ -119,6 +119,7 @@ func (e epicsServer) Get(
 	}
 	resp.Epic = storedEpicMessage(id, stored, stored.GetContract().GetRepository(),
 		epicOpenQuestions(stored.GetQuestions()), counts)
+	resp.Epic.Landing = stored.GetLanding()
 	runs := e.listEvidence(ctx, id)
 	applyStoredEpicRoles(resp, stored, runs)
 	resp.Requirements = orreryRequirements(stored, resp.GetSteps(), runs)

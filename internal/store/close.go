@@ -55,6 +55,7 @@ type closeEnd struct {
 // recorded as named. closer is CloserOwner or CloserPlanner.
 //
 // The write sets the epic's phase to the closed phase of kind, records closer and by, and clears its park and pause.
+// A close as shipped also sets the epic's landing to the time of the close, when the epic has none (landShippedClose).
 // Each open question is overtaken, with its decision and its tell, as any write that ends an epic for good overtakes
 // them (overtakeQuestion), so the epic has none open; an owner close stores those tells told, so the owner gets no
 // notice of their own close and the steerer is still sent each. Its running turn ends free, which never counts toward a
@@ -167,6 +168,9 @@ func closeEpicRows(ctx context.Context, queries *sqlcgen.Queries, end closeEnd) 
 	if err := endStandingWait(ctx, queries, end.epic, ActionClose, end.at); err != nil {
 		return err
 	}
+	if err := landShippedClose(ctx, queries, end); err != nil {
+		return err
+	}
 	if err := setEpicPhase(ctx, queries, end.epic, end.phase, end.at); err != nil {
 		return err
 	}
@@ -175,6 +179,20 @@ func closeEpicRows(ctx context.Context, queries *sqlcgen.Queries, end closeEnd) 
 	}
 	if end.closer == CloserPlanner {
 		return insertTell(ctx, queries, end.epic, closeTell(end), end.at)
+	}
+	return nil
+}
+
+// landShippedClose stores the time of a close as shipped as the epic's landing, when the epic has none. An epic that
+// already landed keeps its landing, as SetEpicLanding leaves it, and a close of any other kind lands nothing.
+func landShippedClose(ctx context.Context, queries *sqlcgen.Queries, end closeEnd) error {
+	if end.kind != kindShipped {
+		return nil
+	}
+	if _, err := queries.SetEpicLanding(ctx, sqlcgen.SetEpicLandingParams{
+		Landing: end.at.Unix(), ID: end.epic,
+	}); err != nil {
+		return fmt.Errorf("set landing of epic %s closed as shipped: %w", end.epic, err)
 	}
 	return nil
 }

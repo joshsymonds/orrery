@@ -36,6 +36,15 @@ func (s *Store) EpicMagnumOf(ctx context.Context, epic string) (EpicMagnum, erro
 	return out, nil
 }
 
+// landingOf returns the time a stored landing names, or the zero time when it is 0, the landing of an epic that has not
+// landed.
+func landingOf(landing int64) time.Time {
+	if landing == 0 {
+		return time.Time{}
+	}
+	return time.Unix(landing, 0)
+}
+
 // SetEpicNumber stores number as epic's fixed number within its design. An unknown epic is ErrNoEpic.
 func (s *Store) SetEpicNumber(ctx context.Context, epic string, number int64) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {

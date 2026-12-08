@@ -839,6 +839,10 @@ message Epic {
 
   // The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
   string sigil = 32;
+
+  // When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+  // closed as shipped when it had no landing. 0 until it has landed.
+  int64 landing = 33;
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.

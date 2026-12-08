@@ -78,6 +78,7 @@ type Store interface {
 	StartRelease(ctx context.Context, epic string, at time.Time) error
 	ReplaceReleaseSteps(ctx context.Context, epic string, steps []store.EpicReleaseStep, then string) error
 	StopRelease(ctx context.Context, epic, path string, attempt int64, reason string, at time.Time) error
+	SetEpicLanding(ctx context.Context, epic string, at time.Time) error
 	ReplanRelease(
 		ctx context.Context, epic, path string, attempt int64, plan store.NodeRun, trigger store.NodeTrigger,
 		tell string, at time.Time,
