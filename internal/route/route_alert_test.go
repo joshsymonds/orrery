@@ -3,7 +3,6 @@ package route_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
@@ -40,31 +39,22 @@ func alertLine(routed, reason string) route.Line {
 	return route.Line{Time: clockStart, Host: testHost, State: stateWaiting, Route: routed, Reason: reason}
 }
 
-func TestAlertNoticeGoesToDeskWhenDeskIsAtHand(t *testing.T) {
+func TestAlertNoticeIsRaisedInTheInbox(t *testing.T) {
 	t.Parallel()
 
 	f := newFake()
-	f.setDesk(clockStart)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
+	n := alertNotice()
+	n.AlertID = testAlertID
 
-	r.Notify(t.Context(), alertNotice())
+	r.Notify(t.Context(), n)
 	r.Wait()
 
-	f.check(t, []route.Line{alertLine(route.Desk, "at the desk")}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
-	f.checkActiveTimers(t, 1)
-}
-
-func TestAlertNoticeGoesToPhoneWhenDeskIsAway(t *testing.T) {
-	t.Parallel()
-
-	f := newFake()
-	f.setDesk(clockStart - int64(route.DeskWindow/time.Second) - 1)
-	r := newRouter(t, f)
-
-	r.Notify(t.Context(), alertNotice())
-	r.Wait()
-
-	f.check(t, []route.Line{alertLine(route.DeskPhone, "away")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{alertPush()})
+	f.check(t, []route.Line{alertLine(route.Inbox, "raised")}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Alert: alertName}, State: stateWaiting, Title: testTitle, Body: testBody,
+		Push: alertPush(),
+	})
 	f.checkActiveTimers(t, 0)
 }

@@ -19,7 +19,8 @@ func hostedNotice(f *fake, key notice.Key) route.Notice {
 func TestRouteHostKeys(t *testing.T) {
 	f := newFake()
 	f.setWatching(true, nil)
-	r := newRouter(t, f)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 	watching := lineOf(testPane, clockStart, stateWaiting, route.None, "watching")
 	changed := lineOf(testPane, clockStart, stateWaiting, route.None, "changed")
 	seen := lineOf(testPane, clockStart, stateWaiting, route.None, "seen")
@@ -39,7 +40,7 @@ func TestRouteHostKeys(t *testing.T) {
 	r.Seen(t.Context(), hostB, clockStart)
 	r.Wait()
 	f.check(t, []route.Line{watching, watching, changed, seen}, nil, nil)
-	f.checkSeen(t, seenCall{key: hostB, seen: clockStart})
+	inbox.checkSeenKeys(t, seenCall{key: hostB, seen: clockStart})
 
 	// The Seen of host-c ends host-c's notice alone: host-d's still ends with its own Changed.
 	hostC := notice.Key{Pane: testPane, Host: "host-c"}
@@ -56,5 +57,5 @@ func TestRouteHostKeys(t *testing.T) {
 		watching, watching, changed, seen,
 		watching, watching, seen, changed,
 	}, nil, nil)
-	f.checkSeen(t, seenCall{key: hostB, seen: clockStart}, seenCall{key: hostC, seen: clockStart})
+	inbox.checkSeenKeys(t, seenCall{key: hostB, seen: clockStart}, seenCall{key: hostC, seen: clockStart})
 }

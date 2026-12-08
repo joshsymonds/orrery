@@ -4,14 +4,12 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
-	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // designName is the design the design notice tests are about. Its parts are testEpic and designContract.
@@ -20,6 +18,10 @@ const (
 	designContract = "synthetic-contract"
 	// designMessage is the seq of the design's event that asks, as the desk notice names it.
 	designMessage = int64(42)
+	// The alert ids the design tests give their notices, so each alert raised can be checked by its id.
+	epicAlertID           = "n-synthetic-epic"
+	designEpicAlertID     = "n-synthetic-design-epic"
+	designContractAlertID = "n-synthetic-design-contract"
 )
 
 // designEpicKey is the key of a notice about the design's epic testEpic.
@@ -30,6 +32,11 @@ func designEpicKey() notice.Key {
 // designPost is the desk notice of a design notice in state. It names the asking message designMessage.
 func designPost(state string) deskstream.Notice {
 	return deskstream.Notice{State: state, Title: testTitle, Body: testBody, Message: designMessage}
+}
+
+// designPush is the phone push of a design notice in state, which the Inbox raises with the alert.
+func designPush(state string) push.Notification {
+	return push.Notification{Summary: testSummary, State: protocol.State(state)}
 }
 
 // designNotice is a notice about key in state whose desk notice is designPost and whose push builds, so a push that
@@ -53,229 +60,181 @@ func designLine(routed, reason string) route.Line {
 	return route.Line{Time: clockStart, Host: testHost, State: stateWaiting, Route: routed, Reason: reason}
 }
 
-// designHistory is the history row of the notice keyed by key, whose desk notice is d, delivered at clockStart and
-// unread.
-func designHistory(key notice.Key, d deskstream.Notice) store.NoticeHistoryRow {
-	return store.NoticeHistoryRow{
-		Key:      store.NoticeHistoryKey(key),
-		State:    d.State,
-		Title:    d.Title,
-		Body:     d.Body,
-		Block:    d.Block,
-		BlockRef: d.BlockRef,
-		Time:     clockStart,
-		Message:  d.Message,
-	}
-}
-
-// designRouter returns a Router wired to f and pages that attaches s and restores its stored notices with rebuilds. It
-// is closed when the test ends, so the store s must outlive it.
-func designRouter(
-	t *testing.T,
-	f *fake,
-	pages *pageSink,
-	s *store.Store,
-	rebuilds map[string]route.Rebuild,
-) *route.Router {
-	t.Helper()
-	r := route.New(route.Config{
-		Host:       testHost,
-		Now:        f.Now,
-		After:      f.After,
-		Desk:       f,
-		Phone:      f,
-		Subscribed: f.Subscribed,
-		Log:        f,
-		Pages:      pages,
-		Rebuild:    rebuilds,
-		StoreAfter: storeBoundNever,
-	})
-	t.Cleanup(r.Close)
-	r.Attach(t.Context(), s)
-	return r
-}
-
-func TestDesignNoticeKeyAtDeskShowsOnPagesAndRecordsHistoryWithoutPhone(t *testing.T) {
+func TestDesignNoticeKeyIsRaisedWithItsDeskNotice(t *testing.T) {
 	t.Parallel()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	f := newFake()
-	f.setDesk(clockStart)
-	pages := &pageSink{}
-	r := designRouter(t, f, pages, s, nil)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 	key := designEpicKey()
+	n := designNotice(key, stateWaiting)
+	n.AlertID = designEpicAlertID
 
-	r.Notify(t.Context(), designNotice(key, stateWaiting))
+	r.Notify(t.Context(), n)
 	r.Wait()
 
-	f.check(t, []route.Line{designLine(route.Desk, "at the desk")}, []deskstream.Notice{designPost(stateWaiting)}, nil)
-	// The phone is not pushed until the notice is unseen after the desk window: that escalation is the one wait armed.
-	f.checkActiveTimers(t, 1)
-	pages.check(t, showOf(key, designPost(stateWaiting)))
-	checkHistory(t, s, designHistory(key, designPost(stateWaiting)))
+	f.check(t, []route.Line{designLine(route.Inbox, "raised")}, []deskstream.Notice{designPost(stateWaiting)}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: designEpicAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
+		Message: designMessage, Push: designPush(stateWaiting),
+	})
+	f.checkActiveTimers(t, 0)
 }
 
-func TestDesignNoticeKeyAwayReachesDeskAndPhone(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name       string
-		subscribed bool
-		line       route.Line
-		pushes     []push.Notification
-	}{
-		{
-			name: "subscribed", subscribed: true, line: designLine(route.DeskPhone, "away"),
-			pushes: []push.Notification{{Summary: testSummary, State: protocol.StateWaiting}},
-		},
-		{name: "not subscribed", subscribed: false, line: designLine(route.Desk, "away; no push subscription")},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-			f := newFake()
-			f.setDesk(clockStart - int64(route.DeskWindow/time.Second) - 1)
-			f.setSubscribed(tc.subscribed, nil)
-			pages := &pageSink{}
-			r := designRouter(t, f, pages, s, nil)
-			key := designEpicKey()
-
-			r.Notify(t.Context(), designNotice(key, stateWaiting))
-			r.Wait()
-
-			f.check(t, []route.Line{tc.line}, []deskstream.Notice{designPost(stateWaiting)}, tc.pushes)
-			f.checkActiveTimers(t, 0)
-			pages.check(t)
-			checkHistory(t, s, designHistory(key, designPost(stateWaiting)))
-		})
-	}
-}
-
-func TestDesignNoticeKeySeenEndsNoticeMarksHistoryReadAndClearsPhone(t *testing.T) {
+func TestDesignNoticeKeySeenEndsNoticeAndTellsTheInbox(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	f := newFake()
-	f.setDesk(clockStart)
-	pages := &pageSink{}
-	r := designRouter(t, f, pages, s, nil)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 	key := designEpicKey()
+	n := designNotice(key, stateWaiting)
+	n.AlertID = designEpicAlertID
 
-	r.Notify(ctx, designNotice(key, stateWaiting))
+	r.Notify(ctx, n)
 	r.Wait()
 	r.Seen(ctx, key, clockStart)
 
-	f.check(t, []route.Line{designLine(route.Desk, "at the desk"), designLine(route.None, "seen")},
+	f.check(t, []route.Line{designLine(route.Inbox, "raised"), designLine(route.None, "seen")},
 		[]deskstream.Notice{designPost(stateWaiting)}, nil)
-	f.checkSeen(t, seenCall{key: key, seen: clockStart})
-	pages.check(t, showOf(key, designPost(stateWaiting)), endOf(key))
-	checkHistory(t, s, markedRead(designHistory(key, designPost(stateWaiting))))
+	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart})
+	inbox.checkRaised(t, raisedAlert{
+		ID: designEpicAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
+		Message: designMessage, Push: designPush(stateWaiting),
+	})
 }
 
-func TestDesignNoticeKeyChangedEndsNoticeAndLeavesHistoryUnread(t *testing.T) {
+func TestDesignNoticeKeyChangedEndsNotice(t *testing.T) {
 	t.Parallel()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	f := newFake()
-	f.setDesk(clockStart)
-	pages := &pageSink{}
-	r := designRouter(t, f, pages, s, nil)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 	key := designEpicKey()
+	n := designNotice(key, stateWaiting)
+	n.AlertID = designEpicAlertID
 
-	r.Notify(t.Context(), designNotice(key, stateWaiting))
+	r.Notify(t.Context(), n)
 	r.Wait()
 	r.Changed(key)
 
-	f.check(t, []route.Line{designLine(route.Desk, "at the desk"), designLine(route.None, "changed")},
+	f.check(t, []route.Line{designLine(route.Inbox, "raised"), designLine(route.None, "changed")},
 		[]deskstream.Notice{designPost(stateWaiting)}, nil)
-	f.checkSeen(t)
-	pages.check(t, showOf(key, designPost(stateWaiting)), endOf(key))
-	checkHistory(t, s, designHistory(key, designPost(stateWaiting)))
+	inbox.checkSeenKeys(t)
 }
 
 func TestDesignNoticeKeyLeavesEpicNoticeOfTheSameEpicAlone(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	f := newFake()
-	f.setDesk(clockStart)
-	pages := &pageSink{}
-	r := designRouter(t, f, pages, s, nil)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 	epicKey := notice.Key{Epic: testEpic}
 	key := designEpicKey()
-	epicRow := store.NoticeHistoryRow{
-		Key: store.NoticeHistoryKey(epicKey), State: stateWaiting, Title: testTitle, Body: testBody, Time: clockStart,
+	epic := epicNotice()
+	epic.AlertID = epicAlertID
+	design := designNotice(key, stateWaiting)
+	design.AlertID = designEpicAlertID
+	epicRaised := route.Line{
+		Time: clockStart, Host: testHost, Epic: testEpic, State: stateWaiting, Route: route.Inbox, Reason: "raised",
+	}
+	epicSeen := route.Line{
+		Time: clockStart, Host: testHost, Epic: testEpic, State: stateWaiting, Route: route.None, Reason: "seen",
 	}
 
-	r.Notify(ctx, epicNotice())
+	r.Notify(ctx, epic)
 	r.Wait()
-	r.Notify(ctx, designNotice(key, stateWaiting))
+	r.Notify(ctx, design)
 	r.Wait()
 	r.Seen(ctx, key, clockStart)
 
-	pages.check(t, showOf(epicKey, deskPost(stateWaiting)), showOf(key, designPost(stateWaiting)), endOf(key))
-	f.checkSeen(t, seenCall{key: key, seen: clockStart})
-	checkHistory(t, s,
-		markedRead(designHistory(key, designPost(stateWaiting))),
-		epicRow)
+	f.check(t, []route.Line{epicRaised, designLine(route.Inbox, "raised"), designLine(route.None, "seen")},
+		[]deskstream.Notice{deskPost(stateWaiting), designPost(stateWaiting)}, nil)
+	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart})
 
 	r.Seen(ctx, epicKey, clockStart)
 
-	pages.check(t, showOf(epicKey, deskPost(stateWaiting)), showOf(key, designPost(stateWaiting)), endOf(key),
-		endOf(epicKey))
-	f.checkSeen(t, seenCall{key: key, seen: clockStart}, seenCall{key: epicKey, seen: clockStart})
-	checkHistory(t, s,
-		markedRead(designHistory(key, designPost(stateWaiting))),
-		markedRead(epicRow))
+	f.check(t, []route.Line{epicRaised, designLine(route.Inbox, "raised"), designLine(route.None, "seen"), epicSeen},
+		[]deskstream.Notice{deskPost(stateWaiting), designPost(stateWaiting)}, nil)
+	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart}, seenCall{key: epicKey, seen: clockStart})
+	inbox.checkRaised(t,
+		raisedAlert{
+			ID: epicAlertID, Key: epicKey, State: stateWaiting, Title: testTitle, Body: testBody,
+			Push: epicPush(),
+		},
+		raisedAlert{
+			ID: designEpicAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
+			Message: designMessage, Push: designPush(stateWaiting),
+		},
+	)
 }
 
-func TestDesignNoticeKeyHistoryKeepsEachDesignPartApart(t *testing.T) {
+func TestDesignNoticeKeyKeepsEachDesignPartApart(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	f := newFake()
-	f.setDesk(clockStart)
-	r := designRouter(t, f, &pageSink{}, s, nil)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 	epicKey := designEpicKey()
 	contractKey := notice.Key{Design: designName, DesignContract: designContract}
+	epic := designNotice(epicKey, stateWaiting)
+	epic.AlertID = designEpicAlertID
+	contract := designNotice(contractKey, stateDone)
+	contract.AlertID = designContractAlertID
 
-	r.Notify(ctx, designNotice(epicKey, stateWaiting))
+	r.Notify(ctx, epic)
 	r.Wait()
-	r.Notify(ctx, designNotice(contractKey, stateDone))
+	r.Notify(ctx, contract)
 	r.Wait()
 
-	checkHistory(t, s,
-		designHistory(contractKey, designPost(stateDone)),
-		designHistory(epicKey, designPost(stateWaiting)))
+	inbox.checkRaised(t,
+		raisedAlert{
+			ID: designEpicAlertID, Key: epicKey, State: stateWaiting, Title: testTitle, Body: testBody,
+			Message: designMessage, Push: designPush(stateWaiting),
+		},
+		raisedAlert{
+			ID: designContractAlertID, Key: contractKey, State: stateDone, Title: testTitle, Body: testBody,
+			Message: designMessage, Push: designPush(stateDone),
+		},
+	)
 
 	r.Seen(ctx, epicKey, clockStart)
 
-	checkHistory(t, s,
-		designHistory(contractKey, designPost(stateDone)),
-		markedRead(designHistory(epicKey, designPost(stateWaiting))))
+	f.check(t, []route.Line{
+		designLine(route.Inbox, "raised"),
+		{Time: clockStart, Host: testHost, State: stateDone, Route: route.Inbox, Reason: "raised"},
+		designLine(route.None, "seen"),
+	}, []deskstream.Notice{designPost(stateWaiting), designPost(stateDone)}, nil)
+	inbox.checkSeenKeys(t, seenCall{key: epicKey, seen: clockStart})
 }
 
-func TestDesignNoticeKeyStoredRowRestoresUnderItsKeyAtDesk(t *testing.T) {
+func TestDesignNoticeKeyStoredRowRaisesAgainUnderItsKey(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openStore(t, path)
 	key := designEpicKey()
 	first := newFake()
-	first.setDesk(clockStart)
-	r1 := designRouter(t, first, &pageSink{}, s, nil)
-	r1.Notify(ctx, sourced(designNotice(key, stateWaiting)))
+	r1 := newInboxRouter(t, first, &fakeInbox{}, nil)
+	r1.Attach(ctx, s)
+	n := sourced(designNotice(key, stateWaiting))
+	n.AlertID = designEpicAlertID
+	r1.Notify(ctx, n)
 	r1.Wait()
 	reopened := reopenStore(t, s, path)
 
 	restarted := fakeAt(clockStart + 60)
-	pages := &pageSink{}
+	inbox := &fakeInbox{}
 	rebuilds := map[string]route.Rebuild{testSourceKind: rebuildAs(designNotice(key, stateWaiting))}
-	r2 := designRouter(t, restarted, pages, reopened, rebuilds)
+	r2 := newInboxRouter(t, restarted, inbox, rebuilds)
+	r2.Attach(ctx, reopened)
 	r2.Wait()
 
+	// The restored notice is raised again under the id its row keeps. Nothing is written or posted, and no timer is armed.
 	restarted.check(t, nil, nil, nil)
-	// The restored notice resumes its escalation, the one wait armed.
-	restarted.checkActiveTimers(t, 1)
-	pages.check(t, showOf(key, designPost(stateWaiting)))
+	restarted.checkActiveTimers(t, 0)
+	inbox.checkRaised(t, raisedAlert{
+		ID: designEpicAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
+		Message: designMessage, Push: designPush(stateWaiting),
+	})
 	rows, err := reopened.Notices(ctx)
 	if err != nil {
 		t.Fatalf("list notices: %v", err)
@@ -286,34 +245,28 @@ func TestDesignNoticeKeyStoredRowRestoresUnderItsKeyAtDesk(t *testing.T) {
 
 	r2.Seen(ctx, key, clockStart+60)
 
-	pages.check(t, showOf(key, designPost(stateWaiting)), endOf(key))
-	restarted.checkSeen(t, seenCall{key: key, seen: clockStart + 60})
-	checkHistory(t, reopened, markedRead(designHistory(key, designPost(stateWaiting))))
+	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart + 60})
 }
 
-func TestDesignNoticeKeyUnneededGoesQuietlyToDeskAndPhone(t *testing.T) {
+func TestDesignNoticeKeyUnneededGoesQuietlyToInbox(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	f := newFake()
-	f.setDesk(clockStart)
-	pages := &pageSink{}
+	inbox := &fakeInbox{}
 	r := route.New(route.Config{
 		Host:       testHost,
 		Now:        f.Now,
 		After:      f.After,
 		JudgeDelay: route.NoJudgeDelay,
 		Desk:       f,
-		Phone:      f,
-		Subscribed: f.Subscribed,
+		Inbox:      inbox,
 		Log:        f,
-		Pages:      pages,
 		StoreAfter: storeBoundNever,
 	})
 	t.Cleanup(r.Close)
-	r.Attach(ctx, s)
 	key := designEpicKey()
 	n := designNotice(key, stateWaiting)
+	n.AlertID = designEpicAlertID
 	n.Judge = func(context.Context) (route.Verdict, error) { return route.Verdict{Needed: false}, nil }
 
 	r.Notify(ctx, n)
@@ -323,21 +276,23 @@ func TestDesignNoticeKeyUnneededGoesQuietlyToDeskAndPhone(t *testing.T) {
 
 	quiet := designPost(stateWaiting)
 	quiet.Quiet = true
-	f.check(t, []route.Line{designLine(route.DeskPhone, "unneeded")}, []deskstream.Notice{quiet},
-		[]push.Notification{{Summary: testSummary, State: protocol.StateWaiting, Silent: true}})
+	f.check(t, []route.Line{designLine(route.Inbox, "unneeded")}, []deskstream.Notice{quiet}, nil)
+	inbox.checkRaised(t, raisedAlert{
+		ID: designEpicAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
+		Message: designMessage, Quiet: true,
+		Push: push.Notification{Summary: testSummary, State: protocol.State(stateWaiting), Silent: true},
+	})
 	f.checkActiveTimers(t, 0)
-	pages.check(t)
-	checkHistory(t, s, designHistory(key, quiet))
 }
 
 func TestDesignNoticeKeyFailedDeskBuildReachesNoSink(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	f := newFake()
-	f.setDesk(clockStart)
-	pages := &pageSink{}
-	r := designRouter(t, f, pages, s, nil)
+	// The desk's input a second ago keeps the desk at hand, so the failed design notice says it was at the desk.
+	f.setDesk(clockStart - 1)
+	inbox := &fakeInbox{}
+	r := newInboxRouter(t, f, inbox, nil)
 
 	n := designNotice(designEpicKey(), stateWaiting)
 	n.Desk = func(context.Context) (deskstream.Notice, error) { return deskstream.Notice{}, errDeskBuild }
@@ -346,6 +301,5 @@ func TestDesignNoticeKeyFailedDeskBuildReachesNoSink(t *testing.T) {
 
 	f.check(t, []route.Line{designLine(route.None, "at the desk; desk notice failed")}, nil, nil)
 	f.checkActiveTimers(t, 0)
-	pages.check(t)
-	checkHistory(t, s)
+	inbox.checkRaised(t)
 }
