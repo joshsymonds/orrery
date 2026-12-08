@@ -3,36 +3,15 @@ package alertinbox_test
 import (
 	"context"
 	"log/slog"
-	"slices"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/alertinbox"
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
-	"github.com/joshsymonds/orrery/internal/deskstream"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
 )
-
-// shownPages is a Pages that records the keys it is shown, so a test sees which open alerts a start showed.
-type shownPages struct {
-	mu   sync.Mutex
-	keys []notice.Key
-}
-
-func (p *shownPages) Show(key notice.Key, _ deskstream.Notice) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.keys = append(p.keys, key)
-}
-
-func (p *shownPages) End(notice.Key) {}
-
-func (p *shownPages) shown() []notice.Key {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return slices.Clone(p.keys)
-}
 
 func TestStartOnCancelledContextShowsOpenAlerts(t *testing.T) {
 	t.Parallel()
@@ -40,13 +19,12 @@ func TestStartOnCancelledContextShowsOpenAlerts(t *testing.T) {
 	key := notice.Key{Alert: "disk-full"}
 	h.raise(alertOf("n-open", key))
 
-	// The restarted inbox runs over the same store and fakes, with pages that record what it shows.
+	// The restarted inbox runs over the same store and fakes.
 	users := &clientinboxtest.Users{}
 	users.SetUsers([]string{testOwner})
-	pages := &shownPages{}
 	restarted := alertinbox.New(alertinbox.Config{
 		Host: testHost, Registry: h.registry, Queue: h.queue, Users: users, Store: h.store, Relay: h.relay,
-		Pages: pages, Now: func() time.Time { return h.clock },
+		Now:    func() time.Time { return h.clock },
 		After:  func(time.Duration, func()) func() bool { return func() bool { return false } },
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -57,7 +35,13 @@ func TestStartOnCancelledContextShowsOpenAlerts(t *testing.T) {
 	if err := restarted.Start(ctx); err != nil {
 		t.Fatalf("Start on a cancelled context: %v", err)
 	}
-	if got := pages.shown(); !slices.Equal(got, []notice.Key{key}) {
-		t.Errorf("pages showed %v, want the open alert's key %v", got, key)
+	listed, err := restarted.List(
+		h.ctx, clientinbox.Caller{Login: testOwner, Device: webDevice}, &orreryv1.InboxListRequest{},
+	)
+	if err != nil {
+		t.Fatalf("List after Start: %v", err)
+	}
+	if got := listed.GetAlerts(); len(got) != 1 || got[0].GetId() != "n-open" || got[0].GetKey() != "alert:disk-full" {
+		t.Errorf("List after Start = %v, want the open alert n-open under alert:disk-full", got)
 	}
 }

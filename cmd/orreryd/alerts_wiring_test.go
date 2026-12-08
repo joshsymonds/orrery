@@ -22,7 +22,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
@@ -128,8 +127,8 @@ const (
 )
 
 // inboxFixture is the alert inbox a test builds with its fakes: a client registry that holds two devices of one user,
-// the queue those devices take from, the user list, a fake push relay, the inapp pages and the viewing tracker. The
-// clock is a paneSinks, so each wait of the router is a fake timer, and the store is the real one the test opens.
+// the queue those devices take from, the user list, a fake push relay and the viewing tracker. The clock is a paneSinks,
+// so each wait of the router is a fake timer, and the store is the real one the test opens.
 type inboxFixture struct {
 	t        *testing.T
 	store    *store.Store
@@ -138,7 +137,6 @@ type inboxFixture struct {
 	queue    *clientinboxtest.Queue
 	users    *clientinboxtest.Users
 	relay    *alertinboxtest.Relay
-	pages    *inapp.Hub
 	viewing  *viewTracker
 	inbox    *alertinbox.Inbox
 }
@@ -157,7 +155,7 @@ func newInboxFixtureAt(t *testing.T, st *store.Store, start int64) *inboxFixture
 	clock := newPaneSinks(start)
 	f := &inboxFixture{
 		t: t, store: st, clock: clock, registry: clientinboxtest.NewRegistry(), queue: clientinboxtest.NewQueue(),
-		users: &clientinboxtest.Users{}, relay: alertinboxtest.NewRelay(), pages: inapp.NewHub(),
+		users: &clientinboxtest.Users{}, relay: alertinboxtest.NewRelay(),
 		viewing: newViewTracker(clock.Now),
 	}
 	for _, device := range []string{inboxDeviceA, inboxDeviceB} {
@@ -166,7 +164,7 @@ func newInboxFixtureAt(t *testing.T, st *store.Store, start int64) *inboxFixture
 	f.users.SetUsers([]string{inboxUser})
 	f.inbox = alertinbox.New(alertinbox.Config{
 		Host: inboxHost, Registry: f.registry, Queue: f.queue, Users: f.users, Store: st, Relay: f.relay,
-		Pages: f.pages, Now: clock.Now, After: clock.After, Logger: slog.New(slog.DiscardHandler),
+		Now: clock.Now, After: clock.After, Logger: slog.New(slog.DiscardHandler),
 	})
 	if err := f.inbox.Start(t.Context()); err != nil {
 		t.Fatalf("start inbox: %v", err)
@@ -183,7 +181,7 @@ func (f *inboxFixture) router(desk route.DeskSink, webhook *alerts.Webhook) *rou
 }
 
 // routeRelay returns hub with the router serve builds with the inbox: routeConfig with the inbox, and newRelay around
-// it, with the fixture's clock, pages and viewing, and desk as its desk. The router is closed when the test ends.
+// it, with the fixture's clock and viewing, and desk as its desk. The router is closed when the test ends.
 func (f *inboxFixture) routeRelay(desk route.DeskSink, hub *relay) *relay {
 	f.t.Helper()
 	hub = newRelay(routeConfig(serveRouteInputs{
@@ -251,6 +249,29 @@ func (f *inboxFixture) openAlerts() []store.AlertRow {
 		f.t.Fatalf("list open alerts: %v", err)
 	}
 	return open
+}
+
+// listedShown returns the keys of the open alerts the inbox's List answers the owner's device, other than the quiet ones:
+// the notices the pages show, each under its key.
+func (f *inboxFixture) listedShown() map[notice.Key]bool {
+	f.t.Helper()
+	listed, err := f.inbox.List(f.t.Context(), clientinbox.Caller{Login: inboxUser, Device: inboxDeviceA},
+		&orreryv1.InboxListRequest{})
+	if err != nil {
+		f.t.Fatalf("List by %s: %v", inboxDeviceA, err)
+	}
+	shown := map[notice.Key]bool{}
+	for _, a := range listed.GetAlerts() {
+		if a.GetQuiet() {
+			continue
+		}
+		row, err := f.store.Alert(f.t.Context(), a.GetId())
+		if err != nil {
+			f.t.Fatalf("Alert %s: %v", a.GetId(), err)
+		}
+		shown[notice.Key(row.Key)] = true
+	}
+	return shown
 }
 
 // openAlertIDs returns the ids of the open alerts of key.
@@ -386,7 +407,7 @@ func TestAlertEntersInbox(t *testing.T) {
 	f.wantQueuedOnce(id)
 }
 
-// TestNoticesCallsReadAlerts checks that the alerts of the inbox are the notices the in-app pages show, the rows the
+// TestNoticesCallsReadAlerts checks that the open alerts the inbox lists are the notices the pages show, the rows the
 // notice history lists, and that a seen report clears the alerts of the key it names.
 func TestNoticesCallsReadAlerts(t *testing.T) {
 	t.Parallel()
@@ -403,15 +424,9 @@ func TestNoticesCallsReadAlerts(t *testing.T) {
 		t.Fatalf("open alerts of the pane = %v, want one", paneIDs)
 	}
 
-	shown, _, stop := f.pages.Watch()
-	defer stop()
 	wantShown := map[notice.Key]bool{inboxPaneKey(): true, {Session: inboxSessionA}: true}
-	gotShown := map[notice.Key]bool{}
-	for _, n := range shown {
-		gotShown[n.Key] = true
-	}
-	if !maps.Equal(gotShown, wantShown) {
-		t.Errorf("shown on pages = %v, want the open alerts %v", gotShown, wantShown)
+	if gotShown := f.listedShown(); !maps.Equal(gotShown, wantShown) {
+		t.Errorf("listed as shown = %v, want the open alerts %v", gotShown, wantShown)
 	}
 
 	history, err := f.store.NoticeHistory(ctx, 0)

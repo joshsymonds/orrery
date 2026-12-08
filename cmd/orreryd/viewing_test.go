@@ -62,27 +62,22 @@ func viewLine(key notice.Key, at int64, routed, reason string) route.Line {
 	}
 }
 
-// wantPages fails the test unless the pages show exactly the notices at keys. The inbox shows each alert it raises on
-// pages until the alert is cleared.
+// wantPages fails the test unless the open alerts the inbox lists, other than the quiet ones, are exactly the notices at
+// keys. The pages show each alert the inbox lists until the alert is cleared.
 func wantPages(t *testing.T, f *inboxFixture, keys ...notice.Key) {
 	t.Helper()
-	shown, _, stop := f.pages.Watch()
-	defer stop()
-	got := map[notice.Key]bool{}
-	for _, n := range shown {
-		got[n.Key] = true
-	}
+	got := f.listedShown()
 	want := map[notice.Key]bool{}
 	for _, key := range keys {
 		want[key] = true
 	}
 	if !maps.Equal(got, want) {
-		t.Errorf("shown on pages = %v, want %v", got, want)
+		t.Errorf("listed as shown = %v, want %v", got, want)
 	}
 }
 
-// wantHeld fails the test unless the notice at key is held: no alert of it is open, no page shows it, and the inbox
-// publishes none.
+// wantHeld fails the test unless the notice at key is held: no alert of it is open, the inbox lists none as shown, and
+// the inbox publishes none.
 func wantHeld(t *testing.T, f *inboxFixture, key notice.Key) {
 	t.Helper()
 	if got := f.openAlertIDs(store.NoticeHistoryKey(key)); len(got) != 0 {
