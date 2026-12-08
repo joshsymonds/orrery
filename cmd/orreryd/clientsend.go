@@ -72,7 +72,9 @@ func (h *sessionHost) startClientSender(
 		Logger:   logger,
 	})
 	h.clientSender = sender
-	if err := sender.Start(ctx); err != nil {
+	// Start is not cut short by ctx, as CancelOrphans is not: a signal that ends the start must not leave the stored
+	// messages half resumed, and the sender is closed by the shutdown that follows.
+	if err := sender.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("start the client sender: %w", err)
 	}
 	h.clientHandlers.SetSend(sender.Part())
