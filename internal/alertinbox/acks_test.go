@@ -1,0 +1,94 @@
+package alertinbox_test
+
+import (
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/push"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+func TestAlertAckEarliestKept(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, webDevice)
+	a := alertOf("n-ack", notice.Key{Alert: "ack"})
+	h.raise(a)
+	h.ack(webDevice, deliveredAck(a.ID, testStart+300))
+	h.ack(webDevice, deliveredAck(a.ID, testStart+200))
+
+	acks, err := h.store.AlertAcks(h.ctx, a.ID)
+	if err != nil {
+		t.Fatalf("AlertAcks: %v", err)
+	}
+	if len(acks) != 1 {
+		t.Fatalf("%d ack rows for one device, want 1", len(acks))
+	}
+	if acks[0].Delivered != testStart+200 {
+		t.Errorf("delivered = %d, want the earlier %d", acks[0].Delivered, testStart+200)
+	}
+}
+
+func TestAlertSeenClearsAll(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, webDevice, phoneDevice, tabletDev)
+	a := alertOf("n-seen", notice.Key{Alert: "seen"})
+	h.raise(a)
+
+	// The phone is pushed: its accepted push is seeded through the store, and the relay knows its subscription.
+	const endpoint = "https://push.example/phone"
+	h.relay.SetSubscriptions([]push.Subscription{{Endpoint: endpoint, P256dh: "p256dh-key", Auth: "auth-secret"}})
+	if _, err := h.store.RecordAlertPush(h.ctx, store.AlertPushRow{
+		Alert: a.ID, Device: phoneDevice, Endpoint: endpoint, Published: h.now(),
+	}); err != nil {
+		t.Fatalf("RecordAlertPush: %v", err)
+	}
+	if err := h.store.AcceptAlertPush(h.ctx, a.ID, phoneDevice, endpoint, h.now()); err != nil {
+		t.Fatalf("AcceptAlertPush: %v", err)
+	}
+
+	h.ack(phoneDevice, deliveredAck(a.ID, 0))
+	h.ack(webDevice, seenAck(a.ID, 0))
+
+	cleared, ok := h.queuedItem(phoneDevice, clientinbox.ItemCleared, a.ID)
+	if !ok || cleared.Settled {
+		t.Errorf("phone was not queued the clear of %s, found %v", a.ID, ok)
+	}
+	if got := devicesOf(h.queuedOf(clientinbox.ItemCleared)); len(got) != 1 {
+		t.Errorf("cleared items for devices %v, want the phone alone", got)
+	}
+
+	clears := h.relay.Clears()
+	if len(clears) != 1 {
+		t.Fatalf("relay sent %d clears, want one push clear for the pushed phone", len(clears))
+	}
+	if clears[0].Endpoint != endpoint || clears[0].Clear.ID != a.ID {
+		t.Errorf("clear to %s for %q, want to %s for %s", clears[0].Endpoint, clears[0].Clear.ID, endpoint, a.ID)
+	}
+
+	item, ok := h.queuedItem(tabletDev, clientinbox.ItemAlert, a.ID)
+	if !ok || !item.Settled {
+		t.Errorf("tablet, which had not taken %s, has its alert item settled = %v, found %v", a.ID, item.Settled, ok)
+	}
+}
+
+func TestAlertUnseenStays(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, webDevice)
+	h.registry.SetForeground(webDevice, true)
+	a := alertOf("n-unseen", notice.Key{Alert: "unseen"})
+	h.raise(a)
+	h.ack(webDevice, deliveredAck(a.ID, 0))
+	h.advance(seenWindow + 1)
+
+	listed := h.list(webDevice).GetAlerts()
+	if len(listed) != 1 || listed[0].GetId() != a.ID {
+		t.Fatalf("List after %v = %v, want the delivered alert %s", seenWindow, listed, a.ID)
+	}
+	if got := listed[0].GetSeen(); got != 0 {
+		t.Errorf("seen = %d, want 0: no device saw it", got)
+	}
+	if pubs := h.relay.Publishes(); len(pubs) != 0 {
+		t.Errorf("relay saw %d publishes for an alert a foreground device acked, want none", len(pubs))
+	}
+}
