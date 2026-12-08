@@ -1828,6 +1828,22 @@ func (q *Queries) EndOpenHostCalls(ctx context.Context, arg EndOpenHostCallsPara
 	return err
 }
 
+const endPendingWork = `-- name: EndPendingWork :exec
+UPDATE pending_work SET ended = ?1
+WHERE kind = ?2 AND work = ?3 AND ended = 0
+`
+
+type EndPendingWorkParams struct {
+	Ended int64
+	Kind  string
+	Work  string
+}
+
+func (q *Queries) EndPendingWork(ctx context.Context, arg EndPendingWorkParams) error {
+	_, err := q.db.ExecContext(ctx, endPendingWork, arg.Ended, arg.Kind, arg.Work)
+	return err
+}
+
 const endRunningEpicNodeRuns = `-- name: EndRunningEpicNodeRuns :exec
 UPDATE epic_node_runs SET state = 'ended', outcome = '', ended = ?1
 WHERE epic = ?2 AND state = 'running'
@@ -7587,6 +7603,30 @@ func (q *Queries) InsertPaneSend(ctx context.Context, arg InsertPaneSendParams) 
 		arg.Text,
 		arg.Client,
 		arg.At,
+	)
+	return err
+}
+
+const insertPendingWork = `-- name: InsertPendingWork :exec
+INSERT INTO pending_work (session, kind, work, event, started, ended)
+VALUES (?1, ?2, ?3, ?4, ?5, 0)
+`
+
+type InsertPendingWorkParams struct {
+	Session string
+	Kind    string
+	Work    string
+	Event   string
+	Started int64
+}
+
+func (q *Queries) InsertPendingWork(ctx context.Context, arg InsertPendingWorkParams) error {
+	_, err := q.db.ExecContext(ctx, insertPendingWork,
+		arg.Session,
+		arg.Kind,
+		arg.Work,
+		arg.Event,
+		arg.Started,
 	)
 	return err
 }
@@ -15603,6 +15643,45 @@ func (q *Queries) ListOpenHostCalls(ctx context.Context) ([]EpicHostCall, error)
 	return items, nil
 }
 
+const listOpenPendingWork = `-- name: ListOpenPendingWork :many
+SELECT session, kind, work, event, started, ended FROM pending_work
+WHERE pending_work.session = ?1 AND (pending_work.ended = 0 OR NOT EXISTS (
+    SELECT 1 FROM caller_events
+    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
+))
+ORDER BY started, kind, work
+`
+
+func (q *Queries) ListOpenPendingWork(ctx context.Context, session string) ([]PendingWork, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenPendingWork, session)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingWork
+	for rows.Next() {
+		var i PendingWork
+		if err := rows.Scan(
+			&i.Session,
+			&i.Kind,
+			&i.Work,
+			&i.Event,
+			&i.Started,
+			&i.Ended,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenStepListings = `-- name: ListOpenStepListings :many
 SELECT id, agent, workspace, revision, worktree, read_only, started, checks, doing, verdicts, status, end_value, reason, ended, epic, task, purpose, gate_name, gate_limit, loop_limited, loop_limit_kind, loop_limit_resets, loop_stage, loop_stage_from, caller, summary, host FROM step_listings WHERE end_value = '' AND epic <> '' ORDER BY started, id
 `
@@ -15731,6 +15810,62 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]Step, error) {
 			&i.Fault,
 			&i.TriageGate,
 			&i.LoopEscalated,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwedPendingWork = `-- name: ListOwedPendingWork :many
+SELECT pending_work.session, pending_work.kind, pending_work.work, pending_work.event, pending_work.started, pending_work.ended, sessions.id AS caller_id, sessions.kind AS caller_kind,
+       sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
+FROM pending_work
+JOIN sessions ON sessions.id = pending_work.session
+WHERE pending_work.ended <> 0 AND NOT EXISTS (
+    SELECT 1 FROM caller_events
+    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
+)
+ORDER BY pending_work.ended, pending_work.kind, pending_work.work
+`
+
+type ListOwedPendingWorkRow struct {
+	PendingWork  PendingWork
+	CallerID     string
+	CallerKind   string
+	CallerServer string
+	CallerPane   string
+	CallerState  string
+}
+
+func (q *Queries) ListOwedPendingWork(ctx context.Context) ([]ListOwedPendingWorkRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOwedPendingWork)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwedPendingWorkRow
+	for rows.Next() {
+		var i ListOwedPendingWorkRow
+		if err := rows.Scan(
+			&i.PendingWork.Session,
+			&i.PendingWork.Kind,
+			&i.PendingWork.Work,
+			&i.PendingWork.Event,
+			&i.PendingWork.Started,
+			&i.PendingWork.Ended,
+			&i.CallerID,
+			&i.CallerKind,
+			&i.CallerServer,
+			&i.CallerPane,
+			&i.CallerState,
 		); err != nil {
 			return nil, err
 		}
