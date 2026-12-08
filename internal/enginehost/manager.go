@@ -338,6 +338,10 @@ type Manager struct {
 	// are not re-adopted yet (see holdUnlisted). Each is held live for its loop (see StepLive) until its host reads
 	// reachable, when reconcileSessionOnReach settles it and releases it (see releaseUnlisted). It is guarded by mu.
 	unlisted map[string]bool
+	// attachWaits holds the re-adoptions whose process reports an attach wait, by session id: each holder holds its lock and
+	// has not answered its attach, so its session is left as it is until the holder answers or its follow settles (see
+	// readoptHolder). It is guarded by mu.
+	attachWaits map[string]*adoption
 	// quiet holds the ids of the sessions the owner's Interrupt left quiet, until the owner's next Say to each clears it.
 	// While an id is in it, no caller event starts a turn in that session or resumes it (see claimFree and admitEvent),
 	// and Reconcile does not resume it (see resumable). It is kept apart from the live session, so a session the idle
@@ -423,6 +427,7 @@ func NewManager(cfg Config) *Manager {
 		stepObservers: map[string]StepObserver{},
 		kept:          map[string]*liveSession{},
 		unlisted:      map[string]bool{},
+		attachWaits:   map[string]*adoption{},
 		quiet:         map[string]struct{}{},
 		lostResumed:   map[string]bool{},
 		lossWaits:     map[string]*lossWait{},
@@ -1886,7 +1891,7 @@ func (m *Manager) stepRunning(id string) bool {
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
 // live session takes the step and observer of sp. A re-adopted session, re non-nil, is primed from its replay before its
 // pump starts, and its pump starts from the reply prime returns. A draining session with no turn running is retired at
-// once. A process that starts after the manager closed is stopped, and the error reports the close. An error that returns
+// once. A process that starts after the manager closed is ended (see endClosed), and the error reports the close. An error that returns
 // here leaves nothing registered; a re-adopted session whose prime fails is left running, for the caller to end.
 func (m *Manager) register(
 	ctx context.Context, sess *session.Session, id, dir string, sp spawnSpec, rec *recorder, re *readoption,
@@ -1927,11 +1932,27 @@ func (m *Manager) register(
 	m.mu.Unlock()
 	if closed {
 		cancel()
-		return nil, errors.Join(errManagerClosed, sess.Stop())
+		return nil, errors.Join(errManagerClosed, m.endClosed(live, re != nil, sess))
 	}
 	go m.pump(pumpCtx, live, rec, reply)
 	m.wakeEvent()
 	return live, nil
+}
+
+// endClosed ends the process of live, a session that started after the manager closed, and returns the error of ending it. A re-adopted
+// holder that Close detaches from is detached, so a re-adoption that answers as the close begins leaves its holder running, as Close
+// does. Any other process is stopped.
+func (m *Manager) endClosed(live *liveSession, readopted bool, sess *session.Session) error {
+	var err error
+	if readopted && m.detaches(live) {
+		err = sess.Detach()
+	} else {
+		err = sess.Stop()
+	}
+	if err != nil {
+		return fmt.Errorf("end session %s started after close: %w", live.id, err)
+	}
+	return nil
 }
 
 // prime builds the state of live, a re-adopted session not yet registered, from re. Its turn runs when its row is
@@ -2039,8 +2060,9 @@ func unwrittenPrompts(prompts []store.HolderPrompt, written []string) []store.Ho
 // re-adopt where its stored offsets say. Without a holder scope, a session on a host that keeps its holders' spools
 // here (see spoolHost) whose turn was running is recorded interrupted, and every such session loses its unfinished
 // text. It then cancels any write a pump still has blocked and waits for the pumps to return, and for the stops of the
-// sessions retired before the close, whose holder directories are gone once those stops return. Start refuses from the
-// moment Close begins, and later calls to Close return at once.
+// sessions retired before the close, whose holder directories are gone once those stops return. A re-adoption waiting for
+// its holder's answer ends with nothing recorded, and its holder keeps running. Start refuses from the moment Close begins,
+// and later calls to Close return at once.
 func (m *Manager) Close() {
 	defer m.calls.enter()()
 	m.mu.Lock()
@@ -2058,7 +2080,13 @@ func (m *Manager) Close() {
 		live.closing = true
 		running = append(running, live)
 	}
+	// A re-adoption waiting for its holder's answer is cancelled, so it ends with nothing recorded and its holder running (see
+	// adopt). Close waits for each such re-adoption to end below.
+	waiting := m.attachWaitsLocked()
 	m.mu.Unlock()
+	for _, a := range waiting {
+		a.cancel()
+	}
 
 	for _, live := range running {
 		var err error
@@ -2088,6 +2116,10 @@ func (m *Manager) Close() {
 	m.pumps.Wait()
 	// Each host watcher ends at once, since Close cancelled it (see watchHostAdopting), and none starts after the close.
 	m.watchers.Wait()
+	// Each waiting re-adoption ends once its cancel has ended its readopt, since the close is already begun (see adopt).
+	for _, a := range waiting {
+		<-a.doneCh
+	}
 	// Each resume that waits for a pump ends with the pump, or with the close (see resumeAfterPump).
 	m.resumes.Wait()
 	// A session retired before the close, or released or idle-stopped (see beginStopLocked), is still being stopped, and its
