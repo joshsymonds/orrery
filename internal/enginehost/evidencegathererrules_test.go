@@ -7,7 +7,7 @@ import (
 
 // TestGathererWeighsCost builds the prompt of a gatherer for invented briefs and runners. It checks that the prompt
 // states the rules by which the gatherer weighs what a capture costs, shares captures, attaches to a capture already
-// started and leaves a brief no command can show, and the commands that list captures, attach to them and leave briefs.
+// started and leaves a brief no command can show, and the tools that list captures, attach to them and leave briefs.
 // It checks that the one-capture-per-distinct-command rule and the rule that a brief whose tests are not at its commit
 // yet runs its capture argv as given are gone.
 func TestGathererWeighsCost(t *testing.T) {
@@ -21,12 +21,12 @@ func TestGathererWeighsCost(t *testing.T) {
 	}
 	prompt := gathererPrompt("weigh-epic", runners, nil, blocks)
 	for _, want := range []string{
-		"  orrery evidence captures --commit SHA: lists every capture at SHA, from every epic, " +
+		"  evidence_captures {\"commit\":\"SHA\"}: lists every capture at SHA, from every epic, " +
 			"with its state (queued, running or ended) and the briefs it answers.",
-		"  orrery evidence attach CAPTURE RUN...: attaches a capture to the briefs it answers",
+		"  evidence_attach {\"capture\":\"CAPTURE\",\"briefs\":[\"RUN\",...]}: attaches a capture to the briefs it answers",
 		"The capture may be queued or running as well as ended, such as an earlier one at a brief's commit: " +
 			"a capture that has not ended joins its briefs, so it reaches them when it ends.",
-		"  orrery evidence leave RUN... --reason TEXT: leaves each brief RUN without a capture, " +
+		"  evidence_leave {\"briefs\":[\"RUN\",...],\"reason\":\"TEXT\"}: leaves each brief RUN without a capture, " +
 			"with TEXT as the reason.",
 		"  A command costs what it builds, not what it runs: a test-name filter still builds and links every package " +
 			"its pattern names. Prefer a command scoped to the packages that hold the tests a conclusion names.",
@@ -37,16 +37,16 @@ func TestGathererWeighsCost(t *testing.T) {
 		"  Captures at one commit take turns in one worktree.",
 		"  A capture keeps only the newest 1 MiB of its stdout and of its stderr, so a shared command must keep " +
 			"every brief's results within that.",
-		"A brief whose item names artifacts needs a capture that keeps them, with --file.",
+		"A brief whose item names artifacts needs a capture that keeps them, listed in its \"files\".",
 		"  Choose a runner by its state as well as its note,",
-		"When no command at the brief's commit can show it, leave the brief with `orrery evidence leave`, " +
+		"When no command at the brief's commit can show it, leave the brief with evidence_leave, " +
 			"and a reason that names the item and the judge's reason and says that the item's evidence needs amending.",
 		"a capture may run any argv, not only the brief's capture argv.",
 		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or " +
 			"before a later task adds them, the brief may take any capture that shows its tests are not there yet, " +
 			"the cheapest the gatherer judges will show it, such as its capture argv narrowed to the packages it names.",
 		"Such a brief is never left without a capture.",
-		"Finish once every brief has a capture started, attached or joined, or is left with `orrery evidence leave`,",
+		"Finish once every brief has a capture started, attached or joined, or is left with evidence_leave,",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)

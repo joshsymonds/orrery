@@ -52,9 +52,9 @@ type evidenceAttachArgs struct {
 	Briefs  []string `json:"briefs"  jsonschema:"the ids of the evidence runs to attach the capture to; at least one"`
 }
 
-// CaptureNext is the next of evidence_capture's result, and the line `orrery evidence capture` prints after the id: what
-// the caller does with the started capture. orreryd attaches it to its briefs when it ends, and its end arrives as an
-// event, so the caller neither waits nor polls.
+// CaptureNext is the next of evidence_capture's result: what the caller does with the started capture, after the id.
+// orreryd attaches it to its briefs when it ends, and its end arrives as an event, so the caller neither waits nor
+// polls.
 const CaptureNext = "The capture runs in the background, and orrery attaches it to each of its briefs still open when " +
 	"it ends, so do not wait for it or attach it. Its end arrives in this conversation as an orrery-event; do not " +
 	"poll for it."
