@@ -20,7 +20,7 @@ CREATE TABLE sessions (
     tool TEXT NOT NULL DEFAULT '',
     claude_session TEXT NOT NULL DEFAULT '',
     transcript TEXT NOT NULL DEFAULT ''
-, kind TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', consumed INTEGER, replay_from INTEGER NOT NULL DEFAULT 0, background BOOLEAN NOT NULL DEFAULT 0, turn_output TEXT NOT NULL DEFAULT '', prompts_from INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', headline TEXT NOT NULL DEFAULT '', headline_at INTEGER NOT NULL DEFAULT 0, awaited BOOLEAN NOT NULL DEFAULT 0, latest_reply TEXT NOT NULL DEFAULT '', newest_reply_at INTEGER NOT NULL DEFAULT 0, first_prompt_text TEXT NOT NULL DEFAULT '', latest_request_id TEXT NOT NULL DEFAULT '', held BOOLEAN NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL DEFAULT 0, conversation_summary TEXT NOT NULL DEFAULT '');
+, kind TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', consumed INTEGER, replay_from INTEGER NOT NULL DEFAULT 0, background BOOLEAN NOT NULL DEFAULT 0, turn_output TEXT NOT NULL DEFAULT '', prompts_from INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', headline TEXT NOT NULL DEFAULT '', headline_at INTEGER NOT NULL DEFAULT 0, awaited BOOLEAN NOT NULL DEFAULT 0, latest_reply TEXT NOT NULL DEFAULT '', newest_reply_at INTEGER NOT NULL DEFAULT 0, first_prompt_text TEXT NOT NULL DEFAULT '', latest_request_id TEXT NOT NULL DEFAULT '', held BOOLEAN NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL DEFAULT 0, conversation_summary TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', colour TEXT NOT NULL DEFAULT '', symbol TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', title_by_owner BOOLEAN NOT NULL DEFAULT 0);
 CREATE TABLE events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL,
@@ -104,7 +104,7 @@ CREATE TABLE epics (
     phase TEXT NOT NULL,
     created INTEGER NOT NULL,
     changed INTEGER NOT NULL
-, paused INTEGER NOT NULL DEFAULT 0, parked TEXT NOT NULL DEFAULT '', retried INTEGER NOT NULL DEFAULT 0, base TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '' CHECK (branch IN ('', 'creating', 'created')), workflow TEXT NOT NULL DEFAULT '', workflow_text TEXT NOT NULL DEFAULT '', workflow_sha256 TEXT NOT NULL DEFAULT '', pause_source TEXT NOT NULL DEFAULT '' CHECK (pause_source IN ('', 'owner', 'limit')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', phase_at INTEGER NOT NULL DEFAULT 0, report_phase TEXT NOT NULL DEFAULT '', report_shipped TEXT NOT NULL DEFAULT '[]', report_not_shipped TEXT NOT NULL DEFAULT '[]', report_why TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '', superseded_by TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', steerer TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', release_tag TEXT NOT NULL DEFAULT '');
+, paused INTEGER NOT NULL DEFAULT 0, parked TEXT NOT NULL DEFAULT '', retried INTEGER NOT NULL DEFAULT 0, base TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '' CHECK (branch IN ('', 'creating', 'created')), workflow TEXT NOT NULL DEFAULT '', workflow_text TEXT NOT NULL DEFAULT '', workflow_sha256 TEXT NOT NULL DEFAULT '', pause_source TEXT NOT NULL DEFAULT '' CHECK (pause_source IN ('', 'owner', 'limit')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', phase_at INTEGER NOT NULL DEFAULT 0, report_phase TEXT NOT NULL DEFAULT '', report_shipped TEXT NOT NULL DEFAULT '[]', report_not_shipped TEXT NOT NULL DEFAULT '[]', report_why TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '', superseded_by TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', steerer TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', release_tag TEXT NOT NULL DEFAULT '', number INTEGER NOT NULL DEFAULT 0, colour_index INTEGER NOT NULL DEFAULT 0, short_title TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', sigil TEXT NOT NULL DEFAULT '', landing INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE epic_failures (
     epic TEXT NOT NULL,
     position INTEGER NOT NULL,
@@ -228,7 +228,7 @@ CREATE TABLE epic_questions (
     seq INTEGER NOT NULL,
     turn INTEGER NOT NULL,
     text TEXT NOT NULL,
-    state TEXT NOT NULL DEFAULT 'open', label TEXT NOT NULL DEFAULT '', choices TEXT NOT NULL DEFAULT '[]', recommended TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '', confidence TEXT NOT NULL DEFAULT '', replaces INTEGER NOT NULL DEFAULT 0, replaced_by INTEGER NOT NULL DEFAULT 0, choice TEXT NOT NULL DEFAULT '', escalated INTEGER NOT NULL DEFAULT 0, escalation_reason TEXT NOT NULL DEFAULT '', escalation_maker TEXT NOT NULL DEFAULT '', escalation_session TEXT NOT NULL DEFAULT '', escalation_told INTEGER NOT NULL DEFAULT 0, offers_other INTEGER NOT NULL DEFAULT 1,
+    state TEXT NOT NULL DEFAULT 'open', label TEXT NOT NULL DEFAULT '', choices TEXT NOT NULL DEFAULT '[]', recommended TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '', confidence TEXT NOT NULL DEFAULT '', replaces INTEGER NOT NULL DEFAULT 0, replaced_by INTEGER NOT NULL DEFAULT 0, choice TEXT NOT NULL DEFAULT '', escalated INTEGER NOT NULL DEFAULT 0, escalation_reason TEXT NOT NULL DEFAULT '', escalation_maker TEXT NOT NULL DEFAULT '', escalation_session TEXT NOT NULL DEFAULT '', escalation_told INTEGER NOT NULL DEFAULT 0, offers_other INTEGER NOT NULL DEFAULT 1, difference TEXT NOT NULL DEFAULT '', need_key TEXT NOT NULL DEFAULT '', reversibility TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE engine_rate_limits (
@@ -800,7 +800,7 @@ CREATE TABLE designs (
     title TEXT NOT NULL,
     conversation TEXT NOT NULL,    -- a sessions row id; no reference to sessions
     created INTEGER NOT NULL
-, host TEXT NOT NULL DEFAULT '', idea TEXT NOT NULL DEFAULT '', idea_messages TEXT NOT NULL DEFAULT '[]', idea_writer TEXT NOT NULL DEFAULT '', idea_at INTEGER NOT NULL DEFAULT 0);
+, host TEXT NOT NULL DEFAULT '', idea TEXT NOT NULL DEFAULT '', idea_messages TEXT NOT NULL DEFAULT '[]', idea_writer TEXT NOT NULL DEFAULT '', idea_at INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL DEFAULT '', sigil TEXT NOT NULL DEFAULT '', area_name TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '');
 CREATE TABLE design_contracts (
     contract TEXT PRIMARY KEY REFERENCES contracts (id),
     design TEXT NOT NULL REFERENCES designs (id),
@@ -1021,7 +1021,7 @@ CREATE TABLE evidence_captures (
     delivered INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER, settled INTEGER NOT NULL DEFAULT 0);
+, started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER, settled INTEGER NOT NULL DEFAULT 0, design TEXT NOT NULL DEFAULT '', sheet TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '');
 CREATE INDEX evidence_captures_repository_commit ON evidence_captures (repository, commit_sha);
 CREATE TABLE evidence_capture_files (
     capture TEXT NOT NULL,
@@ -1657,7 +1657,8 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (191,20
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (192,204,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (193,205,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (194,206,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (195,210,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (195,209,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (196,210,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);

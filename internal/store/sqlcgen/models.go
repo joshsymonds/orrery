@@ -289,6 +289,10 @@ type Design struct {
 	IdeaMessages string
 	IdeaWriter   string
 	IdeaAt       int64
+	Description  string
+	Sigil        string
+	AreaName     string
+	Place        string
 }
 
 type DesignApproach struct {
@@ -525,6 +529,12 @@ type Epic struct {
 	Steerer          string
 	Host             string
 	ReleaseTag       string
+	Number           int64
+	ColourIndex      int64
+	ShortTitle       string
+	Description      string
+	Sigil            string
+	Landing          int64
 }
 
 type EpicAction struct {
@@ -778,6 +788,9 @@ type EpicQuestion struct {
 	EscalationSession string
 	EscalationTold    int64
 	OffersOther       int64
+	Difference        string
+	NeedKey           string
+	Reversibility     string
 }
 
 type EpicQuestionCall struct {
@@ -1202,6 +1215,9 @@ type EvidenceCapture struct {
 	CpuUsec      sql.NullInt64
 	PeakBytes    sql.NullInt64
 	Settled      int64
+	Design       string
+	Sheet        string
+	Kind         string
 }
 
 type EvidenceCaptureBrief struct {
@@ -1669,6 +1685,12 @@ type Session struct {
 	Host                string
 	Started             int64
 	ConversationSummary string
+	Code                string
+	Colour              string
+	Symbol              string
+	Place               string
+	Description         string
+	TitleByOwner        bool
 }
 
 type Step struct {
