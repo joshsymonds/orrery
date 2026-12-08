@@ -219,7 +219,7 @@ func (s *Store) VerifyRelease(ctx context.Context, epic string, attempt int64, r
 		if head.Phase != PhaseReleasing {
 			return nil
 		}
-		if err = setEpicPhase(ctx, queries, epic, PhaseVerifying, at); err != nil {
+		if err := setEpicPhase(ctx, queries, epic, PhaseVerifying, at); err != nil {
 			return err
 		}
 		return insertTriggerOnce(ctx, queries, epic, fmt.Sprintf("verifying:%d", attempt), verifyingCause(reason), at)
