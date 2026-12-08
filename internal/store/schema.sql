@@ -1551,6 +1551,7 @@ CREATE TABLE evidence_gatherer_failures (
     reason TEXT NOT NULL
 );
 CREATE INDEX host_inbox_unsettled ON host_inbox (host, id) WHERE settled IS NULL;
+CREATE INDEX sessions_host_live ON sessions (host, server, id) WHERE kind = '';
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1657,6 +1658,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (191,20
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (192,204,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (193,205,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (194,206,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (195,207,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
