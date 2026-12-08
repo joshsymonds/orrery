@@ -41,11 +41,10 @@ private const val SESSION_ID = "fedcba9876543210fedcba9876543210"
 private const val PANE_KEY = "%3"
 private const val NOW = 1_700_000_000L
 
-/** The holder's shared state in one test: what it has listed and signalled, and whether its composition still runs. */
+/** The holder's shared state in one test: what it has listed, and whether its composition still runs. */
 private class HostedStreams(
     val running: MutableState<Boolean>,
     val listChanges: CopyOnWriteArrayList<ListChange>,
-    val alerts: CopyOnWriteArrayList<InboxAlert>,
 )
 
 /** An alert shade that records what it is asked to post and cancel, in order, and posts when [posts] is true. */
@@ -105,7 +104,7 @@ class LiveStreamsHolderTest {
             }
 
             inbox.pushAlert(7L, alert(ALERT_ID))
-            composeRule.awaitUntil("the alert is signalled") { holder.alerts == listOf(inboxAlert(ALERT_ID)) }
+            composeRule.awaitUntil("the alert is in the book") { streams.book.rows.value.map { it.id } == listOf(ALERT_ID) }
             inbox.watch.push(sessionChanged(41L))
             composeRule.awaitUntil("the event is listed") { holder.listChanges.size == 2 }
 
@@ -193,7 +192,7 @@ class LiveStreamsHolderTest {
             inbox.pushAlert(3L, alert("alert-a"))
             inbox.pushAlert(4L, alert("alert-b"))
             inbox.pushAlert(5L, alert("alert-c"))
-            composeRule.awaitUntil("the three alerts are signalled") { holder.alerts.size == 3 }
+            composeRule.awaitUntil("the three alerts are in the book") { streams.book.rows.value.size == 3 }
             composeRule.mainClock.autoAdvance = false
             streams.conversationRead(conversation(pane = "%3", transcript = "first", seq = 2L))
             streams.conversationRead(conversation(pane = "%3", transcript = "first", seq = 9L))
@@ -391,15 +390,13 @@ class LiveStreamsHolderTest {
     private fun start(streams: LiveStreams): HostedStreams {
         val running = mutableStateOf(true)
         val listChanges = CopyOnWriteArrayList<ListChange>()
-        val alerts = CopyOnWriteArrayList<InboxAlert>()
         composeRule.setContent {
             if (running.value) {
                 LaunchedEffect(Unit) { streams.run() }
                 LaunchedEffect(Unit) { streams.listChanges.collect { listChanges.add(it) } }
-                LaunchedEffect(Unit) { streams.alerts.collect { alerts.add(it) } }
             }
         }
-        return HostedStreams(running, listChanges, alerts)
+        return HostedStreams(running, listChanges)
     }
 
     /** Stops the holder, and waits until its last foreground report, false, has reached the server. */

@@ -78,7 +78,7 @@ class LiveStreamsDroidTest {
         const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val NOTICES_LIST = "/orrery.v1.Notices/List"
+        const val NOTICES_PREFIX = "/orrery.v1.Notices/"
         const val TAKE_PATH = "/orrery.v1.Inbox/Take"
         const val WATCH_PATH = "/orrery.v1.Events/Watch"
         val ROW_LISTS = listOf(PANES_LIST, LIST_HEADLESS, SESSIONS_LIST)
@@ -450,7 +450,12 @@ class LiveStreamsDroidTest {
             composeRule.awaitUntil("the alert is in the book") { phone.streams.book.rows.value.any { it.id == ALERT_ID } }
             settle()
 
-            assertEquals("the bell counts the book, so the home reads no notices", 0, server.callsTo(NOTICES_LIST))
+            assertEquals(listOf(ALERT_ID to "synthetic title"), phone.streams.book.rows.value.map { it.id to it.title })
+            assertEquals(
+                "the bell counts the book, so no Notices procedure is called",
+                0,
+                server.requests.count { it.rawPath.startsWith(NOTICES_PREFIX) },
+            )
             stop(phone)
         }
     }

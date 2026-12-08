@@ -62,13 +62,9 @@ class LiveStreams(
     private val shade: AlertShade,
 ) {
     private val listSignals = Channel<ListChange>(Channel.UNLIMITED)
-    private val alertSignals = Channel<InboxAlert>(Channel.UNLIMITED)
 
     /** Each change the sessions list has to show, in order: a refresh, or an event that changes its rows. */
     val listChanges: Flow<ListChange> = listSignals.receiveAsFlow()
-
-    /** Each alert the inbox takes, in sequence order. */
-    val alerts: Flow<InboxAlert> = alertSignals.receiveAsFlow()
 
     /** The seq Events.Watch resumes after, or null before a Sessions.List read or an event has given one. */
     private val watchSeq = MutableStateFlow<Long?>(null)
@@ -193,7 +189,6 @@ class LiveStreams(
     private fun handleTake(item: InboxItem) {
         when (val entry = item.entry) {
             is InboxEntry.Alert -> {
-                alertSignals.trySend(entry.alert)
                 takeAlert(entry.alert, item.seq)
                 taken(item.seq)
             }

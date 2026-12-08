@@ -135,14 +135,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeResponse as InboxTake
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListedNotice as ListedNoticeProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesReadAllRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.NotNowRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesClient
@@ -1400,7 +1394,6 @@ class OrreryClient(
         val epics = EpicsClient(protocol)
         val designs = DesignsClient(protocol)
         val evidence = EvidenceClient(protocol)
-        val notices = NoticesClient(protocol)
         val steps = StepsClient(protocol)
         val pools = PoolsClient(protocol)
         val accounts = AccountsClient(protocol)
@@ -2239,41 +2232,6 @@ class OrreryClient(
         call(write = true) { standard.control.seen(request, CLIENT_HEADERS) }
     }
 
-    private fun noticeSeen(key: NoticeKey) {
-        val request = NoticesSeenRequest.newBuilder().setKey(key).build()
-        call(write = true) { standard.notices.seen(request, CLIENT_HEADERS) }
-    }
-
-    /** The notice history, newest first, as the server answers: every notice timed within the last 14 days. */
-    fun notices(): List<NoticeRow> {
-        val response = call(write = false) { standard.notices.list(NoticesListRequest.getDefaultInstance(), CLIENT_HEADERS) }
-        return response.noticesList.map { it.toNoticeRow() }
-    }
-
-    /** Records that the owner opened the notice [row] in the notice history, so every client marks it seen. */
-    fun noticeRowSeen(row: NoticeRow) {
-        noticeSeen(
-            NoticeKey.newBuilder()
-                .setPane(row.pane)
-                .setSession(row.session)
-                .setEpic(row.epic)
-                .setAlert(row.alert)
-                .setHost(row.host)
-                .setAccount(row.account)
-                .setDesign(row.design)
-                .setDesignEpic(row.designEpic)
-                .setDesignContract(row.designContract)
-                .setDesignQuestion(row.designQuestion)
-                .setDesignStep(row.designStep)
-                .build(),
-        )
-    }
-
-    /** Marks every notice in the notice history read. */
-    fun readAllNotices() {
-        call(write = true) { standard.notices.readAll(NoticesReadAllRequest.getDefaultInstance(), CLIENT_HEADERS) }
-    }
-
     /** Holds the labelled step [id]. A refused hold answers [StepCallResult.Refused] with the server's reason. */
     fun holdStep(id: String): StepCallResult {
         val request = StepsHoldRequest.newBuilder().setId(id).build()
@@ -2464,29 +2422,6 @@ class OrreryClient(
 
     private fun textRequest(paneId: String, host: String, text: String): SendTextRequest =
         SendTextRequest.newBuilder().setPane(paneId).setHost(host).setText(text).build()
-
-    private fun ListedNoticeProto.toNoticeRow(): NoticeRow =
-        NoticeRow(
-            pane = key.pane,
-            session = key.session,
-            epic = key.epic,
-            alert = key.alert,
-            host = key.host,
-            account = key.account,
-            state = state,
-            title = title,
-            body = body,
-            blockKind = block.kind,
-            blockRef = block.ref,
-            time = time,
-            read = read,
-            design = key.design,
-            designEpic = key.designEpic,
-            designContract = key.designContract,
-            designQuestion = key.designQuestion,
-            designStep = key.designStep,
-            message = message,
-        )
 
     private fun EpicProto.toEpicRow(): EpicRow =
         EpicRow(
