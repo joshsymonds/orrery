@@ -10,9 +10,11 @@ import (
 // bypassStepID is an invented step id, the held step and the step a rung's failure came from.
 const bypassStepID = "s-implement-7"
 
-// bypassRemovedForms are the forms of `orrery step` that the step tools replace, which the planner's texts name no
+// bypassRemovedForms returns the forms of `orrery step` that the step tools replace, which the planner's texts name no
 // longer.
-var bypassRemovedForms = []string{"orrery step status", "orrery step check", "orrery step resume"}
+func bypassRemovedForms() []string {
+	return []string{"orrery step status", "orrery step check", "orrery step resume"}
+}
 
 // TestBypassFormsGoneFromThePlannerPrompt: the planner prompt names step_status and step_check with their JSON
 // arguments, each reached as the MCP tool or as `orrery tool`, and names no removed form.
@@ -20,7 +22,7 @@ func TestBypassFormsGoneFromThePlannerPrompt(t *testing.T) {
 	t.Parallel()
 	prompt := summaryPartsPrompt(t)
 
-	for _, removed := range bypassRemovedForms {
+	for _, removed := range bypassRemovedForms() {
 		if strings.Contains(prompt, removed) {
 			t.Errorf("planner prompt names the removed form %q:\n%s", removed, prompt)
 		}
@@ -43,7 +45,7 @@ func TestBypassFormsGoneFromTheAttentionLine(t *testing.T) {
 	row := store.DueResume{Kind: "step", Target: bypassStepID, Account: "acct-invented", Chain: 2, Stuck: true}
 	body := stuckLimitBody("", row)
 
-	for _, removed := range bypassRemovedForms {
+	for _, removed := range bypassRemovedForms() {
 		if strings.Contains(body, removed) {
 			t.Errorf("attention line names the removed form %q: %q", removed, body)
 		}
