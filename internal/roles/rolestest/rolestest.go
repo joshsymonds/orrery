@@ -20,34 +20,14 @@ import (
 func Write(tb testing.TB, configHome string, rs ...roles.Role) string {
 	tb.Helper()
 	file := make(map[string]any, len(rs))
-	for _, r := range rs {
-		if r.Name == "" {
+	for _, role := range rs {
+		if role.Name == "" {
 			tb.Fatal("rolestest.Write: a role has no name")
 		}
-		if _, dup := file[r.Name]; dup {
-			tb.Fatalf("rolestest.Write: role %q is written twice", r.Name)
+		if _, dup := file[role.Name]; dup {
+			tb.Fatalf("rolestest.Write: role %q is written twice", role.Name)
 		}
-		table := map[string]any{"harness": r.Harness}
-		if r.Model != "" {
-			table["model"] = r.Model
-		}
-		if r.Effort != "" {
-			table["effort"] = r.Effort
-		}
-		if r.Prompt != "" {
-			table["prompt"] = r.Prompt
-		}
-		tools := make(map[string]any, 2)
-		if r.Allow != nil {
-			tools["allow"] = r.Allow
-		}
-		if r.Deny != nil {
-			tools["deny"] = r.Deny
-		}
-		if len(tools) > 0 {
-			table["tools"] = tools
-		}
-		file[r.Name] = table
+		file[role.Name] = roleTable(role)
 	}
 	var text bytes.Buffer
 	if err := toml.NewEncoder(&text).Encode(file); err != nil {
@@ -62,4 +42,31 @@ func Write(tb testing.TB, configHome string, rs ...roles.Role) string {
 		tb.Fatalf("rolestest.Write: write %s: %v", path, err)
 	}
 	return path
+}
+
+// roleTable returns the table role is written as: its harness, its model, effort and prompt when set, and its tools
+// table when Allow or Deny is non-nil.
+func roleTable(role roles.Role) map[string]any {
+	table := map[string]any{"harness": role.Harness}
+	setIfSet(table, "model", role.Model)
+	setIfSet(table, "effort", role.Effort)
+	setIfSet(table, "prompt", role.Prompt)
+	tools := make(map[string]any, 2)
+	if role.Allow != nil {
+		tools["allow"] = role.Allow
+	}
+	if role.Deny != nil {
+		tools["deny"] = role.Deny
+	}
+	if len(tools) > 0 {
+		table["tools"] = tools
+	}
+	return table
+}
+
+// setIfSet sets key in table to value when value is not empty.
+func setIfSet(table map[string]any, key, value string) {
+	if value != "" {
+		table[key] = value
+	}
 }
