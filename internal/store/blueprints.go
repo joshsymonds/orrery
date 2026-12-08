@@ -412,23 +412,30 @@ func (s *Store) PutPins(ctx context.Context, design string, pins []*orreryv1.Blu
 func (s *Store) Pins(ctx context.Context, design string) ([]*orreryv1.BlueprintPin, error) {
 	var pins []*orreryv1.BlueprintPin
 	err := readEngineTx(ctx, s.read.DB, func(queries *sqlcgen.Queries) error {
-		rows, err := queries.ListBlueprintPins(ctx, design)
-		if err != nil {
-			return fmt.Errorf("list pins of design %s: %w", design, err)
-		}
-		pins = make([]*orreryv1.BlueprintPin, 0, len(rows))
-		for _, row := range rows {
-			number, numberInRange := int32Of(row.Number)
-			moved, movedInRange := int32Of(row.MovedAtRevision)
-			if !numberInRange || !movedInRange {
-				return fmt.Errorf("pin %d of design %s holds a number outside the range of int32", row.Number, design)
-			}
-			pins = append(pins, &orreryv1.BlueprintPin{
-				Number: number, Sheet: row.Sheet, Region: row.Region, Words: row.Words,
-				Requirement: row.Requirement, Epic: row.Epic, MovedAtRevision: moved,
-			})
-		}
-		return nil
+		var readErr error
+		pins, readErr = readBlueprintPins(ctx, queries, design)
+		return readErr
 	})
 	return pins, err
+}
+
+// readBlueprintPins returns design's pins read with queries, in number order.
+func readBlueprintPins(ctx context.Context, queries *sqlcgen.Queries, design string) ([]*orreryv1.BlueprintPin, error) {
+	rows, err := queries.ListBlueprintPins(ctx, design)
+	if err != nil {
+		return nil, fmt.Errorf("list pins of design %s: %w", design, err)
+	}
+	pins := make([]*orreryv1.BlueprintPin, 0, len(rows))
+	for _, row := range rows {
+		number, numberInRange := int32Of(row.Number)
+		moved, movedInRange := int32Of(row.MovedAtRevision)
+		if !numberInRange || !movedInRange {
+			return nil, fmt.Errorf("pin %d of design %s holds a number outside the range of int32", row.Number, design)
+		}
+		pins = append(pins, &orreryv1.BlueprintPin{
+			Number: number, Sheet: row.Sheet, Region: row.Region, Words: row.Words,
+			Requirement: row.Requirement, Epic: row.Epic, MovedAtRevision: moved,
+		})
+	}
+	return pins, nil
 }
