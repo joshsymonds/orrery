@@ -133,9 +133,10 @@ func readingLines(id string) []string {
 		"Page a part with `--offset` and `--limit`: a list part counts items, and a text part counts runes.",
 		"A long failure keeps its leading lines, up to the output it quotes, and the end of that output around a " +
 			"`[<n> bytes cut]` line. A rung names the step its " +
-			"failure came from, whose checks keep the whole output: `orrery step status <step>` lists them, and " +
-			"`orrery step check <step> <check>` reads one, 40 lines at a time from its end; `--before N` pages back " +
-			"and `--match TEXT` keeps only the lines that hold TEXT.",
+			"failure came from, whose checks keep the whole output: step_status with {\"id\":\"<step>\"} lists them, " +
+			"and step_check with {\"id\":\"<step>\",\"check\":\"<check>\"} reads one, 40 lines at a time from its end; " +
+			"its before argument pages back and its match argument keeps only the lines that hold its text. Each is " +
+			"the MCP tool of its name, or `orrery tool step_status` or `orrery tool step_check` with that JSON on stdin.",
 	}
 }
 
