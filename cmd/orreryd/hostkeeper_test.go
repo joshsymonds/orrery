@@ -9,7 +9,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/notice"
 )
 
 // TestUpdateOrreryKeeperReadsHostsToml checks that the keeper newHostKeeper builds answers the controller's own name, as
@@ -34,12 +33,10 @@ func TestUpdateOrreryKeeperReadsHostsToml(t *testing.T) {
 		return ""
 	}
 
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), getenv)
+	f := newInboxFixture(t, st)
+	hub := newInboxHostRelay(t, f)
+	keeper, err := newHostKeeper(ctx, st, hub, f.clock.Now, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("newHostKeeper: %v", err)
 	}
