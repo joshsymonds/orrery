@@ -304,13 +304,14 @@ func New(cfg Config) (http.Handler, error) {
 		cfg.Picker, tokens, cfg.Tmux, cfg.Fleet, cfg.Sessions, now, hostName, cfg.Hosts, cfg.HandlerOptions...,
 	)
 	mux.Handle(pickerPath, pickerService)
+	projectsPath, fieldPath := registerMagnumStubs(mux, cfg.HandlerOptions...)
 	if cfg.Web != nil {
 		mux.Handle("/", newPageHandler(cfg.Web))
 	}
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, noticesPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath,
+		routesPath, projectsPath, fieldPath,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := allowed[r.Header.Get(HeaderLogin)]; !ok {
