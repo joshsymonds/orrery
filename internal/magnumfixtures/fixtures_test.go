@@ -271,7 +271,11 @@ func TestMagnumFixturesInventedDesigns(t *testing.T) {
 	unchecked := regionsWith(sc, func(g *orreryv1.Region) bool { return g.GetUnchecked() })
 	probeless := len(unchecked) == 1 && unchecked[0].GetPath() != nil && unchecked[0].GetPath().GetProbe() == ""
 	if !scenario || len(paths) < 2 || !probeless {
-		t.Errorf("sc-link: scenario %t with %d paths; want a scenario, paths, one unchecked, no probe", scenario, len(paths))
+		t.Errorf(
+			"sc-link: scenario %t with %d paths; want a scenario, paths, one unchecked, no probe",
+			scenario,
+			len(paths),
+		)
 	}
 
 	planet := records["cf-planet"]
@@ -304,8 +308,15 @@ func TestMagnumFixturesInventedDesigns(t *testing.T) {
 		}
 		for i, p := range parts {
 			if int(p.GetNumber()) != i+1 || p.GetTitle() == "" || p.GetShortTitle() == "" {
-				t.Errorf("%s part %d is numbered %d with title %q and short title %q; want its number %d and both titles",
-					design, i, p.GetNumber(), p.GetTitle(), p.GetShortTitle(), i+1)
+				t.Errorf(
+					"%s part %d is numbered %d with title %q and short title %q; want its number %d and both titles",
+					design,
+					i,
+					p.GetNumber(),
+					p.GetTitle(),
+					p.GetShortTitle(),
+					i+1,
+				)
 			}
 		}
 	}
