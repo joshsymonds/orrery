@@ -22,7 +22,9 @@ public  final class HostEntry extends
     name_ = "";
     stats_ = emptyProtobufList();
     statsUnread_ = "";
+    recent_ = emptyProtobufList();
   }
+  private int bitField0_;
   public static final int NAME_FIELD_NUMBER = 1;
   private java.lang.String name_;
   /**
@@ -589,6 +591,412 @@ public  final class HostEntry extends
     checkByteStringIsUtf8(value);
     statsUnread_ = value.toStringUtf8();
 
+  }
+
+  public static final int CPU_FIELD_NUMBER = 11;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu cpu_;
+  /**
+   * <pre>
+   * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+   */
+  @java.lang.Override
+  public boolean hasCpu() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu getCpu() {
+    return cpu_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu.getDefaultInstance() : cpu_;
+  }
+  /**
+   * <pre>
+   * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+   */
+  private void setCpu(io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu value) {
+    java.util.Objects.requireNonNull(value);
+    cpu_ = value;
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeCpu(io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu value) {
+    java.util.Objects.requireNonNull(value);
+    if (cpu_ != null &&
+        cpu_ != io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu.getDefaultInstance()) {
+      cpu_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu.newBuilder(cpu_).mergeFrom(value).buildPartial();
+    } else {
+      cpu_ = value;
+    }
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+   */
+  private void clearCpu() {
+    cpu_ = null;
+    bitField0_ = (bitField0_ & ~0x00000001);
+  }
+
+  public static final int MEMORY_FIELD_NUMBER = 12;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory memory_;
+  /**
+   * <pre>
+   * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+   */
+  @java.lang.Override
+  public boolean hasMemory() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory getMemory() {
+    return memory_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory.getDefaultInstance() : memory_;
+  }
+  /**
+   * <pre>
+   * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+   */
+  private void setMemory(io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory value) {
+    java.util.Objects.requireNonNull(value);
+    memory_ = value;
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeMemory(io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory value) {
+    java.util.Objects.requireNonNull(value);
+    if (memory_ != null &&
+        memory_ != io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory.getDefaultInstance()) {
+      memory_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory.newBuilder(memory_).mergeFrom(value).buildPartial();
+    } else {
+      memory_ = value;
+    }
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+   */
+  private void clearMemory() {
+    memory_ = null;
+    bitField0_ = (bitField0_ & ~0x00000002);
+  }
+
+  public static final int DISK_FIELD_NUMBER = 13;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk disk_;
+  /**
+   * <pre>
+   * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+   */
+  @java.lang.Override
+  public boolean hasDisk() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk getDisk() {
+    return disk_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk.getDefaultInstance() : disk_;
+  }
+  /**
+   * <pre>
+   * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+   */
+  private void setDisk(io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk value) {
+    java.util.Objects.requireNonNull(value);
+    disk_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeDisk(io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk value) {
+    java.util.Objects.requireNonNull(value);
+    if (disk_ != null &&
+        disk_ != io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk.getDefaultInstance()) {
+      disk_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk.newBuilder(disk_).mergeFrom(value).buildPartial();
+    } else {
+      disk_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+   */
+  private void clearDisk() {
+    disk_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int NET_FIELD_NUMBER = 14;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.HostNet net_;
+  /**
+   * <pre>
+   * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+   */
+  @java.lang.Override
+  public boolean hasNet() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <pre>
+   * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.HostNet getNet() {
+    return net_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.HostNet.getDefaultInstance() : net_;
+  }
+  /**
+   * <pre>
+   * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+   */
+  private void setNet(io.github.joshsymonds.orrery.gen.orrery.v1.HostNet value) {
+    java.util.Objects.requireNonNull(value);
+    net_ = value;
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeNet(io.github.joshsymonds.orrery.gen.orrery.v1.HostNet value) {
+    java.util.Objects.requireNonNull(value);
+    if (net_ != null &&
+        net_ != io.github.joshsymonds.orrery.gen.orrery.v1.HostNet.getDefaultInstance()) {
+      net_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostNet.newBuilder(net_).mergeFrom(value).buildPartial();
+    } else {
+      net_ = value;
+    }
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+   */
+  private void clearNet() {
+    net_ = null;
+    bitField0_ = (bitField0_ & ~0x00000008);
+  }
+
+  public static final int RECENT_FIELD_NUMBER = 15;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.HostReading> recent_;
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.HostReading> getRecentList() {
+    return recent_;
+  }
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.HostReadingOrBuilder> 
+      getRecentOrBuilderList() {
+    return recent_;
+  }
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  @java.lang.Override
+  public int getRecentCount() {
+    return recent_.size();
+  }
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.HostReading getRecent(int index) {
+    return recent_.get(index);
+  }
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.HostReadingOrBuilder getRecentOrBuilder(
+      int index) {
+    return recent_.get(index);
+  }
+  private void ensureRecentIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.HostReading> tmp = recent_;
+    if (!tmp.isModifiable()) {
+      recent_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  private void setRecent(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostReading value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRecentIsMutable();
+    recent_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  private void addRecent(io.github.joshsymonds.orrery.gen.orrery.v1.HostReading value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRecentIsMutable();
+    recent_.add(value);
+  }
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  private void addRecent(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostReading value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRecentIsMutable();
+    recent_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  private void addAllRecent(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.HostReading> values) {
+    ensureRecentIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, recent_);
+  }
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  private void clearRecent() {
+    recent_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  private void removeRecent(int index) {
+    ensureRecentIsMutable();
+    recent_.remove(index);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry parseFrom(
@@ -1292,6 +1700,440 @@ public  final class HostEntry extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+     */
+    @java.lang.Override
+    public boolean hasCpu() {
+      return instance.hasCpu();
+    }
+    /**
+     * <pre>
+     * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu getCpu() {
+      return instance.getCpu();
+    }
+    /**
+     * <pre>
+     * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+     */
+    public Builder setCpu(io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu value) {
+      copyOnWrite();
+      instance.setCpu(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+     */
+    public Builder setCpu(
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCpu(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+     */
+    public Builder mergeCpu(io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu value) {
+      copyOnWrite();
+      instance.mergeCpu(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+     */
+    public Builder clearCpu() {  copyOnWrite();
+      instance.clearCpu();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+     */
+    @java.lang.Override
+    public boolean hasMemory() {
+      return instance.hasMemory();
+    }
+    /**
+     * <pre>
+     * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory getMemory() {
+      return instance.getMemory();
+    }
+    /**
+     * <pre>
+     * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+     */
+    public Builder setMemory(io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory value) {
+      copyOnWrite();
+      instance.setMemory(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+     */
+    public Builder setMemory(
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory.Builder builderForValue) {
+      copyOnWrite();
+      instance.setMemory(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+     */
+    public Builder mergeMemory(io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory value) {
+      copyOnWrite();
+      instance.mergeMemory(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+     */
+    public Builder clearMemory() {  copyOnWrite();
+      instance.clearMemory();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+     */
+    @java.lang.Override
+    public boolean hasDisk() {
+      return instance.hasDisk();
+    }
+    /**
+     * <pre>
+     * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk getDisk() {
+      return instance.getDisk();
+    }
+    /**
+     * <pre>
+     * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+     */
+    public Builder setDisk(io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk value) {
+      copyOnWrite();
+      instance.setDisk(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+     */
+    public Builder setDisk(
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk.Builder builderForValue) {
+      copyOnWrite();
+      instance.setDisk(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+     */
+    public Builder mergeDisk(io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk value) {
+      copyOnWrite();
+      instance.mergeDisk(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+     */
+    public Builder clearDisk() {  copyOnWrite();
+      instance.clearDisk();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+     */
+    @java.lang.Override
+    public boolean hasNet() {
+      return instance.hasNet();
+    }
+    /**
+     * <pre>
+     * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.HostNet getNet() {
+      return instance.getNet();
+    }
+    /**
+     * <pre>
+     * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+     */
+    public Builder setNet(io.github.joshsymonds.orrery.gen.orrery.v1.HostNet value) {
+      copyOnWrite();
+      instance.setNet(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+     */
+    public Builder setNet(
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostNet.Builder builderForValue) {
+      copyOnWrite();
+      instance.setNet(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+     */
+    public Builder mergeNet(io.github.joshsymonds.orrery.gen.orrery.v1.HostNet value) {
+      copyOnWrite();
+      instance.mergeNet(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+     * </pre>
+     *
+     * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+     */
+    public Builder clearNet() {  copyOnWrite();
+      instance.clearNet();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.HostReading> getRecentList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getRecentList());
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    @java.lang.Override
+    public int getRecentCount() {
+      return instance.getRecentCount();
+    }/**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.HostReading getRecent(int index) {
+      return instance.getRecent(index);
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    public Builder setRecent(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostReading value) {
+      copyOnWrite();
+      instance.setRecent(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    public Builder setRecent(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostReading.Builder builderForValue) {
+      copyOnWrite();
+      instance.setRecent(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    public Builder addRecent(io.github.joshsymonds.orrery.gen.orrery.v1.HostReading value) {
+      copyOnWrite();
+      instance.addRecent(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    public Builder addRecent(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostReading value) {
+      copyOnWrite();
+      instance.addRecent(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    public Builder addRecent(
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostReading.Builder builderForValue) {
+      copyOnWrite();
+      instance.addRecent(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    public Builder addRecent(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostReading.Builder builderForValue) {
+      copyOnWrite();
+      instance.addRecent(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    public Builder addAllRecent(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.HostReading> values) {
+      copyOnWrite();
+      instance.addAllRecent(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    public Builder clearRecent() {
+      copyOnWrite();
+      instance.clearRecent();
+      return this;
+    }
+    /**
+     * <pre>
+     * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+     */
+    public Builder removeRecent(int index) {
+      copyOnWrite();
+      instance.removeRecent(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HostEntry)
   }
   @java.lang.Override
@@ -1308,6 +2150,7 @@ public  final class HostEntry extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "name_",
             "loadPercent_",
             "memoryPercent_",
@@ -1319,10 +2162,17 @@ public  final class HostEntry extends
             "stats_",
             io.github.joshsymonds.orrery.gen.orrery.v1.HostStat.class,
             "statsUnread_",
+            "cpu_",
+            "memory_",
+            "disk_",
+            "net_",
+            "recent_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.HostReading.class,
           };
           java.lang.String info =
-              "\u0000\n\u0000\u0000\u0001\n\n\u0000\u0001\u0000\u0001\u0208\u0002\u0000\u0003\u0000" +
-              "\u0004\u0007\u0005\u0002\u0006\u000b\u0007\u0002\b\u0007\t\u001b\n\u0208";
+              "\u0000\u000f\u0000\u0001\u0001\u000f\u000f\u0000\u0002\u0000\u0001\u0208\u0002\u0000" +
+              "\u0003\u0000\u0004\u0007\u0005\u0002\u0006\u000b\u0007\u0002\b\u0007\t\u001b\n\u0208" +
+              "\u000b\u1009\u0000\f\u1009\u0001\r\u1009\u0002\u000e\u1009\u0003\u000f\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

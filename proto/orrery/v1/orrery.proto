@@ -1605,6 +1605,78 @@ message HostEntry {
   // Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
   // Empty when the stats were read.
   string stats_unread = 10;
+
+  // The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+  HostCpu cpu = 11;
+
+  // The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+  HostMemory memory = 12;
+
+  // The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+  HostDisk disk = 13;
+
+  // The host's network, from its newest reading. Unset when the host has sent no reading with one.
+  HostNet net = 14;
+
+  // The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+  repeated HostReading recent = 15;
+}
+
+// HostCpu is a host's cpu at one reading.
+message HostCpu {
+  // The share of the host's CPU time that was busy over the sample, from 0 to 100, across its online CPUs.
+  double busy_percent = 1;
+}
+
+// HostMemory is a host's memory at one reading.
+message HostMemory {
+  // The host's memory in use, (MemTotal - MemAvailable) / MemTotal, from 0 to 100.
+  double percent = 1;
+
+  // The host's total memory in bytes.
+  uint64 total_bytes = 2;
+
+  // The host's available memory in bytes.
+  uint64 available_bytes = 3;
+}
+
+// HostDisk is a host's disk at one reading.
+message HostDisk {
+  // The share of the host's disk in use, from 0 to 100.
+  double used_percent = 1;
+
+  // The bytes per second the host's disks read over the sample.
+  uint64 read_bytes_per_sec = 2;
+
+  // The bytes per second the host's disks wrote over the sample.
+  uint64 write_bytes_per_sec = 3;
+}
+
+// HostNet is a host's network at one reading.
+message HostNet {
+  // The bytes per second the host's network received over the sample.
+  uint64 rx_bytes_per_sec = 1;
+
+  // The bytes per second the host's network sent over the sample.
+  uint64 tx_bytes_per_sec = 2;
+}
+
+// HostReading is one of a host's readings, with the time it was taken.
+message HostReading {
+  // The unix seconds the reading was taken at.
+  int64 at = 1;
+
+  // The host's cpu at the reading.
+  HostCpu cpu = 2;
+
+  // The host's memory at the reading.
+  HostMemory memory = 3;
+
+  // The host's disk at the reading.
+  HostDisk disk = 4;
+
+  // The host's network at the reading.
+  HostNet net = 5;
 }
 
 // RegisterRequest asks for a push subscription to be stored.

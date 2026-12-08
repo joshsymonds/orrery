@@ -154,4 +154,106 @@ public interface HostEntryOrBuilder extends
    */
   com.google.protobuf.ByteString
       getStatsUnreadBytes();
+
+  /**
+   * <pre>
+   * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+   * @return Whether the cpu field is set.
+   */
+  boolean hasCpu();
+  /**
+   * <pre>
+   * The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostCpu cpu = 11 [json_name = "cpu"];</code>
+   * @return The cpu.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.HostCpu getCpu();
+
+  /**
+   * <pre>
+   * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+   * @return Whether the memory field is set.
+   */
+  boolean hasMemory();
+  /**
+   * <pre>
+   * The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostMemory memory = 12 [json_name = "memory"];</code>
+   * @return The memory.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.HostMemory getMemory();
+
+  /**
+   * <pre>
+   * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+   * @return Whether the disk field is set.
+   */
+  boolean hasDisk();
+  /**
+   * <pre>
+   * The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostDisk disk = 13 [json_name = "disk"];</code>
+   * @return The disk.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.HostDisk getDisk();
+
+  /**
+   * <pre>
+   * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+   * @return Whether the net field is set.
+   */
+  boolean hasNet();
+  /**
+   * <pre>
+   * The host's network, from its newest reading. Unset when the host has sent no reading with one.
+   * </pre>
+   *
+   * <code>.orrery.v1.HostNet net = 14 [json_name = "net"];</code>
+   * @return The net.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.HostNet getNet();
+
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.HostReading> 
+      getRecentList();
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.HostReading getRecent(int index);
+  /**
+   * <pre>
+   * The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostReading recent = 15 [json_name = "recent"];</code>
+   */
+  int getRecentCount();
 }
