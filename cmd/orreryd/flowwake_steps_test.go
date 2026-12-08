@@ -135,7 +135,7 @@ func startFlowWakeStepsHost(
 		callerEventTimer: neverFiringTimer,
 	}
 	opts.fleet = controllerNodeFleet(t, st, flowWiringHost, opts, getenv)
-	host, err := startSessions(t.Context(), opts, flowWiringHost, st, nil, nil, slog.New(slog.DiscardHandler), getenv)
+	host, err := startSessions(t.Context(), opts, flowWiringHost, st, nil, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

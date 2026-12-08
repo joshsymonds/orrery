@@ -109,15 +109,6 @@ func (in *Inbox) Item(
 	}
 }
 
-// History returns the notice history rows whose time is at or after since.
-func (in *Inbox) History(ctx context.Context, since int64) ([]store.NoticeHistoryRow, error) {
-	rows, err := in.cfg.Store.NoticeHistory(ctx, since)
-	if err != nil {
-		return nil, fmt.Errorf("alertinbox: notice history since %d: %w", since, err)
-	}
-	return rows, nil
-}
-
 // reraise handles an alert that is already recorded. It queues nothing: a cleared alert is settled at once, and an
 // open one is decided again.
 func (in *Inbox) reraise(ctx context.Context, alert Alert, settled func()) error {

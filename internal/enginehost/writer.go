@@ -1,5 +1,5 @@
 // Package enginehost runs headless engine sessions for orreryd. Manager starts, resumes, answers and stops them, and
-// Serve answers the engine, steps, epics, pools, evidence and notices RPCs that drive them. Writer is the one goroutine
+// Serve answers the engine, steps, epics, pools and evidence RPCs that drive them. Writer is the one goroutine
 // that stores the engine ops every session queues on it.
 package enginehost
 

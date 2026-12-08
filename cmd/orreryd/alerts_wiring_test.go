@@ -386,19 +386,14 @@ func TestAlertEntersInbox(t *testing.T) {
 	f.wantQueuedOnce(id)
 }
 
-// TestNoticesCallsReadAlerts checks that the four Notices calls answer from the alerts of the inbox, through the
-// PageNotices serve builds with one: Watch shows the open alerts on pages, List lists the alert history, Seen clears
-// the alerts of the key it names, and ReadAll clears every open alert.
+// TestNoticesCallsReadAlerts checks that the alerts of the inbox are the notices the in-app pages show, the rows the
+// notice history lists, and that a seen report clears the alerts of the key it names.
 func TestNoticesCallsReadAlerts(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	f := newInboxFixture(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
 	router := f.router(f.clock, nil)
 	router.Attach(ctx, f.store)
-	notices, err := controllerPageNotices(f.pages, router, f.inbox, inboxHost, f.clock.Now, noticeHostEnv(t, ""))
-	if err != nil {
-		t.Fatalf("page notices: %v", err)
-	}
 
 	router.Notify(ctx, viewNotice(inboxPaneKey()))
 	router.Notify(ctx, inboxSessionNotice(t, inboxSessionA))
@@ -408,7 +403,7 @@ func TestNoticesCallsReadAlerts(t *testing.T) {
 		t.Fatalf("open alerts of the pane = %v, want one", paneIDs)
 	}
 
-	shown, _, stop := notices.Watch()
+	shown, _, stop := f.pages.Watch()
 	defer stop()
 	wantShown := map[notice.Key]bool{inboxPaneKey(): true, {Session: inboxSessionA}: true}
 	gotShown := map[notice.Key]bool{}
@@ -419,9 +414,9 @@ func TestNoticesCallsReadAlerts(t *testing.T) {
 		t.Errorf("shown on pages = %v, want the open alerts %v", gotShown, wantShown)
 	}
 
-	history, err := notices.List(ctx)
+	history, err := f.store.NoticeHistory(ctx, 0)
 	if err != nil {
-		t.Fatalf("list notices: %v", err)
+		t.Fatalf("notice history: %v", err)
 	}
 	gotKeys := map[store.NoticeHistoryKey]bool{}
 	for _, row := range history {
@@ -432,21 +427,12 @@ func TestNoticesCallsReadAlerts(t *testing.T) {
 		t.Errorf("notice history = %+v, want the two alerts", history)
 	}
 
-	notices.Seen(ctx, inboxPaneKey())
+	router.Seen(ctx, inboxPaneKey(), f.clock.Now().Unix())
 	if got := f.openAlertIDs(store.NoticeHistoryKey{Host: inboxHost, Pane: inboxPane}); len(got) != 0 {
 		t.Errorf("open alerts of the pane after Seen = %v, want none", got)
 	}
 	if cleared, err := f.store.Alert(ctx, paneIDs[0]); err != nil || cleared.ClearedReason != "seen" {
 		t.Errorf("pane alert after Seen = %+v, %v; want cleared as seen", cleared, err)
-	}
-
-	router.Notify(ctx, viewNotice(notice.Key{Epic: inboxEpic}))
-	router.Wait()
-	if err := notices.ReadAll(ctx); err != nil {
-		t.Fatalf("read all notices: %v", err)
-	}
-	if open := f.openAlerts(); len(open) != 0 {
-		t.Errorf("open alerts after ReadAll = %+v, want none", open)
 	}
 }
 

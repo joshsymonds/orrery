@@ -33,7 +33,7 @@ It does not define how the screens look, how the limits probe samples a limit, o
 | Public pins | `proto/orrery/v1/pins.proto: Pins`, with `List`, `Put` (with `from`), `Remove` and `Resolve` | clients of `orrery serve`: the directory pin flow and the account band's reason |
 | Public routes | `proto/orrery/v1/accounts.proto: Routes`, with `Get` and `Replace` | clients of `orrery serve`, through the routes screen |
 | Writer | `proto/orrery/engine/v1/accounts.proto: Accounts`, with `AddAccount` (which takes a seat as well as a token), `RenameAccount`, `RemoveAccount`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetAccountGroup`, `SetDefault`, `PutPin`, `RemovePin`, `AnswerLimit` and `ReplaceRoutes` | `orrery serve` only, on orreryd's session socket; never on the public orrery serve API |
-| Notice key | `proto/orrery/v1/notice.proto: NoticeKey.account`, also in `proto/orrery/engine/v1/notice.proto` | the in-app notices, for a limit question |
+| Notice key | `proto/orrery/v1/notice.proto: NoticeKey.account` | the in-app notices, for a limit question |
 | Tables | `internal/store/migrations/00096_llm_accounts.sql`, then `internal/store/migrations/00171_account_pins.sql` (section "Tables and the carry-over") | orreryd writes them; `store.Reader` reads them |
 | Routing read | `store.Reader.RoutesSnapshot` | the gateway |
 | Resolver | `internal/accountroute` | the gateway, orreryd and `orrery serve`. It holds the rules for directories, pins, the default, failover, headroom and the limit question. It opens no store. |

@@ -17,8 +17,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/orrery/internal/designnotice"
 	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
@@ -109,20 +107,19 @@ func (p *notesPages) snapshot() map[notice.Key]deskstream.Notice {
 
 // notesFixture is a design notice pass over a real store, wired to a real Router that raises each notice in a real
 // alert inbox on that store. The inbox's relay accepts every push, and its pages are the fixture's notesPages. The
-// inbox is also the history the Notices service lists. The clock is fixed: a test moves nothing in time, and no timer
+// inbox is also the notice history the tests list. The clock is fixed: a test moves nothing in time, and no timer
 // fires.
 type notesFixture struct {
-	t       *testing.T
-	path    string
-	store   *store.Store
-	router  *route.Router
-	inbox   *alertinbox.Inbox
-	relay   *alertinboxtest.Relay
-	pass    *designnotice.Pass
-	pages   *notesPages
-	log     *notesLog
-	notices *enginehost.PageNotices
-	now     time.Time
+	t      *testing.T
+	path   string
+	store  *store.Store
+	router *route.Router
+	inbox  *alertinbox.Inbox
+	relay  *alertinboxtest.Relay
+	pass   *designnotice.Pass
+	pages  *notesPages
+	log    *notesLog
+	now    time.Time
 }
 
 // newNotesFixture returns a fixture over an empty store that holds the session of the design's working conversation and
@@ -171,7 +168,6 @@ func newNotesFixture(t *testing.T) *notesFixture {
 	t.Cleanup(f.router.Close)
 	f.router.Attach(ctx, st)
 	f.pass = designnotice.NewPass(designnotice.Config{Store: st, Router: f.router, Now: f.clock})
-	f.notices = enginehost.NewPageNotices(inapp.NewHub(), f.router, f.inbox, f.clock)
 	return f
 }
 
@@ -412,12 +408,12 @@ func (f *notesFixture) eventSeq(kind, text string) int64 {
 	return 0
 }
 
-// listed returns the notice history the engine's Notices service lists.
+// listed returns the notice history the store holds timed within the 14 days before the fixture's clock, newest first.
 func (f *notesFixture) listed() []store.NoticeHistoryRow {
 	f.t.Helper()
-	rows, err := f.notices.List(f.t.Context())
+	rows, err := f.store.NoticeHistory(f.t.Context(), f.now.Add(-store.EventRetention).Unix())
 	if err != nil {
-		f.t.Fatalf("List: %v", err)
+		f.t.Fatalf("NoticeHistory: %v", err)
 	}
 	return rows
 }
@@ -678,7 +674,7 @@ func TestDesignNoticesCannotStartClearsWhenEpicStartsOrIsClosed(t *testing.T) {
 	f.requireShown()
 }
 
-// TestDesignNoticesListServesDesignPartAndAskingMessage checks that the Notices service lists each design notice under
+// TestDesignNoticesListServesDesignPartAndAskingMessage checks that the notice history lists each design notice under
 // its design key, with the design's part of it, and that the question and the proposed contract carry the message that
 // asks them, while the other notices carry none.
 func TestDesignNoticesListServesDesignPartAndAskingMessage(t *testing.T) {

@@ -85,7 +85,7 @@ func startPassTurnsRig(t *testing.T, role, park bool) *passTurnsRig {
 	}
 	opts.fleet = controllerNodeFleet(t, st, passTurnsHost, opts, getenv)
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
-	host, err := startSessions(t.Context(), opts, passTurnsHost, st, &recordingRouter{}, nil, logger, getenv)
+	host, err := startSessions(t.Context(), opts, passTurnsHost, st, &recordingRouter{}, logger, getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

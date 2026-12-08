@@ -223,7 +223,7 @@ func TestEpicAlertedOnce(t *testing.T) {
 	rig.pass()
 	t.Logf("orreryd restarted on the same store, and the epic's attention ran again")
 
-	if got := historyRowsOf(t, rig.srv.inbox, epicKey()); got != 1 {
+	if got := historyRowsOf(t, rig.st, epicKey()); got != 1 {
 		t.Errorf("notice history rows of the alert = %d, want one", got)
 	}
 	publishes := rig.pushRelay.Publishes()
@@ -280,10 +280,10 @@ func openAlertsOf(t *testing.T, st *store.Store) []store.AlertRow {
 	return open
 }
 
-// historyRowsOf returns how many notice history rows of inbox's history hold key.
-func historyRowsOf(t *testing.T, inbox *alertinbox.Inbox, key store.NoticeHistoryKey) int {
+// historyRowsOf returns how many notice history rows of st hold key.
+func historyRowsOf(t *testing.T, st *store.Store, key store.NoticeHistoryKey) int {
 	t.Helper()
-	rows, err := inbox.History(t.Context(), 0)
+	rows, err := st.NoticeHistory(t.Context(), 0)
 	if err != nil {
 		t.Fatalf("notice history: %v", err)
 	}
