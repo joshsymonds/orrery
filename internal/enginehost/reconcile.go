@@ -501,16 +501,42 @@ func (m *Manager) releaseUnlisted(ctx context.Context, id string) bool {
 	return !step.LoopLimited
 }
 
-// exitLost tells the observer of the step id that its process ended on its own, with stepHolderLost, so the step's loop
-// ends it failed. It is called off the host's lock, since the loop may take that lock to act. A step with no observer
-// is left as it is.
+// stepEndedWaiting is the reason a held step is ended with when its holder ended while its re-attach waited for the holder's answer. The
+// step's loop ends it engine_restarted with this reason (see restartedObserver).
+const stepEndedWaiting = "its holder ended while its re-attach waited"
+
+// errEndedWaiting is the cause of a held re-adoption of a step whose follow settled while the attach of the holder waited (see
+// settledWhileWaiting). It is carried with errHolderEnded, so readoptOutcome ends the step as an ended holder's, and endUnsettledHeld
+// tells the step why.
+var errEndedWaiting = errors.New(stepEndedWaiting)
+
+// restartedObserver is a StepObserver that ends its step engine_restarted when its process ended while its restart waited (see
+// exitObserver). A StepObserver without it is told the same reason as Exited.
+type restartedObserver interface {
+	ExitedRestarted(reason string)
+}
+
+// exitLost tells the observer of the step id that its process ended on its own, with stepHolderLost, so the step's loop ends it
+// failed. It is called off the host's lock, since the loop may take that lock to act. A step with no observer is left as it is.
 func (m *Manager) exitLost(id string) {
+	m.exitObserver(id, stepHolderLost, false)
+}
+
+// exitObserver tells the observer of the step id that its process ended on its own with reason. When restarted is set, an observer that
+// is a restartedObserver ends its step engine_restarted with reason; any other is told reason as Exited. It is called off the host's lock,
+// since the loop may take that lock to act. A step with no observer is left as it is.
+func (m *Manager) exitObserver(id, reason string, restarted bool) {
 	m.mu.Lock()
 	observer := m.stepObservers[id]
 	m.mu.Unlock()
-	if observer != nil {
-		observer.Exited(stepHolderLost)
+	if observer == nil {
+		return
 	}
+	if ended, ok := observer.(restartedObserver); ok && restarted {
+		ended.ExitedRestarted(reason)
+		return
+	}
+	observer.Exited(reason)
 }
 
 // settleOnReach is the work of reconcileSessionOnReach under the lock. A session with a pump is left to it. A holder listed
@@ -725,13 +751,13 @@ func (m *Manager) adopt(parent, ctx context.Context, ado *adoption, row store.En
 // settleHeld settles the held re-adoption ado of row, whose readopt returned err once it was no longer held. It runs the outcome
 // readoptOutcome gives err, with the resumes that outcome queues run here, since the caller of readoptHolder has returned. A listed holder
 // that is not re-adopted is cleared here, as readoptHolder's caller clears one otherwise. When the re-adoption is neither re-adopted nor
-// drained, its step is told its process ended (see exitLost), and its engine session is settled as settleOnReach settles one (see
+// drained, its step is told its process ended (see endUnsettledHeld), and its engine session is settled as settleOnReach settles one (see
 // settleHeldRow).
 func (m *Manager) settleHeld(ctx context.Context, ado *adoption, row store.EngineRow, listed bool, err error) {
 	ctx, queue := deferResumes(ctx)
 	readopted, drained := m.readoptOutcome(ctx, row, err)
 	if !readopted && !drained {
-		m.endUnsettledHeld(ctx, row, listed, queue)
+		m.endUnsettledHeld(ctx, row, listed, queue, err)
 	}
 	ado.finish(readopted, drained)
 	for _, queued := range queue.rows {
@@ -739,16 +765,23 @@ func (m *Manager) settleHeld(ctx context.Context, ado *adoption, row store.Engin
 	}
 }
 
-// endUnsettledHeld ends the held re-adoption of row, which neither re-adopted row's session nor drained it. A listed holder is cleared,
-// as readoptHolder's caller clears one. A step's observer is told its process ended (see exitLost), and an engine session is settled
-// (see settleHeldRow), with its resume or notice queued in queue.
-func (m *Manager) endUnsettledHeld(ctx context.Context, row store.EngineRow, listed bool, queue *resumeQueue) {
+// endUnsettledHeld ends the held re-adoption of row, which neither re-adopted row's session nor drained it, and whose readopt returned err.
+// A listed holder is cleared, as readoptHolder's caller clears one. A step's observer is told its process ended: with stepEndedWaiting,
+// engine_restarted, when its holder ended while its re-attach waited (see errEndedWaiting), and with stepHolderLost otherwise (see
+// exitLost). An engine session is settled (see settleHeldRow), with its resume or notice queued in queue.
+func (m *Manager) endUnsettledHeld(
+	ctx context.Context, row store.EngineRow, listed bool, queue *resumeQueue, err error,
+) {
 	if listed {
 		if place, hostErr := m.hostOf(row); hostErr == nil {
 			m.clearHolder(ctx, place.host, row.ID)
 		}
 	}
 	if row.Kind == store.KindStep {
+		if errors.Is(err, errEndedWaiting) {
+			m.exitObserver(row.ID, stepEndedWaiting, true)
+			return
+		}
 		m.exitLost(row.ID)
 		return
 	}
@@ -810,6 +843,13 @@ func (ado *adoption) result() (readopted, drained bool) {
 	return ado.readopted, ado.drained
 }
 
+// isHeld reports whether ado is held (see holdAdoption).
+func (ado *adoption) isHeld() bool {
+	ado.mu.Lock()
+	defer ado.mu.Unlock()
+	return ado.held
+}
+
 // attachWait returns the attach wait that the process of ado reports, and the channel that closes at its next change (see processWait).
 func (ado *adoption) attachWait() (hostexec.AttachWait, <-chan struct{}) {
 	ado.mu.Lock()
@@ -826,6 +866,36 @@ func processWait(process holderhost.Process) (hostexec.AttachWait, <-chan struct
 		return hostexec.AttachWait{}, nil
 	}
 	return waiter.AttachWait()
+}
+
+// settledWhileWaiting reports whether the follow of process has settled while its attach waited, so that its holder ended before
+// the holder answered. A process that reports no wait is not a waiting follow, so it reports false. A follow that reports its wait
+// is read until the wait resolves: an attach that is reported ends it as attached (false), and the settle of the follow drops the
+// wait, which then reads with no channel (true). A ctx that ends first reports false.
+func settledWhileWaiting(ctx context.Context, process holderhost.Process) bool {
+	if _, waits := process.(hostexec.AttachWaiter); !waits {
+		return false
+	}
+	for {
+		wait, changed := processWait(process)
+		if changed == nil {
+			return true
+		}
+		if !wait.Waiting {
+			return false
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// heldStepEnded reports whether row is a step whose held re-adoption ado settles as its follow settled while the attach of process
+// waited, so that the step ends as its holder ended (see settledWhileWaiting).
+func heldStepEnded(ctx context.Context, ado *adoption, row store.EngineRow, process holderhost.Process) bool {
+	return row.Kind == store.KindStep && ado.isHeld() && settledWhileWaiting(ctx, process)
 }
 
 // attached records process as the process of ado, which readopt has attached, and watches its attach wait when it reports one (see
@@ -1159,6 +1229,11 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 	})
 	if err != nil {
 		return fmt.Errorf("replay session %s: %w", row.ID, err)
+	}
+	// A held step whose follow settled while its attach waited is not registered: the step ends as its holder ended, with
+	// errEndedWaiting (see endUnsettledHeld), and its session is detached as a failed register is.
+	if heldStepEnded(ctx, ado, row, process) {
+		return errors.Join(fmt.Errorf("session %s: %w: %w", row.ID, errEndedWaiting, errHolderEnded), sess.Detach())
 	}
 	// The writes of the session's prime wait for its host, which a host that is away answers only once it is back. So once ctx
 	// ends, as the close of the manager ends the watch that re-adopts the session, the session is detached, and its writes end.

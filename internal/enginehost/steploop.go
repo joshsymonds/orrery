@@ -270,6 +270,9 @@ type stepRun struct {
 	gateFrom time.Time
 	returns  chan session.TurnEnded
 	exits    chan string
+	// restarting is set before an exit that ends the step engine_restarted is handed to exits (see ExitedRestarted), so that run ends
+	// the step engine_restarted once it takes that exit.
+	restarting atomic.Bool
 	// nudge is the text the next turn end is continued with when that turn is an error. It is set by a landed nudge's
 	// interrupt and cleared by the next turn end, whatever it is.
 	nudge string
@@ -453,6 +456,14 @@ func (r *stepRun) Exited(reason string) {
 	}
 }
 
+// ExitedRestarted hands the session's exit to run with its reason, as Exited does, but ends the step engine_restarted rather than
+// failed: its process ended while its restart waited for its holder (see exitObserver). restarting is set before the exit is handed
+// over, so run reads it once it has taken the exit.
+func (r *stepRun) ExitedRestarted(reason string) {
+	r.restarting.Store(true)
+	r.Exited(reason)
+}
+
 // run handles returns, exits, owner actions and the deadline timer until the step ends or ctx ends. A run with a restore
 // takes it up first, and the run arms its deadline once it is up. The loop re-arms after each case it handles, and stops
 // the armed timer when it returns. A ctx that ends stores no end.
@@ -499,11 +510,16 @@ func (r *stepRun) run(ctx context.Context) {
 	}
 }
 
-// exited handles the session's exit with its reason. A limited run ignores it, since its process was released; any
-// other exit ends the step failed. It reports whether the run goes on.
+// exited handles the session's exit with its reason. A limited run ignores it, since its process was released; an exit that
+// ExitedRestarted handed over ends the step engine_restarted, and any other exit ends the step failed. It reports whether the
+// run goes on.
 func (r *stepRun) exited(ctx context.Context, reason string) bool {
 	if r.limited {
 		return true
+	}
+	if r.restarting.Load() {
+		r.finish(ctx, stepRestartedEnd, "", reason)
+		return false
 	}
 	r.finish(ctx, stepLoopEndFailed, "", reason)
 	return false
