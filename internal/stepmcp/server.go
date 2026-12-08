@@ -20,6 +20,12 @@ const textContentType = "text"
 //go:embed instructions.txt
 var serverInstructions string
 
+// stepInstructions is the text the step server sends as Instructions in its initialize reply. It tells a step session
+// how to read its steps and evidence.
+//
+//go:embed step_instructions.txt
+var stepInstructions string
+
 // maxFrameBytes bounds one inbound message. A message longer than it ends the connection.
 const maxFrameBytes = 1 << 20
 
@@ -60,12 +66,16 @@ type Tool struct {
 	InputSchema json.RawMessage
 	// Handler runs when the connected client calls the tool.
 	Handler ToolHandler
+	// Step reports whether the step server serves the tool: the step tools, epic_get and the evidence tools a step reads.
+	Step bool
 }
 
 // Server serves a fixed set of tools over MCP. It holds no connection state, so one Server may serve several
 // connections, each through its own Serve call.
 type Server struct {
 	tools []Tool
+	// instructions is the text the server sends as Instructions in its initialize reply.
+	instructions string
 }
 
 // Serve runs one newline-delimited JSON-RPC 2.0 MCP connection on input and output until input ends or ctx is
@@ -109,7 +119,7 @@ func (server *Server) Serve(ctx context.Context, input io.Reader, output io.Writ
 func (server *Server) sdk(ctx context.Context) *mcp.Server {
 	sdk := mcp.NewServer(&mcp.Implementation{Name: "orrery", Version: "1"}, &mcp.ServerOptions{
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
-		Instructions: serverInstructions,
+		Instructions: server.instructions,
 	})
 	for _, tool := range server.tools {
 		sdk.AddTool(&mcp.Tool{

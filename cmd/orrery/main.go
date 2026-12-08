@@ -678,33 +678,11 @@ func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, s
 	if len(args) > 0 {
 		return usagef("mcp takes no arguments")
 	}
-	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
+	table, err := newToolTable(opts, getenv)
 	if err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
-	sessionSocket := protocol.SessionSocketPath(socket)
-	steps := enginev1connect.NewStepsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	epics := enginev1connect.NewEpicsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	contracts := enginev1connect.NewContractsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	evidence := enginev1connect.NewEvidenceClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL)
-	crons := enginev1connect.NewCronsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	designs := enginev1connect.NewDesignsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	stage := enginev1connect.NewStageClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	failures := enginev1connect.NewFailuresClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	server, err := stepmcp.NewServer(steps, epics, contracts, evidence,
-		stepmcp.WithCrons(crons), stepmcp.WithDesigns(designs), stepmcp.WithStage(stage),
-		stepmcp.WithFailures(failures))
-	if err != nil {
-		return fmt.Errorf("mcp: %w", err)
-	}
-	if err := server.Serve(ctx, stdin, stdout); err != nil {
+	if err := table.Server().Serve(ctx, stdin, stdout); err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
 	return nil
