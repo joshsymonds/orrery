@@ -28,7 +28,10 @@ type pushFunc = func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse,
 // pushed, restarts the pushes at that replay_from. When the child ends, the tender pushes the rest of the spool and settles ok
 // with the exit record. A follow of a holder that has already ended pushes its spool from replay_from and settles the same
 // way. A gate's follow pushes no output and settles with the gate's exit record. A holder the host does not have settles
-// GONE, and a live holder of another wire version settles UNATTACHABLE, without attaching.
+// GONE, and a live holder of another wire version settles UNATTACHABLE, without attaching. A live holder that holds its lock
+// but does not answer the attach, whether its socket is not served yet, refuses the connection, or cuts it off, is attached
+// again on the agent's clock, until it answers, its lock is free, or it speaks another wire version. No attempt is stopped
+// and no holder is sent a stop for it.
 func (a *Agent) Follow(
 	ctx context.Context,
 	work *fleetv1.Work,
@@ -217,6 +220,9 @@ type tender struct {
 	from int64
 	// push sends each piece of stdout to the controller.
 	push pushFunc
+	// watch receives once the holder's lock is free, and is set at the first wait for a retry (see awaitRetry). Only the
+	// follow's run reads it.
+	watch <-chan error
 
 	// mu guards every field below.
 	mu sync.Mutex
@@ -314,7 +320,7 @@ func (t *tender) exiting() bool {
 // follow streams the holder from offset from. The holder is attached while it is live, and its spool is read once it has
 // ended.
 func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
-	conn, att, err := holder.AttachLive(ctx, t.dir, from)
+	conn, att, err := t.attachAwaiting(ctx, from)
 	switch {
 	case errors.Is(err, holder.ErrGone):
 		return t.spooled(ctx, from)
@@ -329,7 +335,7 @@ func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 		}
 		return t.spooled(ctx, from)
 	case err != nil:
-		return streamEnd{}, fmt.Errorf("node: attach follow %s: %w", t.id, err)
+		return streamEnd{}, err
 	}
 	if err = t.attached(conn, att); err != nil {
 		t.detach(conn)
@@ -340,6 +346,52 @@ func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 		return streamEnd{from: restartAt}, nil
 	}
 	return t.stream(ctx, conn)
+}
+
+// attachAwaiting attaches the holder at from. An attempt that fails while the holder holds its lock is made again, after
+// AttachTimeout on the agent's clock, until the holder answers, its lock is free, or it speaks another wire version. A holder
+// that has ended or is exiting, and a failed attach of another wire, are returned as they fail, for follow to settle.
+func (t *tender) attachAwaiting(ctx context.Context, from int64) (*holder.Conn, holder.Frame, error) {
+	for {
+		conn, att, err := holder.AttachLiveWithin(ctx, t.dir, from, t.a.cfg.Clock, holder.AttachTimeout)
+		if err == nil {
+			return conn, att, nil
+		}
+		if ctx.Err() != nil || !t.retries(err) {
+			return nil, holder.Frame{}, fmt.Errorf("node: attach follow %s: %w", t.id, err)
+		}
+		if waitErr := t.awaitRetry(ctx); waitErr != nil {
+			return nil, holder.Frame{}, waitErr
+		}
+	}
+}
+
+// retries reports whether an attach that failed with err is made again. It is, when the holder holds its lock and is not
+// exiting, and when the failure is not another wire version.
+func (t *tender) retries(err error) bool {
+	var versionErr *holder.VersionError
+	return errors.Is(err, holder.ErrUnattachable) && !errors.As(err, &versionErr) && !t.ended() && !t.exiting()
+}
+
+// awaitRetry waits before the next attempt at a holder that holds its lock. It returns nil once AttachTimeout has passed on the
+// agent's clock. It returns an error wrapping ErrGone when the holder's lock is free, since the holder has ended. The lock is
+// watched by a blocking flock, which no clock moves, and the watch starts at the first wait and lasts for the follow. It returns
+// an error when ctx ends first.
+func (t *tender) awaitRetry(ctx context.Context) error {
+	if t.watch == nil {
+		t.watch = holder.AwaitLockFree(t.dir)
+	}
+	select {
+	case err := <-t.watch:
+		if err != nil && !errors.Is(err, holder.ErrGone) {
+			return fmt.Errorf("node: watch the lock of follow %s's holder: %w", t.id, err)
+		}
+		return fmt.Errorf("node: the holder of follow %s has ended: %w", t.id, holder.ErrGone)
+	case <-t.a.cfg.Clock.After(holder.AttachTimeout):
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("node: follow %s ended while it waited for its holder: %w", t.id, ctx.Err())
+	}
 }
 
 // attached makes conn the tender's connection, and sends the ack that a cursor left for the holder while it was not attached. att
