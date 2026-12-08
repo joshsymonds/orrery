@@ -264,8 +264,7 @@ func (w *crashWorld) incarnation(limit, from int) (int, bool) {
 	w.setClock(from)
 	kstore := crashStore{Store: w.store, w: w}
 	router := route.New(route.Config{
-		Host: "crash", Now: w.now, Desk: crashDesk{w: w}, Phone: crashPhone{w: w},
-		Subscribed: func() (bool, error) { return true, nil }, Log: crashLog{w: w},
+		Host: "crash", Now: w.now, Desk: crashDesk{w: w}, Inbox: crashInbox{w: w}, Log: crashLog{w: w},
 		Rebuild: map[string]route.Rebuild{planner.EpicSource: planner.RestoreNotice},
 		// A store call that reads as late is written again, which adds actions; the harness's actions are counted, so
 		// its store-call bound never fires. Nor does any routing timer, the retry of failed row writes among them.

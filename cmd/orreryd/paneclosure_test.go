@@ -228,8 +228,8 @@ func TestInboxClosureJudgeWorkingOrWaitingSessionMakesNoCall(t *testing.T) {
 			home := t.TempDir()
 			caller := &closureCaller{reply: json.RawMessage(closureReply)}
 			writer := &closureWriter{}
-			sinks := newPaneSinks(closureNow, true)
-			hub := newNoticeHostRelay(t, sinks, sinks)
+			sinks := newPaneSinks(closureNow)
+			hub := newNoticeHostRelay(t, sinks)
 			hub.home = home
 			hub.closures = closurejudge.New(caller, nil)
 			hub.hostFiles.set(hostexec.Map{paneHost: hostexec.NewLocal()})

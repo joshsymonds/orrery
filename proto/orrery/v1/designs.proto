@@ -10,13 +10,6 @@ service Designs {
   // Get returns one design by the id List gave it.
   rpc Get(DesignsGetRequest) returns (DesignsGetResponse);
 
-  // Answer gives the owner's answer to a question of a design's stage. serve forwards each call to orreryd.
-  rpc Answer(DesignsAnswerRequest) returns (DesignsAnswerResponse);
-
-  // Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
-  // and reaches the working conversation. serve forwards each call to orreryd.
-  rpc Say(DesignsSayRequest) returns (DesignsSayResponse);
-
   // Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
   rpc Continue(DesignsContinueRequest) returns (DesignsContinueResponse);
 
@@ -664,12 +657,6 @@ message DesignsAnswerRequest {
   string place = 5;
 }
 
-// DesignsAnswerResponse carries the answer orreryd stored.
-message DesignsAnswerResponse {
-  // The answer's words, as orreryd stored them.
-  string answer = 1;
-}
-
 // DesignsSayRequest carries something the owner says in an open question's thread that is not an answer.
 message DesignsSayRequest {
   // The design the question belongs to.
@@ -683,12 +670,6 @@ message DesignsSayRequest {
 
   // Where the owner said the words: design, contract or phone.
   string place = 4;
-}
-
-// DesignsSayResponse carries the line of the question's thread orreryd stored.
-message DesignsSayResponse {
-  // The line orreryd stored.
-  DesignLogLine line = 1;
 }
 
 // DesignsContinueRequest names the design whose stage continues.

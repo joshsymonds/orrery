@@ -17,6 +17,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.Alert as AlertProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
@@ -45,11 +46,16 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsSetAsideRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsShownRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsStrikeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ControlClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage as ClientMessageProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationAck as ConversationAckProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DeviceKind
+import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design as DesignProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignApproach as DesignApproachProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignChoice as DesignChoiceProto
@@ -108,6 +114,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsRetryRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsStopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsUnarchiveRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.EventsClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceArtifact as EvidenceArtifactProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceArtifactRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceClient
@@ -117,11 +124,17 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest as OpenRequestProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeResponse as InboxTakeResponseProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListedNotice as ListedNoticeProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesListRequest
@@ -144,9 +157,12 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsFreeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsHoldRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsStatusRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PushClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage as QueuedMessageProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RecordMaker as RecordMakerProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.RenameRequest
@@ -182,16 +198,22 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotal as UsageSess
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -200,10 +222,17 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val TIMEOUT_MS = 10_000
 private const val CLIENT_HEADER = "orrery-android"
 private val CLIENT_HEADERS: Map<String, List<String>> = mapOf("X-Orrery-Client" to listOf(CLIENT_HEADER))
+
+/** The header that names the device a request is from, by the id the device minted. A client that names no device sends none. */
+private const val DEVICE_HEADER = "X-Orrery-Device"
+
+/** The Connect code that refuses a call as unregistered: the device it names is not registered, so the client registers it once. */
+private val UNREGISTERED = Code.UNAUTHENTICATED
 
 /** The choice an answer to a question names when the owner types the answer rather than picking a declared option. */
 private const val CHOICE_OTHER = "other"
@@ -236,6 +265,9 @@ private val DESIGN_REFUSED = setOf(
     Code.PERMISSION_DENIED,
     Code.NOT_FOUND,
 )
+
+/** The kind of a design question's thread line that the owner's words are logged as, as the stage logs them. */
+private const val SAID_LINE = "said"
 
 /** The provider every account added from the phone is with. */
 private const val LLM_PROVIDER = "anthropic"
@@ -306,6 +338,9 @@ data class SessionMark(
     val context: ConversationContext? = null,
 )
 
+/** One Sessions.List answer: every tracked session's [marks], and the newest event [seq] the sessions reflect. */
+class SessionList(val marks: List<SessionMark>, val seq: Long)
+
 data class PaneTool(val id: String, val name: String, val input: String, val start: Long)
 
 fun Pane.currentTool(): PaneTool? {
@@ -366,6 +401,8 @@ data class ConversationItem(
      * from an older server.
      */
     val parent: String = "",
+    /** The id of the ClientMessage that sent a `prompt` item, or "" on other kinds, when none was sent, or from an older server. */
+    val message: String = "",
 )
 
 /**
@@ -1211,10 +1248,50 @@ sealed interface SteerResult {
 sealed interface KeysResult {
     data object Sent : KeysResult
 
-    /** The server accepted the keys, but the host was not connected or did not answer, so they wait in its inbox. */
-    data object Queued : KeysResult
+    /**
+     * The server accepted the keys, but the host was not connected or did not answer, so they wait in its inbox.
+     * [messageId] is the id of the inbox message the keys went as, or "" when they went straight to the pane.
+     */
+    data class Queued(val messageId: String) : KeysResult
     data object PromptChanged : KeysResult
 }
+
+/** A device's ack of its place in a conversation: the pane and host, or the session alone, and the item it has read to. */
+data class ConversationAck(
+    val pane: String,
+    val host: String,
+    val session: String,
+    val transcript: String,
+    val seq: Long,
+)
+
+/** An alert of the client inbox, as Inbox.Take sends it. */
+data class InboxAlert(
+    val id: String,
+    val key: String,
+    val state: String,
+    val title: String,
+    val body: String,
+    val block: String,
+    val message: Long,
+    val time: Long,
+    val quiet: Boolean,
+    val seen: Long,
+)
+
+/** An item of the client inbox: its sequence number and what it is. */
+data class InboxItem(val seq: Long, val entry: InboxEntry)
+
+/** What an inbox item is: an alert raised or changed, an alert cleared, the receipt of a message, or a keepalive. */
+sealed interface InboxEntry {
+    data class Alert(val alert: InboxAlert) : InboxEntry
+    data class Cleared(val id: String, val reason: String, val seen: Long) : InboxEntry
+    data class Receipt(val receipt: MessageReceipt) : InboxEntry
+    data object Keepalive : InboxEntry
+}
+
+/** An event of the Events stream: its seq, the session it is about, and the case of its payload. */
+data class OrreryEvent(val seq: Long, val sessionId: String, val payload: WatchResponse.EventCase)
 
 /** The server answered a call with the Connect [code]. [message] is its message, or the code name when it has none. */
 class OrreryCallException(val code: Code, message: String) : IOException(message)
@@ -1227,6 +1304,9 @@ class NoAnswerException(cause: IOException) : IOException("no answer to the requ
 
 /** A transport failure after the connection opened: the request may have reached the server. */
 private class RequestSentException(val transport: IOException) : IOException(transport)
+
+/** An epic answer's identity for a repeat after no answer: its epic, question, choice as sent and text. */
+private data class EpicAnswerKey(val epicId: String, val questionId: String, val choice: String, val text: String)
 
 /**
  * The socket factory every [OrreryClient] opens its connections with. The app keeps the default; the unit tests swap
@@ -1246,12 +1326,20 @@ internal var eventListenerFactory: EventListener.Factory = EventListener.Factory
  */
 class OrreryClient(
     baseUrl: String,
-    private val composeReadTimeoutMillis: Int = 25_000,
+    internal val composeReadTimeoutMillis: Int = 25_000,
     private val pickerReadTimeoutMillis: Int = 90_000,
     private val streamReadTimeoutMillis: Int = 10_000,
-    private val standardReadTimeoutMillis: Int = TIMEOUT_MS,
+    internal val standardReadTimeoutMillis: Int = TIMEOUT_MS,
+    /** The device this client names on every call, in the X-Orrery-Device header, or null for none. */
+    internal val device: ClientDevice? = null,
 ) {
     private val root = baseUrl.removeSuffix("/")
+
+    /** The client-message receipts of this client: sends, the wait for a final receipt, and the receipts later on. */
+    val receipts: Receipts = Receipts(this)
+
+    /** The decision id of each epic answer that got no answer, by the answer, so its repeat is the same decision. */
+    private val keptEpicAnswers = HashMap<EpicAnswerKey, String>()
 
     /** Each tier's read timeout, by tier, so the tests can check the defaults without waiting them out. */
     @VisibleForTesting
@@ -1268,6 +1356,7 @@ class OrreryClient(
         .eventListenerFactory(eventListenerFactory)
         .connectTimeout(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .retryOnConnectionFailure(false)
+        .addInterceptor { chain -> chain.proceed(chain.request().withDeviceHeader()) }
         .addNetworkInterceptor { chain ->
             try {
                 chain.proceed(chain.request())
@@ -1307,6 +1396,10 @@ class OrreryClient(
         val accounts = AccountsClient(protocol)
         val routes = RoutesClient(protocol)
         val usage = UsageClient(protocol)
+        val devices = DevicesClient(protocol)
+        val inbox = InboxClient(protocol)
+        val events = EventsClient(protocol)
+        val presence = PresenceClient(protocol)
     }
 
     /**
@@ -1364,21 +1457,32 @@ class OrreryClient(
     /**
      * Every tracked session with its archived and ended marks. A server with no session list gives an empty list.
      */
-    fun sessionMarks(): List<SessionMark> {
-        val sessions = absentAsEmpty {
-            call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }.sessionsList
+    fun sessionMarks(): List<SessionMark> = sessionList().marks
+
+    /**
+     * Every tracked session with its marks, and the seq the list reflects, from one Sessions.List call. A server with no
+     * session list gives an empty list and seq 0.
+     */
+    fun sessionList(): SessionList {
+        val response = try {
+            call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }
+        } catch (e: OrreryCallException) {
+            if (e.code in ABSENT_LIST) return SessionList(emptyList(), 0L) else throw e
         }
-        return sessions.map {
-            SessionMark(
-                id = it.id,
-                archived = it.archived,
-                ended = it.ended,
-                endedAt = it.endedAt,
-                started = it.started,
-                conversationSummary = it.conversationSummary,
-                context = if (it.hasContextFigure()) it.contextFigure.toConversationContext() else null,
-            )
-        }
+        return SessionList(
+            marks = response.sessionsList.map {
+                SessionMark(
+                    id = it.id,
+                    archived = it.archived,
+                    ended = it.ended,
+                    endedAt = it.endedAt,
+                    started = it.started,
+                    conversationSummary = it.conversationSummary,
+                    context = if (it.hasContextFigure()) it.contextFigure.toConversationContext() else null,
+                )
+            },
+            seq = response.seq,
+        )
     }
 
     /**
@@ -1421,9 +1525,10 @@ class OrreryClient(
 
     /**
      * Answers question [question] of [design] with [answer], or with the question's recommendation when [accept] is set,
-     * given at [place]: "design", "contract" or "phone", or "" when the place is not said. A refused answer answers
-     * [DesignAnswerResult.Refused] with the server's reason. A landed one answers [DesignAnswerResult.Done] with the
-     * question as the design's stage holds it after the answer, read back with [design].
+     * given at [place]: "design", "contract" or "phone", or "" when the place is not said. The answer is sent as an inbox
+     * message and waits for its final receipt. A refused answer answers [DesignAnswerResult.Refused] with the receipt's
+     * reason. A landed one answers [DesignAnswerResult.Done] with the question as the design's stage holds it after the
+     * answer, read back with [design]. No answer throws [NoAnswerException].
      */
     fun answerDesignQuestion(design: String, question: Long, answer: String, accept: Boolean, place: String = ""): DesignAnswerResult {
         val request = DesignsAnswerRequest.newBuilder()
@@ -1434,7 +1539,7 @@ class OrreryClient(
             .setPlace(place)
             .build()
         try {
-            call(write = true) { standard.designs.answer(request, CLIENT_HEADERS) }
+            sendAwaitingFinal(ClientMessageProto.newBuilder().setDesignAnswer(request).build())
         } catch (e: OrreryCallException) {
             if (e.code in DESIGN_REFUSED) return DesignAnswerResult.Refused(e.message.orEmpty())
             throw e
@@ -1446,9 +1551,11 @@ class OrreryClient(
 
     /**
      * Says [words] in the thread of the open question [question] of [design], at [place] ("design", "contract" or
-     * "phone"), as Designs.Say does: the words are not an answer, so the question stays open, and the design's working
-     * conversation is told. A refused say, such as one on a settled question, answers [DesignSayResult.Refused] with the
-     * server's reason; a landed one answers [DesignSayResult.Done] with the thread's line as the server stored it.
+     * "phone"), as an inbox message that waits for its final receipt. The words are not an answer, so the question stays
+     * open, and the design's working conversation is told. A refused say, such as one on a settled question, answers
+     * [DesignSayResult.Refused] with the receipt's reason. A landed one answers [DesignSayResult.Done] with the thread's
+     * line as the server stored it, read back with [design]: the newest line of the design's log that is a said line
+     * naming the question, with the same words and place. No answer throws [NoAnswerException].
      */
     fun sayInDesignQuestion(design: String, question: Long, words: String, place: String): DesignSayResult {
         val request = DesignsSayRequest.newBuilder()
@@ -1457,13 +1564,25 @@ class OrreryClient(
             .setWords(words)
             .setPlace(place)
             .build()
-        val response = try {
-            call(write = true) { standard.designs.say(request, CLIENT_HEADERS) }
+        try {
+            sendAwaitingFinal(ClientMessageProto.newBuilder().setDesignSay(request).build())
         } catch (e: OrreryCallException) {
             if (e.code in DESIGN_REFUSED) return DesignSayResult.Refused(e.message.orEmpty())
             throw e
         }
-        return DesignSayResult.Done(response.line.toDesignLogRow())
+        val line = this.design(design)?.log
+            ?.lastOrNull { it.what == SAID_LINE && "Q$question" in it.ids && it.words == words && it.place == place }
+            ?: throw IOException("design $design holds no said line of Q$question after its say")
+        return DesignSayResult.Done(line)
+    }
+
+    /**
+     * Sends [message] through Inbox.Send and waits for its final receipt, as [Receipts.awaitFinal] does: a failed message
+     * throws the failure its receipt names, and a message with no answer throws [NoAnswerException].
+     */
+    private fun sendAwaitingFinal(message: ClientMessageProto) {
+        val sent = receipts.send(message)
+        runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
     }
 
     /**
@@ -1608,7 +1727,7 @@ class OrreryClient(
                 onDelta(toDelta(message))
             }
         } catch (e: ConnectException) {
-            throw failure(e, write = false)
+            throw refused(failure(e, write = false))
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { responses.cancel() }
         }
@@ -1719,8 +1838,9 @@ class OrreryClient(
 
     /**
      * Answers the open decision [decision] of the contract [id] with [answer], or with the decision's recommendation when
-     * [accept] is set, as the owner through Contracts.Answer. The answer is the contract as it stands after it. A refused
-     * answer, such as one to a decision already answered, answers [ContractCallResult.Refused] with the server's reason.
+     * [accept] is set, as the owner: a contract_answer message through Inbox.Send, which waits for its final receipt. A
+     * delivered answer reads the contract back, which is the contract as it stands after it. A refused answer, such as
+     * one to a decision already answered, answers [ContractCallResult.Refused] with the receipt's reason.
      */
     fun answerContractDecision(id: String, decision: String, answer: String, accept: Boolean): ContractCallResult {
         val request = ContractsAnswerRequest.newBuilder()
@@ -1729,7 +1849,12 @@ class OrreryClient(
             .setAnswer(if (accept) "" else answer)
             .setAccept(accept)
             .build()
-        return contractCall { call(write = true) { standard.contracts.answer(request, CLIENT_HEADERS) }.contract }
+        val message = ClientMessageProto.newBuilder().setContractAnswer(request).build()
+        return contractAnswerCall {
+            answerThroughInbox(message)
+            // A contract with no record once its answer is delivered is refused as the server refuses a missing contract.
+            contract(id)?.contract ?: throw OrreryCallException(Code.NOT_FOUND, "no contract $id")
+        }
     }
 
     /**
@@ -1898,24 +2023,41 @@ class OrreryClient(
         }
     }
 
-    /** Sends [text] to the pane. True when the answer says it was queued in the host's inbox to land, not sent now. */
-    fun sendText(paneId: String, host: String, text: String): Boolean {
-        val request = textRequest(paneId, host, text)
-        return call(write = true) { standard.panes.sendText(request, CLIENT_HEADERS) }.queued
-    }
+    /**
+     * Sends [text] to the pane as a send_text message through Inbox.Send, under [id] when one is given, as
+     * [Receipts.send] names it otherwise. Answers the Send's receipt: its id, and whether it is queued in the host's
+     * inbox to land. A failed receipt throws the [OrreryCallException] it names, and no answer throws [NoAnswerException].
+     */
+    fun sendText(paneId: String, host: String, text: String, id: String? = null): MessageReceipt =
+        sendPaneText(paneId, host, text, id)
+
+    /** Sends the same message as [sendText], and answers its receipt and fails as [sendText] does. */
+    fun sendComposed(paneId: String, host: String, text: String, id: String? = null): MessageReceipt =
+        sendPaneText(paneId, host, text, id)
+
+    /** The id a text sent to the pane now goes as ([Receipts.idFor]), named before the send so it can be held by it. */
+    fun paneTextId(paneId: String, host: String, text: String): String =
+        receipts.idFor(paneTextMessage(paneId, host, text))
 
     /**
-     * Sends the same request as [sendText], but waits up to [composeReadTimeoutMillis] for the answer.
-     * Throws [OrreryCallException] for an error answer, [NoAnswerException] when the request was
-     * written and no answer came, and the transport's [IOException] when it never reached the server.
-     * Returns the answer's queued flag, as [sendText] does.
+     * Sends a pane text through the receipts. A failed receipt throws the failure it names; no answer throws
+     * [NoAnswerException].
      */
-    fun sendComposed(paneId: String, host: String, text: String): Boolean {
-        val request = textRequest(paneId, host, text)
-        return call(write = true) { compose.panes.sendText(request, CLIENT_HEADERS) }.queued
+    private fun sendPaneText(paneId: String, host: String, text: String, id: String?): MessageReceipt {
+        val receipt = receipts.send(paneTextMessage(paneId, host, text), id)
+        if (receipt.state == ReceiptState.FAILED) throw failure(receipt)
+        return receipt
     }
 
-    /** [KeysResult.Queued] when the answer says the keys were queued in the host's inbox, else [KeysResult.Sent]. */
+    private fun paneTextMessage(paneId: String, host: String, text: String): ClientMessageProto =
+        ClientMessageProto.newBuilder().setSendText(textRequest(paneId, host, text)).build()
+
+    /**
+     * Sends [keys] to the pane as a send_keys inbox message. [KeysResult.Queued] with the message's id when the send's
+     * receipt says the host queued it. Otherwise it waits for the final receipt: [KeysResult.Sent] when it is delivered,
+     * [KeysResult.PromptChanged] when it failed as aborted, and the failed receipt's [OrreryCallException] otherwise.
+     * Throws [NoAnswerException] when no answer or no final receipt comes.
+     */
     fun sendKeys(paneId: String, host: String, keys: List<String>, expectQuestion: String?): KeysResult {
         val request = SendKeysRequest.newBuilder()
             .setPane(paneId)
@@ -1923,9 +2065,11 @@ class OrreryClient(
             .addAllKeys(keys)
             .also { builder -> if (expectQuestion != null) builder.setExpectQuestion(expectQuestion) }
             .build()
+        val sent = receipts.send(ClientMessageProto.newBuilder().setSendKeys(request).build())
+        if (sent.queued) return KeysResult.Queued(messageId = sent.id)
         return try {
-            val answer = call(write = true) { standard.panes.sendKeys(request, CLIENT_HEADERS) }
-            if (answer.queued) KeysResult.Queued else KeysResult.Sent
+            runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
+            KeysResult.Sent
         } catch (e: OrreryCallException) {
             if (e.code == Code.ABORTED) KeysResult.PromptChanged else throw e
         }
@@ -1947,12 +2091,16 @@ class OrreryClient(
     }
 
     /**
-     * Sends [text] to a headless session as a prompt named [promptId], and waits up to
-     * [composeReadTimeoutMillis] for the answer. Failures are as for [sendComposed].
+     * Sends [text] to a headless session as a Say inbox message whose id is [promptId], the prompt id the session records.
+     * It answers the send's receipt as [sendText] does: true when the answer says it was queued in the host's inbox to
+     * land, not sent now. A failed receipt throws the failure it names, and no answer throws [NoAnswerException]. The
+     * final receipt is not waited for; a caller watches the receipts the message gets after it.
      */
-    fun say(sessionId: String, text: String, promptId: String) {
+    fun say(sessionId: String, text: String, promptId: String): Boolean {
         val request = SayRequest.newBuilder().setId(sessionId).setText(text).setPromptId(promptId).build()
-        call(write = true) { compose.control.say(request, CLIENT_HEADERS) }
+        val receipt = receipts.send(ClientMessageProto.newBuilder().setSay(request).build(), id = promptId)
+        if (receipt.state == ReceiptState.FAILED) throw failure(receipt)
+        return receipt.queued
     }
 
     /**
@@ -1965,10 +2113,15 @@ class OrreryClient(
         return call(write = true) { compose.control.start(request, CLIENT_HEADERS) }.id
     }
 
-    /** Answers the open request [requestId] of a headless session with [answer]. */
+    /**
+     * Answers the open request [requestId] of a headless session with [answer], as an answer inbox message. Returns when
+     * the answer is delivered. Throws the failed receipt's [OrreryCallException] when it failed, and [NoAnswerException]
+     * when no answer or no final receipt comes.
+     */
     fun answer(sessionId: String, requestId: String, answer: String) {
         val request = AnswerRequest.newBuilder().setId(sessionId).setRequestId(requestId).setAnswer(answer).build()
-        call(write = true) { standard.control.answer(request, CLIENT_HEADERS) }
+        val sent = receipts.send(ClientMessageProto.newBuilder().setAnswer(request).build())
+        runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
     }
 
     /**
@@ -2216,18 +2369,42 @@ class OrreryClient(
     /**
      * Records [text] as the owner's answer on the orreryd epic [epicId], tied to the question [questionId] names with
      * the choice [choice] (a declared choice's id, or 'other' by default), or as a note with no choice when
-     * [questionId] is empty. A refused answer answers [StepCallResult.Refused].
+     * [questionId] is empty. The answer is an epic_answer message through Inbox.Send, which waits for its final receipt.
+     * A refused answer answers [StepCallResult.Refused] with the receipt's reason.
+     *
+     * The answer's decision id is new for each answer, so orreryd takes each as a decision. An answer with no answer
+     * throws [NoAnswerException] and keeps its decision id: the next call with the same epic, question, choice as sent
+     * and text carries that id, so the repeat is the same decision and goes as the first send. Any other answer
+     * forgets it.
      */
     fun answerEpic(epicId: String, questionId: String, text: String, choice: String = CHOICE_OTHER): StepCallResult {
-        // The decision id is the caller's, and orreryd refuses an empty one. A fresh id makes each answer a decision.
+        val sentChoice = if (questionId.isEmpty()) "" else choice
+        val key = EpicAnswerKey(epicId, questionId, sentChoice, text)
+        // orreryd refuses an empty decision id. A repeat of an answer that got no answer reuses its id; else it is new.
+        val decisionId = synchronized(keptEpicAnswers) { keptEpicAnswers[key] } ?: UUID.randomUUID().toString()
         val request = EpicsAnswerRequest.newBuilder()
             .setEpicId(epicId)
-            .setId(UUID.randomUUID().toString())
+            .setId(decisionId)
             .setText(text)
             .setQuestion(questionId)
-            .setChoice(if (questionId.isEmpty()) "" else choice)
+            .setChoice(sentChoice)
             .build()
-        return stepCall { call(write = true) { standard.epics.answer(request, CLIENT_HEADERS) } }
+        val message = ClientMessageProto.newBuilder().setEpicAnswer(request).build()
+        val result = try {
+            stepCall { answerThroughInbox(message) }
+        } catch (e: NoAnswerException) {
+            synchronized(keptEpicAnswers) { keptEpicAnswers[key] = decisionId }
+            throw e
+        } catch (e: OrreryCallException) {
+            forgetEpicAnswer(key)
+            throw e
+        }
+        forgetEpicAnswer(key)
+        return result
+    }
+
+    private fun forgetEpicAnswer(key: EpicAnswerKey) {
+        synchronized(keptEpicAnswers) { keptEpicAnswers.remove(key) }
     }
 
     /**
@@ -3033,6 +3210,7 @@ class OrreryClient(
             designWhat = design.what,
             designIds = design.idsList.toList(),
             parent = parent,
+            message = message,
         )
 
     private fun StepFactsProto.toStepFacts(): StepFacts =
@@ -3134,6 +3312,161 @@ class OrreryClient(
             text = text,
         )
 
+    /** Records the device this client names with the server, with its push endpoint, or "" for none. */
+    fun registerDevice(push: String) {
+        val named = namedDevice()
+        val request = DevicesRegisterRequest.newBuilder()
+            .setId(named.id)
+            .setKind(DeviceKind.DEVICE_KIND_ANDROID)
+            .setName(named.name)
+            .setPush(push)
+            .build()
+        // Not [call]: a refusal of this Register starts no Register of its own.
+        when (val response = runBlocking { standard.devices.register(request, CLIENT_HEADERS) }) {
+            is ResponseMessage.Success -> Unit
+            is ResponseMessage.Failure -> throw failure(response.cause, write = true)
+        }
+    }
+
+    /** Sends [message] as an inbox message, and returns its receipt in the state it had reached when the server answered. */
+    fun sendInboxMessage(message: ClientMessageProto): MessageReceipt {
+        val request = InboxSendRequest.newBuilder().setMessage(message).build()
+        return call(write = true) { standard.inbox.send(request, CLIENT_HEADERS) }.receipt.toMessageReceipt()
+    }
+
+    /**
+     * The inbox items after [after], as a stream in sequence order. The stream sends a keepalive when no item waits, and
+     * ends when the device or the server goes; a failure is thrown as a call's failure is.
+     */
+    fun takeInbox(after: Long): Flow<InboxItem> {
+        val request = InboxTakeRequest.newBuilder().setAfter(after).build()
+        return serverFlow({ streaming.inbox.take(CLIENT_HEADERS) }, request) { it.toInboxItem() }
+    }
+
+    /** Acks the inbox items through [through], and the place the device has read each conversation to. */
+    fun ackInbox(through: Long, conversations: List<ConversationAck>) {
+        val request = InboxAckRequest.newBuilder()
+            .setThrough(through)
+            .addAllConversations(conversations.map { it.toConversationAckProto() })
+            .build()
+        call(write = true) { standard.inbox.ack(request, CLIENT_HEADERS) }
+    }
+
+    /** The events with a seq after [after], as a stream in seq order, until the server or this client goes. */
+    fun watchEvents(after: Long): Flow<OrreryEvent> = watchMessages(after).map { it.toOrreryEvent() }
+
+    /** The messages of Events.Watch after [after], whole, so a reader sees each event's payload, not only its case. */
+    internal fun watchMessages(after: Long): Flow<WatchResponse> {
+        val request = WatchRequest.newBuilder().setAfter(after).build()
+        return serverFlow({ streaming.events.watch(CLIENT_HEADERS) }, request) { it }
+    }
+
+    /** Reports how long ago the device's newest input was, by its own clock, and whether the app is in the foreground. */
+    fun reportPresence(inputAgeMillis: Long, foreground: Boolean) {
+        val request = PresenceReportRequest.newBuilder()
+            .setInputAgeMs(inputAgeMillis)
+            .setForeground(foreground)
+            .build()
+        call(write = true) { standard.presence.report(request, CLIENT_HEADERS) }
+    }
+
+    /** The newest event seq the tracked sessions reflect, from Sessions.List; 0 when the server has no session list. */
+    fun sessionsSeq(): Long {
+        val response = try {
+            call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }
+        } catch (e: OrreryCallException) {
+            if (e.code in ABSENT_LIST) return 0L else throw e
+        }
+        return response.seq
+    }
+
+    /** The device this client names, for the calls that name one: a client without a device has none to name. */
+    private fun namedDevice(): ClientDevice = checkNotNull(device) { "this client names no device" }
+
+    /** This request with the X-Orrery-Device header of the device this client names, or unchanged when it names none. */
+    private fun Request.withDeviceHeader(): Request =
+        device?.let { newBuilder().header(DEVICE_HEADER, it.id).build() } ?: this
+
+    /**
+     * Opens the server stream [open], sends it [request], and emits each message as [toItem] maps it, in order. The stream
+     * closes with the flow, and a failure is thrown as a call's failure is.
+     */
+    private fun <Req : Any, Resp : Any, T : Any> serverFlow(
+        open: suspend () -> ServerOnlyStreamInterface<Req, Resp>,
+        request: Req,
+        toItem: (Resp) -> T,
+    ): Flow<T> = flow {
+        val stream = open()
+        val responses = stream.responseChannel()
+        // The finally also covers the send, so a cancel or a failure while the request is sent closes the stream.
+        try {
+            withContext(Dispatchers.IO) { stream.sendAndClose(request) }.onFailure {
+                throw if (it is IllegalStateException) closedFailure(responses) else streamFailure(it)
+            }
+            for (message in responses) {
+                emit(toItem(message))
+            }
+        } catch (e: ConnectException) {
+            throw failure(e, write = false)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { responses.cancel() }
+        }
+    }
+
+    private fun InboxTakeResponseProto.toInboxItem(): InboxItem =
+        InboxItem(
+            seq = seq,
+            entry = when (itemCase) {
+                InboxTakeResponseProto.ItemCase.ALERT -> InboxEntry.Alert(alert.toInboxAlert())
+                InboxTakeResponseProto.ItemCase.CLEARED ->
+                    InboxEntry.Cleared(id = cleared.id, reason = cleared.reason, seen = cleared.seen)
+                InboxTakeResponseProto.ItemCase.RECEIPT -> InboxEntry.Receipt(receipt.toMessageReceipt())
+                InboxTakeResponseProto.ItemCase.NONE, InboxTakeResponseProto.ItemCase.ITEM_NOT_SET -> InboxEntry.Keepalive
+            },
+        )
+
+    private fun AlertProto.toInboxAlert(): InboxAlert =
+        InboxAlert(
+            id = id,
+            key = key,
+            state = state,
+            title = title,
+            body = body,
+            block = block,
+            message = message,
+            time = time,
+            quiet = quiet,
+            seen = seen,
+        )
+
+    private fun MessageReceiptProto.toMessageReceipt(): MessageReceipt =
+        MessageReceipt(
+            id = id,
+            state = state.toReceiptState(),
+            code = code,
+            reason = reason,
+            queued = queued,
+        )
+
+    private fun ReceiptStateProto.toReceiptState(): ReceiptState = when (this) {
+        ReceiptStateProto.RECEIPT_STATE_SENT -> ReceiptState.SENT
+        ReceiptStateProto.RECEIPT_STATE_DELIVERED -> ReceiptState.DELIVERED
+        ReceiptStateProto.RECEIPT_STATE_FAILED -> ReceiptState.FAILED
+        else -> ReceiptState.UNSPECIFIED
+    }
+
+    private fun ConversationAck.toConversationAckProto(): ConversationAckProto =
+        ConversationAckProto.newBuilder()
+            .setPane(pane)
+            .setHost(host)
+            .setSession(session)
+            .setTranscript(transcript)
+            .setSeq(seq)
+            .build()
+
+    private fun WatchResponse.toOrreryEvent(): OrreryEvent =
+        OrreryEvent(seq = seq, sessionId = sessionId, payload = eventCase)
+
     /**
      * Runs one Connect call and returns its message, or throws the exception its failure describes.
      * A tier that cannot be built, because the saved address is not a usable http or https URL, throws
@@ -3142,8 +3475,27 @@ class OrreryClient(
     private fun <T> call(write: Boolean, rpc: suspend () -> ResponseMessage<T>): T =
         when (val response = runBlocking { rpc() }) {
             is ResponseMessage.Success -> response.message
-            is ResponseMessage.Failure -> throw failure(response.cause, write)
+            is ResponseMessage.Failure -> throw refused(failure(response.cause, write))
         }
+
+    /**
+     * The failure a call ends with. A refusal as unregistered registers the device once before it is surfaced: the call
+     * is not retried, and the refusal is the failure the caller sees.
+     */
+    private fun refused(error: IOException): IOException {
+        if (error is OrreryCallException && error.code == UNREGISTERED) registerAfterRefusal()
+        return error
+    }
+
+    /** Registers the device this client names, after a refusal as unregistered. A Register that fails shows nothing here. */
+    private fun registerAfterRefusal() {
+        val named = device ?: return
+        try {
+            registerDevice(named.push)
+        } catch (e: IOException) {
+            // The refusal the call ends with stands; a Register that fails changes nothing the caller sees.
+        }
+    }
 
     /**
      * The exception for a failed call. A transport failure is the IOException itself, except that a
@@ -3160,7 +3512,7 @@ class OrreryClient(
 
     /** The failure a stream's send raised, as a call's failure is: a server answer, or the transport's IOException. */
     private fun streamFailure(error: Throwable): Throwable =
-        if (error is ConnectException) failure(error, write = false) else error
+        if (error is ConnectException) refused(failure(error, write = false)) else error
 
     /**
      * The failure of a send that raised IllegalStateException because its stream was already closed. The stream
@@ -3208,6 +3560,28 @@ class OrreryClient(
         } catch (e: OrreryCallException) {
             if (e.code in CONTRACT_REFUSED) ContractCallResult.Refused(e.message.orEmpty()) else throw e
         }
+
+    /**
+     * The answer of a contract answer that went through Inbox.Send: [ContractCallResult.Done] with the contract [read]
+     * gives, and [ContractCallResult.Refused] when the call failed with one of [CONTRACT_REFUSED], with its reason. Any
+     * other failure is thrown as [call] throws it.
+     */
+    private inline fun contractAnswerCall(read: () -> ContractRow): ContractCallResult =
+        try {
+            ContractCallResult.Done(read())
+        } catch (e: OrreryCallException) {
+            if (e.code in CONTRACT_REFUSED) ContractCallResult.Refused(e.message.orEmpty()) else throw e
+        }
+
+    /**
+     * Sends [message] through Inbox.Send and waits for its final receipt, on the standard tier's read timeout. A delivered
+     * message returns; a failed one throws the [OrreryCallException] its receipt names, with the receipt's reason, and no
+     * answer throws [NoAnswerException].
+     */
+    private fun answerThroughInbox(message: ClientMessageProto) {
+        val sent = receipts.send(message)
+        runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
+    }
 
     /**
      * The answer of an account or route write: [LlmWrite.Done] with the answer, [LlmWrite.Refused] when the server

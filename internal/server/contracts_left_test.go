@@ -91,9 +91,8 @@ func TestContractRecordsLeftServeGetWalksAsTheOwnerSettlesIt(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("WriteContractRow R2: %v", err)
 	}
-	handler := designsAnswerHandler(t, store.NewReader(path), serveStageEngine(t, st))
-	contracts := contractsClient(t, handler)
-	designs := designsClient(t, handler)
+	stages := serveStageEngine(t, st)
+	contracts := contractsClient(t, designsAnswerHandler(t, store.NewReader(path), stages))
 	get := func() *orreryv1.ContractsGetResponse {
 		t.Helper()
 		got, err := contracts.Get(ctx, connect.NewRequest(&orreryv1.ContractsGetRequest{Id: contractIDL}))
@@ -111,8 +110,9 @@ func TestContractRecordsLeftServeGetWalksAsTheOwnerSettlesIt(t *testing.T) {
 		serveLeftOf(store.LeftNotShown, "S2"),
 	}, nil)
 
-	if _, err := designs.Answer(ctx, connect.NewRequest(&orreryv1.DesignsAnswerRequest{
+	if _, err := stages.Answer(ctx, connect.NewRequest(&enginev1.StageAnswerRequest{
 		Design: leftDesign, Question: 1, Answer: "Synthetic option one.",
+		Maker: &enginev1.StageMaker{Kind: store.StageMakerOwnerServe},
 	})); err != nil {
 		t.Fatalf("Answer: %v", err)
 	}

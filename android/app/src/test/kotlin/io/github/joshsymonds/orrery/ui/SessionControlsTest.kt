@@ -7,11 +7,16 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
@@ -27,11 +32,26 @@ private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
 private const val REQUEST_ID = "synthetic-request"
 private const val QUESTION = "Pick a synthetic option?"
 private const val OPTION_ONE = "Synthetic one"
-private const val ANSWER_PATH = "/orrery.v1.Control/Answer"
 private const val NOW = 1_700_000_000L
 private const val UNANSWERABLE = "This question cannot be answered from here. Reply in words below."
 private const val REFUSED_NOTE =
-    "Not answered: the question changed before your answer arrived. This is what it asks now."
+    "Not answered: the question changed before your answer arrived. This is what it asks now. synthetic refusal."
+
+/** The device the client names, so its answers go as inbox messages. */
+private val device = object : ClientDevice {
+    override val id = "example-device"
+    override val name = "example phone"
+    override fun nextDeviceSeq(): Long = 1L
+}
+
+/** The receipt the server answers [message] with, failed with [code] and [reason]. */
+private fun failedReceipt(message: ClientMessage, code: String, reason: String): MessageReceiptProto =
+    MessageReceiptProto.newBuilder()
+        .setId(message.id)
+        .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
+        .setCode(code)
+        .setReason(reason)
+        .build()
 
 // A headless session's Ask in the AskHost that answers it: a request with no options is not answerable from the phone,
 // and an answer the server refuses as invalid is refused with the Ask's note and no refresh.
@@ -61,7 +81,9 @@ class SessionControlsTest {
 
     @Test
     fun invalidArgumentAnswerLeavesTheAskWithItsNoteAndDoesNotRefresh() {
-        server.fail(ANSWER_PATH, Code.INVALID_ARGUMENT, "synthetic refusal")
+        FakeInbox(server).answerSends { message ->
+            failedReceipt(message, Code.INVALID_ARGUMENT.codeName, "synthetic refusal")
+        }
         val refreshes = AtomicInteger()
         setAsk(listOf(OPTION_ONE)) { refreshes.incrementAndGet() }
 
@@ -77,7 +99,7 @@ class SessionControlsTest {
     }
 
     private fun setAsk(options: List<String>, onRefresh: () -> Unit) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         val model = sessionAsk(pane(), SessionRequest(id = REQUEST_ID, kind = "question", question = QUESTION, options = options))
         composeRule.setContent {
             MaterialTheme {

@@ -46,13 +46,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.R
+import io.github.joshsymonds.orrery.api.MessageReceipt
 import io.github.joshsymonds.orrery.api.NoAnswerException
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.ReceiptState
+import io.github.joshsymonds.orrery.api.failure as receiptFailure
 import io.github.joshsymonds.orrery.push.KeptReplies
 import io.github.joshsymonds.orrery.push.KeptReply
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -91,11 +96,17 @@ private sealed interface SendFailure {
 }
 
 /**
- * How a send came to an end: the server took the draft, [Landed] with [queued] when it holds the message in the host's
- * inbox, or it did not, and [Failed] with why.
+ * What the server made of a dock send: the id of the message it took and whether it was queued, which holds the message
+ * in the host's inbox to land. An empty [id] names no message, so the dock watches no receipts for it.
+ */
+data class SentMessage(val id: String, val queued: Boolean)
+
+/**
+ * How a send came to an end: the server took the draft, [Landed] with what it made of the message and, for a message
+ * with an id, the receipts that message gets after the send, or it did not, and [Failed] with why.
  */
 private sealed interface SendOutcome {
-    data class Landed(val queued: Boolean) : SendOutcome
+    data class Landed(val sent: SentMessage, val later: Flow<MessageReceipt>?) : SendOutcome
 
     data class Failed(val failure: SendFailure) : SendOutcome
 }
@@ -216,11 +227,16 @@ fun JoinKeptReplies(draft: DockDraft, host: String, kind: String, id: String) {
  * then scrolls inside itself, keeping the cursor's line in view from the first character of a new
  * line. [hint] shows in the empty field. [onDraftPresent] hears whether the draft has any text,
  * each time that changes. [onSend] hears each tap on Send, before the request goes out. [send]
- * takes the whole draft off the main thread and answers whether the server queued it; it defaults to posting the draft
- * to [paneId] on [paneHost]. A landed send also lets go of the kept shade replies the draft held when Send was tapped,
- * and one that was queued says 'queued' under the field. A throw of [IOException] keeps the draft and shows the failure
- * label, as a failed post does; a refusal with code UNAVAILABLE keeps the draft and shows the server's message as
- * 'Not sent: ...'.
+ * takes the whole draft off the main thread and answers what the server made of it: the id of the message and whether
+ * it was queued. It defaults to sending the draft to [paneId] on [paneHost] as an inbox message, and answers its
+ * receipt. A draft whose text is exactly one held kept reply's text goes through [sendWithId] under that reply's id, and
+ * any other draft goes through [send], which names its own id. A landed send also lets go of the kept shade replies the
+ * draft held when Send was tapped, and one that was queued says 'queued' under the field. While the field is on screen,
+ * a send with an id watches the receipts that message gets after it: a later failed receipt puts the sent text back in
+ * the draft after any text typed since, clears 'queued' and says 'Not sent'
+ * as a refused send does; a delivered receipt changes nothing. A throw of [IOException] keeps the draft and shows the
+ * failure label, as a failed post does; a refusal with code UNAVAILABLE keeps the draft and shows the server's message
+ * as 'Not sent: ...'.
  */
 @Composable
 fun DockBox(
@@ -235,16 +251,21 @@ fun DockBox(
     onDraftPresent: (Boolean) -> Unit = {},
     status: (@Composable () -> Unit)? = null,
     onSend: () -> Unit = {},
-    send: (String) -> Boolean = { text -> client.sendComposed(paneId, paneHost, text) },
+    send: (String) -> SentMessage = { text ->
+        val receipt = client.sendComposed(paneId, paneHost, text)
+        SentMessage(id = receipt.id, queued = receipt.queued)
+    },
+    sendWithId: (String, String) -> SentMessage = { text, _ -> send(text) },
 ) {
     key(paneId) {
-        DockField(draft, edge, modifier, maxFieldHeight, hint, onDraftPresent, status, onSend, send)
+        DockField(draft, client, edge, modifier, maxFieldHeight, hint, onDraftPresent, status, onSend, send, sendWithId)
     }
 }
 
 @Composable
 private fun DockField(
     draft: DockDraft,
+    client: OrreryClient,
     edge: ComposeEdge,
     modifier: Modifier,
     maxFieldHeight: Dp,
@@ -252,7 +273,8 @@ private fun DockField(
     onDraftPresent: (Boolean) -> Unit,
     status: (@Composable () -> Unit)?,
     onSend: () -> Unit,
-    send: (String) -> Boolean,
+    send: (String) -> SentMessage,
+    sendWithId: (String, String) -> SentMessage,
 ) {
     var sending by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<SendFailure?>(null) }
@@ -366,6 +388,9 @@ private fun DockField(
                 onClick = {
                     val text = draft.text
                     val sentHeld = draft.heldNow()
+                    // A draft whose text is exactly one held kept reply's text goes as that reply's id; any other
+                    // draft goes through send, which names its own id.
+                    val keptId = sentHeld.singleOrNull { it.text == text }?.id
                     onSend()
                     sending = true
                     failure = null
@@ -373,7 +398,10 @@ private fun DockField(
                     scope.launch {
                         val outcome = withContext(Dispatchers.IO) {
                             try {
-                                SendOutcome.Landed(queued = send(text))
+                                val sent = if (keptId == null) send(text) else sendWithId(text, keptId)
+                                // Taken now, so the watch hears only the receipts the message gets after this send.
+                                val later = if (sent.id.isEmpty()) null else client.receipts.laterReceipts(sent.id)
+                                SendOutcome.Landed(sent, later)
                             } catch (error: NoAnswerException) {
                                 SendOutcome.Failed(SendFailure.NoAnswer)
                             } catch (error: OrreryCallException) {
@@ -386,7 +414,15 @@ private fun DockField(
                         when (outcome) {
                             is SendOutcome.Landed -> {
                                 draft.landed(text, sentHeld)
-                                queued = outcome.queued
+                                queued = outcome.sent.queued
+                                val final = outcome.later?.first {
+                                    it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED
+                                } ?: return@launch
+                                if (final.state == ReceiptState.FAILED) {
+                                    draft.append(listOf(text))
+                                    queued = false
+                                    failure = SendFailure.NotSent(refusalNote(receiptFailure(final)))
+                                }
                             }
                             is SendOutcome.Failed -> failure = outcome.failure
                         }

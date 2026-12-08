@@ -19,11 +19,13 @@ class PushRegistration(
     private val sleep: (millis: Long) -> Unit = { Thread.sleep(it) },
 ) {
     fun register(endpoint: String, p256dh: String, auth: String) {
+        // The phone holds this endpoint from now on, so a Register of the device names it.
+        settings.device.push = endpoint
         var delayMillis = INITIAL_DELAY_MS
         while (true) {
             val address = settings.serverUrl
             try {
-                OrreryClient(address).registerPush(endpoint, p256dh, auth)
+                OrreryClient(address, device = settings.device).registerPush(endpoint, p256dh, auth)
                 preferences.registeredAddress = address
                 return
             } catch (e: IOException) {

@@ -3679,6 +3679,11 @@ func TestOrrerydPushesEncryptedNotifications(t *testing.T) {
 
 	session.appendTranscript(t, assistantTextLine(t, exampleLastMessage))
 	session.setStatus(t, paneregistry.StatusIdle, "")
+	// The done alert supersedes the waiting alert of the same pane, so the phone first gets that alert's clear, sent
+	// before the done push.
+	if cleared := nextNote(t, endpoint); cleared["kind"] != "clear" || cleared["pane"] != pane {
+		t.Fatalf("notification %v, want the clear of the superseded waiting alert for pane %s", cleared, pane)
+	}
 	assertPushed(t, endpoint, pane, protocol.StateDone)
 
 	// orreryd awaits every notification before it exits, so a request still queued after the stop is an extra one.

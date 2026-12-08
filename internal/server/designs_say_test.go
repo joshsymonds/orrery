@@ -4,7 +4,6 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,71 +66,6 @@ func serveSayStageEngine(t *testing.T, st *store.Store, clock *sayClock) enginev
 	return enginev1connect.NewStageClient(http.DefaultClient, "http://"+ln.Addr().String())
 }
 
-func TestStageQuestionThreadAsksBackServeSayStoresOwnerLineAndRaisesDesignEvent(t *testing.T) {
-	t.Parallel()
-	st, path := openContractStore(t)
-	seedDesignQuestion(t, st)
-	seedContractSession(t, st, designSession)
-	clock := &sayClock{}
-	clock.set(sayTime)
-	client := designsClient(t, designsAnswerHandler(t, store.NewReader(path), serveSayStageEngine(t, st, clock)))
-
-	reply, err := client.Say(t.Context(), connect.NewRequest(&orreryv1.DesignsSayRequest{
-		Design: designAnswerDesign, Question: 1, Words: sayWords, Place: store.PlacePhone,
-	}))
-	if err != nil {
-		t.Fatalf("Say: %v", err)
-	}
-	want := &orreryv1.DesignLogLine{
-		Seq: 1, Time: sayTime, Maker: &orreryv1.RecordMaker{Kind: store.LogMakerOwner}, What: "said",
-		Ids: []string{"Q1"}, Words: sayWords, Place: store.PlacePhone,
-	}
-	if !proto.Equal(reply.Msg.GetLine(), want) {
-		t.Fatalf("Say line = %v, want %v", reply.Msg.GetLine(), want)
-	}
-
-	stored, err := st.DesignQuestions(t.Context(), designAnswerDesign)
-	if err != nil {
-		t.Fatalf("DesignQuestions: %v", err)
-	}
-	if len(stored) != 1 || !stored[0].Answered.IsZero() || stored[0].Answer != "" {
-		t.Fatalf("stored questions = %+v, want the question still open", stored)
-	}
-
-	events, err := st.DesignEvents(t.Context())
-	if err != nil {
-		t.Fatalf("DesignEvents: %v", err)
-	}
-	if len(events) != 1 || events[0].ID != store.DesignLineEvent(designAnswerDesign, 1) ||
-		events[0].Recipient.ID != designSession || events[0].Line.What != "said" {
-		t.Fatalf("design events = %+v, want the said line owed to the working conversation %s", events, designSession)
-	}
-}
-
-func TestStageQuestionThreadAsksBackServeSayRefusedOnSettledQuestion(t *testing.T) {
-	t.Parallel()
-	st, path := openContractStore(t)
-	seedDesignQuestion(t, st)
-	clock := &sayClock{}
-	clock.set(sayTime)
-	client := designsClient(t, designsAnswerHandler(t, store.NewReader(path), serveSayStageEngine(t, st, clock)))
-	if _, err := client.Answer(t.Context(), connect.NewRequest(&orreryv1.DesignsAnswerRequest{
-		Design: designAnswerDesign, Question: 1, Answer: "Keep the scout",
-	})); err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	_, err := client.Say(t.Context(), connect.NewRequest(&orreryv1.DesignsSayRequest{
-		Design: designAnswerDesign, Question: 1, Words: sayWords,
-	}))
-	if code := connect.CodeOf(err); code != connect.CodeFailedPrecondition {
-		t.Fatalf("Say code = %v, want %v (err %v)", code, connect.CodeFailedPrecondition, err)
-	}
-	if !strings.Contains(err.Error(), "Q1 is settled") {
-		t.Fatalf("Say error = %v, want it to say Q1 is settled", err)
-	}
-}
-
 func TestStageQuestionThreadAsksBackServeGetServesThreadInOrder(t *testing.T) {
 	t.Parallel()
 	st, path := openContractStore(t)
@@ -142,7 +76,7 @@ func TestStageQuestionThreadAsksBackServeGetServesThreadInOrder(t *testing.T) {
 	client := designsClient(t, designsAnswerHandler(t, store.NewReader(path), stages))
 
 	clock.set(sayTime)
-	if _, err := client.Say(t.Context(), connect.NewRequest(&orreryv1.DesignsSayRequest{
+	if _, err := stages.Say(t.Context(), connect.NewRequest(&enginev1.StageSayRequest{
 		Design: designAnswerDesign, Question: 1, Words: sayWords,
 	})); err != nil {
 		t.Fatalf("first Say: %v", err)
@@ -156,7 +90,7 @@ func TestStageQuestionThreadAsksBackServeGetServesThreadInOrder(t *testing.T) {
 		t.Fatalf("Reply: %v", err)
 	}
 	clock.set(sayTime + 120)
-	if _, err := client.Say(t.Context(), connect.NewRequest(&orreryv1.DesignsSayRequest{
+	if _, err := stages.Say(t.Context(), connect.NewRequest(&enginev1.StageSayRequest{
 		Design: designAnswerDesign, Question: 1, Words: sayAgain,
 	})); err != nil {
 		t.Fatalf("second Say: %v", err)

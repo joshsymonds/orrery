@@ -557,4 +557,35 @@ class ConversationModelTest {
 
         assertEquals(alone.single(), behindGroup.last())
     }
+
+    /** A prompt item of [text] that carries the id of the message that sent it, or none when [message] is empty. */
+    private fun promptItem(text: String, message: String = "") =
+        ConversationItem(kind = "prompt", time = 0L, text = text, tool = "", input = "", id = "", error = false, message = message)
+
+    @Test
+    fun aMessageWithAnIdIsHeldOnceAPromptCarriesThatIdWhateverItsText() {
+        val sent = listOf(SentText("synthetic draft", after = null, messageId = "synthetic-message"))
+
+        val unsent = unsentTexts(sent, listOf(promptItem("synthetic other", message = "synthetic-message")), queued = emptyList())
+
+        assertEquals(emptyList<SentText>(), unsent)
+    }
+
+    @Test
+    fun aMessageWithAnIdIsNotHeldByAPromptWithAnotherIdOfTheSameText() {
+        val sent = listOf(SentText("synthetic draft", after = null, messageId = "synthetic-message"))
+
+        val unsent = unsentTexts(sent, listOf(promptItem("synthetic draft", message = "other-message")), queued = emptyList())
+
+        assertEquals(sent, unsent)
+    }
+
+    @Test
+    fun aMessageWithAnIdIsHeldByAPromptWithNoIdOfItsTextAfterItsSend() {
+        val sent = listOf(SentText("synthetic draft", after = null, messageId = "synthetic-message"))
+
+        val unsent = unsentTexts(sent, listOf(promptItem("synthetic draft")), queued = emptyList())
+
+        assertEquals(emptyList<SentText>(), unsent)
+    }
 }

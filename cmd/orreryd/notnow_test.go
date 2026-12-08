@@ -1,13 +1,11 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
@@ -15,7 +13,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -32,49 +29,10 @@ const (
 	notNowLater = notNowClock + 60
 )
 
-// seenPhone is the phone of the NotNow tests. It sends each push as sinks does, and records the key of each Seen.
-type seenPhone struct {
-	sinks *paneSinks
-	mu    sync.Mutex
-	seen  []notice.Key
-}
-
-// Notify hands the push to sinks.
-func (p *seenPhone) Notify(
-	ctx context.Context, key notice.Key, build func(context.Context) (push.Notification, error), sent func(),
-) {
-	p.sinks.Notify(ctx, key, build, sent)
-}
-
-// Seen records key.
-func (p *seenPhone) Seen(_ context.Context, key notice.Key, _ int64) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.seen = append(p.seen, key)
-}
-
-// seenKeys returns the keys the phone recorded as seen.
-func (p *seenPhone) seenKeys() []notice.Key {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return slices.Clone(p.seen)
-}
-
-// notNowRelay returns the relay whose router routes notices through sinks as its desk and log, and through phone.
-func notNowRelay(sinks *paneSinks, phone route.PhoneSink) *relay {
-	return newRelay(route.Config{
-		Host:       paneHost,
-		Now:        sinks.Now,
-		After:      sinks.After,
-		Desk:       sinks,
-		Phone:      phone,
-		Subscribed: sinks.Subscribed,
-		Log:        sinks,
-		Logger:     slog.New(slog.DiscardHandler),
-	}, &relay{
-		logger: slog.New(slog.DiscardHandler),
-		reads:  newReadTimes(),
-	})
+// notNowRelay returns the controller's relay the NotNow tests route pane notices through: it raises each notice as an
+// alert in f's inbox, and reads the watch of a pane through its read times.
+func notNowRelay(f *inboxFixture) *relay {
+	return f.routeRelay(f.clock, &relay{logger: slog.New(slog.DiscardHandler), reads: newReadTimes()})
 }
 
 // startNotNowHost starts a --sessions host over st, whose panes are on server and whose notices go to router. Its state
@@ -153,7 +111,8 @@ func TestNotNowPaneQuestionReadsTmux(t *testing.T) {
 }
 
 // TestNotNowPaneEndsPendingNoticeOnDeskAndPhone checks that NotNow on a pane's open question stores its mark and ends the
-// pane's pending notice as seen, on the desk's log and on the phone. BringBack then clears the mark and sends nothing.
+// pane's pending notice as seen: the alert the notice raised is cleared as seen, and the relay is sent its clear.
+// BringBack then clears the mark and raises nothing, and sends nothing.
 func TestNotNowPaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
@@ -161,19 +120,24 @@ func TestNotNowPaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 	setPaneChanged(t, client, pane, notNowChanged)
 	getenv, path := evidenceWiringEnv(t)
 	st := openPaneStore(t, path)
-	sinks := newPaneSinks(notNowClock, true)
-	phone := &seenPhone{sinks: sinks}
-	hub := notNowRelay(sinks, phone)
-	t.Cleanup(hub.router.Close)
+	f := newInboxFixtureAt(t, st, notNowClock)
+	f.subscribe()
+	hub := notNowRelay(f)
 
-	// With web input the notice goes to the desk, where it stays pending until it is seen.
+	// The notice is raised as one alert, queued to each device and published once. The desk posts it as well.
 	transition := controllerTransition(pane, protocol.StateWaiting, filepath.Join(home, paneProject), paneWaitingHook)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
+	key := notice.Key{Pane: pane, Host: paneHost}
+	raised := viewLine(key, notNowClock, route.Inbox, reasonRaised)
 	posts := []deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)}
-	sinks.check(t,
-		[]route.Line{expectedLine(notNowClock, pane, protocol.StateWaiting, route.Desk, reasonAtDesk)},
-		posts, nil)
+	f.clock.check(t, []route.Line{raised}, posts)
+	ids := f.openAlertIDs(store.NoticeHistoryKey(key))
+	if len(ids) != 1 {
+		t.Fatalf("open alerts of the pane = %v, want one", ids)
+	}
+	f.wantQueuedOnce(ids[0])
+	f.wantPublishes(ids[0])
 
 	host := startNotNowHost(t, getenv, server, st, hub.router)
 	req := enginehost.PutOffRequest{
@@ -193,15 +157,13 @@ func TestNotNowPaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 	if got := putOffMarks(t, path); !slices.Equal(got, wantMarks) {
 		t.Errorf("marks after not now = %+v, want %+v", got, wantMarks)
 	}
-	sinks.check(t,
-		[]route.Line{
-			expectedLine(notNowClock, pane, protocol.StateWaiting, route.Desk, reasonAtDesk),
-			expectedLine(notNowClock, pane, protocol.StateWaiting, route.None, reasonSeen),
-		},
-		posts, nil)
-	if got, want := phone.seenKeys(), []notice.Key{{Pane: pane, Host: paneHost}}; !slices.Equal(got, want) {
-		t.Errorf("phone seen keys = %+v, want %+v", got, want)
+	seenLine := viewLine(key, notNowClock, route.None, reasonSeen)
+	f.clock.check(t, []route.Line{raised, seenLine}, posts)
+	cleared, err := st.Alert(ctx, ids[0])
+	if err != nil || cleared.ClearedReason != "seen" {
+		t.Errorf("alert after not now = %+v, %v; want cleared as seen", cleared, err)
 	}
+	f.wantClears(ids[0])
 
 	if err := host.manager.BringBack(ctx, req); err != nil {
 		t.Fatalf("bring back: %v", err)
@@ -209,12 +171,9 @@ func TestNotNowPaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 	if got := putOffMarks(t, path); len(got) != 0 {
 		t.Errorf("marks after bring back = %+v, want none", got)
 	}
-	sinks.check(t,
-		[]route.Line{
-			expectedLine(notNowClock, pane, protocol.StateWaiting, route.Desk, reasonAtDesk),
-			expectedLine(notNowClock, pane, protocol.StateWaiting, route.None, reasonSeen),
-		},
-		posts, nil)
+	f.clock.check(t, []route.Line{raised, seenLine}, posts)
+	f.wantPublishes(ids[0])
+	f.wantClears(ids[0])
 
 	if err := host.stop(); err != nil {
 		t.Fatalf("stop sessions: %v", err)
@@ -230,9 +189,8 @@ func TestNotNowPaneRefusesQuestionNoLongerOpen(t *testing.T) {
 	setPaneChanged(t, client, pane, notNowChanged)
 	getenv, path := evidenceWiringEnv(t)
 	st := openPaneStore(t, path)
-	sinks := newPaneSinks(notNowClock, false)
-	hub := notNowRelay(sinks, &seenPhone{sinks: sinks})
-	t.Cleanup(hub.router.Close)
+	f := newInboxFixtureAt(t, st, notNowClock)
+	hub := notNowRelay(f)
 	host := startNotNowHost(t, getenv, server, st, hub.router)
 
 	// The pane starts waiting again on the same question text, at a later changed time.

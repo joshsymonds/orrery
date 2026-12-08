@@ -22,12 +22,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import com.google.protobuf.MessageLite
+import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.ConversationItem
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
+import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
@@ -37,8 +40,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import java.util.TimeZone
@@ -55,7 +56,6 @@ import org.robolectric.annotation.Config
 
 private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val SAY_PATH = "/orrery.v1.Control/Say"
 private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
 private const val EPIC_ID = "example-repo/rota-export"
@@ -91,8 +91,14 @@ class ShapesScreensTest {
         TimeZone.setDefault(originalZone)
     }
 
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
+
     private fun setScreen(server: FakeOrreryServer, clock: () -> Long = { T1 }, onOpenEpic: (String) -> Unit = {}) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client, onOpenEpic = onOpenEpic, clock = clock) }
         }
@@ -284,7 +290,7 @@ class ShapesScreensTest {
             .build()
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("working", listOf(step)))))
-            val client = OrreryClient(server.baseUrl)
+            val client = OrreryClient(server.baseUrl, device = device)
             composeRule.setContent {
                 MaterialTheme {
                     SessionScreen(SESSION_ID, client, clock = { T1 }, openSheet = SheetSubject.Running("synthetic-step"))
@@ -395,7 +401,7 @@ class ShapesScreensTest {
     fun aMessageSentFromTheComposerDrawsASendingBlockWithoutATime() {
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
-            server.respond(SAY_PATH, SayResponse.getDefaultInstance())
+            FakeInbox(server)
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag("head"))
 
@@ -411,6 +417,7 @@ class ShapesScreensTest {
     @Test
     fun aSentMessageIsForgottenOnceItsPromptHasLeftTheWindow() {
         FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
             // The first stream ends, so the screen reconnects. The reconnect waits until the send is on the screen, then
             // delivers the prompt under the id the send was made with, and the items after it.
             val sent = CountDownLatch(1)
@@ -420,7 +427,7 @@ class ShapesScreensTest {
                     Reply.Stream(listOf(delta(seq = 1L, state = stateOf("done"))), StreamEnd.Clean)
                 } else {
                     check(sent.await(HANG_GUARD_SECONDS, TimeUnit.SECONDS)) { "the send never reached the screen" }
-                    val promptId = SayRequest.parseFrom(server.requests.single { it.rawPath == SAY_PATH }.body).promptId
+                    val promptId = inbox.sent.single().say.promptId
                     val prompt = ConversationItemProto.newBuilder()
                         .setKind("prompt")
                         .setText(SYNTHETIC_DRAFT)
@@ -433,13 +440,14 @@ class ShapesScreensTest {
                     )
                 }
             }
-            server.respond(SAY_PATH, SayResponse.getDefaultInstance())
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag("head"))
 
             setDraft(SYNTHETIC_DRAFT)
             composeRule.onNodeWithText("Send").performClick()
             composeRule.awaitExactlyOne(hasText("SENDING"))
+            // The entry shows before the send goes out, so the wait is for the send itself to reach the server.
+            composeRule.awaitUntil("the send reached the server") { inbox.sent.isNotEmpty() }
             sent.countDown()
 
             composeRule.awaitExactlyOne(hasText("$SYNTHETIC_FILLER $ITEMS_AFTER_PROMPT"))

@@ -16,7 +16,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -28,10 +27,10 @@ const (
 	// rowLimit bounds how long routing takes while the store blocks every write.
 	rowLimit = time.Second
 	// The phase timers in whole seconds, as the rows' due times count them.
-	watchSeconds      = int64(route.WatchRecheck / time.Second)
-	judgeSeconds      = int64(route.JudgeDelay / time.Second)
-	escalationSeconds = int64(route.Escalation / time.Second)
-	// The phases a row records.
+	watchSeconds = int64(route.WatchRecheck / time.Second)
+	judgeSeconds = int64(route.JudgeDelay / time.Second)
+	// The phases a row records. rowDesk and rowSending are the phases of rows recorded before the Inbox, which Attach
+	// raises again.
 	rowDeciding = "deciding"
 	rowHeld     = "held"
 	rowDelayed  = "delayed"
@@ -167,34 +166,33 @@ func openStore(t *testing.T, path string) *store.Store {
 	return s
 }
 
-// newRestartRouter returns a Router wired to f that logs to logger, or discards when logger is nil. It is closed
-// when the test ends.
+// newRestartRouter returns a Router wired to f and inbox that logs to logger, or discards when logger is nil. It is
+// closed when the test ends.
 // Its store-call bounds never fire, so a real store write that is slow is never read as late.
-func newRestartRouter(t *testing.T, f *fake, logger *slog.Logger) *route.Router {
+func newRestartRouter(t *testing.T, f *fake, inbox *fakeInbox, logger *slog.Logger) *route.Router {
 	t.Helper()
-	return storeBoundRouter(t, f, logger, &bounds{t: t})
+	return storeBoundRouter(t, f, inbox, logger, &bounds{t: t})
 }
 
 // blockingRouter is newRestartRouter with its store-call bounds armed by s, so a write s blocks ends when s fires its
 // bound.
-func blockingRouter(t *testing.T, f *fake, logger *slog.Logger, s *flakyRows) *route.Router {
+func blockingRouter(t *testing.T, f *fake, inbox *fakeInbox, logger *slog.Logger, s *flakyRows) *route.Router {
 	t.Helper()
-	return storeBoundRouter(t, f, logger, s.bounds)
+	return storeBoundRouter(t, f, inbox, logger, s.bounds)
 }
 
-// storeBoundRouter returns a Router wired to f that logs to logger, or discards when logger is nil, with its store-call
-// bounds armed by b. It is closed when the test ends.
-func storeBoundRouter(t *testing.T, f *fake, logger *slog.Logger, b *bounds) *route.Router {
+// storeBoundRouter returns a Router wired to f and inbox that logs to logger, or discards when logger is nil, with its
+// store-call bounds armed by b. It is closed when the test ends.
+func storeBoundRouter(t *testing.T, f *fake, inbox *fakeInbox, logger *slog.Logger, b *bounds) *route.Router {
 	t.Helper()
 	r := route.New(route.Config{
 		Host:       testHost,
 		Now:        f.Now,
 		After:      f.After,
 		Desk:       f,
-		Phone:      f,
-		Subscribed: f.Subscribed,
 		Log:        f,
 		Logger:     logger,
+		Inbox:      inbox,
 		StoreAfter: b.after,
 	})
 	t.Cleanup(r.Close)
@@ -205,6 +203,29 @@ func storeBoundRouter(t *testing.T, f *fake, logger *slog.Logger, b *bounds) *ro
 func sourced(n route.Notice) route.Notice {
 	n.Source = route.Source{Kind: testSourceKind, Data: []byte(testSourceData)}
 	return n
+}
+
+// alerted returns n sourced as the restart tests give every notice, with the alert id testAlertID.
+func alerted(n route.Notice) route.Notice {
+	n = sourced(n)
+	n.AlertID = testAlertID
+	return n
+}
+
+// paneAlert is the alert a notice in pane and state raises under testAlertID when it is not quiet.
+func paneAlert(pane, state string) raisedAlert {
+	return raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: pane}, State: state, Title: testTitle, Body: testBody,
+		Push: phonePush(pane, state),
+	}
+}
+
+// quietAlert is the alert a quiet notice in pane and state raises under testAlertID.
+func quietAlert(pane, state string) raisedAlert {
+	a := paneAlert(pane, state)
+	a.Quiet = true
+	a.Push = silentPush(pane, state)
+	return a
 }
 
 // rowFor is the row a sourced notice in pane and state keeps when recorded at at, in phase, due at due (unix ms).
@@ -219,6 +240,12 @@ func rowFor(id int64, pane, state string, at int64, phase string, due int64) sto
 		SourceKind: testSourceKind,
 		Source:     []byte(testSourceData),
 	}
+}
+
+// withAlert is row with the alert id testAlertID, which the restart tests give every notice.
+func withAlert(row store.NoticeRow) store.NoticeRow {
+	row.AlertID = testAlertID
+	return row
 }
 
 // withWatchLogged is row after its notice's watching line was written.
@@ -268,99 +295,81 @@ func TestCloseKeepsRows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openStore(t, path)
 	f := newFake()
-	f.setDesk(clockStart)
 	f.setWatching(true, nil)
-	r := newRestartRouter(t, f, nil)
+	inbox := &fakeInbox{}
+	r := newRestartRouter(t, f, inbox, nil)
 	r.Attach(ctx, s)
 
-	r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, false)))
+	r.Notify(ctx, alerted(f.notice(testPane, stateWaiting, false)))
 	r.Wait()
 	r.Notify(ctx, f.notice(otherPane, stateDone, true))
 	r.Wait()
 	f.check(t, []route.Line{
-		lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk"),
+		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 		lineOf(otherPane, clockStart, stateDone, route.None, "watching"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	}, []deskstream.Notice{deskPost(stateWaiting)})
+	inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 
 	r.Close()
 
 	f.check(t, []route.Line{
-		lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk"),
+		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 		lineOf(otherPane, clockStart, stateDone, route.None, "watching"),
 		lineOf(otherPane, clockStart, stateDone, route.None, "shutdown"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	}, []deskstream.Notice{deskPost(stateWaiting)})
 	f.checkActiveTimers(t, 0)
 
 	if err := s.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
 	}
 	reopened := openStore(t, path)
-	checkRows(t, reopened, rowFor(1, testPane, stateWaiting, clockStart, rowDesk,
-		(clockStart+escalationSeconds)*1000))
+	checkRows(t, reopened, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
 }
 
-func TestSendingRowKept(t *testing.T) {
-	t.Run("away keeps a sending row until its push publishes", func(t *testing.T) {
+func TestRaisedRowKept(t *testing.T) {
+	t.Run("a raised row is kept until its alert settles", func(t *testing.T) {
 		ctx := t.Context()
 		s := newFlakyRows(t)
 		f := newFake()
-		r := newRestartRouter(t, f, nil)
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, nil)
 		r.Attach(ctx, s)
 
-		r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, false)))
+		r.Notify(ctx, alerted(f.notice(testPane, stateWaiting, false)))
 		r.Wait()
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0))
+		checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
 
-		f.publish()
+		inbox.settle()
 		checkRows(t, s)
-		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.DeskPhone, "away")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{phonePush(testPane, stateWaiting)})
+		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
+			[]deskstream.Notice{deskPost(stateWaiting)})
+		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 	})
 
-	t.Run("unneeded keeps a silent sending row until its push publishes", func(t *testing.T) {
+	t.Run("an unneeded raised row is kept silent until its alert settles", func(t *testing.T) {
 		ctx := t.Context()
 		s := newFlakyRows(t)
 		f := newFake()
-		r := newRestartRouter(t, f, nil)
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, nil)
 		r.Attach(ctx, s)
 
 		c := &canned{verdict: route.Verdict{Needed: false}}
 		n := f.notice(testPane, stateDone, false)
 		n.Judge = c.judge
-		r.Notify(ctx, sourced(n))
+		r.Notify(ctx, alerted(n))
 		r.Wait()
 		f.fire(t, route.JudgeDelay)
 		r.Wait()
-		sending := rowFor(1, testPane, stateDone, clockStart, rowSending, 0)
-		sending.DelayServed = true
-		checkRows(t, s, withSilent(sending))
+		raised := withSilent(withAlert(rowFor(1, testPane, stateDone, clockStart, rowRaised, 0)))
+		raised.DelayServed = true
+		checkRows(t, s, raised)
 
-		f.publish()
+		inbox.settle()
 		checkRows(t, s)
-		f.check(t, []route.Line{lineOf(testPane, clockStart+judgeSeconds, stateDone, route.DeskPhone, "unneeded")},
-			[]deskstream.Notice{quietDonePost()}, []push.Notification{silentDonePush()})
-	})
-
-	t.Run("escalation keeps a sending row until its push publishes", func(t *testing.T) {
-		ctx := t.Context()
-		s := newFlakyRows(t)
-		f := newFake()
-		f.setDesk(clockStart)
-		r := newRestartRouter(t, f, nil)
-		r.Attach(ctx, s)
-
-		r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, false)))
-		r.Wait()
-		f.fire(t, route.Escalation)
-		r.Wait()
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0))
-
-		f.publish()
-		checkRows(t, s)
-		f.check(t, []route.Line{
-			lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk"),
-			lineOf(testPane, clockStart+escalationSeconds, stateWaiting, route.Phone, "unseen after 5 minutes"),
-		}, []deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{phonePush(testPane, stateWaiting)})
+		f.check(t, []route.Line{lineOf(testPane, clockStart+judgeSeconds, stateDone, route.Inbox, "unneeded")},
+			[]deskstream.Notice{quietDonePost()})
+		inbox.checkRaised(t, quietAlert(testPane, stateDone))
 	})
 
 	t.Run("the row survives a router dropped without Close and a store reopen", func(t *testing.T) {
@@ -369,70 +378,46 @@ func TestSendingRowKept(t *testing.T) {
 		s := openStore(t, path)
 		f := newFake()
 		r := route.New(route.Config{
-			Host:       testHost,
-			Now:        f.Now,
-			After:      f.After,
-			Desk:       f,
-			Phone:      f,
-			Subscribed: f.Subscribed,
-			Log:        f,
+			Host:  testHost,
+			Now:   f.Now,
+			After: f.After,
+			Desk:  f,
+			Log:   f,
+			Inbox: &fakeInbox{},
 		})
 		r.Attach(ctx, s)
 
-		r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, false)))
+		r.Notify(ctx, alerted(f.notice(testPane, stateWaiting, false)))
 		r.Wait()
 		reopened := reopenStore(t, s, path)
-		checkRows(t, reopened, rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0))
-	})
-
-	t.Run("a publish after Close deletes the row", func(t *testing.T) {
-		ctx := t.Context()
-		s := newFlakyRows(t)
-		f := newFake()
-		r := newRestartRouter(t, f, nil)
-		r.Attach(ctx, s)
-
-		r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, false)))
-		r.Wait()
-		r.Close()
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0))
-
-		f.publish()
-		checkRows(t, s)
-	})
-
-	t.Run("without a subscription the row is deleted", func(t *testing.T) {
-		ctx := t.Context()
-		s := newFlakyRows(t)
-		f := newFake()
-		f.setSubscribed(false, nil)
-		r := newRestartRouter(t, f, nil)
-		r.Attach(ctx, s)
-
-		r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, false)))
-		r.Wait()
-		checkRows(t, s)
-		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Desk, "away; no push subscription")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+		checkRows(t, reopened, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
 	})
 }
 
-func TestOlderPublishKeepsNewerRow(t *testing.T) {
+func TestOlderSettleKeepsNewerRow(t *testing.T) {
 	ctx := t.Context()
 	s := newFlakyRows(t)
 	f := newFake()
-	r := newRestartRouter(t, f, nil)
+	inbox := &fakeInbox{}
+	r := newRestartRouter(t, f, inbox, nil)
 	r.Attach(ctx, s)
 
-	r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, false)))
+	r.Notify(ctx, alerted(f.notice(testPane, stateWaiting, false)))
 	r.Wait()
 	f.setWatching(true, nil)
-	r.Notify(ctx, sourced(f.notice(testPane, stateDone, true)))
+	r.Notify(ctx, alerted(f.notice(testPane, stateDone, true)))
 	r.Wait()
-	newer := withWatchLogged(rowFor(2, testPane, stateDone, clockStart, rowHeld, (clockStart+watchSeconds)*1000))
-	checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0), newer)
+	newer := withAlert(
+		withWatchLogged(rowFor(2, testPane, stateDone, clockStart, rowHeld, (clockStart+watchSeconds)*1000)),
+	)
+	f.check(t, []route.Line{
+		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
+		lineOf(testPane, clockStart, stateWaiting, route.None, "changed"),
+		lineOf(testPane, clockStart, stateDone, route.None, "watching"),
+	}, []deskstream.Notice{deskPost(stateWaiting)})
+	checkRows(t, s, newer)
 
-	f.publish()
+	inbox.settle()
 	checkRows(t, s, newer)
 }
 
@@ -441,7 +426,8 @@ func TestPendingRowPhases(t *testing.T) {
 		ctx := t.Context()
 		s := newFlakyRows(t)
 		f := newFake()
-		r := newRestartRouter(t, f, nil)
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, nil)
 		r.Attach(ctx, s)
 
 		// The gate holds the first watch check until the test has read the row written at Notify.
@@ -449,51 +435,48 @@ func TestPendingRowPhases(t *testing.T) {
 		open := sync.OnceFunc(func() { close(gate) })
 		t.Cleanup(open)
 		c := &canned{verdict: route.Verdict{Needed: true}}
-		n := f.notice(testPane, stateWaiting, false)
+		n := alerted(f.notice(testPane, stateWaiting, false))
 		n.Watching = func(ctx context.Context) (bool, error) {
 			<-gate
 			return f.Watching(ctx)
 		}
 		n.Judge = c.judge
 		f.setWatching(true, nil)
-		r.Notify(ctx, sourced(n))
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowDeciding, clockStart*1000))
+		r.Notify(ctx, n)
+		checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowDeciding, clockStart*1000)))
 
 		open()
 		r.Wait()
-		checkRows(t, s, withWatchLogged(rowFor(1, testPane, stateWaiting, clockStart, rowHeld,
-			(clockStart+watchSeconds)*1000)))
+		checkRows(t, s, withAlert(withWatchLogged(rowFor(1, testPane, stateWaiting, clockStart, rowHeld,
+			(clockStart+watchSeconds)*1000))))
 
 		f.setWatching(false, nil)
 		f.fire(t, route.WatchRecheck)
 		r.Wait()
-		checkRows(t, s, withDelayServed(rowFor(1, testPane, stateWaiting, clockStart, rowDelayed,
-			(clockStart+watchSeconds+judgeSeconds)*1000)))
+		checkRows(t, s, withAlert(withDelayServed(rowFor(1, testPane, stateWaiting, clockStart, rowDelayed,
+			(clockStart+watchSeconds+judgeSeconds)*1000))))
 
-		f.setDesk(clockStart)
 		f.fire(t, route.JudgeDelay)
 		r.Wait()
-		checkRows(t, s, withDelayServed(rowFor(1, testPane, stateWaiting, clockStart, rowDesk,
-			(clockStart+watchSeconds+judgeSeconds+escalationSeconds)*1000)))
+		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
+		checkRows(t, s, withAlert(withDelayServed(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0))))
 
-		f.fire(t, route.Escalation)
-		r.Wait()
-		f.publish()
+		inbox.settle()
 		checkRows(t, s)
 
-		later := clockStart + watchSeconds + judgeSeconds + escalationSeconds
+		later := clockStart + watchSeconds + judgeSeconds
 		f.setWatching(true, nil)
-		r.Notify(ctx, sourced(f.notice(otherPane, stateDone, true)))
+		r.Notify(ctx, alerted(f.notice(otherPane, stateDone, true)))
 		r.Wait()
-		checkRows(t, s, withWatchLogged(rowFor(2, otherPane, stateDone, later, rowHeld,
-			(later+watchSeconds)*1000)))
+		checkRows(t, s, withAlert(withWatchLogged(rowFor(2, otherPane, stateDone, later, rowHeld,
+			(later+watchSeconds)*1000))))
 		r.Seen(ctx, notice.Key{Pane: otherPane}, later)
 		checkRows(t, s)
 
-		r.Notify(ctx, sourced(f.notice(testPane, stateDone, true)))
+		r.Notify(ctx, alerted(f.notice(testPane, stateDone, true)))
 		r.Wait()
-		checkRows(t, s, withWatchLogged(rowFor(3, testPane, stateDone, later, rowHeld,
-			(later+watchSeconds)*1000)))
+		checkRows(t, s, withAlert(withWatchLogged(rowFor(3, testPane, stateDone, later, rowHeld,
+			(later+watchSeconds)*1000))))
 		r.Changed(notice.Key{Pane: testPane})
 		checkRows(t, s)
 	})
@@ -510,28 +493,22 @@ func TestPendingRowPhases(t *testing.T) {
 		}
 		f := newFake()
 		f.setWatching(true, nil)
-		r := newRestartRouter(t, f, nil)
-		r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, true)))
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, nil)
+		r.Notify(ctx, alerted(f.notice(testPane, stateWaiting, true)))
 		r.Wait()
 		checkRows(t, s)
 
 		r.Attach(ctx, s)
-		checkRows(t, s, withWatchLogged(rowFor(8, testPane, stateWaiting, clockStart, rowHeld,
-			(clockStart+watchSeconds)*1000)))
+		checkRows(t, s, withAlert(withWatchLogged(rowFor(8, testPane, stateWaiting, clockStart, rowHeld,
+			(clockStart+watchSeconds)*1000))))
 	})
 }
 
 func TestRowWriteFails(t *testing.T) {
-	deskNotice := func(f *fake) route.Notice {
-		return sourced(f.notice(testPane, stateWaiting, false))
-	}
-	// atDeskEscalated is what routing writes when a desk notice goes unseen and the phone is pushed.
-	atDeskEscalated := func(t *testing.T, f *fake) {
-		t.Helper()
-		f.check(t, []route.Line{
-			lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk"),
-			lineOf(testPane, clockStart+escalationSeconds, stateWaiting, route.Phone, "unseen after 5 minutes"),
-		}, []deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{phonePush(testPane, stateWaiting)})
+	// waitingNotice is a waiting notice in testPane, alerted, that is not watched.
+	waitingNotice := func(f *fake) route.Notice {
+		return alerted(f.notice(testPane, stateWaiting, false))
 	}
 
 	t.Run("floor read fails and routing goes on as with no store", func(t *testing.T) {
@@ -540,16 +517,16 @@ func TestRowWriteFails(t *testing.T) {
 		s.set(faults{floor: true})
 		logs := &logBuffer{}
 		f := newFake()
-		f.setDesk(clockStart)
-		r := newRestartRouter(t, f, slog.New(slog.NewTextHandler(logs, nil)))
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, slog.New(slog.NewTextHandler(logs, nil)))
 		r.Attach(ctx, s)
 
-		r.Notify(ctx, deskNotice(f))
-		r.Wait()
-		f.fire(t, route.Escalation)
+		r.Notify(ctx, waitingNotice(f))
 		r.Wait()
 
-		atDeskEscalated(t, f)
+		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
+			[]deskstream.Notice{deskPost(stateWaiting)})
+		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		checkRows(t, s)
 		if !strings.Contains(logs.String(), errStore.Error()) {
 			t.Errorf("logs = %q, want the floor read error", logs.String())
@@ -561,27 +538,24 @@ func TestRowWriteFails(t *testing.T) {
 		s := newFlakyRows(t)
 		logs := &logBuffer{}
 		f := newFake()
-		f.setDesk(clockStart)
-		r := newRestartRouter(t, f, slog.New(slog.NewTextHandler(logs, nil)))
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, slog.New(slog.NewTextHandler(logs, nil)))
 		r.Attach(ctx, s)
 
-		r.Notify(ctx, deskNotice(f))
+		r.Notify(ctx, waitingNotice(f))
 		r.Wait()
+		raised := withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0))
+		checkRows(t, s, raised)
 		s.set(faults{deletes: true})
-		f.fire(t, route.Escalation)
-		r.Wait()
-		atDeskEscalated(t, f)
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0))
-		f.publish()
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0))
+		inbox.settle()
+		checkRows(t, s, raised)
 
 		s.set(faults{})
 		f.setWatching(true, nil)
-		later := clockStart + escalationSeconds
-		r.Notify(ctx, sourced(f.notice(otherPane, stateDone, true)))
+		r.Notify(ctx, alerted(f.notice(otherPane, stateDone, true)))
 		r.Wait()
-		checkRows(t, s, withWatchLogged(rowFor(2, otherPane, stateDone, later, rowHeld,
-			(later+watchSeconds)*1000)))
+		checkRows(t, s, withAlert(withWatchLogged(rowFor(2, otherPane, stateDone, clockStart, rowHeld,
+			(clockStart+watchSeconds)*1000))))
 		if !strings.Contains(logs.String(), "delete notice row") {
 			t.Errorf("logs = %q, want the failed delete", logs.String())
 		}
@@ -593,20 +567,28 @@ func TestRowWriteFails(t *testing.T) {
 		logs := &logBuffer{}
 		f := newFake()
 		f.setWatching(true, nil)
-		r := newRestartRouter(t, f, slog.New(slog.NewTextHandler(logs, nil)))
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, slog.New(slog.NewTextHandler(logs, nil)))
 		r.Attach(ctx, s)
 
 		s.set(faults{putPhase: rowHeld})
-		r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, true)))
+		r.Notify(ctx, alerted(f.notice(testPane, stateWaiting, true)))
 		r.Wait()
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowDeciding, clockStart*1000))
+		checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowDeciding, clockStart*1000)))
 
 		s.set(faults{})
-		r.Notify(ctx, sourced(f.notice(otherPane, stateDone, true)))
+		r.Notify(ctx, alerted(f.notice(otherPane, stateDone, true)))
 		r.Wait()
-		checkRows(t, s,
-			withWatchLogged(rowFor(1, testPane, stateWaiting, clockStart, rowHeld, (clockStart+watchSeconds)*1000)),
-			withWatchLogged(rowFor(2, otherPane, stateDone, clockStart, rowHeld, (clockStart+watchSeconds)*1000)))
+		checkRows(
+			t,
+			s,
+			withAlert(
+				withWatchLogged(rowFor(1, testPane, stateWaiting, clockStart, rowHeld, (clockStart+watchSeconds)*1000)),
+			),
+			withAlert(
+				withWatchLogged(rowFor(2, otherPane, stateDone, clockStart, rowHeld, (clockStart+watchSeconds)*1000)),
+			),
+		)
 		if !strings.Contains(logs.String(), testPane) {
 			t.Errorf("logs = %q, want the failed put's key", logs.String())
 		}
@@ -616,41 +598,40 @@ func TestRowWriteFails(t *testing.T) {
 		ctx := t.Context()
 		s := newFlakyRows(t)
 		f := newFake()
-		f.setDesk(clockStart)
-		r := newRestartRouter(t, f, nil)
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, nil)
 		r.Attach(ctx, s)
 
-		s.set(faults{putPhase: rowDesk})
-		r.Notify(ctx, deskNotice(f))
+		s.set(faults{putPhase: rowRaised})
+		r.Notify(ctx, waitingNotice(f))
 		r.Wait()
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowDeciding, clockStart*1000))
+		checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowDeciding, clockStart*1000)))
 
 		s.set(faults{})
 		r.Close()
-		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowDesk,
-			(clockStart+escalationSeconds)*1000))
+		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
+			[]deskstream.Notice{deskPost(stateWaiting)})
+		checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
 	})
 
 	t.Run("Close ends a notice whose row could not be stored", func(t *testing.T) {
 		ctx := t.Context()
 		s := newFlakyRows(t)
 		f := newFake()
-		f.setDesk(clockStart)
-		r := newRestartRouter(t, f, nil)
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, nil)
 		r.Attach(ctx, s)
 
-		s.set(faults{putPhase: rowDesk})
-		r.Notify(ctx, deskNotice(f))
+		s.set(faults{putPhase: rowRaised})
+		r.Notify(ctx, waitingNotice(f))
 		r.Wait()
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowDeciding, clockStart*1000))
+		checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowDeciding, clockStart*1000)))
 
 		r.Close()
 		f.check(t, []route.Line{
-			lineOf(testPane, clockStart, stateWaiting, route.Desk, "at the desk"),
+			lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 			lineOf(testPane, clockStart, stateWaiting, route.None, "shutdown"),
-		}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+		}, []deskstream.Notice{deskPost(stateWaiting)})
 		f.checkActiveTimers(t, 0)
 		checkRows(t, s)
 	})
@@ -659,39 +640,39 @@ func TestRowWriteFails(t *testing.T) {
 		ctx := t.Context()
 		s := newFlakyRows(t)
 		f := newFake()
-		f.setDesk(clockStart)
-		r := newRestartRouter(t, f, nil)
+		inbox := &fakeInbox{}
+		r := newRestartRouter(t, f, inbox, nil)
 		r.Attach(ctx, s)
 
-		r.Notify(ctx, deskNotice(f))
+		r.Notify(ctx, waitingNotice(f))
 		r.Wait()
 		s.set(faults{deletes: true})
-		f.fire(t, route.Escalation)
-		r.Wait()
-		f.publish()
-		checkRows(t, s, rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0))
+		inbox.settle()
+		checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
 
 		s.set(faults{})
 		r.Close()
 		checkRows(t, s)
 	})
 
-	t.Run("blocked writes route as with no store within a second", func(t *testing.T) {
+	t.Run("blocked writes raise within a second", func(t *testing.T) {
 		ctx := t.Context()
 		s := newFlakyRows(t)
 		logs := &logBuffer{}
 		f := newFake()
-		r := blockingRouter(t, f, slog.New(slog.NewTextHandler(logs, nil)), s)
+		inbox := &fakeInbox{}
+		r := blockingRouter(t, f, inbox, slog.New(slog.NewTextHandler(logs, nil)), s)
 		r.Attach(ctx, s)
 
 		s.set(faults{block: true})
 		within(t, s, rowLimit, func() {
-			r.Notify(ctx, deskNotice(f))
+			r.Notify(ctx, waitingNotice(f))
 			r.Wait()
 		})
 
-		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.DeskPhone, "away")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, []push.Notification{phonePush(testPane, stateWaiting)})
+		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
+			[]deskstream.Notice{deskPost(stateWaiting)})
+		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		if !strings.Contains(logs.String(), "deadline exceeded") {
 			t.Errorf("logs = %q, want the deadline error", logs.String())
 		}
@@ -702,7 +683,8 @@ func TestRowWriteFails(t *testing.T) {
 		s := newFlakyRows(t)
 		f := newFake()
 		f.setWatching(true, nil)
-		r := blockingRouter(t, f, nil, s)
+		inbox := &fakeInbox{}
+		r := blockingRouter(t, f, inbox, nil, s)
 		r.Attach(ctx, s)
 
 		// Five notices are stored, then each ends while every store call blocks, so each row's delete fails and waits.
@@ -720,7 +702,7 @@ func TestRowWriteFails(t *testing.T) {
 		// Each blocked write costs its own calls and at most one retry, not one call per failed delete: the retry pass
 		// stops at the oldest failed delete.
 		calls := within(t, s, rowLimit, func() {
-			r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, true)))
+			r.Notify(ctx, alerted(f.notice(testPane, stateWaiting, true)))
 			r.Wait()
 		})
 		if want := []string{"delete 1", "put 6", "delete 1", "put 6"}; !slices.Equal(calls, want) {
@@ -733,35 +715,38 @@ func TestRowWriteFails(t *testing.T) {
 
 		// Once the store recovers, one later write deletes the backlog and stores the notice that is pending.
 		s.set(faults{})
-		r.Notify(ctx, sourced(f.notice(otherPane, stateDone, true)))
+		r.Notify(ctx, alerted(f.notice(otherPane, stateDone, true)))
 		r.Wait()
-		want := withWatchLogged(rowFor(7, otherPane, stateDone, clockStart, rowHeld, (clockStart+watchSeconds)*1000))
+		want := withAlert(
+			withWatchLogged(rowFor(7, otherPane, stateDone, clockStart, rowHeld, (clockStart+watchSeconds)*1000)),
+		)
 		checkRows(t, s, want)
 		r.Close()
 		checkRows(t, s, want)
 	})
 }
 
-// TestSentRowWhoseDeleteFailsIsDeletedByTheRetry: once a sending row's push publishes, its delete fails, so the row
+// TestRaisedRowWhoseDeleteFailsIsDeletedByTheRetry: once a raised row's alert settles, its delete fails, so the row
 // stays in the store. The retry RowRetry later fails again while the store does, and arms the next; the one after the
-// store recovers deletes the row. A restart then finds no row, so the push is not sent to the phone again.
-func TestSentRowWhoseDeleteFailsIsDeletedByTheRetry(t *testing.T) {
+// store recovers deletes the row. A restart then finds no row, so the alert is not raised again.
+func TestRaisedRowWhoseDeleteFailsIsDeletedByTheRetry(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := newFlakyRows(t)
 	f := newFake()
-	r := newRestartRouter(t, f, nil)
+	inbox := &fakeInbox{}
+	r := newRestartRouter(t, f, inbox, nil)
 	r.Attach(ctx, s)
-	r.Notify(ctx, sourced(f.notice(testPane, stateWaiting, false)))
+	r.Notify(ctx, alerted(f.notice(testPane, stateWaiting, false)))
 	r.Wait()
-	sending := rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0)
-	checkRows(t, s, sending)
+	raised := withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0))
+	checkRows(t, s, raised)
 
 	s.set(faults{deletes: true})
-	f.publish()
-	checkRows(t, s, sending)
+	inbox.settle()
+	checkRows(t, s, raised)
 	f.fire(t, route.RowRetry)
-	checkRows(t, s, sending)
+	checkRows(t, s, raised)
 
 	s.set(faults{})
 	f.fire(t, route.RowRetry)
@@ -769,8 +754,10 @@ func TestSentRowWhoseDeleteFailsIsDeletedByTheRetry(t *testing.T) {
 	f.checkActiveTimers(t, 0)
 
 	restarted := newFake()
-	again := newRestartRouter(t, restarted, nil)
+	restartedInbox := &fakeInbox{}
+	again := newRestartRouter(t, restarted, restartedInbox, nil)
 	again.Attach(ctx, s)
 	again.Wait()
-	restarted.check(t, nil, nil, nil)
+	restarted.check(t, nil, nil)
+	restartedInbox.checkRaised(t)
 }

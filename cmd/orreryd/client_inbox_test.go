@@ -23,7 +23,6 @@ const (
 	inboxOtherLogin = "other@example.com"
 	inboxDevice     = "device-1"
 	inboxItem       = "alert-1"
-	inboxHost       = "controller"
 )
 
 // inboxStart is the time the client inbox tests' clock starts at, which the device and its items are stored at.
@@ -38,18 +37,24 @@ func alertRenderer(_ context.Context, item clientinbox.Item) (*orreryv1.InboxTak
 	}}, nil
 }
 
-// clientInboxSocket builds the client inbox of a sessionHost over st, on clock, rendering items with renderers, and
-// serves its handler parts on a sessions.sock of the test's directory until the test ends. It returns the host, whose
-// clientQueue queues items, and the socket's path.
+// clientInboxSocket builds the client inbox over st with newClientInbox, the constructor serve uses, on clock, rendering
+// items with renderers, and serves its handler parts on a sessions.sock of the test's directory until the test ends. It
+// returns the queue that queues items, and the socket's path.
 func clientInboxSocket(
 	t *testing.T,
 	st *store.Store,
 	clock clientinbox.Clock,
 	renderers clientinbox.Renderers,
-) (*sessionHost, string) {
+) (*clientinbox.DeviceQueue, string) {
 	t.Helper()
-	host := &sessionHost{}
-	host.newClientInbox(st, clock, renderers)
+	clients := newClientInbox(st, clock, renderers)
+	return clients.queue, serveSessionsSock(t, clients.handlers)
+}
+
+// serveSessionsSock serves handlers on a sessions.sock of the test's directory until the test ends, and returns the
+// socket's path. The handler parts are read as each call comes, so a part set before a call is served.
+func serveSessionsSock(t *testing.T, handlers *clientinbox.Handlers) string {
+	t.Helper()
 	path := protocol.SessionSocketPath(filepath.Join(t.TempDir(), "orreryd.sock"))
 	ln, err := enginehost.Listen(path)
 	if err != nil {
@@ -58,7 +63,7 @@ func clientInboxSocket(
 	ctx, stop := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() {
-		served <- enginehost.ServeWith(ctx, ln, enginehost.ServeConfig{ClientInbox: host.clientHandlers})
+		served <- enginehost.ServeWith(ctx, ln, enginehost.ServeConfig{ClientInbox: handlers})
 	}()
 	t.Cleanup(func() {
 		stop()
@@ -66,7 +71,7 @@ func clientInboxSocket(
 			t.Errorf("serve sessions socket: %v", err)
 		}
 	})
-	return host, path
+	return path
 }
 
 // inboxClients returns the Devices and Inbox clients of the sessions socket at path.
@@ -132,12 +137,12 @@ func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	renderers := make(clientinbox.Renderers)
 	renderers[clientinbox.ItemAlert] = alertRenderer
-	host, sock := clientInboxSocket(t, st, clientinboxtest.NewClock(inboxStart()), renderers)
+	queue, sock := clientInboxSocket(t, st, clientinboxtest.NewClock(inboxStart()), renderers)
 	devices, inbox := inboxClients(t, sock)
 	if _, err := devices.Register(ctx, registerRequest(inboxLogin, inboxDevice)); err != nil {
 		t.Fatalf("Register of %s for %s: %v", inboxDevice, inboxLogin, err)
 	}
-	seq, err := host.clientQueue.Queue(ctx, inboxDevice, clientinbox.ItemAlert, inboxItem)
+	seq, err := queue.Queue(ctx, inboxDevice, clientinbox.ItemAlert, inboxItem)
 	if err != nil {
 		t.Fatalf("queue alert for %s: %v", inboxDevice, err)
 	}

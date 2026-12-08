@@ -12,7 +12,6 @@ import { FakeInbox } from "./fakeinbox";
 import {
   ContractDecisionSchema,
   ContractSchema,
-  ContractsAnswerResponseSchema,
   ContractsGetResponseSchema,
   type ContractsGetResponse,
   ContractVersionSchema,
@@ -91,7 +90,6 @@ function serve(script: Script): { contracts: Client<typeof Contracts>; outbox: O
       answer: (request) => {
         calls.answers.push({ id: request.id, decision: request.decision, answer: request.answer, accept: request.accept });
         script.answer?.();
-        return create(ContractsAnswerResponseSchema, {});
       },
     },
   });

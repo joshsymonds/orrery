@@ -99,31 +99,6 @@ func (e epicsServer) Kick(
 	return connect.NewResponse(&orreryv1.EpicsKickResponse{}), nil
 }
 
-// Answer forwards the owner's answer to orreryd with the decision id, text, question and choice the request names, and
-// answers the decision orreryd recorded with any warning it gave.
-func (e epicsServer) Answer(
-	ctx context.Context,
-	req *connect.Request[orreryv1.EpicsAnswerRequest],
-) (*connect.Response[orreryv1.EpicsAnswerResponse], error) {
-	msg := req.Msg
-	var reply *connect.Response[enginev1.AnswerEpicResponse]
-	err := e.forwardCommand(ctx, func(ctx context.Context, commands enginev1connect.EpicsClient) error {
-		var err error
-		reply, err = commands.AnswerEpic(ctx, connect.NewRequest(&enginev1.AnswerEpicRequest{
-			EpicId: msg.GetEpicId(), Id: msg.GetId(), Text: msg.GetText(), Question: msg.GetQuestion(),
-			Choice: msg.GetChoice(),
-		}))
-		return wrapEngine("answer", err)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&orreryv1.EpicsAnswerResponse{
-		Decision: epicDecisionMessage(reply.Msg.GetDecision()),
-		Warning:  reply.Msg.GetWarning(),
-	}), nil
-}
-
 // Seen forwards the seen mark of the named epic to orreryd, which stores the time of this call as the mark.
 func (e epicsServer) Seen(
 	ctx context.Context,
