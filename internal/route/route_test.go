@@ -42,7 +42,6 @@ type fake struct {
 	logErr     error
 	posts      []deskstream.Notice
 	pushes     []pushCall
-	sents      []func()
 	seens      []seenCall
 	lines      []route.Line
 }
@@ -110,27 +109,12 @@ func (f *fake) Notify(
 	ctx context.Context,
 	_ notice.Key,
 	build func(context.Context) (push.Notification, error),
-	sent func(),
+	_ func(),
 ) {
 	note, err := build(ctx)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pushes = append(f.pushes, pushCall{note: note, err: err})
-	if sent != nil {
-		f.sents = append(f.sents, sent)
-	}
-}
-
-// publish runs the sent callbacks Notify recorded, in order, as the phone does when each push's publish returns. It
-// runs them outside f.mu, because a callback takes the Router's lock.
-func (f *fake) publish() {
-	f.mu.Lock()
-	sents := f.sents
-	f.sents = nil
-	f.mu.Unlock()
-	for _, sent := range sents {
-		sent()
-	}
 }
 
 func (f *fake) Seen(_ context.Context, key notice.Key, seen int64) {
@@ -170,13 +154,6 @@ func (f *fake) setDesk(input int64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deskInput = input
-}
-
-func (f *fake) setSubscribed(subscribed bool, err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.subscribed = subscribed
-	f.subErr = err
 }
 
 func (f *fake) setLogErr(err error) {
@@ -219,6 +196,8 @@ func (f *fake) activeTimers() int {
 }
 
 // check asserts every line, desk post, and phone push the fake recorded, in order.
+//
+//nolint:unparam // Every caller passes nil pushes, stating that the router sends no phone push.
 func (f *fake) check(t *testing.T, lines []route.Line, posts []deskstream.Notice, pushes []push.Notification) {
 	t.Helper()
 	f.mu.Lock()
@@ -647,7 +626,7 @@ func TestJudgeWaitsTheConfiguredDelay(t *testing.T) {
 	r.Notify(t.Context(), n)
 	r.Wait()
 	c.checkCalls(t, 0)
-	if got := countTimers(f, route.JudgeDelay); got != 0 {
+	if got := countJudgeTimers(f); got != 0 {
 		t.Fatalf("timers waiting the %v default = %d, want 0", route.JudgeDelay, got)
 	}
 
