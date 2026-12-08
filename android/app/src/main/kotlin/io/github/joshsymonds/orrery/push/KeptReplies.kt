@@ -5,7 +5,7 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One shade reply the receiver did not see land, kept on this phone under its own entry id. */
+/** One shade reply the receiver did not see land, kept on this phone under the id of the message it was sent as. */
 data class KeptReply(val id: String, val text: String)
 
 /**
@@ -15,11 +15,22 @@ data class KeptReply(val id: String, val text: String)
 class KeptReplies(context: Context) {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    /** Appends one reply to the conversation's entries, and returns whether the phone stored it. */
-    fun keep(host: String, kind: String, id: String, text: String): Boolean = synchronized(LOCK) {
-        val entries = entries(host, kind, id)
-        entries.put(JSONObject().put(ENTRY_ID, UUID.randomUUID().toString()).put(ENTRY_TEXT, text))
-        preferences.edit().putString(keyOf(host, kind, id), entries.toString()).commit()
+    /**
+     * Appends one reply to the conversation's entries under [entryId], the id of the message the reply went as, and
+     * returns whether the phone stored it. A caller that names no id gets a minted one.
+     */
+    fun keep(
+        host: String,
+        kind: String,
+        id: String,
+        text: String,
+        entryId: String = UUID.randomUUID().toString(),
+    ): Boolean {
+        synchronized(LOCK) {
+            val entries = entries(host, kind, id)
+            entries.put(JSONObject().put(ENTRY_ID, entryId).put(ENTRY_TEXT, text))
+            return preferences.edit().putString(keyOf(host, kind, id), entries.toString()).commit()
+        }
     }
 
     /** Lets go of the conversation's entries with [entryIds], and returns whether the phone stored the change. */

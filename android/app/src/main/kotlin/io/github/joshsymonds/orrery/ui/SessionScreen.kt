@@ -614,6 +614,33 @@ internal fun SessionScreen(
                             open = running?.id,
                             onOpen = openActivity,
                         )
+                        // Sends the dock's text; [given] is a kept reply's id, or null for the sender to name one.
+                        val sendDraft: (String, String?) -> SentMessage = { text, given ->
+                            val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
+                            val after = held?.conversation?.items?.lastOrNull()
+                            val answer = if (step != null) {
+                                stepCalls.nudge(sent)
+                                scope.launch { sentTexts = sentTexts + SentText(sent, after) }
+                                // A nudge names no message id, so the dock watches no receipts for it.
+                                SentMessage(id = "", queued = false)
+                            } else {
+                                sendToSession(
+                                    sender = sender,
+                                    client = client,
+                                    scope = scope,
+                                    text = sent,
+                                    id = given,
+                                    show = { promptId ->
+                                        scope.launch { sentTexts = sentTexts + SentText(sent, after, promptId) }
+                                    },
+                                    hide = { promptId ->
+                                        scope.launch { sentTexts = sentTexts.filterNot { it.promptId == promptId } }
+                                    },
+                                )
+                            }
+                            if (about != null) onClearAbout()
+                            answer
+                        }
                         Dock(
                             facts = dockFactsOf(
                                 kind = if (step != null) DockKind.STEP else DockKind.SESSION,
@@ -626,31 +653,8 @@ internal fun SessionScreen(
                             nowSeconds = nowSeconds,
                             client = client,
                             draft = draft,
-                            send = { text ->
-                                val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
-                                val after = held?.conversation?.items?.lastOrNull()
-                                val answer = if (step != null) {
-                                    stepCalls.nudge(sent)
-                                    scope.launch { sentTexts = sentTexts + SentText(sent, after) }
-                                    // A nudge names no message id, so the dock watches no receipts for it.
-                                    SentMessage(id = "", queued = false)
-                                } else {
-                                    sendToSession(
-                                        sender = sender,
-                                        client = client,
-                                        scope = scope,
-                                        text = sent,
-                                        show = { promptId ->
-                                            scope.launch { sentTexts = sentTexts + SentText(sent, after, promptId) }
-                                        },
-                                        hide = { promptId ->
-                                            scope.launch { sentTexts = sentTexts.filterNot { it.promptId == promptId } }
-                                        },
-                                    )
-                                }
-                                if (about != null) onClearAbout()
-                                answer
-                            },
+                            send = { text -> sendDraft(text, null) },
+                            sendWithId = { text, id -> sendDraft(text, id) },
                             sessionId = sessionId,
                             queued = held?.queued.orEmpty(),
                             pending = held?.pending.orEmpty(),
@@ -668,24 +672,25 @@ internal fun SessionScreen(
 }
 
 /**
- * Sends [text] to the session as a prompt through [sender]. [show] hears the prompt id before the send goes out, so the
- * message shows as sending from then; [hide] hears the id again when the message is taken back, which is when the send
- * fails, now or in a receipt the message gets after it. The receipts after the send are watched in [scope]. A failure
- * is rethrown, so the dock keeps the draft and shows it.
+ * Sends [text] to the session as a prompt through [sender], under [id] when a kept reply names it. [show] hears the prompt
+ * id before the send goes out, so the message shows as sending from then; [hide] hears the id again when the message is
+ * taken back, which is when the send fails, now or in a receipt the message gets after it. The receipts after the send
+ * are watched in [scope]. A failure is rethrown, so the dock keeps the draft and shows it.
  */
 private fun sendToSession(
     sender: SessionSender,
     client: OrreryClient,
     scope: CoroutineScope,
     text: String,
+    id: String?,
     show: (String) -> Unit,
     hide: (String) -> Unit,
 ): SentMessage {
     var promptId = ""
     val sent = try {
-        sender.send(text) { id ->
-            promptId = id
-            show(id)
+        sender.send(text, id) { announced ->
+            promptId = announced
+            show(announced)
         }
     } catch (error: IOException) {
         hide(promptId)

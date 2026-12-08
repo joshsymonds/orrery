@@ -1305,6 +1305,9 @@ class NoAnswerException(cause: IOException) : IOException("no answer to the requ
 /** A transport failure after the connection opened: the request may have reached the server. */
 private class RequestSentException(val transport: IOException) : IOException(transport)
 
+/** An epic answer's identity for a repeat after no answer: its epic, question, choice as sent and text. */
+private data class EpicAnswerKey(val epicId: String, val questionId: String, val choice: String, val text: String)
+
 /**
  * The socket factory every [OrreryClient] opens its connections with. The app keeps the default; the unit tests swap
  * in one that tells them whether a request or an answer is still on its way, so a wait can tell "still coming" from
@@ -1334,6 +1337,9 @@ class OrreryClient(
 
     /** The client-message receipts of this client: sends, the wait for a final receipt, and the receipts later on. */
     val receipts: Receipts = Receipts(this)
+
+    /** The decision id of each epic answer that got no answer, by the answer, so its repeat is the same decision. */
+    private val keptEpicAnswers = HashMap<EpicAnswerKey, String>()
 
     /** Each tier's read timeout, by tier, so the tests can check the defaults without waiting them out. */
     @VisibleForTesting
@@ -2365,18 +2371,40 @@ class OrreryClient(
      * the choice [choice] (a declared choice's id, or 'other' by default), or as a note with no choice when
      * [questionId] is empty. The answer is an epic_answer message through Inbox.Send, which waits for its final receipt.
      * A refused answer answers [StepCallResult.Refused] with the receipt's reason.
+     *
+     * The answer's decision id is new for each answer, so orreryd takes each as a decision. An answer with no answer
+     * throws [NoAnswerException] and keeps its decision id: the next call with the same epic, question, choice as sent
+     * and text carries that id, so the repeat is the same decision and goes as the first send. Any other answer
+     * forgets it.
      */
     fun answerEpic(epicId: String, questionId: String, text: String, choice: String = CHOICE_OTHER): StepCallResult {
-        // The decision id is the caller's, and orreryd refuses an empty one. A fresh id makes each answer a decision.
+        val sentChoice = if (questionId.isEmpty()) "" else choice
+        val key = EpicAnswerKey(epicId, questionId, sentChoice, text)
+        // orreryd refuses an empty decision id. A repeat of an answer that got no answer reuses its id; else it is new.
+        val decisionId = synchronized(keptEpicAnswers) { keptEpicAnswers[key] } ?: UUID.randomUUID().toString()
         val request = EpicsAnswerRequest.newBuilder()
             .setEpicId(epicId)
-            .setId(UUID.randomUUID().toString())
+            .setId(decisionId)
             .setText(text)
             .setQuestion(questionId)
-            .setChoice(if (questionId.isEmpty()) "" else choice)
+            .setChoice(sentChoice)
             .build()
         val message = ClientMessageProto.newBuilder().setEpicAnswer(request).build()
-        return stepCall { answerThroughInbox(message) }
+        val result = try {
+            stepCall { answerThroughInbox(message) }
+        } catch (e: NoAnswerException) {
+            synchronized(keptEpicAnswers) { keptEpicAnswers[key] = decisionId }
+            throw e
+        } catch (e: OrreryCallException) {
+            forgetEpicAnswer(key)
+            throw e
+        }
+        forgetEpicAnswer(key)
+        return result
+    }
+
+    private fun forgetEpicAnswer(key: EpicAnswerKey) {
+        synchronized(keptEpicAnswers) { keptEpicAnswers.remove(key) }
     }
 
     /**

@@ -220,6 +220,7 @@ class ReplyReceiverTest {
         assertEquals(listOf(inboxSendPath), paths())
         assertEquals(refusedReplyText, shownText())
         assertEquals(listOf("synthetic reply"), keptTexts(PANE, pane))
+        assertEquals(listOf(sentId()), keptIds(PANE, pane))
         assertOpensThisNotice()
     }
 
@@ -233,6 +234,7 @@ class ReplyReceiverTest {
         assertEquals(listOf(inboxSendPath), paths())
         assertEquals(replyNoAnswerText, shownText())
         assertEquals(listOf("synthetic reply"), keptTexts(PANE, pane))
+        assertEquals(listOf(sentId()), keptIds(PANE, pane))
         assertOpensThisNotice()
     }
 
@@ -375,7 +377,8 @@ class ReplyReceiverTest {
 
     @Test
     fun sessionReplyRefusedShowsNotSentAndKeepsReply() {
-        FakeInbox(server).replySends { Reply.Failure(Code.INTERNAL_ERROR, "boom", 0L) }
+        val inbox = FakeInbox(server)
+        inbox.replySends { Reply.Failure(Code.INTERNAL_ERROR, "boom", 0L) }
         val notice = postSessionNotice()
 
         deliverSessionReply("synthetic reply", notice)
@@ -384,6 +387,7 @@ class ReplyReceiverTest {
         assertEquals(listOf(inboxSendPath), paths())
         assertEquals(refusedReplyText, shownText(notice))
         assertEquals(listOf("synthetic reply"), keptTexts(SESSION, session))
+        assertEquals(listOf(inbox.sent.single().say.promptId), keptIds(SESSION, session))
         assertEquals(emptyList<String>(), keptTexts(PANE, pane))
         assertOpensThisNotice(notice)
     }
@@ -453,6 +457,13 @@ class ReplyReceiverTest {
 
     private fun keptTexts(kind: String, conversation: String): List<String> =
         KeptReplies(context).kept(host, kind, conversation).map { it.text }
+
+    /** The ids the kept replies of the conversation are kept under: the ids of the messages they were sent as. */
+    private fun keptIds(kind: String, conversation: String): List<String> =
+        KeptReplies(context).kept(host, kind, conversation).map { it.id }
+
+    /** The id of the one message the receiver sent through Inbox.Send. */
+    private fun sentId(): String = InboxSendRequest.parseFrom(requestTo(inboxSendPath).body).message.id
 
     private fun paths(): List<String> = server.requests.map { it.rawPath }
 
