@@ -513,14 +513,14 @@ func (c *canned) checkCalls(t *testing.T, want int) {
 	}
 }
 
-// fireAsync runs fire for d on its own goroutine, for a timer whose callback blocks until the test releases it. The
-// returned channel closes when the callback returns.
-func fireAsync(t *testing.T, f *fake, d time.Duration) <-chan struct{} {
+// fireJudgeDelayAsync fires the route.JudgeDelay timer on its own goroutine, since its callback runs the judge, which
+// blocks until the test releases it. The returned channel closes when the callback returns.
+func fireJudgeDelayAsync(t *testing.T, f *fake) <-chan struct{} {
 	t.Helper()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		f.fire(t, d)
+		f.fire(t, route.JudgeDelay)
 	}()
 	return done
 }
@@ -793,13 +793,56 @@ func TestJudgeLateRoutesAsNeededWithReasonWhateverJudgeReturned(t *testing.T) {
 	}
 	r.Notify(t.Context(), n)
 	r.Wait()
-	done := fireAsync(t, f, route.JudgeDelay)
+	done := fireJudgeDelayAsync(t, f)
 	<-started
 	f.fire(t, route.JudgeTimeout)
 	<-done
 	r.Wait()
 
 	f.check(t, []route.Line{lineOf(testPane, clockStart+25, stateDone, route.Inbox, "raised; judge late")},
+		[]deskstream.Notice{deskPost(stateDone)})
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
+		Push: phonePush(testPane, stateDone),
+	})
+	f.checkActiveTimers(t, 0)
+}
+
+// TestConfigJudgeTimeoutBoundsTheJudge checks that Config.JudgeTimeout, when set, is the judge's bound in place of the
+// JudgeTimeout constant: the judge's timer waits that long, and its firing makes the judge late.
+func TestConfigJudgeTimeoutBoundsTheJudge(t *testing.T) {
+	const bound = 40 * time.Second
+	started := make(chan struct{})
+	f := newFake()
+	inbox := &fakeInbox{}
+	r := route.New(route.Config{
+		Host:         testHost,
+		Now:          f.Now,
+		After:        f.After,
+		JudgeTimeout: bound,
+		Desk:         f,
+		Inbox:        inbox,
+		Log:          f,
+		StoreAfter:   storeBoundNever,
+	})
+	t.Cleanup(r.Close)
+
+	n := f.notice(testPane, stateDone, false)
+	n.AlertID = testAlertID
+	n.Judge = func(ctx context.Context) (route.Verdict, error) {
+		close(started)
+		<-ctx.Done()
+		return route.Verdict{}, ctx.Err()
+	}
+	r.Notify(t.Context(), n)
+	r.Wait()
+	done := fireJudgeDelayAsync(t, f)
+	<-started
+	f.fire(t, bound)
+	<-done
+	r.Wait()
+
+	f.check(t, []route.Line{lineOf(testPane, clockStart+50, stateDone, route.Inbox, "raised; judge late")},
 		[]deskstream.Notice{deskPost(stateDone)})
 	inbox.checkRaised(t, raisedAlert{
 		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
@@ -825,7 +868,7 @@ func TestJudgeTimeoutCancelsJudgeContext(t *testing.T) {
 	}
 	r.Notify(t.Context(), n)
 	r.Wait()
-	done := fireAsync(t, f, route.JudgeDelay)
+	done := fireJudgeDelayAsync(t, f)
 	<-started
 	f.fire(t, route.JudgeTimeout)
 	<-done
@@ -861,7 +904,7 @@ func TestJudgeEndedWhileRunningWritesNothingMore(t *testing.T) {
 	}
 	r.Notify(t.Context(), n)
 	r.Wait()
-	done := fireAsync(t, f, route.JudgeDelay)
+	done := fireJudgeDelayAsync(t, f)
 	<-started
 	r.Changed(notice.Key{Pane: testPane})
 	close(release)

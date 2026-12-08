@@ -201,6 +201,43 @@ func TestHostReportsPaneReportUpdatesListing(t *testing.T) {
 	}
 }
 
+// TestHostReportsPaneReportSupersedesUnmintedEntry checks that a pane report replaces the entry of its tmux pane that a
+// heartbeat listed before the node minted the pane's orrery id, so PaneSnapshot reads the reported pane. A node's
+// heartbeat lists every pane of its tmux server, a new pane with no orrery id and no server among them, and the pane's
+// first update then mints its id. The pane's waiting notice reads its question through PaneSnapshot, which an unminted
+// entry left first in the listing would answer with no state and no question.
+func TestHostReportsPaneReportSupersedesUnmintedEntry(t *testing.T) {
+	t.Parallel()
+	st, _ := openKeeperStore(t)
+	clock := &fakeClock{now: time.Unix(keeperStart, 0)}
+	keeper := fleetctl.New(fleetctl.Config{Store: st, Now: clock.Now})
+	first := hostPane("-L synthetic-server", "%1", "synthetic-a", "done")
+	unminted := hostPane("", "%2", "", "")
+	mustReport(t, keeper, heartbeatReport(first, unminted))
+
+	clock.now = clock.now.Add(time.Second)
+	waiting := hostPane("-L synthetic-server", "%2", "synthetic-b", "waiting")
+	waiting.Pane.Question = `{"tool":"synthetic-tool"}`
+	mustReport(t, keeper, paneReportRequest(waiting, &fleetv1.PaneTransition{
+		FromState: fleetv1.PaneState_PANE_STATE_WORKING,
+		ToState:   fleetv1.PaneState_PANE_STATE_WAITING,
+	}))
+
+	snapshot, ok, err := keeper.PaneSnapshot(t.Context(), keeperHost, "%2")
+	if err != nil || !ok {
+		t.Fatalf("PaneSnapshot(%%2) = ok %v, err %v; want the reported pane", ok, err)
+	}
+	if snapshot.ID != "synthetic-b" || snapshot.Fields.State != "waiting" ||
+		snapshot.Fields.Question != waiting.GetPane().GetQuestion() {
+		t.Errorf("PaneSnapshot(%%2) = id %q, state %q, question %q; want synthetic-b waiting with %q",
+			snapshot.ID, snapshot.Fields.State, snapshot.Fields.Question, waiting.GetPane().GetQuestion())
+	}
+	_, listing := storedHeartbeat(t, st)
+	if want := []*fleetv1.HostPane{first, waiting}; !slices.EqualFunc(listing.GetPanes(), want, hostPanesEqual) {
+		t.Errorf("listing = %v, want %v: the reported pane replaces its unminted entry", listing.GetPanes(), want)
+	}
+}
+
 // TestHostReportsHeartbeatSyncsListing checks that a heartbeat stores the rows of each server its listing names, and
 // that a later heartbeat which no longer names a server syncs that server empty, so its rows are removed, while the
 // rows of the server it still names stay.

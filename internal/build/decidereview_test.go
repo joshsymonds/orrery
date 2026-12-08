@@ -114,7 +114,10 @@ func TestDecideGreen(t *testing.T) {
 			name: "no run runs green at the build's revision",
 			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: build}},
 			want: Action{
-				Kind: ActStartRun, Phase: StageGreen, ID: RunID(decideEpic, 3, StageGreen, 1, 2), Revision: "rev",
+				Kind:     ActStartRun,
+				Phase:    StageGreen,
+				ID:       RunID(decideEpic, store.EpicTask{Seq: 3}, StageGreen, 1, 2),
+				Revision: "rev",
 			},
 		},
 		{

@@ -96,7 +96,7 @@ func TestTaskLadderOrchestratorAttemptReviewed(t *testing.T) {
 	gates := ladderFindingRungsGates()
 	const attempt = 3
 	reviewStep := StepID(passEpic, 1, StageReview, attempt, 0, 0, 0)
-	greenRun := passRunID(StageGreen, attempt)
+	greenRun := RunID(passEpic, store.EpicTask{Seq: 1}, StageGreen, attempt, 0)
 
 	t.Run("a passed green run moves to the first review gate", func(t *testing.T) {
 		t.Parallel()
@@ -142,7 +142,8 @@ func TestTaskLadderOrchestratorAttemptReviewed(t *testing.T) {
 		f := newPassFixture(t, gates...)
 		f.setGreen(attempt, evidence.VerdictHolds)
 		f.setBuild(store.TaskBuild{
-			Stage: StageReview, Base: f.base, Attempt: attempt, Revision: f.base, GreenRun: greenRun,
+			Stage: StageReview, Base: f.base, Attempt: attempt, Revision: f.base,
+			GreenRun: f.runID(StageGreen, attempt, 0),
 		})
 		f.pass()
 		if got := f.lastStart().ID; got != reviewStep {

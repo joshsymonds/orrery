@@ -4,10 +4,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/server"
@@ -47,11 +49,13 @@ func startAPIServe(t *testing.T, env []string, name string) (*orreryProcess, str
 	return p, "http://" + addr
 }
 
-// guardedRequest returns a Connect request from exampleLogin that carries the client header the guard needs.
+// guardedRequest returns a Connect request from exampleLogin that carries the client header and the device the guard
+// needs.
 func guardedRequest[T any](msg *T) *connect.Request[T] {
 	req := connect.NewRequest(msg)
 	req.Header().Set(server.HeaderLogin, exampleLogin)
 	req.Header().Set(server.HeaderClient, serveClient)
+	req.Header().Set(clientinbox.HeaderDevice, exampleDevice)
 	return req
 }
 
@@ -98,6 +102,7 @@ func TestEngineAPIGuardsControlPaths(t *testing.T) {
 	f := newEngineFixture(t)
 	daemon := f.startOrreryd(t, true)
 	serve, base := startAPIServe(t, f.env, f.server)
+	registerServeDevices(t, base, exampleLogin)
 
 	noLogin := map[string]string{"Content-Type": connectProto}
 	stranger := map[string]string{
@@ -107,9 +112,10 @@ func TestEngineAPIGuardsControlPaths(t *testing.T) {
 	}
 	noClient := map[string]string{server.HeaderLogin: exampleLogin, "Content-Type": connectProto}
 	admitted := map[string]string{
-		server.HeaderLogin:  exampleLogin,
-		server.HeaderClient: serveClient,
-		"Content-Type":      connectProto,
+		server.HeaderLogin:       exampleLogin,
+		server.HeaderClient:      serveClient,
+		clientinbox.HeaderDevice: exampleDevice,
+		"Content-Type":           connectProto,
 	}
 	procedures := []string{
 		orreryv1connect.ControlStartProcedure,
@@ -141,6 +147,7 @@ func TestEngineAPIStartUnderHomeReplies(t *testing.T) {
 	f := newEngineFixture(t)
 	daemon := f.startOrreryd(t, true)
 	serve, base := startAPIServe(t, f.env, f.server)
+	registerServeDevices(t, base, exampleLogin)
 	dir := f.homeSessionDir(t)
 
 	id, err := startViaControl(t, base, dir)
@@ -164,6 +171,7 @@ func TestEngineAPIStartOutsideHomeInvalid(t *testing.T) {
 	daemon := f.startOrreryd(t, true)
 	f.engineHome(t)
 	serve, base := startAPIServe(t, f.env, f.server)
+	registerServeDevices(t, base, exampleLogin)
 	outside := f.sessionDir(t, "outside")
 
 	_, err := startViaControl(t, base, outside)
@@ -176,12 +184,29 @@ func TestEngineAPIStartOutsideHomeInvalid(t *testing.T) {
 }
 
 // TestEngineAPIStartWithoutSessionsUnavailable proves that with orreryd running without --sessions, a Start under HOME
-// answers unavailable.
+// answers unavailable. Devices are served on the session socket, which only --sessions starts, so the device is
+// registered through an orreryd with sessions. That orreryd then stops, and orreryd without sessions runs on a socket of
+// its own, which serve reaches. The orreryd with sessions leaves a child that holds its socket and the notices socket
+// beside it, so the new orreryd keeps its own socket apart from them.
 func TestEngineAPIStartWithoutSessionsUnavailable(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, false)
-	serve, base := startAPIServe(t, f.env, f.server)
+	withSessions := f.startOrreryd(t, true)
+	register, base := startAPIServe(t, f.env, f.server)
+	registerServeDevices(t, base, exampleLogin)
+	wantExit(t, register.stop(t), 0)
+	wantExit(t, withSessions.stop(t), 0)
+
+	// The socket's directory holds the node's notices socket too, which the orphaned node holds in the fixture's root.
+	plain := filepath.Join(f.root, "plain")
+	if err := os.Mkdir(plain, 0o700); err != nil {
+		t.Fatalf("make the plain directory: %v", err)
+	}
+	socket := filepath.Join(plain, "orreryd.sock")
+	env := append(slices.Clone(f.env), "ORRERY_SOCKET="+socket)
+	daemon := startBinary(t, "orreryd", env, "-L", f.server, "--socket", socket, "--claude", f.fakeClaude)
+	daemon.waitForListener(t, socket)
+	serve, base := startAPIServe(t, env, f.server)
 	dir := f.homeSessionDir(t)
 
 	_, err := startViaControl(t, base, dir)
@@ -194,11 +219,14 @@ func TestEngineAPIStartWithoutSessionsUnavailable(t *testing.T) {
 }
 
 // TestEngineAPIStartWhenOrreryAway proves that with no orreryd running, a Start under HOME answers unavailable while
-// serve keeps answering.
+// serve keeps answering. The device is registered while orreryd runs, and orreryd then stops.
 func TestEngineAPIStartWhenOrreryAway(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
+	daemon := f.startOrreryd(t, true)
 	serve, base := startAPIServe(t, f.env, f.server)
+	registerServeDevices(t, base, exampleLogin)
+	wantExit(t, daemon.stop(t), 0)
 	dir := f.homeSessionDir(t)
 
 	_, err := startViaControl(t, base, dir)
@@ -210,11 +238,18 @@ func TestEngineAPIStartWhenOrreryAway(t *testing.T) {
 }
 
 // TestEngineAPIServeStartsWithoutDaemonSocket proves that when no daemon socket resolves, serve still starts and a
-// Start answers unavailable.
+// Start answers unavailable. The device is registered by an orreryd whose socket serve reaches, and the store it wrote
+// is the one serve reads once no socket resolves.
 func TestEngineAPIServeStartsWithoutDaemonSocket(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
 	f.engineHome(t)
+	daemon := f.startOrreryd(t, true)
+	withSocket, base := startAPIServe(t, f.env, f.server)
+	registerServeDevices(t, base, exampleLogin)
+	wantExit(t, withSocket.stop(t), 0)
+	wantExit(t, daemon.stop(t), 0)
+
 	env := scrubbedEnv("HOME="+filepath.Join(f.root, "home"), "XDG_STATE_HOME="+filepath.Join(f.root, "state"))
 	serve, base := startAPIServe(t, env, f.server)
 	dir := f.homeSessionDir(t)

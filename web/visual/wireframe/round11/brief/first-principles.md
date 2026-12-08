@@ -473,3 +473,16 @@ Agreed: "Agreed, let's do it."
 - **Cords draw over the plate's hexes** in every browser, Firefox included.
 - **The overview's empty top-left corner** holds where the design stands: now, next, and what would bring it to him. To be judged by eye.
 - **Progress is one consistent colour** on every epic and design.
+
+## Build plan: the owner's calls (2026-12-07)
+
+1. **Unfreeze `docs/designs.md` and `docs/contract.md`.** Agreed.
+2. **Undo** applies to arrangement only: moves, ties, renames, cluster changes, pane switches. There is no undo for engine actions ("this makes no sense"). Those preview what they will start before the press, and are final.
+3. **Today's acceptance refusals** become reasons shown at the foot of "Let's begin". Agreed.
+4. > Held is a bad idea for a name, and this sequencing of work is overall wrong. The epic should be accomplished after it has been released and verified. So, we verify after release automatically and then log evidence it is working properly.
+
+   An epic is accomplished only once it is released **and verified**. Verification runs automatically after release, against the running system, and logs its evidence. There is no "held" state and no separate live tier: post-release verification is the epic's own last step.
+5. **Round 8 is done; round 9's client epics were never created.** The client-inbox epics change client-server communication and Magnum builds on them: "Yes, we let them run. The epics have no overlap with Magnum, they simply change backend behavior of the engine."
+6. **Calibration loops until the judge works.** "We calibrate until it works."
+7. **Fewer, larger epics.** "Wow, this is a lot of contracts." The engine has no file ownership between epics, so the build is cut into one epic per part he would recognise rather than one per directory.
+8. **Phone notifications keep both.** The phone pushes for what needs him, and also, as today, when a conversation waits on him or finishes, with a reply from the notification. "Both is fine."

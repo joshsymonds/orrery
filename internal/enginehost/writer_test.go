@@ -541,14 +541,14 @@ func waitQueued(t *testing.T, w *Writer, n int, ended <-chan struct{}) {
 	})
 }
 
-// A session whose row the retention sync removed must not stall the writer: its op is dropped with a warning, its
+// A session whose row the retention prune removed must not stall the writer: its op is dropped with a warning, its
 // Commit fails wrapping ErrNoEngineSession, and the other session's op in the same batch is stored in that flush.
 func TestMissingEngineSessionDropsItsOpAndStoresTheRest(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, path := openStore(t)
-	// Session a's only event is at start. A sync one retention period and a second later removes its row, while session
-	// b's event at that later time keeps b.
+	// Session a's only event is at start. A prune one retention period and a second later removes its row, while
+	// session b's event at that later time keeps b.
 	start := time.Unix(1_700_000_000, 0)
 	addA := store.EngineAdd{ID: "a", Dir: "/work", State: "working"}
 	if err := s.ApplyEngine(ctx, []store.EngineOp{addA}, start); err != nil {
@@ -561,6 +561,9 @@ func TestMissingEngineSessionDropsItsOpAndStoresTheRest(t *testing.T) {
 	}
 	if err := s.SyncServer(ctx, "", "orrery-test", nil, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
+	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune: %v", err)
 	}
 	if _, err := store.NewReader(path).EngineHistory(ctx, "a", 0, 1); !errors.Is(err, store.ErrNoEngineSession) {
 		t.Fatalf("session a after retention sync: got %v, want ErrNoEngineSession", err)

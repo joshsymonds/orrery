@@ -1,32 +1,40 @@
-// Package clientinboxtest holds fakes of the client inbox's Registry, Queue and Users, for the tests of the packages
-// that use them.
+// Package clientinboxtest holds fakes of the client inbox's Registry, Queue, Users and Clock, and a store wrapper that
+// counts its writes, for the tests of the packages that use them.
 package clientinboxtest
 
 import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Registry is a fake clientinbox.Registry. A test sets its devices and foreground, and EndStream and SetForeground tell
-// its listeners of a change. It is safe for concurrent use.
+// its listeners of a change. StreamOpened records each open stream, and the function it returns ends the stream and
+// tells the listeners of it. It is safe for concurrent use.
 type Registry struct {
 	mu         sync.Mutex
 	devices    []*orreryv1.Device
 	foreground map[string]bool
+	streams    map[string]int
 	listeners  map[int]func(clientinbox.RegistryEvent)
 	nextID     int
 }
 
-var _ clientinbox.Registry = (*Registry)(nil)
+var (
+	_ clientinbox.Registry      = (*Registry)(nil)
+	_ clientinbox.StreamTracker = (*Registry)(nil)
+)
 
 // NewRegistry returns a Registry with no device.
 func NewRegistry() *Registry {
 	return &Registry{
 		foreground: map[string]bool{},
+		streams:    map[string]int{},
 		listeners:  map[int]func(clientinbox.RegistryEvent){},
 	}
 }
@@ -49,6 +57,27 @@ func (r *Registry) SetForeground(device string, foreground bool) {
 // EndStream tells the listeners that the stream of device has ended.
 func (r *Registry) EndStream(device string) {
 	r.notify(clientinbox.RegistryEvent{Device: device, StreamEnded: true})
+}
+
+// StreamOpened records a stream of device as open, and returns the function that ends it. Ending it removes the stream
+// from OpenStreams and tells the listeners that the stream of device has ended. Call the function once.
+func (r *Registry) StreamOpened(_ context.Context, device string) (ended func()) {
+	r.mu.Lock()
+	r.streams[device]++
+	r.mu.Unlock()
+	return func() {
+		r.mu.Lock()
+		r.streams[device]--
+		r.mu.Unlock()
+		r.EndStream(device)
+	}
+}
+
+// OpenStreams returns the number of streams of device that are open.
+func (r *Registry) OpenStreams(device string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.streams[device]
 }
 
 // Devices returns the devices whose user is user.
@@ -233,4 +262,184 @@ func (u *Users) Users(context.Context) ([]string, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return append([]string(nil), u.users...), nil
+}
+
+// Clock is a fake clientinbox.Clock. Now returns its time, which only Advance moves, and each timer it arms fires only
+// when Advance moves the time to or past the timer's deadline. It is safe for concurrent use.
+type Clock struct {
+	mu     sync.Mutex
+	now    time.Time
+	timers []*fakeTimer
+}
+
+// fakeTimer is a timer a Clock armed. Done is set once the timer fires or is stopped.
+type fakeTimer struct {
+	deadline time.Time
+	ch       chan time.Time
+	done     bool
+}
+
+var _ clientinbox.Clock = (*Clock)(nil)
+
+// NewClock returns a Clock whose time is start, with no timer armed.
+func NewClock(start time.Time) *Clock {
+	return &Clock{now: start}
+}
+
+// Now returns the Clock's time.
+func (c *Clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+// NewTimer arms a timer that fires when Advance moves the time to or past now plus d. Its stop reports whether it
+// stopped the timer before it fired.
+func (c *Clock) NewTimer(d time.Duration) (<-chan time.Time, func() bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	timer := &fakeTimer{deadline: c.now.Add(d), ch: make(chan time.Time, 1)}
+	c.timers = append(c.timers, timer)
+	stop := func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if timer.done {
+			return false
+		}
+		timer.done = true
+		return true
+	}
+	return timer.ch, stop
+}
+
+// Advance moves the Clock's time forward by d, and fires each timer whose deadline it reaches, sending the new time on
+// the timer's channel.
+func (c *Clock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	now := c.now
+	var due []*fakeTimer
+	pending := make([]*fakeTimer, 0, len(c.timers))
+	for _, timer := range c.timers {
+		switch {
+		case timer.done:
+		case !now.Before(timer.deadline):
+			timer.done = true
+			due = append(due, timer)
+		default:
+			pending = append(pending, timer)
+		}
+	}
+	c.timers = pending
+	c.mu.Unlock()
+	for _, timer := range due {
+		timer.ch <- now
+	}
+}
+
+// CountingStore wraps a clientinbox.Store and counts the calls of each of its write methods. Each call passes through
+// to the wrapped store. It is safe for concurrent use.
+type CountingStore struct {
+	clientinbox.Store
+
+	mu    sync.Mutex
+	calls WriteCalls
+}
+
+// WriteCalls counts the calls of each write method of a CountingStore.
+type WriteCalls struct {
+	RegisterDevice        int
+	TouchDevice           int
+	QueueDeviceItem       int
+	SettleDeviceItem      int
+	AckDeviceItems        int
+	ForgetDevices         int
+	PruneAckedDeviceItems int
+}
+
+var _ clientinbox.Store = (*CountingStore)(nil)
+
+// NewCountingStore returns a CountingStore that wraps st, with no call counted.
+func NewCountingStore(st clientinbox.Store) *CountingStore {
+	return &CountingStore{Store: st}
+}
+
+// Calls returns the calls counted so far.
+func (c *CountingStore) Calls() WriteCalls {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls
+}
+
+// count runs update on the counted calls under the lock.
+func (c *CountingStore) count(update func(*WriteCalls)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	update(&c.calls)
+}
+
+// RegisterDevice counts the call, and calls the wrapped store's RegisterDevice.
+func (c *CountingStore) RegisterDevice(
+	ctx context.Context,
+	login, id, kind, name string,
+	now time.Time,
+) (store.Device, error) {
+	c.count(func(w *WriteCalls) { w.RegisterDevice++ })
+	device, err := c.Store.RegisterDevice(ctx, login, id, kind, name, now)
+	return device, counted(err)
+}
+
+// TouchDevice counts the call, and calls the wrapped store's TouchDevice.
+func (c *CountingStore) TouchDevice(ctx context.Context, id string, now time.Time) error {
+	c.count(func(w *WriteCalls) { w.TouchDevice++ })
+	return counted(c.Store.TouchDevice(ctx, id, now))
+}
+
+// QueueDeviceItem counts the call, and calls the wrapped store's QueueDeviceItem.
+func (c *CountingStore) QueueDeviceItem(ctx context.Context, device, kind, item string, now time.Time) (int64, error) {
+	c.count(func(w *WriteCalls) { w.QueueDeviceItem++ })
+	seq, err := c.Store.QueueDeviceItem(ctx, device, kind, item, now)
+	return seq, counted(err)
+}
+
+// SettleDeviceItem counts the call, and calls the wrapped store's SettleDeviceItem.
+func (c *CountingStore) SettleDeviceItem(ctx context.Context, device, kind, item string, now time.Time) (bool, error) {
+	c.count(func(w *WriteCalls) { w.SettleDeviceItem++ })
+	settled, err := c.Store.SettleDeviceItem(ctx, device, kind, item, now)
+	return settled, counted(err)
+}
+
+// AckDeviceItems counts the call, and calls the wrapped store's AckDeviceItems.
+func (c *CountingStore) AckDeviceItems(
+	ctx context.Context,
+	device string,
+	through int64,
+	now time.Time,
+) ([]store.DeviceItem, error) {
+	c.count(func(w *WriteCalls) { w.AckDeviceItems++ })
+	items, err := c.Store.AckDeviceItems(ctx, device, through, now)
+	return items, counted(err)
+}
+
+// ForgetDevices counts the call, and calls the wrapped store's ForgetDevices.
+func (c *CountingStore) ForgetDevices(ctx context.Context, cutoff time.Time, open []string, limit int) (int, error) {
+	c.count(func(w *WriteCalls) { w.ForgetDevices++ })
+	deleted, err := c.Store.ForgetDevices(ctx, cutoff, open, limit)
+	return deleted, counted(err)
+}
+
+// PruneAckedDeviceItems counts the call, and calls the wrapped store's PruneAckedDeviceItems.
+func (c *CountingStore) PruneAckedDeviceItems(ctx context.Context, cutoff time.Time, limit int) (int, error) {
+	c.count(func(w *WriteCalls) { w.PruneAckedDeviceItems++ })
+	deleted, err := c.Store.PruneAckedDeviceItems(ctx, cutoff, limit)
+	return deleted, counted(err)
+}
+
+// counted wraps an error the wrapped store returned, so the caller sees that it came through a CountingStore. A nil
+// error stays nil.
+func counted(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("clientinboxtest: counting store: %w", err)
 }

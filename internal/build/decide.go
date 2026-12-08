@@ -174,7 +174,7 @@ func decideRed(view View) Action {
 		}
 		return Action{
 			Kind: ActStartRun, Phase: StageRed, Revision: build.Base,
-			ID: RunID(unitScope(view.Epic, view.Task), view.Task.Seq, StageRed, build.Attempt, build.Rerun),
+			ID: RunID(unitScope(view.Epic, view.Task), view.Task, StageRed, build.Attempt, build.Rerun),
 		}
 	}
 	if run.Ended.IsZero() {

@@ -150,6 +150,9 @@ func TestHeadlessColumnsWrittenKeptAfterEventPrune(t *testing.T) {
 	if err := s.SyncServer(ctx, "", "-L a", nil, t0.Add(EventRetention+time.Hour)); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
+	if err := s.Prune(ctx, t0.Add(EventRetention+time.Hour)); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
 	if n := eventsAt(t, s, id, t0.Unix()); n != 0 {
 		t.Fatalf("session %s has %d events at t0 after the prune, want 0", id, n)
 	}

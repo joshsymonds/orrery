@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -84,8 +85,10 @@ func scanStoredRows(t *testing.T, path, query string, scan func(rows *sql.Rows) 
 	return n
 }
 
-// TestClientInboxUnservedTablesEmpty proves that serve and orreryd, taking a send, a notice and a heartbeat, write none
-// of the client inbox's tables, and write the columns the client inbox adds to the existing tables at their defaults.
+// TestClientInboxUnservedTablesEmpty proves that serve and orreryd, registering a device and taking a send, a notice and
+// a heartbeat, write only the users and devices rows of that registration among the client inbox's tables, and the one
+// device_inbox row of the alert that the notice raised for the registered device, and write the columns the client inbox
+// adds to the existing tables at their defaults.
 func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
@@ -103,6 +106,7 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	serve, addr := startServe(t, stateHome, configHome, socket, name, exampleLogin, otherLogin)
 	base := "http://" + addr
 	dbPath := filepath.Join(stateHome, "orrery", "orrery.db")
+	registerServeDevices(t, base, exampleLogin)
 	waitForServePane(t, base, pane)
 
 	// A send: Panes.SendText records the send in pane_sends before it types the text into the pane.
@@ -138,10 +142,8 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	wantExit(t, serve.stop(t), 0)
 	wantExit(t, daemon.stop(t), 0)
 
-	// The client inbox's tables, which nothing writes yet, so each holds no row.
-	tables := []string{
-		"users", "devices", "device_inbox", "client_messages", "alert_acks", "alert_pushes", "conversation_acks",
-	}
+	// The client inbox's tables that neither the registration nor the notice writes, so each holds no row.
+	tables := []string{"client_messages", "alert_acks", "alert_pushes", "conversation_acks"}
 	for _, table := range tables {
 		t.Run(table, func(t *testing.T) {
 			t.Parallel()
@@ -150,6 +152,68 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 			}
 		})
 	}
+
+	// The notice raised an alert, which the inbox queues to each device the store holds: the one the registration names.
+	// The queued item is unsettled, and it is the alert the notice's history row holds.
+	t.Run("device_inbox", func(t *testing.T) {
+		t.Parallel()
+		var noticeAlerts []string
+		scanStoredRows(t, dbPath, "SELECT alert_id FROM notice_history", func(rows *sql.Rows) error {
+			var alertID string
+			if err := rows.Scan(&alertID); err != nil {
+				return err
+			}
+			noticeAlerts = append(noticeAlerts, alertID)
+			return nil
+		})
+		n := scanStoredRows(t, dbPath, "SELECT device, kind, item, settled FROM device_inbox",
+			func(rows *sql.Rows) error {
+				var device, kind, item string
+				var settled sql.NullInt64
+				if err := rows.Scan(&device, &kind, &item, &settled); err != nil {
+					return err
+				}
+				if device != exampleDevice || kind != "alert" || settled.Valid || !slices.Contains(noticeAlerts, item) {
+					t.Errorf("device_inbox row holds device %q kind %q item %q settled %v, want an unsettled alert "+
+						"of %q for one of the notice's alerts %v", device, kind, item, settled, exampleDevice, noticeAlerts)
+				}
+				return nil
+			})
+		if n != 1 {
+			t.Fatalf("device_inbox holds %d rows, want the one alert of the notice", n)
+		}
+	})
+
+	// The registration writes the one user and the one device it names, and no other row.
+	t.Run("users and devices", func(t *testing.T) {
+		t.Parallel()
+		n := scanStoredRows(t, dbPath, "SELECT login FROM users", func(rows *sql.Rows) error {
+			var login string
+			if err := rows.Scan(&login); err != nil {
+				return err
+			}
+			if login != exampleLogin {
+				t.Errorf("user row holds login %q, want %q", login, exampleLogin)
+			}
+			return nil
+		})
+		if n != 1 {
+			t.Fatalf("users holds %d rows, want the one login", n)
+		}
+		n = scanStoredRows(t, dbPath, "SELECT id, user FROM devices", func(rows *sql.Rows) error {
+			var id, user string
+			if err := rows.Scan(&id, &user); err != nil {
+				return err
+			}
+			if id != exampleDevice || user != exampleLogin {
+				t.Errorf("device row holds id %q user %q, want %q and %q", id, user, exampleDevice, exampleLogin)
+			}
+			return nil
+		})
+		if n != 1 {
+			t.Fatalf("devices holds %d rows, want the one device", n)
+		}
+	})
 
 	t.Run("notice_history", func(t *testing.T) {
 		t.Parallel()

@@ -677,8 +677,8 @@ type keptItem struct {
 // The first read scans from seq 0, so it sees the whole history: the origin and the newest request. It keeps the newest
 // limit items when the client asked for a reset, and the items above its seq otherwise. Later reads scan from the seq
 // the stream has reached and keep every item they read. Each read also reads the prompt states (see readPrompts), and
-// it keeps no item that withholds reports. The items it returns carry their step facts (see withStepFacts). Each read
-// also reads the running design steps (see readDesignSteps).
+// it keeps no item that withholds reports. The items it returns carry their step facts (see withStepFacts) and their
+// client messages (see withClientMessages). Each read also reads the running design steps (see readDesignSteps).
 func (w *sessionWatch) read(
 	ctx context.Context,
 	first bool,
@@ -723,7 +723,8 @@ func (w *sessionWatch) read(
 }
 
 // finishRead returns the delta of a read's last page: the kept items (see keptItems) with their step facts set (see
-// withStepFacts), the seq of the oldest of them, and page. A failed facts read is answered as a failed session read is.
+// withStepFacts) and their client message set (see withClientMessages), the seq of the oldest of them, and page. A
+// failed facts or message read is answered as a failed session read is.
 func (w *sessionWatch) finishRead(
 	ctx context.Context,
 	kept []keptItem,
@@ -732,6 +733,9 @@ func (w *sessionWatch) finishRead(
 ) ([]*orreryv1.ConversationItem, int64, store.EngineHistory, error) {
 	items, oldest := keptItems(kept, reset)
 	if err := withStepFacts(ctx, w.reader, items); err != nil {
+		return nil, 0, store.EngineHistory{}, sessionReadError(err)
+	}
+	if err := withClientMessages(ctx, w.reader, w.id, items); err != nil {
 		return nil, 0, store.EngineHistory{}, sessionReadError(err)
 	}
 	return items, oldest, page, nil

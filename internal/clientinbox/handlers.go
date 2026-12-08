@@ -31,6 +31,9 @@ type RegisterPart func(
 	req *orreryv1.DevicesRegisterRequest,
 ) (*orreryv1.DevicesRegisterResponse, error)
 
+// ReportPart records a device's presence report for its caller.
+type ReportPart func(ctx context.Context, caller Caller, req *orreryv1.PresenceReportRequest) error
+
 // TakePart streams the inbox items after req's sequence number to send, in sequence order, until it returns.
 type TakePart func(
 	ctx context.Context,
@@ -57,6 +60,7 @@ type AckConversations func(ctx context.Context, caller Caller, acks []*orreryv1.
 // parts is the set of parts a Handlers holds. A nil part is not set.
 type parts struct {
 	register         RegisterPart
+	report           ReportPart
 	take             TakePart
 	list             ListPart
 	send             SendPart
@@ -82,6 +86,13 @@ func (h *Handlers) SetRegister(part RegisterPart) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.p.register = part
+}
+
+// SetReport sets the part of the presence report the sessions socket's Devices.Report carries.
+func (h *Handlers) SetReport(part ReportPart) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.p.report = part
 }
 
 // SetTake sets the part of Inbox.Take.
@@ -251,6 +262,22 @@ func (s *SessionsSide) Register(
 		return nil, err
 	}
 	return connect.NewResponse(&enginev1.DevicesRegisterResponse{Response: resp}), nil
+}
+
+// Report calls the ReportPart with the embedded request.
+func (s *SessionsSide) Report(
+	ctx context.Context,
+	req *connect.Request[enginev1.DevicesReportRequest],
+) (*connect.Response[enginev1.DevicesReportResponse], error) {
+	part := s.h.current().report
+	if part == nil {
+		return nil, unimplemented("Report")
+	}
+	caller := engineCaller(req.Msg.GetLogin(), req.Msg.GetDevice())
+	if err := part(ctx, caller, orEmpty(req.Msg.GetRequest())); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&enginev1.DevicesReportResponse{}), nil
 }
 
 // Take calls the TakePart with the embedded request, and wraps each item it sends in the engine response.

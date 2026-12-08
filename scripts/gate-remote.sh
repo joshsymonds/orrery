@@ -362,8 +362,9 @@ EOF
 # `bash -c <this> orrery-gate-run <unit> <full slots> <light slots> <command...>`.
 #
 # First it takes a slot. `just check`, `just android-test` and `just cover` are full checks and share the full-check
-# slots, <full slots> of them (empty: nproc / 20, at least 1, so 3 on 64 cores); every other command shares the
-# light-check slots (empty: nproc / 8, at least 1). Slot i is a flock on ~/gate/slots/<full|light>-<i>, held by this
+# slots, <full slots> of them (empty: nproc / 20, at least 1, so 3 on 64 cores), and so does a `just check-changed`
+# whose `scripts/check-changed.sh --weight` says full, since its Go selection is every package; every other command
+# shares the light-check slots (empty: nproc / 8, at least 1). Slot i is a flock on ~/gate/slots/<full|light>-<i>, held by this
 # shell and closed for the command, so nothing the command leaves behind holds it. When every slot is held it says so
 # once on stderr and waits: one waiter per slot blocks in flock on it and writes to a pipe once it gets it, so the wait
 # ends as soon as a slot is let go or its holder dies, never on a timer. It then tries the slots again, since another
@@ -388,6 +389,14 @@ if [ "${1:-}" = just ]; then
             check | android-test | cover) class=full label=full-check ;;
         esac
     done
+fi
+# A check-changed whose selection is every package runs the whole Go suite, so it takes a full-check slot. Its weight
+# reads only git; a weight that cannot be read leaves it light.
+if [ "$class" = light ] && [ "${1:-}" = just ] && [ "${2:-}" = check-changed ] && [ -f scripts/check-changed.sh ]; then
+    if [ "$(bash scripts/check-changed.sh --weight "${3:-}" 2>/dev/null || true)" = full ]; then
+        class=full
+        label=full-check
+    fi
 fi
 if [ "$class" = full ]; then
     slots="${full:-$(($(nproc) / 20))}"
@@ -527,7 +536,7 @@ base_value="$5"
 shift 5
 cd "gate/$sub" || exit 1
 m="../$sub.meta"
-read -r current _ <"$m/runner" 2>/dev/null || current=""
+read -r current _ 2>/dev/null <"$m/runner" || current=""
 [ "$current" != "$id" ] || exit 0
 exec 9>"$m/runner.lock"
 if ! flock -w 30 9; then
@@ -552,7 +561,7 @@ host_stream() {
 id="$2"
 log="$3"
 from="$(($4 + 1))"
-if ! cd "gate/$1.meta" 2>/dev/null || ! read -r current _ <runner 2>/dev/null || [ "$current" != "$id" ]; then
+if ! cd "gate/$1.meta" 2>/dev/null || ! read -r current _ 2>/dev/null <runner || [ "$current" != "$id" ]; then
     echo "orrery-gate-stream $id unknown"
     exit 0
 fi

@@ -50,6 +50,39 @@ func TestJudgeDelayFlag(t *testing.T) {
 	}
 }
 
+// TestJudgeTimeoutFlag checks the --judge-timeout test seam: without it the bound is route.JudgeTimeout, a duration
+// replaces it and reaches route.Config, a bound that is not positive is a usage error, and the usage text does not list
+// the seam.
+func TestJudgeTimeoutFlag(t *testing.T) {
+	opts, err := parseFlags(nil, holderScopeGetenv)
+	if err != nil {
+		t.Fatalf("parseFlags: %v", err)
+	}
+	if opts.judgeTimeout != route.JudgeTimeout {
+		t.Errorf("judgeTimeout without the flag = %v, want %v", opts.judgeTimeout, route.JudgeTimeout)
+	}
+
+	opts, err = parseFlags([]string{"--judge-timeout", "1h"}, holderScopeGetenv)
+	if err != nil {
+		t.Fatalf("parseFlags(--judge-timeout 1h): %v", err)
+	}
+	cfg := routeConfig(serveRouteInputs{JudgeTimeout: opts.judgeTimeout}, newViewTracker(time.Now))
+	if cfg.JudgeTimeout != time.Hour {
+		t.Errorf("route judge timeout for 1h = %v, want 1h", cfg.JudgeTimeout)
+	}
+
+	for _, bound := range []string{"0s", "-1s"} {
+		_, err = parseFlags([]string{"--judge-timeout", bound}, holderScopeGetenv)
+		var usage usageError
+		if !errors.As(err, &usage) || !strings.Contains(err.Error(), "--judge-timeout must be positive") {
+			t.Errorf("parseFlags(--judge-timeout %s) error = %v, want the not-positive usage error", bound, err)
+		}
+	}
+	if strings.Contains(usageText, "judge-timeout") {
+		t.Errorf("usage text lists the --judge-timeout test seam:\n%s", usageText)
+	}
+}
+
 // TestDueAtFlag checks the --due-at test seam: without it, or with zero, the due pass reads the system clock; with a
 // unix second it reads that second; a negative value is a usage error; and the usage text does not list the seam.
 func TestDueAtFlag(t *testing.T) {

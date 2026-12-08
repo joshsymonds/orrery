@@ -3,11 +3,13 @@ package enginehost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -306,6 +308,90 @@ func TestGateReadoptRefusedReclaimEndsTheLiveGate(t *testing.T) {
 	dir := filepath.Join(stateDir, "holders", "refused")
 	if _, statErr := os.Stat(dir); !errors.Is(statErr, fs.ErrNotExist) {
 		t.Fatalf("holder directory %s after a refused reclaim: stat error %v, want not exist", dir, statErr)
+	}
+	data, err := os.ReadFile(counter)
+	if err != nil || strings.TrimSpace(string(data)) != "1" {
+		t.Fatalf("counter = %q, %v: want the gate started once", data, err)
+	}
+}
+
+// gateReclaimGonePools is the PoolCommands of a restart whose broker ends a gate's kept grant before the gate's reclaim
+// reaches it: the first reclaim runs gone, which ends the gate's child and waits for its holder to end, and every
+// reclaim is then refused with grants.ErrNoGrant, as a broker that ended the grant refuses it. A request that names no
+// grant goes to the fakeGatePools.
+type gateReclaimGonePools struct {
+	*fakeGatePools
+	gone func()
+	once sync.Once
+
+	reclaimMu sync.Mutex
+	reclaims  []string
+}
+
+// Acquire runs gone once at the first reclaim, then refuses every reclaim with grants.ErrNoGrant.
+func (p *gateReclaimGonePools) Acquire(ctx context.Context, req grants.Request, send func(grants.Event) error) error {
+	if req.GrantID == "" {
+		return p.fakeGatePools.Acquire(ctx, req, send)
+	}
+	p.once.Do(p.gone)
+	p.reclaimMu.Lock()
+	p.reclaims = append(p.reclaims, req.GrantID)
+	p.reclaimMu.Unlock()
+	return fmt.Errorf("grant %s: %w", req.GrantID, grants.ErrNoGrant)
+}
+
+// reclaimed returns the grant ids the reclaims named, in order.
+func (p *gateReclaimGonePools) reclaimed() []string {
+	p.reclaimMu.Lock()
+	defer p.reclaimMu.Unlock()
+	return slices.Clone(p.reclaims)
+}
+
+// TestGateReadoptOfHolderThatEndsBeforeItsReclaimReturnsItsExitRecord re-adopts a gate whose holder is live when it is
+// attached, and whose child ends before the reclaim of its grant reaches the broker, which has ended the grant by then,
+// since neither its client nor its holder lives. The refused reclaim is read from the holder's exit record, as a gate
+// that ended while detached is: the gate's exit and output are its result, it is not lost, and it ran once. The test
+// waits on the holder's lock, which the kernel frees when the holder ends.
+func TestGateReadoptOfHolderThatEndsBeforeItsReclaimReturnsItsExitRecord(t *testing.T) {
+	t.Parallel()
+	stateDir := gateShortStateDir(t)
+	counter := filepath.Join(t.TempDir(), "counter")
+	release := filepath.Join(t.TempDir(), "release")
+	pools := &fakeGatePools{}
+	run := gateReadoptRun(t, stateDir, "reclaimgone", counter, release)
+	gateDetachedRun(t, pools, run, counter)
+	dir := filepath.Join(stateDir, "holders", "reclaimgone")
+	racing := &gateReclaimGonePools{fakeGatePools: pools, gone: func() {
+		if err := os.WriteFile(release, nil, 0o600); err != nil {
+			t.Errorf("release the gate: %v", err)
+			return
+		}
+		lock, err := os.OpenFile(filepath.Join(dir, holder.LockName), os.O_RDWR, 0o600)
+		if err != nil {
+			t.Errorf("open the holder's lock: %v", err)
+			return
+		}
+		defer lock.Close()
+		for {
+			err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+			if !errors.Is(err, syscall.EINTR) {
+				break
+			}
+		}
+		if err != nil {
+			t.Errorf("wait for the holder to end: %v", err)
+		}
+	}}
+
+	result, err := readoptGrantedGate(t.Context(), racing, gateGrantRequest(), run, "grant-1")
+	if err != nil {
+		t.Fatalf("readoptGrantedGate of a holder that ended before its reclaim: %v, want its exit record", err)
+	}
+	if result.Exit != 3 || !strings.Contains(result.Stdout, "done\n") {
+		t.Fatalf("result = %+v, want the gate's exit 3 and its output", result)
+	}
+	if reclaimed := racing.reclaimed(); len(reclaimed) == 0 || reclaimed[0] != "grant-1" {
+		t.Fatalf("reclaims = %q, want grant-1 reclaimed", reclaimed)
 	}
 	data, err := os.ReadFile(counter)
 	if err != nil || strings.TrimSpace(string(data)) != "1" {

@@ -326,6 +326,7 @@ func conversationItems(items []conversation.Item) []*v1.ConversationItem {
 			Added:    item.Added,
 			Removed:  item.Removed,
 			Client:   item.Client,
+			Message:  item.Message,
 		})
 	}
 	return out
@@ -501,7 +502,8 @@ func earlierIn(path string) earlierFunc {
 	}
 }
 
-// markPaneEchoes sets the client of each prompt of items that a pane send echoes, as conversation.MarkEchoes sets it.
+// markPaneEchoes sets the client and message of each prompt of items that a pane send echoes, as
+// conversation.MarkEchoes sets them.
 // items are a read's items, oldest first, and start is the line start in their transcript that they begin at. The sends
 // are read for the times from the oldest item less conversation.EchoBound to the newest item. When the earliest of them
 // is before the oldest item, the prompts before start are read back to its time through earlier, so an echo before the

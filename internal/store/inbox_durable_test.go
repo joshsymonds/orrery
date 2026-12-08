@@ -182,6 +182,9 @@ func TestFleetWorkDurableStorePrunesSettledByAge(t *testing.T) {
 	if err := s.SyncServer(ctx, "", "-L orrery", nil, now); err != nil {
 		t.Fatalf("SyncServer, which prunes: %v", err)
 	}
+	if err := s.Prune(ctx, now); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
 
 	for _, gone := range []struct {
 		name string

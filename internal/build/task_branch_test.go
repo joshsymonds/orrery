@@ -87,7 +87,7 @@ func TestTaskBranchAcceptPinsTaskRef(t *testing.T) {
 	commit := buildCommit(t, workspace)
 	f.setStep(passStep(StageImplement, 1, 0), "done", `{"summary":"done","commit":"`+commit+`"}`)
 	f.pass()
-	f.addRun(passRunID(StageGreen, 1), evidence.PhaseGreen, commit, 0, evidence.VerdictHolds)
+	f.addRun(f.runID(StageGreen, 1, 0), evidence.PhaseGreen, commit, 0, evidence.VerdictHolds)
 	f.pass()
 	if task := f.task(); task.Status != "done" {
 		t.Fatalf("task status %q, want done", task.Status)

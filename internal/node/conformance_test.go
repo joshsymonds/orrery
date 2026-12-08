@@ -511,9 +511,17 @@ func (h agentHost) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.He
 }
 
 // Reattach takes over the gate holder that serves dir, through a follow that the agent tends. The agent's follow takes
-// no scope, so scope is not sent. A holder that is not live fails with an error matching ErrGone. A follow of a holder
-// that has ended settles at once, from the holder's spool, so the check comes first.
+// no scope, so scope is not sent. A holder that has ended fails with an error matching ErrGone, whatever process holds
+// its session lock, as Local's Reattach does; so does a holder that is not live. A follow of a holder that has ended
+// settles at once, from the holder's spool, so the check comes first.
 func (h agentHost) Reattach(ctx context.Context, dir, _ string) (hostexec.Held, error) {
+	ended, err := holderEnded(dir)
+	if err != nil {
+		return nil, err
+	}
+	if ended {
+		return nil, fmt.Errorf("reattach %s: holder has ended: %w", dir, hostexec.ErrGone)
+	}
 	live, err := holder.Live(dir)
 	if err != nil {
 		return nil, err
@@ -522,6 +530,34 @@ func (h agentHost) Reattach(ctx context.Context, dir, _ string) (hostexec.Held, 
 		return nil, fmt.Errorf("reattach %s: no live holder: %w", dir, hostexec.ErrGone)
 	}
 	return followGate(ctx, h.agent, dir), nil
+}
+
+// holderEnded reports whether the holder in dir has ended, as holder's own attach judges it: its exit record is written and
+// its socket is gone. It reads those files without the session lock, since an observer that holds the lock does not change
+// whether the holder has ended.
+func holderEnded(dir string) (bool, error) {
+	sock, err := holder.SocketPath(dir)
+	if err != nil {
+		return false, err
+	}
+	socketThere, err := pathExists(sock)
+	if err != nil || socketThere {
+		return false, err
+	}
+	return pathExists(filepath.Join(dir, holder.ExitName))
+}
+
+// pathExists reports whether path exists. A path that does not exist is not an error.
+func pathExists(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 // followHeld is the hostexec.Held of a gate child whose holder a follow Work of the agent tends. settled closes once the
