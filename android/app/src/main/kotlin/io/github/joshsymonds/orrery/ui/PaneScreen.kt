@@ -586,7 +586,8 @@ internal fun PaneScreen(
                             val queued = client.sendComposed(paneId, paneHost, sent)
                             scope.launch { sentTexts = sentTexts + SentText(sent, after) }
                             if (about != null) onClearAbout()
-                            queued
+                            // The send names no message id yet, so the dock watches no receipts for it.
+                            SentMessage(id = "", queued = queued)
                         },
                         paneId = paneId,
                         paneHost = paneHost,

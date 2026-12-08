@@ -74,8 +74,8 @@ private const val INTERRUPT_FAILED = "could not interrupt"
  * box, on one box railed in the state's colour. Each control calls the server on the IO dispatcher, and an IOException
  * from a call is handled where the call is made. The texts a call hands back go into [draft] in send order; what a
  * control could not do is said in a note above the box, or on its row. [onSend] hears each tap on Send, before the
- * request goes out. [send] takes the whole draft and answers whether the server queued it. A pane's dock names
- * [paneHost], the host [paneId] runs on, in each call it makes to the pane.
+ * request goes out. [send] takes the whole draft and answers what the server made of it: the id of the message and
+ * whether it was queued. A pane's dock names [paneHost], the host [paneId] runs on, in each call it makes to the pane.
  */
 @Composable
 fun Dock(
@@ -83,7 +83,7 @@ fun Dock(
     nowSeconds: Long,
     client: OrreryClient,
     draft: DockDraft,
-    send: (String) -> Boolean,
+    send: (String) -> SentMessage,
     modifier: Modifier = Modifier,
     sessionId: String? = null,
     paneId: String? = null,
@@ -248,10 +248,10 @@ fun Dock(
         DockStop(SESSION_MORE, facts.name) { stopSession(id) }
     }
 
-    val sendAndHideWaits: (String) -> Boolean = { text ->
-        val queued = send(text)
+    val sendAndHideWaits: (String) -> SentMessage = { text ->
+        val sent = send(text)
         waitsHidden = currentPending
-        queued
+        sent
     }
 
     val shape = RoundedCornerShape(OrreryTokens.Radius.three)

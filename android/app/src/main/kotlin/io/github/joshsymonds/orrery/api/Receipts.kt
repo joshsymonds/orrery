@@ -173,7 +173,7 @@ private fun Map<String, List<MessageReceipt>>.appended(receipt: MessageReceipt):
 }
 
 /** The error a failed message's final receipt surfaces as: the Connect code it names, with its reason as the message. */
-private fun failure(receipt: MessageReceipt): OrreryCallException {
+internal fun failure(receipt: MessageReceipt): OrreryCallException {
     val code = Code.entries.firstOrNull { it.codeName == receipt.code } ?: Code.UNKNOWN
     return OrreryCallException(code, receipt.reason.ifEmpty { code.codeName })
 }

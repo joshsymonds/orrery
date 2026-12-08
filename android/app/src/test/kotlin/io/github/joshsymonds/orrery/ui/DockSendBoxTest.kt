@@ -455,7 +455,7 @@ class DockSendBoxTest {
         val sent = CopyOnWriteArrayList<Pair<String, Thread>>()
         setBox(send = { text ->
             sent.add(text to Thread.currentThread())
-            false
+            SentMessage(id = "", queued = false)
         })
         setDraft(DRAFT)
 
@@ -503,7 +503,7 @@ class DockSendBoxTest {
         setBox(send = { text ->
             sent.add(text)
             release.await(HANG_GUARD_SECONDS, TimeUnit.SECONDS)
-            false
+            SentMessage(id = "", queued = false)
         })
         setDraft(DRAFT)
 
@@ -561,7 +561,7 @@ class DockSendBoxTest {
         onDraftPresent: (Boolean) -> Unit = {},
         maxFieldHeight: Dp = Dp.Unspecified,
         client: OrreryClient = OrreryClient(server.baseUrl),
-        send: ((String) -> Boolean)? = null,
+        send: ((String) -> SentMessage)? = null,
         edge: ComposeEdge = ComposeEdge.IDLE,
     ) {
         composeRule.setContent {
