@@ -18,6 +18,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
@@ -31,12 +33,12 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestionChoice
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicRequirement
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStep
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsHistoryRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsHistoryResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsPauseResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsSeenResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
@@ -58,7 +60,6 @@ class EpicScreenTest {
         const val EPICS_GET = "/orrery.v1.Epics/Get"
         const val EPICS_HISTORY = "/orrery.v1.Epics/History"
         const val EPICS_PAUSE = "/orrery.v1.Epics/Pause"
-        const val EPICS_ANSWER = "/orrery.v1.Epics/Answer"
         const val EPICS_SEEN = "/orrery.v1.Epics/Seen"
         // The web's dwell before an ended epic is marked seen (web/src/seen.ts DWELL_MS). A window that must send advances
         // by twice it: advanceTimeBy leaves a task due at its very end, and a dwell can begin at the instant it is at.
@@ -70,6 +71,20 @@ class EpicScreenTest {
     val composeRule = mainThreadComposeRule()
 
     private val backed = AtomicInteger()
+
+    private val device = object : ClientDevice {
+        private var seq = 0L
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = ++seq
+    }
+
+    /** Answers each Inbox.Send as delivered, so an answer lands on its receipt. */
+    private fun FakeInbox.answersDelivered() {
+        answerSends { message ->
+            MessageReceiptProto.newBuilder().setId(message.id).setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED).build()
+        }
+    }
 
     private fun step(id: String, task: String, agent: String): EpicStep =
         EpicStep.newBuilder()
@@ -146,7 +161,7 @@ class EpicScreenTest {
         shown: MutableState<Boolean> = mutableStateOf(true),
         openEpic: MutableState<String> = mutableStateOf(EPIC_ID),
     ) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides (owner ?: LocalLifecycleOwner.current)) {
                 if (shown.value) {
@@ -233,7 +248,8 @@ class EpicScreenTest {
                 server,
                 body(questions = listOf(question("example-question-1", "Example question?", NOW - 120))),
             )
-            server.respond(EPICS_ANSWER, EpicsAnswerResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answersDelivered()
             setScreen(server)
             awaitTag("ask-other")
 
@@ -243,7 +259,7 @@ class EpicScreenTest {
             clickTag("ask-confirm")
             awaitReload(server, reads)
 
-            val sent = EpicsAnswerRequest.parseFrom(requestsTo(server, EPICS_ANSWER).single().body)
+            val sent = inbox.sent.single().epicAnswer
             assertEquals(EPIC_ID, sent.epicId)
             assertEquals("example-question-1", sent.question)
             assertEquals("other", sent.choice)
@@ -269,17 +285,18 @@ class EpicScreenTest {
                     ),
                 ),
             )
-            server.respond(EPICS_ANSWER, EpicsAnswerResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answersDelivered()
             setScreen(server)
             awaitTag("ask-option:1")
 
             clickTag("ask-option:1")
-            assertEquals(0, requestsTo(server, EPICS_ANSWER).size)
+            assertEquals(0, inbox.sent.size)
             val reads = getCount(server)
             clickTag("ask-confirm")
             awaitReload(server, reads)
 
-            val sent = EpicsAnswerRequest.parseFrom(requestsTo(server, EPICS_ANSWER).single().body)
+            val sent = inbox.sent.single().epicAnswer
             assertEquals("example-question-1", sent.question)
             assertEquals("example-choice", sent.choice)
             assertEquals("example does", sent.text)
@@ -293,7 +310,14 @@ class EpicScreenTest {
                 server,
                 body(questions = listOf(question("example-question-1", "Example question?", NOW - 120))),
             )
-            server.fail(EPICS_ANSWER, Code.FAILED_PRECONDITION, "question is closed")
+            FakeInbox(server).answerSends { message ->
+                MessageReceiptProto.newBuilder()
+                    .setId(message.id)
+                    .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
+                    .setCode(Code.FAILED_PRECONDITION.codeName)
+                    .setReason("question is closed")
+                    .build()
+            }
             setScreen(server)
             awaitTag("ask-other")
 

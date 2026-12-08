@@ -221,6 +221,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val TIMEOUT_MS = 10_000
 private const val CLIENT_HEADER = "orrery-android"
@@ -1798,8 +1799,9 @@ class OrreryClient(
 
     /**
      * Answers the open decision [decision] of the contract [id] with [answer], or with the decision's recommendation when
-     * [accept] is set, as the owner through Contracts.Answer. The answer is the contract as it stands after it. A refused
-     * answer, such as one to a decision already answered, answers [ContractCallResult.Refused] with the server's reason.
+     * [accept] is set, as the owner: a contract_answer message through Inbox.Send, which waits for its final receipt. A
+     * delivered answer reads the contract back, which is the contract as it stands after it. A refused answer, such as
+     * one to a decision already answered, answers [ContractCallResult.Refused] with the receipt's reason.
      */
     fun answerContractDecision(id: String, decision: String, answer: String, accept: Boolean): ContractCallResult {
         val request = ContractsAnswerRequest.newBuilder()
@@ -1808,7 +1810,12 @@ class OrreryClient(
             .setAnswer(if (accept) "" else answer)
             .setAccept(accept)
             .build()
-        return contractCall { call(write = true) { standard.contracts.answer(request, CLIENT_HEADERS) }.contract }
+        val message = ClientMessageProto.newBuilder().setContractAnswer(request).build()
+        return contractAnswerCall {
+            answerThroughInbox(message)
+            // A contract with no record once its answer is delivered is refused as the server refuses a missing contract.
+            contract(id)?.contract ?: throw OrreryCallException(Code.NOT_FOUND, "no contract $id")
+        }
     }
 
     /**
@@ -2296,7 +2303,8 @@ class OrreryClient(
     /**
      * Records [text] as the owner's answer on the orreryd epic [epicId], tied to the question [questionId] names with
      * the choice [choice] (a declared choice's id, or 'other' by default), or as a note with no choice when
-     * [questionId] is empty. A refused answer answers [StepCallResult.Refused].
+     * [questionId] is empty. The answer is an epic_answer message through Inbox.Send, which waits for its final receipt.
+     * A refused answer answers [StepCallResult.Refused] with the receipt's reason.
      */
     fun answerEpic(epicId: String, questionId: String, text: String, choice: String = CHOICE_OTHER): StepCallResult {
         // The decision id is the caller's, and orreryd refuses an empty one. A fresh id makes each answer a decision.
@@ -2307,7 +2315,8 @@ class OrreryClient(
             .setQuestion(questionId)
             .setChoice(if (questionId.isEmpty()) "" else choice)
             .build()
-        return stepCall { call(write = true) { standard.epics.answer(request, CLIENT_HEADERS) } }
+        val message = ClientMessageProto.newBuilder().setEpicAnswer(request).build()
+        return stepCall { answerThroughInbox(message) }
     }
 
     /**
@@ -3460,6 +3469,28 @@ class OrreryClient(
         } catch (e: OrreryCallException) {
             if (e.code in CONTRACT_REFUSED) ContractCallResult.Refused(e.message.orEmpty()) else throw e
         }
+
+    /**
+     * The answer of a contract answer that went through Inbox.Send: [ContractCallResult.Done] with the contract [read]
+     * gives, and [ContractCallResult.Refused] when the call failed with one of [CONTRACT_REFUSED], with its reason. Any
+     * other failure is thrown as [call] throws it.
+     */
+    private inline fun contractAnswerCall(read: () -> ContractRow): ContractCallResult =
+        try {
+            ContractCallResult.Done(read())
+        } catch (e: OrreryCallException) {
+            if (e.code in CONTRACT_REFUSED) ContractCallResult.Refused(e.message.orEmpty()) else throw e
+        }
+
+    /**
+     * Sends [message] through Inbox.Send and waits for its final receipt, on the standard tier's read timeout. A delivered
+     * message returns; a failed one throws the [OrreryCallException] its receipt names, with the receipt's reason, and no
+     * answer throws [NoAnswerException].
+     */
+    private fun answerThroughInbox(message: ClientMessageProto) {
+        val sent = receipts.send(message)
+        runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
+    }
 
     /**
      * The answer of an account or route write: [LlmWrite.Done] with the answer, [LlmWrite.Refused] when the server

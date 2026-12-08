@@ -15,10 +15,13 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractDecision
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractLeft
@@ -26,14 +29,14 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ContractShown
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractVersion
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAcceptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAcceptResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsShownRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsShownResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicAddition
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicContract
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicReleaseStep
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -59,8 +62,25 @@ class ContractRecordTest {
         const val SET_ASIDE = "/orrery.v1.Contracts/SetAside"
         const val SHOWN = "/orrery.v1.Contracts/Shown"
         const val KEEP = "/orrery.v1.Contracts/Keep"
-        const val ANSWER = "/orrery.v1.Contracts/Answer"
     }
+
+    private val device = object : ClientDevice {
+        private var seq = 0L
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = ++seq
+    }
+
+    private fun deliveredReceipt(message: ClientMessage): MessageReceiptProto =
+        MessageReceiptProto.newBuilder().setId(message.id).setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED).build()
+
+    private fun failedReceipt(message: ClientMessage, reason: String): MessageReceiptProto =
+        MessageReceiptProto.newBuilder()
+            .setId(message.id)
+            .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
+            .setCode(Code.FAILED_PRECONDITION.codeName)
+            .setReason(reason)
+            .build()
 
     private fun decided(number: Long, answer: String): ContractVersion = version(number).toBuilder()
         .addDecisions(
@@ -100,7 +120,7 @@ class ContractRecordTest {
             .build()
 
     private fun setRecord(server: FakeOrreryServer, height: Int = 0) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme {
                 ContractRecord(
@@ -257,11 +277,12 @@ class ContractRecordTest {
     fun anAcceptedDecisionIsAnsweredThroughContractsAnswerAndDrawsSettled() {
         FakeOrreryServer().use { server ->
             val answered = AtomicReference(false)
-            server.route(GET) { Reply.Message(if (answered.get()) get(decided(2, "The next two days")) else get(decided(1, "")), 0L) }
-            server.route(ANSWER) {
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message ->
                 answered.set(true)
-                Reply.Message(ContractsAnswerResponse.getDefaultInstance(), 0L)
+                deliveredReceipt(message)
             }
+            server.route(GET) { Reply.Message(if (answered.get()) get(decided(2, "The next two days")) else get(decided(1, "")), 0L) }
             setRecord(server, height = 800)
             awaitTag(DECISION_ACCEPT_TAG_PREFIX + "D1")
 
@@ -271,7 +292,7 @@ class ContractRecordTest {
             composeRule.awaitUntil("the decision is drawn settled") {
                 composeRule.onAllNodes(hasTestTag(DECISION_BOX_TAG_PREFIX + "D1"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
             }
-            val answers = server.requests.filter { it.rawPath == ANSWER }.map { ContractsAnswerRequest.parseFrom(it.body) }
+            val answers = inbox.sent.map { it.contractAnswer }
             assertEquals(listOf(Triple(ID, "D1", true)), answers.map { Triple(it.id, it.decision, it.accept) })
             assertEquals("", answers.single().answer)
         }
@@ -281,7 +302,8 @@ class ContractRecordTest {
     fun aRefusedDecisionAnswerIsDrawnInItsBlock() {
         FakeOrreryServer().use { server ->
             server.respond(GET, get(decided(1, "")))
-            server.fail(ANSWER, Code.FAILED_PRECONDITION, "D1 is answered.")
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message -> failedReceipt(message, "D1 is answered.") }
             setRecord(server, height = 800)
             awaitTag(CONTRACT_OPTION_TAG_PREFIX + "D1:0")
 
@@ -290,7 +312,7 @@ class ContractRecordTest {
 
             awaitTag(DECISION_REFUSAL_TAG_PREFIX + "D1")
             composeRule.onNodeWithTag(DECISION_REFUSAL_TAG_PREFIX + "D1").assertTextEquals("Not answered: D1 is answered. Nothing changed.")
-            val answers = server.requests.filter { it.rawPath == ANSWER }.map { ContractsAnswerRequest.parseFrom(it.body) }
+            val answers = inbox.sent.map { it.contractAnswer }
             assertEquals(listOf("Every change" to false), answers.map { it.answer to it.accept })
         }
     }
