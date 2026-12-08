@@ -100,7 +100,10 @@ func (s sessionsServer) Blocking(
 	context.Context,
 	*connect.Request[orreryv1.SessionsBlockingRequest],
 ) (*connect.Response[orreryv1.SessionsBlockingResponse], error) {
-	return nil, errors.Join(connect.NewError(connect.CodeUnimplemented, errors.New("Sessions.Blocking is not served yet")))
+	return nil, errors.Join(connect.NewError(
+		connect.CodeUnimplemented,
+		errors.New("Sessions.Blocking is not served yet"),
+	))
 }
 
 // listError returns a Connect error with a fixed message. The store's own error never reaches the client.
