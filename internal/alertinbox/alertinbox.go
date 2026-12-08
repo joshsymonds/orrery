@@ -142,9 +142,10 @@ func New(cfg Config) *Inbox {
 }
 
 // Start shows the open alerts, listens for acks and registry changes, and resumes the pushes and clears left unfinished
-// by an earlier run.
+// by an earlier run. A cancelled ctx does not fail it: a shutdown signal during start leaves the reads to finish, as
+// the store work of serve's other start steps does.
 func (in *Inbox) Start(ctx context.Context) error {
-	if err := in.showOpen(ctx); err != nil {
+	if err := in.showOpen(context.WithoutCancel(ctx)); err != nil {
 		return err
 	}
 	in.stopAcks = in.listenAcks(ctx)

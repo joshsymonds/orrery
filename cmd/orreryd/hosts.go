@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
@@ -328,17 +329,27 @@ func controllerWakePane(opts options) func(ctx context.Context, server, pane, te
 }
 
 // controllerPageNotices returns the PageNotices serve answers the Notices service with: it watches pages, reports each
-// seen notice to router at now's time, and lists and marks read router's notice history. A pane key that names no host
-// is the controller's own pane, named name, while the hosts file that getenv locates lists no other host, and is
-// dropped once it lists one. A hosts file that does not load is an error.
+// seen notice to router at now's time, and lists and marks read the notice history. That history is the alert inbox's
+// when inbox is not nil, which serve sets with a store, and router's otherwise. A pane key that names no host is the
+// controller's own pane, named name, while the hosts file that getenv locates lists no other host, and is dropped once
+// it lists one. A hosts file that does not load is an error.
 func controllerPageNotices(
-	pages *inapp.Hub, router *route.Router, name string, now func() time.Time, getenv func(string) string,
+	pages *inapp.Hub,
+	router *route.Router,
+	inbox *alertinbox.Inbox,
+	name string,
+	now func() time.Time,
+	getenv func(string) string,
 ) (*enginehost.PageNotices, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
 		return nil, err
 	}
+	var history enginehost.NoticeHistory = router
+	if inbox != nil {
+		history = inbox
+	}
 	return enginehost.NewPageNotices(
-		pages, router, router, now, enginehost.WithControllerPanes(name, len(file.Hosts) > 0),
+		pages, router, history, now, enginehost.WithControllerPanes(name, len(file.Hosts) > 0),
 	), nil
 }

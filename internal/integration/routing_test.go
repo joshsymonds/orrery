@@ -88,6 +88,34 @@ func assertNoticeLog(t *testing.T, path string, since int64, pane string, want .
 	}
 }
 
+// assertNoticeLogHas fails unless the notice log at path holds the line want names, and every other line routes
+// nothing. A raised notice still pending when orreryd stops writes a shutdown line, and a held notice's recheck may
+// write a changed line, so those lines are allowed; a line that routes a notice anywhere else is not. Each line must
+// name this host and pane, and carry a time from since to now, as assertNoticeLog checks them.
+func assertNoticeLogHas(t *testing.T, path string, since int64, pane string, want loggedNotice) {
+	t.Helper()
+	host := testHost
+	got := readNoticeLog(t, path)
+	now := time.Now().Unix()
+	found := false
+	for i, line := range got {
+		if line.Host != host || line.Pane != pane || line.Time < since || line.Time > now {
+			t.Fatalf("notice line %d %+v, want host %q, pane %q, time from %d to %d", i, line, host, pane, since, now)
+		}
+		if line.State == want.state && line.Route == want.routed && line.Reason == want.reason {
+			found = true
+			continue
+		}
+		if line.Route != route.None {
+			t.Fatalf("notice line %d %+v routes to %q, want %+v or a line that routes nothing",
+				i, line, line.Route, want)
+		}
+	}
+	if !found {
+		t.Fatalf("notice log %+v holds no line %+v", got, want)
+	}
+}
+
 // noticeLogHas reports whether the notice log at path holds a line with reason. A missing log holds none.
 func noticeLogHas(path, reason string) bool {
 	data, err := os.ReadFile(path)
@@ -161,7 +189,7 @@ func TestOrrerydRouteAwayPushesAndLogs(t *testing.T) {
 	if judges := judgeRuns(t, dir); len(judges) != 0 {
 		t.Fatalf("%d judge runs for a permission prompt, want none", len(judges))
 	}
-	assertNoticeLog(t, noticeLogPath(stateHome), since, pane, loggedNotice{"waiting", route.DeskPhone, "away"})
+	assertNoticeLogHas(t, noticeLogPath(stateHome), since, pane, loggedNotice{"waiting", route.Inbox, "raised"})
 }
 
 func TestOrrerydRouteSendsNothingForHeldPane(t *testing.T) {
@@ -265,7 +293,7 @@ func TestOrrerydRouteHoldsWatchedPane(t *testing.T) {
 	if extra := len(endpoint.requests); extra != 0 {
 		t.Fatalf("%d push requests for a watched waiting pane, want none", extra)
 	}
-	assertNoticeLog(t, logPath, since, pane, loggedNotice{"waiting", route.None, "watching"})
+	assertNoticeLogHas(t, logPath, since, pane, loggedNotice{"waiting", route.None, "watching"})
 }
 
 func TestOrrerydRouteAtDeskReachesStreamOnly(t *testing.T) {
@@ -305,14 +333,14 @@ func TestOrrerydRouteAtDeskReachesStreamOnly(t *testing.T) {
 		t.Fatalf("desk line %+v, want a waiting notice from host %q titled %q", line, host, exampleTitle)
 	}
 
-	// The store is attached once its open line is logged, so stopping then keeps the notice at the desk for the next
-	// start, with no shutdown line.
-	daemon.waitForStoreOpen(t)
+	// The notice is also an alert of the inbox, which pushes the phone once for it. The push is awaited before orreryd
+	// stops, and no other push follows it.
+	assertPushed(t, endpoint, pane, protocol.StateWaiting)
 	wantExit(t, daemon.stop(t), 0)
 	if extra := len(endpoint.requests); extra != 0 {
-		t.Fatalf("%d push requests for a waiting pane at the desk, want none", extra)
+		t.Fatalf("%d push requests beyond the waiting alert's one, want none", extra)
 	}
-	assertNoticeLog(t, noticeLogPath(stateHome), since, pane, loggedNotice{"waiting", route.Desk, "at the desk"})
+	assertNoticeLogHas(t, noticeLogPath(stateHome), since, pane, loggedNotice{"waiting", route.Inbox, "raised"})
 }
 
 func TestOrrerydRouteWithoutSubscriptionReachesDeskOnly(t *testing.T) {
@@ -330,15 +358,13 @@ func TestOrrerydRouteWithoutSubscriptionReachesDeskOnly(t *testing.T) {
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWaiting))
 	// No push marks the decision, so the notice's own line is awaited before orreryd stops.
 	logPath := noticeLogPath(stateHome)
-	waitUntil(t, func() bool { return noticeLogHas(logPath, "away; no push subscription") })
+	waitUntil(t, func() bool { return noticeLogHas(logPath, "raised") })
 	wantExit(t, daemon.stop(t), 0)
 
 	if extra := len(endpoint.requests); extra != 0 {
 		t.Fatalf("%d push requests without a push subscription, want none", extra)
 	}
-	assertNoticeLog(t, logPath, since, pane,
-		loggedNotice{"waiting", route.Desk, "away; no push subscription"},
-	)
+	assertNoticeLogHas(t, logPath, since, pane, loggedNotice{"waiting", route.Inbox, "raised"})
 }
 
 func TestOrrerydRouteNoticeLogOpenFailureExitsOne(t *testing.T) {
@@ -378,7 +404,7 @@ func dialDesk(t *testing.T, socket string) *bufio.Reader {
 // the pane's base URL and summary model.
 func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 	t.Parallel()
-	const failedReason = "away; judge failed: done judge: haiku: result reported is_error"
+	const failedReason = "raised; judge failed: done judge: haiku: result reported is_error"
 	tests := []struct {
 		name   string
 		reply  string
@@ -388,15 +414,15 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 	}{
 		{
 			name: "unneeded", reply: judgeUnneededReply, quiet: true, silent: true,
-			want: loggedNotice{"done", route.DeskPhone, "unneeded: example finished work"},
+			want: loggedNotice{"done", route.Inbox, "unneeded: example finished work"},
 		},
 		{
 			name: "needed", reply: judgeNeededReply,
-			want: loggedNotice{"done", route.DeskPhone, "away; needed: example question"},
+			want: loggedNotice{"done", route.Inbox, "raised; needed: example question"},
 		},
 		{
 			name: "failed", reply: judgeFailedReply,
-			want: loggedNotice{"done", route.DeskPhone, failedReason},
+			want: loggedNotice{"done", route.Inbox, failedReason},
 		},
 	}
 	for _, tc := range tests {
@@ -450,7 +476,7 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 				t.Fatalf("judge runs %v, want exactly one", judges)
 			}
 			assertSummaryRun(t, judges[0], exampleModel)
-			assertNoticeLog(t, noticeLogPath(stateHome), since, pane, tc.want)
+			assertNoticeLogHas(t, noticeLogPath(stateHome), since, pane, tc.want)
 		})
 	}
 }
@@ -527,6 +553,6 @@ func TestOrrerydJudgesDoneWithSessions(t *testing.T) {
 		t.Fatalf("judge runs %v, want exactly one", judges)
 	}
 	assertSummaryRun(t, judges[0], exampleModel)
-	assertNoticeLog(t, noticeLogPath(stateHome), since, pane,
-		loggedNotice{"done", route.DeskPhone, "unneeded: example finished work"})
+	assertNoticeLogHas(t, noticeLogPath(stateHome), since, pane,
+		loggedNotice{"done", route.Inbox, "unneeded: example finished work"})
 }

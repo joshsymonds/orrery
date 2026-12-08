@@ -339,7 +339,7 @@ func TestNoticeHostHostlessSeenNoHostsFile(t *testing.T) {
 			wantHistoryRead(t, st, controller, false)
 
 			pageNotices, err := controllerPageNotices(
-				inapp.NewHub(), hub.router, noticeHostController, sinks.Now, noticeHostEnv(t, tc.hostsFile),
+				inapp.NewHub(), hub.router, nil, noticeHostController, sinks.Now, noticeHostEnv(t, tc.hostsFile),
 			)
 			if err != nil {
 				t.Fatalf("page notices: %v", err)
@@ -404,7 +404,7 @@ func TestNoticeHostHostlessSeenOtherHostListed(t *testing.T) {
 	wantHistoryRead(t, st, hostA, false)
 
 	pageNotices, err := controllerPageNotices(
-		inapp.NewHub(), hub.router, noticeHostController, sinks.Now, noticeHostEnv(t, noticeHostsWithA),
+		inapp.NewHub(), hub.router, nil, noticeHostController, sinks.Now, noticeHostEnv(t, noticeHostsWithA),
 	)
 	if err != nil {
 		t.Fatalf("page notices: %v", err)
