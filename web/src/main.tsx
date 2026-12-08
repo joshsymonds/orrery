@@ -601,13 +601,13 @@ const mount = globalThis.document?.getElementById(pageRootId);
 if (mount) {
   // Every load registers the page's device before start opens a stream, and before the inbox is taken from. A
   // registration that is refused is dropped, and the page starts all the same: a call the server refuses as
-  // unregistered registers the device again. Nothing is drawn from the inbox yet, so its listener does nothing.
+  // unregistered registers the device again. Nothing is drawn from the inbox yet; the outbox takes its receipts.
   const device = pageDevice();
   const clients = createClients(createTransport({ device }));
   void register(clients.devices, device)
     .catch(() => undefined)
     .then(() => {
-      watchInbox(clients.inbox, pageStorage(), () => undefined);
+      watchInbox(clients.inbox, pageStorage(), clients.outbox.take);
       start(mount, clients);
     });
 }

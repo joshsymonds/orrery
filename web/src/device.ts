@@ -67,7 +67,7 @@ export function deviceIdentity(storage: DeviceStorage | null, userAgent: string)
 }
 
 // pageStorage is the page's local storage, or null where the browser refuses to give it.
-function pageStorage(): DeviceStorage | null {
+export function pageStorage(): DeviceStorage | null {
   try {
     return window.localStorage;
   } catch {
