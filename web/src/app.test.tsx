@@ -1435,7 +1435,7 @@ test("a message sent to a headless session draws at once as a sending row, and i
       transcript: "t1",
       seq: "2",
       reset: false,
-      items: [{ kind: "prompt", text: "keep going", promptId: say.promptId }],
+      items: [{ kind: "prompt", text: "keep going", promptId: say.promptId, message: say.promptId }],
     });
     await untilTurn(t.signal, () => sendingRows(container).length === 0, "the sending row leaves");
     assert.equal(ordinaryPromptRows(container).length, 1, "the stored prompt is the one ordinary prompt row");
@@ -1459,7 +1459,11 @@ test("a message sent to a pane draws as a sending row until the pane's stream de
     assert.equal(sendingRows(container).length, 1, "the row draws while the stream has not shown the prompt");
     assert.equal(sendingMark(sendingRows(container)[0]), "SENDING");
 
-    fake.emit(stream, { transcript: "t1", seq: "2", items: [{ kind: "prompt", text: "keep going" }] });
+    fake.emit(stream, {
+      transcript: "t1",
+      seq: "2",
+      items: [{ kind: "prompt", text: "keep going", message: fake.inbox.messages[0].id }],
+    });
     await untilTurn(t.signal, () => sendingRows(container).length === 0, "the sending row leaves");
     assert.equal(ordinaryPromptRows(container).length, 1, "the stored prompt is the one ordinary prompt row");
 
@@ -1488,7 +1492,11 @@ test("a message sent from the pinned composer draws as a sending row in the pinn
     assert.equal(sendingRows(container, "pinned reader").length, 1, "the pinned reader draws the sending row");
     assert.equal(sendingRows(container).length, 0, "the cursor's reader on d draws none");
 
-    fake.emit(pinnedStream, { transcript: "t1", seq: "2", items: [{ kind: "prompt", text: "keep going" }] });
+    fake.emit(pinnedStream, {
+      transcript: "t1",
+      seq: "2",
+      items: [{ kind: "prompt", text: "keep going", message: fake.inbox.messages[0].id }],
+    });
     await untilTurn(t.signal, () => sendingRows(container, "pinned reader").length === 0, "the pinned sending row leaves");
     assert.equal(ordinaryPromptRows(container, "pinned reader").length, 1, "the stored prompt is the one pinned prompt row");
   }));

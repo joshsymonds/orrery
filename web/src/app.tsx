@@ -104,7 +104,7 @@ import { flyoutOf, type FlyoutRow, railTiles } from "./railtiles";
 import { type Address, type Entry, formatAddress, type PageView, type View } from "./router";
 import type { Row } from "./rows";
 import { realClock, type SeenClock, type SeenWindow, watchSeen } from "./seen";
-import { type SendKind, type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
+import { type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
 import {
   type AskCalls,
   type AskNote,
@@ -1522,24 +1522,33 @@ export function App({
   const pinnedCurrent = pinnedFinding === null ? -1 : findCurrent(pinnedFinding.current, pinnedMatches.length);
   // The messages each reader shows as sending: its row's entries the conversation it holds has not sent yet.
   const cursorSending =
-    middleRow === null ? [] : unsentEntries(sendingByRow.get(middleRow.key) ?? [], cursorConversation, middleRow.kind);
-  const pinnedSending =
-    pinned === null ? [] : unsentEntries(sendingByRow.get(pinned.key) ?? [], pinnedConversation, pinned.kind);
+    middleRow === null ? [] : unsentEntries(sendingByRow.get(middleRow.key) ?? [], cursorConversation);
+  const pinnedSending = pinned === null ? [] : unsentEntries(sendingByRow.get(pinned.key) ?? [], pinnedConversation);
   // A stored prompt that a reader's stream holds ends its entry, so the entry leaves the page.
   useEffect(() => {
     setSendingByRow((previous) =>
       pruneSent(previous, [
-        { key: middleKey, kind: middleRow?.kind ?? "session", conversation: cursorConversation },
-        { key: pinnedKey, kind: pinned?.kind ?? "session", conversation: pinnedConversation },
+        { key: middleKey, conversation: cursorConversation },
+        { key: pinnedKey, conversation: pinnedConversation },
       ]),
     );
   }, [cursorConversation, pinnedConversation, middleKey, pinnedKey]);
-  // addSending records a message a row's composer sent as it starts. held is the conversation on screen for that row,
-  // which anchors a pane's match, or null when the row's stream is not held.
-  const addSending = (rowKey: string, sent: SentText, held: Conversation | null) =>
-    setSendingByRow((previous) =>
-      new Map(previous).set(rowKey, [...(previous.get(rowKey) ?? []), sendingEntry(sent, held)]),
-    );
+  // addSending records a message a row's composer sent as it starts.
+  const addSending = (rowKey: string, sent: SentText) =>
+    setSendingByRow((previous) => new Map(previous).set(rowKey, [...(previous.get(rowKey) ?? []), sendingEntry(sent)]));
+  // deliverSending marks a message delivered: its row draws as the owner's own, no longer as sending, until its prompt
+  // arrives.
+  const deliverSending = (rowKey: string, promptId: string) =>
+    setSendingByRow((previous) => {
+      const entries = previous.get(rowKey);
+      if (entries === undefined || !entries.some((entry) => entry.promptId === promptId && !entry.delivered)) {
+        return previous;
+      }
+      return new Map(previous).set(
+        rowKey,
+        entries.map((entry) => (entry.promptId === promptId ? { ...entry, delivered: true } : entry)),
+      );
+    });
   // retractSending drops a message whose send failed.
   const retractSending = (rowKey: string, promptId: string) =>
     setSendingByRow((previous) => {
@@ -3848,6 +3857,7 @@ export function App({
       about={about}
       onClearAbout={() => setAbout(null)}
       addSending={addSending}
+      deliverSending={deliverSending}
       retractSending={retractSending}
       open={open}
       onToggleOpen={toggleOpen}
@@ -4090,6 +4100,7 @@ export function App({
             sending={pinnedSending}
             epicCalls={epicCalls}
             addSending={addSending}
+            deliverSending={deliverSending}
             retractSending={retractSending}
             open={false}
             interrupt={interruptRow}
@@ -4541,15 +4552,15 @@ function withoutTakenOver(
 // pruneSent drops the sent entries of each row whose conversation is held, and returns previous itself when none is sent.
 function pruneSent(
   previous: Map<string, Sending[]>,
-  held: { key: string; kind: SendKind; conversation: Conversation | null }[],
+  held: { key: string; conversation: Conversation | null }[],
 ): Map<string, Sending[]> {
   let next = previous;
-  for (const { key, kind, conversation } of held) {
+  for (const { key, conversation } of held) {
     const entries = previous.get(key);
     if (entries === undefined) {
       continue;
     }
-    const kept = unsentEntries(entries, conversation, kind);
+    const kept = unsentEntries(entries, conversation);
     if (kept === entries) {
       continue;
     }
