@@ -45,9 +45,6 @@ type Subscription struct {
 	Device   string `json:"device,omitempty"`
 }
 
-// errNotBuilt is what each device method of the Store returns until its contract builds it.
-var errNotBuilt = errors.New("push: device endpoints not built")
-
 // DefaultStorePath resolves the push store file: $XDG_STATE_HOME/orrery/push.json, else
 // $HOME/.local/state/orrery/push.json. It returns an error when neither variable is set.
 func DefaultStorePath(getenv func(string) string) (string, error) {
@@ -105,14 +102,40 @@ func (s *Store) Add(sub Subscription) error {
 	return s.writeLocked(subs)
 }
 
-// Attach records that the subscription stored for endpoint belongs to device. It is not built yet.
-func (s *Store) Attach(_, _ string) error {
-	return errNotBuilt
+// Attach records that the subscription stored for endpoint belongs to device. It returns ErrNotRegistered when no
+// subscription is stored for endpoint, and writes nothing.
+func (s *Store) Attach(endpoint, device string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	subs, err := s.readLocked()
+	if err != nil {
+		return err
+	}
+	index := slices.IndexFunc(subs, func(existing Subscription) bool { return existing.Endpoint == endpoint })
+	if index < 0 {
+		return ErrNotRegistered
+	}
+	subs[index].Device = device
+	return s.writeLocked(subs)
 }
 
-// DeviceEndpoint returns the endpoint of the subscription that belongs to device. It is not built yet.
-func (s *Store) DeviceEndpoint(_ string) (string, error) {
-	return "", errNotBuilt
+// DeviceEndpoint returns the endpoint of the stored subscription that belongs to device, or "" when none does. An
+// empty device belongs to no subscription, since a subscription stored without a device has none.
+func (s *Store) DeviceEndpoint(device string) (string, error) {
+	if device == "" {
+		return "", nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	subs, err := s.readLocked()
+	if err != nil {
+		return "", err
+	}
+	index := slices.IndexFunc(subs, func(existing Subscription) bool { return existing.Device == device })
+	if index < 0 {
+		return "", nil
+	}
+	return subs[index].Endpoint, nil
 }
 
 // Remove deletes the subscription stored for endpoint. It returns ErrNotRegistered when none is stored.

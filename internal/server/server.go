@@ -312,7 +312,8 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(cfg.Web, hostName, cfg.Sessions, now, cfg.Hosts, cfg.HandlerOptions...)
 	mux.Handle(hostPath, hostService)
-	presencePath := registerPresence(mux, cfg.ReportInput, now, cfg.HandlerOptions...)
+	presencePath := registerPresence(mux, cfg, now)
+	devicesPath, inboxPath := registerClientInbox(mux, cfg)
 	pushPath, pushService := newPushHandler(cfg.Push, cfg.HandlerOptions...)
 	mux.Handle(pushPath, pushService)
 	pickerPath, pickerService := newPickerHandler(
@@ -325,7 +326,7 @@ func New(cfg Config) (http.Handler, error) {
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, noticesPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath,
+		routesPath, devicesPath, inboxPath,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := allowed[r.Header.Get(HeaderLogin)]; !ok {

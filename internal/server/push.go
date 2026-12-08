@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/push"
@@ -21,8 +22,8 @@ func newPushHandler(store *push.Store, opts ...connect.HandlerOption) (string, h
 	return orreryv1connect.NewPushHandler(pushServer{store: store}, opts...)
 }
 
-// Register answers Push.Register by storing the subscription registerSubscription stores. The error codes follow
-// registerSubscription's routeError.
+// Register answers Push.Register by storing the subscription registerSubscription stores, for the device the request
+// names in X-Orrery-Device. The error codes follow registerSubscription's routeError.
 func (s pushServer) Register(
 	_ context.Context,
 	req *connect.Request[v1.RegisterRequest],
@@ -31,6 +32,7 @@ func (s pushServer) Register(
 		Endpoint: req.Msg.GetEndpoint(),
 		P256dh:   req.Msg.GetP256Dh(),
 		Auth:     req.Msg.GetAuth(),
+		Device:   req.Header().Get(clientinbox.HeaderDevice),
 	}
 	if err := registerSubscription(s.store, sub); err != nil {
 		return nil, connectError(err)
