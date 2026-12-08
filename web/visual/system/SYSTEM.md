@@ -84,6 +84,27 @@ Nothing is dimmed with opacity. Pending is a dashed rail; not reached is not dra
 | `prose.code` | flamingo | Inline code. |
 | `syntax.*` | mauve keyword, green string, peach number, blue call, yellow type, sky operator, overlay2 comment | Code in a code block. Roles do not apply inside one. |
 
+### Blueprint
+
+The drafting sheet of a contract's blueprints (round 11) has its own inks, and nothing else uses them. A sheet is a slate
+of `blueprint.ground`, ruled in `blueprint.rule`. These are `blueprint.*` in `tokens.json`, and `--o-blueprint-*` in the
+generated stylesheet.
+
+| token | Mocha or value | is |
+|---|---|---|
+| `blueprint.ground`, `blueprint.dark` | `#0b0d10` | The slate, and the dark a mark is drawn in on a pigment. |
+| `blueprint.rule` | white at 3.5 percent | The squares ruled on the slate. |
+| `blueprint.today` | `#8e8778` | What is there now: a thin line, dim. |
+| `blueprint.goal` | `#f6f1e3` | What will be: chalk, dashed, with no fill. |
+| `blueprint.ghost` | `#8b8f99` | A caption that is off, and what is still to come: its dashed rail. |
+| `blueprint.red` | `#ff5a5a` | Outside the contract: what will not be built, what changed unasked. |
+| `blueprint.pin` | `#e2c98a` | A criterion's numbered pin on a sheet, and its title block. |
+| `blueprint.edge` | `#3a3d47` | The outline of a frame's crop. |
+| `blueprint.pigment.1` to `.6` | azurite, malachite, tyrian, madder, chartreuse, turquoise | A part's colour, in start order; from the seventh they come round again, stippled. A pigment is never alone: its number is on every tab, frame, step and barrier that wears it. |
+
+The pigments are `blueprint.pigment`, a list in `tokens.json` (`--o-blueprint-pigment-1` to `-6`), and
+`OrreryTokens.Blueprint.pigment` in Kotlin.
+
 ### State
 
 One table for the glyph, the dock and the phone.
