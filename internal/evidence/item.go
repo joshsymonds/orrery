@@ -26,19 +26,28 @@ const (
 	KindClosure Kind = "closure"
 )
 
+// Source is one repository-relative path an item reads at a pinned commit.
+type Source struct {
+	Path   string `json:"path"`
+	Commit string `json:"commit"`
+}
+
 // Item is the evidence a Requirement or task names: the capture a run executes, the limit it runs under in seconds,
 // the artifacts it leaves, the files a person supplies in place of a capture, the conclusion the evidence supports,
-// and the judge that reads it. Kind is the item's kind, and Tests a test item's test files. Both are left out of the
-// stored form when empty, so an item stored without them reads and writes back unchanged.
+// and the judge that reads it. Kind is the item's kind, and Tests a test item's test files. Sources are the paths the
+// item reads at pinned commits, and AfterRelease marks an item read after its epic is released. These are left out of
+// the stored form when empty or false, so an item stored without them reads and writes back unchanged.
 type Item struct {
-	Capture    []string `json:"capture"`
-	Limit      int64    `json:"limit"`
-	Artifacts  []string `json:"artifacts"`
-	Supplied   []string `json:"supplied"`
-	Conclusion string   `json:"conclusion"`
-	Judge      string   `json:"judge"`
-	Kind       Kind     `json:"kind,omitempty"`
-	Tests      []string `json:"tests,omitempty"`
+	Capture      []string `json:"capture"`
+	Limit        int64    `json:"limit"`
+	Artifacts    []string `json:"artifacts"`
+	Supplied     []string `json:"supplied"`
+	Conclusion   string   `json:"conclusion"`
+	Judge        string   `json:"judge"`
+	Kind         Kind     `json:"kind,omitempty"`
+	Tests        []string `json:"tests,omitempty"`
+	Sources      []Source `json:"sources,omitempty"`
+	AfterRelease bool     `json:"after_release,omitempty"`
 }
 
 // Current reports whether item is spec as stored: true when the two encode to the same JSON, the form an item is
@@ -60,8 +69,8 @@ func Current(spec, item Item) bool {
 const maxLimitSeconds = math.MaxInt64 / int64(time.Second)
 
 // Check returns one line per refusal of item, in field order capture, limit, artifacts, supplied, conclusion, judge,
-// kind, tests, and nil when item is well formed. A line is `<field>: <reason>`, or `<field>[<j>]: <reason>` for one
-// element of a list.
+// kind, tests, after_release, and nil when item is well formed. A line is `<field>: <reason>`, or
+// `<field>[<j>]: <reason>` for one element of a list.
 func Check(item Item) []string {
 	var lines []string
 	lines = append(lines, captureLines(item)...)
@@ -76,13 +85,14 @@ func Check(item Item) []string {
 	}
 	lines = append(lines, kindLines(item)...)
 	lines = append(lines, testsLines(item)...)
+	lines = append(lines, markLines(item)...)
 	return lines
 }
 
 // CheckTask returns one line per refusal of item as a task's evidence, and nil when it is well formed. It is Check for
 // every kind but closure. A closure item is well formed when its conclusion is not blank and it sets no capture, limit,
-// artifacts, supplied files, tests or judge; otherwise it gets one line per field it breaks, the conclusion line when
-// the conclusion is blank.
+// artifacts, supplied files, tests, judge or after_release mark; otherwise it gets one line per field it breaks, the
+// conclusion line when the conclusion is blank.
 func CheckTask(item Item) []string {
 	if item.Kind != KindClosure {
 		return Check(item)
@@ -109,7 +119,7 @@ func CheckTask(item Item) []string {
 	if len(item.Tests) > 0 {
 		lines = append(lines, "tests: set on a closure item")
 	}
-	return lines
+	return append(lines, markLines(item)...)
 }
 
 // kindLines returns the refusal of the kind field: no kind, a closure kind, a kind that is none of the three, or a kind
@@ -150,6 +160,24 @@ func testsLines(item Item) []string {
 		lines = append(lines, fmt.Sprintf("tests: set on a %s item", item.Kind))
 	}
 	return append(lines, pathLines("tests", item.Tests)...)
+}
+
+// markLines returns the refusal of the after_release mark: only a test or capture item is read after release, so the
+// mark on any other kind, or on an item with no kind, gets one line.
+func markLines(item Item) []string {
+	if !item.AfterRelease {
+		return nil
+	}
+	switch item.Kind {
+	case KindTest, KindCapture:
+		return nil
+	case "":
+		return []string{"after_release: set on an item with no kind; " +
+			"only a test or capture item is read after release"}
+	default:
+		return []string{fmt.Sprintf("after_release: set on a %s item; "+
+			"only a test or capture item is read after release", item.Kind)}
+	}
 }
 
 // captureLines returns the refusals of the capture field: neither a capture nor supplied files, an empty element, and

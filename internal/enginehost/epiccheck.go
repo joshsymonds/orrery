@@ -311,15 +311,26 @@ func checkEpicRequirementItem(i int, requirement *v1.EpicRequirement) error {
 // evidenceItemOf returns the evidence.Item an EvidenceItem message carries.
 func evidenceItemOf(item *v1.EvidenceItem) evidence.Item {
 	return evidence.Item{
-		Capture:    item.GetCapture(),
-		Limit:      item.GetLimit(),
-		Artifacts:  item.GetArtifacts(),
-		Supplied:   item.GetSupplied(),
-		Conclusion: item.GetConclusion(),
-		Judge:      item.GetJudge(),
-		Kind:       evidence.Kind(item.GetKind()),
-		Tests:      item.GetTests(),
+		Capture:      item.GetCapture(),
+		Limit:        item.GetLimit(),
+		Artifacts:    item.GetArtifacts(),
+		Supplied:     item.GetSupplied(),
+		Conclusion:   item.GetConclusion(),
+		Judge:        item.GetJudge(),
+		Kind:         evidence.Kind(item.GetKind()),
+		Tests:        item.GetTests(),
+		Sources:      evidenceSourcesOf(item.GetSources()),
+		AfterRelease: item.GetAfterRelease(),
 	}
+}
+
+// evidenceSourcesOf returns the evidence.Source each EvidenceSource message carries, in order; nil when there are none.
+func evidenceSourcesOf(sources []*v1.EvidenceSource) []evidence.Source {
+	var out []evidence.Source
+	for _, source := range sources {
+		out = append(out, evidence.Source{Path: source.GetPath(), Commit: source.GetCommit()})
+	}
+	return out
 }
 
 // checkEpicPremises refuses a premise whose id is not P<n> or repeats one.

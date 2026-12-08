@@ -1812,15 +1812,26 @@ func taskFindingMessage(finding store.TaskFinding) *v1.EpicTaskFinding {
 // evidenceItemMessage returns the EvidenceItem message of item.
 func evidenceItemMessage(item evidence.Item) *v1.EvidenceItem {
 	return &v1.EvidenceItem{
-		Capture:    item.Capture,
-		Limit:      item.Limit,
-		Artifacts:  item.Artifacts,
-		Supplied:   item.Supplied,
-		Conclusion: item.Conclusion,
-		Judge:      item.Judge,
-		Kind:       string(item.Kind),
-		Tests:      item.Tests,
+		Capture:      item.Capture,
+		Limit:        item.Limit,
+		Artifacts:    item.Artifacts,
+		Supplied:     item.Supplied,
+		Conclusion:   item.Conclusion,
+		Judge:        item.Judge,
+		Kind:         string(item.Kind),
+		Tests:        item.Tests,
+		Sources:      evidenceSourceMessages(item.Sources),
+		AfterRelease: item.AfterRelease,
 	}
+}
+
+// evidenceSourceMessages returns the EvidenceSource message of each source, in order; nil when there are none.
+func evidenceSourceMessages(sources []evidence.Source) []*v1.EvidenceSource {
+	var out []*v1.EvidenceSource
+	for _, source := range sources {
+		out = append(out, &v1.EvidenceSource{Path: source.Path, Commit: source.Commit})
+	}
+	return out
 }
 
 // requirementItemMessage returns the EvidenceItem message of a requirement's item. The zero Item, which an epic stored
