@@ -2588,7 +2588,7 @@ func (q *Queries) GetCronJobByToolUse(ctx context.Context, arg GetCronJobByToolU
 }
 
 const getDesign = `-- name: GetDesign :one
-SELECT id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at FROM designs WHERE id = ?
+SELECT id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at, description, sigil, area_name, place FROM designs WHERE id = ?
 `
 
 func (q *Queries) GetDesign(ctx context.Context, id string) (Design, error) {
@@ -2604,6 +2604,10 @@ func (q *Queries) GetDesign(ctx context.Context, id string) (Design, error) {
 		&i.IdeaMessages,
 		&i.IdeaWriter,
 		&i.IdeaAt,
+		&i.Description,
+		&i.Sigil,
+		&i.AreaName,
+		&i.Place,
 	)
 	return i, err
 }
@@ -2784,7 +2788,7 @@ func (q *Queries) GetEngineRateLimit(ctx context.Context, sessionID string) (Eng
 }
 
 const getEngineSession = `-- name: GetEngineSession :one
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE id = ? AND kind IN ('engine', 'step')
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE id = ? AND kind IN ('engine', 'step')
 `
 
 func (q *Queries) GetEngineSession(ctx context.Context, id string) (Session, error) {
@@ -2824,12 +2828,18 @@ func (q *Queries) GetEngineSession(ctx context.Context, id string) (Session, err
 		&i.Host,
 		&i.Started,
 		&i.ConversationSummary,
+		&i.Code,
+		&i.Colour,
+		&i.Symbol,
+		&i.Place,
+		&i.Description,
+		&i.TitleByOwner,
 	)
 	return i, err
 }
 
 const getEpic = `-- name: GetEpic :one
-SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag FROM epics WHERE id = ?
+SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag, number, colour_index, short_title, description, sigil, landing FROM epics WHERE id = ?
 `
 
 func (q *Queries) GetEpic(ctx context.Context, id string) (Epic, error) {
@@ -2871,6 +2881,12 @@ func (q *Queries) GetEpic(ctx context.Context, id string) (Epic, error) {
 		&i.Steerer,
 		&i.Host,
 		&i.ReleaseTag,
+		&i.Number,
+		&i.ColourIndex,
+		&i.ShortTitle,
+		&i.Description,
+		&i.Sigil,
+		&i.Landing,
 	)
 	return i, err
 }
@@ -3039,7 +3055,7 @@ func (q *Queries) GetEpicParkQuestionRun(ctx context.Context, arg GetEpicParkQue
 }
 
 const getEpicQuestion = `-- name: GetEpicQuestion :one
-SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other FROM epic_questions WHERE epic = ? AND seq = ?
+SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other, difference, need_key, reversibility FROM epic_questions WHERE epic = ? AND seq = ?
 `
 
 type GetEpicQuestionParams struct {
@@ -3070,6 +3086,9 @@ func (q *Queries) GetEpicQuestion(ctx context.Context, arg GetEpicQuestionParams
 		&i.EscalationSession,
 		&i.EscalationTold,
 		&i.OffersOther,
+		&i.Difference,
+		&i.NeedKey,
+		&i.Reversibility,
 	)
 	return i, err
 }
@@ -3282,7 +3301,7 @@ func (q *Queries) GetEpicTurnStop(ctx context.Context, arg GetEpicTurnStopParams
 }
 
 const getEvidenceCapture = `-- name: GetEvidenceCapture :one
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures WHERE id = ?
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures WHERE id = ?
 `
 
 func (q *Queries) GetEvidenceCapture(ctx context.Context, id string) (EvidenceCapture, error) {
@@ -3316,6 +3335,9 @@ func (q *Queries) GetEvidenceCapture(ctx context.Context, id string) (EvidenceCa
 		&i.CpuUsec,
 		&i.PeakBytes,
 		&i.Settled,
+		&i.Design,
+		&i.Sheet,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -4027,7 +4049,7 @@ func (q *Queries) GetRunningEvidenceGatherer(ctx context.Context, epic string) (
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE id = ?
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
@@ -4067,6 +4089,12 @@ func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
 		&i.Host,
 		&i.Started,
 		&i.ConversationSummary,
+		&i.Code,
+		&i.Colour,
+		&i.Symbol,
+		&i.Place,
+		&i.Description,
+		&i.TitleByOwner,
 	)
 	return i, err
 }
@@ -4243,7 +4271,7 @@ func (q *Queries) GetStepTurnEnd(ctx context.Context, id string) (GetStepTurnEnd
 }
 
 const getUnreportedEpic = `-- name: GetUnreportedEpic :one
-SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag FROM epics
+SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag, number, colour_index, short_title, description, sigil, landing FROM epics
 WHERE (phase IN ('released', 'done', 'ended_with_gaps')
        OR (phase IN ('closed_superseded', 'closed_shipped', 'closed_abandoned') AND closed_by = 'planner'))
   AND report_phase <> phase
@@ -4289,6 +4317,12 @@ func (q *Queries) GetUnreportedEpic(ctx context.Context, id string) (Epic, error
 		&i.Steerer,
 		&i.Host,
 		&i.ReleaseTag,
+		&i.Number,
+		&i.ColourIndex,
+		&i.ShortTitle,
+		&i.Description,
+		&i.Sigil,
+		&i.Landing,
 	)
 	return i, err
 }
@@ -9798,7 +9832,7 @@ func (q *Queries) ListDesignSteps(ctx context.Context, design string) ([]DesignS
 }
 
 const listDesigns = `-- name: ListDesigns :many
-SELECT id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at FROM designs ORDER BY created, id
+SELECT id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at, description, sigil, area_name, place FROM designs ORDER BY created, id
 `
 
 func (q *Queries) ListDesigns(ctx context.Context) ([]Design, error) {
@@ -9820,6 +9854,10 @@ func (q *Queries) ListDesigns(ctx context.Context) ([]Design, error) {
 			&i.IdeaMessages,
 			&i.IdeaWriter,
 			&i.IdeaAt,
+			&i.Description,
+			&i.Sigil,
+			&i.AreaName,
+			&i.Place,
 		); err != nil {
 			return nil, err
 		}
@@ -9876,7 +9914,7 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 }
 
 const listEndedCapturesOfBrief = `-- name: ListEndedCapturesOfBrief :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures
 WHERE state = 'ended' AND id IN (SELECT b.capture FROM evidence_capture_briefs b WHERE b.run = ?)
 ORDER BY ended, id
 `
@@ -9918,6 +9956,9 @@ func (q *Queries) ListEndedCapturesOfBrief(ctx context.Context, run string) ([]E
 			&i.CpuUsec,
 			&i.PeakBytes,
 			&i.Settled,
+			&i.Design,
+			&i.Sheet,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -9933,7 +9974,7 @@ func (q *Queries) ListEndedCapturesOfBrief(ctx context.Context, run string) ([]E
 }
 
 const listEngineSessions = `-- name: ListEngineSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id
 `
 
 func (q *Queries) ListEngineSessions(ctx context.Context) ([]Session, error) {
@@ -9979,6 +10020,12 @@ func (q *Queries) ListEngineSessions(ctx context.Context) ([]Session, error) {
 			&i.Host,
 			&i.Started,
 			&i.ConversationSummary,
+			&i.Code,
+			&i.Colour,
+			&i.Symbol,
+			&i.Place,
+			&i.Description,
+			&i.TitleByOwner,
 		); err != nil {
 			return nil, err
 		}
@@ -11242,7 +11289,7 @@ func (q *Queries) ListEpicQuestionFollows(ctx context.Context) ([]ListEpicQuesti
 }
 
 const listEpicQuestions = `-- name: ListEpicQuestions :many
-SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other FROM epic_questions WHERE epic = ? ORDER BY seq
+SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other, difference, need_key, reversibility FROM epic_questions WHERE epic = ? ORDER BY seq
 `
 
 func (q *Queries) ListEpicQuestions(ctx context.Context, epic string) ([]EpicQuestion, error) {
@@ -11274,6 +11321,9 @@ func (q *Queries) ListEpicQuestions(ctx context.Context, epic string) ([]EpicQue
 			&i.EscalationSession,
 			&i.EscalationTold,
 			&i.OffersOther,
+			&i.Difference,
+			&i.NeedKey,
+			&i.Reversibility,
 		); err != nil {
 			return nil, err
 		}
@@ -12861,7 +12911,7 @@ func (q *Queries) ListEpicWorkflowNodes(ctx context.Context, epic string) ([]Epi
 }
 
 const listEpics = `-- name: ListEpics :many
-SELECT epics.id, epics.repository, epics.title, epics.approved, epics.intent, epics.care, epics.approach, epics.release_then, epics.checks, epics.phase, epics.created, epics.changed, epics.paused, epics.parked, epics.retried, epics.base, epics.branch, epics.workflow, epics.workflow_text, epics.workflow_sha256, epics.pause_source, epics.stored_base, epics.candidate, epics.summary, epics.phase_at, epics.report_phase, epics.report_shipped, epics.report_not_shipped, epics.report_why, epics.closed_by, epics.superseded_by, epics.park_class, epics.steerer, epics.host, epics.release_tag, CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision
+SELECT epics.id, epics.repository, epics.title, epics.approved, epics.intent, epics.care, epics.approach, epics.release_then, epics.checks, epics.phase, epics.created, epics.changed, epics.paused, epics.parked, epics.retried, epics.base, epics.branch, epics.workflow, epics.workflow_text, epics.workflow_sha256, epics.pause_source, epics.stored_base, epics.candidate, epics.summary, epics.phase_at, epics.report_phase, epics.report_shipped, epics.report_not_shipped, epics.report_why, epics.closed_by, epics.superseded_by, epics.park_class, epics.steerer, epics.host, epics.release_tag, epics.number, epics.colour_index, epics.short_title, epics.description, epics.sigil, epics.landing, CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision
 FROM epics LEFT JOIN epic_revisions ON epic_revisions.epic = epics.id
 ORDER BY epics.id
 `
@@ -12916,6 +12966,12 @@ func (q *Queries) ListEpics(ctx context.Context) ([]ListEpicsRow, error) {
 			&i.Epic.Steerer,
 			&i.Epic.Host,
 			&i.Epic.ReleaseTag,
+			&i.Epic.Number,
+			&i.Epic.ColourIndex,
+			&i.Epic.ShortTitle,
+			&i.Epic.Description,
+			&i.Epic.Sigil,
+			&i.Epic.Landing,
 			&i.Revision,
 		); err != nil {
 			return nil, err
@@ -12932,7 +12988,7 @@ func (q *Queries) ListEpics(ctx context.Context) ([]ListEpicsRow, error) {
 }
 
 const listEpicsWithTurnsOrUntoldTells = `-- name: ListEpicsWithTurnsOrUntoldTells :many
-SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag FROM epics
+SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag, number, colour_index, short_title, description, sigil, landing FROM epics
 WHERE EXISTS (SELECT 1 FROM epic_turns WHERE epic_turns.epic = epics.id)
    OR EXISTS (SELECT 1 FROM epic_tells WHERE epic_tells.epic = epics.id AND epic_tells.told = 0)
 ORDER BY epics.id
@@ -12983,6 +13039,12 @@ func (q *Queries) ListEpicsWithTurnsOrUntoldTells(ctx context.Context) ([]Epic, 
 			&i.Steerer,
 			&i.Host,
 			&i.ReleaseTag,
+			&i.Number,
+			&i.ColourIndex,
+			&i.ShortTitle,
+			&i.Description,
+			&i.Sigil,
+			&i.Landing,
 		); err != nil {
 			return nil, err
 		}
@@ -13194,7 +13256,7 @@ func (q *Queries) ListEvidenceCaptureFiles(ctx context.Context, capture string) 
 }
 
 const listEvidenceCapturesAt = `-- name: ListEvidenceCapturesAt :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id
 `
 
 type ListEvidenceCapturesAtParams struct {
@@ -13239,6 +13301,9 @@ func (q *Queries) ListEvidenceCapturesAt(ctx context.Context, arg ListEvidenceCa
 			&i.CpuUsec,
 			&i.PeakBytes,
 			&i.Settled,
+			&i.Design,
+			&i.Sheet,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -13822,7 +13887,7 @@ func (q *Queries) ListHostReports(ctx context.Context) ([]HostReport, error) {
 }
 
 const listHostSessions = `-- name: ListHostSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE host = ? AND kind = '' ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE host = ? AND kind = '' ORDER BY id
 `
 
 func (q *Queries) ListHostSessions(ctx context.Context, host string) ([]Session, error) {
@@ -13868,6 +13933,12 @@ func (q *Queries) ListHostSessions(ctx context.Context, host string) ([]Session,
 			&i.Host,
 			&i.Started,
 			&i.ConversationSummary,
+			&i.Code,
+			&i.Colour,
+			&i.Symbol,
+			&i.Place,
+			&i.Description,
+			&i.TitleByOwner,
 		); err != nil {
 			return nil, err
 		}
@@ -14661,7 +14732,7 @@ func (q *Queries) ListOpenEpicNodeRunStates(ctx context.Context) ([]ListOpenEpic
 }
 
 const listOpenEpicParkQuestions = `-- name: ListOpenEpicParkQuestions :many
-SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other FROM epic_questions WHERE epic = ? AND state = 'open' AND turn = 0 AND label = 'park' ORDER BY seq
+SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other, difference, need_key, reversibility FROM epic_questions WHERE epic = ? AND state = 'open' AND turn = 0 AND label = 'park' ORDER BY seq
 `
 
 func (q *Queries) ListOpenEpicParkQuestions(ctx context.Context, epic string) ([]EpicQuestion, error) {
@@ -14693,6 +14764,9 @@ func (q *Queries) ListOpenEpicParkQuestions(ctx context.Context, epic string) ([
 			&i.EscalationSession,
 			&i.EscalationTold,
 			&i.OffersOther,
+			&i.Difference,
+			&i.NeedKey,
+			&i.Reversibility,
 		); err != nil {
 			return nil, err
 		}
@@ -14708,7 +14782,7 @@ func (q *Queries) ListOpenEpicParkQuestions(ctx context.Context, epic string) ([
 }
 
 const listOpenEpicQuestions = `-- name: ListOpenEpicQuestions :many
-SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other FROM epic_questions WHERE epic = ? AND state = 'open' ORDER BY seq
+SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other, difference, need_key, reversibility FROM epic_questions WHERE epic = ? AND state = 'open' ORDER BY seq
 `
 
 func (q *Queries) ListOpenEpicQuestions(ctx context.Context, epic string) ([]EpicQuestion, error) {
@@ -14740,6 +14814,9 @@ func (q *Queries) ListOpenEpicQuestions(ctx context.Context, epic string) ([]Epi
 			&i.EscalationSession,
 			&i.EscalationTold,
 			&i.OffersOther,
+			&i.Difference,
+			&i.NeedKey,
+			&i.Reversibility,
 		); err != nil {
 			return nil, err
 		}
@@ -16453,7 +16530,7 @@ func (q *Queries) ListRunningEpicTurns(ctx context.Context) ([]EpicTurn, error) 
 }
 
 const listRunningEvidenceCaptures = `-- name: ListRunningEvidenceCaptures :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures WHERE state = 'running' ORDER BY created, id
 `
 
 func (q *Queries) ListRunningEvidenceCaptures(ctx context.Context) ([]EvidenceCapture, error) {
@@ -16493,6 +16570,9 @@ func (q *Queries) ListRunningEvidenceCaptures(ctx context.Context) ([]EvidenceCa
 			&i.CpuUsec,
 			&i.PeakBytes,
 			&i.Settled,
+			&i.Design,
+			&i.Sheet,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -16543,7 +16623,7 @@ func (q *Queries) ListRunningEvidenceGatherers(ctx context.Context) ([]EvidenceG
 }
 
 const listServerSessions = `-- name: ListServerSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE host = ?1 AND server = ?2 AND kind = '' ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE host = ?1 AND server = ?2 AND kind = '' ORDER BY id
 `
 
 type ListServerSessionsParams struct {
@@ -16594,6 +16674,12 @@ func (q *Queries) ListServerSessions(ctx context.Context, arg ListServerSessions
 			&i.Host,
 			&i.Started,
 			&i.ConversationSummary,
+			&i.Code,
+			&i.Colour,
+			&i.Symbol,
+			&i.Place,
+			&i.Description,
+			&i.TitleByOwner,
 		); err != nil {
 			return nil, err
 		}
@@ -16755,7 +16841,7 @@ func (q *Queries) ListSessionEpicDecisions(ctx context.Context, session string) 
 }
 
 const listSessions = `-- name: ListSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE kind = '' ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE kind = '' ORDER BY id
 `
 
 func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
@@ -16801,6 +16887,12 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 			&i.Host,
 			&i.Started,
 			&i.ConversationSummary,
+			&i.Code,
+			&i.Colour,
+			&i.Symbol,
+			&i.Place,
+			&i.Description,
+			&i.TitleByOwner,
 		); err != nil {
 			return nil, err
 		}
@@ -16897,7 +16989,7 @@ func (q *Queries) ListStandingEpicWaits(ctx context.Context) ([]EpicWait, error)
 }
 
 const listSteeredEpics = `-- name: ListSteeredEpics :many
-SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag FROM epics WHERE epics.steerer != '' AND epics.steerer = CAST(?1 AS TEXT) ORDER BY epics.id
+SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag, number, colour_index, short_title, description, sigil, landing FROM epics WHERE epics.steerer != '' AND epics.steerer = CAST(?1 AS TEXT) ORDER BY epics.id
 `
 
 func (q *Queries) ListSteeredEpics(ctx context.Context, session string) ([]Epic, error) {
@@ -16945,6 +17037,12 @@ func (q *Queries) ListSteeredEpics(ctx context.Context, session string) ([]Epic,
 			&i.Steerer,
 			&i.Host,
 			&i.ReleaseTag,
+			&i.Number,
+			&i.ColourIndex,
+			&i.ShortTitle,
+			&i.Description,
+			&i.Sigil,
+			&i.Landing,
 		); err != nil {
 			return nil, err
 		}
@@ -17412,7 +17510,7 @@ func (q *Queries) ListUndeliveredEpicTells(ctx context.Context) ([]ListUndeliver
 }
 
 const listUndeliveredEvidenceCaptures = `-- name: ListUndeliveredEvidenceCaptures :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id
 `
 
 func (q *Queries) ListUndeliveredEvidenceCaptures(ctx context.Context) ([]EvidenceCapture, error) {
@@ -17452,6 +17550,9 @@ func (q *Queries) ListUndeliveredEvidenceCaptures(ctx context.Context) ([]Eviden
 			&i.CpuUsec,
 			&i.PeakBytes,
 			&i.Settled,
+			&i.Design,
+			&i.Sheet,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -17634,7 +17735,7 @@ func (q *Queries) ListUnreadNoticeHistoryKeys(ctx context.Context) ([]ListUnread
 }
 
 const listUnreportedEpics = `-- name: ListUnreportedEpics :many
-SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag FROM epics
+SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag, number, colour_index, short_title, description, sigil, landing FROM epics
 WHERE (phase IN ('released', 'done', 'ended_with_gaps')
        OR (phase IN ('closed_superseded', 'closed_shipped', 'closed_abandoned') AND closed_by = 'planner'))
   AND report_phase <> phase
@@ -17686,6 +17787,12 @@ func (q *Queries) ListUnreportedEpics(ctx context.Context) ([]Epic, error) {
 			&i.Steerer,
 			&i.Host,
 			&i.ReleaseTag,
+			&i.Number,
+			&i.ColourIndex,
+			&i.ShortTitle,
+			&i.Description,
+			&i.Sigil,
+			&i.Landing,
 		); err != nil {
 			return nil, err
 		}
@@ -18002,7 +18109,7 @@ func (q *Queries) ListUnsettledInboxAllByID(ctx context.Context) ([]HostInbox, e
 }
 
 const listUnsummarizedEpics = `-- name: ListUnsummarizedEpics :many
-SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag FROM epics WHERE summary = '' ORDER BY id
+SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag, number, colour_index, short_title, description, sigil, landing FROM epics WHERE summary = '' ORDER BY id
 `
 
 func (q *Queries) ListUnsummarizedEpics(ctx context.Context) ([]Epic, error) {
@@ -18050,6 +18157,12 @@ func (q *Queries) ListUnsummarizedEpics(ctx context.Context) ([]Epic, error) {
 			&i.Steerer,
 			&i.Host,
 			&i.ReleaseTag,
+			&i.Number,
+			&i.ColourIndex,
+			&i.ShortTitle,
+			&i.Description,
+			&i.Sigil,
+			&i.Landing,
 		); err != nil {
 			return nil, err
 		}
