@@ -114,6 +114,18 @@ func (s *Store) OpenHostCall(ctx context.Context, epic string) (HostCall, bool, 
 	return hostCallOf(row), true, nil
 }
 
+// HostCall returns the host call seq of epic, under way or ended, and false when the epic has no call of that seq.
+func (s *Store) HostCall(ctx context.Context, epic string, seq int64) (HostCall, bool, error) {
+	row, err := sqlcgen.New(s.read).GetHostCall(ctx, sqlcgen.GetHostCallParams{Epic: epic, Seq: seq})
+	if errors.Is(err, sql.ErrNoRows) {
+		return HostCall{}, false, nil
+	}
+	if err != nil {
+		return HostCall{}, false, fmt.Errorf("get host call %d of epic %s: %w", seq, epic, err)
+	}
+	return hostCallOf(row), true, nil
+}
+
 // HostCallResult returns the newest host call of epic that ended HostCallDone under key, which is the result a read
 // under key stored, and false when none has. key must not be "", which is work's key and keeps no result.
 func (s *Store) HostCallResult(ctx context.Context, epic, key string) (HostCall, bool, error) {

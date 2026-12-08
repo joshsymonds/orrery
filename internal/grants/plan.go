@@ -62,14 +62,16 @@ type Need struct {
 
 // Waiting is a request for members from Project, made of Needs in order. Kind is what the request runs for, and Host is
 // the host its processes run on, empty or the broker's own host for a local request. Expected is what it is expected to
-// cost.
+// cost. AdmitUnread is set when a ruling admits the request on its hosts although their state cannot be read (see
+// UnreadAdmit).
 type Waiting struct {
-	ID       string
-	Project  string
-	Needs    []Need
-	Kind     Kind
-	Host     string
-	Expected Expectation
+	ID          string
+	Project     string
+	Needs       []Need
+	Kind        Kind
+	Host        string
+	Expected    Expectation
+	AdmitUnread bool
 }
 
 // Assignment grants Members to the request named Request.
@@ -315,7 +317,7 @@ func (a admission) of(host string) *hostLedger {
 func (a admission) admit(request Waiting) WaitReason {
 	hosts := hostsOf(request.Needs)
 	for _, host := range hosts {
-		if reason := a.of(host).fits(request.Expected); reason != "" {
+		if reason := a.of(host).fits(request.Expected, request.AdmitUnread); reason != "" {
 			a.of(host).held = reason
 			return reason
 		}
@@ -327,16 +329,20 @@ func (a admission) admit(request Waiting) WaitReason {
 }
 
 // fits reports why a request with the expectation exp does not fit on the host, or the empty reason when it does. A
-// host whose state was not read holds every request. A host whose memory pressure was read and is above zero holds
-// every request. A measured request fits when the host's available memory holds its peak after the settling runs and
+// host whose state was not read holds every request, except one a ruling admits there unread (admitUnread), which fits:
+// with no readings there is nothing to judge it by, and the ruling has judged it. A host whose memory pressure was read
+// and is above zero holds every request. A measured request fits when the host's available memory holds its peak after the settling runs and
 // the peaks granted this call. An unmeasured request fits when no unmeasured run is settling on the host and no other
 // unmeasured request was granted on it this call.
-func (l *hostLedger) fits(exp Expectation) WaitReason {
+func (l *hostLedger) fits(exp Expectation, admitUnread bool) WaitReason {
+	if !l.view.Read {
+		if admitUnread {
+			return ""
+		}
+		return WaitHostUnread
+	}
 	if l.held != "" {
 		return l.held
-	}
-	if !l.view.Read {
-		return WaitHostUnread
 	}
 	if l.view.State.PressureRead && l.view.State.PressureSomeAvg10 > 0 {
 		return WaitMemoryStall

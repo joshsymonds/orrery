@@ -242,13 +242,13 @@ func TestReviewsContinueReproductionExitZeroIsANote(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{Stage: StageGreen, Base: "base", Attempt: 1, Revision: "rev", RedRun: "red-run"}
 	item := evidence.Item{Kind: evidence.KindTest}
-	repro := RunID(decideEpic, 3, unitRepro, 1, 0)
+	repro := RunID(decideEpic, store.EpicTask{Seq: 3, Evidence: item}, unitRepro, 1, 0)
 	judge := reproJudgeID(decideEpic, 3, build, 0)
 	greenRun := Action{
 		Kind:     ActStartRun,
 		Phase:    StageGreen,
 		Revision: "rev",
-		ID:       RunID(decideEpic, 3, StageGreen, 1, 0),
+		ID:       RunID(decideEpic, store.EpicTask{Seq: 3, Evidence: item}, StageGreen, 1, 0),
 	}
 	tests := []struct {
 		name   string

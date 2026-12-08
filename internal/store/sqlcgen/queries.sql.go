@@ -270,6 +270,21 @@ func (q *Queries) ClaimEpicTriggers(ctx context.Context, arg ClaimEpicTriggersPa
 	return err
 }
 
+const claimInboxItem = `-- name: ClaimInboxItem :exec
+UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ? AND taken IS NULL AND settled IS NULL
+`
+
+type ClaimInboxItemParams struct {
+	Taken interface{}
+	Host  string
+	ID    int64
+}
+
+func (q *Queries) ClaimInboxItem(ctx context.Context, arg ClaimInboxItemParams) error {
+	_, err := q.db.ExecContext(ctx, claimInboxItem, arg.Taken, arg.Host, arg.ID)
+	return err
+}
+
 const cleanReplannedEpic = `-- name: CleanReplannedEpic :exec
 UPDATE epics SET phase = 'clean', phase_at = ? WHERE id = ? AND phase = 'correcting'
 `
@@ -1032,6 +1047,31 @@ func (q *Queries) DeleteAccountPin(ctx context.Context, dir string) (int64, erro
 	return result.RowsAffected()
 }
 
+const deleteClearedInboxItem = `-- name: DeleteClearedInboxItem :execrows
+DELETE FROM host_inbox WHERE host = ?1 AND id = ?2 AND settled IS NULL
+    AND kind IN (?3, ?4)
+`
+
+type DeleteClearedInboxItemParams struct {
+	Host     string
+	ID       int64
+	GitKind  int64
+	FileKind int64
+}
+
+func (q *Queries) DeleteClearedInboxItem(ctx context.Context, arg DeleteClearedInboxItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteClearedInboxItem,
+		arg.Host,
+		arg.ID,
+		arg.GitKind,
+		arg.FileKind,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteContractDraft = `-- name: DeleteContractDraft :exec
 DELETE FROM contract_drafts WHERE id = ?
 `
@@ -1196,6 +1236,15 @@ type DeleteEpicTaskRequirementsParams struct {
 
 func (q *Queries) DeleteEpicTaskRequirements(ctx context.Context, arg DeleteEpicTaskRequirementsParams) error {
 	_, err := q.db.ExecContext(ctx, deleteEpicTaskRequirements, arg.Epic, arg.Task)
+	return err
+}
+
+const deleteEvidenceGathererFailure = `-- name: DeleteEvidenceGathererFailure :exec
+DELETE FROM evidence_gatherer_failures WHERE epic = ?
+`
+
+func (q *Queries) DeleteEvidenceGathererFailure(ctx context.Context, epic string) error {
+	_, err := q.db.ExecContext(ctx, deleteEvidenceGathererFailure, epic)
 	return err
 }
 
@@ -1458,58 +1507,64 @@ func (q *Queries) DeleteSessionCronJobs(ctx context.Context, session string) (in
 
 const deleteStaleEnginePromptFailures = `-- name: DeleteStaleEnginePromptFailures :exec
 DELETE FROM engine_prompt_failed
-WHERE session_id IN (
+WHERE session_id IN (SELECT value FROM json_each(?1))
+  AND session_id IN (
     SELECT sessions.id FROM sessions
     WHERE sessions.kind = 'engine'
-      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?1)
-      AND sessions.id NOT IN (SELECT value FROM json_each(?2))
-)
+      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?2)
+      AND sessions.id NOT IN (SELECT value FROM json_each(?3))
+  )
 `
 
 type DeleteStaleEnginePromptFailuresParams struct {
+	Ids    interface{}
 	Cutoff int64
 	Live   interface{}
 }
 
 func (q *Queries) DeleteStaleEnginePromptFailures(ctx context.Context, arg DeleteStaleEnginePromptFailuresParams) error {
-	_, err := q.db.ExecContext(ctx, deleteStaleEnginePromptFailures, arg.Cutoff, arg.Live)
+	_, err := q.db.ExecContext(ctx, deleteStaleEnginePromptFailures, arg.Ids, arg.Cutoff, arg.Live)
 	return err
 }
 
 const deleteStaleEngineSessions = `-- name: DeleteStaleEngineSessions :exec
 DELETE FROM sessions
-WHERE sessions.kind = 'engine'
-  AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?1)
-  AND sessions.id NOT IN (SELECT value FROM json_each(?2))
+WHERE sessions.id IN (SELECT value FROM json_each(?1))
+  AND sessions.kind = 'engine'
+  AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?2)
+  AND sessions.id NOT IN (SELECT value FROM json_each(?3))
 `
 
 type DeleteStaleEngineSessionsParams struct {
+	Ids    interface{}
 	Cutoff int64
 	Live   interface{}
 }
 
 func (q *Queries) DeleteStaleEngineSessions(ctx context.Context, arg DeleteStaleEngineSessionsParams) error {
-	_, err := q.db.ExecContext(ctx, deleteStaleEngineSessions, arg.Cutoff, arg.Live)
+	_, err := q.db.ExecContext(ctx, deleteStaleEngineSessions, arg.Ids, arg.Cutoff, arg.Live)
 	return err
 }
 
 const deleteStaleEngineText = `-- name: DeleteStaleEngineText :exec
 DELETE FROM engine_text
-WHERE session_id IN (
+WHERE session_id IN (SELECT value FROM json_each(?1))
+  AND session_id IN (
     SELECT sessions.id FROM sessions
     WHERE sessions.kind = 'engine'
-      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?1)
-      AND sessions.id NOT IN (SELECT value FROM json_each(?2))
-)
+      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?2)
+      AND sessions.id NOT IN (SELECT value FROM json_each(?3))
+  )
 `
 
 type DeleteStaleEngineTextParams struct {
+	Ids    interface{}
 	Cutoff int64
 	Live   interface{}
 }
 
 func (q *Queries) DeleteStaleEngineText(ctx context.Context, arg DeleteStaleEngineTextParams) error {
-	_, err := q.db.ExecContext(ctx, deleteStaleEngineText, arg.Cutoff, arg.Live)
+	_, err := q.db.ExecContext(ctx, deleteStaleEngineText, arg.Ids, arg.Cutoff, arg.Live)
 	return err
 }
 
@@ -3227,7 +3282,7 @@ func (q *Queries) GetEpicTurnStop(ctx context.Context, arg GetEpicTurnStopParams
 }
 
 const getEvidenceCapture = `-- name: GetEvidenceCapture :one
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures WHERE id = ?
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures WHERE id = ?
 `
 
 func (q *Queries) GetEvidenceCapture(ctx context.Context, id string) (EvidenceCapture, error) {
@@ -3260,6 +3315,7 @@ func (q *Queries) GetEvidenceCapture(ctx context.Context, id string) (EvidenceCa
 		&i.Started,
 		&i.CpuUsec,
 		&i.PeakBytes,
+		&i.Settled,
 	)
 	return i, err
 }
@@ -3443,6 +3499,33 @@ func (q *Queries) GetHeadlineDueSession(ctx context.Context, id string) (GetHead
 		&i.HeadlineAt,
 		&i.TurnAt,
 		&i.FirstPrompt,
+	)
+	return i, err
+}
+
+const getHostCall = `-- name: GetHostCall :one
+SELECT epic, seq, call, "key", host, started_at, ended_at, outcome, detail, result FROM epic_host_calls WHERE epic = ?1 AND seq = ?2
+`
+
+type GetHostCallParams struct {
+	Epic string
+	Seq  int64
+}
+
+func (q *Queries) GetHostCall(ctx context.Context, arg GetHostCallParams) (EpicHostCall, error) {
+	row := q.db.QueryRowContext(ctx, getHostCall, arg.Epic, arg.Seq)
+	var i EpicHostCall
+	err := row.Scan(
+		&i.Epic,
+		&i.Seq,
+		&i.Call,
+		&i.Key,
+		&i.Host,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Outcome,
+		&i.Detail,
+		&i.Result,
 	)
 	return i, err
 }
@@ -9793,7 +9876,7 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 }
 
 const listEndedCapturesOfBrief = `-- name: ListEndedCapturesOfBrief :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures
 WHERE state = 'ended' AND id IN (SELECT b.capture FROM evidence_capture_briefs b WHERE b.run = ?)
 ORDER BY ended, id
 `
@@ -9834,6 +9917,7 @@ func (q *Queries) ListEndedCapturesOfBrief(ctx context.Context, run string) ([]E
 			&i.Started,
 			&i.CpuUsec,
 			&i.PeakBytes,
+			&i.Settled,
 		); err != nil {
 			return nil, err
 		}
@@ -13110,7 +13194,7 @@ func (q *Queries) ListEvidenceCaptureFiles(ctx context.Context, capture string) 
 }
 
 const listEvidenceCapturesAt = `-- name: ListEvidenceCapturesAt :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id
 `
 
 type ListEvidenceCapturesAtParams struct {
@@ -13154,6 +13238,7 @@ func (q *Queries) ListEvidenceCapturesAt(ctx context.Context, arg ListEvidenceCa
 			&i.Started,
 			&i.CpuUsec,
 			&i.PeakBytes,
+			&i.Settled,
 		); err != nil {
 			return nil, err
 		}
@@ -16368,7 +16453,7 @@ func (q *Queries) ListRunningEpicTurns(ctx context.Context) ([]EpicTurn, error) 
 }
 
 const listRunningEvidenceCaptures = `-- name: ListRunningEvidenceCaptures :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures WHERE state = 'running' ORDER BY created, id
 `
 
 func (q *Queries) ListRunningEvidenceCaptures(ctx context.Context) ([]EvidenceCapture, error) {
@@ -16407,6 +16492,7 @@ func (q *Queries) ListRunningEvidenceCaptures(ctx context.Context) ([]EvidenceCa
 			&i.Started,
 			&i.CpuUsec,
 			&i.PeakBytes,
+			&i.Settled,
 		); err != nil {
 			return nil, err
 		}
@@ -16719,6 +16805,42 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStaleEngineSessionIDs = `-- name: ListStaleEngineSessionIDs :many
+SELECT sessions.id FROM sessions
+WHERE sessions.kind = 'engine'
+  AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?1)
+  AND sessions.id NOT IN (SELECT value FROM json_each(?2))
+ORDER BY sessions.id
+`
+
+type ListStaleEngineSessionIDsParams struct {
+	Cutoff int64
+	Live   interface{}
+}
+
+func (q *Queries) ListStaleEngineSessionIDs(ctx context.Context, arg ListStaleEngineSessionIDsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listStaleEngineSessionIDs, arg.Cutoff, arg.Live)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -17290,7 +17412,7 @@ func (q *Queries) ListUndeliveredEpicTells(ctx context.Context) ([]ListUndeliver
 }
 
 const listUndeliveredEvidenceCaptures = `-- name: ListUndeliveredEvidenceCaptures :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id
 `
 
 func (q *Queries) ListUndeliveredEvidenceCaptures(ctx context.Context) ([]EvidenceCapture, error) {
@@ -17329,6 +17451,7 @@ func (q *Queries) ListUndeliveredEvidenceCaptures(ctx context.Context) ([]Eviden
 			&i.Started,
 			&i.CpuUsec,
 			&i.PeakBytes,
+			&i.Settled,
 		); err != nil {
 			return nil, err
 		}
@@ -17397,6 +17520,49 @@ func (q *Queries) ListUnhostedHolds(ctx context.Context) ([]ListUnhostedHoldsRow
 	for rows.Next() {
 		var i ListUnhostedHoldsRow
 		if err := rows.Scan(&i.Member, &i.Since); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnjudgedEpicRuns = `-- name: ListUnjudgedEpicRuns :many
+SELECT r.id, r.item, r.phase, r.revision
+FROM evidence_runs r
+WHERE r.epic = ? AND r.state = 'judging' AND NOT EXISTS (
+    SELECT 1 FROM steps s WHERE s.id = r.judge_step AND s.end_value = '')
+ORDER BY r.created, r.id
+`
+
+type ListUnjudgedEpicRunsRow struct {
+	ID       string
+	Item     string
+	Phase    string
+	Revision string
+}
+
+func (q *Queries) ListUnjudgedEpicRuns(ctx context.Context, epic string) ([]ListUnjudgedEpicRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnjudgedEpicRuns, epic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnjudgedEpicRunsRow
+	for rows.Next() {
+		var i ListUnjudgedEpicRunsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Item,
+			&i.Phase,
+			&i.Revision,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -17578,7 +17744,7 @@ const listUnservedBriefsOfGatherer = `-- name: ListUnservedBriefsOfGatherer :man
 SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR c.delivered = 0))
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
 ORDER BY created, id
 `
 
@@ -17639,7 +17805,7 @@ SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') 
 FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
 WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = r.id AND (c.state = 'running' OR c.delivered = 0))
+    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
 ORDER BY r.created, r.id
 `
 
@@ -17991,6 +18157,53 @@ func (q *Queries) ListUntoldClientMessages(ctx context.Context) ([]ListUntoldCli
 	return items, nil
 }
 
+const listWaitingBriefsPastFailedStart = `-- name: ListWaitingBriefsPastFailedStart :many
+SELECT r.id, r.item, r.phase, r.revision, f.at AS failed_at, f.reason AS failure
+FROM evidence_runs r JOIN evidence_gatherer_failures f ON f.epic = r.epic
+WHERE r.epic = ? AND r.state = 'waiting' AND r.source = 'captured' AND r.created < f.at AND NOT EXISTS (
+    SELECT 1 FROM evidence_gatherers g WHERE g.epic = r.epic AND g.ended = 0)
+ORDER BY r.created, r.id
+`
+
+type ListWaitingBriefsPastFailedStartRow struct {
+	ID       string
+	Item     string
+	Phase    string
+	Revision string
+	FailedAt int64
+	Failure  string
+}
+
+func (q *Queries) ListWaitingBriefsPastFailedStart(ctx context.Context, epic string) ([]ListWaitingBriefsPastFailedStartRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWaitingBriefsPastFailedStart, epic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingBriefsPastFailedStartRow
+	for rows.Next() {
+		var i ListWaitingBriefsPastFailedStartRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Item,
+			&i.Phase,
+			&i.Revision,
+			&i.FailedAt,
+			&i.Failure,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markAllNoticeHistoryRead = `-- name: MarkAllNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
 `
@@ -18066,6 +18279,15 @@ UPDATE evidence_captures SET delivered = 1 WHERE id = ?
 
 func (q *Queries) MarkEvidenceCaptureDelivered(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, markEvidenceCaptureDelivered, id)
+	return err
+}
+
+const markEvidenceCaptureSettled = `-- name: MarkEvidenceCaptureSettled :exec
+UPDATE evidence_captures SET settled = 1 WHERE id = ?
+`
+
+func (q *Queries) MarkEvidenceCaptureSettled(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, markEvidenceCaptureSettled, id)
 	return err
 }
 
@@ -18733,13 +18955,25 @@ func (q *Queries) PrepareEpicSyncRun(ctx context.Context, arg PrepareEpicSyncRun
 	return result.RowsAffected()
 }
 
-const pruneEvents = `-- name: PruneEvents :exec
-DELETE FROM events WHERE events.at < ? AND events.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+const pruneEvents = `-- name: PruneEvents :execrows
+DELETE FROM events WHERE events.seq IN (
+    SELECT pruned.seq FROM events AS pruned
+    WHERE pruned.at < ?1 AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+    LIMIT ?2
+)
 `
 
-func (q *Queries) PruneEvents(ctx context.Context, at int64) error {
-	_, err := q.db.ExecContext(ctx, pruneEvents, at)
-	return err
+type PruneEventsParams struct {
+	Cutoff int64
+	Batch  int64
+}
+
+func (q *Queries) PruneEvents(ctx context.Context, arg PruneEventsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneEvents, arg.Cutoff, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const pruneHostHealth = `-- name: PruneHostHealth :exec
@@ -18751,13 +18985,25 @@ func (q *Queries) PruneHostHealth(ctx context.Context, received int64) error {
 	return err
 }
 
-const pruneSettledInbox = `-- name: PruneSettledInbox :exec
-DELETE FROM host_inbox WHERE settled IS NOT NULL AND settled < ?1
+const pruneSettledInbox = `-- name: PruneSettledInbox :execrows
+DELETE FROM host_inbox WHERE host_inbox.id IN (
+    SELECT settled_items.id FROM host_inbox AS settled_items
+    WHERE settled_items.settled IS NOT NULL AND settled_items.settled < ?1
+    LIMIT ?2
+)
 `
 
-func (q *Queries) PruneSettledInbox(ctx context.Context, cutoff interface{}) error {
-	_, err := q.db.ExecContext(ctx, pruneSettledInbox, cutoff)
-	return err
+type PruneSettledInboxParams struct {
+	Cutoff interface{}
+	Batch  int64
+}
+
+func (q *Queries) PruneSettledInbox(ctx context.Context, arg PruneSettledInboxParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneSettledInbox, arg.Cutoff, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const raiseNoticeIDFloor = `-- name: RaiseNoticeIDFloor :exec
@@ -21716,6 +21962,22 @@ func (q *Queries) UpsertEpicSession(ctx context.Context, arg UpsertEpicSessionPa
 		arg.At,
 		arg.Creator,
 	)
+	return err
+}
+
+const upsertEvidenceGathererFailure = `-- name: UpsertEvidenceGathererFailure :exec
+INSERT INTO evidence_gatherer_failures (epic, at, reason) VALUES (?, ?, ?)
+ON CONFLICT (epic) DO UPDATE SET at = excluded.at, reason = excluded.reason
+`
+
+type UpsertEvidenceGathererFailureParams struct {
+	Epic   string
+	At     int64
+	Reason string
+}
+
+func (q *Queries) UpsertEvidenceGathererFailure(ctx context.Context, arg UpsertEvidenceGathererFailureParams) error {
+	_, err := q.db.ExecContext(ctx, upsertEvidenceGathererFailure, arg.Epic, arg.At, arg.Reason)
 	return err
 }
 

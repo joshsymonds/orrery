@@ -83,7 +83,7 @@ func TestChangeApproachAnyTryNextUnitRunsRedUnderTheNewVersion(t *testing.T) {
 
 	// The red run judges the checking version's evidence, so it is stored under that evidence before the pass that moves the
 	// build to red, as the engine stores it: the fake runner would otherwise start it under the task's applied evidence.
-	red := passRunID(StageRed, 5)
+	red := f.runID(StageRed, 5, 0)
 	addCheckingRun(f, red, evidence.VerdictFails)
 	f.pass()
 	if build := f.task().Build; build.Stage != StageImplement || build.Attempt != 5 {

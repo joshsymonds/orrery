@@ -24,6 +24,10 @@ import (
 // gate.
 const gathererBriefRetry = 5 * time.Second
 
+// gathererStartRetry is how long the loop of an epic waits, after its gatherer could not be read or started, before it
+// tries again.
+const gathererStartRetry = 5 * time.Second
+
 // gathererTask is the Task a gatherer step is labeled with.
 const gathererTask = "gatherer"
 
@@ -55,6 +59,7 @@ type GathererStore interface {
 	OpenBriefs(ctx context.Context, epic string) ([]store.EvidenceRun, error)
 	EpicsWithWaitingBriefs(ctx context.Context) ([]string, error)
 	StartEvidenceGatherer(ctx context.Context, epic, step string, at time.Time) (store.EvidenceGatherer, error)
+	RecordGathererStartFailure(ctx context.Context, epic, reason string, at time.Time) error
 	TakeEvidenceBrief(ctx context.Context, run, step string) error
 	EndEvidenceGatherer(
 		ctx context.Context, epic, step string, left store.GathererLeft, at time.Time,
@@ -240,25 +245,70 @@ func (g *Gatherers) leave(ctx context.Context, epic string, loop *gathererLoop) 
 }
 
 // serve takes up the running gatherer of epic, or starts one when briefs wait for it, and watches it until it ends or
-// ctx ends. A failure is logged, and the epic is left for the next Wake.
+// ctx ends (see takeUp). A read or start that fails is tried again after gathererStartRetry, on the loop's timer, or at
+// once when the loop is kicked, until it succeeds or ctx ends, so the briefs that wait are never left with no loop to
+// take them (see awaitStartRetry).
 func (g *Gatherers) serve(ctx context.Context, epic string, loop *gathererLoop) {
+	for {
+		gatherer, inPrompt, running, err := g.takeUp(ctx, epic)
+		if err == nil {
+			if running {
+				g.watch(ctx, epic, loop, gatherer, inPrompt)
+			}
+			return
+		}
+		if !g.awaitStartRetry(ctx, loop) {
+			return
+		}
+	}
+}
+
+// takeUp returns the running gatherer of epic, or the one it starts when briefs wait for it (see start), the ids of the
+// briefs the prompt of one it started holds, and whether a gatherer runs. A read or start that fails is logged and
+// returned, and a failed start is recorded for the stall check (see recordStartFailure).
+func (g *Gatherers) takeUp(ctx context.Context, epic string) (store.EvidenceGatherer, map[string]bool, bool, error) {
 	gatherer, running, err := g.cfg.Store.RunningEvidenceGatherer(ctx, epic)
 	if err != nil {
 		g.logFailure(ctx, err, "read running gatherer", "epic", epic)
+		return store.EvidenceGatherer{}, nil, false, fmt.Errorf("running gatherer of epic %s: %w", epic, err)
+	}
+	if running {
+		return gatherer, map[string]bool{}, true, nil
+	}
+	gatherer, inPrompt, running, err := g.start(ctx, epic)
+	if err != nil {
+		g.logFailure(ctx, err, "start evidence gatherer", "epic", epic)
+		g.recordStartFailure(ctx, epic, err)
+	}
+	return gatherer, inPrompt, running, err
+}
+
+// recordStartFailure records that the start of epic's gatherer failed with err, now, so the stall check reads each brief
+// that waits from before it, while no gatherer runs, as one nothing works on (store.Store.RecordGathererStartFailure).
+// A start that a shutdown cut short is not a failure and is not recorded, and a write that fails is logged.
+func (g *Gatherers) recordStartFailure(ctx context.Context, epic string, err error) {
+	if ctx.Err() != nil {
 		return
 	}
-	inPrompt := map[string]bool{}
-	if !running {
-		gatherer, inPrompt, running, err = g.start(ctx, epic)
-		if err != nil {
-			g.logFailure(ctx, err, "start evidence gatherer", "epic", epic)
-			return
-		}
-		if !running {
-			return
-		}
+	if recordErr := g.cfg.Store.RecordGathererStartFailure(ctx, epic, err.Error(), g.cfg.Now()); recordErr != nil {
+		g.logFailure(ctx, recordErr, "record failed gatherer start", "epic", epic)
 	}
-	g.watch(ctx, epic, loop, gatherer, inPrompt)
+}
+
+// awaitStartRetry waits gathererStartRetry on the loop's timer before a failed read or start of a gatherer is tried
+// again. A kick of the loop, which a brief filed or settled, an ask or a wake sends, tries again at once. It reports
+// false when ctx ends first.
+func (g *Gatherers) awaitStartRetry(ctx context.Context, loop *gathererLoop) bool {
+	ticks, stop := g.cfg.NewTimer(gathererStartRetry)
+	defer stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-loop.kick:
+		return true
+	case <-ticks:
+		return true
+	}
 }
 
 // logFailure logs err, with doing naming what the gatherer was doing, unless ctx has ended: a read or start that a shutdown

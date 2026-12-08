@@ -727,8 +727,11 @@ type HostSample struct {
 	GateSliceCpuPercent float64 `protobuf:"fixed64,9,opt,name=gate_slice_cpu_percent,json=gateSliceCpuPercent,proto3" json:"gate_slice_cpu_percent,omitempty"`
 	// The gate slice's memory in bytes.
 	GateSliceMemoryBytes int64 `protobuf:"varint,10,opt,name=gate_slice_memory_bytes,json=gateSliceMemoryBytes,proto3" json:"gate_slice_memory_bytes,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The unix seconds the first of the failed samples that run up to this one was taken, so the host's state has not
+	// been read since then, when read is false; 0 when read is true.
+	UnreadSince   int64 `protobuf:"varint,11,opt,name=unread_since,json=unreadSince,proto3" json:"unread_since,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HostSample) Reset() {
@@ -827,6 +830,13 @@ func (x *HostSample) GetGateSliceCpuPercent() float64 {
 func (x *HostSample) GetGateSliceMemoryBytes() int64 {
 	if x != nil {
 		return x.GateSliceMemoryBytes
+	}
+	return 0
+}
+
+func (x *HostSample) GetUnreadSince() int64 {
+	if x != nil {
+		return x.UnreadSince
 	}
 	return 0
 }
@@ -1492,7 +1502,7 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\x13PoolsStatusResponse\x122\n" +
 	"\x05pools\x18\x01 \x03(\v2\x1c.orrery.engine.v1.PoolStatusR\x05pools\x120\n" +
 	"\x05holds\x18\x02 \x03(\v2\x1a.orrery.engine.v1.PoolHoldR\x05holds\x122\n" +
-	"\x05hosts\x18\x03 \x03(\v2\x1c.orrery.engine.v1.HostSampleR\x05hosts\"\xf3\x02\n" +
+	"\x05hosts\x18\x03 \x03(\v2\x1c.orrery.engine.v1.HostSampleR\x05hosts\"\x96\x03\n" +
 	"\n" +
 	"HostSample\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1d\n" +
@@ -1506,7 +1516,8 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\x04cpus\x18\b \x01(\x05R\x04cpus\x123\n" +
 	"\x16gate_slice_cpu_percent\x18\t \x01(\x01R\x13gateSliceCpuPercent\x125\n" +
 	"\x17gate_slice_memory_bytes\x18\n" +
-	" \x01(\x03R\x14gateSliceMemoryBytes\"\xbc\x01\n" +
+	" \x01(\x03R\x14gateSliceMemoryBytes\x12!\n" +
+	"\funread_since\x18\v \x01(\x03R\vunreadSince\"\xbc\x01\n" +
 	"\n" +
 	"PoolStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +

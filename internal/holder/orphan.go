@@ -153,6 +153,32 @@ type procRef struct {
 	start string
 }
 
+// awaitLockHolder returns the pid of the process that holds the session lock at lockPath, as find names it, or 0 once the
+// lock is free. find is lockHolder outside tests. lockHolder reads /proc/locks, which the kernel hands out a piece per
+// read, walking its list of locks again for each piece, so a lock taken or freed between two pieces can move the holder's
+// line out of the read: a held lock whose holder one read did not name is read again each clearLockRetry on clock while it
+// stays held. A lock that only this process holds is never named, and is waited on until it is free. When ctx ends first,
+// it returns an error that wraps ErrLocked.
+func awaitLockHolder(
+	ctx context.Context, lockPath string, clock Clock, find func(string) (int, error),
+) (int, error) {
+	for {
+		holder, err := find(lockPath)
+		if err != nil || holder != 0 {
+			return holder, err
+		}
+		held, err := lockHeld(lockPath)
+		if err != nil || !held {
+			return 0, err
+		}
+		select {
+		case <-ctx.Done():
+			return 0, fmt.Errorf("holder: name the holder of %s: %w", lockPath, errors.Join(ErrLocked, ctx.Err()))
+		case <-clock.After(clearLockRetry):
+		}
+	}
+}
+
 // lockHolder returns the pid of the process that holds the session lock file at lockPath under an flock, or 0 when no
 // other process does. A process that only has the lock file open, such as a controller probing the lock, holds no flock and
 // is not the holder. A process /proc/locks names is the holder only when one of its open files is the lock file, as

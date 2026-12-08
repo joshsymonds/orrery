@@ -108,6 +108,9 @@ type Writer struct {
 	inFlight bool
 	// stopped is closed when Run returns.
 	stopped chan struct{}
+	// report is called by each flush that stores ops, with the consumed offsets it stored (see flushedConsumed), outside mu.
+	// Nil reports nothing. setReport sets it.
+	report func(ctx context.Context, stored []store.EngineConsumed)
 }
 
 // NewWriter returns a Writer that is not running. Call Run to start it.
@@ -144,6 +147,14 @@ func NewWriter(cfg WriterConfig) *Writer {
 		writer.logger = slog.New(slog.DiscardHandler)
 	}
 	return writer
+}
+
+// setReport sets the function that each flush calls with the consumed offsets it stores, after the flush has released mu. Run
+// may be running already, so the function is set under mu.
+func (w *Writer) setReport(report func(ctx context.Context, stored []store.EngineConsumed)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.report = report
 }
 
 // Run stores queued ops each time a Put, Commit or CommitAll wakes it, and when the retry timer fires, until ctx ends.
@@ -438,31 +449,86 @@ func (w *Writer) flush(ctx context.Context) bool {
 	}
 
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.inFlight = false
-	for _, e := range dropped {
-		w.settleLocked(e)
+	for _, queued := range dropped {
+		w.settleLocked(queued)
 	}
+	var stored []store.EngineConsumed
 	if err != nil {
-		w.queue = append(batch, w.queue...)
-		if !w.failing {
-			w.logger.WarnContext(ctx, "engine store write failed; ops kept for retry", "ops", len(batch), "err", err)
-		}
-		w.failing = true
+		w.keepLocked(ctx, batch, err)
 	} else {
-		if w.failing {
-			w.logger.InfoContext(ctx, "engine store write recovered", "ops", len(batch))
-		}
-		w.failing = false
-		for _, e := range batch {
-			w.settleLocked(e)
-		}
+		stored = w.storedLocked(ctx, batch)
 	}
 	if err == nil || len(dropped) > 0 {
 		close(w.changed)
 		w.changed = make(chan struct{})
 	}
+	report := w.report
+	w.mu.Unlock()
+	// The report runs once the flush has stored its ops, and outside mu, so a report that waits on the writer cannot block it.
+	if len(stored) > 0 && report != nil {
+		report(ctx, stored)
+	}
 	return err != nil
+}
+
+// keepLocked puts batch back at the front of the queue, to be sent again, after the store refused it with err. The caller holds mu.
+func (w *Writer) keepLocked(ctx context.Context, batch []entry, err error) {
+	w.queue = append(batch, w.queue...)
+	if !w.failing {
+		w.logger.WarnContext(ctx, "engine store write failed; ops kept for retry", "ops", len(batch), "err", err)
+	}
+	w.failing = true
+}
+
+// storedLocked settles the ops of batch, which the store has stored, and returns the consumed offsets they leave (see
+// flushedConsumed). The caller holds mu.
+func (w *Writer) storedLocked(ctx context.Context, batch []entry) []store.EngineConsumed {
+	if w.failing {
+		w.logger.InfoContext(ctx, "engine store write recovered", "ops", len(batch))
+	}
+	w.failing = false
+	for _, queued := range batch {
+		w.settleLocked(queued)
+	}
+	return flushedConsumed(batch)
+}
+
+// flushedConsumed returns the EngineConsumed that batch leaves stored for each session that it stores one for: the later
+// Consumed, and the later ReplayFrom that is set, merged as coalesceConsumedLocked merges them. An EngineAdd or EngineLaunch
+// of a session resets its offset, so an offset that batch stored before it is not returned. Sessions are listed in the order
+// batch first names them. Only the fields the cursor of a session needs are set.
+func flushedConsumed(batch []entry) []store.EngineConsumed {
+	var ids []string
+	named := map[string]bool{}
+	merged := map[string]*store.EngineConsumed{}
+	for _, queued := range batch {
+		switch op := queued.op.(type) {
+		case store.EngineAdd, store.EngineLaunch:
+			delete(merged, queued.id)
+		case store.EngineConsumed:
+			if !named[queued.id] {
+				named[queued.id] = true
+				ids = append(ids, queued.id)
+			}
+			cur := merged[queued.id]
+			if cur == nil {
+				cur = &store.EngineConsumed{ID: queued.id}
+				merged[queued.id] = cur
+			}
+			cur.Consumed = op.Consumed
+			if op.ReplayFrom != nil {
+				cur.ReplayFrom = op.ReplayFrom
+			}
+		}
+	}
+	var stored []store.EngineConsumed
+	for _, id := range ids {
+		if cur := merged[id]; cur != nil {
+			stored = append(stored, *cur)
+		}
+	}
+	return stored
 }
 
 // settleLocked closes the outcome of an op that is stored or dropped, and frees its session's slot when it counted

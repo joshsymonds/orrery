@@ -306,6 +306,65 @@ func TestStopMissingDirIsNil(t *testing.T) {
 	}
 }
 
+// TestStopCreatesNoLockRemovedWhileItWaits checks that Stop, waiting on a held session lock, returns nil once a Clear
+// running beside it removes the lock file and releases it, and leaves no lock file in the dir. A node carries out a
+// queued stop while the controller may clear the same dir, and a lock file the stop made again in the dir that Clear was
+// removing failed that Clear with "directory not empty".
+func TestStopCreatesNoLockRemovedWhileItWaits(t *testing.T) {
+	t.Parallel()
+	requireNoLockAfterRemovalInWait(t, stopWith)
+}
+
+// TestKillCreatesNoLockRemovedWhileItWaits checks that Kill, waiting on a held session lock, returns nil once a Clear
+// running beside it removes the lock file and releases it, and leaves no lock file in the dir, as Stop does.
+func TestKillCreatesNoLockRemovedWhileItWaits(t *testing.T) {
+	t.Parallel()
+	requireNoLockAfterRemovalInWait(t, killWith)
+}
+
+// requireNoLockAfterRemovalInWait runs op on a holder dir of this wire whose session lock the test holds, with no socket
+// and no pids record, so op has no holder to ask or to signal and waits on the lock. Once op has armed its retry on the
+// fake clock, the lock is held and op is inside its wait: the test then removes the lock file and releases the lock, as a
+// Clear running beside op does, and fires the retry. op must return nil and leave no lock file in dir.
+func requireNoLockAfterRemovalInWait(t *testing.T, op func(context.Context, string, Clock) error) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "session")
+	if err := PrepareDir(dir); err != nil {
+		t.Fatalf("PrepareDir(%s): %v", dir, err)
+	}
+	if err := writeWire(dir, WireVersion); err != nil {
+		t.Fatalf("writeWire(%s): %v", dir, err)
+	}
+	path := filepath.Join(dir, LockName)
+	lock, err := Lock(path)
+	if err != nil {
+		t.Fatalf("Lock(%s): %v", path, err)
+	}
+	clock := newFakeClock()
+	result := make(chan error, 1)
+	returned := make(chan struct{})
+	go func() {
+		result <- op(t.Context(), dir, clock)
+		close(returned)
+	}()
+	if !clock.waitArmedOr(1, returned) {
+		t.Fatalf("op returned %v before it waited on the held lock", <-result)
+	}
+	if err = os.Remove(path); err != nil {
+		t.Fatalf("remove lock %s: %v", path, err)
+	}
+	if err = lock.Close(); err != nil {
+		t.Fatalf("release lock %s: %v", path, err)
+	}
+	clock.Advance(clearLockRetry)
+	if err = <-result; err != nil {
+		t.Fatalf("op of a lock removed while it waited = %v, want nil", err)
+	}
+	if _, err = os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("lock %s: err %v, want it not to exist after op", path, err)
+	}
+}
+
 func TestStopStopsRunningHolderAndKeepsDir(t *testing.T) {
 	t.Parallel()
 

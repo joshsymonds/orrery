@@ -14,7 +14,8 @@ import (
 // Resume takes up every evidence run the store holds open, as a restarted orreryd does. A judging run gets its verdict, and a
 // supplied run still capturing is read again. A captured brief is left to its gatherer, which the gatherers' Resume wakes.
 // Each run is driven in the background under a context that Close cancels and waits for, as Run's drives are, and a run this
-// Evidence already drives is left alone. It returns the errors of the runs it could not take up, joined.
+// Evidence already drives is left alone (see driveOnce). It returns the errors of the runs it could not take up, joined. A
+// judging run it could not take up is taken up by a later pass's stall check (see TakeUpJudging).
 func (e *Evidence) Resume(ctx context.Context) error {
 	defer e.calls.enter()()
 	open, err := e.store.OpenEvidenceRuns(ctx)
@@ -30,29 +31,16 @@ func (e *Evidence) Resume(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// readoptStart drives open run in the background at its epic's repository, as start drives a new run, under the same
-// cancel: a Close under a gate scope detaches the readopted gate, as it does a new one. It returns an error when the epic
-// cannot be read or the runner is closed.
+// readoptStart drives open run in the background at its epic's repository, as driveOnce drives a run: a Close under a gate
+// scope detaches the readopted gate, as it does a new one. A run whose drive is under way already keeps it. It returns an
+// error when the epic cannot be read or the runner is closed.
 func (e *Evidence) readoptStart(ctx context.Context, run store.EvidenceRun) error {
 	row, err := e.store.Epic(ctx, run.Epic)
 	if err != nil {
 		return fmt.Errorf("epic %s: %w", run.Epic, err)
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.closed {
-		return errEvidenceClosed
-	}
-	if _, driven := e.cancels[run.ID]; driven {
-		return nil
-	}
-	driveCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	e.cancels[run.ID] = cancel
-	e.drives.Go(func() {
-		e.readoptDrive(driveCtx, row.Repository, run)
-		e.finish(run.ID)
-	})
-	return nil
+	_, err = e.driveOnce(ctx, run.ID, func(driveCtx context.Context) { e.readoptDrive(driveCtx, row.Repository, run) })
+	return err
 }
 
 // readoptDrive takes up open run at repo. A judging run gets its verdict, and a supplied run still capturing is read again. A

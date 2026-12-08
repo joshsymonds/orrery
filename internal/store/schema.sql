@@ -1021,7 +1021,7 @@ CREATE TABLE evidence_captures (
     delivered INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER);
+, started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER, settled INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX evidence_captures_repository_commit ON evidence_captures (repository, commit_sha);
 CREATE TABLE evidence_capture_files (
     capture TEXT NOT NULL,
@@ -1545,6 +1545,12 @@ CREATE TABLE conversation_acks (
     at INTEGER NOT NULL,
     PRIMARY KEY (device, conversation, transcript)
 );
+CREATE TABLE evidence_gatherer_failures (
+    epic TEXT PRIMARY KEY,
+    at INTEGER NOT NULL,
+    reason TEXT NOT NULL
+);
+CREATE INDEX host_inbox_unsettled ON host_inbox (host, id) WHERE settled IS NULL;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1647,7 +1653,10 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (188,20
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (189,201,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (190,202,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (191,205,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (191,203,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (192,204,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (193,205,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (194,206,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);

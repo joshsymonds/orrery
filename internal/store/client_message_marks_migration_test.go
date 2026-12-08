@@ -8,10 +8,10 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// TestClientMessageMarksMigration checks 00205_client_message_marks.sql, which adds the marks queued, begun and told to
-// client_messages. The rows are seeded with SQL at version 202, before the migration. Its Up keeps each seeded row and
-// gives it the defaults of the new columns: queued 0, begun NULL and told 1. Its Down restores the schema of version 202,
-// and the seeded rows read back as they were. Each subtest opens its own store at version 202, so the subtests run in
+// TestClientMessageMarksMigration checks 00206_client_message_marks.sql, which adds the marks queued, begun and told to
+// client_messages. The rows are seeded with SQL at version 205, before the migration. Its Up keeps each seeded row and
+// gives it the defaults of the new columns: queued 0, begun NULL and told 1. Its Down restores the schema of version 205,
+// and the seeded rows read back as they were. Each subtest opens its own store at version 205, so the subtests run in
 // parallel.
 func TestClientMessageMarksMigration(t *testing.T) {
 	t.Parallel()
@@ -23,10 +23,10 @@ func TestClientMessageMarksMigration(t *testing.T) {
 	// addedDefaults are the values the added columns read on each row stored before the migration.
 	addedDefaults := []any{int64(0), nil, int64(1)}
 
-	// openAt202 returns a store at version 202 holding the seeded rows, and the provider that moves it.
-	openAt202 := func(t *testing.T) (*Store, *goose.Provider) {
+	// openAt205 returns a store at version 205 holding the seeded rows, and the provider that moves it.
+	openAt205 := func(t *testing.T) (*Store, *goose.Provider) {
 		t.Helper()
-		s, provider := storeAtVersion(t, 202)
+		s, provider := storeAtVersion(t, 205)
 		for _, seed := range []struct {
 			stmt string
 			args []any
@@ -52,7 +52,7 @@ func TestClientMessageMarksMigration(t *testing.T) {
 		t.Helper()
 		before = rowsOf(t, s.db.DB, table)
 		if _, err := provider.UpByOne(ctx); err != nil {
-			t.Fatalf("Up of 00205: %v", err)
+			t.Fatalf("Up of 00206: %v", err)
 		}
 		after = rowsOf(t, s.db.DB, table)
 		if len(after) != len(before) {
@@ -63,7 +63,7 @@ func TestClientMessageMarksMigration(t *testing.T) {
 
 	t.Run("Up keeps each seeded row's values", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt202(t)
+		s, provider := openAt205(t)
 		before, after := upOne(t, s, provider)
 		for i, row := range before {
 			got := after[i]
@@ -75,7 +75,7 @@ func TestClientMessageMarksMigration(t *testing.T) {
 
 	t.Run("Up gives each seeded row the defaults of the new columns", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt202(t)
+		s, provider := openAt205(t)
 		before, after := upOne(t, s, provider)
 		for i, row := range before {
 			got := after[i]
@@ -87,7 +87,7 @@ func TestClientMessageMarksMigration(t *testing.T) {
 
 	t.Run("Up adds each new column", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt202(t)
+		s, provider := openAt205(t)
 		upOne(t, s, provider)
 		have := map[string]bool{}
 		for _, name := range columnsOf(t, s, table) {
@@ -100,28 +100,28 @@ func TestClientMessageMarksMigration(t *testing.T) {
 		}
 	})
 
-	t.Run("Down restores the version 202 schema", func(t *testing.T) {
+	t.Run("Down restores the version 205 schema", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt202(t)
+		s, provider := openAt205(t)
 		schemaBefore := rowsOfQuery(t, s.db.DB,
 			"SELECT type, name, tbl_name, coalesce(sql, '') FROM sqlite_master ORDER BY rowid")
 		upOne(t, s, provider)
 		if _, err := provider.Down(ctx); err != nil {
-			t.Fatalf("Down of 00205: %v", err)
+			t.Fatalf("Down of 00206: %v", err)
 		}
 		got := rowsOfQuery(t, s.db.DB,
 			"SELECT type, name, tbl_name, coalesce(sql, '') FROM sqlite_master ORDER BY rowid")
 		if !reflect.DeepEqual(got, schemaBefore) {
-			t.Errorf("sqlite_master after Down = %v, want the version 202 schema %v", got, schemaBefore)
+			t.Errorf("sqlite_master after Down = %v, want the version 205 schema %v", got, schemaBefore)
 		}
 	})
 
 	t.Run("Down keeps each seeded row's values", func(t *testing.T) {
 		t.Parallel()
-		s, provider := openAt202(t)
+		s, provider := openAt205(t)
 		before, _ := upOne(t, s, provider)
 		if _, err := provider.Down(ctx); err != nil {
-			t.Fatalf("Down of 00205: %v", err)
+			t.Fatalf("Down of 00206: %v", err)
 		}
 		if got := rowsOf(t, s.db.DB, table); !reflect.DeepEqual(got, before) {
 			t.Errorf("%s after Down = %v, want %v", table, got, before)

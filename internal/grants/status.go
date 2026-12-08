@@ -16,13 +16,16 @@ type Status struct {
 }
 
 // HostSample is a host's state as the broker last sampled it, at At. Read and Unread say whether State was read and,
-// when it was not, why. GateSliceCPUPercent is the gate slice's share of the host's CPU over the interval between the
-// host's last two samples, as a percent, and zero when those two samples give no share (see gateSliceCPUPercent).
+// when it was not, why. UnreadSince is when the first of the failed samples that run up to this one was taken, so the
+// host's state has not been read since then, and it is zero when State was read. GateSliceCPUPercent is the gate slice's share of the
+// host's CPU over the interval between the host's last two samples, as a percent, and zero when those two samples give
+// no share (see gateSliceCPUPercent).
 type HostSample struct {
 	Host                string
 	At                  time.Time
 	Read                bool
 	Unread              string
+	UnreadSince         time.Time
 	State               HostState
 	GateSliceCPUPercent float64
 }
@@ -104,8 +107,8 @@ func (b *Broker) Status() Status {
 // hostSampleStatus returns the last sample of host as Status reports it.
 func hostSampleStatus(host string, sample hostSample) HostSample {
 	return HostSample{
-		Host: host, At: sample.at, Read: sample.read, Unread: sample.unread, State: sample.state,
-		GateSliceCPUPercent: sample.gateSliceCPUPercent,
+		Host: host, At: sample.at, Read: sample.read, Unread: sample.unread, UnreadSince: sample.unreadSince,
+		State: sample.state, GateSliceCPUPercent: sample.gateSliceCPUPercent,
 	}
 }
 

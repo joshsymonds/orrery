@@ -41,30 +41,44 @@ SELECT CAST(COALESCE(MIN(seq), 0) AS INTEGER) AS seq FROM events;
 -- name: EventPageAfter :many
 SELECT seq, session_id, kind, at, payload, write_id, answered FROM events WHERE seq > ? ORDER BY seq LIMIT ?;
 
--- name: PruneEvents :exec
-DELETE FROM events WHERE events.at < ? AND events.seq < (SELECT MAX(newest.seq) FROM events AS newest);
+-- name: PruneEvents :execrows
+DELETE FROM events WHERE events.seq IN (
+    SELECT pruned.seq FROM events AS pruned
+    WHERE pruned.at < sqlc.arg(cutoff) AND pruned.seq < (SELECT MAX(newest.seq) FROM events AS newest)
+    LIMIT sqlc.arg(batch)
+);
+
+-- name: ListStaleEngineSessionIDs :many
+SELECT sessions.id FROM sessions
+WHERE sessions.kind = 'engine'
+  AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
+  AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
+ORDER BY sessions.id;
 
 -- name: DeleteStaleEngineText :exec
 DELETE FROM engine_text
-WHERE session_id IN (
+WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
+  AND session_id IN (
     SELECT sessions.id FROM sessions
     WHERE sessions.kind = 'engine'
       AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
       AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
-);
+  );
 
 -- name: DeleteStaleEnginePromptFailures :exec
 DELETE FROM engine_prompt_failed
-WHERE session_id IN (
+WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
+  AND session_id IN (
     SELECT sessions.id FROM sessions
     WHERE sessions.kind = 'engine'
       AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
       AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
-);
+  );
 
 -- name: DeleteStaleEngineSessions :exec
 DELETE FROM sessions
-WHERE sessions.kind = 'engine'
+WHERE sessions.id IN (SELECT value FROM json_each(sqlc.arg(ids)))
+  AND sessions.kind = 'engine'
   AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
   AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)));
 
@@ -1583,6 +1597,9 @@ WHERE id = ?;
 -- name: MarkEvidenceCaptureDelivered :exec
 UPDATE evidence_captures SET delivered = 1 WHERE id = ?;
 
+-- name: MarkEvidenceCaptureSettled :exec
+UPDATE evidence_captures SET settled = 1 WHERE id = ?;
+
 -- name: ListRunningEvidenceCaptures :many
 SELECT * FROM evidence_captures WHERE state = 'running' ORDER BY created, id;
 
@@ -1622,7 +1639,7 @@ ORDER BY created, id;
 SELECT * FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR c.delivered = 0))
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
 ORDER BY created, id;
 
 -- name: ListUnservedEpicBriefs :many
@@ -1631,8 +1648,29 @@ SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') 
 FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
 WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = r.id AND (c.state = 'running' OR c.delivered = 0))
+    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
 ORDER BY r.created, r.id;
+
+-- name: ListWaitingBriefsPastFailedStart :many
+SELECT r.id, r.item, r.phase, r.revision, f.at AS failed_at, f.reason AS failure
+FROM evidence_runs r JOIN evidence_gatherer_failures f ON f.epic = r.epic
+WHERE r.epic = ? AND r.state = 'waiting' AND r.source = 'captured' AND r.created < f.at AND NOT EXISTS (
+    SELECT 1 FROM evidence_gatherers g WHERE g.epic = r.epic AND g.ended = 0)
+ORDER BY r.created, r.id;
+
+-- name: ListUnjudgedEpicRuns :many
+SELECT r.id, r.item, r.phase, r.revision
+FROM evidence_runs r
+WHERE r.epic = ? AND r.state = 'judging' AND NOT EXISTS (
+    SELECT 1 FROM steps s WHERE s.id = r.judge_step AND s.end_value = '')
+ORDER BY r.created, r.id;
+
+-- name: UpsertEvidenceGathererFailure :exec
+INSERT INTO evidence_gatherer_failures (epic, at, reason) VALUES (?, ?, ?)
+ON CONFLICT (epic) DO UPDATE SET at = excluded.at, reason = excluded.reason;
+
+-- name: DeleteEvidenceGathererFailure :exec
+DELETE FROM evidence_gatherer_failures WHERE epic = ?;
 
 -- name: ListOpenBriefsOfCapture :many
 SELECT * FROM evidence_runs
@@ -3042,8 +3080,15 @@ SELECT * FROM host_inbox WHERE host = ? AND kind = ? ORDER BY id;
 -- name: MarkInboxTaken :exec
 UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ?;
 
+-- name: ClaimInboxItem :exec
+UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ? AND taken IS NULL AND settled IS NULL;
+
 -- name: SettleInboxItem :execrows
 UPDATE host_inbox SET settled = ?, result = ? WHERE host = ? AND id = ? AND settled IS NULL;
+
+-- name: DeleteClearedInboxItem :execrows
+DELETE FROM host_inbox WHERE host = sqlc.arg(host) AND id = sqlc.arg(id) AND settled IS NULL
+    AND kind IN (sqlc.arg(git_kind), sqlc.arg(file_kind));
 
 -- name: GetInboxItem :one
 SELECT * FROM host_inbox WHERE host = ? AND id = ?;
@@ -3064,8 +3109,12 @@ SELECT * FROM host_inbox WHERE settled IS NULL ORDER BY host, id;
 -- name: ListUnsettledInboxAllByID :many
 SELECT * FROM host_inbox WHERE settled IS NULL ORDER BY id;
 
--- name: PruneSettledInbox :exec
-DELETE FROM host_inbox WHERE settled IS NOT NULL AND settled < sqlc.arg(cutoff);
+-- name: PruneSettledInbox :execrows
+DELETE FROM host_inbox WHERE host_inbox.id IN (
+    SELECT settled_items.id FROM host_inbox AS settled_items
+    WHERE settled_items.settled IS NOT NULL AND settled_items.settled < sqlc.arg(cutoff)
+    LIMIT sqlc.arg(batch)
+);
 
 -- name: InsertHostCall :one
 INSERT INTO epic_host_calls (epic, seq, call, key, host, started_at)
@@ -3086,6 +3135,9 @@ SELECT * FROM epic_host_calls WHERE outcome = '' ORDER BY epic, seq;
 
 -- name: GetOpenHostCall :one
 SELECT * FROM epic_host_calls WHERE epic = sqlc.arg(epic) AND outcome = '' ORDER BY seq DESC LIMIT 1;
+
+-- name: GetHostCall :one
+SELECT * FROM epic_host_calls WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
 -- name: GetHostCallResult :one
 SELECT * FROM epic_host_calls

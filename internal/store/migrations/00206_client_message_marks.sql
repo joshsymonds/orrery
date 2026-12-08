@@ -12,7 +12,7 @@ ALTER TABLE client_messages ADD COLUMN begun INTEGER NULL;
 ALTER TABLE client_messages ADD COLUMN told INTEGER NOT NULL DEFAULT 1;
 
 -- +goose Down
--- The columns the migration adds to client_messages are dropped, restoring the schema of version 202.
+-- The columns the migration adds to client_messages are dropped, restoring the schema of version 205.
 ALTER TABLE client_messages DROP COLUMN told;
 ALTER TABLE client_messages DROP COLUMN begun;
 ALTER TABLE client_messages DROP COLUMN queued;
