@@ -19470,6 +19470,30 @@ func (q *Queries) RaiseNoticeIDFloor(ctx context.Context, id interface{}) error 
 	return err
 }
 
+const rearmProbeDueResume = `-- name: RearmProbeDueResume :execrows
+UPDATE due_resumes SET since = ?1, chain = MAX(due_resumes.chain, 1) + 1
+WHERE due_resumes.id = ?2 AND due_resumes.probe = 1 AND due_resumes.state = 'due'
+  AND due_resumes.kind = 'step'
+  AND EXISTS (
+    SELECT 1 FROM steps
+    WHERE steps.id = due_resumes.target AND steps.end_value = '' AND steps.loop_stage = 'limited'
+      AND steps.loop_limit_resets = 0
+  )
+`
+
+type RearmProbeDueResumeParams struct {
+	Since int64
+	ID    string
+}
+
+func (q *Queries) RearmProbeDueResume(ctx context.Context, arg RearmProbeDueResumeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rearmProbeDueResume, arg.Since, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const rebuildEpicTaskRun = `-- name: RebuildEpicTaskRun :execrows
 UPDATE epic_node_runs SET state = 'running', attempt = attempt + 1, outcome = '', output = '', revision = '',
     refs = '', refs_checked = 0, result = '', ended = 0

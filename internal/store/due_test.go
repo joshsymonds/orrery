@@ -386,3 +386,83 @@ func TestProbeChainCountsBlindResumesAndProgressEndsIt(t *testing.T) {
 		t.Errorf("limit after a turn end past a blind resume = %+v, %v; want a fresh chain of one", rows, err)
 	}
 }
+
+// TestRearmProbeDueResumeKeepsALimitedStepsRowOpen: a probe row whose step is still limited with no known reset is kept
+// open, with its since at the time given and its chain one higher, its attempt unchanged, and the call reports true.
+func TestRearmProbeDueResumeKeepsALimitedStepsRowOpen(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openDueStore(t)
+	applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
+	rows, err := s.DueResumes(ctx)
+	if err != nil || len(rows) != 1 || !rows[0].Probe || rows[0].Chain != 1 {
+		t.Fatalf("due rows = %+v, %v; want one probe row of chain 1", rows, err)
+	}
+	at := engineNowAt().Add(time.Minute)
+	rearmed, err := s.RearmProbeDueResume(ctx, rows[0].ID, at)
+	if err != nil || !rearmed {
+		t.Fatalf("RearmProbeDueResume = %v, %v; want true, nil", rearmed, err)
+	}
+	got, err := s.DueResumes(ctx)
+	if err != nil || len(got) != 1 || got[0].ID != rows[0].ID || got[0].Since.Unix() != at.Unix() ||
+		got[0].Chain != 2 || got[0].Attempt != rows[0].Attempt {
+		t.Fatalf("due rows after the rearm = %+v, %v; want the same row, since %d, chain 2", got, err, at.Unix())
+	}
+}
+
+// TestRearmProbeDueResumeChangesNothingElse: a row is left as it is, and the call reports false, when its step has
+// ended, is no longer limited, or belongs to a reset rather than a probe, and an id with no row reports false with no
+// error.
+func TestRearmProbeDueResumeChangesNothingElse(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, s *Store) string
+	}{
+		{name: "an ended step", setup: func(t *testing.T, s *Store) string {
+			applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
+			// StepEnd closes the row, so the end is written alone, as a step that ends while its row stays open.
+			if _, err := s.db.ExecContext(ctx, `UPDATE steps SET end_value = 'done' WHERE id = 's1'`); err != nil {
+				t.Fatalf("end step s1: %v", err)
+			}
+			return dueIDs(t, s)[0]
+		}},
+		{name: "a step no longer limited", setup: func(t *testing.T, s *Store) string {
+			applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
+			applyDue(t, s, StepLoop{ID: "s1", Stage: StepStageTurn})
+			return dueIDs(t, s)[0]
+		}},
+		{name: "a reset row", setup: func(t *testing.T, s *Store) string {
+			applyDue(t, s, StepLoop{
+				ID: "s1", Limited: true, Stage: StepStageLimited, LimitKind: "usage", LimitResets: time.Unix(dueResetA, 0),
+			})
+			return dueIDs(t, s)[0]
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := openDueStore(t)
+			id := c.setup(t, s)
+			before, err := s.fixtureQueries().GetDueResume(ctx, id)
+			if err != nil {
+				t.Fatalf("GetDueResume %s: %v", id, err)
+			}
+			rearmed, err := s.RearmProbeDueResume(ctx, id, engineNowAt().Add(time.Minute))
+			if err != nil || rearmed {
+				t.Fatalf("RearmProbeDueResume = %v, %v; want false, nil", rearmed, err)
+			}
+			after, err := s.fixtureQueries().GetDueResume(ctx, id)
+			if err != nil || !reflect.DeepEqual(before, after) {
+				t.Errorf("due row after the call = %+v, %v; want it as it was, %+v", after, err, before)
+			}
+		})
+	}
+
+	s := openDueStore(t)
+	rearmed, err := s.RearmProbeDueResume(ctx, "no-such-due-row", engineNowAt())
+	if err != nil || rearmed {
+		t.Fatalf("RearmProbeDueResume of no row = %v, %v; want false, nil", rearmed, err)
+	}
+}
