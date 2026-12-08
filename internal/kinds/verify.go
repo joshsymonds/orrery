@@ -391,11 +391,12 @@ func SettleRequirements(scope VerifyScope, chosen []RequirementChoice) ([]Requir
 
 // VerifyScopeOf returns the scope a verification of run settles its Requirements within: the batch's own when seq is
 // 0, and the merged commit of a round of the task integrator of task seq otherwise. Items are the Requirements that
-// name an evidence item, in contract order. The batch's floor and fallback are both the Requirements a task it composed
-// claims or contributes to (batchRequirements), as its captures were before a choice was made. A round's floor is
-// roundRequirements', and its fallback every item Requirement, which a round captured before a choice was made.
+// name an evidence item and are not marked read after release, in contract order. The batch's floor and fallback are
+// both the Requirements a task it composed claims or contributes to (batchRequirements), as its captures were before a
+// choice was made. A round's floor is roundRequirements', and its fallback every item Requirement, which a round
+// captured before a choice was made.
 func VerifyScopeOf(run store.NodeRun, rows Rows, seq int64) VerifyScope {
-	items := requirementIDs(itemRequirements(rows.Epic.Requirements))
+	items := requirementIDs(preReleaseItems(rows.Epic.Requirements))
 	if seq == 0 {
 		floor := requirementIDs(batchRequirements(run, rows))
 		return VerifyScope{Items: items, Floor: floor, Fallback: floor}
@@ -403,16 +404,16 @@ func VerifyScopeOf(run store.NodeRun, rows Rows, seq int64) VerifyScope {
 	return VerifyScope{Items: items, Floor: requirementIDs(roundRequirements(run, rows, seq)), Fallback: items}
 }
 
-// roundRequirements returns the Requirements that name an evidence item, in contract order, that a round of the task
-// integrator of task seq captures whatever its verification chooses: each that seq claims or contributes to, and each
-// that a task the run's result has composed so far claims or contributes to. The round merges seq into a candidate that
-// holds those tasks, so its resolutions can change what any of them proves, while a Requirement none of them touches is
-// held by no code the merge brings in. A merge that silently breaks such a Requirement is what the verification step
-// may add a capture for, and the batch's own captures, after its rounds, are the floor for the candidate. A result
-// whose composed tasks do not decode returns every Requirement that names an item, since nothing is known of what the
-// candidate holds.
+// roundRequirements returns the Requirements that name an evidence item and are not marked read after release, in
+// contract order, that a round of the task integrator of task seq captures whatever its verification chooses: each that
+// seq claims or contributes to, and each that a task the run's result has composed so far claims or contributes to.
+// The round merges seq into a candidate that holds those tasks, so its resolutions can change what any of them proves,
+// while a Requirement none of them touches is held by no code the merge brings in. A merge that silently breaks such a
+// Requirement is what the verification step may add a capture for, and the batch's own captures, after its rounds, are
+// the floor for the candidate. A result whose composed tasks do not decode returns every Requirement that names an item
+// and is not marked read after release, since nothing is known of what the candidate holds.
 func roundRequirements(run store.NodeRun, rows Rows, seq int64) []store.EpicRequirement {
-	items := itemRequirements(rows.Epic.Requirements)
+	items := preReleaseItems(rows.Epic.Requirements)
 	seqs, err := composedSeqs(run.Result)
 	if err != nil {
 		return items
@@ -429,16 +430,17 @@ func roundRequirements(run store.NodeRun, rows Rows, seq int64) []store.EpicRequ
 	return slices.DeleteFunc(items, func(requirement store.EpicRequirement) bool { return !touched[requirement.ID] })
 }
 
-// chosenRequirements returns the Requirements that name an evidence item, in contract order, that a verification
-// captures: each of floor, each of fallback when chosen fell back, and each that chosen records as captured. floor and
-// fallback are recomputed from the rows, so a choice whose record lacks a Requirement still captures each they hold.
+// chosenRequirements returns the Requirements that name an evidence item and are not marked read after release, in
+// contract order, that a verification captures: each of floor, each of fallback when chosen fell back, and each that
+// chosen records as captured. floor and fallback are recomputed from the rows, so a choice whose record lacks a
+// Requirement still captures each they hold.
 func chosenRequirements(
 	rows Rows, floor, fallback []store.EpicRequirement, chosen Verification,
 ) []store.EpicRequirement {
 	holds := func(set []store.EpicRequirement, id string) bool {
 		return slices.ContainsFunc(set, func(requirement store.EpicRequirement) bool { return requirement.ID == id })
 	}
-	return slices.DeleteFunc(itemRequirements(rows.Epic.Requirements), func(requirement store.EpicRequirement) bool {
+	return slices.DeleteFunc(preReleaseItems(rows.Epic.Requirements), func(requirement store.EpicRequirement) bool {
 		fellBack := chosen.Fallback != "" && holds(fallback, requirement.ID)
 		return !holds(floor, requirement.ID) && !fellBack && !chosen.Captures(requirement.ID)
 	})
