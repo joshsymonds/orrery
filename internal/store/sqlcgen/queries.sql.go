@@ -137,6 +137,34 @@ func (q *Queries) CaptureEpicAmendment(ctx context.Context, arg CaptureEpicAmend
 	return result.RowsAffected()
 }
 
+const changeClientMessageState = `-- name: ChangeClientMessageState :execrows
+UPDATE client_messages SET state = ?1, code = ?2, reason = ?3,
+    state_at = ?4, told = 0
+WHERE id = ?5
+`
+
+type ChangeClientMessageStateParams struct {
+	State   string
+	Code    string
+	Reason  string
+	StateAt int64
+	ID      string
+}
+
+func (q *Queries) ChangeClientMessageState(ctx context.Context, arg ChangeClientMessageStateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, changeClientMessageState,
+		arg.State,
+		arg.Code,
+		arg.Reason,
+		arg.StateAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const checkEpicNodeRefs = `-- name: CheckEpicNodeRefs :execrows
 UPDATE epic_node_runs SET refs_checked = 1
 WHERE epic = ? AND path = ? AND attempt = ? AND state = 'running' AND refs_checked = 0
@@ -2197,6 +2225,22 @@ func (q *Queries) GetClientMessage(ctx context.Context, id string) (ClientMessag
 	return i, err
 }
 
+const getClientMessageOfDeviceSeq = `-- name: GetClientMessageOfDeviceSeq :one
+SELECT id FROM client_messages WHERE device = ?1 AND device_seq = ?2
+`
+
+type GetClientMessageOfDeviceSeqParams struct {
+	Device    string
+	DeviceSeq int64
+}
+
+func (q *Queries) GetClientMessageOfDeviceSeq(ctx context.Context, arg GetClientMessageOfDeviceSeqParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getClientMessageOfDeviceSeq, arg.Device, arg.DeviceSeq)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getClientMessageOfWork = `-- name: GetClientMessageOfWork :one
 SELECT id FROM client_messages WHERE work = ?1
 `
@@ -2206,6 +2250,76 @@ func (q *Queries) GetClientMessageOfWork(ctx context.Context, work interface{}) 
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getClientMessageWithResult = `-- name: GetClientMessageWithResult :one
+SELECT client_messages.id, client_messages.device, client_messages.device_seq, client_messages.kind, client_messages.target, client_messages.body, client_messages.received, client_messages.state, client_messages.state_at, client_messages.code, client_messages.reason, client_messages.work, client_messages.queued, client_messages.begun, client_messages.told, host_inbox.result
+FROM client_messages LEFT JOIN host_inbox ON host_inbox.id = client_messages.work AND host_inbox.settled IS NOT NULL
+WHERE client_messages.id = ?1
+`
+
+type GetClientMessageWithResultRow struct {
+	ClientMessage ClientMessage
+	Result        interface{}
+}
+
+func (q *Queries) GetClientMessageWithResult(ctx context.Context, id string) (GetClientMessageWithResultRow, error) {
+	row := q.db.QueryRowContext(ctx, getClientMessageWithResult, id)
+	var i GetClientMessageWithResultRow
+	err := row.Scan(
+		&i.ClientMessage.ID,
+		&i.ClientMessage.Device,
+		&i.ClientMessage.DeviceSeq,
+		&i.ClientMessage.Kind,
+		&i.ClientMessage.Target,
+		&i.ClientMessage.Body,
+		&i.ClientMessage.Received,
+		&i.ClientMessage.State,
+		&i.ClientMessage.StateAt,
+		&i.ClientMessage.Code,
+		&i.ClientMessage.Reason,
+		&i.ClientMessage.Work,
+		&i.ClientMessage.Queued,
+		&i.ClientMessage.Begun,
+		&i.ClientMessage.Told,
+		&i.Result,
+	)
+	return i, err
+}
+
+const getClientMessageWithResultOfWork = `-- name: GetClientMessageWithResultOfWork :one
+SELECT client_messages.id, client_messages.device, client_messages.device_seq, client_messages.kind, client_messages.target, client_messages.body, client_messages.received, client_messages.state, client_messages.state_at, client_messages.code, client_messages.reason, client_messages.work, client_messages.queued, client_messages.begun, client_messages.told, host_inbox.result
+FROM client_messages LEFT JOIN host_inbox ON host_inbox.id = client_messages.work AND host_inbox.settled IS NOT NULL
+WHERE client_messages.work = ?1
+`
+
+type GetClientMessageWithResultOfWorkRow struct {
+	ClientMessage ClientMessage
+	Result        interface{}
+}
+
+func (q *Queries) GetClientMessageWithResultOfWork(ctx context.Context, work interface{}) (GetClientMessageWithResultOfWorkRow, error) {
+	row := q.db.QueryRowContext(ctx, getClientMessageWithResultOfWork, work)
+	var i GetClientMessageWithResultOfWorkRow
+	err := row.Scan(
+		&i.ClientMessage.ID,
+		&i.ClientMessage.Device,
+		&i.ClientMessage.DeviceSeq,
+		&i.ClientMessage.Kind,
+		&i.ClientMessage.Target,
+		&i.ClientMessage.Body,
+		&i.ClientMessage.Received,
+		&i.ClientMessage.State,
+		&i.ClientMessage.StateAt,
+		&i.ClientMessage.Code,
+		&i.ClientMessage.Reason,
+		&i.ClientMessage.Work,
+		&i.ClientMessage.Queued,
+		&i.ClientMessage.Begun,
+		&i.ClientMessage.Told,
+		&i.Result,
+	)
+	return i, err
 }
 
 const getClosureEngineSession = `-- name: GetClosureEngineSession :one
@@ -4275,8 +4389,9 @@ func (q *Queries) InsertCallerEvent(ctx context.Context, arg InsertCallerEventPa
 }
 
 const insertClientMessage = `-- name: InsertClientMessage :exec
-INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work,
+    queued, told)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertClientMessageParams struct {
@@ -4292,6 +4407,8 @@ type InsertClientMessageParams struct {
 	Code      string
 	Reason    string
 	Work      interface{}
+	Queued    int64
+	Told      int64
 }
 
 func (q *Queries) InsertClientMessage(ctx context.Context, arg InsertClientMessageParams) error {
@@ -4308,6 +4425,8 @@ func (q *Queries) InsertClientMessage(ctx context.Context, arg InsertClientMessa
 		arg.Code,
 		arg.Reason,
 		arg.Work,
+		arg.Queued,
+		arg.Told,
 	)
 	return err
 }
@@ -15239,6 +15358,58 @@ func (q *Queries) ListPendingCallerSteps(ctx context.Context, caller string) ([]
 	return items, nil
 }
 
+const listPendingClientMessages = `-- name: ListPendingClientMessages :many
+SELECT client_messages.id, client_messages.device, client_messages.device_seq, client_messages.kind, client_messages.target, client_messages.body, client_messages.received, client_messages.state, client_messages.state_at, client_messages.code, client_messages.reason, client_messages.work, client_messages.queued, client_messages.begun, client_messages.told, host_inbox.result
+FROM client_messages LEFT JOIN host_inbox ON host_inbox.id = client_messages.work AND host_inbox.settled IS NOT NULL
+WHERE client_messages.state NOT IN ('delivered', 'failed')
+ORDER BY client_messages.rowid
+`
+
+type ListPendingClientMessagesRow struct {
+	ClientMessage ClientMessage
+	Result        interface{}
+}
+
+func (q *Queries) ListPendingClientMessages(ctx context.Context) ([]ListPendingClientMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingClientMessages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingClientMessagesRow
+	for rows.Next() {
+		var i ListPendingClientMessagesRow
+		if err := rows.Scan(
+			&i.ClientMessage.ID,
+			&i.ClientMessage.Device,
+			&i.ClientMessage.DeviceSeq,
+			&i.ClientMessage.Kind,
+			&i.ClientMessage.Target,
+			&i.ClientMessage.Body,
+			&i.ClientMessage.Received,
+			&i.ClientMessage.State,
+			&i.ClientMessage.StateAt,
+			&i.ClientMessage.Code,
+			&i.ClientMessage.Reason,
+			&i.ClientMessage.Work,
+			&i.ClientMessage.Queued,
+			&i.ClientMessage.Begun,
+			&i.ClientMessage.Told,
+			&i.Result,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingNotices = `-- name: ListPendingNotices :many
 SELECT id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step, alert_id FROM pending_notices ORDER BY id
 `
@@ -17768,6 +17939,58 @@ func (q *Queries) ListUntitledEngineSessions(ctx context.Context) ([]ListUntitle
 	return items, nil
 }
 
+const listUntoldClientMessages = `-- name: ListUntoldClientMessages :many
+SELECT client_messages.id, client_messages.device, client_messages.device_seq, client_messages.kind, client_messages.target, client_messages.body, client_messages.received, client_messages.state, client_messages.state_at, client_messages.code, client_messages.reason, client_messages.work, client_messages.queued, client_messages.begun, client_messages.told, host_inbox.result
+FROM client_messages LEFT JOIN host_inbox ON host_inbox.id = client_messages.work AND host_inbox.settled IS NOT NULL
+WHERE client_messages.told = 0
+ORDER BY client_messages.rowid
+`
+
+type ListUntoldClientMessagesRow struct {
+	ClientMessage ClientMessage
+	Result        interface{}
+}
+
+func (q *Queries) ListUntoldClientMessages(ctx context.Context) ([]ListUntoldClientMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUntoldClientMessages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUntoldClientMessagesRow
+	for rows.Next() {
+		var i ListUntoldClientMessagesRow
+		if err := rows.Scan(
+			&i.ClientMessage.ID,
+			&i.ClientMessage.Device,
+			&i.ClientMessage.DeviceSeq,
+			&i.ClientMessage.Kind,
+			&i.ClientMessage.Target,
+			&i.ClientMessage.Body,
+			&i.ClientMessage.Received,
+			&i.ClientMessage.State,
+			&i.ClientMessage.StateAt,
+			&i.ClientMessage.Code,
+			&i.ClientMessage.Reason,
+			&i.ClientMessage.Work,
+			&i.ClientMessage.Queued,
+			&i.ClientMessage.Begun,
+			&i.ClientMessage.Told,
+			&i.Result,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markAllNoticeHistoryRead = `-- name: MarkAllNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
 `
@@ -19416,6 +19639,32 @@ type SetAccountGroupPositionParams struct {
 func (q *Queries) SetAccountGroupPosition(ctx context.Context, arg SetAccountGroupPositionParams) error {
 	_, err := q.db.ExecContext(ctx, setAccountGroupPosition, arg.Position, arg.ID)
 	return err
+}
+
+const setClientMessageBegun = `-- name: SetClientMessageBegun :exec
+UPDATE client_messages SET begun = ?1 WHERE id = ?2
+`
+
+type SetClientMessageBegunParams struct {
+	Begun interface{}
+	ID    string
+}
+
+func (q *Queries) SetClientMessageBegun(ctx context.Context, arg SetClientMessageBegunParams) error {
+	_, err := q.db.ExecContext(ctx, setClientMessageBegun, arg.Begun, arg.ID)
+	return err
+}
+
+const setClientMessageTold = `-- name: SetClientMessageTold :execrows
+UPDATE client_messages SET told = 1 WHERE id = ?1
+`
+
+func (q *Queries) SetClientMessageTold(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setClientMessageTold, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setClientMessageWork = `-- name: SetClientMessageWork :exec
