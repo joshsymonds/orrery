@@ -13,7 +13,8 @@ import java.io.IOException
 /**
  * The phone's record of the client inbox's alerts, in its own SharedPreferences file: each alert it has heard of, with the
  * Inbox.Take seq it came at, the earliest seen time the server holds for it, this device's own delivered and seen times, and
- * whether it is read; the ids whose notification the phone has posted; and the alert acks not yet sent. Every method is
+ * whether it is read; the delivered and seen times of alerts acked before the book holds their record, since a push can
+ * come before the take; the ids whose notification the phone has posted; and the alert acks not yet sent. Every method is
  * synchronized, so the push service, the receivers and the UI may call them from any thread. An entry whose alert is more
  * than 14 days old is dropped on each write, as the notice history is served.
  */
@@ -39,7 +40,7 @@ class AlertBook(
         write {
             val held = alerts.mapTo(HashSet()) { it.id }
             for (alert in alerts) {
-                records[alert.id] = heard(records[alert.id], alert, records[alert.id]?.seq ?: 0L)
+                hear(alert, records[alert.id]?.seq ?: 0L)
             }
             for (id in records.keys.toList()) {
                 val record = records.getValue(id)
@@ -51,7 +52,7 @@ class AlertBook(
     /** Inserts or updates [alert], which came at the Inbox.Take seq [seq]. */
     fun taken(alert: InboxAlert, seq: Long) {
         write {
-            records[alert.id] = heard(records[alert.id], alert, seq)
+            hear(alert, seq)
         }
     }
 
@@ -80,14 +81,19 @@ class AlertBook(
 
     /**
      * Records this device's [state] for the alert [id] at now(), and queues its ack. Nothing is queued when that state is
-     * already recorded for the alert.
+     * already recorded for the alert. An alert the book does not hold yet keeps the state until its record is written, so
+     * the record that Inbox.List or Inbox.Take writes later has it.
      */
     fun ack(id: String, state: AlertAckState) {
         write { at ->
             val record = records[id]
-            val recorded = record != null && record.timeOf(state) != 0L
-            if (!recorded) {
-                if (record != null) records[id] = record.acked(state, at)
+            val recorded = record?.timeOf(state) ?: early[id]?.timeOf(state) ?: 0L
+            if (recorded == 0L) {
+                if (record != null) {
+                    records[id] = record.acked(state, at)
+                } else {
+                    early[id] = (early[id] ?: EarlyAck(id)).acked(state, at)
+                }
                 acks.add(AlertAck(id, state, at))
             }
         }
@@ -137,7 +143,13 @@ class AlertBook(
         val posted = (0 until postedArray.length()).mapTo(LinkedHashSet()) { postedArray.getString(it) }
         val ackArray = JSONArray(preferences.getString(ACKS_KEY, null) ?: "[]")
         val acks = (0 until ackArray.length()).mapTo(ArrayList()) { ackArray.getJSONObject(it).toAck() }
-        return Book(records, posted, acks)
+        val earlyArray = JSONArray(preferences.getString(EARLY_KEY, null) ?: "[]")
+        val early = LinkedHashMap<String, EarlyAck>()
+        for (index in 0 until earlyArray.length()) {
+            val ack = earlyArray.getJSONObject(index).toEarly()
+            early[ack.id] = ack
+        }
+        return Book(records, posted, acks, early)
     }
 
     private fun save(book: Book) {
@@ -145,6 +157,7 @@ class AlertBook(
             putString(RECORDS_KEY, JSONArray(book.records.values.map { it.toJson() }).toString())
             putString(POSTED_KEY, JSONArray(book.posted.toList()).toString())
             putString(ACKS_KEY, JSONArray(book.acks.map { it.toJson() }).toString())
+            putString(EARLY_KEY, JSONArray(book.early.values.map { it.toJson() }).toString())
         }
     }
 
@@ -153,20 +166,27 @@ class AlertBook(
         val records: MutableMap<String, AlertRecord>,
         val posted: MutableSet<String>,
         val acks: MutableList<AlertAck>,
+        val early: MutableMap<String, EarlyAck>,
     ) {
+        /** Stores [alert] at the Inbox.Take seq [seq], with the acks this device gave it before the book held its record. */
+        fun hear(alert: InboxAlert, seq: Long) {
+            records[alert.id] = heard(records[alert.id], alert, seq, early.remove(alert.id))
+        }
+
         /** The rows of the alerts timed at or after [cutoff], newest first. */
         fun rowsAt(cutoff: Long): List<NoticeRow> = records.values
             .filter { it.alert.time >= cutoff }
             .sortedByDescending { it.alert.time }
             .map { noticeRowOf(it.alert, it.read) }
 
-        /** Drops the alerts timed before [cutoff], and the posted ids of those alerts. */
+        /** Drops the alerts timed before [cutoff] with their posted ids, and the early acks given before [cutoff]. */
         fun dropBefore(cutoff: Long) {
             val dropped = records.values.filter { it.alert.time < cutoff }.map { it.alert.id }
             for (id in dropped) {
                 records.remove(id)
                 posted.remove(id)
             }
+            early.values.removeAll { it.at < cutoff }
         }
     }
 
@@ -175,6 +195,7 @@ class AlertBook(
         private const val RECORDS_KEY = "alerts"
         private const val POSTED_KEY = "posted"
         private const val ACKS_KEY = "acks"
+        private const val EARLY_KEY = "early"
         private const val HISTORY_SECONDS = 14L * 24L * 60L * 60L
 
         // Every AlertBook reads and writes the one shared store, so the lock is shared too: two instances must not
@@ -205,12 +226,36 @@ private data class AlertRecord(
     fun settled(): AlertRecord = copy(read = read || alert.seen != 0L || seenHere != 0L)
 }
 
-/** The record of [alert] as an alert of the book now holds it, given the record it had before, if any. */
-private fun heard(earlier: AlertRecord?, alert: InboxAlert, seq: Long): AlertRecord = AlertRecord(
+/**
+ * The times this device gave an alert before the book held its record: the delivered and seen times, and when it last gave
+ * one, which bounds how long the book keeps it.
+ */
+private data class EarlyAck(
+    val id: String,
+    val deliveredHere: Long = 0L,
+    val seenHere: Long = 0L,
+    val at: Long = 0L,
+) {
+    fun timeOf(state: AlertAckState): Long = when (state) {
+        AlertAckState.DELIVERED -> deliveredHere
+        AlertAckState.SEEN -> seenHere
+    }
+
+    fun acked(state: AlertAckState, at: Long): EarlyAck = when (state) {
+        AlertAckState.DELIVERED -> copy(deliveredHere = at, at = at)
+        AlertAckState.SEEN -> copy(seenHere = at, at = at)
+    }
+}
+
+/**
+ * The record of [alert] as an alert of the book now holds it, given the record it had before, if any, or else the acks this
+ * device gave it before the book held a record.
+ */
+private fun heard(earlier: AlertRecord?, alert: InboxAlert, seq: Long, given: EarlyAck?): AlertRecord = AlertRecord(
     alert = alert.copy(seen = earliest(earlier?.alert?.seen ?: 0L, alert.seen)),
     seq = seq,
-    deliveredHere = earlier?.deliveredHere ?: 0L,
-    seenHere = earlier?.seenHere ?: 0L,
+    deliveredHere = earlier?.deliveredHere ?: given?.deliveredHere ?: 0L,
+    seenHere = earlier?.seenHere ?: given?.seenHere ?: 0L,
     read = earlier?.read == true,
 ).settled()
 
@@ -254,6 +299,19 @@ private fun JSONObject.toRecord(): AlertRecord = AlertRecord(
     deliveredHere = getLong("deliveredHere"),
     seenHere = getLong("seenHere"),
     read = getBoolean("read"),
+)
+
+private fun EarlyAck.toJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("deliveredHere", deliveredHere)
+    .put("seenHere", seenHere)
+    .put("at", at)
+
+private fun JSONObject.toEarly(): EarlyAck = EarlyAck(
+    id = getString("id"),
+    deliveredHere = getLong("deliveredHere"),
+    seenHere = getLong("seenHere"),
+    at = getLong("at"),
 )
 
 private fun AlertAck.toJson(): JSONObject = JSONObject()
@@ -342,11 +400,8 @@ fun noticeRowOf(alert: InboxAlert, read: Boolean): NoticeRow {
     )
 }
 
-/** Posts and cancels the alert notifications of the phone's shade. */
+/** Cancels the alert notifications of the phone's shade: the streams post none, so they only cancel. */
 interface AlertShade {
-    /** Posts [alert] as its push would, and returns whether it posted. */
-    fun show(alert: InboxAlert): Boolean
-
     /** Cancels the notification posted for the alert [id], if one is shown. */
     fun cancel(id: String)
 }

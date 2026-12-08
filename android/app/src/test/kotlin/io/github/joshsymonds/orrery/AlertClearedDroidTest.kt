@@ -167,7 +167,8 @@ class AlertClearedDroidTest {
 
     /**
      * The phone before either case: the app listed both alerts, unread, and the pushes of both posted their notifications
-     * while the app was not running. The stream is not the setup, since an alert it takes is posted and seen at once.
+     * while the app was not running. The stream is not the setup, since an alert it takes is recorded and acked delivered,
+     * and posts nothing.
      */
     private fun postedUnreadAlerts(): OrreryPushService {
         AlertBook(application) { ALERT_TIME }.listed(listOf(inboxAlert(cleared), inboxAlert(kept)))

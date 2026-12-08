@@ -22,7 +22,6 @@ import io.github.joshsymonds.orrery.api.AlertShade
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.InboxAlert
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
@@ -66,13 +65,8 @@ class AlertInboxDroidTest {
         const val UNREAD = "notices-unread"
     }
 
-    /**
-     * The shade of a phone that shows no alert, as when its notifications are denied: an alert it is asked to show is not
-     * posted, so it stays unread.
-     */
+    /** The shade the streams are given here: the streams post no notification, so an alert stays unread until it is seen or cleared. */
     private object UnpostedShade : AlertShade {
-        override fun show(alert: InboxAlert): Boolean = false
-
         override fun cancel(id: String) = Unit
     }
 
