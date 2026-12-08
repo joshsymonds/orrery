@@ -12,7 +12,7 @@ import (
 )
 
 // TestClientInboxUnservedPaths proves the client inbox's orrery.v1 calls past the login check. Without an allowed login
-// each path answers 403. With the allowed login, Send and List answer unimplemented, since no part of either is set.
+// each path answers 403. With the allowed login, List answers unimplemented, since no part of it is set.
 func TestClientInboxUnservedPaths(t *testing.T) {
 	t.Parallel()
 	handler := newHandler(t, newTmuxClient(t))
@@ -42,11 +42,6 @@ func TestClientInboxUnservedPaths(t *testing.T) {
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	if _, err := orreryv1connect.NewInboxClient(httpClient, srv.URL).Send(
-		t.Context(), connect.NewRequest(&orreryv1.InboxSendRequest{}),
-	); connect.CodeOf(err) != connect.CodeUnimplemented {
-		t.Fatalf("Inbox.Send with the allowed login: %v, want unimplemented", err)
-	}
 	if _, err := orreryv1connect.NewInboxClient(httpClient, srv.URL).List(
 		t.Context(), connect.NewRequest(&orreryv1.InboxListRequest{}),
 	); connect.CodeOf(err) != connect.CodeUnimplemented {
