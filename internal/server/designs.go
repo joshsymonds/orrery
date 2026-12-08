@@ -64,6 +64,14 @@ func (d designsServer) Dispose(
 	}), nil
 }
 
+// Begin answers unimplemented until magnum-contract-stage fills it in.
+func (d designsServer) Begin(
+	_ context.Context,
+	_ *connect.Request[orreryv1.DesignsBeginRequest],
+) (*connect.Response[orreryv1.DesignsBeginResponse], error) {
+	return nil, magnumUnfilled("Designs.Begin", magnumContractStageEpic)
+}
+
 // Continue forwards the continuation of a design's stage to orreryd, and answers the design read from the reader with
 // the session orreryd names as continuing the stage.
 func (d designsServer) Continue(

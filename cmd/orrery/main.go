@@ -1,9 +1,9 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
 // and the dispatch of each subcommand. It handles serve, node, desk, mcp, epic, contract, run, gate, evidence, hold,
-// step, holder, help and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on the tmux
-// server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and send run their
-// handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's, not the owner's:
-// it runs internal/releasestep, which carries out a release step of a kind under a holder.
+// step, holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on
+// the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and send
+// run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's, not
+// the owner's: it runs internal/releasestep, which carries out a release step of a kind under a holder.
 package main
 
 import (
@@ -154,6 +154,8 @@ subcommands:
   contract reopen ID [WORDS]                    reopen a set-aside contract, with WORDS
   routes import FILE                            store the routes file FILE as the route registry, replacing
                                                 every stored route; print the seat and context counts it stores
+  blueprint check FILE                          exit 0 and print nothing for a valid outline; otherwise name each
+                                                fault with its line, FILE:LINE: REASON, and exit 1
   cron list                                     print this session's orrery cron jobs
   cron delete ID                                cancel the orrery cron job ID of this session
   run --needs POOL=N [--needs POOL=N]... -- CMD [ARGS]
@@ -365,8 +367,25 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 	case "session":
 		return runSession(ctx, opts, args, stdout, getenv)
 	default:
-		return dispatchTmux(ctx, opts, name, args, stdin, stdout, getenv)
+		return dispatchLocal(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	}
+}
+
+// dispatchLocal runs the subcommands that work on no tmux server and no daemon: blueprint, which checks a file. Any other
+// name goes on to dispatchTmux.
+func dispatchLocal(
+	ctx context.Context,
+	opts globals,
+	name string,
+	args []string,
+	stdin *os.File,
+	stdout, stderr io.Writer,
+	getenv func(string) string,
+) error {
+	if name == "blueprint" {
+		return blueprintCommand(args, stderr)
+	}
+	return dispatchTmux(ctx, opts, name, args, stdin, stdout, getenv)
 }
 
 // asksHelp reports whether rest, a subcommand and its arguments, asks for the usage: a help flag as the subcommand's
@@ -393,7 +412,8 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", failuresName, runsName, "debug":
+	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", failuresName, runsName, "debug",
+		"blueprint":
 		return true
 	}
 	return false
@@ -779,7 +799,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 }
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
-// beside the daemon socket opts names: Engine, Steps, Pools, Notices, Changes, Fleet, the Epics client as
+// beside the daemon socket opts names: Engine, Steps, Pools, Changes, Fleet, the Epics client as
 // both EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands, AccountCommands, DeviceCommands and
 // InboxCommands. None carries a caller header, so a command serve forwards is the owner's. A daemon socket that does
 // not resolve leaves them all nil, and each service they back answers unavailable.
@@ -794,7 +814,6 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		Engine:           enginev1connect.NewEngineClient(sessionClient, cli.SessionBaseURL),
 		Steps:            enginev1connect.NewStepsClient(sessionClient, cli.SessionBaseURL),
 		Pools:            enginev1connect.NewPoolsClient(sessionClient, cli.SessionBaseURL),
-		Notices:          enginev1connect.NewNoticesClient(sessionClient, cli.SessionBaseURL),
 		Changes:          enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),
 		Fleet:            fleetv1connect.NewHostsClient(sessionClient, cli.SessionBaseURL),
 		EpicStore:        epics,

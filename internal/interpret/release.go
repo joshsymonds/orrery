@@ -18,7 +18,8 @@ import (
 // clean epic, a stop, the epic's ending, the start of the release integrator's round, of a release step, of a release
 // reviewer or of the judge, the record of a candidate, of the release integrator's round, of a release step, of a
 // release reviewer or of the judge, or the replan that sends the release back to planning and the resume once that
-// plan has ended.
+// plan has ended, the start of an after-release check (startAfterRelease), and the move of the epic to verifying for an
+// after-release check its judge ruled cannot be told yet (verifyRelease).
 func (r *Runner) release(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	switch act.Work {
 	case kinds.ActPrepare:
@@ -41,13 +42,17 @@ func (r *Runner) release(ctx context.Context, epic store.EpicRow, act Action, at
 		return r.replanRelease(ctx, epic, act, at)
 	case kinds.ActResume:
 		return r.resumeReplanned(ctx, epic, act, at)
+	case kinds.ActAfterRelease:
+		return r.startAfterRelease(ctx, epic, act, at)
+	case kinds.ActVerifying:
+		return r.verifyRelease(ctx, epic, act, at)
 	default:
 		return releaseRefused(act)
 	}
 }
 
 // recordRelease records the run act names: the candidate, the judge, the release integrator's round, a release
-// reviewer's review, or else a release step, which its label names.
+// reviewer's review, an after-release check (recordAfterRelease), or else a release step, which its label names.
 func (r *Runner) recordRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if len(act.Items) == 0 {
 		return releaseRefused(act)
@@ -61,6 +66,8 @@ func (r *Runner) recordRelease(ctx context.Context, epic store.EpicRow, act Acti
 		return r.recordIntegrator(ctx, epic, act, at)
 	case store.ReleasePartReview:
 		return r.recordReleaseReview(ctx, epic, act, at)
+	case store.ReleasePartAfterRelease:
+		return r.recordAfterRelease(ctx, epic, act, at)
 	default:
 		return r.recordReleaseStep(ctx, epic, act, at)
 	}
@@ -222,10 +229,17 @@ func (r *Runner) stopRelease(ctx context.Context, epic store.EpicRow, act Action
 }
 
 // endEpic ends epic through the Ending, to the phase act names, with the body act's output gives as its tell. An epic
-// with no Ending configured is an error.
+// with no Ending configured is an error. An ending to released or done first lands the epic at at. The landing is
+// stored once, so an earlier release's landing stays. It is written before the phase, so when a pass stops between the
+// two writes, the next pass decides the same ending again and lands the epic then.
 func (r *Runner) endEpic(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if r.ending == nil {
 		return errors.New("no Ending configured")
+	}
+	if act.Outcome == phaseReleased || act.Outcome == phaseDone {
+		if err := r.store.SetEpicLanding(ctx, epic.ID, at); err != nil && !errors.Is(err, store.ErrLandingSet) {
+			return fmt.Errorf("set landing of epic %s: %w", epic.ID, err)
+		}
 	}
 	if err := r.ending.EndEpic(ctx, epic.ID, act.Outcome, act.Output, nil, at); err != nil {
 		return fmt.Errorf("end epic %s: %w", epic.ID, err)

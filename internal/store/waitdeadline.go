@@ -33,7 +33,9 @@ const (
 //
 // A wait that is not standing, that is not seq, that has its deadline question already, or whose deadline is after at,
 // is left as it is and nothing is written. A wait of an epic in a final phase ends with no question, since no planner
-// turn runs for such an epic and no answer could carry out a choice.
+// turn runs for such an epic and no answer could carry out a choice. A wait of a verifying epic asks no question either:
+// its release waits on the running system, which has no deadline, so the wait starts a new period of its max at at
+// (restartWait), and its checks go on.
 func (s *Store) ReachWaitDeadline(ctx context.Context, epic string, seq int64, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		wait, found, err := standingWaitIn(ctx, queries, epic)
@@ -46,6 +48,9 @@ func (s *Store) ReachWaitDeadline(ctx context.Context, epic string, seq int64, a
 		}
 		if FinalPhase(head.Phase) {
 			return endStandingWait(ctx, queries, epic, "epic is "+head.Phase, at)
+		}
+		if head.Phase == PhaseVerifying {
+			return restartWait(ctx, queries, epic, wait, at)
 		}
 		question, err := insertWaitDeadlineQuestion(ctx, queries, epic, wait, head, at)
 		if err != nil {

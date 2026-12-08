@@ -24,7 +24,7 @@ type captureLister interface {
 	EvidenceGathererOf(ctx context.Context, step string) (store.EvidenceGatherer, bool, error)
 }
 
-// worktreeKey names the worktree a capture runs in: the commit's worktree on the host its epic is stored on.
+// worktreeKey names the worktree a capture runs in: the commit's worktree on the host the capture runs on (see captureHosts).
 type worktreeKey struct {
 	host, repository, commit string
 }
@@ -120,12 +120,16 @@ func briefAnswers(ctx context.Context, st captureLineStore, capture store.Captur
 	return answers, nil
 }
 
-// captureHosts returns the name of the host the epic of each of captures is stored on, in the order of captures. Each
-// epic is read once.
+// captureHosts returns the name of the host each of captures runs on, in the order of captures: its Host when it is set, and
+// otherwise the host its epic is stored on. Each epic is read once.
 func captureHosts(ctx context.Context, st captureLineStore, captures []store.Capture) ([]string, error) {
 	byEpic := map[string]string{}
 	hosts := make([]string, len(captures))
 	for i, capture := range captures {
+		if capture.Host != "" {
+			hosts[i] = capture.Host
+			continue
+		}
 		host, ok := byEpic[capture.Epic]
 		if !ok {
 			var err error

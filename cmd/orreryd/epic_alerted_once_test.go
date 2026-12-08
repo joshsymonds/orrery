@@ -13,7 +13,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/push"
@@ -77,7 +76,6 @@ type onceRig struct {
 	queue     *clientinboxtest.Queue
 	users     *clientinboxtest.Users
 	pushRelay *alertinboxtest.Relay
-	pages     *inapp.Hub
 	viewing   *viewTracker
 	logger    *slog.Logger
 	srv       *onceServer
@@ -91,7 +89,7 @@ func newOnceRig(t *testing.T, st *store.Store) *onceRig {
 	r := &onceRig{
 		t: t, st: st, clock: clock, sinks: newPaneSinks(paneClock),
 		registry: clientinboxtest.NewRegistry(), queue: clientinboxtest.NewQueue(), users: &clientinboxtest.Users{},
-		pushRelay: alertinboxtest.NewRelay(), pages: inapp.NewHub(), viewing: newViewTracker(clock.Now),
+		pushRelay: alertinboxtest.NewRelay(), viewing: newViewTracker(clock.Now),
 		logger: slog.New(slog.DiscardHandler),
 	}
 	r.registry.SetDevice(&orreryv1.Device{Id: epicOnceDesk, User: epicOnceUser})
@@ -106,7 +104,7 @@ func (r *onceRig) boot() {
 	r.t.Helper()
 	inbox := alertinbox.New(alertinbox.Config{
 		Host: epicOnceHost, Registry: r.registry, Queue: r.queue, Users: r.users, Store: r.st, Relay: r.pushRelay,
-		Pages: r.pages, Now: r.clock.Now, After: r.clock.After, Logger: r.logger,
+		Now: r.clock.Now, After: r.clock.After, Logger: r.logger,
 	})
 	if err := inbox.Start(r.t.Context()); err != nil {
 		r.t.Fatalf("start inbox: %v", err)
@@ -223,7 +221,7 @@ func TestEpicAlertedOnce(t *testing.T) {
 	rig.pass()
 	t.Logf("orreryd restarted on the same store, and the epic's attention ran again")
 
-	if got := historyRowsOf(t, rig.srv.inbox, epicKey()); got != 1 {
+	if got := historyRowsOf(t, rig.st, epicKey()); got != 1 {
 		t.Errorf("notice history rows of the alert = %d, want one", got)
 	}
 	publishes := rig.pushRelay.Publishes()
@@ -280,10 +278,10 @@ func openAlertsOf(t *testing.T, st *store.Store) []store.AlertRow {
 	return open
 }
 
-// historyRowsOf returns how many notice history rows of inbox's history hold key.
-func historyRowsOf(t *testing.T, inbox *alertinbox.Inbox, key store.NoticeHistoryKey) int {
+// historyRowsOf returns how many notice history rows of st hold key.
+func historyRowsOf(t *testing.T, st *store.Store, key store.NoticeHistoryKey) int {
 	t.Helper()
-	rows, err := inbox.History(t.Context(), 0)
+	rows, err := st.NoticeHistory(t.Context(), 0)
 	if err != nil {
 		t.Fatalf("notice history: %v", err)
 	}

@@ -112,7 +112,7 @@ func startSendHost(t *testing.T, st *store.Store, fx sendFixture) (*sessionHost,
 	opts.fleet = &enginehost.Fleet{
 		Router: &recordingRouter{}, Keeper: sendKeeper{Keeper: keeper, sent: fx.sent}, Work: keeper,
 	}
-	host, err := startSessions(t.Context(), opts, sendHost, st, nil, nil, slog.New(slog.DiscardHandler), fx.getenv)
+	host, err := startSessions(t.Context(), opts, sendHost, st, nil, slog.New(slog.DiscardHandler), fx.getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}
@@ -353,7 +353,7 @@ func TestClientSendWired(t *testing.T) {
 		claude:       eventWakeClaude(t),
 		sessionShell: eventWakeShell(t),
 	}
-	host, err := startSessions(t.Context(), opts, sendHost, nil, nil, nil, slog.New(slog.DiscardHandler), getenv)
+	host, err := startSessions(t.Context(), opts, sendHost, nil, nil, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

@@ -194,6 +194,14 @@ type Processes interface {
 	KillLeftovers(dir string) error
 }
 
+// Killer is a Host that can also end a session's holder without asking it, for a holder that withholds its answer, which
+// a Stop waits on with no deadline. Kill ends the holder that serves dir without asking it, as holder.Kill does, and
+// returns once the session lock is free. A dir with no holder is not an error. A Host that is not a Killer ends such a
+// holder by Stop alone.
+type Killer interface {
+	Kill(ctx context.Context, dir string) error
+}
+
 // Orrery is the program a Launch's Path, and the first element of a gate's or a check's argv, names to run Orrery's own
 // binary: the orrery the host the child runs on runs itself, which that host resolves at the launch (Local.Launch). A
 // command the controller sends to another host never names a path to Orrery's binary, since the controller's own path

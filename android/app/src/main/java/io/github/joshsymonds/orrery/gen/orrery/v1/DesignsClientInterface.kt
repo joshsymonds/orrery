@@ -31,4 +31,9 @@ public interface DesignsClientInterface {
    *  to orreryd.
    */
   public suspend fun dispose(request: DesignsDisposeRequest, headers: Headers = emptyMap()): ResponseMessage<DesignsDisposeResponse>
+
+  /**
+   *  Begin starts every part of a proposed design in one call, or none.
+   */
+  public suspend fun begin(request: DesignsBeginRequest, headers: Headers = emptyMap()): ResponseMessage<DesignsBeginResponse>
 }

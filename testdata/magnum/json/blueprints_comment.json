@@ -1,0 +1,1799 @@
+{
+  "record": {
+    "design": "accounts-round9",
+    "sheets": [
+      {
+        "id": "head",
+        "kind": "web",
+        "family": "SHEET_FAMILY_SHAPE",
+        "name": "A conversation’s header, on the web",
+        "sideEffect": false,
+        "captured": true,
+        "revisions": [
+          {
+            "number": 1,
+            "sentence": "as first drawn, with 2 meters",
+            "artifactHash": "1d52504d0ad1e3153f85dd2918e62dd883fc665fc042473a8d8a338e621dda65",
+            "firstPictureHash": "841666505e1cd9971b867de003b700d421544be9eacccf215d9cfd627ee70967",
+            "finalPictureHash": "841666505e1cd9971b867de003b700d421544be9eacccf215d9cfd627ee70967",
+            "judgeNotes": [],
+            "whatChanged": "",
+            "selfCheck": ""
+          },
+          {
+            "number": 2,
+            "sentence": "Building 4 meters: cpu, memory, disk and net. Pin 1 changed its words.",
+            "artifactHash": "66c8a9e3c47ed492b43fc0c0ff397473102ee4390d1eb18adf9df3752a7ce15e",
+            "firstPictureHash": "588ba06343d974117dde7640be21f3f8bb12009551d57c3e10b6cc54bed43ea2",
+            "finalPictureHash": "588ba06343d974117dde7640be21f3f8bb12009551d57c3e10b6cc54bed43ea2",
+            "judgeNotes": [],
+            "whatChanged": "",
+            "selfCheck": ""
+          }
+        ],
+        "regions": [
+          {
+            "key": "title",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 16,
+              "width": 566,
+              "height": 44
+            }
+          },
+          {
+            "key": "title.context",
+            "disposition": "REGION_DISPOSITION_GOES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 592,
+              "y": 16,
+              "width": 178,
+              "height": 44
+            }
+          },
+          {
+            "key": "title.buttons",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 776,
+              "y": 16,
+              "width": 104,
+              "height": 44
+            }
+          },
+          {
+            "key": "machine.host",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 68,
+              "width": 196,
+              "height": 42
+            }
+          },
+          {
+            "key": "machine.load",
+            "disposition": "REGION_DISPOSITION_GOES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 222,
+              "y": 68,
+              "width": 160,
+              "height": 42
+            }
+          },
+          {
+            "key": "machine.memory",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 388,
+              "y": 68,
+              "width": 170,
+              "height": 42
+            }
+          },
+          {
+            "key": "account.who",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 118,
+              "width": 196,
+              "height": 42
+            }
+          },
+          {
+            "key": "account.windows",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 222,
+              "y": 118,
+              "width": 336,
+              "height": 42
+            }
+          },
+          {
+            "key": "account.why",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 564,
+              "y": 118,
+              "width": 92,
+              "height": 42
+            }
+          },
+          {
+            "key": "account.context",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 662,
+              "y": 118,
+              "width": 122,
+              "height": 42
+            }
+          },
+          {
+            "key": "account.usage",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 790,
+              "y": 118,
+              "width": 90,
+              "height": 42
+            }
+          },
+          {
+            "key": "account.price",
+            "disposition": "REGION_DISPOSITION_WONT_BUILD",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "list price, anywhere",
+            "check": "checked: the words are in no captured state",
+            "place": {
+              "x": 662,
+              "y": 166,
+              "width": 218,
+              "height": 30
+            }
+          },
+          {
+            "key": "said",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 168,
+              "width": 600,
+              "height": 28
+            }
+          },
+          {
+            "key": "machine.cpu",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 222,
+              "y": 68,
+              "width": 160,
+              "height": 42
+            }
+          },
+          {
+            "key": "machine.disk",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 564,
+              "y": 68,
+              "width": 152,
+              "height": 42
+            }
+          },
+          {
+            "key": "machine.net",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 722,
+              "y": 68,
+              "width": 158,
+              "height": 42
+            }
+          }
+        ],
+        "captureRef": {
+          "artifactKind": "web",
+          "harnessPaths": [],
+          "argv": []
+        }
+      },
+      {
+        "id": "phone",
+        "kind": "phone",
+        "family": "SHEET_FAMILY_SHAPE",
+        "name": "A conversation’s header, on the phone",
+        "sideEffect": false,
+        "captured": false,
+        "revisions": [
+          {
+            "number": 1,
+            "sentence": "A conversation’s header, on the phone",
+            "artifactHash": "82c6a4379c8758399b9a15c51c5b18da35a225a48b18184d667994e9c9d64ca6",
+            "firstPictureHash": "4cd1b698af4fa686e3b3d8881c9006378ddb171cb7979695472547cf7b6868aa",
+            "finalPictureHash": "4cd1b698af4fa686e3b3d8881c9006378ddb171cb7979695472547cf7b6868aa",
+            "judgeNotes": [],
+            "whatChanged": "",
+            "selfCheck": ""
+          }
+        ],
+        "regions": [
+          {
+            "key": "title",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 310,
+              "y": 22,
+              "width": 280,
+              "height": 40
+            }
+          },
+          {
+            "key": "machine",
+            "disposition": "REGION_DISPOSITION_WONT_BUILD",
+            "epics": [],
+            "unchecked": true,
+            "wontBuildWhy": "the machine’s meters. The phone keeps them hidden, as today.",
+            "check": "unchecked: nothing captures a phone screen yet",
+            "place": {
+              "x": 310,
+              "y": 68,
+              "width": 280,
+              "height": 40
+            }
+          },
+          {
+            "key": "account.who",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-android"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 310,
+              "y": 114,
+              "width": 280,
+              "height": 32
+            }
+          },
+          {
+            "key": "account.windows",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-android"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 310,
+              "y": 150,
+              "width": 280,
+              "height": 32
+            }
+          },
+          {
+            "key": "account.context",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-android"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 310,
+              "y": 186,
+              "width": 280,
+              "height": 32
+            }
+          },
+          {
+            "key": "said",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 310,
+              "y": 226,
+              "width": 280,
+              "height": 50
+            }
+          }
+        ]
+      },
+      {
+        "id": "accounts",
+        "kind": "web",
+        "family": "SHEET_FAMILY_SHAPE",
+        "name": "Inbox bands and the accounts page",
+        "sideEffect": false,
+        "captured": true,
+        "revisions": [
+          {
+            "number": 1,
+            "sentence": "Inbox bands and the accounts page",
+            "artifactHash": "6d411547aaa1bcfff9ff701fe3223d0c3eb115c7ff0a775bc29a8b5d105ae7d9",
+            "firstPictureHash": "bedae668ed22ee285fb58ebf1c1adc185f266e3ae9154ab0d2a8051f81a0ef21",
+            "finalPictureHash": "bedae668ed22ee285fb58ebf1c1adc185f266e3ae9154ab0d2a8051f81a0ef21",
+            "judgeNotes": [],
+            "whatChanged": "",
+            "selfCheck": ""
+          }
+        ],
+        "regions": [
+          {
+            "key": "inbox.title",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 14,
+              "width": 270,
+              "height": 28
+            }
+          },
+          {
+            "key": "inbox.band.personal",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 46,
+              "width": 270,
+              "height": 34
+            }
+          },
+          {
+            "key": "inbox.band.work",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 84,
+              "width": 270,
+              "height": 34
+            }
+          },
+          {
+            "key": "inbox.rows",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 124,
+              "width": 270,
+              "height": 96
+            }
+          },
+          {
+            "key": "page.title",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 320,
+              "y": 14,
+              "width": 560,
+              "height": 28
+            }
+          },
+          {
+            "key": "page.group.personal",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 320,
+              "y": 46,
+              "width": 560,
+              "height": 26
+            }
+          },
+          {
+            "key": "page.account.1",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 320,
+              "y": 76,
+              "width": 396,
+              "height": 32
+            }
+          },
+          {
+            "key": "page.account.1.pin",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox",
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 722,
+              "y": 76,
+              "width": 158,
+              "height": 32
+            }
+          },
+          {
+            "key": "page.account.2",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 320,
+              "y": 112,
+              "width": 560,
+              "height": 32
+            }
+          },
+          {
+            "key": "page.group.work",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 320,
+              "y": 152,
+              "width": 560,
+              "height": 26
+            }
+          },
+          {
+            "key": "page.account.3",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 320,
+              "y": 182,
+              "width": 560,
+              "height": 32
+            }
+          }
+        ],
+        "captureRef": {
+          "artifactKind": "web",
+          "harnessPaths": [],
+          "argv": []
+        }
+      },
+      {
+        "id": "store",
+        "kind": "schema",
+        "family": "SHEET_FAMILY_SHAPE",
+        "name": "What Orrery stores about accounts",
+        "sideEffect": false,
+        "captured": true,
+        "revisions": [
+          {
+            "number": 1,
+            "sentence": "What Orrery stores about accounts",
+            "artifactHash": "3fa2d68fbe561b8b7259b6f037ecbd1c9d51e0cb9a82cc5945c0715f93e3a3b1",
+            "firstPictureHash": "8a18dcdcf55503d9d2cea7c8f58bfb585cc3c422cef1259a9f2d2b1455f6abb2",
+            "finalPictureHash": "8a18dcdcf55503d9d2cea7c8f58bfb585cc3c422cef1259a9f2d2b1455f6abb2",
+            "judgeNotes": [],
+            "whatChanged": "",
+            "selfCheck": ""
+          }
+        ],
+        "regions": [
+          {
+            "key": "accounts",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "table accounts"
+          },
+          {
+            "key": "accounts.id",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "id, name, kind"
+          },
+          {
+            "key": "accounts.seat",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-pins"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "seat subscription | billed"
+          },
+          {
+            "key": "accounts.group",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-pins"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "group_id → account_groups.id"
+          },
+          {
+            "key": "groups",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-pins"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "table account_groups"
+          },
+          {
+            "key": "groups.cols",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-pins"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "id, name, default_account"
+          },
+          {
+            "key": "pins",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-pins"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "table directory_pins"
+          },
+          {
+            "key": "pins.cols",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-pins"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "prefix, account_id, pinned_at"
+          },
+          {
+            "key": "sessions",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "table sessions"
+          },
+          {
+            "key": "sessions.cols",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "id, directory, host, started_at"
+          }
+        ],
+        "captureRef": {
+          "artifactKind": "schema",
+          "harnessPaths": [],
+          "argv": []
+        }
+      },
+      {
+        "id": "log",
+        "kind": "cli",
+        "family": "SHEET_FAMILY_SHAPE",
+        "name": "What serve logs for a request",
+        "sideEffect": true,
+        "captured": true,
+        "revisions": [
+          {
+            "number": 1,
+            "sentence": "What serve logs for a request",
+            "artifactHash": "eb16c3ee1e6658cd4ace2de8af27229f09e34a3d4b04c0161d9d81063125800d",
+            "firstPictureHash": "cd6a7055d6e879799cf5b6e9773f2507c19e5dd6c195a8577043983c3d5538f1",
+            "finalPictureHash": "cd6a7055d6e879799cf5b6e9773f2507c19e5dd6c195a8577043983c3d5538f1",
+            "judgeNotes": [],
+            "whatChanged": "",
+            "selfCheck": ""
+          }
+        ],
+        "regions": [
+          {
+            "key": "line",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "request dir=~/Personal/orrery model=fable-5.2"
+          },
+          {
+            "key": "line.account",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "accounts-pins"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "account=personal-1 why=default"
+          },
+          {
+            "key": "line.ms",
+            "disposition": "REGION_DISPOSITION_VARIES",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "text": "ms=412"
+          }
+        ],
+        "captureRef": {
+          "artifactKind": "cli",
+          "harnessPaths": [],
+          "argv": []
+        }
+      },
+      {
+        "id": "empty",
+        "kind": "web",
+        "family": "SHEET_FAMILY_SHAPE",
+        "name": "The inbox with nothing in it",
+        "sideEffect": true,
+        "captured": true,
+        "revisions": [
+          {
+            "number": 1,
+            "sentence": "The inbox with nothing in it",
+            "artifactHash": "f114f961a87715a448b2e1e50d118228a5e40791f891c64b0d5b4f202fd25353",
+            "firstPictureHash": "a1f50d0c03eb96215c6da28dca902d4f0bd234b96a82948966a63171e49d2415",
+            "finalPictureHash": "a1f50d0c03eb96215c6da28dca902d4f0bd234b96a82948966a63171e49d2415",
+            "judgeNotes": [],
+            "whatChanged": "",
+            "selfCheck": ""
+          }
+        ],
+        "regions": [
+          {
+            "key": "empty.title",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 14,
+              "width": 270,
+              "height": 28
+            }
+          },
+          {
+            "key": "empty.words",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 60,
+              "width": 270,
+              "height": 30
+            }
+          },
+          {
+            "key": "empty.start",
+            "disposition": "REGION_DISPOSITION_GOES",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 96,
+              "width": 110,
+              "height": 34
+            }
+          }
+        ],
+        "captureRef": {
+          "artifactKind": "web",
+          "harnessPaths": [],
+          "argv": []
+        }
+      }
+    ],
+    "pins": [
+      {
+        "number": 1,
+        "sheet": "head",
+        "region": "machine.net",
+        "words": "Its own machine’s cpu, memory, disk and net",
+        "requirement": "R1",
+        "epic": "accounts-round9-web-head",
+        "movedAtRevision": 2
+      },
+      {
+        "number": 2,
+        "sheet": "head",
+        "region": "account.who",
+        "words": "The account it spends from, and why",
+        "requirement": "R2",
+        "epic": "accounts-round9-web-head",
+        "movedAtRevision": 0
+      },
+      {
+        "number": 3,
+        "sheet": "head",
+        "region": "account.context",
+        "words": "The context meter moves down into the account band",
+        "requirement": "R2",
+        "epic": "accounts-round9-web-head",
+        "movedAtRevision": 0
+      },
+      {
+        "number": 4,
+        "sheet": "head",
+        "region": "machine.host",
+        "words": "A host that can’t be read shows its name and no meters, never 0%",
+        "requirement": "R1",
+        "epic": "accounts-round9-web-head",
+        "movedAtRevision": 0
+      },
+      {
+        "number": 5,
+        "sheet": "phone",
+        "region": "account.who",
+        "words": "The account band, in three lines",
+        "requirement": "R4",
+        "epic": "accounts-round9-android",
+        "movedAtRevision": 0
+      },
+      {
+        "number": 6,
+        "sheet": "accounts",
+        "region": "inbox.band.personal",
+        "words": "One band for each account group",
+        "requirement": "R1",
+        "epic": "accounts-round9-web-inbox",
+        "movedAtRevision": 0
+      },
+      {
+        "number": 7,
+        "sheet": "accounts",
+        "region": "page.account.1.pin",
+        "words": "A pin shows on the account it points to",
+        "requirement": "R5",
+        "epic": "accounts-round9-web-inbox",
+        "movedAtRevision": 0
+      },
+      {
+        "number": 8,
+        "sheet": "store",
+        "region": "accounts.seat",
+        "words": "A directory pins to one account",
+        "requirement": "R3",
+        "epic": "accounts-pins",
+        "movedAtRevision": 0
+      },
+      {
+        "number": 9,
+        "sheet": "store",
+        "region": "accounts.seat",
+        "words": "A billed seat is counted in dollars",
+        "requirement": "R6",
+        "epic": "accounts-pins",
+        "movedAtRevision": 0
+      }
+    ],
+    "captures": [
+      {
+        "id": "c1",
+        "kind": "CAPTURE_KIND_BASE",
+        "epic": "",
+        "ordinal": 1,
+        "commit": "ca43863e67f8a0a18d1ed4086ebf4804b12760c4",
+        "time": 1795651200
+      },
+      {
+        "id": "c2",
+        "kind": "CAPTURE_KIND_BATCH",
+        "epic": "accounts-pins",
+        "ordinal": 2,
+        "commit": "27cf1cb72e69f9c550b8fd626768e7889d828226",
+        "time": 1795651200
+      },
+      {
+        "id": "c3",
+        "kind": "CAPTURE_KIND_LANDING",
+        "epic": "accounts-pins",
+        "ordinal": 3,
+        "commit": "ea24fc9588dc0178a7d63fbdd257b06baacece2e",
+        "time": 1795737600
+      },
+      {
+        "id": "c4",
+        "kind": "CAPTURE_KIND_LANDING",
+        "epic": "accounts-round9-android",
+        "ordinal": 4,
+        "commit": "195963ca86213a5b9c4fb4bd87f2383023b3f0f5",
+        "time": 1796256000
+      },
+      {
+        "id": "c5",
+        "kind": "CAPTURE_KIND_BATCH",
+        "epic": "accounts-round9-web-inbox",
+        "ordinal": 5,
+        "commit": "4b6be2535340607717e862f857d63f6162777653",
+        "time": 1796342400
+      },
+      {
+        "id": "c6",
+        "kind": "CAPTURE_KIND_LANDING",
+        "epic": "accounts-round9-web-inbox",
+        "ordinal": 6,
+        "commit": "6cf8d92a503523b8bab0b0e35ecc66903cd96df3",
+        "time": 1796342400
+      },
+      {
+        "id": "c7",
+        "kind": "CAPTURE_KIND_BATCH",
+        "epic": "accounts-round9-web-head",
+        "ordinal": 7,
+        "commit": "953f4a0e028db761d6ef1d0b5b09ebdcf765678e",
+        "time": 1796428800
+      },
+      {
+        "id": "c8",
+        "kind": "CAPTURE_KIND_GAP",
+        "epic": "accounts-round9-web-head",
+        "ordinal": 8,
+        "commit": "da31ced23002fd6b42b48f558a1bb7f2bbbafe81",
+        "time": 1796428800
+      },
+      {
+        "id": "c9",
+        "kind": "CAPTURE_KIND_BATCH",
+        "epic": "accounts-round9-web-head",
+        "ordinal": 9,
+        "commit": "d34fdbe17efd7633098815bf969483fec8687435",
+        "time": 1796428800
+      },
+      {
+        "id": "c10",
+        "kind": "CAPTURE_KIND_LANDING",
+        "epic": "accounts-round9-web-head",
+        "ordinal": 10,
+        "commit": "f470f016d1addc0ffcdf769166061598e80b1f8e",
+        "time": 1796428800
+      }
+    ],
+    "diffs": [
+      {
+        "capture": "c2",
+        "sheet": "store",
+        "changes": [
+          {
+            "region": "accounts.seat",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "accounts.group",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "groups",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "groups.cols",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "pins",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "pins.cols",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c2",
+        "sheet": "log",
+        "changes": [
+          {
+            "region": "line.account",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c3",
+        "sheet": "store",
+        "changes": [
+          {
+            "region": "accounts.seat",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "accounts.group",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "groups",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "groups.cols",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "pins",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          },
+          {
+            "region": "pins.cols",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c3",
+        "sheet": "log",
+        "changes": [
+          {
+            "region": "line.account",
+            "epics": [
+              "accounts-pins"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c4",
+        "sheet": "phone",
+        "changes": [
+          {
+            "region": "account.who",
+            "epics": [
+              "accounts-round9-android"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.windows",
+            "epics": [
+              "accounts-round9-android"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.context",
+            "epics": [
+              "accounts-round9-android"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c5",
+        "sheet": "accounts",
+        "changes": [
+          {
+            "region": "inbox.band.personal",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "inbox.band.work",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.title",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.group.personal",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.account.1",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.account.1.pin",
+            "epics": [
+              "accounts-round9-web-inbox",
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.account.2",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.group.work",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.account.3",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c6",
+        "sheet": "accounts",
+        "changes": [
+          {
+            "region": "inbox.band.personal",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "inbox.band.work",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.title",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.group.personal",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.account.1",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.account.1.pin",
+            "epics": [
+              "accounts-round9-web-inbox",
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.account.2",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.group.work",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          },
+          {
+            "region": "page.account.3",
+            "epics": [
+              "accounts-round9-web-inbox"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c7",
+        "sheet": "head",
+        "changes": [
+          {
+            "region": "title.context",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.host",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.load",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.memory",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.who",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.windows",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.why",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.context",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.usage",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.cpu",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.disk",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.net",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c7",
+        "sheet": "accounts",
+        "changes": [
+          {
+            "region": "page.account.1.pin",
+            "epics": [
+              "accounts-round9-web-inbox",
+              "accounts-round9-web-head"
+            ],
+            "merged": false,
+            "restyled": {
+              "basePictureHash": "bedae668ed22ee285fb58ebf1c1adc185f266e3ae9154ab0d2a8051f81a0ef21",
+              "tipPictureHash": "bedae668ed22ee285fb58ebf1c1adc185f266e3ae9154ab0d2a8051f81a0ef21"
+            }
+          }
+        ]
+      },
+      {
+        "capture": "c7",
+        "sheet": "empty",
+        "changes": [
+          {
+            "region": "empty.start",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c9",
+        "sheet": "head",
+        "changes": [
+          {
+            "region": "title.context",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.host",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.load",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.memory",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.who",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.windows",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.why",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.context",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.usage",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.cpu",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.disk",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.net",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c9",
+        "sheet": "accounts",
+        "changes": [
+          {
+            "region": "page.account.1.pin",
+            "epics": [
+              "accounts-round9-web-inbox",
+              "accounts-round9-web-head"
+            ],
+            "merged": false,
+            "restyled": {
+              "basePictureHash": "bedae668ed22ee285fb58ebf1c1adc185f266e3ae9154ab0d2a8051f81a0ef21",
+              "tipPictureHash": "bedae668ed22ee285fb58ebf1c1adc185f266e3ae9154ab0d2a8051f81a0ef21"
+            }
+          }
+        ]
+      },
+      {
+        "capture": "c9",
+        "sheet": "empty",
+        "changes": [
+          {
+            "region": "empty.start",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c10",
+        "sheet": "head",
+        "changes": [
+          {
+            "region": "title.context",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.host",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.load",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.memory",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.who",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.windows",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.why",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.context",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "account.usage",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.cpu",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.disk",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          },
+          {
+            "region": "machine.net",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c10",
+        "sheet": "accounts",
+        "changes": [
+          {
+            "region": "page.account.1.pin",
+            "epics": [
+              "accounts-round9-web-inbox",
+              "accounts-round9-web-head"
+            ],
+            "merged": false,
+            "restyled": {
+              "basePictureHash": "bedae668ed22ee285fb58ebf1c1adc185f266e3ae9154ab0d2a8051f81a0ef21",
+              "tipPictureHash": "bedae668ed22ee285fb58ebf1c1adc185f266e3ae9154ab0d2a8051f81a0ef21"
+            }
+          }
+        ]
+      },
+      {
+        "capture": "c10",
+        "sheet": "empty",
+        "changes": [
+          {
+            "region": "empty.start",
+            "epics": [
+              "accounts-round9-web-head"
+            ],
+            "merged": false
+          }
+        ]
+      }
+    ],
+    "verdicts": [
+      {
+        "pin": 1,
+        "capture": "c9",
+        "outcome": "VERDICT_OUTCOME_UNDETERMINED",
+        "findings": []
+      },
+      {
+        "pin": 1,
+        "capture": "c10",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      },
+      {
+        "pin": 2,
+        "capture": "c10",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      },
+      {
+        "pin": 3,
+        "capture": "c10",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      },
+      {
+        "pin": 4,
+        "capture": "c7",
+        "outcome": "VERDICT_OUTCOME_FAILS",
+        "findings": []
+      },
+      {
+        "pin": 4,
+        "capture": "c10",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      },
+      {
+        "pin": 5,
+        "capture": "c4",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      },
+      {
+        "pin": 6,
+        "capture": "c6",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      },
+      {
+        "pin": 7,
+        "capture": "c6",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      },
+      {
+        "pin": 8,
+        "capture": "c3",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      },
+      {
+        "pin": 9,
+        "capture": "c3",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      }
+    ],
+    "landingSentences": [
+      {
+        "epic": "accounts-round9-web-head",
+        "sheet": "head",
+        "will": "add the 4 meters and the account band",
+        "did": "added the 4 meters and the account band"
+      },
+      {
+        "epic": "accounts-round9-android",
+        "sheet": "phone",
+        "will": "bring the account band to the phone",
+        "did": "brought the account band to the phone"
+      },
+      {
+        "epic": "accounts-round9-web-inbox",
+        "sheet": "accounts",
+        "will": "add a band for each group, and the page",
+        "did": "added a band for each group, and the page"
+      },
+      {
+        "epic": "accounts-round9-web-head",
+        "sheet": "accounts",
+        "will": "show the directory’s pin on its account",
+        "did": "showed the directory’s pin on its account"
+      },
+      {
+        "epic": "accounts-pins",
+        "sheet": "store",
+        "will": "add groups, seats and directory pins",
+        "did": "added groups, seats and directory pins"
+      },
+      {
+        "epic": "accounts-pins",
+        "sheet": "log",
+        "will": "add the account, and why, to each line",
+        "did": "added the account, and why, to each line"
+      },
+      {
+        "epic": "accounts-round9-web-head",
+        "sheet": "empty",
+        "will": "remove the “Start one” button",
+        "did": "removed the “Start one” button"
+      }
+    ],
+    "strays": [
+      {
+        "what": "The inbox’s empty state lost its “Start one” button",
+        "epic": "accounts-round9-web-head",
+        "raisedToOwner": true,
+        "plannerReason": ""
+      }
+    ]
+  }
+}

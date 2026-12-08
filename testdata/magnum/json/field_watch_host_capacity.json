@@ -1,0 +1,318 @@
+[
+  {
+    "event": {
+      "seq": "1",
+      "time": "1795910400",
+      "captureTaken": {
+        "capture": "c1",
+        "epic": "",
+        "kind": "base",
+        "commit": "bfe271681d3f045b8f110c648fd9f57011f01b96"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "2",
+      "time": "1795910400",
+      "batchPassed": {
+        "epic": "evidence-shared-captures",
+        "batch": 1
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "3",
+      "time": "1795910400",
+      "captureTaken": {
+        "capture": "c2",
+        "epic": "evidence-shared-captures",
+        "kind": "batch",
+        "commit": "608ff6eb8a197a8b38a0f98d0022a649cb6b34dc"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "4",
+      "time": "1795996800",
+      "landed": {
+        "epic": "evidence-shared-captures",
+        "tag": "v0.86.251",
+        "commit": "f253d7fcbdd505b403c97a176352a0303ab85025"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "5",
+      "time": "1795996800",
+      "captureTaken": {
+        "capture": "c3",
+        "epic": "evidence-shared-captures",
+        "kind": "landing",
+        "commit": "f253d7fcbdd505b403c97a176352a0303ab85025"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "6",
+      "time": "1795996800",
+      "verified": {
+        "epic": "evidence-shared-captures",
+        "capture": "c3"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "7",
+      "time": "1795996800",
+      "pinRuled": {
+        "epic": "evidence-shared-captures",
+        "pin": 3,
+        "capture": "c3",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "8",
+      "time": "1795996800",
+      "batchPassed": {
+        "epic": "host-admission",
+        "batch": 1
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "9",
+      "time": "1795996800",
+      "captureTaken": {
+        "capture": "c4",
+        "epic": "host-admission",
+        "kind": "batch",
+        "commit": "7b45093f5a9d61ef94dd175e7b6d440f0026db12"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "10",
+      "time": "1795996800",
+      "batchPassed": {
+        "epic": "host-admission",
+        "batch": 2
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "11",
+      "time": "1795996800",
+      "captureTaken": {
+        "capture": "c5",
+        "epic": "host-admission",
+        "kind": "batch",
+        "commit": "8968b4127a238a543e719605bb13912b497bad44"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "12",
+      "time": "1795996800",
+      "verified": {
+        "epic": "host-admission",
+        "capture": "c5"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "13",
+      "time": "1795996800",
+      "pinRuled": {
+        "epic": "host-admission",
+        "pin": 2,
+        "capture": "c5",
+        "outcome": "undetermined"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "14",
+      "time": "1795996800",
+      "landed": {
+        "epic": "host-admission",
+        "tag": "v0.86.254",
+        "commit": "9ec00e2ee9a98942cf63c2cfa386903fbe46cc30"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "15",
+      "time": "1795996800",
+      "captureTaken": {
+        "capture": "c6",
+        "epic": "host-admission",
+        "kind": "landing",
+        "commit": "9ec00e2ee9a98942cf63c2cfa386903fbe46cc30"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "16",
+      "time": "1795996800",
+      "verified": {
+        "epic": "host-admission",
+        "capture": "c6"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "17",
+      "time": "1795996800",
+      "pinRuled": {
+        "epic": "host-admission",
+        "pin": 1,
+        "capture": "c6",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "18",
+      "time": "1795996800",
+      "pinRuled": {
+        "epic": "host-admission",
+        "pin": 2,
+        "capture": "c6",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "19",
+      "time": "1795996800",
+      "pinRuled": {
+        "epic": "host-admission",
+        "pin": 4,
+        "capture": "c6",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "20",
+      "time": "1795996800",
+      "pinRuled": {
+        "epic": "host-admission",
+        "pin": 6,
+        "capture": "c6",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "21",
+      "time": "1795996800",
+      "pinRuled": {
+        "epic": "host-admission",
+        "pin": 7,
+        "capture": "c6",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "22",
+      "time": "1795996800",
+      "pinRuled": {
+        "epic": "host-admission",
+        "pin": 8,
+        "capture": "c6",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "23",
+      "time": "1795996800",
+      "pinRuled": {
+        "epic": "host-admission",
+        "pin": 9,
+        "capture": "c6",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "24",
+      "time": "1796083200",
+      "landed": {
+        "epic": "admission-queue-wake",
+        "tag": "v0.86.258",
+        "commit": "84ef880988335150b6afd900148fb3ff68e6e26b"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "25",
+      "time": "1796083200",
+      "captureTaken": {
+        "capture": "c7",
+        "epic": "admission-queue-wake",
+        "kind": "landing",
+        "commit": "84ef880988335150b6afd900148fb3ff68e6e26b"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "26",
+      "time": "1796083200",
+      "verified": {
+        "epic": "admission-queue-wake",
+        "capture": "c7"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "27",
+      "time": "1796083200",
+      "pinRuled": {
+        "epic": "admission-queue-wake",
+        "pin": 5,
+        "capture": "c7",
+        "outcome": "holds"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "28",
+      "time": "1796083200",
+      "designLanded": {
+        "design": "host-capacity"
+      }
+    }
+  }
+]

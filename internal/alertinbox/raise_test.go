@@ -14,7 +14,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/alertinbox/alertinboxtest"
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
-	"github.com/joshsymonds/orrery/internal/deskstream"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -32,13 +31,6 @@ const (
 	// seenWindow is the 5 minutes an alert delivered and never seen is left listed for.
 	seenWindow = 5 * time.Minute
 )
-
-// nopPages is a Pages that shows nothing: the tests here count rows, items and publishes, not what is on the desk.
-type nopPages struct{}
-
-func (nopPages) Show(notice.Key, deskstream.Notice) {}
-
-func (nopPages) End(notice.Key) {}
 
 // harness is an alert inbox over a real store in a temp dir. Its devices, queue and relay are the client inbox's and
 // the alert inbox's fakes, and its clock is a fake that moves only when a test advances it.
@@ -79,7 +71,7 @@ func newHarness(t *testing.T, devices ...string) *harness {
 	}
 	h.inbox = alertinbox.New(alertinbox.Config{
 		Host: testHost, Registry: h.registry, Queue: h.queue, Users: users, Store: s, Relay: h.relay,
-		Pages: nopPages{}, Now: func() time.Time { return h.clock },
+		Now:    func() time.Time { return h.clock },
 		After:  func(time.Duration, func()) func() bool { return func() bool { return false } },
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -227,9 +219,7 @@ func TestRaiseQueuesOnce(t *testing.T) {
 		t.Errorf("open alerts = %d, %v; want one row for the resent alert", len(open), err)
 	}
 
-	if err := h.inbox.ReadAll(h.ctx); err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
+	h.inbox.SeenKey(h.ctx, a.Key, h.clock.Unix())
 	before := len(h.queue.Items())
 	settled := 0
 	if err := h.inbox.Raise(h.ctx, a, func() { settled++ }); err != nil {

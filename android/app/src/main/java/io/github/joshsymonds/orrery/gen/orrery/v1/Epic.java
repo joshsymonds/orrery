@@ -31,6 +31,9 @@ public  final class Epic extends
     parked_ = "";
     host_ = "";
     releaseTag_ = "";
+    shortTitle_ = "";
+    description_ = "";
+    sigil_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -1345,6 +1348,324 @@ public  final class Epic extends
     checkByteStringIsUtf8(value);
     releaseTag_ = value.toStringUtf8();
 
+  }
+
+  public static final int NUMBER_FIELD_NUMBER = 28;
+  private long number_;
+  /**
+   * <pre>
+   * The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+   * </pre>
+   *
+   * <code>int64 number = 28 [json_name = "number"];</code>
+   * @return The number.
+   */
+  @java.lang.Override
+  public long getNumber() {
+    return number_;
+  }
+  /**
+   * <pre>
+   * The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+   * </pre>
+   *
+   * <code>int64 number = 28 [json_name = "number"];</code>
+   * @param value The number to set.
+   */
+  private void setNumber(long value) {
+    
+    number_ = value;
+  }
+  /**
+   * <pre>
+   * The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+   * </pre>
+   *
+   * <code>int64 number = 28 [json_name = "number"];</code>
+   */
+  private void clearNumber() {
+
+    number_ = 0L;
+  }
+
+  public static final int COLOUR_INDEX_FIELD_NUMBER = 29;
+  private int colourIndex_;
+  /**
+   * <pre>
+   * The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+   * </pre>
+   *
+   * <code>int32 colour_index = 29 [json_name = "colourIndex"];</code>
+   * @return The colourIndex.
+   */
+  @java.lang.Override
+  public int getColourIndex() {
+    return colourIndex_;
+  }
+  /**
+   * <pre>
+   * The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+   * </pre>
+   *
+   * <code>int32 colour_index = 29 [json_name = "colourIndex"];</code>
+   * @param value The colourIndex to set.
+   */
+  private void setColourIndex(int value) {
+    
+    colourIndex_ = value;
+  }
+  /**
+   * <pre>
+   * The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+   * </pre>
+   *
+   * <code>int32 colour_index = 29 [json_name = "colourIndex"];</code>
+   */
+  private void clearColourIndex() {
+
+    colourIndex_ = 0;
+  }
+
+  public static final int SHORT_TITLE_FIELD_NUMBER = 30;
+  private java.lang.String shortTitle_;
+  /**
+   * <pre>
+   * The epic's short title: a few words that name it in a list.
+   * </pre>
+   *
+   * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+   * @return The shortTitle.
+   */
+  @java.lang.Override
+  public java.lang.String getShortTitle() {
+    return shortTitle_;
+  }
+  /**
+   * <pre>
+   * The epic's short title: a few words that name it in a list.
+   * </pre>
+   *
+   * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+   * @return The bytes for shortTitle.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getShortTitleBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(shortTitle_);
+  }
+  /**
+   * <pre>
+   * The epic's short title: a few words that name it in a list.
+   * </pre>
+   *
+   * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+   * @param value The shortTitle to set.
+   */
+  private void setShortTitle(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    shortTitle_ = value;
+  }
+  /**
+   * <pre>
+   * The epic's short title: a few words that name it in a list.
+   * </pre>
+   *
+   * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+   */
+  private void clearShortTitle() {
+
+    shortTitle_ = getDefaultInstance().getShortTitle();
+  }
+  /**
+   * <pre>
+   * The epic's short title: a few words that name it in a list.
+   * </pre>
+   *
+   * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+   * @param value The bytes for shortTitle to set.
+   */
+  private void setShortTitleBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    shortTitle_ = value.toStringUtf8();
+
+  }
+
+  public static final int DESCRIPTION_FIELD_NUMBER = 31;
+  private java.lang.String description_;
+  /**
+   * <pre>
+   * The epic's description: one sentence on what the epic does.
+   * </pre>
+   *
+   * <code>string description = 31 [json_name = "description"];</code>
+   * @return The description.
+   */
+  @java.lang.Override
+  public java.lang.String getDescription() {
+    return description_;
+  }
+  /**
+   * <pre>
+   * The epic's description: one sentence on what the epic does.
+   * </pre>
+   *
+   * <code>string description = 31 [json_name = "description"];</code>
+   * @return The bytes for description.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDescriptionBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(description_);
+  }
+  /**
+   * <pre>
+   * The epic's description: one sentence on what the epic does.
+   * </pre>
+   *
+   * <code>string description = 31 [json_name = "description"];</code>
+   * @param value The description to set.
+   */
+  private void setDescription(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    description_ = value;
+  }
+  /**
+   * <pre>
+   * The epic's description: one sentence on what the epic does.
+   * </pre>
+   *
+   * <code>string description = 31 [json_name = "description"];</code>
+   */
+  private void clearDescription() {
+
+    description_ = getDefaultInstance().getDescription();
+  }
+  /**
+   * <pre>
+   * The epic's description: one sentence on what the epic does.
+   * </pre>
+   *
+   * <code>string description = 31 [json_name = "description"];</code>
+   * @param value The bytes for description to set.
+   */
+  private void setDescriptionBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    description_ = value.toStringUtf8();
+
+  }
+
+  public static final int SIGIL_FIELD_NUMBER = 32;
+  private java.lang.String sigil_;
+  /**
+   * <pre>
+   * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 32 [json_name = "sigil"];</code>
+   * @return The sigil.
+   */
+  @java.lang.Override
+  public java.lang.String getSigil() {
+    return sigil_;
+  }
+  /**
+   * <pre>
+   * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 32 [json_name = "sigil"];</code>
+   * @return The bytes for sigil.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getSigilBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(sigil_);
+  }
+  /**
+   * <pre>
+   * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 32 [json_name = "sigil"];</code>
+   * @param value The sigil to set.
+   */
+  private void setSigil(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    sigil_ = value;
+  }
+  /**
+   * <pre>
+   * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 32 [json_name = "sigil"];</code>
+   */
+  private void clearSigil() {
+
+    sigil_ = getDefaultInstance().getSigil();
+  }
+  /**
+   * <pre>
+   * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 32 [json_name = "sigil"];</code>
+   * @param value The bytes for sigil to set.
+   */
+  private void setSigilBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    sigil_ = value.toStringUtf8();
+
+  }
+
+  public static final int LANDING_FIELD_NUMBER = 33;
+  private long landing_;
+  /**
+   * <pre>
+   * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+   * closed as shipped when it had no landing. 0 until it has landed.
+   * </pre>
+   *
+   * <code>int64 landing = 33 [json_name = "landing"];</code>
+   * @return The landing.
+   */
+  @java.lang.Override
+  public long getLanding() {
+    return landing_;
+  }
+  /**
+   * <pre>
+   * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+   * closed as shipped when it had no landing. 0 until it has landed.
+   * </pre>
+   *
+   * <code>int64 landing = 33 [json_name = "landing"];</code>
+   * @param value The landing to set.
+   */
+  private void setLanding(long value) {
+    
+    landing_ = value;
+  }
+  /**
+   * <pre>
+   * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+   * closed as shipped when it had no landing. 0 until it has landed.
+   * </pre>
+   *
+   * <code>int64 landing = 33 [json_name = "landing"];</code>
+   */
+  private void clearLanding() {
+
+    landing_ = 0L;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Epic parseFrom(
@@ -2819,6 +3140,336 @@ public  final class Epic extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+     * </pre>
+     *
+     * <code>int64 number = 28 [json_name = "number"];</code>
+     * @return The number.
+     */
+    @java.lang.Override
+    public long getNumber() {
+      return instance.getNumber();
+    }
+    /**
+     * <pre>
+     * The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+     * </pre>
+     *
+     * <code>int64 number = 28 [json_name = "number"];</code>
+     * @param value The number to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNumber(long value) {
+      copyOnWrite();
+      instance.setNumber(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+     * </pre>
+     *
+     * <code>int64 number = 28 [json_name = "number"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearNumber() {
+      copyOnWrite();
+      instance.clearNumber();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+     * </pre>
+     *
+     * <code>int32 colour_index = 29 [json_name = "colourIndex"];</code>
+     * @return The colourIndex.
+     */
+    @java.lang.Override
+    public int getColourIndex() {
+      return instance.getColourIndex();
+    }
+    /**
+     * <pre>
+     * The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+     * </pre>
+     *
+     * <code>int32 colour_index = 29 [json_name = "colourIndex"];</code>
+     * @param value The colourIndex to set.
+     * @return This builder for chaining.
+     */
+    public Builder setColourIndex(int value) {
+      copyOnWrite();
+      instance.setColourIndex(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+     * </pre>
+     *
+     * <code>int32 colour_index = 29 [json_name = "colourIndex"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearColourIndex() {
+      copyOnWrite();
+      instance.clearColourIndex();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The epic's short title: a few words that name it in a list.
+     * </pre>
+     *
+     * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+     * @return The shortTitle.
+     */
+    @java.lang.Override
+    public java.lang.String getShortTitle() {
+      return instance.getShortTitle();
+    }
+    /**
+     * <pre>
+     * The epic's short title: a few words that name it in a list.
+     * </pre>
+     *
+     * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+     * @return The bytes for shortTitle.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getShortTitleBytes() {
+      return instance.getShortTitleBytes();
+    }
+    /**
+     * <pre>
+     * The epic's short title: a few words that name it in a list.
+     * </pre>
+     *
+     * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+     * @param value The shortTitle to set.
+     * @return This builder for chaining.
+     */
+    public Builder setShortTitle(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setShortTitle(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The epic's short title: a few words that name it in a list.
+     * </pre>
+     *
+     * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearShortTitle() {
+      copyOnWrite();
+      instance.clearShortTitle();
+      return this;
+    }
+    /**
+     * <pre>
+     * The epic's short title: a few words that name it in a list.
+     * </pre>
+     *
+     * <code>string short_title = 30 [json_name = "shortTitle"];</code>
+     * @param value The bytes for shortTitle to set.
+     * @return This builder for chaining.
+     */
+    public Builder setShortTitleBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setShortTitleBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The epic's description: one sentence on what the epic does.
+     * </pre>
+     *
+     * <code>string description = 31 [json_name = "description"];</code>
+     * @return The description.
+     */
+    @java.lang.Override
+    public java.lang.String getDescription() {
+      return instance.getDescription();
+    }
+    /**
+     * <pre>
+     * The epic's description: one sentence on what the epic does.
+     * </pre>
+     *
+     * <code>string description = 31 [json_name = "description"];</code>
+     * @return The bytes for description.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDescriptionBytes() {
+      return instance.getDescriptionBytes();
+    }
+    /**
+     * <pre>
+     * The epic's description: one sentence on what the epic does.
+     * </pre>
+     *
+     * <code>string description = 31 [json_name = "description"];</code>
+     * @param value The description to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDescription(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDescription(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The epic's description: one sentence on what the epic does.
+     * </pre>
+     *
+     * <code>string description = 31 [json_name = "description"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDescription() {
+      copyOnWrite();
+      instance.clearDescription();
+      return this;
+    }
+    /**
+     * <pre>
+     * The epic's description: one sentence on what the epic does.
+     * </pre>
+     *
+     * <code>string description = 31 [json_name = "description"];</code>
+     * @param value The bytes for description to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDescriptionBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDescriptionBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 32 [json_name = "sigil"];</code>
+     * @return The sigil.
+     */
+    @java.lang.Override
+    public java.lang.String getSigil() {
+      return instance.getSigil();
+    }
+    /**
+     * <pre>
+     * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 32 [json_name = "sigil"];</code>
+     * @return The bytes for sigil.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getSigilBytes() {
+      return instance.getSigilBytes();
+    }
+    /**
+     * <pre>
+     * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 32 [json_name = "sigil"];</code>
+     * @param value The sigil to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSigil(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSigil(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 32 [json_name = "sigil"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSigil() {
+      copyOnWrite();
+      instance.clearSigil();
+      return this;
+    }
+    /**
+     * <pre>
+     * The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 32 [json_name = "sigil"];</code>
+     * @param value The bytes for sigil to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSigilBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setSigilBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+     * closed as shipped when it had no landing. 0 until it has landed.
+     * </pre>
+     *
+     * <code>int64 landing = 33 [json_name = "landing"];</code>
+     * @return The landing.
+     */
+    @java.lang.Override
+    public long getLanding() {
+      return instance.getLanding();
+    }
+    /**
+     * <pre>
+     * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+     * closed as shipped when it had no landing. 0 until it has landed.
+     * </pre>
+     *
+     * <code>int64 landing = 33 [json_name = "landing"];</code>
+     * @param value The landing to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLanding(long value) {
+      copyOnWrite();
+      instance.setLanding(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+     * closed as shipped when it had no landing. 0 until it has landed.
+     * </pre>
+     *
+     * <code>int64 landing = 33 [json_name = "landing"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLanding() {
+      copyOnWrite();
+      instance.clearLanding();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Epic)
   }
   @java.lang.Override
@@ -2859,12 +3510,19 @@ public  final class Epic extends
             "host_",
             "created_",
             "releaseTag_",
+            "number_",
+            "colourIndex_",
+            "shortTitle_",
+            "description_",
+            "sigil_",
+            "landing_",
           };
           java.lang.String info =
-              "\u0000\u0017\u0000\u0000\u0001\u001a\u0017\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0007\u0007\u001b\b\u0004\n\u0208\r\u0002" +
-              "\u000e\u0002\u000f\u0007\u0010\u0002\u0011\u0208\u0012\u0208\u0013\u0007\u0014\u0208" +
-              "\u0015\u0208\u0016\u0004\u0017\u0007\u0018\u0208\u0019\u0002\u001a\u0208";
+              "\u0000\u001d\u0000\u0000\u0001!\u001d\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003" +
+              "\u0208\u0004\u0208\u0005\u0002\u0006\u0007\u0007\u001b\b\u0004\n\u0208\r\u0002\u000e" +
+              "\u0002\u000f\u0007\u0010\u0002\u0011\u0208\u0012\u0208\u0013\u0007\u0014\u0208\u0015" +
+              "\u0208\u0016\u0004\u0017\u0007\u0018\u0208\u0019\u0002\u001a\u0208\u001c\u0002\u001d" +
+              "\u0004\u001e\u0208\u001f\u0208 \u0208!\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

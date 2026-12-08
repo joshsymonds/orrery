@@ -827,6 +827,47 @@ public  final class EpicRequirement extends
     tests_.add(value.toStringUtf8());
   }
 
+  public static final int AFTER_RELEASE_FIELD_NUMBER = 10;
+  private boolean afterRelease_;
+  /**
+   * <pre>
+   * Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+   * before release; false for a requirement whose item is not marked.
+   * </pre>
+   *
+   * <code>bool after_release = 10 [json_name = "afterRelease"];</code>
+   * @return The afterRelease.
+   */
+  @java.lang.Override
+  public boolean getAfterRelease() {
+    return afterRelease_;
+  }
+  /**
+   * <pre>
+   * Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+   * before release; false for a requirement whose item is not marked.
+   * </pre>
+   *
+   * <code>bool after_release = 10 [json_name = "afterRelease"];</code>
+   * @param value The afterRelease to set.
+   */
+  private void setAfterRelease(boolean value) {
+    
+    afterRelease_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+   * before release; false for a requirement whose item is not marked.
+   * </pre>
+   *
+   * <code>bool after_release = 10 [json_name = "afterRelease"];</code>
+   */
+  private void clearAfterRelease() {
+
+    afterRelease_ = false;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EpicRequirement parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1748,6 +1789,49 @@ public  final class EpicRequirement extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+     * before release; false for a requirement whose item is not marked.
+     * </pre>
+     *
+     * <code>bool after_release = 10 [json_name = "afterRelease"];</code>
+     * @return The afterRelease.
+     */
+    @java.lang.Override
+    public boolean getAfterRelease() {
+      return instance.getAfterRelease();
+    }
+    /**
+     * <pre>
+     * Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+     * before release; false for a requirement whose item is not marked.
+     * </pre>
+     *
+     * <code>bool after_release = 10 [json_name = "afterRelease"];</code>
+     * @param value The afterRelease to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAfterRelease(boolean value) {
+      copyOnWrite();
+      instance.setAfterRelease(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+     * before release; false for a requirement whose item is not marked.
+     * </pre>
+     *
+     * <code>bool after_release = 10 [json_name = "afterRelease"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAfterRelease() {
+      copyOnWrite();
+      instance.clearAfterRelease();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EpicRequirement)
   }
   @java.lang.Override
@@ -1774,10 +1858,11 @@ public  final class EpicRequirement extends
             "state_",
             "capture_",
             "tests_",
+            "afterRelease_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0000\u0001\t\t\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u001b\u0006\u0208\u0007\u0208\b\u021a\t\u021a";
+              "\u0000\n\u0000\u0000\u0001\n\n\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u001b\u0006\u0208\u0007\u0208\b\u021a\t\u021a\n\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

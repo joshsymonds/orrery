@@ -324,15 +324,28 @@ func prepare(rows Rows) Action {
 	return Action{Kind: ActPrepare}
 }
 
-// Decide decides an evidence run. It ends passed with a note when no Requirement names an evidence item. Otherwise it
-// prepares the run's revision, starts a run for each Requirement that has none, and starts the rerun of a capture lost
-// at a restart or that exited store.EnvironmentExit, unless it repeated an earlier run of its Requirement
-// (evidenceOutcome). Otherwise it waits until every run has ended, checks the run's refs, and ends passed when every
-// run passed.
+// atBase is the at setting of a node that runs at the epic's base, as the built-in epic's red node does.
+const atBase = "base"
+
+// Decide decides an evidence run. It ends passed with a note when no Requirement names an evidence item. A node at base
+// runs the items of the Requirements not marked read after release (atBaseItems), and ends passed with a note when every
+// item is marked. Otherwise it prepares the run's revision, starts a run for each Requirement that has none, and starts
+// the rerun of a capture lost at a restart or that exited store.EnvironmentExit, unless it repeated an earlier run of its
+// Requirement (evidenceOutcome). Otherwise it waits until every run has ended, checks the run's refs, and ends passed
+// when every run passed.
 func (Evidence) Decide(node Node, rows Rows) Action {
 	items := itemRequirements(rows.Epic.Requirements)
 	if len(items) == 0 {
 		return Action{Kind: ActEnd, Outcome: outcomePassed, Output: "no Requirement names an evidence item"}
+	}
+	if runsAtBase(node) {
+		items = atBaseItems(items)
+		if len(items) == 0 {
+			return Action{
+				Kind: ActEnd, Outcome: outcomePassed,
+				Output: "every Requirement's evidence item is read after release, so none runs at base",
+			}
+		}
 	}
 	if node.Run.Revision == "" {
 		return prepare(rows)
@@ -375,6 +388,19 @@ func itemRequirements(requirements []store.EpicRequirement) []store.EpicRequirem
 		}
 	}
 	return items
+}
+
+// runsAtBase reports whether node is a node whose at setting is base. A node with no settings is not.
+func runsAtBase(node Node) bool {
+	return node.Def.Settings != nil && node.Def.Settings.At == atBase
+}
+
+// atBaseItems returns the Requirements of items that an evidence node at base runs, in order: all but those whose item is
+// marked read after release, which the epic reads only once it is released. It returns a new slice.
+func atBaseItems(items []store.EpicRequirement) []store.EpicRequirement {
+	return slices.DeleteFunc(slices.Clone(items), func(requirement store.EpicRequirement) bool {
+		return requirement.Item.AfterRelease
+	})
 }
 
 // evidenceEnd ends passed when every run passed, failed otherwise. Its output has one line per Requirement in items

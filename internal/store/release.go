@@ -17,17 +17,20 @@ import (
 // planning for a change to its candidate that a blocked round or a refusing review asked for, a review, which records
 // whether a release reviewer held the candidate before the first release step started from it, a rereview, which
 // records that a release reviewer reviews a candidate prepared again with the change since the candidate it last
-// reviewed, and a stop, which records that the owner stopped the release at an attempt, so no further step of it starts.
+// reviewed, a stop, which records that the owner stopped the release at an attempt, so no further step of it starts,
+// and an after-release check, which records whether a Requirement marked after_release held at the released commit,
+// with the evidence run that showed it.
 const (
-	ReleasePartCandidate  = "candidate"
-	ReleasePartStep       = "release"
-	ReleasePartJudge      = "judge"
-	ReleasePartVerify     = "verify"
-	ReleasePartIntegrator = "integrator"
-	ReleasePartReplan     = "replan"
-	ReleasePartReview     = "review"
-	ReleasePartRereview   = "rereview"
-	ReleasePartStop       = "stop"
+	ReleasePartCandidate    = "candidate"
+	ReleasePartStep         = "release"
+	ReleasePartJudge        = "judge"
+	ReleasePartVerify       = "verify"
+	ReleasePartIntegrator   = "integrator"
+	ReleasePartReplan       = "replan"
+	ReleasePartReview       = "review"
+	ReleasePartRereview     = "rereview"
+	ReleasePartStop         = "stop"
+	ReleasePartAfterRelease = "afterrelease"
 )
 
 // ReleaseCarriedEnd is the end of a review release run that no step of its own decided: the release integrator found
@@ -37,12 +40,20 @@ const ReleaseCarriedEnd = "carried"
 
 // The phases an epic's release moves through: clean until its release starts, releasing while its release runs, and
 // stopped when a release step stops it. Clean is also the phase an epic whose frozen review found it clean ends in, and
-// EndEpic stores the epic's stored base as its review's clean revision then.
+// EndEpic stores the epic's stored base as its review's clean revision then. Verifying is a landed epic whose after-release
+// check its judge could not yet tell (VerifyRelease): it is not a stop, and it counts as released for a wait and for an
+// epic that starts after it, until its checks hold.
 const (
 	PhaseClean     = "clean"
 	PhaseReleasing = "releasing"
 	PhaseStopped   = "stopped"
+	PhaseVerifying = "verifying"
 )
+
+// ReleaseEndUndetermined is the end an after-release check's record holds when its judge ruled that the check cannot be
+// told yet, as the evidence verdict undetermined names it. That check verifies the epic (VerifyRelease); any other failed
+// check stops the release.
+const ReleaseEndUndetermined = "undetermined"
 
 // releaseStopOutcome is the outcome a stopped release's node run parks with.
 const releaseStopOutcome = "failed"
@@ -191,6 +202,43 @@ func (s *Store) StopRelease(ctx context.Context, epic, path string, attempt int6
 		}
 		return stopEpicRelease(ctx, queries, epic, class, reason, at)
 	})
+}
+
+// VerifyRelease moves epic from releasing to verifying in one write, for the after-release check that the release run at
+// attempt recorded as undetermined (ReleaseEndUndetermined). Its landing stands and its release node run keeps running,
+// and the planner's trigger verifying:<attempt> carries reason, the judge's reason, to wake the planner. Nothing else is
+// stored: no park, no tell and no question, since a verifying release is not a stop and the owner is asked nothing. A
+// resume reads its checks again (resumeVerifying). An epic in any other phase is left as it is, so a repeat is a no-op.
+// It returns an error matching ErrNoEpic when no epic has the id.
+func (s *Store) VerifyRelease(ctx context.Context, epic string, attempt int64, reason string, at time.Time) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		head, err := epicHead(ctx, queries, epic)
+		if err != nil {
+			return err
+		}
+		if head.Phase != PhaseReleasing {
+			return nil
+		}
+		return moveToVerifying(ctx, queries, epic, attempt, reason, at)
+	})
+}
+
+// moveToVerifying stores the verifying of epic in the caller's write, as VerifyRelease does for an epic that releases: its
+// phase becomes verifying, and the planner's trigger verifying:<attempt> carries reason.
+func moveToVerifying(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, attempt int64, reason string, at time.Time,
+) error {
+	if err := setEpicPhase(ctx, queries, epic, PhaseVerifying, at); err != nil {
+		return err
+	}
+	return insertTriggerOnce(ctx, queries, epic, fmt.Sprintf("verifying:%d", attempt), verifyingCause(reason), at)
+}
+
+// verifyingCause is the cause of the trigger a verifying release adds: the judge's reason, and what the planner may do
+// about it, which is to wait, then resume the release to read its checks again.
+func verifyingCause(reason string) string {
+	return "the release is verifying: " + reason + ". Its checks are read again when resume_release is carried out, " +
+		"so a wait may hold the epic until the running system can tell them."
 }
 
 // releaseStopClass returns the class of the park a release of epic stopped at attempt takes, from the store's rows. It is

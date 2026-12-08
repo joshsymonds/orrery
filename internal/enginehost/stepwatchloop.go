@@ -33,11 +33,54 @@ func (r *stepRun) watchGateLimit(ctx context.Context) bool {
 	return false
 }
 
-// watchTick checks the watch at the run's clock when its deadline fires. When the watch has a trip due, it makes the
+// The kind, trip and action a holder's silent span is stored with, as its verdict. The monitor never reads them: seed keeps
+// only the monitor's verdicts.
+const (
+	holderWaitKind   = "holder"
+	holderWaitTrip   = "unanswered"
+	holderWaitAction = "wake"
+)
+
+// readHolderWait reads the attach wait of the run's holder into the watch at a clock reading, as holderWait reports it. When the
+// read gives a channel that closes at the wait's next change, and it is not the one already watched, the run is woken once it
+// closes (see wakeOnChange). A run with no holderWait reads none.
+func (r *stepRun) readHolderWait(at time.Time) {
+	if r.holderWait == nil {
+		return
+	}
+	wait, changed := r.holderWait(r.id)
+	r.watch.holderWait(at, wait)
+	if changed == nil || changed == r.holderChanged {
+		return
+	}
+	r.holderChanged = changed
+	go r.wakeOnChange(changed)
+}
+
+// wakeOnChange wakes the run once changed closes, which is the next change in the holder's attach wait, as an event does (see
+// Event), so the loop re-arms and reads the wait again. It ends at once when the run ends first.
+func (r *stepRun) wakeOnChange(changed <-chan struct{}) {
+	select {
+	case <-changed:
+	case <-r.runDone:
+		return
+	}
+	select {
+	case r.wakes <- struct{}{}:
+	default:
+	}
+}
+
+// watchTick checks the watch at the run's clock when its deadline fires. A silent span that the holder's attach wait has
+// passed stores its wake and nothing else (see holderUnanswered). Otherwise, when the watch has a trip due, it makes the
 // monitor call, stores the verdict and carries out the action. A call that gives no verdict is stored with its error and
 // the action retry, and the watch asks again once the wait it sets has passed (see stepWatch.failed). It reports whether
 // the run goes on.
 func (r *stepRun) watchTick(ctx context.Context) bool {
+	if span, passed := r.watch.holderPassed(r.now()); passed {
+		r.holderUnanswered(ctx, span)
+		return true
+	}
 	trip, due := r.watch.due(r.now())
 	if !due {
 		return true
@@ -126,6 +169,44 @@ func (r *stepRun) monitorDownWake(callErr error) (id, cause string) {
 		"step %s has used %s of model time and its monitor could not judge it at its overtime check: %v. The step "+
 			"runs on, and the monitor is asked again after its wait.",
 		r.id, model.Round(time.Second), callErr)
+}
+
+// holderUnanswered stores the wake of a silent span that the holder's attach wait has passed, and the doing line the wait
+// shows. The wake is stored as monitorDownWake's is: its id names the span's due time, and its cause names the step, its
+// host and its holder session, that the holder holds its session lock and has not answered its re-attach, since when, and
+// the host's load. The store adds it to the step's epic, or to its caller for a step with no epic, and a step with neither
+// keeps only the doing line. Nothing stops, kills or clears the holder, and the step goes on. A failed write is logged and
+// the span stays unwoken, so the next check tries it again.
+func (r *stepRun) holderUnanswered(ctx context.Context, span holderSpan) {
+	since := span.since.UTC().Format(time.RFC3339)
+	cause := fmt.Sprintf("step %s on host %s: its holder session %s holds its session lock and has not answered its "+
+		"re-attach, since %s. The host's load: %s.", r.id, r.hostName, r.id, since, r.holderLoad(ctx))
+	write := store.StepWatch{
+		ID:      r.id,
+		Verdict: store.StepVerdict{Kind: holderWaitKind, Trip: holderWaitTrip, Action: holderWaitAction},
+		Doing:   "waiting since " + since + " for its holder to answer its re-attach",
+		WakeID:  fmt.Sprintf("holder-unanswered:%s:%d", r.id, span.due.Unix()),
+		Wake:    cause,
+	}
+	if err := r.writer.Commit(ctx, r.id, write); err != nil {
+		r.logger.ErrorContext(ctx, "record holder wait of step", "step", r.id, "err", err)
+		return
+	}
+	r.watch.holderWoke(span)
+	r.logger.InfoContext(ctx, "step holder unanswered", "step", r.id, "host", r.hostName, "since", since)
+}
+
+// holderLoad returns the load of the run's host as the host reports it, or why it could not be read, for the cause of a
+// holder's wake.
+func (r *stepRun) holderLoad(ctx context.Context) string {
+	if r.hostLoad == nil {
+		return "could not be read: the step reads no host load"
+	}
+	got, err := r.hostLoad(ctx, r.hostName)
+	if err != nil {
+		return fmt.Sprintf("could not be read: %v", err)
+	}
+	return fmt.Sprintf("%.1f%% of its CPUs, memory %.1f%%", got.LoadPercent, got.MemoryPercent)
 }
 
 // watchMonitor makes the monitor call for trip and returns the verdict and doing line it gives, as watchJudge does, and

@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 
 import { createClients } from "./client";
 import { Epics, EpicsGetResponseSchema, EpicSchema } from "./gen/orrery/v1/epics_pb";
-import { Notices } from "./gen/orrery/v1/notice_pb";
+import { Inbox } from "./gen/orrery/v1/inbox_pb";
 import {
   Control,
   Events,
@@ -121,12 +121,12 @@ function held(signal: AbortSignal): Promise<void> {
   });
 }
 
-// Streams counts the page's open Events.Watch and Notices.Watch streams, and how many of each it ever opened.
+// Streams counts the page's open Events.Watch and Inbox.Take streams, and how many of each it ever opened.
 interface Streams {
   events: number;
-  notices: number;
+  takes: number;
   eventsOpened: number;
-  noticesOpened: number;
+  takesOpened: number;
 }
 
 // FakeServe answers the page's calls in memory and counts the unary reads that reach serve and the streams the page
@@ -146,7 +146,7 @@ interface FakeServe {
 
 function fakeServe(): FakeServe {
   const counts = noCounts();
-  const streams: Streams = { events: 0, notices: 0, eventsOpened: 0, noticesOpened: 0 };
+  const streams: Streams = { events: 0, takes: 0, eventsOpened: 0, takesOpened: 0 };
   const revisions = new Map(liveIds.map((id) => [id, 1n]));
   const build = { served: "" };
   const feed = new EventFeed();
@@ -209,14 +209,15 @@ function fakeServe(): FakeServe {
     router.service(Host, {
       status: () => counted("hostStatus", () => ({ host: "den", stats: [], pageBuild: build.served })),
     });
-    router.service(Notices, {
-      watch: async function* (_request, context) {
-        streams.notices++;
-        streams.noticesOpened++;
+    router.service(Inbox, {
+      list: () => ({ alerts: [] }),
+      take: async function* (_request, context) {
+        streams.takes++;
+        streams.takesOpened++;
         try {
           await held(context.signal);
         } finally {
-          streams.notices--;
+          streams.takes--;
         }
       },
     });
@@ -373,7 +374,7 @@ test("RefreshLoad: a visible tab over a streaming agent, five live epics and two
   // the stream is open, and reads the host. No tick reads the panes.
   assert.deepEqual(scenario.minute, counts(12, 0, 0, 12, 12), "the minute");
   assert.deepEqual(scenario.shown, counts(0, 0, 0, 0, 0), "a visibilitychange on a tab that stayed visible");
-  const open = { events: 1, notices: 1, eventsOpened: 1, noticesOpened: 1 };
+  const open = { events: 1, takes: 1, eventsOpened: 1, takesOpened: 1 };
   assert.deepEqual(scenario.minuteStreams, open, "the streams of the visible minute");
   assert.deepEqual(scenario.shownStreams, open, "the streams of a tab that stayed visible");
 });
@@ -382,18 +383,20 @@ test("RefreshLoad: a hidden tab over a streaming agent, five live epics and two 
   const scenario = await runScenario(t, true);
   assert.deepEqual(scenario.first, firstLoad, "the first load");
   assert.deepEqual(scenario.minute, counts(0, 0, 0, 0, 0), "the hidden minute");
-  // Hiding the tab closed both streams, and none opened while it stayed hidden.
+  // Hiding the tab closed Events.Watch alone. The inbox's one Take stream, opened at start, stays open through the hidden
+  // minute, and none of either stream opened while it stayed hidden.
   assert.deepEqual(
     scenario.minuteStreams,
-    { events: 0, notices: 0, eventsOpened: 1, noticesOpened: 1 },
+    { events: 0, takes: 1, eventsOpened: 1, takesOpened: 1 },
     "the streams of the hidden minute",
   );
   // Shown again, the stale tab reloads once: the rows, the host, and the epics, asking for no detail, since no epic's
-  // revision moved and the tab shows no epic. The rows load reopens Events.Watch and the notices watch reopens.
+  // revision moved and the tab shows no epic. The rows load reopens Events.Watch, and the Take stream is still the one the
+  // page opened at start.
   assert.deepEqual(scenario.shown, counts(1, 0, 1, 1, 1), "the tab shown after the minute");
   assert.deepEqual(
     scenario.shownStreams,
-    { events: 1, notices: 1, eventsOpened: 2, noticesOpened: 2 },
+    { events: 1, takes: 1, eventsOpened: 2, takesOpened: 1 },
     "the streams of the tab shown again",
   );
 });
@@ -418,14 +421,22 @@ test("RefreshLoad: a tab hidden at start loads nothing until it is shown, and th
       await calm(t, serve);
     }
     assert.deepEqual(serve.counts, counts(0, 0, 0, 0, 0), "a hidden tab loaded");
-    assert.deepEqual(serve.streams, { events: 0, notices: 0, eventsOpened: 0, noticesOpened: 0 }, "a hidden tab's streams");
+    assert.deepEqual(
+      serve.streams,
+      { events: 0, takes: 1, eventsOpened: 0, takesOpened: 1 },
+      "a hidden tab holds no Events.Watch stream, and its one Take stream is open",
+    );
     visibility.set("visible");
     await until(t.signal, () => root.querySelector('[data-key="epic:repo-a/e1"]') !== null, "the shown tab's epics", {
       step: () => act(turn),
     });
     await calm(t, serve);
     assert.deepEqual(serve.counts, counts(1, 5, 1, 1, 1), "the shown tab's load");
-    assert.deepEqual(serve.streams, { events: 1, notices: 1, eventsOpened: 1, noticesOpened: 1 }, "the shown tab's streams");
+    assert.deepEqual(
+      serve.streams,
+      { events: 1, takes: 1, eventsOpened: 1, takesOpened: 1 },
+      "the shown tab's streams",
+    );
   } finally {
     await teardown();
   }

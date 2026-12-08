@@ -49,7 +49,7 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 	case *fleetv1.Work_GateLaunch:
 		return a.gateLaunch(ctx, kind.GateLaunch.GetGate())
 	case *fleetv1.Work_GateStop:
-		return a.gateStop(ctx, kind.GateStop.GetHolderDir())
+		return a.gateStop(ctx, kind.GateStop.GetHolderDir(), kind.GateStop.GetKill())
 	case *fleetv1.Work_GateClear:
 		return a.gateClear(ctx, kind.GateClear.GetHolderDir())
 	case *fleetv1.Work_ExitRecord:

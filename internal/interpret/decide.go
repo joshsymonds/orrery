@@ -376,7 +376,7 @@ func (p pass) running(def workflow.Node, run store.NodeRun, at scope) []Action {
 	case kinds.ActPrepare, kinds.ActStart, kinds.ActCapture, kinds.ActRepro, kinds.ActRefs, kinds.ActAdvance,
 		kinds.ActBegin, kinds.ActIntegrator, kinds.ActStep, kinds.ActJudge, kinds.ActRecord, kinds.ActStop,
 		kinds.ActEnding, kinds.ActResume, kinds.ActTaskIntegrator, kinds.ActReproJudge, kinds.ActTriage,
-		kinds.ActVerify:
+		kinds.ActVerify, kinds.ActAfterRelease, kinds.ActVerifying:
 		return []Action{p.work(def, run, act)}
 	case kinds.ActReplan:
 		return []Action{p.replan(def, run, act)}

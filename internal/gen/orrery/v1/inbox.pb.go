@@ -306,7 +306,9 @@ type Alert struct {
 	// Whether the alert is quiet: a device shows a quiet alert without alerting the owner.
 	Quiet bool `protobuf:"varint,9,opt,name=quiet,proto3" json:"quiet,omitempty"`
 	// The unix seconds the owner first saw the alert, or 0 when the owner has not seen it.
-	Seen          int64 `protobuf:"varint,10,opt,name=seen,proto3" json:"seen,omitempty"`
+	Seen int64 `protobuf:"varint,10,opt,name=seen,proto3" json:"seen,omitempty"`
+	// The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+	NeedKey       string `protobuf:"bytes,11,opt,name=need_key,json=needKey,proto3" json:"need_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -409,6 +411,13 @@ func (x *Alert) GetSeen() int64 {
 		return x.Seen
 	}
 	return 0
+}
+
+func (x *Alert) GetNeedKey() string {
+	if x != nil {
+		return x.NeedKey
+	}
+	return ""
 }
 
 // AlertCleared records that an alert is no longer open.
@@ -1513,7 +1522,7 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x18\n" +
 	"\acreated\x18\x05 \x01(\x03R\acreated\x12\x1b\n" +
 	"\tlast_seen\x18\x06 \x01(\x03R\blastSeen\x12\x12\n" +
-	"\x04push\x18\a \x01(\tR\x04push\"\xd7\x01\n" +
+	"\x04push\x18\a \x01(\tR\x04push\"\xf2\x01\n" +
 	"\x05Alert\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x14\n" +
@@ -1525,7 +1534,8 @@ const file_orrery_v1_inbox_proto_rawDesc = "" +
 	"\x04time\x18\b \x01(\x03R\x04time\x12\x14\n" +
 	"\x05quiet\x18\t \x01(\bR\x05quiet\x12\x12\n" +
 	"\x04seen\x18\n" +
-	" \x01(\x03R\x04seen\"J\n" +
+	" \x01(\x03R\x04seen\x12\x19\n" +
+	"\bneed_key\x18\v \x01(\tR\aneedKey\"J\n" +
 	"\fAlertCleared\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x12\n" +

@@ -18,7 +18,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
@@ -471,7 +470,7 @@ const sessionTestHost = "orrery-host"
 const notifyEndpoint = "https://push.example/synthetic-notify"
 
 // notifyInbox is the alert inbox the notice tests route to: a real alertinbox.Inbox on the test's store, over the
-// client inbox's fakes and a relay that accepts every publish. Its pages are the inapp hub, and its timers never fire.
+// client inbox's fakes and a relay that accepts every publish. Its timers never fire.
 type notifyInbox struct {
 	inbox *alertinbox.Inbox
 	relay *alertinboxtest.Relay
@@ -504,7 +503,7 @@ func newNotifyInbox(t *testing.T, s *store.Store, now func() time.Time) notifyIn
 	relay.SetSubscriptions([]push.Subscription{{Endpoint: notifyEndpoint}})
 	inbox := alertinbox.New(alertinbox.Config{
 		Host: sessionTestHost, Registry: clientinboxtest.NewRegistry(), Queue: clientinboxtest.NewQueue(),
-		Users: &clientinboxtest.Users{}, Store: s, Relay: relay, Pages: inapp.NewHub(), Now: now,
+		Users: &clientinboxtest.Users{}, Store: s, Relay: relay, Now: now,
 		After: storeBoundNeverFires, Logger: slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(inbox.Close)

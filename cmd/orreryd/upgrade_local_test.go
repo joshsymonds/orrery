@@ -223,7 +223,7 @@ func startUpgradeController(
 	reportHeartbeat(t, keeper, upgradeHost)
 	c.stopNode = runAgentOn(t, keeper, upgradeHost, agent)
 	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper}
-	host, err := startSessions(t.Context(), opts, upgradeHost, st, &recordingRouter{}, nil,
+	host, err := startSessions(t.Context(), opts, upgradeHost, st, &recordingRouter{},
 		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)

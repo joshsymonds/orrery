@@ -1,0 +1,196 @@
+
+host-capacityò
+grantseq"Who decides when a gate starts0:
+seqBèWho decides when a gate starts@bb19c673f11d3f11fa90807d50c57eb53928f4d040db32f2d066c878ace32108"@cb6dca85186a1c1a86dbc3019f412646f43840b6c418c59b2b2a5ed7f69fb4ec*@cb6dca85186a1c1a86dbc3019f412646f43840b6c418c59b2b2a5ed7f69fb4ecJM
+old.each%a capture for every brief of a commit Bevidence-shared-capturesJP
+one-one capture for a commit; its briefs share it Bevidence-shared-capturesJ@
+ask'ask for a grant: command, project, kind Bhost-admissionJ?
+cost%what did this command cost last time? Bhost-admissionJO
+read5every 5 s: pressure, free memory, each runâ€™s memory Bhost-admissionJ5
+old.capa seat is free: start it Bhost-admissionJ,
+admitit fits: start it Bhost-admissionJ>
+exit$on exit: CPU-seconds and peak memory Bhost-admissionJX
+wake8nothing started for a while: wake a model with the board Badmission-queue-wakeJZ
+refuse *&a request refused, or a count of tries2&checked: not seen in the captured runsó
+burstfault"$28 gates ask at once on an idle host0:
+faultBî$28 gates ask at once on an idle host@06c03d67c197a1fedc7fe342d3abae5f55f907bd3a1be29876dafd8e4f67a576"@1b57bb437c746129bac9330c1cccbfc82bd2d0a0f93845383871f63ab0efcc76*@1b57bb437c746129bac9330c1cccbfc82bd2d0a0f93845383871f63ab0efcc76J"
+f.burst28 gates ask together J1
+old.allall 28 start at once Bhost-admissionJ7
+old.oommemory runs out; gates die Bhost-admissionJ?
+ask.wait!each waits its turn, and says why Bhost-admissionJ"
+adm.14 start Bhost-admissionJ6
+adm.2more, as their memory shows Bhost-admissionJ*
+adm.3a few at a time Bhost-admissionJ&
+adm.4all 28 done Bhost-admissionJ=
+mem.riserises with each run that starts Bhost-admissionJ5
+mem.flatnever past what is free Bhost-admissionJH
+wake(no start for a while: it reads the board Badmission-queue-wakeÙ
+poolscli",What â€œorrery poolsâ€ prints, with a queue0:
+cliBö,What â€œorrery poolsâ€ prints, with a queue@5ce20c450f0701e7adf758b97d01b254dad95402693e803401a19791baab2db0"@b862bb845036b20a9e013cb04abcd51dbda27b92c64d2a757cab3b55ceb8e23a*@b862bb845036b20a9e013cb04abcd51dbda27b92c64d2a757cab3b55ceb8e23aJ%
+gategate on vermissian (cap 64) JY
+host?host: pressure 0.0 Â· 41.2 GB free Â· gates use 12% cpu, 6.3 GB Bhost-admissionJ=
+gate.11gate-1 admitted granted â€¦ just check-changed 1m J
+gate.2gate-2 awake free J#
+wait	waiting 2 Bhost-admissionJV
+wait.1:go test ./internal/grants expects 2.1 GB, 41 s 12 s memory Bhost-admissionJH
+wait.2,just web-check not measured yet 3 s settling Bhost-admissionJr
+refusedrefused: over the limit * a refusal. A request only waits.2*checked: the word is in no captured output·
+costschema""What the store keeps for each gate0:
+schemaBì"What the store keeps for each gate@8cd0484041f11c94e6672f190faf8868a02d665e4e361527f69a48701806d6de"@06a0b506cc5ed4ac64368fb12ed7451847ad6654dfa5aa921f0fd5fceb8bdcd1*@06a0b506cc5ed4ac64368fb12ed7451847ad6654dfa5aa921f0fd5fceb8bdcd1J 
+captable evidence_captures J*
+cap.colsid, epic, commit, argv, exit JR
+	cap.share)shared_by the briefs this capture answers Bevidence-shared-capturesJ5
+cap.costcpu_seconds, peak_bytes Bhost-admissionJ 
+nodetable epic_node_checks J6
+	node.costcpu_seconds, peak_bytes Bhost-admissionJ
+steptable step_checks J6
+	step.costcpu_seconds, peak_bytes Bhost-admission•
+sliceconfig"The slice gates run in0:
+configBàThe slice gates run in@a3802fff585fb877087dcb15dfb89e4ce2b925d434b028bf00a603d740055c4c"@fdc031db20a5d8b57feebbd1257644c44b8c377954072f41e881763f9119c509*@fdc031db20a5d8b57feebbd1257644c44b8c377954072f41e881763f9119c509J
+app	app.slice J)
+app.conveach conversationâ€™s scope J0
+gatesapp-orrerygates.slice Bhost-admissionJ)
+gates.wCPUWeight=20 Bhost-admissionJx
+capMemoryMax=48G *6a fixed cap or headroom. Memory is read, not reserved.2(checked: the word is in no captured unitJ%
+runsystemd-run --user --scope \ J>
+	run.slice--slice app-orrerygates.slice \ Bhost-admissionÅ
+listapi"What the Pools service answers0:
+apiBèWhat the Pools service answers@6c5265bbc427fdf89bff0ae101f6a3035184607c85cb965fd9286ea2592f72b4"@bb9a18b5bc95d7bfd9a2f84ecf856cac9d67a9e600629c175e2d117976dc2d65*@bb9a18b5bc95d7bfd9a2f84ecf856cac9d67a9e600629c175e2d117976dc2d65J*
+req!POST /orrery.engine.v1.Pools/List JI
+pool?{ "pools": [ { "name": "gate", "host": "vermissian", "cap": 64, Jg
+stateL"host_state": { "pressure": 0.0, "mem_available": 44237, "gate_cpu": 0.12 }, Bhost-admissionJX
+waiting;"waiting": [ { "argv": ["go", "test", "./internal/grants"], Bhost-admissionJh
+waiting.whyG"expected_peak": 2254857830, "waited": "12s", "why": "MEMORY" } ] } ] } Bhost-admissionQgrantask"-A request waits its turn and is never refused*R32host-admissionSgrantask"/A gate starts when its hostâ€™s memory holds it*R32host-admissionVgrantold.each"#A commit is built once for evidence*R12evidence-shared-captures[burstold.all"3Never all at once: a few, then more as memory shows*R32host-admissionLburstwake"!A stall wakes a model, not a rule*R12admission-queue-wake_poolshost":Each waiting request says what it expects and why it waits*R42host-admissionCcostcap.cost"Every gateâ€™s cost is kept*R12host-admissionYslicegates"3All gates together weigh less than one conversation*R52host-admissionM	liststate"(The service says the same as the command*R42host-admission"8
+c1 *(bfe271681d3f045b8f110c648fd9f57011f01b960€Ö­Ø"R
+c2evidence-shared-captures *(608ff6eb8a197a8b38a0f98d0022a649cb6b34dc0€Ö­Ø"R
+c3evidence-shared-captures *(f253d7fcbdd505b403c97a176352a0303ab850250€ù²Ø"H
+c4host-admission *(7b45093f5a9d61ef94dd175e7b6d440f0026db120€ù²Ø"H
+c5host-admission *(8968b4127a238a543e719605bb13912b497bad440€ù²Ø"H
+c6host-admission *(9ec00e2ee9a98942cf63c2cfa386903fbe46cc300€ù²Ø"N
+c7admission-queue-wake *(84ef880988335150b6afd900148fb3ff68e6e26b0€œ¸Ø*R
+c2grant$
+old.eachevidence-shared-captures
+oneevidence-shared-captures*1
+c2cost%
+	cap.shareevidence-shared-captures*R
+c3grant$
+old.eachevidence-shared-captures
+oneevidence-shared-captures*1
+c3cost%
+	cap.shareevidence-shared-captures*ž
+c4grant
+askhost-admission
+costhost-admission
+readhost-admission
+old.caphost-admission
+admithost-admission
+exithost-admission*ù
+c4burst
+old.allhost-admission
+old.oomhost-admission
+ask.waithost-admission
+adm.1host-admission
+adm.2host-admission
+adm.3host-admission
+adm.4host-admission
+mem.risehost-admission
+mem.flathost-admission*o
+c4pools
+hosthost-admission
+waithost-admission
+wait.1host-admission
+wait.2host-admission*`
+c4cost
+cap.costhost-admission
+	node.costhost-admission
+	step.costhost-admission*\
+c4slice
+gateshost-admission
+gates.whost-admission
+	run.slicehost-admission*]
+c4list
+statehost-admission
+waitinghost-admission
+waiting.whyhost-admission*ž
+c5grant
+askhost-admission
+costhost-admission
+readhost-admission
+old.caphost-admission
+admithost-admission
+exithost-admission*ù
+c5burst
+old.allhost-admission
+old.oomhost-admission
+ask.waithost-admission
+adm.1host-admission
+adm.2host-admission
+adm.3host-admission
+adm.4host-admission
+mem.risehost-admission
+mem.flathost-admission*o
+c5pools
+hosthost-admission
+waithost-admission
+wait.1host-admission
+wait.2host-admission*`
+c5cost
+cap.costhost-admission
+	node.costhost-admission
+	step.costhost-admission*\
+c5slice
+gateshost-admission
+gates.whost-admission
+	run.slicehost-admission*]
+c5list
+statehost-admission
+waitinghost-admission
+waiting.whyhost-admission*ž
+c6grant
+askhost-admission
+costhost-admission
+readhost-admission
+old.caphost-admission
+admithost-admission
+exithost-admission*ù
+c6burst
+old.allhost-admission
+old.oomhost-admission
+ask.waithost-admission
+adm.1host-admission
+adm.2host-admission
+adm.3host-admission
+adm.4host-admission
+mem.risehost-admission
+mem.flathost-admission*o
+c6pools
+hosthost-admission
+waithost-admission
+wait.1host-admission
+wait.2host-admission*`
+c6cost
+cap.costhost-admission
+	node.costhost-admission
+	step.costhost-admission*\
+c6slice
+gateshost-admission
+gates.whost-admission
+	run.slicehost-admission*]
+c6list
+statehost-admission
+waitinghost-admission
+waiting.whyhost-admission*)
+c7grant
+wakeadmission-queue-wake*)
+c7burst
+wakeadmission-queue-wake2c62c52c62c32c62c72c62c62c62	c6:y
+evidence-shared-capturesgrant*make one capture serve a commitâ€™s briefs"*made one capture serve a commitâ€™s briefs:i
+host-admissiongrant&ask for a grant, and started what fits"(asked for a grant, and started what fits:a
+admission-queue-wakegrant wake a model when nothing starts" woke a model when nothing starts:i
+host-admissionburst&start a few at a time, as memory shows"(started a few at a time, as memory shows:b
+admission-queue-wakeburst!have a model read a stalled board" had a model read a stalled board:m
+host-admissionpools(list what waits, what it expects and why"*listed what waits, what it expects and why:l
+evidence-shared-capturescost#record which briefs share a capture"%recorded which briefs share a capture:f
+host-admissioncost&keep each gateâ€™s CPU and peak memory"&kept each gateâ€™s CPU and peak memory:]
+host-admissionslice!put every gate in one light slice"!put every gate in one light slice:d
+host-admissionlist$add the hostâ€™s state and the queue"&added the hostâ€™s state and the queue

@@ -1,0 +1,366 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+// SheetFamily is what a sheet's artifact is: a shape to capture, a number to measure, or a scenario to run.
+enum SheetFamily {
+  // The family is not set. No sheet has this family.
+  SHEET_FAMILY_UNSPECIFIED = 0;
+
+  // A shape to capture: a web page, a phone screen, command output, a call sequence and the like.
+  SHEET_FAMILY_SHAPE = 1;
+
+  // A number to measure, on one axis.
+  SHEET_FAMILY_MEASURE = 2;
+
+  // A scenario to run, and the timeline it makes.
+  SHEET_FAMILY_SCENARIO = 3;
+}
+
+// RegionDisposition is what happens to a region over the design's epics.
+enum RegionDisposition {
+  // The disposition is not set. No region has it.
+  REGION_DISPOSITION_UNSPECIFIED = 0;
+
+  // The region is there before the first epic and after the last; no epic changes it.
+  REGION_DISPOSITION_STAYS = 1;
+
+  // The region is there before the first epic, and an epic removes it.
+  REGION_DISPOSITION_GOES = 2;
+
+  // The region is not there before the first epic, and an epic adds it.
+  REGION_DISPOSITION_COMES = 3;
+
+  // The region differs between captures, so no epic is credited with it.
+  REGION_DISPOSITION_VARIES = 4;
+
+  // The region will not be built. Its why and how it is checked, or that nothing checks it, are set.
+  REGION_DISPOSITION_WONT_BUILD = 5;
+}
+
+// CaptureKind is why a capture was taken.
+enum CaptureKind {
+  // The kind is not set. No capture has it.
+  CAPTURE_KIND_UNSPECIFIED = 0;
+
+  // The first capture of a design's series, before any epic.
+  CAPTURE_KIND_BASE = 1;
+
+  // A batch of an epic that passed.
+  CAPTURE_KIND_BATCH = 2;
+
+  // An epic's landing.
+  CAPTURE_KIND_LANDING = 3;
+
+  // A release candidate, taken before it ships.
+  CAPTURE_KIND_CANDIDATE = 4;
+
+  // A capture taken after a release has shipped.
+  CAPTURE_KIND_POST_RELEASE = 5;
+
+  // A batch that passed and kept no capture, so the series has a gap at it.
+  CAPTURE_KIND_GAP = 6;
+
+  // A capture taken a new way: the capture command changed, so earlier steps do not compare with it.
+  CAPTURE_KIND_RECUT = 7;
+}
+
+// VerdictOutcome is a judge's ruling on a pin at a capture.
+enum VerdictOutcome {
+  // The outcome is not set. No verdict has it.
+  VERDICT_OUTCOME_UNSPECIFIED = 0;
+
+  // The judge found the pin true at the capture.
+  VERDICT_OUTCOME_HOLDS = 1;
+
+  // The judge found the pin false at the capture.
+  VERDICT_OUTCOME_FAILS = 2;
+
+  // The judge could not tell whether the pin held at the capture.
+  VERDICT_OUTCOME_UNDETERMINED = 3;
+}
+
+// CaptureRef names the artifact a sheet is captured as, and what its capture needs.
+message CaptureRef {
+  // The artifact kind the capture produces, such as a page's picture or a command's output.
+  string artifact_kind = 1;
+
+  // The harness paths the capture needs, relative to the repository.
+  repeated string harness_paths = 2;
+
+  // The argv of this sheet's own capture. Empty means the artifact kind's own command.
+  repeated string argv = 3;
+}
+
+// Sheet is one artifact on a drafting sheet, drawn or captured, with its revisions and its regions.
+message Sheet {
+  // The sheet's key, unique within its design.
+  string id = 1;
+
+  // The kind of drawing the sheet is, such as web, phone, cli, schema, world or measure.
+  string kind = 2;
+
+  // What the artifact is: a shape to capture, a number to measure, or a scenario to run.
+  SheetFamily family = 3;
+
+  // The name the sheet is known by on the drafting sheet.
+  string name = 4;
+
+  // Whether the sheet is a side effect of the work rather than something the contract asks for.
+  bool side_effect = 5;
+
+  // Whether a capture of the sheet is taken. False means the sheet is drawn only: it is never shown as built.
+  bool captured = 6;
+
+  // The capture the sheet is taken with. Unset for a drawn sheet.
+  CaptureRef capture_ref = 7;
+
+  // The sheet's revisions, numbered from 1 for the first drawn.
+  repeated Revision revisions = 8;
+
+  // The sheet's regions, each with a stable key a capture can name.
+  repeated Region regions = 9;
+}
+
+// Revision is one numbered revision of a sheet: what the drafter made it say, and the pictures and checks it passed.
+message Revision {
+  // The revision's number, from 1 for the first drawn.
+  int32 number = 1;
+
+  // The sentence that says what the sheet shows at this revision.
+  string sentence = 2;
+
+  // The hash of the artifact this revision draws.
+  string artifact_hash = 3;
+
+  // The hash of the first picture taken of this revision, before any change the judge asked for.
+  string first_picture_hash = 4;
+
+  // The hash of the final picture taken of this revision, the one that reached the owner.
+  string final_picture_hash = 5;
+
+  // What the judge found hard to read or hard to tell apart, one note each.
+  repeated JudgeNote judge_notes = 6;
+
+  // What changed from the revision before, in a sentence.
+  string what_changed = 7;
+
+  // The drafter's own check of this revision, in a sentence.
+  string self_check = 8;
+
+  // One note the judge made on a revision.
+  message JudgeNote {
+    // What the note is about, such as readability or contrast.
+    string what = 1;
+
+    // What the judge found.
+    string text = 2;
+  }
+}
+
+// Region is one stable region of a sheet: a box or a line a capture can name, and what happens to it.
+message Region {
+  // The region's key, stable across revisions and unique within its sheet.
+  string key = 1;
+
+  // Where the region stands on the sheet. Set for a sheet drawn from boxes or places; unset for one drawn from text.
+  Place place = 2;
+
+  // The target text of the region: what it reads once the design is built. Set for a sheet drawn from text.
+  string text = 3;
+
+  // What happens to the region over the design's epics.
+  RegionDisposition disposition = 4;
+
+  // Why the region won't be built. Set when the disposition is REGION_DISPOSITION_WONT_BUILD.
+  string wont_build_why = 5;
+
+  // How the region is checked when it won't be built. Empty when nothing checks it.
+  string check = 6;
+
+  // Whether nothing can check the region at all. Set when the region won't be built and no capture checks it.
+  bool unchecked = 7;
+
+  // The epics planned to change the region, by id.
+  repeated string epics = 8;
+
+  // A place on a sheet, in the sheet's own units.
+  message Place {
+    // The distance of the place's left edge from the sheet's left edge.
+    double x = 1;
+
+    // The distance of the place's top edge from the sheet's top edge.
+    double y = 2;
+
+    // The width of the place.
+    double width = 3;
+
+    // The height of the place.
+    double height = 4;
+  }
+}
+
+// BlueprintPin is one thing that must be true, placed on a region of a sheet and numbered on it.
+message BlueprintPin {
+  // The number the pin wears on its sheet, unique within its design.
+  int32 number = 1;
+
+  // The sheet the pin is on, by its id.
+  string sheet = 2;
+
+  // The region the pin is on, by its key within the sheet.
+  string region = 3;
+
+  // The words the pin says, which must be true.
+  string words = 4;
+
+  // The requirement the pin is one of, by its name.
+  string requirement = 5;
+
+  // The epic the pin is judged for, by id.
+  string epic = 6;
+
+  // The revision the pin moved at, or 0 when it has not moved since it was first drawn.
+  int32 moved_at_revision = 7;
+}
+
+// Capture is one capture in a design's series: the base, a batch or a landing, or a gap or recut in it.
+message Capture {
+  // The capture's key, unique within its design.
+  string id = 1;
+
+  // Why the capture was taken.
+  CaptureKind kind = 2;
+
+  // The epic the capture belongs to, by id. Empty for the base.
+  string epic = 3;
+
+  // The capture's place in the design's series, from 1 at the base.
+  int32 ordinal = 4;
+
+  // The commit the capture was taken at.
+  string commit = 5;
+
+  // When the capture was taken, in unix seconds.
+  int64 time = 6;
+}
+
+// Restyled marks a region whose look changed while its outline stayed, with the pictures of it before and after.
+message Restyled {
+  // The hash of the picture at the base, before the change.
+  string base_picture_hash = 1;
+
+  // The hash of the picture at the tip, after the change.
+  string tip_picture_hash = 2;
+}
+
+// Diff gives, for one capture of one sheet, the regions that changed and which epics' base-to-tip diffs touched them.
+message Diff {
+  // The capture the diff is taken at, by its id.
+  string capture = 1;
+
+  // The sheet whose regions changed, by its id.
+  string sheet = 2;
+
+  // The regions that changed, one entry for each.
+  repeated Change changes = 3;
+
+  // One region that changed.
+  message Change {
+    // The changed region's key within the sheet.
+    string region = 1;
+
+    // The epics whose base-to-tip diffs touched the region, by id, in the order they were planned.
+    repeated string epics = 2;
+
+    // Whether the release merged the changes of the epics that touched the region.
+    bool merged = 3;
+
+    // Set when the region's look changed while its outline stayed.
+    Restyled restyled = 4;
+  }
+}
+
+// Verdict is a judge's ruling on one pin at one capture, with what the judge found.
+message Verdict {
+  // The pin judged, by its number.
+  int32 pin = 1;
+
+  // The capture the pin was judged at, by its id.
+  string capture = 2;
+
+  // Whether the pin holds, fails, or could not be told at the capture.
+  VerdictOutcome outcome = 3;
+
+  // What the judge found, one finding for each claim it checked.
+  repeated Finding findings = 4;
+
+  // One claim a judge checked, with what it observed.
+  message Finding {
+    // The claim the judge checked.
+    string claim = 1;
+
+    // What the judge observed for the claim.
+    string observed = 2;
+
+    // Whether the finding bears on the verdict.
+    bool material = 3;
+  }
+}
+
+// LandingSentence is what one epic does to one sheet: what it will do, and what it did once it landed.
+message LandingSentence {
+  // The epic, by id.
+  string epic = 1;
+
+  // The sheet the epic changes, by id.
+  string sheet = 2;
+
+  // What the epic will do to the sheet, said before it lands.
+  string will = 3;
+
+  // What the epic did to the sheet, said from the landing's diff once it has landed.
+  string did = 4;
+}
+
+// Stray names a change made outside the contract and the epic that made it.
+message Stray {
+  // What changed outside the contract.
+  string what = 1;
+
+  // The epic that made the change, by id.
+  string epic = 2;
+
+  // Whether the epic's planner raised the change to the owner.
+  bool raised_to_owner = 3;
+
+  // The planner's reason for raising the change, or for not raising it.
+  string planner_reason = 4;
+}
+
+// BlueprintRecord is a design's blueprints: its sheets, pins, captures, diffs, verdicts, landing sentences and strays.
+message BlueprintRecord {
+  // The design, by id.
+  string design = 1;
+
+  // The design's sheets.
+  repeated Sheet sheets = 2;
+
+  // The design's pins.
+  repeated BlueprintPin pins = 3;
+
+  // The design's captures, in the order they were taken.
+  repeated Capture captures = 4;
+
+  // The design's diffs, one for each capture of each sheet that changed.
+  repeated Diff diffs = 5;
+
+  // The judges' verdicts on the design's pins.
+  repeated Verdict verdicts = 6;
+
+  // What each epic will do to each sheet, and what it did.
+  repeated LandingSentence landing_sentences = 7;
+
+  // The changes made outside the contract.
+  repeated Stray strays = 8;
+}

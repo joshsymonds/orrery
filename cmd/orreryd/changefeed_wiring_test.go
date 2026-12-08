@@ -47,7 +47,7 @@ func TestOrrerydStreamFeedRelaysAppendedSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store path: %v", err)
 	}
-	host, socket := startNoticesHost(t, st, getenv, nil, nil)
+	host, socket := startSessionsHost(t, st, getenv, nil)
 
 	stream, err := changeFeedWiringClient(t, socket).Watch(ctx, connect.NewRequest(&enginev1.ChangesWatchRequest{}))
 	if err != nil {

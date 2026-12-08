@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -172,7 +173,23 @@ type stepWatch struct {
 	pending   bool                // a trip was returned and its apply has not come yet
 	retryAt   time.Time           // after a failed monitor call, no trip is due before it
 	retryWait time.Duration       // the wait the latest failed call set; zero once a call gives a verdict
+	hold      *holderWatch        // the attach wait of the step's holder while it withholds its answer; nil otherwise
 	lines     []watchLine
+}
+
+// holderWatch is the attach wait of a re-adopted step's holder while it lasts: since is the wait's start, as the holder's
+// follow reports it, and spans is the number of silent spans of watchSilence from since whose wake is stored.
+type holderWatch struct {
+	since time.Time
+	spans int
+}
+
+// holderSpan is a silent span of a holder's attach wait that a clock reading has passed and whose wake is not stored yet:
+// the wait's start, the span's number from one, and the moment the span ends.
+type holderSpan struct {
+	since time.Time
+	spans int
+	due   time.Time
 }
 
 // newStepWatch returns the watch for a step that started at start, whose monitor is asked about overtime at each limit of
@@ -184,14 +201,15 @@ func newStepWatch(start time.Time, limit time.Duration) *stepWatch {
 }
 
 // advance credits the time since the last reading to the counters. Model time runs only while a turn runs
-// with no main-conversation tool call open; turn time runs for the whole turn.
+// with no main-conversation tool call open; turn time runs for the whole turn. While the holder's attach wait lasts, no
+// time is credited: the step is not working, and the wait counts from its own start (see holderWait).
 func (w *stepWatch) advance(at time.Time) {
 	if !at.After(w.last) {
 		return
 	}
 	elapsed := at.Sub(w.last)
 	w.last = at
-	if !w.running {
+	if !w.running || w.hold != nil {
 		return
 	}
 	w.check += elapsed
@@ -338,14 +356,14 @@ func watchCut(text string) string {
 }
 
 // due returns the backstop that has tripped at a clock reading, the highest first: overtime, tool_stuck,
-// silent, periodic. It returns false while a turn is not running, while a trip awaits its apply, and before the wait
-// a failed monitor call set has passed. A nudge that interrupted the turn leaves the other backstops running and turns
-// off the periodic one.
+// silent, periodic. It returns false while a turn is not running, while a trip awaits its apply, while the holder's
+// attach wait lasts, and before the wait a failed monitor call set has passed. A nudge that interrupted the turn leaves
+// the other backstops running and turns off the periodic one.
 func (w *stepWatch) due(at time.Time) (watchTrip, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.advance(at)
-	if w.pending || !w.running || at.Before(w.retryAt) {
+	if w.pending || !w.running || w.hold != nil || at.Before(w.retryAt) {
 		return watchTrip{}, false
 	}
 	var trip watchTrip
@@ -387,11 +405,22 @@ func (w *stepWatch) due(at time.Time) (watchTrip, bool) {
 // next returns the earliest clock reading, at or after at, at which due could return a trip if no further event came,
 // and false when none could: while no turn runs, or while a trip awaits its apply. It reads the counters due reads once
 // advance has credited the time up to at. Overtime and silence count only while no main-conversation call is open, so
-// they are due then only when they are already reached. No reading is before the wait a failed monitor call set.
+// they are due then only when they are already reached. No reading is before the wait a failed monitor call set. While
+// the holder's attach wait lasts, the only moment is the next end of a silent span of it, whether or not a turn runs (see
+// holderNext).
 func (w *stepWatch) next(at time.Time) (time.Time, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.advance(at)
+	if w.hold != nil {
+		return w.holderNext(at), true
+	}
+	return w.tripNext(at)
+}
+
+// tripNext is next for the backstops, with the watch's lock held and advance already run to at. It returns false while no
+// turn runs, or while a trip awaits its apply.
+func (w *stepWatch) tripNext(at time.Time) (time.Time, bool) {
 	if w.pending || !w.running {
 		return time.Time{}, false
 	}
@@ -648,6 +677,71 @@ func (w *stepWatch) restore(nudgeOpen, running, nudging bool) {
 	w.nudgeOpen = nudgeOpen
 	w.running = running
 	w.nudging = nudging
+}
+
+// holderWait records the attach wait of the step's holder as its follow reports it at a clock reading. A wait that starts
+// holds the watch: no trip is due and no monitor is asked until it ends (see due), and its silent spans count from its
+// start. A wait that ends counts afresh from that reading: the silence and turn time restart, and each open call's clock
+// with them. Model time is kept, since it is all the model time the step has used.
+func (w *stepWatch) holderWait(at time.Time, wait hostexec.AttachWait) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.advance(at)
+	switch {
+	case !wait.Waiting && w.hold != nil:
+		w.hold = nil
+		w.silence, w.silentAt, w.check = 0, watchSilence, 0
+		for _, call := range w.calls {
+			call.from = at
+		}
+	case wait.Waiting && (w.hold == nil || !w.hold.since.Equal(wait.Since)):
+		w.hold = &holderWatch{since: wait.Since}
+	}
+}
+
+// holderPassed returns the silent span of the holder's attach wait that a clock reading has passed and whose wake is not
+// stored yet, and false when none has. A span ends watchSilence after the wait's start, and each later one watchSilence
+// after the last. A reading that passes several spans passes the latest of them, so one wake stands for the spans passed.
+func (w *stepWatch) holderPassed(at time.Time) (holderSpan, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.hold == nil {
+		return holderSpan{}, false
+	}
+	spans := holderSpans(at, w.hold.since)
+	if spans <= w.hold.spans {
+		return holderSpan{}, false
+	}
+	return holderSpan{
+		since: w.hold.since, spans: spans, due: w.hold.since.Add(time.Duration(spans) * watchSilence),
+	}, true
+}
+
+// holderWoke records that the wake of span is stored, so the next span the holder's wait passes is the one after it.
+func (w *stepWatch) holderWoke(span holderSpan) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.hold != nil && w.hold.since.Equal(span.since) {
+		w.hold.spans = span.spans
+	}
+}
+
+// holderNext returns the moment at or after at at which the holder's attach wait next passes a silent span: the end of the next
+// span, or at when that span has already passed. The caller holds the watch's lock.
+func (w *stepWatch) holderNext(at time.Time) time.Time {
+	next := w.hold.since.Add(time.Duration(w.hold.spans+1) * watchSilence)
+	if next.Before(at) {
+		return at
+	}
+	return next
+}
+
+// holderSpans returns the whole silent spans of watchSilence from since to at, zero when at is not past since.
+func holderSpans(at, since time.Time) int {
+	if !at.After(since) {
+		return 0
+	}
+	return int(at.Sub(since) / watchSilence)
 }
 
 // seed keeps blocks, the finished blocks a re-adopted step's session stored before the restart, oldest first, as the

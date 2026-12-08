@@ -25,6 +25,7 @@ public  final class Alert extends
     title_ = "";
     body_ = "";
     block_ = "";
+    needKey_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -578,6 +579,73 @@ public  final class Alert extends
   private void clearSeen() {
 
     seen_ = 0L;
+  }
+
+  public static final int NEED_KEY_FIELD_NUMBER = 11;
+  private java.lang.String needKey_;
+  /**
+   * <pre>
+   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+   * </pre>
+   *
+   * <code>string need_key = 11 [json_name = "needKey"];</code>
+   * @return The needKey.
+   */
+  @java.lang.Override
+  public java.lang.String getNeedKey() {
+    return needKey_;
+  }
+  /**
+   * <pre>
+   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+   * </pre>
+   *
+   * <code>string need_key = 11 [json_name = "needKey"];</code>
+   * @return The bytes for needKey.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getNeedKeyBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(needKey_);
+  }
+  /**
+   * <pre>
+   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+   * </pre>
+   *
+   * <code>string need_key = 11 [json_name = "needKey"];</code>
+   * @param value The needKey to set.
+   */
+  private void setNeedKey(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    needKey_ = value;
+  }
+  /**
+   * <pre>
+   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+   * </pre>
+   *
+   * <code>string need_key = 11 [json_name = "needKey"];</code>
+   */
+  private void clearNeedKey() {
+
+    needKey_ = getDefaultInstance().getNeedKey();
+  }
+  /**
+   * <pre>
+   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+   * </pre>
+   *
+   * <code>string need_key = 11 [json_name = "needKey"];</code>
+   * @param value The bytes for needKey to set.
+   */
+  private void setNeedKeyBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    needKey_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Alert parseFrom(
@@ -1255,6 +1323,75 @@ public  final class Alert extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+     * </pre>
+     *
+     * <code>string need_key = 11 [json_name = "needKey"];</code>
+     * @return The needKey.
+     */
+    @java.lang.Override
+    public java.lang.String getNeedKey() {
+      return instance.getNeedKey();
+    }
+    /**
+     * <pre>
+     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+     * </pre>
+     *
+     * <code>string need_key = 11 [json_name = "needKey"];</code>
+     * @return The bytes for needKey.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getNeedKeyBytes() {
+      return instance.getNeedKeyBytes();
+    }
+    /**
+     * <pre>
+     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+     * </pre>
+     *
+     * <code>string need_key = 11 [json_name = "needKey"];</code>
+     * @param value The needKey to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNeedKey(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setNeedKey(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+     * </pre>
+     *
+     * <code>string need_key = 11 [json_name = "needKey"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearNeedKey() {
+      copyOnWrite();
+      instance.clearNeedKey();
+      return this;
+    }
+    /**
+     * <pre>
+     * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+     * </pre>
+     *
+     * <code>string need_key = 11 [json_name = "needKey"];</code>
+     * @param value The bytes for needKey to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNeedKeyBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setNeedKeyBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Alert)
   }
   @java.lang.Override
@@ -1281,10 +1418,12 @@ public  final class Alert extends
             "time_",
             "quiet_",
             "seen_",
+            "needKey_",
           };
           java.lang.String info =
-              "\u0000\n\u0000\u0000\u0001\n\n\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0002\b\u0002\t\u0007\n\u0002";
+              "\u0000\u000b\u0000\u0000\u0001\u000b\u000b\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0002\b\u0002\t\u0007\n\u0002" +
+              "\u000b\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

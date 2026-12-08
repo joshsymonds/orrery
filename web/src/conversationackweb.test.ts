@@ -115,6 +115,9 @@ function fakeClock() {
         timers.set(id, { at: now + ms, fn });
         return id;
       },
+      clearTimeout(handle: unknown): void {
+        timers.delete(handle as number);
+      },
     },
     pending: () => timers.size,
     advance(ms: number) {

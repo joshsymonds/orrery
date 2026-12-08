@@ -156,6 +156,44 @@ public  final class EpicQuestionChoice extends
 
   }
 
+  public static final int REVERSIBLE_FIELD_NUMBER = 3;
+  private boolean reversible_;
+  /**
+   * <pre>
+   * Whether the choice can be undone once it is taken.
+   * </pre>
+   *
+   * <code>bool reversible = 3 [json_name = "reversible"];</code>
+   * @return The reversible.
+   */
+  @java.lang.Override
+  public boolean getReversible() {
+    return reversible_;
+  }
+  /**
+   * <pre>
+   * Whether the choice can be undone once it is taken.
+   * </pre>
+   *
+   * <code>bool reversible = 3 [json_name = "reversible"];</code>
+   * @param value The reversible to set.
+   */
+  private void setReversible(boolean value) {
+    
+    reversible_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the choice can be undone once it is taken.
+   * </pre>
+   *
+   * <code>bool reversible = 3 [json_name = "reversible"];</code>
+   */
+  private void clearReversible() {
+
+    reversible_ = false;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestionChoice parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -395,6 +433,46 @@ public  final class EpicQuestionChoice extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Whether the choice can be undone once it is taken.
+     * </pre>
+     *
+     * <code>bool reversible = 3 [json_name = "reversible"];</code>
+     * @return The reversible.
+     */
+    @java.lang.Override
+    public boolean getReversible() {
+      return instance.getReversible();
+    }
+    /**
+     * <pre>
+     * Whether the choice can be undone once it is taken.
+     * </pre>
+     *
+     * <code>bool reversible = 3 [json_name = "reversible"];</code>
+     * @param value The reversible to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReversible(boolean value) {
+      copyOnWrite();
+      instance.setReversible(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the choice can be undone once it is taken.
+     * </pre>
+     *
+     * <code>bool reversible = 3 [json_name = "reversible"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReversible() {
+      copyOnWrite();
+      instance.clearReversible();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EpicQuestionChoice)
   }
   @java.lang.Override
@@ -413,10 +491,11 @@ public  final class EpicQuestionChoice extends
           java.lang.Object[] objects = new java.lang.Object[] {
             "id_",
             "does_",
+            "reversible_",
           };
           java.lang.String info =
-              "\u0000\u0002\u0000\u0000\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "";
+              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

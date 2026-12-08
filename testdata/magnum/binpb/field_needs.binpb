@@ -1,0 +1,218 @@
+
+¾
+d8cfd49aAndroid bugs and the host fleet"kA conversation that began by diagnosing Android bugs and now steers the work on how hosts report to Orrery.*mars8
+BultravioletJ	ôÿÿÿÿÿÿÿÿ
+Õ
+af02aac3"An event-driven protocol for hosts"„A conversation designing an event protocol between hosts and the controller, so a dropped connection canâ€™t leave them disagreeing.*mercury8BultravioletJ
+ù
+00e75975!Host capacity and the stall fixes" A conversation that shaped the host capacity contracts, so many epics can start at once without overloading a machine. It also landed three stall fixes on main.*jupiter8BultravioletJşÿÿÿÿÿÿÿÿ
+‡
+7c0c46d4(Claude Code usage dashboard and accounts"ŸA conversation about seeing Claude usage per account. It designs a usage dashboard and steers round 9, which shows which account each conversation spends from.*sulphur8B
+vermissianJòÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ
+ü
+90a9dad7+Auditing the engine against CLAUDE.md rules"›A conversation that checks the engine against the principles in CLAUDE.md and turns each breach into an epic. All 6 epics of its second round are released.*saturn8B
+vermissianJøÿÿÿÿÿÿÿÿ
+Ù
+55642ea1$Usability tweaks and round 8 wrap-up"‰A conversation for small usability fixes that also finished round 8â€™s server work. Still open: whether gate boxes run on spot machines.*venus8B
+vermissianJ
+
+Í
+9690a70c)Inbox clarity and Vermissianâ€™s CPU load"zA conversation that made the inbox stop reordering itself and cut the CPU Orrery used on vermissian. Its one epic shipped.*fire8B
+vermissianJ
+ü
+d2d313db$Moving the controller to ultraviolet"£A conversation that moved Orreryâ€™s controller to ultraviolet and made every machine a host in its own right. It is now shaping how every stepâ€™s output is kept.*ceres8B
+vermissianJòÿÿÿÿÿÿÿÿ
+Ú
+2b205aae%Host meters and the round 11 redesign"€A conversation that found why host meters fail on conversation pages, and is now drawing the round 11 redesign of the interface.*water8B
+vermissianJÿÿÿÿÿÿÿÿÿ	
+õ
+712d8a34%Dismissing toasts that need no action"¢A conversation to remove notices that ask nothing of you: the move toasts and the quiet last-heard state. It couldnâ€™t start because vermissian didnâ€™t respond.*neptune8B
+vermissianJ
+ø
+
+hosts-push Hosts push their state to Orrery"ŠHosts report their conversations and status to Orrery on their own, so a silent host shows when it was last heard and nothing waits on it.2tower@24,30,34 arrowUp@24,7,148J	÷ÿÿÿÿÿÿÿÿZd8cfd49a
+•
+host-protocol#Hosts and Orrery speak one protocol"‰Defines the one protocol hosts and the controller use: a host reports its state and takes work from an inbox, so nothing waits on a host.2link@24,24,448B
+vermissianJ÷ÿÿÿÿÿÿÿÿR
+hosts-pushbhost-restart-interruptsh
+—
+host-pane-work(Pane calls go through the hostâ€™s inbox"}Routes calls to a remote pane through its hostâ€™s inbox, so a message to an offline host waits there and is delivered later.2 tray@24,31,34 arrowDown@24,11,178B
+vermissianJ÷ÿÿÿÿÿÿÿÿR
+hosts-pushbhost-protocolh
+°
+host-engine-work+Engine work runs through the hostâ€™s inbox"~Runs the engineâ€™s work on a host through that hostâ€™s inbox, which removes the controllerâ€™s last direct calls into hosts.22doorway@24,29,36 sealbar@24,29,36 arrowUp@24,11,208B
+vermissianJóÿÿÿÿÿÿÿÿR
+hosts-pushbhost-pane-workh
+—
+hosts-offline-web"The web says when hosts were heard"sThe web app shows when each host was last heard from, marks it offline after 1 minute, and shows its inbox filling.2window@24,24,44 moon@24,28,158B
+vermissianJ÷ÿÿÿÿÿÿÿÿR
+hosts-pushbhost-protocolbhost-pane-workh
+
+hosts-offline-android"Android says when hosts were heard"wThe Android app shows when each host was last heard from, marks it offline after 1 minute, and shows its inbox filling.2phone@24,24,44 moon@24,25,138B
+vermissianJûÿÿÿÿÿÿÿÿR
+hosts-pushbhost-protocolbhost-pane-workh
+ 
+host-restart-interrupts&A host restart interrupts, never fails"ŒWhen a host restarts or a process is lost, its conversation is marked interrupted and resumes on its own, where before it was marked failed.2!ouroboros@24,24,42 bars2@24,24,158B
+vermissianJ÷ÿÿÿÿÿÿÿÿR
+hosts-pushh
+æ
+gates-and-updates)Task gates and one-at-a-time host updates"zTwo fixes: a taskâ€™s gate checks only what the task changed, and a host settles one Orrery update before taking the next.2gate@24,24,448J÷ÿÿÿÿÿÿÿÿZd8cfd49a
+ö
+gate-task-base%A taskâ€™s gate checks its own change"lRuns a taskâ€™s gate against the commit the task started from, so the gate judges only that taskâ€™s change.2gate@24,29,34 delta@24,7,138B
+vermissianJ	÷ÿÿÿÿÿÿÿÿRgates-and-updatesh
+‡
+host-update-settle!Host updates settle one at a time"mMakes a host run one Orrery install at a time and finish each update it is given, so updates canâ€™t collide.2"towerO@24,25,42 arrowDown@24,28,178B
+vermissianJÿÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿRgates-and-updatesh
+ø
+
+fleet-skew'One stale host never freezes the engine"wAfter one stale host blocked every epic for 40 minutes on Dec 1, this stops any single host from holding up the engine.2+tower@9,21,19 tower@24,29,19 tower@39,21,198J÷ÿÿÿÿÿÿÿÿZd8cfd49a
+÷
+fleet-skew-engine$No epic waits on anotherâ€™s machine"}Moves the work an epic needs from a host off the engineâ€™s main pass, so a host that doesnâ€™t answer delays only that epic.2furnace@24,24,448
+B
+vermissianJ÷ÿÿÿÿÿÿÿÿR
+fleet-skewh
+û
+fleet-eventsHosts and Orrery talk by events"ˆA protocol in which hosts and the controller exchange events, so a lost connection delays delivery but never leaves the two disagreeing.2+tower@8,28,17 spark@24,20,19 tower@40,28,178JZaf02aac3
+ï
+host-capacityMany epics never crush a host"ŒLets many epics start at once without overloading a machine: evidence builds each commit once, and heavy work waits until the host has room.2flask@24,24,44 wave@24,33,218JZ00e75975
+„
+evidence-shared-captures%Evidence builds each commit only once"zBuilds each commit once for evidence and lets briefs share the capture, while each brief is still judged on its own tests.2lens@24,24,42 one@20.5,20.5,148B
+vermissianJRhost-capacityh
+€
+admission-queue-wakeA stuck queue wakes a model"vWhen queued heavy work stops draining, a short-lived model reads the board and the engine carries out what it decides.2bell@24,19,32 dots3@24,43,178B
+vermissianJRhost-capacitybhost-admissionh
+š
+host-admission&Heavy work starts when hosts have room"|Starts heavy work only when a host has measured room for it, and records what each gate costs so the room it needs is known.2!doorway@24,27,38 balance@24,29,218B
+vermissianJRhost-capacitybevidence-shared-capturesh
+‡
+release-skew-and-gate-leaks)Releases survive skew; gates stop leaking"‹Fixes for two failures from Dec 1: a release that broke when the controller was newer than its hosts, and gate runs that left files behind.2gate@24,21,34 drop@24,42,118JZ00e75975
+ö
+accounts-round9'Round 9: account groups, pins and bands"‚Shows which LLM account each conversation spends from, by group and with billed costs, and lets you pin a directory to an account.2coins3@24,25,428Jòÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿZ7c0c46d4
+£
+accounts-pins%Account groups, billed seats and pins"“The server side of round 9: Orrery stores account groups, billed seats, directory pins and a default account, and routes each request by directory.2coin@24,31,28 pin@24,13,248B
+vermissianJ÷ÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿRaccounts-round9h
+¶
+accounts-round9-web-inbox The inbox band and accounts page"‹The webâ€™s inbox gets a band for each account group with a popover, and a page listing accounts by group with their pins and billed seats.2+window@24,24,44 coin@17,28,11 coin@31,28,118JûÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿRaccounts-round9baccounts-pinsh
+¿
+accounts-round9-web-head"The head shows machine and account"”The top of each conversation on the web shows its hostâ€™s meters and the account it spends from, and lets you pin its directory to another account.2crown@24,13,26 marks4@24,35,248JÿÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿRaccounts-round9baccounts-round9-web-inboxh
+õ
+accounts-round9-android#Account groups and bands on Android"YBrings account groups, pins, the default account and the account band to the Android app.2phone@24,24,44 coin@24,26,138JûÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿRaccounts-round9baccounts-pinsh
+î
+principles-round2The CLAUDE.md audit, round two"‰The second round of fixes from auditing the engine against CLAUDE.md: the model now decides about failing tasks, parks, gaps and reviews.2balance@24,24,448Jøÿÿÿÿÿÿÿÿ
+Z90a9dad7
+ú
+ladder-and-parks"A failing task is judged every try"}A failing task is judged again on every try: the orchestrator picks the next attempt, and only the planner can give up on it.2ladder@24,24,448B
+vermissianJüÿÿÿÿÿÿÿÿRprinciples-round2h
+£
+nothing-repo-specific$Release steps name no one repository"Release steps become one generic command kind, so Orreryâ€™s own pin, update and host switch live in its project config and not in the engine.2scrollO@24,24,44 cross@25,22,138B
+vermissianJóÿÿÿÿÿÿÿÿRprinciples-round2h
+
+gaps-and-review!Gap rounds rerun the reviews held"A gap round reruns the reviews it holds, a judge decides what counts as green, and stopping one review no longer pauses the epic.2ouroboros@24,24,44 eye@24,24,218B
+vermissianJüÿÿÿÿÿÿÿÿRprinciples-round2h
+ù
+
+task-parksOne taskâ€™s park holds only it"~A parked task holds up only itself, the planner releases it by name, and a stepâ€™s faults are reported to whatever called it.2anchor@24,24,448B
+vermissianJRprinciples-round2bladder-and-parksh
+”
+reviewers-no-repository(Default reviewers name no one repository"ŒThe engineâ€™s default reviewers stop naming any repository, and Orreryâ€™s test-cost review becomes its own reviewer in its project config.2eye@24,24,448B
+vermissianJóÿÿÿÿÿÿÿÿRprinciples-round2h
+Ê
+keep-all-output*Every stepâ€™s and callâ€™s output is kept"`Keeps the output of every step and every LLM call, so any failure can be read after it happened.2urn@24,25,428Jòÿÿÿÿÿÿÿÿ
+Zd2d313db
+Á
+usage-dashboard A dashboard of Claude Code usage"aA dashboard of Claude Code token use by project and by day, to show where a weekâ€™s budget went.2dial@24,26,448Jòÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ
+Î
+spend-per-epicWhat each finished epic cost"dShows what each finished epic cost in tokens and dollars, so expensive kinds of work can be spotted.2flask@24,24,44 coin@24,32,148J÷ÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ
+ÿ
+limit-forecast When each account hits its limit"ŒEstimates when each account will reach its limit at the current rate, so a large batch isnâ€™t started on an account that canâ€™t finish it.2 hourglass@21,26,36 spark@39,9,148Jüÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿµ
+
+hosts-push
+Hosts push	÷ÿÿÿÿÿÿÿÿ
+÷ÿÿÿÿÿÿÿÿ
+öÿÿÿÿÿÿÿÿ	öÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ	øÿÿÿÿÿÿÿÿ
+øÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ
+õÿÿÿÿÿÿÿÿ	õÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ	ùÿÿÿÿÿÿÿÿ
+ùÿÿÿÿÿÿÿÿ¼
+gates-and-updates
+Task gates÷ÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ¢
+
+fleet-skewOne stale host÷ÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ’
+fleet-eventsHosts and Orrery
+
+
+			
+ 
+host-capacity
+Many epicsÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ¹
+release-skew-and-gate-leaksReleases survive skew			
+
+
+	ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ	÷
+accounts-round9Round 9òÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿğÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿÅ
+principles-round2The CLAUDE.md auditøÿÿÿÿÿÿÿÿ
+ùÿÿÿÿÿÿÿÿ
+øÿÿÿÿÿÿÿÿ	÷ÿÿÿÿÿÿÿÿ	÷ÿÿÿÿÿÿÿÿ
+÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ
+ùÿÿÿÿÿÿÿÿ	ùÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ	öÿÿÿÿÿÿÿÿ
+öÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ¾
+keep-all-outputEvery stepâ€™sòÿÿÿÿÿÿÿÿ
+óÿÿÿÿÿÿÿÿ
+òÿÿÿÿÿÿÿÿ	ñÿÿÿÿÿÿÿÿ	ñÿÿÿÿÿÿÿÿ
+ñÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ
+óÿÿÿÿÿÿÿÿ	óÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿğÿÿÿÿÿÿÿÿ	ğÿÿÿÿÿÿÿÿ
+ğÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿÅ
+usage-dashboardA dashboardòÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿğÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿğÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿğÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿË
+spend-per-epicWhat each finished÷ÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿÊ
+limit-forecastWhen each accountüÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ¼*
+67c0c46d4+limit-forecast+spend-per-epic+usage-dashboardAccounts & spend *7c0c46d4*accounts-round9*limit-forecast*spend-per-epic*usage-dashboard2òÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿ2îÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿòÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿøÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿôÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿõÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿóÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿöÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿùÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿúÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿüÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿşÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿıÿÿÿÿÿÿÿÿÿ
+00e75975+d8cfd49a
+Host fleet *00e75975*d8cfd49a*
+fleet-skew*gates-and-updates*host-capacity*
+hosts-push*release-skew-and-gate-leaks2	ôÿÿÿÿÿÿÿÿ2
+ôÿÿÿÿÿÿÿÿ2	óÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2	õÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2
+óÿÿÿÿÿÿÿÿ2
+õÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2	òÿÿÿÿÿÿÿÿ2
+òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2	ñÿÿÿÿÿÿÿÿ2
+ñÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2	÷ÿÿÿÿÿÿÿÿ2
+÷ÿÿÿÿÿÿÿÿ2
+öÿÿÿÿÿÿÿÿ2	öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2	øÿÿÿÿÿÿÿÿ2
+øÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2	ùÿÿÿÿÿÿÿÿ2
+ùÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2	úÿÿÿÿÿÿÿÿ2
+úÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2	ûÿÿÿÿÿÿÿÿ2
+ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ2
+ıÿÿÿÿÿÿÿÿ2
+şÿÿÿÿÿÿÿÿ2
+ÿÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿ2	ıÿÿÿÿÿÿÿÿ2	şÿÿÿÿÿÿÿÿ2	ÿÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ2	üÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿ2
+üÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ2ıÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ2şÿÿÿÿÿÿÿÿ22222222222ÿÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿ2222222222222222222222222	2	2222	2
+2
+2
+2ÿÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿ222222	2222222	2
+2
+222222	2
+22Í
+90a9dad7+d2d313dbEngine upkeep *90a9dad7*d2d313db*keep-all-output*principles-round22øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2üÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ
+2ùÿÿÿÿÿÿÿÿ
+2øÿÿÿÿÿÿÿÿ	2÷ÿÿÿÿÿÿÿÿ	2÷ÿÿÿÿÿÿÿÿ
+2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ
+2ùÿÿÿÿÿÿÿÿ	2ùÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ	2öÿÿÿÿÿÿÿÿ
+2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2ûÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2÷ÿÿÿÿÿÿÿÿ2øÿÿÿÿÿÿÿÿ2ùÿÿÿÿÿÿÿÿ2úÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ
+2óÿÿÿÿÿÿÿÿ
+2òÿÿÿÿÿÿÿÿ	2ñÿÿÿÿÿÿÿÿ	2ñÿÿÿÿÿÿÿÿ
+2ñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ
+2óÿÿÿÿÿÿÿÿ	2óÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ	2ğÿÿÿÿÿÿÿÿ
+2ğÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿ2ïÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2ğÿÿÿÿÿÿÿÿ2ñÿÿÿÿÿÿÿÿ2òÿÿÿÿÿÿÿÿ2óÿÿÿÿÿÿÿÿ2ôÿÿÿÿÿÿÿÿ2öÿÿÿÿÿÿÿÿ2õÿÿÿÿÿÿÿÿã
+55642ea1+712d8a34+9690a70cInbox & notices *55642ea1*712d8a34*9690a70c2
+22
+2
+
+2	2
+22	
+22	22
+22
+2	2	2
+22		2
+	2	2
+2	2
+2	22	22
+222222222	2	222	222222222222	2	222222222222222222222222222	2	22222
+2

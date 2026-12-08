@@ -76,4 +76,19 @@ public class DesignsClient(
     ),
   )
 
+
+  /**
+   *  Begin starts every part of a proposed design in one call, or none.
+   */
+  override suspend fun begin(request: DesignsBeginRequest, headers: Headers): ResponseMessage<DesignsBeginResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Designs/Begin",
+      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsBeginRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsBeginResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

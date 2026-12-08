@@ -1,8 +1,15 @@
+import { create } from "@bufbuild/protobuf";
 import type { Client } from "@connectrpc/connect";
 
 import type { ConversationPlaces } from "./client";
 import type { DeviceStorage } from "./device";
-import type { Inbox, InboxTakeResponse } from "./gen/orrery/v1/inbox_pb";
+import {
+  type AlertAck,
+  AlertAckSchema,
+  AlertAckState,
+  type Inbox,
+  type InboxTakeResponse,
+} from "./gen/orrery/v1/inbox_pb";
 import { realClock, type SeenClock } from "./seen";
 
 // The local storage key the seq of the last inbox item the device acknowledged is kept under, beside its device id.
@@ -19,8 +26,20 @@ export const retryDelayMs = 1000;
 // The part of the inbox client the reader uses.
 export type InboxClient = Pick<Client<typeof Inbox>, "take" | "ack">;
 
-// The clock the reader times its Acks and its reopens on.
-type InboxClock = Pick<SeenClock, "setTimeout">;
+// The clock the reader times its Acks, its reopens and its retries on.
+type InboxClock = Pick<SeenClock, "setTimeout" | "clearTimeout">;
+
+// A timer the reader has set and may still cancel: handle is what the clock returned for it.
+type Timer = { handle: unknown };
+
+// InboxReader is what watchInbox returns: seen acks the alerts the owner has seen, and stop ends the reader.
+export interface InboxReader {
+  // seen acks each alert in ids as seen at at, unix seconds, in one Ack sent now. An Ack the server refuses is kept and
+  // sent again after retryDelayMs, with the seen acks made since, until the server takes one.
+  seen(ids: readonly string[], at: bigint): void;
+  // stop aborts the open Take, cancels every pending timer, and makes later seen calls send nothing.
+  stop(): void;
+}
 
 // storedAcked is the seq storage keeps as acknowledged, or 0 when it keeps none.
 function storedAcked(storage: DeviceStorage | null): bigint {
@@ -38,11 +57,11 @@ function keepAcked(storage: DeviceStorage | null, seq: bigint): void {
   }
 }
 
-// pause resolves once clock has waited ms.
-function pause(clock: InboxClock, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    clock.setTimeout(() => resolve(), ms);
-  });
+// cancel ends timer when it is still waiting.
+function cancel(clock: InboxClock, timer: Timer | undefined): void {
+  if (timer !== undefined) {
+    clock.clearTimeout(timer.handle);
+  }
 }
 
 // watchInbox takes the inbox items from inbox in sequence order and hands each one that is not a keepalive to listener.
@@ -52,23 +71,32 @@ function pause(clock: InboxClock, ms: number): Promise<void> {
 // the places it carried are dropped from places. A stream that drops or errors reopens from the acknowledged seq after
 // retryDelayMs. An Ack that fails keeps its places, and is sent again after retryDelayMs, so the items it named are
 // acknowledged by a later Ack or taken again after a drop.
+// It returns the reader that seen and stop act through: seen sends the alerts the owner has seen, and stop ends the
+// reader.
 export function watchInbox(
   inbox: InboxClient,
   storage: DeviceStorage | null,
   places: ConversationPlaces,
   listener: (response: InboxTakeResponse) => void,
   clock: InboxClock = realClock,
-): void {
+): InboxReader {
   let acked = storedAcked(storage);
-  // The newest seq taken, which the next Ack names.
+  // The newest seq taken, which the next through-Ack names.
   let taken = acked;
-  // Whether an Ack is waiting on the clock to be sent.
-  let ackWaiting = false;
+  // The timer that sends the through-Ack: the burst's window, or the wait before a refused through-Ack is sent again.
+  let ackTimer: Timer | undefined;
+  // The seen acks the server has not taken yet, and the timer that sends them again after a refusal.
+  let seenPending: AlertAck[] = [];
+  let seenTimer: Timer | undefined;
+  // The timer that opens Take again after a stream ends.
+  let reopenTimer: Timer | undefined;
+  let stopped = false;
+  const aborter = new AbortController();
 
   // flush sends one Ack through the newest seq taken, carrying the places held, unless it would name no seq past the
   // acknowledged one and carry no place.
   const flush = (): void => {
-    ackWaiting = false;
+    ackTimer = undefined;
     const through = taken;
     const carried = places.take();
     if (through <= acked && carried.length === 0) {
@@ -83,36 +111,105 @@ export function watchInbox(
         }
       },
       () => {
-        if (!ackWaiting) {
-          ackWaiting = true;
-          clock.setTimeout(flush, retryDelayMs);
+        if (ackTimer === undefined && !stopped) {
+          ackTimer = { handle: clock.setTimeout(flush, retryDelayMs) };
         }
       },
     );
   };
 
-  // waitForAck arms the one Ack of a burst, unless an Ack is waiting already.
+  // waitForAck arms the one Ack of a burst, unless an Ack is waiting already or the reader is stopped.
   const waitForAck = (): void => {
-    if (!ackWaiting) {
-      ackWaiting = true;
-      clock.setTimeout(flush, ackDelayMs);
+    if (stopped) {
+      return;
+    }
+    if (ackTimer === undefined) {
+      ackTimer = { handle: clock.setTimeout(flush, ackDelayMs) };
     }
   };
 
   // taking records that the item at seq was taken, and waits an Ack for the burst it is in.
   const taking = (seq: bigint): void => {
+    if (stopped) {
+      return;
+    }
     taken = seq;
     waitForAck();
   };
 
   places.listen(waitForAck);
 
+  // sendSeen sends every seen ack the server has not taken, in one Ack. A refused Ack keeps them and schedules their
+  // send again after retryDelayMs, unless a send is scheduled already.
+  const sendSeen = (): void => {
+    if (seenPending.length === 0) {
+      return;
+    }
+    const alerts = seenPending.slice();
+    void inbox.ack({ alerts }).then(
+      () => {
+        seenPending = seenPending.filter((ack) => !alerts.includes(ack));
+      },
+      () => {
+        if (seenTimer === undefined && !stopped) {
+          seenTimer = { handle: clock.setTimeout(retrySeen, retryDelayMs) };
+        }
+      },
+    );
+  };
+
+  // retrySeen sends the seen acks again once their retry delay has passed.
+  const retrySeen = (): void => {
+    seenTimer = undefined;
+    sendSeen();
+  };
+
+  // seen records each alert in ids as seen at at, and sends now every seen ack the server has not taken. That Ack
+  // takes the place of a retry waiting, since it carries the same acks.
+  const seen = (ids: readonly string[], at: bigint): void => {
+    if (stopped) {
+      return;
+    }
+    for (const alertId of ids) {
+      seenPending.push(create(AlertAckSchema, { alertId, state: AlertAckState.SEEN, time: at }));
+    }
+    cancel(clock, seenTimer);
+    seenTimer = undefined;
+    sendSeen();
+  };
+
+  // stop ends the reader: it aborts Take, cancels the timers that wait, and sends nothing more.
+  const stop = (): void => {
+    stopped = true;
+    aborter.abort();
+    cancel(clock, ackTimer);
+    ackTimer = undefined;
+    cancel(clock, seenTimer);
+    seenTimer = undefined;
+    cancel(clock, reopenTimer);
+    reopenTimer = undefined;
+  };
+
+  // pause resolves once the reopen timer has waited ms. stop cancels that timer, and the wait then never resolves.
+  const pause = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      reopenTimer = {
+        handle: clock.setTimeout(() => {
+          reopenTimer = undefined;
+          resolve();
+        }, ms),
+      };
+    });
+
   // take opens Take from the acknowledged seq, and opens it again from there each time the stream ends. A stream that
-  // errors ends as a drop does.
+  // errors ends as a drop does, and stop ends the stream without reopening it.
   const take = async (): Promise<void> => {
     for (;;) {
       try {
-        for await (const response of inbox.take({ after: acked })) {
+        for await (const response of inbox.take({ after: acked }, { signal: aborter.signal })) {
+          if (stopped) {
+            return;
+          }
           if (response.item.case === "none") {
             continue;
           }
@@ -120,10 +217,16 @@ export function watchInbox(
           taking(response.seq);
         }
       } catch {
-        // The stream failed, which reopens it below as a drop does.
+        // The stream failed, which reopens it below as a drop does. stop aborts it too, and that is not a failure to
+        // reopen from.
       }
-      await pause(clock, retryDelayMs);
+      if (stopped) {
+        return;
+      }
+      await pause(retryDelayMs);
     }
   };
   void take();
+
+  return { seen, stop };
 }

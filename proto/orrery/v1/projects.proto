@@ -1,0 +1,94 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+// Projects answers the project directories orrery knows, each as the card the field's switcher and minimap draw.
+service Projects {
+  // List returns every project directory with its name, path, line, description, counts, minimap and pinned account.
+  rpc List(ProjectsListRequest) returns (ProjectsListResponse);
+}
+
+// ProjectsListRequest asks for every project directory.
+message ProjectsListRequest {}
+
+// ProjectsListResponse carries every project directory.
+message ProjectsListResponse {
+  // The project directories, in name order.
+  repeated Project projects = 1;
+}
+
+// Project is one project directory as its card draws it.
+message Project {
+  // The directory's name. It addresses the directory's field.
+  string name = 1;
+
+  // The directory's path on the controller.
+  string path = 2;
+
+  // One line saying what the project is, as stored; empty when none.
+  string line = 3;
+
+  // A longer description of the project, as stored; empty when none.
+  string description = 4;
+
+  // What the directory holds, counted.
+  ProjectCounts counts = 5;
+
+  // The field's minimap: one cell for each cell a piece stands on, tinted when the cell lies in a cluster and dotted with
+  // the piece's mark.
+  repeated ProjectMinimapCell minimap = 6;
+
+  // The account the directory is pinned to, by name; empty when it is pinned to none.
+  string pinned_account = 7;
+}
+
+// ProjectCounts counts what one project directory holds.
+message ProjectCounts {
+  // The conversations the directory holds.
+  int32 conversations = 1;
+
+  // The designs the directory holds.
+  int32 designs = 2;
+
+  // The parts of the directory's designs.
+  int32 parts = 3;
+
+  // The parts building now.
+  int32 building = 4;
+
+  // The pieces that need him.
+  int32 needs_you = 5;
+}
+
+// ProjectMinimapCell is one cell of a project's minimap.
+message ProjectMinimapCell {
+  // The cell's column from the centre of the field. Odd rows sit half a cell to the right.
+  int32 column = 1;
+
+  // The cell's row from the centre of the field.
+  int32 row = 2;
+
+  // The swatch index of the cluster the cell is tinted in. Unset when the cell is in no cluster.
+  optional int32 colour = 3;
+
+  // The dot drawn on the cell. Unset when the cell has none.
+  optional ProjectDot dot = 4;
+}
+
+// ProjectDot is the dot a minimap cell carries.
+enum ProjectDot {
+  // The dot is not set. Never sent.
+  PROJECT_DOT_UNSPECIFIED = 0;
+
+  // A part that is building.
+  PROJECT_DOT_PART_BUILDING = 1;
+
+  // A part that needs him.
+  PROJECT_DOT_PART_NEEDS_YOU = 2;
+
+  // A conversation.
+  PROJECT_DOT_CONVERSATION = 3;
+
+  // A design.
+  PROJECT_DOT_DESIGN = 4;
+}

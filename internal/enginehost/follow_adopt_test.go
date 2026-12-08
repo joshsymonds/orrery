@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -184,8 +185,8 @@ func TestHolderEndMessageGoneLost(t *testing.T) {
 }
 
 // TestHolderEndMessageUnattachableStops takes a session's holder on b out of reach of its attach: the holder keeps its lock,
-// but its socket is gone. The controller's follow of the session settles UNATTACHABLE, so the holder is stopped through b,
-// as stopThenDrain stops an unattachable holder, and the session ends with no failure recorded.
+// but its wire file names another version. The controller's follow of the session settles UNATTACHABLE without attaching, so the
+// holder is stopped through b, as stopThenDrain stops an unattachable holder, and the session ends with no failure recorded.
 func TestHolderEndMessageUnattachableStops(t *testing.T) {
 	t.Parallel()
 	rig := newReattachRig(t)
@@ -207,16 +208,14 @@ func TestHolderEndMessageUnattachableStops(t *testing.T) {
 	pids := holderPids(t, dirB)
 	first.Close()
 
-	// b's agent restarts, so no tender of it stays attached to the holder. The holder then keeps its lock, but its socket is
-	// removed, so an attach to it is refused.
+	// b's agent restarts, so no tender of it stays attached to the holder. The holder then keeps its lock, and its wire file
+	// names another version, so an attach to it is refused without a retry. A holder that holds its lock and does not answer
+	// is attached again, so another wire is what settles the attach UNATTACHABLE.
 	rig.fleet.StopAgent(t, "b")
 	rig.fleet.WaitReach(t, "b", false)
-	sock, err := holder.SocketPath(dirB)
-	if err != nil {
-		t.Fatalf("socket of the holder of %s: %v", id, err)
-	}
-	if err := os.Remove(sock); err != nil {
-		t.Fatalf("remove the socket of the holder of %s: %v", id, err)
+	wire := filepath.Join(dirB, holder.WireName)
+	if err := os.WriteFile(wire, []byte("1"), 0o600); err != nil {
+		t.Fatalf("name another wire version for the holder of %s: %v", id, err)
 	}
 	rig.fleet.RestartAgent(t, "b")
 	rig.fleet.WaitReach(t, "b", true)

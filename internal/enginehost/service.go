@@ -72,7 +72,6 @@ type ServeConfig struct {
 	Attacher  AttachCommands
 	Lister    CaptureListCommands
 	Leaver    LeaveCommands
-	Notices   NoticeSource
 	Crons     CronCommands
 	Changes   *ChangeFeed
 	Contracts *Contracts
@@ -107,22 +106,21 @@ type ServeConfig struct {
 }
 
 // Serve answers the engine service on ln with commands, the steps service with steps, the epics service with epics and
-// steering, the pools service with pools, the evidence service with evidence, the notices service with notices, the
-// crons service with crons, the changes service with changes and the contracts service with contracts until ctx ends.
-// It then shuts down within shutdownWait and returns nil. A nil commands refuses every engine RPC as unavailable, a nil
-// steps refuses every step RPC as unavailable, a nil epics refuses every epic RPC as unavailable, a nil steering
-// refuses as unavailable each epic create that needs a steering session started, a nil pools refuses every Acquire as
-// unavailable, a nil evidence refuses every evidence RPC as unavailable, a nil notices refuses every notices RPC as
-// unavailable, a nil crons refuses every cron call as unavailable, a nil changes refuses every Watch as unavailable,
-// and a nil contracts refuses every Contracts RPC it serves as unavailable. The crons service answers each call for the
-// session in the Orrery-Session header, and refuses a call with no such header as InvalidArgument. With steps served,
-// the engine refuses Say, Answer, Interrupt, Stop and Resume on a step id, Decline on a headless step id, and NotNow
-// and BringBack on a headless step id, since a step is driven only through the Steps service. opts apply to each of the
-// ten handlers. Serve serves no pane sends, so the PaneSends service refuses every RPC as unavailable, no accounts, so
-// the Accounts service refuses every RPC as unavailable, no designs, so the Designs service refuses every RPC as
-// unavailable, no fleet, so the Fleet and Hosts services refuse every RPC they serve as unavailable, no failure
-// ledger, so the Failures service refuses every RPC as unavailable, and no process run store, so the Runs service
-// refuses every RPC as unavailable.
+// steering, the pools service with pools, the evidence service with evidence, the crons service with crons, the changes
+// service with changes and the contracts service with contracts until ctx ends. It then shuts down within shutdownWait
+// and returns nil. A nil commands refuses every engine RPC as unavailable, a nil steps refuses every step RPC as
+// unavailable, a nil epics refuses every epic RPC as unavailable, a nil steering refuses as unavailable each epic
+// create that needs a steering session started, a nil pools refuses every Acquire as unavailable, a nil evidence
+// refuses every evidence RPC as unavailable, a nil crons refuses every cron call as unavailable, a nil changes
+// refuses every Watch as unavailable, and a nil contracts refuses every Contracts RPC it serves as unavailable. The
+// crons service answers each call for the session in the Orrery-Session header, and refuses a call with no such header
+// as InvalidArgument. With steps served, the engine refuses Say, Answer, Interrupt, Stop and Resume on a step id,
+// Decline on a headless step id, and NotNow and BringBack on a headless step id, since a step is driven only through
+// the Steps service. opts apply to each of the nine handlers. Serve serves no pane sends, so the PaneSends service
+// refuses every RPC as unavailable, no accounts, so the Accounts service refuses every RPC as unavailable, no designs,
+// so the Designs service refuses every RPC as unavailable, no fleet, so the Fleet and Hosts services refuse every RPC
+// they serve as unavailable, no failure ledger, so the Failures service refuses every RPC as unavailable, and no
+// process run store, so the Runs service refuses every RPC as unavailable.
 func Serve(
 	ctx context.Context,
 	ln net.Listener,
@@ -132,7 +130,6 @@ func Serve(
 	steering SteeringSessions,
 	pools PoolCommands,
 	evidence EvidenceCommands,
-	notices NoticeSource,
 	crons CronCommands,
 	changes *ChangeFeed,
 	contracts *Contracts,
@@ -145,7 +142,6 @@ func Serve(
 		Steering:  steering,
 		Pools:     pools,
 		Evidence:  evidence,
-		Notices:   notices,
 		Crons:     crons,
 		Changes:   changes,
 		Contracts: contracts,
@@ -191,7 +187,6 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 			evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher,
 			lister: cfg.Lister, leaver: cfg.Leaver,
 		}, opts...)
-	noticesPath, noticesHandler := enginev1connect.NewNoticesHandler(&noticesService{notices: cfg.Notices}, opts...)
 	cronsPath, cronsHandler := enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...)
 	changesPath, changesHandler := NewChangesHandler(cfg.Changes, opts...)
 	contractsPath, contractsHandler := enginev1connect.NewContractsHandler(
@@ -211,13 +206,14 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	failuresPath, failuresHandler := enginev1connect.NewFailuresHandler(
 		&failureService{ledger: cfg.Failures, now: time.Now}, opts...)
 	runsPath, runsHandler := enginev1connect.NewRunsHandler(&runsService{runs: cfg.Runs}, opts...)
+	draftingPath, draftingHandler := enginev1connect.NewDraftingHandler(draftingStub{}, opts...)
+	straysPath, straysHandler := enginev1connect.NewStraysHandler(straysStub{}, opts...)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	mux.Handle(stepsPath, stepsHandler)
 	mux.Handle(epicsPath, epicsHandler)
 	mux.Handle(poolsPath, poolsHandler)
 	mux.Handle(evidencePath, evidenceHandler)
-	mux.Handle(noticesPath, noticesHandler)
 	mux.Handle(cronsPath, cronsHandler)
 	mux.Handle(changesPath, changesHandler)
 	mux.Handle(contractsPath, contractsHandler)
@@ -228,6 +224,8 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux.Handle(fleetPath, fleetHandler)
 	mux.Handle(failuresPath, failuresHandler)
 	mux.Handle(runsPath, runsHandler)
+	mux.Handle(draftingPath, draftingHandler)
+	mux.Handle(straysPath, straysHandler)
 	return mux
 }
 

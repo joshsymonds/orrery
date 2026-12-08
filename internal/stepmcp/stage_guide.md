@@ -37,7 +37,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 
 ## Splitting a design into contracts
 
-A design's contracts run as epics, and an epic starts from the default branch: it cannot build on another epic's work until that epic has released. So the order of a design's contracts is its critical path, and the split decides how much of it can run at once.
+A design's contracts run as epics, and an epic starts from the default branch: it cannot build on another epic's work until that epic has released. An epic whose release has landed while its checks are still read again (verifying) has released for this purpose. So the order of a design's contracts is its critical path, and the split decides how much of it can run at once.
 
 - Before you draft a design of more than one contract, list the interfaces its contracts share: wire messages and their types, store tables, exported types and signatures, file formats, and the seams a later contract's tests stand on. For each, name the contract that defines it and the contracts that use it.
 - When a later contract needs an earlier one only for those interfaces, and not for its behavior, put the interfaces in a contract of their own that ships first: schemas, generated code, types and signatures as compiling code, with no change in behavior. The contracts that use them then start after that one, and run beside the contract that fills the interfaces in.
@@ -126,7 +126,7 @@ Items and questions that name another contract of the design do not refuse this 
 The failure ledger holds the gate failures an epic did not cause, each as an item with a state: open, fixing, closed or set_aside. A Director works the ledger on the owner's delegation. No work starts from an item by itself: the Director or the owner starts it.
 
 - failure_list reads the items, most recently changed first, and takes repository to read one repository's items. failure_get reads one item with its occurrences, oldest first.
-- For each open item that no live epic covers, draft a contract for it through the ordinary stage, as this guide describes for any contract. A live epic is one that is not yet released, done or closed. An item in state fixing names the epic fixing it, and a live epic covers the item.
+- For each open item that no live epic covers, draft a contract for it through the ordinary stage, as this guide describes for any contract. A live epic is one that is not yet released, done, verifying or closed. An item in state fixing names the epic fixing it, and a live epic covers the item.
 - Mark an item fixing with failure_set: give state fixing, epic naming the epic that fixes it, words, and the maker. The epic must exist, and only fixing names one.
 - When that epic releases, mark the item closed with failure_set. When the epic closes as superseded or abandoned, mark the item open again with failure_set, since nothing fixes it.
 - Set an item aside only on the owner's word. failure_set refuses set_aside unless its maker is owner_conversation, with quote holding the owner's words, or conversation, with reason and with the design and delegation it rests on, where that delegation is one the design holds, stored by design_delegate. Without the owner's word, leave the item as it is and tell the owner.

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
-	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -71,8 +70,6 @@ type Store interface {
 	AlertPushes(ctx context.Context, alert string) ([]store.AlertPushRow, error)
 	// UnacceptedAlertPushes returns the pushes no endpoint has accepted yet.
 	UnacceptedAlertPushes(ctx context.Context) ([]store.AlertPushRow, error)
-	// NoticeHistory returns the notice history rows whose time is at or after since.
-	NoticeHistory(ctx context.Context, since int64) ([]store.NoticeHistoryRow, error)
 }
 
 // Relay sends pushes and clears to the push endpoints of the owner's subscriptions.
@@ -85,18 +82,9 @@ type Relay interface {
 	PublishClearTo(ctx context.Context, sub push.Subscription, c push.Clear) error
 }
 
-// Pages shows the alerts on the desk and in-app, and ends them when they are seen.
-type Pages interface {
-	// Show shows the notice keyed by key.
-	Show(key notice.Key, n deskstream.Notice)
-	// End ends the notice keyed by key.
-	End(key notice.Key)
-}
-
 // Config is what an Inbox is built from. Host is orreryd's orrery name, which a push names for a key without a host.
-// Registry, Queue and Users are the client inbox's devices, queue and users. Store, Relay and Pages
-// are where the alerts are kept, the pushes are sent and the alerts are shown. Now and After are the clock and the
-// timers, and Logger logs what the inbox does.
+// Registry, Queue and Users are the client inbox's devices, queue and users. Store and Relay are where the alerts are
+// kept and the pushes are sent. Now and After are the clock and the timers, and Logger logs what the inbox does.
 type Config struct {
 	Host     string
 	Registry clientinbox.Registry
@@ -104,7 +92,6 @@ type Config struct {
 	Users    clientinbox.Users
 	Store    Store
 	Relay    Relay
-	Pages    Pages
 	Now      func() time.Time
 	After    func(d time.Duration, f func()) (stop func() bool)
 	Logger   *slog.Logger
@@ -141,13 +128,10 @@ func New(cfg Config) *Inbox {
 	return in
 }
 
-// Start shows the open alerts, listens for acks and registry changes, and resumes the pushes and clears left unfinished
-// by an earlier run. A cancelled ctx does not fail it: a shutdown signal during start leaves the reads to finish, as
-// the store work of serve's other start steps does.
+// Start listens for acks and registry changes, and resumes the pushes and clears left unfinished by an earlier run. A
+// cancelled ctx does not fail it: the resume reads are not cancelled, as the store work of serve's other start steps
+// is not.
 func (in *Inbox) Start(ctx context.Context) error {
-	if err := in.showOpen(context.WithoutCancel(ctx)); err != nil {
-		return err
-	}
 	in.stopAcks = in.listenAcks(ctx)
 	in.stopRegistry = in.listenRegistry(ctx)
 	return in.resume(ctx)
