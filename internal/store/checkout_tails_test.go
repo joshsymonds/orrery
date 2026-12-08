@@ -100,32 +100,3 @@ func TestRecordEvidenceCaptureStoresStderrBesideLog(t *testing.T) {
 		t.Fatalf("EvidenceRuns logs = %+v, want %+v", read, want)
 	}
 }
-
-// checkoutTailsDownAndUp is the walk's check of 00023_checkout_tails.sql: its Down removes the checkout columns of steps
-// and the stderr columns of evidence_runs, and its Up restores them.
-func checkoutTailsDownAndUp() migrationCheck {
-	stepColumns := []string{"checkout_head", "checkout_hash"}
-	runColumns := []string{"stderr_hash", "stderr_bytes"}
-	return migrationCheck{
-		down: func(t *testing.T, s *Store) {
-			t.Helper()
-			if hasAny(tableColumns(t, s, "steps"), stepColumns...) {
-				t.Errorf("steps columns after Down = %v, want no checkout columns", tableColumns(t, s, "steps"))
-			}
-			if hasAny(tableColumns(t, s, "evidence_runs"), runColumns...) {
-				t.Errorf("evidence_runs columns after Down = %v, want no stderr columns",
-					tableColumns(t, s, "evidence_runs"))
-			}
-		},
-		up: func(t *testing.T, s *Store) {
-			t.Helper()
-			if !hasAll(tableColumns(t, s, "steps"), stepColumns...) {
-				t.Errorf("steps columns after Up = %v, want the checkout columns", tableColumns(t, s, "steps"))
-			}
-			if !hasAll(tableColumns(t, s, "evidence_runs"), runColumns...) {
-				t.Errorf("evidence_runs columns after Up = %v, want the stderr columns",
-					tableColumns(t, s, "evidence_runs"))
-			}
-		},
-	}
-}

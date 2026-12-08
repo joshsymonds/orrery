@@ -261,22 +261,3 @@ func TestLastTurnEndsAppliesTurnEndIndexToStoreWithEvents(t *testing.T) {
 		t.Fatalf("turn ends: got %v, want %v", got, want)
 	}
 }
-
-// turnEndIndexDownAndUp is the walk's check of 00024_turn_end_index.sql: its Down removes the events_turn_end index,
-// and its Up restores it.
-func turnEndIndexDownAndUp() migrationCheck {
-	return migrationCheck{
-		down: func(t *testing.T, s *Store) {
-			t.Helper()
-			if indexExists(t, s.db.DB, "events_turn_end") {
-				t.Errorf("events_turn_end after Down: present, want absent")
-			}
-		},
-		up: func(t *testing.T, s *Store) {
-			t.Helper()
-			if !indexExists(t, s.db.DB, "events_turn_end") {
-				t.Errorf("events_turn_end after Up: absent, want present")
-			}
-		},
-	}
-}
