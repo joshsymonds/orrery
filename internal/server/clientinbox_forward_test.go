@@ -77,14 +77,33 @@ func (f *fakeDevicesEngine) reported() []*enginev1.DevicesReportRequest {
 	return slices.Clone(f.reports)
 }
 
-// fakeInboxEngine is a recording orreryd Inbox. Take records its request, sends its items in order and ends. Ack
-// records its request. Each call is recorded.
+// fakeInboxEngine is a recording orreryd Inbox. Take records its request, sends its items in order and ends. List
+// records its request and answers syntheticAlerts. Ack records its request. Each call is recorded.
 type fakeInboxEngine struct {
 	enginev1connect.UnimplementedInboxHandler
 	items []*enginev1.InboxTakeResponse
 	mu    sync.Mutex
 	takes []*enginev1.InboxTakeRequest
+	lists []*enginev1.InboxListRequest
 	acks  []*enginev1.InboxAckRequest
+}
+
+// syntheticAlerts returns the two open alerts that fakeInboxEngine's List answers, in order.
+func syntheticAlerts() []*orreryv1.Alert {
+	return []*orreryv1.Alert{{Id: "synthetic-alert-a"}, {Id: "synthetic-alert-b"}}
+}
+
+// List records req and answers the fake's alerts, in order.
+func (f *fakeInboxEngine) List(
+	_ context.Context,
+	req *connect.Request[enginev1.InboxListRequest],
+) (*connect.Response[enginev1.InboxListResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lists = append(f.lists, req.Msg)
+	return connect.NewResponse(&enginev1.InboxListResponse{
+		Response: &orreryv1.InboxListResponse{Alerts: syntheticAlerts()},
+	}), nil
 }
 
 // Take records req, then sends each of the fake's items on stream.
@@ -120,6 +139,13 @@ func (f *fakeInboxEngine) taken() []*enginev1.InboxTakeRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.takes)
+}
+
+// listed returns the Inbox.List requests the fake has received, in order.
+func (f *fakeInboxEngine) listed() []*enginev1.InboxListRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.lists)
 }
 
 // acked returns the Inbox.Ack requests the fake has received, in order.
@@ -267,6 +293,38 @@ func TestDeviceInboxTakeForwarded(t *testing.T) {
 		acks[0].GetRequest().GetThrough() != 6 {
 		t.Fatalf("engine Inbox.Ack calls = %v, want one for login %q device %q through 6",
 			acks, allowedLogin, syntheticDevice)
+	}
+}
+
+// TestClientInboxListForwarded checks that Inbox.List answers the alerts the engine's List answers, in order, and that
+// it forwards the caller's login, its device and its request to the engine.
+func TestClientInboxListForwarded(t *testing.T) {
+	t.Parallel()
+	rig := newForwardRig(t)
+	inbox := orreryv1connect.NewInboxClient(rig.client, rig.url)
+
+	listReq := connect.NewRequest(&orreryv1.InboxListRequest{})
+	listReq.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
+	res, err := inbox.List(t.Context(), listReq)
+	if err != nil {
+		t.Fatalf("Inbox.List: %v", err)
+	}
+	want := syntheticAlerts()
+	got := res.Msg.GetAlerts()
+	if len(got) != len(want) {
+		t.Fatalf("Inbox.List answered %d alerts, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if !proto.Equal(got[i], want[i]) {
+			t.Fatalf("Inbox.List alert %d = %v, want %v", i, got[i], want[i])
+		}
+	}
+
+	lists := rig.inbox.listed()
+	if len(lists) != 1 || lists[0].GetLogin() != allowedLogin || lists[0].GetDevice() != syntheticDevice ||
+		lists[0].GetRequest() == nil {
+		t.Fatalf("engine Inbox.List calls = %v, want one for login %q device %q carrying its request",
+			lists, allowedLogin, syntheticDevice)
 	}
 }
 
