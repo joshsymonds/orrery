@@ -8,9 +8,10 @@ set script-interpreter := ["scripts/in-devenv", "-euo", "pipefail"]
 default:
     @just --list
 
-# Run golangci-lint.
+# Run golangci-lint. Its cgo output comes from a Go build cache private to this checkout: the shared cache's //line paths
+# name other worktrees, which fail to open once those are deleted.
 lint:
-    golangci-lint run
+    GOCACHE="$GOLANGCI_LINT_CACHE/go-build" golangci-lint run
 
 # Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
 # contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.
