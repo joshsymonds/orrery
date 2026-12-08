@@ -85,6 +85,12 @@ type FollowFeed interface {
 	Close() error
 }
 
+// AttachWaitFeed is a FollowFeed that also reports the attach wait of its follow, as hostexec.AttachWaiter describes. A
+// FollowFeed that is not one reads as attached.
+type AttachWaitFeed interface {
+	AttachWait() (hostexec.AttachWait, <-chan struct{})
+}
+
 // Config is what a Host works with. Name is the orrery name of the host, as hosts.toml names it. Keeper queues the host's
 // Work and reports its reachability and heartbeat. Clock supplies the timers the holder operations wait on. Logger
 // receives what the Host logs.

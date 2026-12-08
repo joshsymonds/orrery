@@ -541,6 +541,16 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 
 	relayAddr := relay.Addr().String()
 	root, stateDir := f.Roots[name], f.StateDirs[name]
+	loopCtx, cancel := context.WithCancel(ctx)
+	rig := &agentRig{
+		relay:       relay,
+		relayCancel: relayCancel,
+		relayServed: relayServed,
+		cancel:      cancel,
+		takeDone:    make(chan error, 1),
+		reportDone:  make(chan error, 1),
+		clock:       newFakeClock(fleetEpoch()),
+	}
 	agent, err := node.NewAgent(node.AgentConfig{
 		Holders: holderhost.NewLocal(holderhost.LocalConfig{
 			Shell:    f.opts.Shell,
@@ -552,6 +562,7 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		Roots:    []string{root},
 		Local:    hostexec.NewLocal(),
 		WakePane: f.opts.WakePane,
+		Clock:    rig.clock,
 	})
 	if err != nil {
 		tb.Fatalf("new agent %s: %v", name, err)
@@ -561,16 +572,6 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 	client := fleetv1connect.NewFleetClient(
 		&http.Client{Transport: secretTransport{base: transport}}, "http://"+relayAddr,
 	)
-	loopCtx, cancel := context.WithCancel(ctx)
-	rig := &agentRig{
-		relay:       relay,
-		relayCancel: relayCancel,
-		relayServed: relayServed,
-		cancel:      cancel,
-		takeDone:    make(chan error, 1),
-		reportDone:  make(chan error, 1),
-		clock:       newFakeClock(fleetEpoch()),
-	}
 	cfg := fleetagent.Config{
 		Host:      name,
 		Fleet:     client,
