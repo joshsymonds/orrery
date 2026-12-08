@@ -1,0 +1,2098 @@
+{
+  "design": "hosts-push",
+  "sheets": [
+    {
+      "id": "calls",
+      "kind": "seq",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "Who calls whom, to run work on a host",
+      "sideEffect": false,
+      "captured": true,
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "Who calls whom, to run work on a host",
+          "artifactHash": "bdcedba7f719f3a65bd34ebe683501cf09c6ceee9720c87ca2470e676d58327a",
+          "firstPictureHash": "7e3e4cc6962d353f8b5e43a161d0c9a5eece1a28b36986061882aed2b65502aa",
+          "finalPictureHash": "7e3e4cc6962d353f8b5e43a161d0c9a5eece1a28b36986061882aed2b65502aa",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": ""
+        }
+      ],
+      "regions": [
+        {
+          "key": "old.pane",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "host-pane-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "send keys to a pane"
+        },
+        {
+          "key": "old.ping",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "ping, every 5 s"
+        },
+        {
+          "key": "old.run",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "run this step"
+        },
+        {
+          "key": "report",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "report: my sessions and status"
+        },
+        {
+          "key": "take",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "take my work"
+        },
+        {
+          "key": "leave.pane",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-pane-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "leave: send to a pane"
+        },
+        {
+          "key": "leave.step",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "leave: launch, say, stop, git, files, gates"
+        },
+        {
+          "key": "link",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "dial the session’s link"
+        },
+        {
+          "key": "result",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol",
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "result"
+        },
+        {
+          "key": "wont.link",
+          "disposition": "REGION_DISPOSITION_WONT_BUILD",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "a session link the controller dials",
+          "check": "checked: not seen in the 4 captured runs",
+          "text": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "seq",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "quiet",
+      "kind": "fault",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "A host goes quiet, then comes back",
+      "sideEffect": false,
+      "captured": true,
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "A host goes quiet, then comes back",
+          "artifactHash": "4547d40c2aae6c5aced7cdb04c695d937ba70815a4bd123a1c8ccb1f22ed432f",
+          "firstPictureHash": "a7f3d8fe5f178390f751c18f29ff4c997bc30cc47deb1f0ad0214395175040b6",
+          "finalPictureHash": "a7f3d8fe5f178390f751c18f29ff4c997bc30cc47deb1f0ad0214395175040b6",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": ""
+        }
+      ],
+      "regions": [
+        {
+          "key": "fault.stop",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "stops answering"
+        },
+        {
+          "key": "fault.back",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "answers again"
+        },
+        {
+          "key": "host.reports",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "reports every few seconds"
+        },
+        {
+          "key": "host.return",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "reports"
+        },
+        {
+          "key": "ctl.heard",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "heard 4 s ago"
+        },
+        {
+          "key": "ctl.quiet",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "60 s unheard: quiet"
+        },
+        {
+          "key": "ctl.refuse",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "refuses work for it: “last heard 14:02”"
+        },
+        {
+          "key": "ctl.return",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "its return"
+        },
+        {
+          "key": "step.run",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "running"
+        },
+        {
+          "key": "step.cut",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-restart-interrupts"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "interrupted, not failed"
+        },
+        {
+          "key": "step.resume",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-restart-interrupts"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "picks up again"
+        },
+        {
+          "key": "rest.frozen",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "frozen: the engine waits on the host"
+        },
+        {
+          "key": "rest.moves",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "keeps moving"
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "fault",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "take",
+      "kind": "api",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "A host takes its work",
+      "sideEffect": false,
+      "captured": true,
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "A host takes its work",
+          "artifactHash": "c6d7aeb4f703ab9704bfd7142e90322b11e93685182818879313c3899d61c30c",
+          "firstPictureHash": "76206ec60d34a862e0df7ed4a050899a674a417f998626485153731cc0a5dc20",
+          "finalPictureHash": "76206ec60d34a862e0df7ed4a050899a674a417f998626485153731cc0a5dc20",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": ""
+        }
+      ],
+      "regions": [
+        {
+          "key": "req",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "POST /orrery.fleet.v1.Fleet/Take"
+        },
+        {
+          "key": "req.body",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "{ \"host\": \"ultraviolet\", \"after\": 418 }"
+        },
+        {
+          "key": "work",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "{ \"work\": ["
+        },
+        {
+          "key": "work.pane",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-pane-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "{ \"id\": 419, \"kind\": \"PANE_SEND\", \"pane\": \"%12\" },"
+        },
+        {
+          "key": "work.step",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "{ \"id\": 420, \"kind\": \"STEP_LAUNCH\", \"step\": \"7b6a…\" },"
+        },
+        {
+          "key": "work.attach",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "{ \"id\": 421, \"kind\": \"ATTACH\", \"dial\": \"holder\" } ],"
+        },
+        {
+          "key": "protocol",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-pane-work",
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "\"protocol\": 1 }"
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "api",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "pools",
+      "kind": "cli",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "What “orrery pools” prints",
+      "sideEffect": false,
+      "captured": true,
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "What “orrery pools” prints",
+          "artifactHash": "1de4c0780ce975380b4fc0537c7337448344cfc13c0a366f6b335f1106fa7e5c",
+          "firstPictureHash": "32d80a4554b2ecc6069795dba580b145501cbcad9b6959ef34bfe2aa491950da",
+          "finalPictureHash": "32d80a4554b2ecc6069795dba580b145501cbcad9b6959ef34bfe2aa491950da",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": ""
+        }
+      ],
+      "regions": [
+        {
+          "key": "gate",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "gate on vermissian (cap 64)"
+        },
+        {
+          "key": "gate.heard",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "heard 4 s ago"
+        },
+        {
+          "key": "gate.1",
+          "disposition": "REGION_DISPOSITION_VARIES",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "gate-1 admitted granted … just check-changed 1m"
+        },
+        {
+          "key": "gate.2",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "gate-2 awake free"
+        },
+        {
+          "key": "gnomon",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "gate on gnomon (cap 16)"
+        },
+        {
+          "key": "gnomon.ping",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "unreachable: ping timed out"
+        },
+        {
+          "key": "gnomon.quiet",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "quiet since 14:02 · 3 waiting in its inbox"
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "cli",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "unit",
+      "kind": "config",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "The unit that starts a host",
+      "sideEffect": false,
+      "captured": true,
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "The unit that starts a host",
+          "artifactHash": "4824f660716f0ead6bd96b67e3f9ca6bd04ec05da376a60ecdcedaaab7a93f56",
+          "firstPictureHash": "54dcd25d2fbe39ed95fb535be68ceaa00e8b47cb6fa7ffdd4edfe55f4a9c873c",
+          "finalPictureHash": "54dcd25d2fbe39ed95fb535be68ceaa00e8b47cb6fa7ffdd4edfe55f4a9c873c",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": ""
+        }
+      ],
+      "regions": [
+        {
+          "key": "exec",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "ExecStart = orrery node \\"
+        },
+        {
+          "key": "controller",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "--controller ultraviolet \\"
+        },
+        {
+          "key": "relay",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "--relay ultraviolet:7716 \\"
+        },
+        {
+          "key": "secret",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "--secret-file /run/secrets/fleet"
+        },
+        {
+          "key": "listen",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "--listen 0.0.0.0:7717"
+        },
+        {
+          "key": "listen.kept",
+          "disposition": "REGION_DISPOSITION_WONT_BUILD",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "a flag kept for old units",
+          "check": "checked: the word is in none of the 4 captured states",
+          "text": "--listen, taken and ignored"
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "config",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "node",
+      "kind": "code",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "What the node and fleet packages offer",
+      "sideEffect": false,
+      "captured": true,
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "What the node and fleet packages offer",
+          "artifactHash": "569fb900ef965ccd24ea9faf4862dfb9dbffe0a0d60fc3f77a4d6e858b67587d",
+          "firstPictureHash": "51478f2944bbb5024ad6c8fdb1097548f703598b1825aff5efacbd4dc59a1680",
+          "finalPictureHash": "51478f2944bbb5024ad6c8fdb1097548f703598b1825aff5efacbd4dc59a1680",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": ""
+        }
+      ],
+      "regions": [
+        {
+          "key": "ping",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "func (c *Client) Ping(ctx) error"
+        },
+        {
+          "key": "reach",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "func (c *Client) Reach(host string) bool"
+        },
+        {
+          "key": "listen",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "func (a *Agent) Listen(addr string) error"
+        },
+        {
+          "key": "run",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "func (a *Agent) Run(ctx) error"
+        },
+        {
+          "key": "work",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "type Work struct { ID uint64; Kind Kind }"
+        },
+        {
+          "key": "leave",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "func (i *Inbox) Leave(host string, w Work) error"
+        },
+        {
+          "key": "take",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-protocol"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "func (i *Inbox) Take(host string, after uint64) []Work"
+        },
+        {
+          "key": "heard",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "host-engine-work"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "func (i *Inbox) Heard(host string) (time.Time, bool)"
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "code",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "hostsphone",
+      "kind": "phone",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "Hosts, on the phone",
+      "sideEffect": false,
+      "captured": false,
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "Hosts, on the phone",
+          "artifactHash": "0d245dbfc0b360940b7545b3a189e515d52613b7fb3a21a52482fcbe18e607ad",
+          "firstPictureHash": "a1fd462b55df4350e9c90f67ee446aa87f7d03e2cdf7966565837b56a3cf5440",
+          "finalPictureHash": "a1fd462b55df4350e9c90f67ee446aa87f7d03e2cdf7966565837b56a3cf5440",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": ""
+        }
+      ],
+      "regions": [
+        {
+          "key": "title",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "place": {
+            "x": 310,
+            "y": 22,
+            "width": 280,
+            "height": 40
+          }
+        },
+        {
+          "key": "uv",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "place": {
+            "x": 310,
+            "y": 68,
+            "width": 280,
+            "height": 40
+          }
+        },
+        {
+          "key": "uv.heard",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "hosts-offline-android"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "place": {
+            "x": 310,
+            "y": 112,
+            "width": 280,
+            "height": 30
+          }
+        },
+        {
+          "key": "gn",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "place": {
+            "x": 310,
+            "y": 150,
+            "width": 280,
+            "height": 40
+          }
+        },
+        {
+          "key": "gn.down",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "hosts-offline-android"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "place": {
+            "x": 310,
+            "y": 194,
+            "width": 280,
+            "height": 30
+          }
+        },
+        {
+          "key": "gn.quiet",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "hosts-offline-android"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "place": {
+            "x": 310,
+            "y": 228,
+            "width": 280,
+            "height": 30
+          }
+        }
+      ]
+    },
+    {
+      "id": "tree",
+      "kind": "tui",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "The pane tree, with a quiet host",
+      "sideEffect": false,
+      "captured": false,
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "The pane tree, with a quiet host",
+          "artifactHash": "ad674aed7efd0ea2e41b557997a6fbc25c4866ed5805aa90b17227db80593ae1",
+          "firstPictureHash": "0bb4e62a049258c3416a3a6cf95e2f99d9b071c43cab41b43d7e9e51ab241476",
+          "finalPictureHash": "0bb4e62a049258c3416a3a6cf95e2f99d9b071c43cab41b43d7e9e51ab241476",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": ""
+        }
+      ],
+      "regions": [
+        {
+          "key": "uv",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "hosts-offline-web"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "▾ ultraviolet heard 4 s ago"
+        },
+        {
+          "key": "uv.1",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "orrery · Mars working"
+        },
+        {
+          "key": "gn",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "hosts-offline-web"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "▾ gnomon quiet since 14:02"
+        },
+        {
+          "key": "gn.1",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "hosts-offline-web"
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "text": "hookshot · Vulcan 3 waiting"
+        }
+      ]
+    }
+  ],
+  "pins": [
+    {
+      "number": 1,
+      "sheet": "calls",
+      "region": "old.ping",
+      "words": "Nothing on the controller calls a host",
+      "requirement": "R3",
+      "epic": "host-engine-work",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 2,
+      "sheet": "calls",
+      "region": "old.ping",
+      "words": "A host that accepts no connection runs a step end to end",
+      "requirement": "R1",
+      "epic": "host-engine-work",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 3,
+      "sheet": "calls",
+      "region": "report",
+      "words": "A host reports, and takes its own work",
+      "requirement": "R2",
+      "epic": "host-protocol",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 4,
+      "sheet": "quiet",
+      "region": "ctl.quiet",
+      "words": "Unheard for 60 s is quiet",
+      "requirement": "R2",
+      "epic": "host-engine-work",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 5,
+      "sheet": "quiet",
+      "region": "ctl.quiet",
+      "words": "Refused work says when the host was last heard",
+      "requirement": "R2",
+      "epic": "host-engine-work",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 6,
+      "sheet": "quiet",
+      "region": "host.reports",
+      "words": "Nothing else waits on a quiet host",
+      "requirement": "R4",
+      "epic": "host-protocol",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 7,
+      "sheet": "unit",
+      "region": "listen",
+      "words": "The unit passes no --listen",
+      "requirement": "R3",
+      "epic": "host-engine-work",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 8,
+      "sheet": "pools",
+      "region": "gate.heard",
+      "words": "A quiet host says since when, and what waits",
+      "requirement": "R2",
+      "epic": "host-engine-work",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 9,
+      "sheet": "take",
+      "region": "work.step",
+      "words": "Engine work rides the same inbox as pane work",
+      "requirement": "R1",
+      "epic": "host-engine-work",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 11,
+      "sheet": "hostsphone",
+      "region": "gn.quiet",
+      "words": "A quiet host says since when, on the phone",
+      "requirement": "R2",
+      "epic": "hosts-offline-android",
+      "movedAtRevision": 0
+    },
+    {
+      "number": 10,
+      "sheet": "node",
+      "region": "ping",
+      "words": "Ping, Reach and Listen are gone",
+      "requirement": "R3",
+      "epic": "host-engine-work",
+      "movedAtRevision": 0
+    }
+  ],
+  "captures": [
+    {
+      "id": "c1",
+      "kind": "CAPTURE_KIND_BASE",
+      "epic": "",
+      "ordinal": 1,
+      "commit": "1901989837410e0a2ab9423cddb563af761fc0e4",
+      "time": 1795824000
+    },
+    {
+      "id": "c2",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "host-restart-interrupts",
+      "ordinal": 2,
+      "commit": "d8c46aa585dd973ca569cf09fa29ac3f24b0a9aa",
+      "time": 1795910400
+    },
+    {
+      "id": "c3",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "host-protocol",
+      "ordinal": 3,
+      "commit": "294087342139158fc2a3783a1664b22f2503b4b7",
+      "time": 1795996800
+    },
+    {
+      "id": "c4",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "host-protocol",
+      "ordinal": 4,
+      "commit": "8822de0f5fe746b1cc67f467e930162ec0accb28",
+      "time": 1795996800
+    },
+    {
+      "id": "c5",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "host-pane-work",
+      "ordinal": 5,
+      "commit": "9ae06ab59f3ba41141399fea61c409f86130d5c6",
+      "time": 1796083200
+    },
+    {
+      "id": "c6",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "hosts-offline-web",
+      "ordinal": 6,
+      "commit": "37d47a17077198d945c7af072442bf958f6c5ce6",
+      "time": 1796083200
+    },
+    {
+      "id": "c7",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "hosts-offline-android",
+      "ordinal": 7,
+      "commit": "99a0d1a6a98995f15e486ab5318ec0ab3aefd4c4",
+      "time": 1796083200
+    },
+    {
+      "id": "c8",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "host-engine-work",
+      "ordinal": 8,
+      "commit": "fbf48ae6a1ad8238ea2b6f1f1d95006051ee9740",
+      "time": 1796083200
+    },
+    {
+      "id": "c9",
+      "kind": "CAPTURE_KIND_RECUT",
+      "epic": "host-engine-work",
+      "ordinal": 9,
+      "commit": "4e32267489ce789331ec89327ed7931ed78b011a",
+      "time": 1796083200
+    },
+    {
+      "id": "c10",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "host-engine-work",
+      "ordinal": 10,
+      "commit": "64fc20c5b122cd56c8bf40a8268b54306e4add2a",
+      "time": 1796083200
+    }
+  ],
+  "diffs": [
+    {
+      "capture": "c2",
+      "sheet": "quiet",
+      "changes": [
+        {
+          "region": "step.cut",
+          "epics": [
+            "host-restart-interrupts"
+          ],
+          "merged": false
+        },
+        {
+          "region": "step.resume",
+          "epics": [
+            "host-restart-interrupts"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "calls",
+      "changes": [
+        {
+          "region": "report",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "take",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "result",
+          "epics": [
+            "host-protocol",
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "quiet",
+      "changes": [
+        {
+          "region": "host.reports",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "host.return",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ctl.heard",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "rest.frozen",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "rest.moves",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "take",
+      "changes": [
+        {
+          "region": "req",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "req.body",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "work",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "node",
+      "changes": [
+        {
+          "region": "work",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "leave",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "take",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "calls",
+      "changes": [
+        {
+          "region": "report",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "take",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "result",
+          "epics": [
+            "host-protocol",
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "quiet",
+      "changes": [
+        {
+          "region": "host.reports",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "host.return",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ctl.heard",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "rest.frozen",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "rest.moves",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "take",
+      "changes": [
+        {
+          "region": "req",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "req.body",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "work",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "node",
+      "changes": [
+        {
+          "region": "work",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "leave",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        },
+        {
+          "region": "take",
+          "epics": [
+            "host-protocol"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "calls",
+      "changes": [
+        {
+          "region": "old.pane",
+          "epics": [
+            "host-pane-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "leave.pane",
+          "epics": [
+            "host-pane-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "take",
+      "changes": [
+        {
+          "region": "work.pane",
+          "epics": [
+            "host-pane-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "protocol",
+          "epics": [
+            "host-pane-work",
+            "host-engine-work"
+          ],
+          "merged": true
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "tree",
+      "changes": [
+        {
+          "region": "uv",
+          "epics": [
+            "hosts-offline-web"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gn",
+          "epics": [
+            "hosts-offline-web"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gn.1",
+          "epics": [
+            "hosts-offline-web"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c7",
+      "sheet": "hostsphone",
+      "changes": [
+        {
+          "region": "uv.heard",
+          "epics": [
+            "hosts-offline-android"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gn.down",
+          "epics": [
+            "hosts-offline-android"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gn.quiet",
+          "epics": [
+            "hosts-offline-android"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "calls",
+      "changes": [
+        {
+          "region": "old.ping",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "old.run",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "leave.step",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "link",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "result",
+          "epics": [
+            "host-protocol",
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "quiet",
+      "changes": [
+        {
+          "region": "ctl.quiet",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ctl.refuse",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ctl.return",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "take",
+      "changes": [
+        {
+          "region": "work.step",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "work.attach",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "protocol",
+          "epics": [
+            "host-pane-work",
+            "host-engine-work"
+          ],
+          "merged": true
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "pools",
+      "changes": [
+        {
+          "region": "gate.heard",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gnomon.ping",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gnomon.quiet",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "unit",
+      "changes": [
+        {
+          "region": "listen",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "node",
+      "changes": [
+        {
+          "region": "ping",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "reach",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "listen",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "heard",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c9",
+      "sheet": "calls",
+      "changes": [
+        {
+          "region": "old.ping",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "old.run",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "leave.step",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "link",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "result",
+          "epics": [
+            "host-protocol",
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c9",
+      "sheet": "quiet",
+      "changes": [
+        {
+          "region": "ctl.quiet",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ctl.refuse",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ctl.return",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c9",
+      "sheet": "take",
+      "changes": [
+        {
+          "region": "work.step",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "work.attach",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "protocol",
+          "epics": [
+            "host-pane-work",
+            "host-engine-work"
+          ],
+          "merged": true
+        }
+      ]
+    },
+    {
+      "capture": "c9",
+      "sheet": "pools",
+      "changes": [
+        {
+          "region": "gate.heard",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gnomon.ping",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gnomon.quiet",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c9",
+      "sheet": "unit",
+      "changes": [
+        {
+          "region": "listen",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c9",
+      "sheet": "node",
+      "changes": [
+        {
+          "region": "ping",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "reach",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "listen",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "heard",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c10",
+      "sheet": "calls",
+      "changes": [
+        {
+          "region": "old.ping",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "old.run",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "leave.step",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "link",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "result",
+          "epics": [
+            "host-protocol",
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c10",
+      "sheet": "quiet",
+      "changes": [
+        {
+          "region": "ctl.quiet",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ctl.refuse",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ctl.return",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c10",
+      "sheet": "take",
+      "changes": [
+        {
+          "region": "work.step",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "work.attach",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "protocol",
+          "epics": [
+            "host-pane-work",
+            "host-engine-work"
+          ],
+          "merged": true
+        }
+      ]
+    },
+    {
+      "capture": "c10",
+      "sheet": "pools",
+      "changes": [
+        {
+          "region": "gate.heard",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gnomon.ping",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "gnomon.quiet",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c10",
+      "sheet": "unit",
+      "changes": [
+        {
+          "region": "listen",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c10",
+      "sheet": "node",
+      "changes": [
+        {
+          "region": "ping",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "reach",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "listen",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        },
+        {
+          "region": "heard",
+          "epics": [
+            "host-engine-work"
+          ],
+          "merged": false
+        }
+      ]
+    }
+  ],
+  "verdicts": [
+    {
+      "pin": 1,
+      "capture": "c10",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 2,
+      "capture": "c9",
+      "outcome": "VERDICT_OUTCOME_UNDETERMINED",
+      "findings": []
+    },
+    {
+      "pin": 2,
+      "capture": "c10",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 3,
+      "capture": "c4",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 4,
+      "capture": "c10",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 5,
+      "capture": "c10",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 6,
+      "capture": "c4",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 7,
+      "capture": "c10",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 8,
+      "capture": "c10",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 9,
+      "capture": "c10",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 10,
+      "capture": "c10",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    }
+  ],
+  "landingSentences": [
+    {
+      "epic": "host-protocol",
+      "sheet": "calls",
+      "will": "add report and take, from the host",
+      "did": "added report and take, from the host"
+    },
+    {
+      "epic": "host-pane-work",
+      "sheet": "calls",
+      "will": "move pane keys into the inbox",
+      "did": "moved pane keys into the inbox"
+    },
+    {
+      "epic": "host-engine-work",
+      "sheet": "calls",
+      "will": "move engine work in; pings and direct runs went",
+      "did": "moved engine work in; pings and direct runs went"
+    },
+    {
+      "epic": "host-restart-interrupts",
+      "sheet": "quiet",
+      "will": "make a cut step pick up again",
+      "did": "made a cut step pick up again"
+    },
+    {
+      "epic": "host-protocol",
+      "sheet": "quiet",
+      "will": "keep every other epic moving",
+      "did": "kept every other epic moving"
+    },
+    {
+      "epic": "host-engine-work",
+      "sheet": "quiet",
+      "will": "mark a host quiet after 60 s unheard",
+      "did": "marked a host quiet after 60 s unheard"
+    },
+    {
+      "epic": "host-protocol",
+      "sheet": "take",
+      "will": "add the call a host takes work with",
+      "did": "added the call a host takes work with"
+    },
+    {
+      "epic": "host-pane-work",
+      "sheet": "take",
+      "will": "add pane work to the answer",
+      "did": "added pane work to the answer"
+    },
+    {
+      "epic": "host-engine-work",
+      "sheet": "take",
+      "will": "add step and attach work",
+      "did": "added step and attach work"
+    },
+    {
+      "epic": "host-engine-work",
+      "sheet": "pools",
+      "will": "say when a host was heard, and what waits",
+      "did": "said when a host was heard, and what waits"
+    },
+    {
+      "epic": "host-engine-work",
+      "sheet": "unit",
+      "will": "drop --listen from the unit",
+      "did": "dropped --listen from the unit"
+    },
+    {
+      "epic": "host-protocol",
+      "sheet": "node",
+      "will": "add the inbox’s Work, Leave and Take",
+      "did": "added the inbox’s Work, Leave and Take"
+    },
+    {
+      "epic": "host-engine-work",
+      "sheet": "node",
+      "will": "remove Ping, Reach and Listen; added Heard",
+      "did": "removed Ping, Reach and Listen; added Heard"
+    },
+    {
+      "epic": "hosts-offline-android",
+      "sheet": "hostsphone",
+      "will": "say when each host was heard, on the phone",
+      "did": "said when each host was heard, on the phone"
+    },
+    {
+      "epic": "hosts-offline-web",
+      "sheet": "tree",
+      "will": "say when each host was heard, in the tree",
+      "did": "said when each host was heard, in the tree"
+    }
+  ],
+  "strays": []
+}

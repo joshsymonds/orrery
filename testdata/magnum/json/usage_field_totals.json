@@ -1,0 +1,220 @@
+{
+  "unit": "tokens",
+  "pieces": [
+    {
+      "kind": "conversation",
+      "id": "d8cfd49a",
+      "total": "4100000"
+    },
+    {
+      "kind": "conversation",
+      "id": "af02aac3",
+      "total": "1200000"
+    },
+    {
+      "kind": "conversation",
+      "id": "00e75975",
+      "total": "2200000"
+    },
+    {
+      "kind": "conversation",
+      "id": "7c0c46d4",
+      "total": "3700000"
+    },
+    {
+      "kind": "conversation",
+      "id": "90a9dad7",
+      "total": "3900000"
+    },
+    {
+      "kind": "conversation",
+      "id": "55642ea1",
+      "total": "500000"
+    },
+    {
+      "kind": "conversation",
+      "id": "9690a70c",
+      "total": "6700000"
+    },
+    {
+      "kind": "conversation",
+      "id": "d2d313db",
+      "total": "2100000"
+    },
+    {
+      "kind": "conversation",
+      "id": "2b205aae",
+      "total": "3700000"
+    },
+    {
+      "kind": "conversation",
+      "id": "712d8a34",
+      "total": "1800000"
+    },
+    {
+      "kind": "design",
+      "id": "hosts-push",
+      "total": "30100000"
+    },
+    {
+      "kind": "design",
+      "id": "gates-and-updates",
+      "total": "10500000"
+    },
+    {
+      "kind": "design",
+      "id": "fleet-skew",
+      "total": "900000"
+    },
+    {
+      "kind": "design",
+      "id": "fleet-events",
+      "total": "0"
+    },
+    {
+      "kind": "design",
+      "id": "host-capacity",
+      "total": "19600000"
+    },
+    {
+      "kind": "design",
+      "id": "release-skew-and-gate-leaks",
+      "total": "0"
+    },
+    {
+      "kind": "design",
+      "id": "accounts-round9",
+      "total": "1500000"
+    },
+    {
+      "kind": "design",
+      "id": "principles-round2",
+      "total": "31600000"
+    },
+    {
+      "kind": "design",
+      "id": "keep-all-output",
+      "total": "0"
+    },
+    {
+      "kind": "design",
+      "id": "usage-dashboard",
+      "total": "0"
+    },
+    {
+      "kind": "design",
+      "id": "spend-per-epic",
+      "total": "0"
+    },
+    {
+      "kind": "design",
+      "id": "limit-forecast",
+      "total": "0"
+    },
+    {
+      "kind": "epic",
+      "id": "host-protocol",
+      "total": "2900000"
+    },
+    {
+      "kind": "epic",
+      "id": "host-pane-work",
+      "total": "6200000"
+    },
+    {
+      "kind": "epic",
+      "id": "host-engine-work",
+      "total": "800000"
+    },
+    {
+      "kind": "epic",
+      "id": "hosts-offline-web",
+      "total": "8000000"
+    },
+    {
+      "kind": "epic",
+      "id": "hosts-offline-android",
+      "total": "4600000"
+    },
+    {
+      "kind": "epic",
+      "id": "host-restart-interrupts",
+      "total": "7600000"
+    },
+    {
+      "kind": "epic",
+      "id": "gate-task-base",
+      "total": "2900000"
+    },
+    {
+      "kind": "epic",
+      "id": "host-update-settle",
+      "total": "7600000"
+    },
+    {
+      "kind": "epic",
+      "id": "fleet-skew-engine",
+      "total": "900000"
+    },
+    {
+      "kind": "epic",
+      "id": "evidence-shared-captures",
+      "total": "6600000"
+    },
+    {
+      "kind": "epic",
+      "id": "admission-queue-wake",
+      "total": "6000000"
+    },
+    {
+      "kind": "epic",
+      "id": "host-admission",
+      "total": "7000000"
+    },
+    {
+      "kind": "epic",
+      "id": "accounts-pins",
+      "total": "1500000"
+    },
+    {
+      "kind": "epic",
+      "id": "accounts-round9-web-inbox",
+      "total": "0"
+    },
+    {
+      "kind": "epic",
+      "id": "accounts-round9-web-head",
+      "total": "0"
+    },
+    {
+      "kind": "epic",
+      "id": "accounts-round9-android",
+      "total": "0"
+    },
+    {
+      "kind": "epic",
+      "id": "ladder-and-parks",
+      "total": "3700000"
+    },
+    {
+      "kind": "epic",
+      "id": "nothing-repo-specific",
+      "total": "4200000"
+    },
+    {
+      "kind": "epic",
+      "id": "gaps-and-review",
+      "total": "9400000"
+    },
+    {
+      "kind": "epic",
+      "id": "task-parks",
+      "total": "5400000"
+    },
+    {
+      "kind": "epic",
+      "id": "reviewers-no-repository",
+      "total": "8900000"
+    }
+  ]
+}

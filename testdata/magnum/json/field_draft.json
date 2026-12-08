@@ -1,0 +1,4 @@
+{
+  "title": "Host meters on every conversation head",
+  "description": "Adds the host’s load and memory meters to the top of every conversation, so you can see when its machine is the reason it is slow."
+}
