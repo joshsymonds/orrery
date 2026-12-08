@@ -9,9 +9,11 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.R
+import io.github.joshsymonds.orrery.api.InboxAlert
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.CHANNEL_ID
+import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ALERT_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_DIR
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_EPIC
@@ -740,6 +742,39 @@ class PushNotifierTest {
         posted(notificationId(host, pane))
         posted(notificationId(host, donePane))
     }
+
+    @Test
+    fun showAlertPostsTheAlertKeyedByItsPaneWithItsIdInExtras() {
+        val shown = notifier.showAlert(alertOf("alert-7", "pane:$host:$pane"))
+
+        assertTrue(shown)
+        assertEquals("alert-7", posted(notificationId(host, pane)).extras.getString(EXTRA_ALERT_ID))
+    }
+
+    @Test
+    fun cancelAlertCancelsOnlyTheNotificationOfThatAlert() {
+        notifier.showAlert(alertOf("alert-7", "alert:severe"))
+        notifier.showAlert(alertOf("alert-8", "alert:other"))
+
+        notifier.cancelAlert("alert-7")
+
+        assertNull(shadowOf(manager).getNotification(null, notificationId("", "alert:severe")))
+        assertEquals("alert-8", posted(notificationId("", "alert:other")).extras.getString(EXTRA_ALERT_ID))
+        assertEquals(1, shadowOf(manager).allNotifications.size)
+    }
+
+    private fun alertOf(id: String, key: String): InboxAlert = InboxAlert(
+        id = id,
+        key = key,
+        state = "done",
+        title = "tide-alerts",
+        body = "Severe care",
+        block = "",
+        message = 0L,
+        time = 100L,
+        quiet = false,
+        seen = 0L,
+    )
 }
 
 private data class EpicCase(val slug: String, val block: String, val title: String, val channelId: String)
