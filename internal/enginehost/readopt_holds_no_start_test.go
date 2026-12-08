@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"slices"
@@ -54,7 +55,7 @@ func requireUnchangedWithheld(t *testing.T, before, after withheldState) {
 
 // withholdHolder stops the holder of session id on b. The holder keeps its session lock and cannot answer its attach until the test
 // resumes it, so each attempt of b's follow of it waits, and gives up on the agent's attach clock. The holder is resumed when the test
-// ends, before the cleanups that stop the holders of b run. It returns the holder's pid.
+// ends, before the cleanups that stop the holders of b run, unless the test has ended it already. It returns the holder's pid.
 func withholdHolder(t *testing.T, rig unreachableRig, id string) int {
 	t.Helper()
 	pid := holderPids(t, holderDir(t, rig.fleet.StateDirs["b"], id)).Holder
@@ -62,7 +63,7 @@ func withholdHolder(t *testing.T, rig unreachableRig, id string) int {
 		t.Fatalf("stop the holder %d of %s: %v", pid, id, err)
 	}
 	t.Cleanup(func() {
-		if err := syscall.Kill(pid, syscall.SIGCONT); err != nil {
+		if err := syscall.Kill(pid, syscall.SIGCONT); err != nil && !errors.Is(err, syscall.ESRCH) {
 			t.Errorf("resume the holder %d of %s: %v", pid, id, err)
 		}
 	})
@@ -296,6 +297,99 @@ func checkWithheldCloseRecordsNothing(t *testing.T) {
 	requireHolderKept(t, rig, id, pid)
 }
 
+// overrunConsumed moves the consumed offset of session id one byte short of its stored one, so that the last line its holder replays ends
+// past it. A re-adoption whose replay reads that line fails with the error of a line that overruns consumed, which no holder's word settles.
+func overrunConsumed(t *testing.T, rig unreachableRig, id string) {
+	t.Helper()
+	row := engineRowsOf(t, rig.s, id)[id]
+	short := store.EngineConsumed{ID: id, Consumed: row.Consumed - 1}
+	if err := rig.s.ApplyEngine(t.Context(), []store.EngineOp{short}, fixedClock()); err != nil {
+		t.Fatalf("move the consumed offset of %s short: %v", id, err)
+	}
+}
+
+// checkWithheldStepEndsWhenHolderEnds checks a mid-turn step whose holder withholds its answer, and whose holder then ends. Its follow
+// settles, and the replay of the holder's output overruns the step's consumed offset, so the step is not re-adopted. The step's observer
+// is told its process ended, its holder directory is cleared, and no process of the step is left running.
+func checkWithheldStepEndsWhenHolderEnds(t *testing.T) {
+	t.Helper()
+	rig := newUnreachableRig(t)
+	stallStep(t, rig, rig.manager(t, nil))
+	pid := withholdOnRestart(t, rig, stepA)
+	pids := holderPids(t, holderDir(t, rig.fleet.StateDirs["b"], stepA))
+	overrunConsumed(t, rig, stepA)
+	second := rig.manager(t, nil)
+	obs := &stepObserver{}
+	second.ExpectStep(stepA, obs)
+	reconcileUntilWait(t, rig, second)
+	requireWaiting(t, second, stepA, true)
+
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatalf("kill the withheld holder %d of %s: %v", pid, stepA, err)
+	}
+	rig.fleet.AwaitAttachTimer(t, "b")
+	rig.fleet.AdvanceAttachClock(t, "b", holder.AttachTimeout)
+	waittest.Until(t, nil, "the step's exit once its holder has ended", func() bool {
+		return len(obs.exited()) > 0
+	})
+
+	if got := obs.exited(); !slices.Equal(got, []string{stepHolderLost}) {
+		t.Fatalf("exits handed to the step's observer = %q, want [%q]", got, stepHolderLost)
+	}
+	if second.StepLive(stepA) {
+		t.Fatalf("step %s is live once its holder has ended", stepA)
+	}
+	if slices.Contains(second.Live(), stepA) {
+		t.Fatalf("session %s is live once its holder has ended", stepA)
+	}
+	requireDirGone(t, holderDir(t, rig.fleet.StateDirs["b"], stepA))
+	gateWaitGone(t, pids.Child)
+}
+
+// checkWithheldSettleResumes checks a mid-turn engine session whose holder withholds its answer, and whose re-adoption then ends neither
+// re-adopted nor drained. The holder answers, and its replay overruns the session's consumed offset, so the re-adoption fails with an
+// error no holder's word settles. The session's holder is cleared and its row is settled as a restart settles a running turn: it is
+// recorded interrupted, then resumed or noticed.
+func checkWithheldSettleResumes(t *testing.T) {
+	t.Helper()
+	rig := newUnreachableRig(t)
+	id, dir := stallSession(t, rig, rig.manager(t, nil))
+	pid := withholdOnRestart(t, rig, id)
+	overrunConsumed(t, rig, id)
+	sink := &fakeSink{}
+	second := rig.manager(t, sink)
+	reconcileUntilWait(t, rig, second)
+	requireWaiting(t, second, id, false)
+
+	resumeWithheld(t, rig, second, id, pid)
+	waittest.Until(t, nil, "the notice of the settled turn", func() bool {
+		return len(sink.got()) > 0
+	})
+	requireSettledResumed(t, sink, dir)
+}
+
+// requireSettledResumed fails unless the owner is told that the settled turn was interrupted, once, and then that it was resumed, with the
+// resume prompt sent once, or else sees the interruption alone.
+func requireSettledResumed(t *testing.T, sink *fakeSink, dir string) {
+	t.Helper()
+	notices := sink.got()
+	if len(notices) != 1 {
+		t.Fatalf("notices of the settled turn = %+v, want one", notices)
+	}
+	if notices[0].State != stateInterrupted {
+		t.Fatalf("state of the settled turn's notice = %q, want %q", notices[0].State, stateInterrupted)
+	}
+	switch notices[0].Body {
+	case resumedBody:
+		if n := stdinLinesWith(t, dir, resumePrompt); n != 1 {
+			t.Fatalf("fake claude read the resume prompt %d times, want once", n)
+		}
+	case restartedReason:
+	default:
+		t.Fatalf("notice of the settled turn = %+v, want it resumed or interrupted", notices[0])
+	}
+}
+
 // TestReadoptHoldsNoStartWhileHolderWithholds checks that a re-adoption whose holder holds its session lock and withholds its answer
 // does not hold up the start. Reconcile returns once the re-adoption reports its attach wait, and while the wait lasts the session, its
 // step or its unwritten prompt, and its holder are left as they are, with nothing stopped, killed or cleared. Once the holder answers,
@@ -317,5 +411,13 @@ func TestReadoptHoldsNoStartWhileHolderWithholds(t *testing.T) {
 	t.Run("close while waiting", func(t *testing.T) {
 		t.Parallel()
 		checkWithheldCloseRecordsNothing(t)
+	})
+	t.Run("step whose holder ends", func(t *testing.T) {
+		t.Parallel()
+		checkWithheldStepEndsWhenHolderEnds(t)
+	})
+	t.Run("settle neither re-adopts nor drains", func(t *testing.T) {
+		t.Parallel()
+		checkWithheldSettleResumes(t)
 	})
 }

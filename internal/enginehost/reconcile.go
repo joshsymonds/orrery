@@ -724,19 +724,69 @@ func (m *Manager) adopt(parent, ctx context.Context, ado *adoption, row store.En
 
 // settleHeld settles the held re-adoption ado of row, whose readopt returned err once it was no longer held. It runs the outcome
 // readoptOutcome gives err, with the resumes that outcome queues run here, since the caller of readoptHolder has returned. A listed holder
-// that is not re-adopted is cleared here, as readoptHolder's caller clears one otherwise.
+// that is not re-adopted is cleared here, as readoptHolder's caller clears one otherwise. When the re-adoption is neither re-adopted nor
+// drained, its step is told its process ended (see exitLost), and its engine session is settled as settleOnReach settles one (see
+// settleHeldRow).
 func (m *Manager) settleHeld(ctx context.Context, ado *adoption, row store.EngineRow, listed bool, err error) {
 	ctx, queue := deferResumes(ctx)
 	readopted, drained := m.readoptOutcome(ctx, row, err)
-	if !readopted && !drained && listed {
-		if place, hostErr := m.hostOf(row); hostErr == nil {
-			m.clearHolder(ctx, place.host, row.ID)
-		}
+	if !readopted && !drained {
+		m.endUnsettledHeld(ctx, row, listed, queue)
 	}
 	ado.finish(readopted, drained)
 	for _, queued := range queue.rows {
 		m.resumeOrNotify(ctx, queued)
 	}
+}
+
+// endUnsettledHeld ends the held re-adoption of row, which neither re-adopted row's session nor drained it. A listed holder is cleared,
+// as readoptHolder's caller clears one. A step's observer is told its process ended (see exitLost), and an engine session is settled
+// (see settleHeldRow), with its resume or notice queued in queue.
+func (m *Manager) endUnsettledHeld(ctx context.Context, row store.EngineRow, listed bool, queue *resumeQueue) {
+	if listed {
+		if place, hostErr := m.hostOf(row); hostErr == nil {
+			m.clearHolder(ctx, place.host, row.ID)
+		}
+	}
+	if row.Kind == store.KindStep {
+		m.exitLost(row.ID)
+		return
+	}
+	m.settleHeldRow(ctx, row.ID, queue)
+}
+
+// settleHeldRow settles the engine session id, whose held re-adoption neither re-adopted it nor drained it, as settleOnReach settles a
+// session under its host's lock: the session is read again from the store, and a session with a pump is left to it. One whose turn is
+// running or whose text is unfinished is committed with settleOps, and queued in queue for its resume or notice. The lock is released before
+// the caller runs those, since a resume takes it.
+func (m *Manager) settleHeldRow(ctx context.Context, id string, queue *resumeQueue) {
+	lock := m.lockOf(ctx, id)
+	lock.Lock()
+	defer lock.Unlock()
+	if m.pumping(id) {
+		return
+	}
+	row, err := m.store.EngineSession(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNoEngineSession):
+		return
+	case err != nil:
+		m.logger.WarnContext(ctx, "read engine row", "session", id, "err", err)
+		return
+	}
+	text, err := m.store.EngineTextSessions(ctx)
+	if err != nil {
+		m.logger.WarnContext(ctx, "read unfinished text", "session", id, "err", err)
+		return
+	}
+	if !turnRunning(row) && !text[id] {
+		return
+	}
+	if commitErr := m.writer.Commit(ctx, id, settleOps(row)...); commitErr != nil {
+		m.logger.WarnContext(ctx, "reconcile session", "session", id, "err", commitErr)
+		return
+	}
+	queue.rows = append(queue.rows, row)
 }
 
 // finish records the outcome of ado, and ends its wait for the caller, if the caller has not returned, and its timers.
