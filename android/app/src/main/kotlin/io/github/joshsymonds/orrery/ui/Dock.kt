@@ -39,16 +39,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.KeysResult
+import io.github.joshsymonds.orrery.api.MessageReceipt
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.PendingItem
 import io.github.joshsymonds.orrery.api.QueuedItem
+import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.WaitingItem
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import java.io.IOException
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -73,9 +78,11 @@ private const val INTERRUPT_FAILED = "could not interrupt"
  * The dock under a conversation: the state line, the waits line, the tray of queued messages, the about line and the
  * box, on one box railed in the state's colour. Each control calls the server on the IO dispatcher, and an IOException
  * from a call is handled where the call is made. The texts a call hands back go into [draft] in send order; what a
- * control could not do is said in a note above the box, or on its row. [onSend] hears each tap on Send, before the
- * request goes out. [send] takes the whole draft and answers what the server made of it: the id of the message and
- * whether it was queued. A pane's dock names [paneHost], the host [paneId] runs on, in each call it makes to the pane.
+ * control could not do is said in a note above the box, or on its row. A pane's interrupt the host queued says 'queued'
+ * in that note until a later failed receipt for its Escape replaces it with 'could not interrupt'. [onSend] hears each
+ * tap on Send, before the request goes out. [send] takes the whole draft and answers what the server made of it: the id
+ * of the message and whether it was queued. A pane's dock names [paneHost], the host [paneId] runs on, in each call it
+ * makes to the pane.
  */
 @Composable
 fun Dock(
@@ -106,6 +113,7 @@ fun Dock(
     val rowNotes = remember(dockKey) { mutableStateMapOf<String, String>() }
     val hiddenRows = remember(dockKey) { mutableStateListOf<String>() }
     var note by remember(dockKey) { mutableStateOf<String?>(null) }
+    var interruptWatch by remember(dockKey) { mutableStateOf<Job?>(null) }
     var waitsHidden by remember(dockKey) { mutableStateOf<List<PendingItem>?>(null) }
     var aboutCleared by remember(dockKey, about) { mutableStateOf(false) }
     var sendNowInFlight by remember(dockKey) { mutableStateOf(false) }
@@ -125,6 +133,7 @@ fun Dock(
 
     fun interrupt() {
         note = null
+        interruptWatch?.cancel()
         when (facts.kind) {
             DockKind.SESSION -> sessionId?.let { id ->
                 scope.launch {
@@ -139,11 +148,18 @@ fun Dock(
             }
             DockKind.PANE -> paneId?.let { id ->
                 scope.launch {
-                    val answer = callOrNull { client.sendKeys(id, paneHost, listOf(ESCAPE), null) }
-                    note = when (answer) {
+                    val escape = callOrNull { sendEscape(client, id, paneHost) }
+                    note = when (escape?.answer) {
                         null -> INTERRUPT_FAILED
                         is KeysResult.Queued -> DockLines.queued
                         KeysResult.Sent, KeysResult.PromptChanged -> null
+                    }
+                    val later = escape?.later ?: return@launch
+                    interruptWatch = scope.launch {
+                        val final = later.first {
+                            it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED
+                        }
+                        if (final.state == ReceiptState.FAILED && note == DockLines.queued) note = INTERRUPT_FAILED
                     }
                 }
             }
@@ -416,4 +432,13 @@ private suspend fun <T : Any> callOrNull(call: () -> T): T? = withContext(Dispat
     } catch (_: IOException) {
         null
     }
+}
+
+/** An Escape as the server answered it; [later] is the receipts a queued Escape gets after the send, else null. */
+private class SentEscape(val answer: KeysResult, val later: Flow<MessageReceipt>?)
+
+/** Sends an Escape to the pane [paneId] on [paneHost]. Its later receipts are taken here, as the send returns. */
+private fun sendEscape(client: OrreryClient, paneId: String, paneHost: String): SentEscape {
+    val answer = client.sendKeys(paneId, paneHost, listOf(ESCAPE), null)
+    return SentEscape(answer, (answer as? KeysResult.Queued)?.let { client.receipts.laterReceipts(it.messageId) })
 }
