@@ -459,6 +459,26 @@ type HeadlessSession struct {
 	ConversationSummary string `protobuf:"bytes,18,opt,name=conversation_summary,json=conversationSummary,proto3" json:"conversation_summary,omitempty"`
 	// The row's context figure, read from its transcript; unset when none was read.
 	ContextFigure *ConversationContext `protobuf:"bytes,19,opt,name=context_figure,json=contextFigure,proto3" json:"context_figure,omitempty"`
+	// The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+	Code string `protobuf:"bytes,20,opt,name=code,proto3" json:"code,omitempty"`
+	// The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+	// the owner chose none, and the code's own hue shows.
+	Colour *uint32 `protobuf:"varint,21,opt,name=colour,proto3,oneof" json:"colour,omitempty"`
+	// The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+	// flask@24,24,44. Empty when it has none.
+	Symbol string `protobuf:"bytes,22,opt,name=symbol,proto3" json:"symbol,omitempty"`
+	// The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+	PlaceColumn *int32 `protobuf:"zigzag32,23,opt,name=place_column,json=placeColumn,proto3,oneof" json:"place_column,omitempty"`
+	// The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+	PlaceRow *int32 `protobuf:"zigzag32,24,opt,name=place_row,json=placeRow,proto3,oneof" json:"place_row,omitempty"`
+	// The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+	// written.
+	Description string `protobuf:"bytes,25,opt,name=description,proto3" json:"description,omitempty"`
+	// True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
+	TitleByOwner bool `protobuf:"varint,26,opt,name=title_by_owner,json=titleByOwner,proto3" json:"title_by_owner,omitempty"`
+	// The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+	// start.
+	StartFailure  string `protobuf:"bytes,27,opt,name=start_failure,json=startFailure,proto3" json:"start_failure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -624,6 +644,62 @@ func (x *HeadlessSession) GetContextFigure() *ConversationContext {
 		return x.ContextFigure
 	}
 	return nil
+}
+
+func (x *HeadlessSession) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *HeadlessSession) GetColour() uint32 {
+	if x != nil && x.Colour != nil {
+		return *x.Colour
+	}
+	return 0
+}
+
+func (x *HeadlessSession) GetSymbol() string {
+	if x != nil {
+		return x.Symbol
+	}
+	return ""
+}
+
+func (x *HeadlessSession) GetPlaceColumn() int32 {
+	if x != nil && x.PlaceColumn != nil {
+		return *x.PlaceColumn
+	}
+	return 0
+}
+
+func (x *HeadlessSession) GetPlaceRow() int32 {
+	if x != nil && x.PlaceRow != nil {
+		return *x.PlaceRow
+	}
+	return 0
+}
+
+func (x *HeadlessSession) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *HeadlessSession) GetTitleByOwner() bool {
+	if x != nil {
+		return x.TitleByOwner
+	}
+	return false
+}
+
+func (x *HeadlessSession) GetStartFailure() string {
+	if x != nil {
+		return x.StartFailure
+	}
+	return ""
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -1681,7 +1757,22 @@ type StartRequest struct {
 	Id string `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`
 	// The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
 	// controller's.
-	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
+	Host string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
+	// The id of the design, contract or epic the new conversation is about, or empty for none.
+	About string `protobuf:"bytes,6,opt,name=about,proto3" json:"about,omitempty"`
+	// The new conversation's title. Empty means none.
+	Title string `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
+	// The new conversation's description: what it is for, in a sentence or two. Empty means none.
+	Description string `protobuf:"bytes,8,opt,name=description,proto3" json:"description,omitempty"`
+	// The new conversation's code, such as mars. Empty means none.
+	Code string `protobuf:"bytes,9,opt,name=code,proto3" json:"code,omitempty"`
+	// The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+	// means the owner chose none.
+	Colour *uint32 `protobuf:"varint,10,opt,name=colour,proto3,oneof" json:"colour,omitempty"`
+	// The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+	PlaceColumn *int32 `protobuf:"zigzag32,11,opt,name=place_column,json=placeColumn,proto3,oneof" json:"place_column,omitempty"`
+	// The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+	PlaceRow      *int32 `protobuf:"zigzag32,12,opt,name=place_row,json=placeRow,proto3,oneof" json:"place_row,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1751,6 +1842,55 @@ func (x *StartRequest) GetHost() string {
 	return ""
 }
 
+func (x *StartRequest) GetAbout() string {
+	if x != nil {
+		return x.About
+	}
+	return ""
+}
+
+func (x *StartRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *StartRequest) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *StartRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *StartRequest) GetColour() uint32 {
+	if x != nil && x.Colour != nil {
+		return *x.Colour
+	}
+	return 0
+}
+
+func (x *StartRequest) GetPlaceColumn() int32 {
+	if x != nil && x.PlaceColumn != nil {
+		return *x.PlaceColumn
+	}
+	return 0
+}
+
+func (x *StartRequest) GetPlaceRow() int32 {
+	if x != nil && x.PlaceRow != nil {
+		return *x.PlaceRow
+	}
+	return 0
+}
+
 // StartResponse carries the id of the started session.
 type StartResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1805,7 +1945,9 @@ type SayRequest struct {
 	// The prompt text.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// A client-chosen prompt id. A say whose prompt id the session already recorded sends nothing and succeeds. Empty means none.
-	PromptId      string `protobuf:"bytes,3,opt,name=prompt_id,json=promptId,proto3" json:"prompt_id,omitempty"`
+	PromptId string `protobuf:"bytes,3,opt,name=prompt_id,json=promptId,proto3" json:"prompt_id,omitempty"`
+	// The id of the design, contract or epic the prompt is about, or empty for none.
+	About         string `protobuf:"bytes,4,opt,name=about,proto3" json:"about,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1857,6 +1999,13 @@ func (x *SayRequest) GetText() string {
 func (x *SayRequest) GetPromptId() string {
 	if x != nil {
 		return x.PromptId
+	}
+	return ""
+}
+
+func (x *SayRequest) GetAbout() string {
+	if x != nil {
+		return x.About
 	}
 	return ""
 }
@@ -4515,7 +4664,9 @@ func (x *ConversationResponse) GetContext() *ConversationContext {
 // ConversationItem is one item of a conversation.
 type ConversationItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The item's kind.
+	// The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
+	// the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
+	// check of its own drawing; or pin, a reference to a pin on a blueprint.
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The unix seconds of the item.
 	Time int64 `protobuf:"varint,2,opt,name=time,proto3" json:"time,omitempty"`
@@ -8066,7 +8217,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\"\x15\n" +
 	"\x13ListHeadlessRequest\"N\n" +
 	"\x14ListHeadlessResponse\x126\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xbd\x04\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xe7\x06\n" +
 	"\x0fHeadlessSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x14\n" +
@@ -8087,7 +8238,19 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\adesigns\x18\x10 \x03(\v2\x11.orrery.v1.DesignR\adesigns\x12\x18\n" +
 	"\astarted\x18\x11 \x01(\x03R\astarted\x121\n" +
 	"\x14conversation_summary\x18\x12 \x01(\tR\x13conversationSummary\x12E\n" +
-	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\"^\n" +
+	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\x12\x12\n" +
+	"\x04code\x18\x14 \x01(\tR\x04code\x12\x1b\n" +
+	"\x06colour\x18\x15 \x01(\rH\x00R\x06colour\x88\x01\x01\x12\x16\n" +
+	"\x06symbol\x18\x16 \x01(\tR\x06symbol\x12&\n" +
+	"\fplace_column\x18\x17 \x01(\x11H\x01R\vplaceColumn\x88\x01\x01\x12 \n" +
+	"\tplace_row\x18\x18 \x01(\x11H\x02R\bplaceRow\x88\x01\x01\x12 \n" +
+	"\vdescription\x18\x19 \x01(\tR\vdescription\x12$\n" +
+	"\x0etitle_by_owner\x18\x1a \x01(\bR\ftitleByOwner\x12#\n" +
+	"\rstart_failure\x18\x1b \x01(\tR\fstartFailureB\t\n" +
+	"\a_colourB\x0f\n" +
+	"\r_place_columnB\f\n" +
+	"\n" +
+	"_place_row\"^\n" +
 	" SessionsWatchConversationRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x14\n" +
@@ -8181,20 +8344,33 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0f_claude_sessionB\r\n" +
 	"\v_transcriptB\x17\n" +
 	"\x15_conversation_summary\"\x10\n" +
-	"\x0eSessionRemoved\"r\n" +
+	"\x0eSessionRemoved\"\xe5\x02\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12\x0e\n" +
 	"\x02id\x18\x04 \x01(\tR\x02id\x12\x12\n" +
-	"\x04host\x18\x05 \x01(\tR\x04host\"\x1f\n" +
+	"\x04host\x18\x05 \x01(\tR\x04host\x12\x14\n" +
+	"\x05about\x18\x06 \x01(\tR\x05about\x12\x14\n" +
+	"\x05title\x18\a \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\b \x01(\tR\vdescription\x12\x12\n" +
+	"\x04code\x18\t \x01(\tR\x04code\x12\x1b\n" +
+	"\x06colour\x18\n" +
+	" \x01(\rH\x00R\x06colour\x88\x01\x01\x12&\n" +
+	"\fplace_column\x18\v \x01(\x11H\x01R\vplaceColumn\x88\x01\x01\x12 \n" +
+	"\tplace_row\x18\f \x01(\x11H\x02R\bplaceRow\x88\x01\x01B\t\n" +
+	"\a_colourB\x0f\n" +
+	"\r_place_columnB\f\n" +
+	"\n" +
+	"_place_row\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"M\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"c\n" +
 	"\n" +
 	"SayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1b\n" +
-	"\tprompt_id\x18\x03 \x01(\tR\bpromptId\"\r\n" +
+	"\tprompt_id\x18\x03 \x01(\tR\bpromptId\x12\x14\n" +
+	"\x05about\x18\x04 \x01(\tR\x05about\"\r\n" +
 	"\vSayResponse\"V\n" +
 	"\rAnswerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -8964,6 +9140,7 @@ func file_orrery_v1_orrery_proto_init() {
 		return
 	}
 	file_orrery_v1_designs_proto_init()
+	file_orrery_v1_orrery_proto_msgTypes[5].OneofWrappers = []any{}
 	file_orrery_v1_orrery_proto_msgTypes[13].OneofWrappers = []any{
 		(*WatchResponse_SessionAdded)(nil),
 		(*WatchResponse_SessionChanged)(nil),
@@ -8980,6 +9157,7 @@ func file_orrery_v1_orrery_proto_init() {
 		(*WatchResponse_EngineTask)(nil),
 	}
 	file_orrery_v1_orrery_proto_msgTypes[15].OneofWrappers = []any{}
+	file_orrery_v1_orrery_proto_msgTypes[17].OneofWrappers = []any{}
 	file_orrery_v1_orrery_proto_msgTypes[42].OneofWrappers = []any{}
 	file_orrery_v1_orrery_proto_msgTypes[74].OneofWrappers = []any{}
 	file_orrery_v1_orrery_proto_msgTypes[76].OneofWrappers = []any{}

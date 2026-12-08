@@ -77,6 +77,28 @@ message StartRequest {
   // The orrery name of the host the session runs on, a host hosts.toml names or the controller's own. Empty means the
   // controller's.
   string host = 6;
+
+  // The id of the design, contract or epic the new conversation is about, or empty for none.
+  string about = 7;
+
+  // The new conversation's title. Empty means none.
+  string title = 8;
+
+  // The new conversation's description: what it is for, in a sentence or two. Empty means none.
+  string description = 9;
+
+  // The new conversation's code, such as mars. Empty means none.
+  string code = 10;
+
+  // The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+  // means the owner chose none.
+  optional uint32 colour = 11;
+
+  // The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+  optional sint32 place_column = 12;
+
+  // The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+  optional sint32 place_row = 13;
 }
 
 // StartResponse names the started session.
@@ -99,6 +121,9 @@ message SayRequest {
 
   // The client that sent the request, such as orrery-android. Empty means none.
   string client = 4;
+
+  // The id of the design, contract or epic the prompt is about, or empty for none.
+  string about = 5;
 }
 
 // SayResponse acknowledges a message. It has no fields.
