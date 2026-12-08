@@ -12,6 +12,11 @@ default:
 lint:
     golangci-lint run
 
+# Lint and vet a fixture module in copies that share the Go build cache and the lint cache, with the repository's
+# GOFLAGS, so no copy reads another checkout's cgo output. scripts/lint-cache-test.sh holds the cases.
+lint-cache-test:
+    scripts/lint-cache-test.sh
+
 # Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
 # contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.
 measure-restart-cost:
@@ -263,7 +268,7 @@ magnum-fixtures:
 
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
