@@ -655,13 +655,15 @@ func (b *Broker) endIfDeadLocked(ctx context.Context, entry *waiter) bool {
 }
 
 // Restore brings back the holds and the grants an earlier broker stored, before this broker serves. The holds come back
-// first, before any grant. A stored grant that neither its client nor its holder keeps alive ends in the store at once,
-// and one whose removal the store refuses keeps its members, its pools in use, until a settle removes it. Each other
-// grant's pools come back into use and its members are held again, and the grant waits detached until its client
-// reclaims it by id and pid, or its holder by id and holder. A grant with a held member is stopping, so its reclaim is
-// sent the stop. A detached grant is watched until its client reclaims it or the grant ends, and it ends once neither
-// its client nor its holder keeps it alive. Restore starts no member command: a member's status runs once a request
-// waits on its pool.
+// first, before any grant. A stored grant of this broker's own processes that neither its client nor its holder keeps
+// alive ends in the store at once, and one whose removal the store refuses keeps its members, its pools in use, until a
+// settle removes it. Each other grant's pools come back into use and its members are held again, and the grant waits
+// detached until its client reclaims it by id and pid, or its holder by id and holder. A grant with a held member is
+// stopping, so its reclaim is sent the stop. A grant that follows another host's processes (see remoteHost) is restored
+// the same way without asking that host, so a restart with any number of them serves without waiting on a host. Its
+// exit watch asks the host at its first poll. A detached grant is watched until its client reclaims it or the grant
+// ends, and it ends once neither its client nor its holder keeps it alive. Restore starts no member command: a member's
+// status runs once a request waits on its pool.
 //
 // A hold stored before holds named a host held its member in every host's pool. Restore stores it as a hold on that
 // member for this broker's host and for each host Config.Hosts names, so it keeps holding the member wherever this
@@ -688,7 +690,7 @@ func (b *Broker) Restore(ctx context.Context) error {
 		b.holds[memberKey{host: hold.Host, name: hold.Member}] = hold.Since
 	}
 	for _, row := range rows {
-		if !b.lastsOf(ctx, row.Host, row.ClientPID, row.ClientStart, row.Holder) {
+		if !b.remoteHost(row.Host) && !b.lasts(row.ClientPID, row.ClientStart, row.Holder) {
 			if deadErr := b.restoreDeadLocked(storeCtx, row); deadErr != nil {
 				return deadErr
 			}
