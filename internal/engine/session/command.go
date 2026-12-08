@@ -99,11 +99,7 @@ func Command(cfg Config) (proc.Config, error) {
 	if cfg.Agent != "" {
 		args = append(args, "--agent", cfg.Agent)
 	}
-	if cfg.MCPConfig != "" {
-		args = append(args, "--strict-mcp-config", "--mcp-config", cfg.MCPConfig)
-	} else if cfg.Agent != "" {
-		args = append(args, "--strict-mcp-config")
-	}
+	args = append(args, mcpArgs(cfg)...)
 	if cfg.Schema != "" {
 		args = append(args, "--json-schema", cfg.Schema)
 	}
@@ -120,6 +116,18 @@ func Command(cfg Config) (proc.Config, error) {
 		Dir:  cfg.Dir,
 		Env:  env,
 	}, nil
+}
+
+// mcpArgs returns the MCP arguments of cfg: with an MCP config, --strict-mcp-config and --mcp-config with it; otherwise,
+// with an agent, a lone --strict-mcp-config, which keeps the agent's MCP servers off. Without either, none.
+func mcpArgs(cfg Config) []string {
+	switch {
+	case cfg.MCPConfig != "":
+		return []string{"--strict-mcp-config", "--mcp-config", cfg.MCPConfig}
+	case cfg.Agent != "":
+		return []string{"--strict-mcp-config"}
+	}
+	return nil
 }
 
 // Start starts a headless session in cfg: it builds the process with Command, starts it under its holder
