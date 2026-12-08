@@ -26,6 +26,9 @@ const (
 	unreachableMemory = 17.25
 )
 
+// unreachableTitle is the title the unreachable tests rename a b pane to, which is queued in b's inbox.
+const unreachableTitle = "unreachable title"
+
 // unreachableHeartbeat is the heartbeat host b last reported: its two panes, whose tmux pane ids differ from the
 // controller's, so a listed pane of b is never mistaken for one of the controller's.
 func unreachableHeartbeat() *fleetv1.Heartbeat {
@@ -194,7 +197,7 @@ func requireListedPanes(t *testing.T, listed []*orreryv1.Pane, aPane string, wan
 // requireUnreachableAnswers runs a controller whose host b is at addr and whose store is at storePath. Panes.List and
 // Host.Status answer at once from b's stored report, and neither waits on b: the clock is never moved for them, and a
 // timer armed for b fails the test. b's panes list as wantRemote says, the controller's entry is wantController, and
-// b's entry is wantHost. A SendText of a b pane is queued in b's inbox, since no host loop runs for b, and answers
+// b's entry is wantHost. A Rename of a b pane is queued in b's inbox, since no host loop runs for b, and answers
 // queued at once without waiting on b.
 func requireUnreachableAnswers(
 	t *testing.T, addr, storePath string, wantRemote []*orreryv1.Pane,
@@ -237,28 +240,28 @@ func requireUnreachableAnswers(
 	}
 
 	panes := panesClient(t, handler)
-	queued, err := answerAtOnce(t, rig.armed, "SendText to "+routingPane+" on "+routingHost,
+	queued, err := answerAtOnce(t, rig.armed, "Rename of "+routingPane+" on "+routingHost,
 		func() (bool, error) {
-			resp, sendErr := panes.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{
-				Pane: routingPane, Text: routedText, Host: routingHost,
+			resp, renameErr := panes.Rename(t.Context(), connect.NewRequest(&orreryv1.PanesRenameRequest{
+				Pane: routingPane, Title: unreachableTitle, Host: routingHost,
 			}))
-			if sendErr != nil {
-				return false, sendErr
+			if renameErr != nil {
+				return false, renameErr
 			}
 			return resp.Msg.GetQueued(), nil
 		})
 	if err != nil {
-		t.Fatalf("SendText to %s on %s: %v", routingPane, routingHost, err)
+		t.Fatalf("Rename of %s on %s: %v", routingPane, routingHost, err)
 	}
 	if !queued {
-		t.Fatalf("SendText to %s on %s answered queued false, want queued true", routingPane, routingHost)
+		t.Fatalf("Rename of %s on %s answered queued false, want queued true", routingPane, routingHost)
 	}
 }
 
 // TestUnreachablePanesRefused answers over a controller whose host b refuses connections, with b's report stored 61 s
 // before the controller's clock. Panes.List and Host.Status answer at once for the controller and b: b's panes list
-// from its stored report as unreachable, and b reads offline with the percents it last reported. A SendText for a b
-// pane answers queued at once.
+// from its stored report as unreachable, and b reads offline with the percents it last reported. A Rename of a b pane
+// answers queued at once.
 func TestUnreachablePanesRefused(t *testing.T) {
 	t.Parallel()
 	requireUnreachableAnswers(

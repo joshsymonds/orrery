@@ -779,7 +779,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 }
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
-// beside the daemon socket opts names: Engine, Steps, Pools, Notices, Changes, PaneSends, Fleet, the Epics client as
+// beside the daemon socket opts names: Engine, Steps, Pools, Notices, Changes, Fleet, the Epics client as
 // both EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands, AccountCommands, DeviceCommands and
 // InboxCommands. None carries a caller header, so a command serve forwards is the owner's. A daemon socket that does
 // not resolve leaves them all nil, and each service they back answers unavailable.
@@ -796,7 +796,6 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		Pools:            enginev1connect.NewPoolsClient(sessionClient, cli.SessionBaseURL),
 		Notices:          enginev1connect.NewNoticesClient(sessionClient, cli.SessionBaseURL),
 		Changes:          enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),
-		PaneSends:        enginev1connect.NewPaneSendsClient(sessionClient, cli.SessionBaseURL),
 		Fleet:            fleetv1connect.NewHostsClient(sessionClient, cli.SessionBaseURL),
 		EpicStore:        epics,
 		EpicCommands:     epics,
