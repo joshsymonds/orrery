@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { watchSeen, type SeenClock, type SeenWindow } from "./seen";
+import { watchPresence, watchSeen, type SeenClock, type SeenWindow } from "./seen";
 
 // A clock whose timers fire only when the test advances time.
 function fakeClock() {
@@ -307,4 +307,83 @@ test("rest after stop writes nothing and arms no timer", () => {
   assert.equal(timers.pending(), 0);
   timers.advance(5000);
   assert.deepEqual(writes, []);
+});
+
+test("Presence: present is true only when visible, focused and with input in the last 30 seconds", () => {
+  const timers = fakeClock();
+  const page = fakeWindow();
+  const watch = watchPresence(page.seenWindow, () => {}, timers.clock);
+
+  assert.equal(watch.present(), false, "no input yet");
+  page.doc.emit("keydown");
+  assert.equal(watch.present(), true);
+
+  page.state.visibilityState = "hidden";
+  assert.equal(watch.present(), false, "a hidden page is not present");
+  page.state.visibilityState = "visible";
+
+  page.state.focused = false;
+  assert.equal(watch.present(), false, "an unfocused document is not present");
+  page.state.focused = true;
+  assert.equal(watch.present(), true);
+
+  timers.advance(30_000);
+  assert.equal(watch.present(), true, "input exactly 30 seconds old still counts");
+  timers.advance(1);
+  assert.equal(watch.present(), false, "input older than 30 seconds does not");
+  page.doc.emit("pointermove");
+  assert.equal(watch.present(), true, "new input makes the page present again");
+});
+
+test("Presence: onPresent is called when an event begins presence and not while it lasts", () => {
+  const timers = fakeClock();
+  const page = fakeWindow();
+  let calls = 0;
+  watchPresence(page.seenWindow, () => (calls += 1), timers.clock);
+
+  page.doc.emit("keydown");
+  assert.equal(calls, 1, "input that begins presence calls once");
+  page.doc.emit("pointermove");
+  timers.advance(10_000);
+  page.doc.emit("wheel");
+  assert.equal(calls, 1, "input while presence lasts does not call again");
+
+  timers.advance(30_001);
+  page.doc.emit("keydown");
+  assert.equal(calls, 2, "input after presence lapsed begins it again");
+
+  page.state.focused = false;
+  page.win.emit("blur");
+  page.doc.emit("keydown");
+  assert.equal(calls, 2, "input while unfocused does not call");
+  page.state.focused = true;
+  page.win.emit("focus");
+  assert.equal(calls, 3, "a focus event that begins presence calls once");
+
+  page.state.visibilityState = "hidden";
+  page.doc.emit("visibilitychange");
+  page.doc.emit("keydown");
+  assert.equal(calls, 3, "a hidden page does not call");
+  page.state.visibilityState = "visible";
+  page.doc.emit("visibilitychange");
+  assert.equal(calls, 4, "a visibility change that begins presence calls once");
+  page.doc.emit("pointerdown");
+  assert.equal(calls, 4, "input after that does not call again");
+});
+
+test("Presence: stop removes every listener", () => {
+  const timers = fakeClock();
+  const page = fakeWindow();
+  let calls = 0;
+  const watch = watchPresence(page.seenWindow, () => (calls += 1), timers.clock);
+
+  assert.ok(page.win.count() + page.doc.count() > 0, "the watch registers listeners");
+  watch.stop();
+
+  assert.equal(page.win.count(), 0);
+  assert.equal(page.doc.count(), 0);
+  page.doc.emit("keydown");
+  page.win.emit("focus");
+  page.doc.emit("visibilitychange");
+  assert.equal(calls, 0, "no event after stop calls onPresent");
 });
