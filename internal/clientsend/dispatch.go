@@ -53,27 +53,27 @@ func (s *Sender) dispatch(ctx context.Context, msg store.ClientMessage) {
 		)
 		return
 	}
-	d, ok := s.targets[msg.Target]
+	disp, ok := s.targets[msg.Target]
 	if !ok {
 		// The carries outlive the request that stored the message, so the dispatcher's context keeps its values and
 		// not its cancellation. Close ends it through cancel.
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		d = &dispatcher{wake: make(chan struct{}, 1), cancel: cancel}
-		s.targets[msg.Target] = d
+		disp = &dispatcher{wake: make(chan struct{}, 1), cancel: cancel}
+		s.targets[msg.Target] = disp
 		s.wg.Add(1)
-		go s.run(runCtx, d)
+		go s.run(runCtx, disp)
 	}
-	d.push(msg)
+	disp.push(msg)
 }
 
-// run carries the messages queued on d out one at a time, until ctx ends.
-func (s *Sender) run(ctx context.Context, d *dispatcher) {
+// run carries the messages queued on disp out one at a time, until ctx ends.
+func (s *Sender) run(ctx context.Context, disp *dispatcher) {
 	defer s.wg.Done()
 	for ctx.Err() == nil {
-		msg, ok := d.pop()
+		msg, ok := disp.pop()
 		if !ok {
 			select {
-			case <-d.wake:
+			case <-disp.wake:
 			case <-ctx.Done():
 				return
 			}

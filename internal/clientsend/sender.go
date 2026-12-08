@@ -82,13 +82,13 @@ func (s *Sender) send(
 	}
 	kind, target, err := bodyOf(msg)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, refusal(connect.CodeInvalidArgument, err)
 	}
 	if msg.GetId() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the message's id is empty"))
+		return nil, refusal(connect.CodeInvalidArgument, errors.New("the message's id is empty"))
 	}
 	if msg.GetDeviceSeq() < 1 {
-		return nil, connect.NewError(
+		return nil, refusal(
 			connect.CodeInvalidArgument,
 			fmt.Errorf("the message's device_seq %d is below 1", msg.GetDeviceSeq()),
 		)
@@ -131,14 +131,14 @@ func (s *Sender) checkDevice(ctx context.Context, caller clientinbox.Caller) err
 	user, err := s.cfg.Registry.User(ctx, caller.Device)
 	switch {
 	case errors.Is(err, clientinbox.ErrNoDevice):
-		return connect.NewError(
+		return refusal(
 			connect.CodeFailedPrecondition,
 			fmt.Errorf("device %s is not registered: register it with Devices.Register first", caller.Device),
 		)
 	case err != nil:
 		return s.internal(ctx, fmt.Errorf("user of device %s: %w", caller.Device, err))
 	case user != caller.Login:
-		return connect.NewError(
+		return refusal(
 			connect.CodePermissionDenied,
 			fmt.Errorf("device %s belongs to another login", caller.Device),
 		)
@@ -159,14 +159,14 @@ func (s *Sender) storeMessage(
 	stored, existed, err := s.cfg.Store.StoreClientMessage(ctx, row)
 	switch {
 	case errors.Is(err, store.ErrClientMessageSeqTaken):
-		return store.ClientMessage{}, connect.NewError(
+		return store.ClientMessage{}, refusal(
 			connect.CodeAlreadyExists,
 			fmt.Errorf("device_seq %d is already used by another message", row.DeviceSeq),
 		)
 	case err != nil:
 		return store.ClientMessage{}, s.internal(ctx, fmt.Errorf("store message %s: %w", row.ID, err))
 	case existed && stored.Device != caller.Device:
-		return store.ClientMessage{}, connect.NewError(
+		return store.ClientMessage{}, refusal(
 			connect.CodeAlreadyExists,
 			fmt.Errorf("message %s is held by another device", row.ID),
 		)
@@ -187,7 +187,7 @@ func (s *Sender) Start(ctx context.Context) error {
 		return fmt.Errorf("list untold client messages: %w", err)
 	}
 	for _, msg := range untold {
-		if err := s.queueReceipt(ctx, msg); err != nil {
+		if err = s.queueReceipt(ctx, msg); err != nil {
 			return err
 		}
 	}
@@ -196,7 +196,7 @@ func (s *Sender) Start(ctx context.Context) error {
 		return fmt.Errorf("list pending client messages: %w", err)
 	}
 	for _, msg := range pending {
-		if err := s.resume(ctx, msg); err != nil {
+		if err = s.resume(ctx, msg); err != nil {
 			return err
 		}
 	}
@@ -260,7 +260,7 @@ func (s *Sender) settle(ctx context.Context, id string, out Outcome) error {
 	if out.State == orreryv1.ReceiptState_RECEIPT_STATE_FAILED {
 		code, reason = out.Code, out.Reason
 	}
-	if err := s.cfg.Store.ChangeClientMessage(ctx, id, state, code, reason, s.cfg.Now().Unix()); err != nil {
+	if err = s.cfg.Store.ChangeClientMessage(ctx, id, state, code, reason, s.cfg.Now().Unix()); err != nil {
 		return fmt.Errorf("change message %s to %s: %w", id, state, err)
 	}
 	return s.queueReceiptLocked(ctx, msg)
@@ -307,9 +307,14 @@ func (s *Sender) Close() {
 }
 
 // internal logs err and returns the internal error a client sees for a failure of the sender's own work.
-func (s *Sender) internal(ctx context.Context, err error) error {
+func (s *Sender) internal(ctx context.Context, err error) *connect.Error {
 	s.cfg.Logger.ErrorContext(ctx, "clientsend: send failed", "error", err)
-	return connect.NewError(connect.CodeInternal, errors.New("internal server error"))
+	return refusal(connect.CodeInternal, errors.New("internal server error"))
+}
+
+// refusal returns the Connect error that a call answers with when it is refused with code, for err.
+func refusal(code connect.Code, err error) *connect.Error {
+	return connect.NewError(code, err)
 }
 
 // receiptOf renders the receipt of msg as it is stored.

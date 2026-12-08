@@ -34,7 +34,9 @@ const (
 )
 
 // fixedNow is the fake clock's time, at which every change is stored.
-var fixedNow = time.Unix(1_700_000_000, 0)
+func fixedNow() time.Time {
+	return time.Unix(1_700_000_000, 0)
+}
 
 // tellingStore reports each message whose change is told to told, so a test waits on that signal and not on a timer.
 type tellingStore struct {
@@ -114,7 +116,7 @@ func (e *env) senderOver(t *testing.T, st clientsend.Store) *clientsend.Sender {
 		Registry: e.registry,
 		Queue:    e.queue,
 		Carrier:  e.carrier,
-		Now:      func() time.Time { return fixedNow },
+		Now:      fixedNow,
 	})
 	t.Cleanup(s.Close)
 	return s
@@ -161,17 +163,17 @@ func sendErr(
 	return err
 }
 
-// storedRow returns a client message of device, as device_seq seq, of kind to target, stored as sent and told.
-func storedRow(id, device string, seq int64, kind clientsend.Kind, target string) store.ClientMessage {
+// storedRow returns a client message of devA, as device_seq seq, of kind to target, stored as sent and told.
+func storedRow(id string, seq int64, kind clientsend.Kind, target string) store.ClientMessage {
 	return store.ClientMessage{
 		ID:        id,
-		Device:    device,
+		Device:    devA,
 		DeviceSeq: seq,
 		Kind:      string(kind),
 		Target:    target,
-		Received:  fixedNow.Unix(),
+		Received:  fixedNow().Unix(),
 		State:     "sent",
-		StateAt:   fixedNow.Unix(),
+		StateAt:   fixedNow().Unix(),
 		Told:      true,
 	}
 }
@@ -206,7 +208,7 @@ func TestSendAnswersWhenStored(t *testing.T) {
 	want := &orreryv1.MessageReceipt{
 		Id:     "m1",
 		State:  orreryv1.ReceiptState_RECEIPT_STATE_SENT,
-		At:     fixedNow.Unix(),
+		At:     fixedNow().Unix(),
 		Queued: true,
 	}
 	if !proto.Equal(receipt, want) {
@@ -283,7 +285,7 @@ func TestSendSurvivesRestart(t *testing.T) {
 	e := newEnv()
 	if _, _, err := e.store.StoreClientMessage(
 		t.Context(),
-		storedRow("m1", devA, 1, clientsend.KindSay, sessionTarget),
+		storedRow("m1", 1, clientsend.KindSay, sessionTarget),
 	); err != nil {
 		t.Fatalf("store m1 before the restart = %v", err)
 	}
@@ -309,45 +311,47 @@ type kindCase struct {
 }
 
 // eightKinds sets the body of a message of each of the eight kinds.
-var eightKinds = []kindCase{
-	{"say", func(m *orreryv1.ClientMessage) {
-		m.Body = &orreryv1.ClientMessage_Say{Say: &orreryv1.SayRequest{Id: session1, Text: "hello"}}
-	}},
-	{"answer", func(m *orreryv1.ClientMessage) {
-		m.Body = &orreryv1.ClientMessage_Answer{Answer: &orreryv1.AnswerRequest{
-			Id: session1, RequestId: "r1", Answer: "yes",
-		}}
-	}},
-	{"send_text", func(m *orreryv1.ClientMessage) {
-		m.Body = &orreryv1.ClientMessage_SendText{SendText: &orreryv1.SendTextRequest{
-			Pane: "%1", Text: "ls", Host: host1,
-		}}
-	}},
-	{"send_keys", func(m *orreryv1.ClientMessage) {
-		m.Body = &orreryv1.ClientMessage_SendKeys{SendKeys: &orreryv1.SendKeysRequest{
-			Pane: "%1", Keys: []string{"Enter"}, Host: host1,
-		}}
-	}},
-	{"epic_answer", func(m *orreryv1.ClientMessage) {
-		m.Body = &orreryv1.ClientMessage_EpicAnswer{EpicAnswer: &orreryv1.EpicsAnswerRequest{
-			EpicId: "e1", Id: "q1", Text: "ok",
-		}}
-	}},
-	{"design_answer", func(m *orreryv1.ClientMessage) {
-		m.Body = &orreryv1.ClientMessage_DesignAnswer{DesignAnswer: &orreryv1.DesignsAnswerRequest{
-			Design: "d1", Question: 1, Answer: "yes",
-		}}
-	}},
-	{"design_say", func(m *orreryv1.ClientMessage) {
-		m.Body = &orreryv1.ClientMessage_DesignSay{DesignSay: &orreryv1.DesignsSayRequest{
-			Design: "d1", Question: 1, Words: "hi",
-		}}
-	}},
-	{"contract_answer", func(m *orreryv1.ClientMessage) {
-		m.Body = &orreryv1.ClientMessage_ContractAnswer{ContractAnswer: &orreryv1.ContractsAnswerRequest{
-			Id: "c1", Decision: "d", Answer: "yes",
-		}}
-	}},
+func eightKinds() []kindCase {
+	return []kindCase{
+		{"say", func(m *orreryv1.ClientMessage) {
+			m.Body = &orreryv1.ClientMessage_Say{Say: &orreryv1.SayRequest{Id: session1, Text: "hello"}}
+		}},
+		{"answer", func(m *orreryv1.ClientMessage) {
+			m.Body = &orreryv1.ClientMessage_Answer{Answer: &orreryv1.AnswerRequest{
+				Id: session1, RequestId: "r1", Answer: "yes",
+			}}
+		}},
+		{"send_text", func(m *orreryv1.ClientMessage) {
+			m.Body = &orreryv1.ClientMessage_SendText{SendText: &orreryv1.SendTextRequest{
+				Pane: "%1", Text: "ls", Host: host1,
+			}}
+		}},
+		{"send_keys", func(m *orreryv1.ClientMessage) {
+			m.Body = &orreryv1.ClientMessage_SendKeys{SendKeys: &orreryv1.SendKeysRequest{
+				Pane: "%1", Keys: []string{"Enter"}, Host: host1,
+			}}
+		}},
+		{"epic_answer", func(m *orreryv1.ClientMessage) {
+			m.Body = &orreryv1.ClientMessage_EpicAnswer{EpicAnswer: &orreryv1.EpicsAnswerRequest{
+				EpicId: "e1", Id: "q1", Text: "ok",
+			}}
+		}},
+		{"design_answer", func(m *orreryv1.ClientMessage) {
+			m.Body = &orreryv1.ClientMessage_DesignAnswer{DesignAnswer: &orreryv1.DesignsAnswerRequest{
+				Design: "d1", Question: 1, Answer: "yes",
+			}}
+		}},
+		{"design_say", func(m *orreryv1.ClientMessage) {
+			m.Body = &orreryv1.ClientMessage_DesignSay{DesignSay: &orreryv1.DesignsSayRequest{
+				Design: "d1", Question: 1, Words: "hi",
+			}}
+		}},
+		{"contract_answer", func(m *orreryv1.ClientMessage) {
+			m.Body = &orreryv1.ClientMessage_ContractAnswer{ContractAnswer: &orreryv1.ContractsAnswerRequest{
+				Id: "c1", Decision: "d", Answer: "yes",
+			}}
+		}},
+	}
 }
 
 // kindMessage returns the message of case c with id, sent as device_seq seq.
@@ -360,7 +364,7 @@ func kindMessage(c kindCase, id string, seq int64) *orreryv1.ClientMessage {
 func TestSendDedupesByID(t *testing.T) {
 	e := newEnv()
 	s := e.sender(t)
-	for i, c := range eightKinds {
+	for i, c := range eightKinds() {
 		id := fmt.Sprintf("m-%d", i)
 		e.carrier.SetOutcome(id, clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
 		msg := kindMessage(c, id, int64(i+1))
@@ -382,7 +386,7 @@ func TestSendDedupesByID(t *testing.T) {
 	if err := restarted.Start(t.Context()); err != nil {
 		t.Fatalf("Start after the restart = %v", err)
 	}
-	for i, c := range eightKinds {
+	for i, c := range eightKinds() {
 		id := fmt.Sprintf("m-%d", i)
 		again := send(t, restarted, aliceOn(devA), kindMessage(c, id, int64(i+1)))
 		if again.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED {
@@ -490,7 +494,7 @@ func TestSendRefusesSeqHeldByAnotherMessage(t *testing.T) {
 func TestSendSettlesWork(t *testing.T) {
 	e := newEnv()
 	s := e.sender(t)
-	row := storedRow("m1", devA, 1, clientsend.KindSendText, paneTarget)
+	row := storedRow("m1", 1, clientsend.KindSendText, paneTarget)
 	row.Work = 9
 	row.Queued = true
 	if _, _, err := e.store.StoreClientMessage(t.Context(), row); err != nil {
@@ -509,7 +513,7 @@ func TestSendSettlesWork(t *testing.T) {
 	want := &orreryv1.MessageReceipt{
 		Id:     "m1",
 		State:  orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED,
-		At:     fixedNow.Unix(),
+		At:     fixedNow().Unix(),
 		Queued: true,
 	}
 	if !proto.Equal(receipt, want) {
@@ -534,9 +538,9 @@ func TestSendSettlesWork(t *testing.T) {
 
 func TestSendStartResumes(t *testing.T) {
 	e := newEnv()
-	begun := storedRow("m-begun", devA, 1, clientsend.KindAnswer, sessionTarget)
+	begun := storedRow("m-begun", 1, clientsend.KindAnswer, sessionTarget)
 	begun.Begun = true
-	untold := storedRow("m-untold", devA, 2, clientsend.KindSay, sessionTarget)
+	untold := storedRow("m-untold", 2, clientsend.KindSay, sessionTarget)
 	untold.State = "delivered"
 	untold.Told = false
 	for _, row := range []store.ClientMessage{begun, untold} {
@@ -579,10 +583,10 @@ func TestSendStartSettlesStoredResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal the failed result = %v", err)
 	}
-	okRow := storedRow("m-ok", devA, 1, clientsend.KindSendText, paneTarget)
+	okRow := storedRow("m-ok", 1, clientsend.KindSendText, paneTarget)
 	okRow.Work = 5
 	okRow.Result = okResult
-	failedRow := storedRow("m-failed", devA, 2, clientsend.KindSendText, paneTarget)
+	failedRow := storedRow("m-failed", 2, clientsend.KindSendText, paneTarget)
 	failedRow.Work = 6
 	failedRow.Result = failedResult
 	for _, row := range []store.ClientMessage{okRow, failedRow} {
