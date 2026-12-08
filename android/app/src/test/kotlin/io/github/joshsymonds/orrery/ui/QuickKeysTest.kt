@@ -63,6 +63,8 @@ private const val READ_WINDOW_CLASS = "ReadWindow"
 private const val NOTHING_CHANGED = "Nothing changed."
 private const val NOT_ANSWERED = "the server did not answer."
 private const val REFUSED = "the server refused it."
+private const val REFUSED_BOOM = "the server refused it. boom."
+private const val NOT_ANSWERED_BY_ORRERYD = "the server did not answer. orreryd is not taking keys."
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -152,7 +154,7 @@ class QuickKeysTest {
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Enter").performScrollTo().performClick()
-            awaitNote(NoteTone.Error, notSentNote("Enter", REFUSED))
+            awaitNote(NoteTone.Error, notSentNote("Enter", REFUSED_BOOM))
             assertNoOkNote("a key not sent")
         }
     }
@@ -187,7 +189,7 @@ class QuickKeysTest {
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Ctrl-C").performClick()
-            awaitNote(NoteTone.Error, notSentNote("Ctrl-C", NOT_ANSWERED))
+            awaitNote(NoteTone.Error, notSentNote("Ctrl-C", NOT_ANSWERED_BY_ORRERYD))
         }
     }
 
@@ -198,9 +200,9 @@ class QuickKeysTest {
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Esc").performClick()
-            awaitNote(NoteTone.Error, notSentNote("Esc", REFUSED))
+            awaitNote(NoteTone.Error, notSentNote("Esc", REFUSED_BOOM))
             composeRule.onNodeWithText("Ctrl-C").performClick()
-            awaitNote(NoteTone.Error, notSentNote("Ctrl-C", REFUSED))
+            awaitNote(NoteTone.Error, notSentNote("Ctrl-C", REFUSED_BOOM))
         }
     }
 
@@ -220,12 +222,12 @@ class QuickKeysTest {
             try {
                 setQuickKeys(server)
                 composeRule.onNodeWithText("Esc").performClick()
-                awaitNote(NoteTone.Error, notSentNote("Esc", REFUSED))
+                awaitNote(NoteTone.Error, notSentNote("Esc", REFUSED_BOOM))
 
                 composeRule.onNodeWithText("Enter").performScrollTo().performClick()
                 composeRule.awaitUntil("the Enter send to reach the server") { keyRequests(server) == 2 }
                 composeRule.waitForIdle()
-                assertEquals(listOf(notSentNote("Esc", REFUSED)), shownNotes(NoteTone.Error))
+                assertEquals(listOf(notSentNote("Esc", REFUSED_BOOM)), shownNotes(NoteTone.Error))
 
                 release.countDown()
                 composeRule.awaitUntil("the Esc note to leave once Enter lands") {
@@ -321,7 +323,7 @@ class QuickKeysTest {
             assertTrue("Enter flashes although the send failed", flashing("Enter"))
 
             composeRule.mainClock.autoAdvance = true
-            awaitNote(NoteTone.Error, notSentNote("Enter", REFUSED))
+            awaitNote(NoteTone.Error, notSentNote("Enter", REFUSED_BOOM))
             assertEquals(listOf(HapticFeedbackType.LongPress), haptic.performed)
         }
     }
@@ -388,7 +390,7 @@ class QuickKeysTest {
 
             composeRule.onNodeWithText("Esc").performClick()
             composeRule.waitForIdle()
-            awaitNote(NoteTone.Error, notSentNote("Esc", REFUSED))
+            awaitNote(NoteTone.Error, notSentNote("Esc", REFUSED_BOOM))
 
             composeRule.mainClock.autoAdvance = false
             composeRule.runOnIdle { shown.state = "done" }
@@ -396,7 +398,7 @@ class QuickKeysTest {
             composeRule.waitForIdle()
             assertEquals("a refused send opens no window, so no read", 0, panesRequests(server))
             assertNoOkNote("a refused send")
-            assertEquals("the failure stays shown", listOf(notSentNote("Esc", REFUSED)), shownNotes(NoteTone.Error))
+            assertEquals("the failure stays shown", listOf(notSentNote("Esc", REFUSED_BOOM)), shownNotes(NoteTone.Error))
         }
     }
 

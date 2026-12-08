@@ -67,6 +67,7 @@ class AskAnswerTest {
         const val HANG_GUARD_SECONDS = 30L
         const val REFUSED_NOTE =
             "Not answered: the question changed before your answer arrived. This is what it asks now."
+        const val REFUSED_NOTE_BOOM = "$REFUSED_NOTE boom."
         const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo synthetic"}}"""
     }
 
@@ -212,7 +213,7 @@ class AskAnswerTest {
                 composeRule.onAllNodesWithTag("ask-note").fetchSemanticsNodes().isNotEmpty()
             }
 
-            composeRule.onNodeWithTag("ask-note").assertTextEquals(REFUSED_NOTE)
+            composeRule.onNodeWithTag("ask-note").assertTextEquals(REFUSED_NOTE_BOOM)
             composeRule.onNodeWithTag("ask-question").assertIsDisplayed()
             assertEquals(0, refreshes)
         }
