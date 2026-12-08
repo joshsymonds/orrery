@@ -12,12 +12,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
@@ -25,11 +28,12 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
@@ -42,6 +46,20 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+/** The device the client names, so its keys go as an inbox message. */
+private val device = object : ClientDevice {
+    override val id = "example-device"
+    override val name = "example phone"
+    override fun nextDeviceSeq(): Long = 1L
+}
+
+/** The receipt the server answers a send with when the host queued it: the send is not yet delivered. */
+private fun queuedReceipt(message: ClientMessage): MessageReceiptProto = MessageReceiptProto.newBuilder()
+    .setId(message.id)
+    .setState(ReceiptStateProto.RECEIPT_STATE_SENT)
+    .setQueued(true)
+    .build()
 
 // A host that does not answer and was last heard 180 s before the screen's clock is offline. Its pane and its headless
 // session keep their whole dock: the composer, the quick keys, the queue and Interrupt, and never say it does not
@@ -61,7 +79,6 @@ class HostsDroidOfflineDockTest {
         const val PANE_CONVERSATION = "/orrery.v1.Panes/Conversation"
         const val PANE_SEEN = "/orrery.v1.Panes/MarkSeen"
         const val SEND_TEXT = "/orrery.v1.Panes/SendText"
-        const val SEND_KEYS = "/orrery.v1.Panes/SendKeys"
         const val SESSION_STREAM = "/orrery.v1.Sessions/WatchConversation"
         const val SAY = "/orrery.v1.Control/Say"
         const val PANE_ID = "%9"
@@ -155,7 +172,7 @@ class HostsDroidOfflineDockTest {
     }
 
     private fun setPane(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme {
                 PaneScreen(PANE_ID, host = OFFLINE_HOST, client = client, clock = { NOW })
@@ -284,7 +301,7 @@ class HostsDroidOfflineDockTest {
     fun aQuickKeyTheHostQueuedShowsQueued() {
         FakeOrreryServer().use { server ->
             servePane(server)
-            server.respond(SEND_KEYS, SendKeysResponse.newBuilder().setQueued(true).build())
+            FakeInbox(server).answerSends(::queuedReceipt)
             setPane(server)
 
             composeRule.awaitExactlyOne(hasText("Esc"))

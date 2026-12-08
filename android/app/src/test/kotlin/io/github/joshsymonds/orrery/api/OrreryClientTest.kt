@@ -2,25 +2,27 @@ package io.github.joshsymonds.orrery.api
 
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.UnregisterResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
@@ -52,7 +54,27 @@ private const val LONG_TIER_MILLIS = 5_000
 /** When the fake server answers a tier test: after the short tier, well before the long one. */
 private const val TIER_ANSWER_MILLIS = 400L
 
+/** The receipt the server answers [message] with, in [state]; a failed one carries [code] and [reason]. */
+private fun receiptFor(
+    message: ClientMessage,
+    state: ReceiptStateProto,
+    code: String = "",
+    reason: String = "",
+): MessageReceiptProto = MessageReceiptProto.newBuilder()
+    .setId(message.id)
+    .setState(state)
+    .setCode(code)
+    .setReason(reason)
+    .build()
+
 class OrreryClientTest {
+    /** The device the client names, so that its keys and answers go as inbox messages. */
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
+
     /**
      * A client whose tiers keep the app's order (standard, then compose and picker far longer) at scales the tests can
      * wait out: an answer at [TIER_ANSWER_MILLIS] times out the standard tier and is waited for by the others.
@@ -123,11 +145,15 @@ class OrreryClientTest {
      * that pooled connection, the one a retry would resend on. The server reads the write and closes
      * the connection unanswered.
      */
-    private fun assertDroppedWriteIsNoAnswerAndSentOnce(procedure: String, call: (OrreryClient) -> Unit) {
+    private fun assertDroppedWriteIsNoAnswerAndSentOnce(
+        procedure: String,
+        device: ClientDevice? = null,
+        call: (OrreryClient) -> Unit,
+    ) {
         FakeOrreryServer().use { server ->
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             server.drop(procedure)
-            val client = OrreryClient(server.baseUrl)
+            val client = OrreryClient(server.baseUrl, device = device)
             client.panes()
 
             assertThrows(NoAnswerException::class.java) {
@@ -361,16 +387,17 @@ class OrreryClientTest {
     @Test
     fun sendKeysOmitsExpectQuestionWhenUnguarded() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_KEYS, SendKeysResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
-            val result = OrreryClient(server.baseUrl).sendKeys("%3", "example-host", listOf("Enter", "Down"), null)
+            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("Enter", "Down"), null)
 
             assertEquals(KeysResult.Sent, result)
             val request = server.requests.single()
-            assertConnectRequest(SEND_KEYS, request)
+            assertConnectRequest(INBOX_SEND, request)
             assertEquals(
                 SendKeysRequest.newBuilder().setPane("%3").setHost("example-host").addKeys("Enter").addKeys("Down").build(),
-                SendKeysRequest.parseFrom(request.body),
+                inbox.sent.single().sendKeys,
             )
         }
     }
@@ -378,14 +405,15 @@ class OrreryClientTest {
     @Test
     fun sendKeysSendsExpectQuestionWhenGiven() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_KEYS, SendKeysResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
-            val result = OrreryClient(server.baseUrl).sendKeys("%3", "example-host", listOf("1"), "abc123")
+            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), "abc123")
 
             assertEquals(KeysResult.Sent, result)
             assertEquals(
                 SendKeysRequest.newBuilder().setPane("%3").setHost("example-host").addKeys("1").setExpectQuestion("abc123").build(),
-                SendKeysRequest.parseFrom(server.requests.single().body),
+                inbox.sent.single().sendKeys,
             )
         }
     }
@@ -393,9 +421,12 @@ class OrreryClientTest {
     @Test
     fun sendKeysReturnsPromptChangedOnAborted() {
         FakeOrreryServer().use { server ->
-            server.fail(SEND_KEYS, Code.ABORTED, "question refused")
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message ->
+                receiptFor(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.ABORTED.codeName, "question refused")
+            }
 
-            val result = OrreryClient(server.baseUrl).sendKeys("%3", "example-host", listOf("1"), "stale")
+            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", "example-host", listOf("1"), "stale")
 
             assertEquals(KeysResult.PromptChanged, result)
         }
@@ -469,7 +500,7 @@ class OrreryClientTest {
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsSendKeys() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(SEND_KEYS) { it.sendKeys("%3", "example-host", listOf("1"), null) }
+        assertDroppedWriteIsNoAnswerAndSentOnce(INBOX_SEND, device) { it.sendKeys("%3", "example-host", listOf("1"), null) }
     }
 
     @Test
@@ -587,15 +618,15 @@ class OrreryClientTest {
     @Test
     fun answerPostsExactMessageWithBothHeaders() {
         FakeOrreryServer().use { server ->
-            server.respond(CONTROL_ANSWER, AnswerResponse.getDefaultInstance())
+            FakeInbox(server).answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
 
-            OrreryClient(server.baseUrl).answer("session-1", "request-1", "allow")
+            OrreryClient(server.baseUrl, device = device).answer("session-1", "request-1", "allow")
 
             val request = server.requests.single()
-            assertConnectRequest(CONTROL_ANSWER, request)
+            assertConnectRequest(INBOX_SEND, request)
             assertEquals(
                 AnswerRequest.newBuilder().setId("session-1").setRequestId("request-1").setAnswer("allow").build(),
-                AnswerRequest.parseFrom(request.body),
+                InboxSendRequest.parseFrom(request.body).message.answer,
             )
         }
     }
@@ -675,7 +706,7 @@ class OrreryClientTest {
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsAnswer() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(CONTROL_ANSWER) { it.answer("session-1", "request-1", "allow") }
+        assertDroppedWriteIsNoAnswerAndSentOnce(INBOX_SEND, device) { it.answer("session-1", "request-1", "allow") }
     }
 
     @Test
@@ -1163,7 +1194,7 @@ class OrreryClientTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val CONVERSATION = "/orrery.v1.Panes/Conversation"
         const val SEND_TEXT = "/orrery.v1.Panes/SendText"
-        const val SEND_KEYS = "/orrery.v1.Panes/SendKeys"
+        const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val MARK_SEEN = "/orrery.v1.Panes/MarkSeen"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val PUSH_REGISTER = "/orrery.v1.Push/Register"
@@ -1173,7 +1204,6 @@ class OrreryClientTest {
         const val CONTROL_SAY = "/orrery.v1.Control/Say"
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
         const val ANSWERED_ID = "fedcba9876543210fedcba9876543210"
-        const val CONTROL_ANSWER = "/orrery.v1.Control/Answer"
         const val CONTROL_INTERRUPT = "/orrery.v1.Control/Interrupt"
         const val CONTROL_STOP = "/orrery.v1.Control/Stop"
         const val CONTROL_SEEN = "/orrery.v1.Control/Seen"
