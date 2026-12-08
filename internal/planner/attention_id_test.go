@@ -3,12 +3,14 @@ package planner
 import (
 	"context"
 	"errors"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -38,31 +40,70 @@ func (s *refusingMarkStore) MarkTellTold(ctx context.Context, epic string, seq i
 	return s.Store.MarkTellTold(ctx, epic, seq)
 }
 
-// postedDesk is the DeskSink of the restart tests. It records each notice posted to it, and the desk is at hand at
-// claimedAt, so a notice routed to it stays stored until its escalation, which never fires.
+// postedDesk is the desk and the alert inbox of the restart tests. It records each notice posted to the desk and each
+// alert raised, including each raise again after a restart. It holds each raise's settled call, so a window a kill
+// leaves open stays open until a test runs settle, which the inbox's report that it settled an alert would do.
 type postedDesk struct {
-	posted []deskstream.Notice
+	mu      sync.Mutex
+	posted  []deskstream.Notice
+	raised  []alertinbox.Alert
+	settles []func()
 }
 
 // Post records dn.
 func (d *postedDesk) Post(dn deskstream.Notice) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.posted = append(d.posted, dn)
 }
 
-// Desk reports web input at claimedAt, so the desk is at hand.
+// Desk reports no web input, so the desk is away.
 func (d *postedDesk) Desk() int64 {
-	return claimedAt().Unix()
+	return 0
 }
 
-// silentPhone is the PhoneSink of the restart tests. No notice escalates to it, so it is never handed a push.
-type silentPhone struct{}
-
-// Notify does nothing: no push is handed off.
-func (silentPhone) Notify(context.Context, notice.Key, func(context.Context) (push.Notification, error), func()) {
+// Raise records a and holds settled until settle runs it.
+func (d *postedDesk) Raise(_ context.Context, a alertinbox.Alert, settled func()) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.raised = append(d.raised, a)
+	d.settles = append(d.settles, settled)
+	return nil
 }
 
-// Seen does nothing.
-func (silentPhone) Seen(context.Context, notice.Key, int64) {}
+// SeenKey does nothing: no test of the restart tests sees a notice.
+func (d *postedDesk) SeenKey(context.Context, notice.Key, int64) {}
+
+// settle runs the settled calls held so far, outside the lock.
+func (d *postedDesk) settle() {
+	d.mu.Lock()
+	settles := d.settles
+	d.settles = nil
+	d.mu.Unlock()
+	for _, settled := range settles {
+		settled()
+	}
+}
+
+// alertIDs returns the distinct ids of the alerts raised, in the order each was first raised.
+func (d *postedDesk) alertIDs() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var ids []string
+	for _, a := range d.raised {
+		if !slices.Contains(ids, a.ID) {
+			ids = append(ids, a.ID)
+		}
+	}
+	return ids
+}
+
+// raises returns how many times an alert was raised, a raise again after a restart included.
+func (d *postedDesk) raises() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.raised)
+}
 
 // discardLines is the Recorder of the restart tests, which read no notice log.
 type discardLines struct{}
@@ -77,20 +118,19 @@ func neverFires(time.Duration, func()) func() bool {
 	return func() bool { return true }
 }
 
-// storedRouter returns a route.Router attached to s, as a started daemon has, that posts to desk.
+// storedRouter returns a route.Router attached to s, as a started daemon has, that raises each notice in desk.
 func storedRouter(t *testing.T, s *store.Store, desk *postedDesk) *route.Router {
 	t.Helper()
 	router := route.New(route.Config{
-		Now:        claimedAt,
-		After:      neverFires,
-		Desk:       desk,
-		Phone:      silentPhone{},
-		Subscribed: func() (bool, error) { return true, nil },
-		Log:        discardLines{},
-		Rebuild:    map[string]route.Rebuild{EpicSource: RestoreNotice},
+		Now:     claimedAt,
+		After:   neverFires,
+		Desk:    desk,
+		Log:     discardLines{},
+		Rebuild: map[string]route.Rebuild{EpicSource: RestoreNotice},
 		// The store-call bound never fires: a row write slower than the real bound under load would read as failed and
 		// leave no row for the restarted router to restore.
 		StoreAfter: neverFires,
+		Inbox:      desk,
 	})
 	router.Attach(context.Background(), s)
 	return router
@@ -116,16 +156,16 @@ func TestAttentionRoutesALimitOnceAcrossARestartThatFollowsTheRoute(t *testing.T
 	closeRunnerDueRows(ctx, t, s)
 	desk := &postedDesk{}
 	refusedPass(ctx, storedRouter(t, s, desk), &refusingMarkStore{Store: s, refuseTurn: true})
-	if len(desk.posted) != 1 {
-		t.Fatalf("notices before the restart = %d, want exactly one", len(desk.posted))
+	if n := len(desk.alertIDs()); n != 1 {
+		t.Fatalf("alerts raised before the restart = %d, want exactly one", n)
 	}
 
 	restarted := storedRouter(t, s, desk)
 	attentionOver(s, restarted).pass(ctx)
 	restarted.Wait()
 
-	if n := len(desk.posted); n != 1 {
-		t.Errorf("notices after the restart = %d, want still one", n)
+	if ids := desk.alertIDs(); len(ids) != 1 {
+		t.Errorf("alerts raised after the restart = %v, want still one", ids)
 	}
 	if turns := epicOf(t, s).Turns; len(turns) != 1 || !turns[0].Told {
 		t.Errorf("turns = %+v, want one turn marked told", turns)
@@ -143,16 +183,16 @@ func TestAttentionRoutesQuestionsOnceAcrossARestartThatFollowsTheRoute(t *testin
 	}
 	desk := &postedDesk{}
 	refusedPass(ctx, storedRouter(t, s, desk), &refusingMarkStore{Store: s, refuseTurn: true})
-	if len(desk.posted) != 1 {
-		t.Fatalf("notices before the restart = %d, want exactly one", len(desk.posted))
+	if n := len(desk.alertIDs()); n != 1 {
+		t.Fatalf("alerts raised before the restart = %d, want exactly one", n)
 	}
 
 	restarted := storedRouter(t, s, desk)
 	attentionOver(s, restarted).pass(ctx)
 	restarted.Wait()
 
-	if n := len(desk.posted); n != 1 {
-		t.Errorf("notices after the restart = %d, want still one", n)
+	if ids := desk.alertIDs(); len(ids) != 1 {
+		t.Errorf("alerts raised after the restart = %v, want still one", ids)
 	}
 	if turns := epicOf(t, s).Turns; len(turns) != 1 || !turns[0].Told {
 		t.Errorf("turns = %+v, want one turn marked told", turns)
@@ -168,16 +208,16 @@ func TestAttentionRoutesATellOnceAcrossARestartThatFollowsTheRoute(t *testing.T)
 	tellRunner(t, s, "tell", claimedAt().Add(time.Second))
 	desk := &postedDesk{}
 	refusedPass(ctx, storedRouter(t, s, desk), &refusingMarkStore{Store: s, refuseTell: true})
-	if len(desk.posted) != 1 {
-		t.Fatalf("notices before the restart = %d, want exactly one", len(desk.posted))
+	if n := len(desk.alertIDs()); n != 1 {
+		t.Fatalf("alerts raised before the restart = %d, want exactly one", n)
 	}
 
 	restarted := storedRouter(t, s, desk)
 	attentionOver(s, restarted).pass(ctx)
 	restarted.Wait()
 
-	if n := len(desk.posted); n != 1 {
-		t.Errorf("notices after the restart = %d, want still one", n)
+	if ids := desk.alertIDs(); len(ids) != 1 {
+		t.Errorf("alerts raised after the restart = %v, want still one", ids)
 	}
 	if tells := untoldTellsOfRunner(t, s); len(tells) != 0 {
 		t.Errorf("untold tells after the restart = %+v, want none", tells)
@@ -198,8 +238,8 @@ func TestAttentionRoutesALaterTurnAfterARestartThatFollowedARoute(t *testing.T) 
 	restarted := storedRouter(t, s, desk)
 	attentionOver(s, restarted).pass(ctx)
 	restarted.Wait()
-	if len(desk.posted) != 1 {
-		t.Fatalf("notices after the restart = %d, want exactly one", len(desk.posted))
+	if ids := desk.alertIDs(); len(ids) != 1 {
+		t.Fatalf("alerts raised after the restart = %v, want exactly one", ids)
 	}
 
 	if _, err := s.AnswerQuestion(
@@ -217,7 +257,7 @@ func TestAttentionRoutesALaterTurnAfterARestartThatFollowedARoute(t *testing.T) 
 	attentionOver(s, restarted).pass(ctx)
 	restarted.Wait()
 
-	if n := len(desk.posted); n != 2 {
-		t.Errorf("notices after the later turn = %d, want the later turn's notice routed", n)
+	if n := len(desk.alertIDs()); n != 2 {
+		t.Errorf("alerts raised after the later turn = %d, want the later turn's alert raised", n)
 	}
 }

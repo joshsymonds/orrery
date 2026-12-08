@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/alerts"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
@@ -35,14 +36,15 @@ const firingBody = `{
   ]
 }`
 
-// fake is the desk and the phone the Router routes to. It records each notice it receives.
+// fake is the desk and the alert inbox the Router routes to. It records each notice posted to the desk and each alert
+// raised in the inbox, with the push the alert builds.
 type fake struct {
 	mu     sync.Mutex
 	posts  []deskstream.Notice
-	pushes []pushed
+	raised []pushed
 }
 
-// pushed is one push the phone was asked to send, and the key it was sent for.
+// pushed is one alert raised in the inbox, or one push it builds, and the key it was raised for.
 type pushed struct {
 	key  notice.Key
 	note push.Notification
@@ -53,7 +55,7 @@ type discardLog struct{}
 
 func (discardLog) Write(route.Line) error { return nil }
 
-// Desk reports no web input, so the desk is away and each notice goes to the phone as well as the desk.
+// Desk reports no web input, so the desk is away.
 func (f *fake) Desk() int64 { return 0 }
 
 func (f *fake) Post(n deskstream.Notice) {
@@ -62,34 +64,31 @@ func (f *fake) Post(n deskstream.Notice) {
 	f.posts = append(f.posts, n)
 }
 
-func (f *fake) Notify(
-	ctx context.Context,
-	key notice.Key,
-	build func(context.Context) (push.Notification, error),
-	_ func(),
-) {
-	note, _ := build(ctx)
+// Raise records a as raised, with the push it builds.
+func (f *fake) Raise(ctx context.Context, a alertinbox.Alert, _ func()) error {
+	note, _ := a.Push(ctx)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.pushes = append(f.pushes, pushed{key: key, note: note})
+	f.raised = append(f.raised, pushed{key: a.Key, note: note})
+	return nil
 }
 
-func (f *fake) Seen(context.Context, notice.Key, int64) {}
+func (f *fake) SeenKey(context.Context, notice.Key, int64) {}
 
-// check waits for the Router to finish routing, then asserts the desk posts and pushes the fake received. Routing runs
-// each notice on its own goroutine, so both are compared sorted by name.
-func (f *fake) check(t *testing.T, r *route.Router, wantPosts []deskstream.Notice, wantPushes []pushed) {
+// check waits for the Router to finish routing, then asserts the desk posts and the alerts raised that the fake
+// received. Routing runs each notice on its own goroutine, so both are compared sorted by name.
+func (f *fake) check(t *testing.T, r *route.Router, wantPosts []deskstream.Notice, wantRaised []pushed) {
 	t.Helper()
 	r.Wait()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	slices.SortFunc(f.posts, func(a, b deskstream.Notice) int { return cmp.Compare(a.Title, b.Title) })
-	slices.SortFunc(f.pushes, func(a, b pushed) int { return cmp.Compare(a.key.Alert, b.key.Alert) })
+	slices.SortFunc(f.raised, func(a, b pushed) int { return cmp.Compare(a.key.Alert, b.key.Alert) })
 	if !slices.Equal(f.posts, wantPosts) {
 		t.Errorf("desk posts = %+v, want %+v", f.posts, wantPosts)
 	}
-	if !slices.EqualFunc(f.pushes, wantPushes, func(a, b pushed) bool { return reflect.DeepEqual(a, b) }) {
-		t.Errorf("pushes = %+v, want %+v", f.pushes, wantPushes)
+	if !slices.EqualFunc(f.raised, wantRaised, func(a, b pushed) bool { return reflect.DeepEqual(a, b) }) {
+		t.Errorf("alerts raised = %+v, want %+v", f.raised, wantRaised)
 	}
 }
 
@@ -106,16 +105,15 @@ func pushNotice(name, summary string) pushed {
 	}
 }
 
-// newRouter returns a Router whose only sinks are f. It is closed when the test ends.
+// newRouter returns a Router whose desk and alert inbox are both f. It is closed when the test ends.
 func newRouter(t *testing.T, f *fake) *route.Router {
 	t.Helper()
 	r := route.New(route.Config{
-		Host:       testHost,
-		Now:        func() time.Time { return time.Unix(clockStart, 0) },
-		Desk:       f,
-		Phone:      f,
-		Subscribed: func() (bool, error) { return true, nil },
-		Log:        discardLog{},
+		Host:  testHost,
+		Now:   func() time.Time { return time.Unix(clockStart, 0) },
+		Desk:  f,
+		Log:   discardLog{},
+		Inbox: f,
 	})
 	t.Cleanup(r.Close)
 	return r

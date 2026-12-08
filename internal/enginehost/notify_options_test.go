@@ -3,13 +3,11 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/waittest"
@@ -27,15 +25,15 @@ func (s teeSink) Notify(ctx context.Context, n Notice) {
 	s.notifier.Notify(ctx, n)
 }
 
-// sessionNoticeAndPush runs a headless session of prompt on a manager whose notices reach a phone through a real
-// router. It returns the first notice the manager sent and the push that notice sent.
+// sessionNoticeAndPush runs a headless session of prompt on a manager whose notices reach the alert inbox of a real
+// router. It returns the first notice the manager sent and the push the inbox's relay published for that notice.
 func sessionNoticeAndPush(t *testing.T, prompt string) (Notice, push.Notification) {
 	t.Helper()
+	s, _ := openStore(t)
 	sink := &fakeSink{}
-	sender := &fakeSender{}
-	notices := notice.New(sessionTestHost, sender, fixedClock, slog.New(slog.DiscardHandler))
-	router := newSessionRouter(t, notices, &fakeRouteLog{})
-	m, _ := newNoticeManager(t, fakeClaudePath(t), teeSink{
+	inbox := newNotifyInbox(t, s, fixedClock)
+	router := newSessionRouter(t, inbox.inbox, &fakeRouteLog{})
+	m := newNoticeManagerOn(t, s, fakeClaudePath(t), teeSink{
 		fakeSink: sink,
 		notifier: NewNotifier(NotifierConfig{Route: router}),
 	})
@@ -43,8 +41,8 @@ func sessionNoticeAndPush(t *testing.T, prompt string) (Notice, push.Notificatio
 		t.Fatalf("Start: %v", err)
 	}
 	got := waitNotices(t, engineOf(m), sink)
-	waittest.Until(t, nil, "the first notice's push", func() bool { return len(sender.publishes()) == 1 })
-	return got[0], sender.publishes()[0]
+	waittest.Until(t, nil, "the first notice's push", func() bool { return len(inbox.relay.Publishes()) == 1 })
+	return got[0], inbox.relay.Publishes()[0].Notification
 }
 
 func TestPushOptionsAskNoticeAndPushCarryLabelsAndRequest(t *testing.T) {
