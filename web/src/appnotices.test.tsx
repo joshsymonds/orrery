@@ -6,7 +6,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
-import { createClients, createTransport } from "./client";
+import { createTransport } from "./client";
+import { accepting, clientsOver, FakeInbox } from "./fakeinbox";
 import { type InAppNotice, InAppNoticeSchema } from "./gen/orrery/v1/notice_pb";
 import type { Row } from "./rows";
 import { mockTimers } from "./testclock";
@@ -41,6 +42,8 @@ interface ListedRow {
 interface FakeServer {
   fetch: typeof globalThis.fetch;
   requests: { path: string; body: string }[];
+  // inbox serves the page's Inbox.Send, which carries each key the page sends.
+  inbox: FakeInbox;
   listed: ListedRow[];
   lists: number;
   listFails: boolean;
@@ -85,6 +88,7 @@ function fakeServer(listed: ListedRow[]): FakeServer {
       return json({});
     },
     requests: [],
+    inbox: new FakeInbox(accepting),
     listed,
     lists: 0,
     listFails: false,
@@ -196,7 +200,7 @@ async function withDesk(
   const container = document.createElement("div");
   document.body.append(container);
   const server = fakeServer(setup.listed ?? listed());
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
+  const clients = clientsOver(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }), server.inbox);
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
       render(null, container);
@@ -402,14 +406,11 @@ function callsTo(server: FakeServer, suffix: string): number {
   return server.requests.filter((request) => request.path.endsWith(suffix)).length;
 }
 
-// keysSent are the keys of each SendKeys the fake server took, in the order they were sent.
+// keysSent are the keys of each SendKeys the page sent through Inbox.Send, in the order they were sent.
 function keysSent(server: FakeServer): string[][] {
-  return server.requests
-    .filter((request) => request.path.endsWith(sendKeysSuffix))
-    .map((request) => (JSON.parse(request.body) as { keys: string[] }).keys);
+  return server.inbox.messages.flatMap((message) => (message.body.case === "sendKeys" ? [message.body.value.keys] : []));
 }
 
-const sendKeysSuffix = "/orrery.v1.Panes/SendKeys";
 const markSeenSuffix = "/orrery.v1.Panes/MarkSeen";
 const archiveSuffix = "/orrery.v1.Epics/Archive";
 const bringBackSuffix = "/orrery.v1.Control/BringBack";
@@ -711,7 +712,7 @@ test("NoticeCentre: Escape closes the centre overlay, and once it is shut Escape
     await keyPress("Escape");
     await until(
       t.signal,
-      () => callsTo(server, sendKeysSuffix) === 1,
+      () => keysSent(server).length === 1,
       "with the centre shut, Escape interrupts the working row",
     );
   }));

@@ -91,8 +91,9 @@ const pushPermission = JSON.stringify({
   input: { command: "git push origin epic/rota-export --force-with-lease" },
 });
 
-// sendKeys is the procedure an answer to a pane's question is sent as.
-const sendKeys = "orrery.v1.Panes/SendKeys";
+// inboxSend is the procedure an answer to a pane's or a session's question is sent as: the page's outbox sends it through
+// Inbox.Send.
+const inboxSend = "orrery.v1.Inbox/Send";
 
 // answeredFrame is tidepool's next frame once its answer is sent: the question is gone, and the session works on an Edit.
 const beaconPane = must(shipped.panes.panes.find((pane) => pane.id === "%12"), "pane %12");
@@ -171,8 +172,8 @@ export const askSlices = {
     ...pane,
     question: askUser({ question: "Which fix should I make?", options: manyOptions }, secondQuestion),
   })),
-  "ask-sending": { ...shipped, hold: new Set([sendKeys]) },
-  "ask-error": { ...shipped, fail: new Set([sendKeys]) },
+  "ask-sending": { ...shipped, hold: new Set([inboxSend]) },
+  "ask-error": { ...shipped, fail: new Set([inboxSend]) },
   "ask-later": askLater(),
   "ask-stale": withPane("%21", (pane) => ({
     ...pane,

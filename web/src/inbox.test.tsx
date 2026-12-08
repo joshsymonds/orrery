@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
+import { accepting, clientsOver, FakeInbox, inboxSendPath } from "./fakeinbox";
 import {
   type Epic,
   EpicSchema,
@@ -240,16 +241,16 @@ test("InboxFlyout: the brand row holds no counts row", (t) =>
   }));
 
 // escapeCallPaths are the calls an Escape on a working row makes to take its queued messages back and interrupt it: a
-// session's Withdraw and Interrupt, and a pane's PullQueued and SendKeys.
+// session's Withdraw and Interrupt, and a pane's PullQueued and the Inbox.Send that carries its Escape key.
 const escapeCallPaths = [
   "/orrery.v1.Control/Withdraw",
   "/orrery.v1.Control/Interrupt",
   "/orrery.v1.Panes/PullQueued",
-  "/orrery.v1.Panes/SendKeys",
+  inboxSendPath,
 ];
 
 // withRecordedInbox mounts the app as withInbox does, over a fetch that keeps the path of each call the app makes in
-// paths, in order, so a test can see which calls went out.
+// paths, in order, so a test can see which calls went out. Each Inbox.Send the app makes is recorded there too.
 async function withRecordedInbox(
   signal: AbortSignal,
   paths: string[],
@@ -259,10 +260,15 @@ async function withRecordedInbox(
     paths.push(new URL(new Request(input, init).url).pathname);
     return quietFetch(input, init);
   };
+  const inbox = new FakeInbox(accepting, {
+    onSend: () => {
+      paths.push(inboxSendPath);
+    },
+  });
   const window = installTestDom();
   const container = document.createElement("div");
   document.body.append(container);
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: recording }));
+  const clients = clientsOver(createTransport({ baseUrl: "https://orrery.test", fetch: recording }), inbox);
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
       render(null, container);

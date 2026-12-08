@@ -7,6 +7,7 @@ import { create } from "@bufbuild/protobuf";
 import {
   Code,
   ConnectError,
+  createClient,
   createRouterTransport,
   type HandlerContext,
   type Interceptor,
@@ -14,6 +15,7 @@ import {
 } from "@connectrpc/connect";
 
 import { createClients } from "../client";
+import { FakeInbox } from "../fakeinbox";
 import { Contracts } from "../gen/orrery/v1/contracts_pb";
 import { Epics, EpicsContinueResponseSchema, EpicsGetResponseSchema, Evidence, Steps } from "../gen/orrery/v1/epics_pb";
 import {
@@ -152,8 +154,8 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
   };
 
   // wakers holds, for each session id, the wake of each open conversation stream of that session. A Control.Interrupt of
-  // the session calls each one with the slices' then frame. paneWakers holds the same for each pane id, which a
-  // Panes.SendKeys of the pane calls with the slices' keysThen frame.
+  // the session calls each one with the slices' then frame. paneWakers holds the same for each pane id, which a SendKeys
+  // the page sends to the pane calls with the slices' keysThen frame.
   const wakers = new Map<string, Set<(frame?: SessionsWatchConversationResponse) => void>>();
   const paneWakers = new Map<string, Set<(frame?: WatchConversationResponse) => void>>();
 
@@ -197,9 +199,9 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
     return { texts: answer.texts };
   };
 
-  // sendKeys answers Panes.SendKeys: absorbed, and then the slices' keysThen frame for the pane, if they give one. The
-  // frame's pane replaces the pane in what Panes.List serves, and each rows listener is told, before the frame is sent to
-  // each open conversation stream of the pane.
+  // sendKeys answers the SendKeys an Inbox.Send carries: absorbed, and then the slices' keysThen frame for the pane, if
+  // they give one. The frame's pane replaces the pane in what Panes.List serves, and each rows listener is told, before
+  // the frame is sent to each open conversation stream of the pane.
   const sendKeys = (id: string) => {
     const frame = slices.keysThen?.get(id);
     if (frame !== undefined) {
@@ -228,6 +230,22 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
   // The usage fake starts from the slices' readings and spend, and serves Usage from its own state.
   const usage = usageServe({ readings: slices.readings, spend: slices.spend });
 
+  // inbox serves the keys and the session answers Inbox.Send carries: an answer to a pane's question is carried to the
+  // SendKeys fake above, and a session's answer is absorbed. Its receipts go to the page's outbox, which the clients below
+  // make.
+  const inbox = new FakeInbox({
+    control: { answer: absorb },
+    panes: {
+      sendKeys: (request) => {
+        named(request);
+        return sendKeys(request.pane);
+      },
+    },
+  });
+
+  // inboxSend sends a message to the inbox fake above: the router's Inbox.Send carries keys and a session's answer through it.
+  const inboxSend = createClient(Inbox, createRouterTransport((router) => inbox.register(router)));
+
   const transport = createRouterTransport((router) => {
     accounts.register(router);
     usage.register(router);
@@ -235,10 +253,7 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       list: () => panes,
       screen: refuse,
       conversation: refuse,
-      sendKeys: (request) => {
-        named(request);
-        return sendKeys(request.pane);
-      },
+      sendKeys: refuse,
       markSeen: (request) => {
         named(request);
         return {};
@@ -251,8 +266,8 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
         named(request);
         return refuse(request, context);
       },
-      // A reconnect, which names a transcript or a seq past 0, gets no frame. Each Panes.SendKeys of the pane sends its
-      // keysThen frame, if the slices give one, and the stream stays open until its call aborts.
+      // A reconnect, which names a transcript or a seq past 0, gets no frame. Each SendKeys the page sends to the pane
+      // sends its keysThen frame, if the slices give one, and the stream stays open until its call aborts.
       watchConversation: async function* (request, context) {
         named(request);
         const pane = slices.paneStreams.get(request.pane);
@@ -303,7 +318,8 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
     router.service(Events, { watch: quiet });
     // Inbox.Send carries the page's say and send-text messages to the fakes that answer them, as Control.Say and
     // Panes.SendText did: a refusal fails the Send itself, so the page shows the same line, and an answer is a receipt in
-    // state sent, with nothing queued.
+    // state sent, with nothing queued. Keys and a session's answer go to the inbox fake above, which answers them and
+    // hands the page's outbox their receipts.
     router.service(Inbox, {
       send: (request, context) => {
         const message = request.message;
@@ -314,6 +330,8 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
           say();
         } else if (message.body.case === "sendText") {
           named(message.body.value);
+        } else if (message.body.case === "sendKeys" || message.body.case === "answer") {
+          return inboxSend.send(request, { signal: context.signal });
         } else {
           return refuse(request, context);
         }
@@ -324,7 +342,7 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
     });
     router.service(Control, {
       start: () => ({ id: "fixture-new-session" }),
-      answer: absorb,
+      answer: refuse,
       interrupt: (request) => interrupt(request.id),
       stop: absorb,
       seen: absorb,
@@ -410,10 +428,12 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
     });
     router.service(Host, { status: () => slices.host });
   }, { transport: { interceptors: [gate] } });
+  const clients = createClients(transport);
+  inbox.attach(clients.outbox);
 
   return {
     transport,
-    clients: createClients(transport),
+    clients,
     unserved,
     onUnserved(listener) {
       // Each registration is its own function, so the same listener registered twice is called twice.

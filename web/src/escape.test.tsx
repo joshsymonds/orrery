@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { epicsView, type EpicsView } from "./epics";
-import { FakeInbox, outboxThrough } from "./fakeinbox";
+import { accepting, carried, clientsOver, FakeInbox, inboxSendPath, sentJson } from "./fakeinbox";
 import { EpicSchema, EpicStepSchema } from "./gen/orrery/v1/epics_pb";
 import type { ClientMessage } from "./gen/orrery/v1/inbox_pb";
 import type { SayRequest } from "./gen/orrery/v1/orrery_pb";
@@ -25,7 +26,6 @@ const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
 const withdrawPath = "/orrery.v1.Control/Withdraw";
 const interruptPath = "/orrery.v1.Control/Interrupt";
 const pullPath = "/orrery.v1.Panes/PullQueued";
-const sendKeysPath = "/orrery.v1.Panes/SendKeys";
 const takeBackFailedText = "could not take the queued messages back";
 const interruptFailedText = "could not interrupt";
 const widgetsRepo = "widgets-5d0c1a7";
@@ -43,8 +43,6 @@ interface Call {
 // test feeds through emit. Every call is recorded, and a unary path answers with its queued reply, else an empty one.
 class FakeServer {
   readonly calls: Call[] = [];
-  // inbox is the fake the page's messages are sent through. A say it carries is answered at once, as Control.Say was.
-  readonly inbox = new FakeInbox({ control: { say: () => ({}) } });
   // failNext holds the unary paths whose next call the server fails with a Connect error, once each.
   readonly failNext = new Set<string>();
   // refuseNext holds the unary paths whose next call the server refuses with the given Connect code, once each.
@@ -89,10 +87,21 @@ class FakeServer {
     return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
   };
 
-  readonly clients: Clients = {
-    ...createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch })),
-    outbox: outboxThrough(this.inbox),
-  };
+  // inbox serves the page's Inbox.Send, which carries each message and key the page sends. A say it carries is answered at
+  // once, as Control.Say was. Each message it takes is recorded among the calls, in order, as Inbox.Send with its JSON.
+  readonly inbox: FakeInbox = new FakeInbox(
+    { ...accepting, control: { ...accepting.control, say: () => ({}) } },
+    {
+      onSend: (message) => {
+        this.calls.push({ path: inboxSendPath, body: sentJson(message), controller: null });
+      },
+    },
+  );
+
+  readonly clients: Clients = clientsOver(
+    createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }),
+    this.inbox,
+  );
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -336,11 +345,11 @@ test("DockQueue: Escape on a working headless session puts its returned messages
 test("EscapeInterrupt: Escape on a working pane pulls its queued input into the composer, then sends the Escape key", (t) =>
   withApp(t.signal, { rows: [paneRow] }, async (container, fake) => {
     await press("Escape");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the Escape key");
+    await until(t.signal, () => carried(fake.inbox.messages, "sendKeys").length === 1, "the Escape key");
     const [pull] = fake.callsTo(pullPath);
-    const [sendKeys] = fake.callsTo(sendKeysPath);
-    assert.ok(fake.calls.indexOf(pull) < fake.calls.indexOf(sendKeys), "the pull came before the key");
-    assert.deepEqual(sendKeys.body, { pane: "a", host: "box", keys: ["Escape"] });
+    const [key] = fake.callsTo(inboxSendPath);
+    assert.ok(fake.calls.indexOf(pull) < fake.calls.indexOf(key), "the pull came before the key");
+    assert.deepEqual(carried(fake.inbox.messages, "sendKeys"), [{ pane: "a", host: "box", keys: ["Escape"] }]);
     assert.equal(composer(container).value, queuedText);
   }));
 
@@ -382,7 +391,7 @@ test("DockState: Escape on a session whose stream reads working, while its liste
 test("EscapeInterrupt: Escape on a working pane marks no interrupt, so its line still reads working", (t) =>
   withApp(t.signal, { rows: [paneRow] }, async (container, fake) => {
     await press("Escape");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the Escape key");
+    await until(t.signal, () => carried(fake.inbox.messages, "sendKeys").length === 1, "the Escape key");
     assert.equal(headWord(container), "working");
   }));
 
@@ -475,7 +484,7 @@ test("EscapeInterrupt: a failed withdraw shows an error line, and the interrupt 
     fake.failNext.add(pullPath);
     await press("Escape");
     await until(t.signal, () => alertTexts(container).includes(takeBackFailedText), "the error line");
-    assert.equal(fake.callsTo(sendKeysPath).length, 1, "the Escape key went out after the failed pull");
+    assert.equal(carried(fake.inbox.messages, "sendKeys").length, 1, "the Escape key went out after the failed pull");
     assert.equal(container.textContent?.includes("queue unreachable"), false, "the server's text is not shown");
   }));
 
@@ -483,7 +492,7 @@ test("EscapeInterrupt: Escape on a working pane with nothing queued shows no err
   withApp(t.signal, { rows: [paneRow] }, async (container, fake) => {
     fake.refuseNext.set(pullPath, "failed_precondition");
     await press("Escape");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the Escape key");
+    await until(t.signal, () => carried(fake.inbox.messages, "sendKeys").length === 1, "the Escape key");
     assert.deepEqual(alertTexts(container), [], "an empty queue is no failure");
     assert.equal(composer(container).value, "", "nothing is taken back");
   }));
@@ -491,7 +500,7 @@ test("EscapeInterrupt: Escape on a working pane with nothing queued shows no err
 test("EscapeInterrupt: a failed withdraw and a failed interrupt draw a line each, in the inbox above its rows", (t) =>
   withApp(t.signal, { rows: [paneRow] }, async (container, fake) => {
     fake.failNext.add(pullPath);
-    fake.failNext.add(sendKeysPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("Escape");
     await until(t.signal, () => alertTexts(container).length === 2, "the error lines");
     assert.deepEqual(alertTexts(container), [takeBackFailedText, interruptFailedText]);

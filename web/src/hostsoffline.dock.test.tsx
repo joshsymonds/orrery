@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { FakeInbox, outboxThrough } from "./fakeinbox";
+import { accepting, carried, clientsOver, FakeInbox, inboxSendPath, sentJson } from "./fakeinbox";
 import { liveEpoch } from "./fixtures/clock";
 import {
   HeadlessSessionSchema,
@@ -37,7 +37,6 @@ const serving = "halyard";
 const den = "den";
 const heardSecondsAgo = 180;
 
-const sendKeysPath = "/orrery.v1.Panes/SendKeys";
 const pullPath = "/orrery.v1.Panes/PullQueued";
 const interruptPath = "/orrery.v1.Control/Interrupt";
 const sentText = "keep going";
@@ -93,6 +92,7 @@ interface Call {
 // unary path answers with its reply here, else with {}.
 interface Recording {
   calls: Call[];
+  // inbox serves the page's Inbox.Send, which carries each message and key the page sends.
   inbox: FakeInbox;
   clients: ReturnType<typeof createClients>;
   callsTo(path: string): Call[];
@@ -105,10 +105,18 @@ const replies: Record<string, object> = {
 
 function recording(): Recording {
   const calls: Call[] = [];
-  const inbox = new FakeInbox({
-    control: { say: () => ({}) },
-    panes: { sendText: () => ({}) },
-  });
+  // Each Inbox.Send the page makes is recorded among the calls, in order, as Inbox.Send with its JSON.
+  const inbox = new FakeInbox(
+    {
+      control: { ...accepting.control, say: () => ({}) },
+      panes: { ...accepting.panes, sendText: () => ({}) },
+    },
+    {
+      onSend: (message) => {
+        calls.push({ path: inboxSendPath, body: sentJson(message) });
+      },
+    },
+  );
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
@@ -126,10 +134,7 @@ function recording(): Recording {
       headers: { "content-type": "application/json" },
     });
   };
-  const clients = {
-    ...createClients(createTransport({ baseUrl: "https://orrery.test", fetch })),
-    outbox: outboxThrough(inbox),
-  };
+  const clients = clientsOver(createTransport({ baseUrl: "https://orrery.test", fetch }), inbox);
   return { calls, inbox, clients, callsTo: (path) => calls.filter((call) => call.path === path) };
 }
 
@@ -241,9 +246,9 @@ test("HostsOffline dock: the quick keys of an offline working pane act as on a l
     await press("i");
     assert.equal(document.activeElement === dockOf(container).querySelector("textarea"), true, "i takes the text box");
     await press("Escape");
-    await until(t.signal, () => recorded.callsTo(sendKeysPath).length === 1, "the Escape key");
+    await until(t.signal, () => carried(recorded.inbox.messages, "sendKeys").length === 1, "the Escape key");
     assert.equal(recorded.callsTo(pullPath).length, 1, "the queued input is pulled back first");
-    assert.deepEqual(recorded.callsTo(sendKeysPath)[0].body, { pane: "%5", host: den, keys: ["Escape"] });
+    assert.deepEqual(carried(recorded.inbox.messages, "sendKeys"), [{ pane: "%5", host: den, keys: ["Escape"] }]);
   }));
 
 test("HostsOffline dock: Escape on an offline working headless session interrupts it through Control.Interrupt", (t) =>
@@ -251,7 +256,7 @@ test("HostsOffline dock: Escape on an offline working headless session interrupt
     await press("Escape");
     await until(t.signal, () => recorded.callsTo(interruptPath).length === 1, "the interrupt");
     assert.deepEqual(recorded.callsTo(interruptPath)[0].body, { id: "s-1" });
-    assert.equal(recorded.callsTo(sendKeysPath).length, 0, "a session is not sent the Escape key");
+    assert.equal(carried(recorded.inbox.messages, "sendKeys").length, 0, "a session is not sent the Escape key");
   }));
 
 test("HostsOffline dock: Send on an offline working pane sends its text as a send_text through Inbox.Send and draws it in the queue", (t) =>
