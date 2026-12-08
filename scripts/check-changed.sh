@@ -44,6 +44,7 @@
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
 #   - check-changed-test when scripts/check-changed.sh or its test changed.
+#   - gate-tail-test when scripts/verify/gate-tail.sh or its test changed.
 #   - pin-check always (it is fast).
 set -euo pipefail
 
@@ -229,6 +230,7 @@ if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
 if has '^scripts/check-changed(-test)?\.sh$'; then bash scripts/check-changed-test.sh; fi
+if has '^scripts/verify/gate-tail(-test)?\.sh$'; then just gate-tail-test; fi
 if has '^android/'; then
     just android-test
 else
