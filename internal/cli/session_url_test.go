@@ -176,6 +176,14 @@ func (f *urlFake) Older(
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not used by session --url"))
 }
 
+// Blocking is not used by `session --url`; the fake answers it unimplemented.
+func (f *urlFake) Blocking(
+	context.Context,
+	*connect.Request[orreryv1.SessionsBlockingRequest],
+) (*connect.Response[orreryv1.SessionsBlockingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not used by session --url"))
+}
+
 func (f *urlFake) Watch(
 	_ context.Context,
 	req *connect.Request[orreryv1.WatchRequest],
