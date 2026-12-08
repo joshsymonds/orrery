@@ -10,6 +10,10 @@ import (
 // carry-out of a kind that is not carried out twice is not begun again.
 var ErrClientMessageTaken = errors.New("store: client message's carry-out has already begun")
 
+// ErrClientMessageSeqTaken is the error StoreClientMessage returns for a message whose device_seq another message of
+// the same device holds, so the message is not stored.
+var ErrClientMessageSeqTaken = errors.New("store: client message's device_seq is held by another message")
+
 // ClientMessage is a message a device sent, as client_messages holds it. ID, Device, DeviceSeq, Kind, Target, Body and
 // Received are what the device sent and when the controller received it. State, StateAt, Code and Reason are its
 // receipt: State is sent, delivered or failed, and StateAt is when it entered that state. Work is the id of the
