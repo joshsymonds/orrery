@@ -56,7 +56,7 @@ func runEvidence(
 	stdout, stderr io.Writer,
 	getenv func(string) string,
 ) error {
-	return runEvidenceWith(ctx, rpcretry.SystemClock{}, opts, args, stdout, stderr, getenv)
+	return runEvidenceWith(ctx, opts.clock, opts, args, stdout, stderr, getenv)
 }
 
 // runEvidenceWith is runEvidence with the clock its retries wait on supplied.

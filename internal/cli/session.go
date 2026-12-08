@@ -62,7 +62,19 @@ func (e sessionDialError) Unwrap() error {
 // from the local store. With --url, the verbs go through serve at URL instead, and no socket is dialed. Start writes
 // the new session's id to out and nothing else.
 func Session(ctx context.Context, daemonSocket string, args []string, out io.Writer, getenv func(string) string) error {
-	return session(ctx, rpcretry.SystemClock{}, daemonSocket, args, out, getenv)
+	return SessionWithClock(ctx, rpcretry.SystemClock{}, daemonSocket, args, out, getenv)
+}
+
+// SessionWithClock is Session with the clock its retries wait on.
+func SessionWithClock(
+	ctx context.Context,
+	clock rpcretry.Clock,
+	daemonSocket string,
+	args []string,
+	out io.Writer,
+	getenv func(string) string,
+) error {
+	return session(ctx, clock, daemonSocket, args, out, getenv)
 }
 
 // session is Session with the clock its retries wait on.
