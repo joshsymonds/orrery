@@ -14,10 +14,10 @@ import (
 )
 
 // openDeviceStore opens a migrated store file at path that holds no rows, and closes it when the test ends.
-func openDeviceStore(t *testing.T, path string) *store.Store {
+func openDeviceStore(ctx context.Context, t *testing.T, path string) *store.Store {
 	t.Helper()
 	storetest.Seed(t, path)
-	s, err := store.Open(context.Background(), path, store.NoSync())
+	s, err := store.Open(ctx, path, store.NoSync())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestStoreDeviceRegister(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openDeviceStore(t, path)
+	s := openDeviceStore(ctx, t, path)
 	raw := rawStore(t, path)
 	created := time.Unix(1700000000, 0)
 	later := created.Add(time.Minute)
@@ -184,14 +184,14 @@ func TestStoreDeviceItems(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openDeviceStore(t, path)
+	s := openDeviceStore(ctx, t, path)
 	raw := rawStore(t, path)
 	created := time.Unix(1700000000, 0)
 	if _, err := s.RegisterDevice(ctx, "dev-1", "alice@example.com", "web", "Laptop", created); err != nil {
 		t.Fatalf("RegisterDevice: %v", err)
 	}
 
-	var seqs []int64
+	seqs := make([]int64, 0, 3)
 	for _, queued := range []struct{ kind, item string }{{"alert", "a1"}, {"receipt", "r1"}, {"cleared", "c1"}} {
 		seq, err := s.QueueDeviceItem(ctx, "dev-1", queued.kind, queued.item, created)
 		if err != nil {
@@ -210,8 +210,11 @@ func TestStoreDeviceItems(t *testing.T) {
 	if !slices.Equal(seqsOf(page), seqs[:2]) {
 		t.Fatalf("DeviceItems limit 2 seqs = %v, want %v", seqsOf(page), seqs[:2])
 	}
-	if page[0].Kind != "alert" || page[0].Item != "a1" || !page[0].Queued.Equal(created) || !page[0].Settled.IsZero() {
-		t.Errorf("DeviceItems[0] = %+v, want the alert a1 queued at %v and unsettled", page[0], created)
+	if page[0].Kind != "alert" || page[0].Item != "a1" {
+		t.Errorf("DeviceItems[0] = %+v, want the alert a1", page[0])
+	}
+	if !page[0].Queued.Equal(created) || !page[0].Settled.IsZero() {
+		t.Errorf("DeviceItems[0] = %+v, want queued at %v and unsettled", page[0], created)
 	}
 	rest, err := s.DeviceItems(ctx, "dev-1", seqs[1], 10)
 	if err != nil {
@@ -225,7 +228,8 @@ func TestStoreDeviceItems(t *testing.T) {
 	if err != nil || !settled {
 		t.Fatalf("SettleDeviceItem = %v, %v, want true, nil", settled, err)
 	}
-	if again, err := s.SettleDeviceItem(ctx, "dev-1", "receipt", "r1", created.Add(2*time.Minute)); err != nil || again {
+	again, err := s.SettleDeviceItem(ctx, "dev-1", "receipt", "r1", created.Add(2*time.Minute))
+	if err != nil || again {
 		t.Errorf("SettleDeviceItem of a settled item = %v, %v, want false, nil", again, err)
 	}
 	unsettled, err := s.DeviceItems(ctx, "dev-1", 0, 10)
@@ -248,14 +252,14 @@ func TestStoreDeviceAck(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openDeviceStore(t, path)
+	s := openDeviceStore(ctx, t, path)
 	raw := rawStore(t, path)
 	created := time.Unix(1700000000, 0)
 	if _, err := s.RegisterDevice(ctx, "dev-1", "alice@example.com", "web", "Laptop", created); err != nil {
 		t.Fatalf("RegisterDevice: %v", err)
 	}
 
-	var seqs []int64
+	seqs := make([]int64, 0, 4)
 	for _, item := range []string{"a1", "a2", "a3", "a4"} {
 		seq, err := s.QueueDeviceItem(ctx, "dev-1", "alert", item, created)
 		if err != nil {
@@ -314,15 +318,17 @@ func TestStoreDeviceForget(t *testing.T) {
 	cutoff := base.Add(time.Hour)
 
 	t.Run("ForgetDevices", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), "orrery.db")
-		s := openDeviceStore(t, path)
+		s := openDeviceStore(ctx, t, path)
 		raw := rawStore(t, path)
 		for _, id := range []string{"open-old", "gone-old", "idle-old"} {
 			if _, err := s.RegisterDevice(ctx, id, "alice@example.com", "web", id, base); err != nil {
 				t.Fatalf("RegisterDevice %s: %v", id, err)
 			}
 		}
-		if _, err := s.RegisterDevice(ctx, "recent", "alice@example.com", "web", "recent", cutoff.Add(time.Minute)); err != nil {
+		recent := cutoff.Add(time.Minute)
+		if _, err := s.RegisterDevice(ctx, "recent", "alice@example.com", "web", "recent", recent); err != nil {
 			t.Fatalf("RegisterDevice recent: %v", err)
 		}
 		for _, queue := range []struct{ device, item string }{
@@ -359,7 +365,8 @@ func TestStoreDeviceForget(t *testing.T) {
 		forget(keep, 1, 1)
 		forget(keep, 1, 1)
 		forget(keep, 1, 0)
-		if ids := selectAll[string](t, raw, `SELECT id FROM devices ORDER BY id`); !slices.Equal(ids, []string{"open-old", "recent"}) {
+		ids := selectAll[string](t, raw, `SELECT id FROM devices ORDER BY id`)
+		if !slices.Equal(ids, []string{"open-old", "recent"}) {
 			t.Errorf("devices after forgetting = %v, want the open and the recent device", ids)
 		}
 		if n := scalarOf(t, raw, `SELECT count(*) FROM device_inbox`); n != 2 {
@@ -374,19 +381,21 @@ func TestStoreDeviceForget(t *testing.T) {
 		forget(nil, 10, 1)
 		forget(nil, 10, 1)
 		forget(nil, 10, 0)
-		if ids := selectAll[string](t, raw, `SELECT id FROM devices ORDER BY id`); !slices.Equal(ids, []string{"recent"}) {
+		ids = selectAll[string](t, raw, `SELECT id FROM devices ORDER BY id`)
+		if !slices.Equal(ids, []string{"recent"}) {
 			t.Errorf("devices after forgetting with a nil open = %v, want the recent device", ids)
 		}
 	})
 
 	t.Run("PruneAckedDeviceItems", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), "orrery.db")
-		s := openDeviceStore(t, path)
+		s := openDeviceStore(ctx, t, path)
 		raw := rawStore(t, path)
 		if _, err := s.RegisterDevice(ctx, "dev-p", "alice@example.com", "web", "Laptop", base); err != nil {
 			t.Fatalf("RegisterDevice: %v", err)
 		}
-		var seqs []int64
+		seqs := make([]int64, 0, 4)
 		for _, item := range []string{"p1", "p2", "p3", "p4"} {
 			seq, err := s.QueueDeviceItem(ctx, "dev-p", "alert", item, base)
 			if err != nil {
@@ -395,10 +404,15 @@ func TestStoreDeviceForget(t *testing.T) {
 			seqs = append(seqs, seq)
 		}
 		// p1 and p2 settle before the cutoff, p3 settles after it, and p4 stays unsettled.
-		for _, settle := range []struct {
+		settles := []struct {
 			item string
 			at   time.Time
-		}{{"p1", base.Add(10 * time.Second)}, {"p2", base.Add(20 * time.Second)}, {"p3", cutoff.Add(time.Second)}} {
+		}{
+			{"p1", base.Add(10 * time.Second)},
+			{"p2", base.Add(20 * time.Second)},
+			{"p3", cutoff.Add(time.Second)},
+		}
+		for _, settle := range settles {
 			if ok, err := s.SettleDeviceItem(ctx, "dev-p", "alert", settle.item, settle.at); err != nil || !ok {
 				t.Fatalf("SettleDeviceItem %s = %v, %v, want true, nil", settle.item, ok, err)
 			}
@@ -418,7 +432,7 @@ func TestStoreDeviceForget(t *testing.T) {
 			t.Errorf("items after pruning = %v, want the settled-after-cutoff and the unsettled %v", kept, seqs[2:])
 		}
 		if _, err := s.PruneAckedDeviceItems(ctx, cutoff, 0); err == nil {
-			t.Errorf("PruneAckedDeviceItems limit 0 returned no error, want one: a negative LIMIT would delete every row")
+			t.Errorf("PruneAckedDeviceItems limit 0 returned no error, want one: a negative LIMIT deletes every row")
 		}
 	})
 }
@@ -427,7 +441,7 @@ func TestStoreDeviceReader(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openDeviceStore(t, path)
+	s := openDeviceStore(ctx, t, path)
 	created := time.Unix(1700000000, 0)
 	if _, err := s.RegisterDevice(ctx, "dev-r", "alice@example.com", "web", "Desk", created); err != nil {
 		t.Fatalf("RegisterDevice: %v", err)

@@ -173,8 +173,8 @@ func (s *Store) AckDeviceItems(ctx context.Context, device string, through int64
 		if err != nil {
 			return err
 		}
-		if err = touchDevice(ctx, queries, device, now); err != nil {
-			return err
+		if touchErr := touchDevice(ctx, queries, device, now); touchErr != nil {
+			return touchErr
 		}
 		slices.SortFunc(settled, func(a, b DeviceItem) int { return cmp.Compare(a.Seq, b.Seq) })
 		items = settled
@@ -186,10 +186,10 @@ func (s *Store) AckDeviceItems(ctx context.Context, device string, through int64
 	return items, nil
 }
 
-// ForgetDevices deletes, in one write, up to limit device_inbox rows of the devices whose last_seen is before cutoff and
-// whose id is not in open. When no such row remains, it deletes up to limit of those devices rows instead. It returns
-// the number of rows it deleted, 0 when none is left. It leaves the users rows alone. It returns an error when limit is
-// below 1, because SQLite reads a negative LIMIT as no limit.
+// ForgetDevices deletes, in one write, up to limit device_inbox rows of the devices whose last_seen is before cutoff
+// and whose id is not in open. When no such row remains, it deletes up to limit of those devices rows instead. It
+// returns the number of rows it deleted, 0 when none is left. It leaves the users rows alone. It returns an error when
+// limit is below 1, because SQLite reads a negative LIMIT as no limit.
 func (s *Store) ForgetDevices(ctx context.Context, cutoff time.Time, open []string, limit int) (int, error) {
 	if limit < 1 {
 		return 0, fmt.Errorf("forget devices limit %d: must be at least 1", limit)
@@ -198,12 +198,12 @@ func (s *Store) ForgetDevices(ctx context.Context, cutoff time.Time, open []stri
 	if open == nil {
 		open = []string{}
 	}
-	keep, err := json.Marshal(open)
-	if err != nil {
-		return 0, fmt.Errorf("encode open devices: %w", err)
+	keep, encodeErr := json.Marshal(open)
+	if encodeErr != nil {
+		return 0, fmt.Errorf("encode open devices: %w", encodeErr)
 	}
 	var deleted int64
-	err = s.write(ctx, func(queries *sqlcgen.Queries) error {
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		items, err := queries.DeleteForgottenDeviceItems(ctx, sqlcgen.DeleteForgottenDeviceItemsParams{
 			Cutoff: cutoff.Unix(), Open: string(keep), MaxRows: int64(limit),
 		})
@@ -253,8 +253,8 @@ func (s *Store) PruneAckedDeviceItems(ctx context.Context, cutoff time.Time, lim
 	return int(deleted), nil
 }
 
-// readDevice returns the devices row with id, read with queries. It returns an error that matches ErrDeviceNotFound when
-// no row has it.
+// readDevice returns the devices row with id, read with queries. It returns an error that matches ErrDeviceNotFound
+// when no row has it.
 func readDevice(ctx context.Context, queries *sqlcgen.Queries, id string) (Device, error) {
 	row, err := queries.GetDevice(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
