@@ -1271,8 +1271,7 @@ func startSessions(
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
 		host.startEvidence(
-			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, hostLoadOf(remotes), rootListers(remotes),
-			logger,
+			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, remotes, logger,
 		)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
@@ -1818,8 +1817,7 @@ func (h *sessionHost) startEvidence(
 	environ []string,
 	hosts hostexec.Hosts,
 	hostName string,
-	hostLoad func(context.Context, string) (node.Load, error),
-	roots map[string]hostrepo.RootLister,
+	remotes map[string]*fleethost.Host,
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
@@ -1844,7 +1842,7 @@ func (h *sessionHost) startEvidence(
 	})
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
-	h.buildCaptures(st, stateDir, opts, environ, hosts, hostName, hostLoad, roots, logger)
+	h.buildCaptures(st, stateDir, opts, environ, hosts, hostName, hostLoadOf(remotes), rootListers(remotes), logger)
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}

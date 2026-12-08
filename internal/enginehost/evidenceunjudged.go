@@ -118,7 +118,7 @@ func (e *Evidence) revisionTree(
 	if tree, ok := trees[revision]; ok {
 		return tree, nil
 	}
-	_, host, err := hostOfRun(ctx, e.store, e.hosts, e.controller, run.Epic, run.Spec)
+	host, err := hostOfRun(ctx, e.store, e.hosts, e.controller, run.Epic, run.Spec)
 	if err != nil {
 		return "", err
 	}

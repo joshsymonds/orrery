@@ -30,7 +30,9 @@ type afterReleaseCtlStore struct {
 }
 
 // RecordEvidenceVerdict records verdict for the run with id, and then reports id on the verdicts channel.
-func (s afterReleaseCtlStore) RecordEvidenceVerdict(ctx context.Context, id string, verdict store.EvidenceVerdict) error {
+func (s afterReleaseCtlStore) RecordEvidenceVerdict(
+	ctx context.Context, id string, verdict store.EvidenceVerdict,
+) error {
 	if err := s.EvidenceStore.RecordEvidenceVerdict(ctx, id, verdict); err != nil {
 		return err
 	}
@@ -75,10 +77,13 @@ func newAfterReleaseCtlFixture(t *testing.T, judges ...evidenceRunJudge) afterRe
 		ID: afterReleaseCtlEpic, Repository: repo, Host: afterReleaseCtlHost, Title: "Synthetic after-release epic.",
 		Intent: "Synthetic intent.", Care: "serious", Phase: "accepted", Created: created, Changed: created,
 		Requirements: []store.EpicRequirement{
-			{ID: afterReleaseCtlMarked, Text: "Synthetic requirement.", Evidence: "Synthetic evidence.", Kind: "test", Item: marked},
 			{
-				ID: afterReleaseCtlUnmarked, Text: "Synthetic requirement.", Evidence: "Synthetic evidence.", Kind: "test",
-				Item: briefJudgeItem(),
+				ID: afterReleaseCtlMarked, Text: "Synthetic requirement.", Evidence: "Synthetic evidence.",
+				Kind: "test", Item: marked,
+			},
+			{
+				ID: afterReleaseCtlUnmarked, Text: "Synthetic requirement.", Evidence: "Synthetic evidence.",
+				Kind: "test", Item: briefJudgeItem(),
 			},
 		},
 	}); err != nil {

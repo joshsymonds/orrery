@@ -194,7 +194,7 @@ func (e *Evidence) Run(ctx context.Context, epic, item, revision, phase string) 
 	if phase != evidence.PhaseRed && phase != evidence.PhaseGreen {
 		return store.EvidenceRun{}, fmt.Errorf("%w: phase %q is not red or green", ErrEvidenceRefused, phase)
 	}
-	_, host, err := hostOfRun(ctx, e.store, e.hosts, e.controller, epic, spec)
+	host, err := hostOfRun(ctx, e.store, e.hosts, e.controller, epic, spec)
 	if err != nil {
 		return store.EvidenceRun{}, err
 	}
@@ -455,12 +455,13 @@ func hostOfRecord(
 // after release, and the host the epic is stored on otherwise (see recordHost).
 func hostOfRun(
 	ctx context.Context, st epicHoster, hosts hostexec.Hosts, controller, epic string, spec evidence.Item,
-) (string, hostexec.Host, error) {
+) (hostexec.Host, error) {
 	field, err := recordHost(spec.AfterRelease, controller)
 	if err != nil {
-		return "", nil, fmt.Errorf("host of epic %s: %w", epic, err)
+		return nil, fmt.Errorf("host of epic %s: %w", epic, err)
 	}
-	return hostOfRecord(ctx, st, hosts, epic, field)
+	_, host, err := hostOfRecord(ctx, st, hosts, epic, field)
+	return host, err
 }
 
 // runHostName returns the name of the host a run of epic whose item is spec runs on, as hostOfRun gives it, without resolving
@@ -520,7 +521,7 @@ func (e *Evidence) finish(id string) {
 // the verdict. A read cut short records nothing, so the next restart reads the files again, and so does one whose
 // epic's host cannot be read.
 func (e *Evidence) drive(ctx context.Context, repo string, run store.EvidenceRun) {
-	_, host, err := hostOfRun(ctx, e.store, e.hosts, e.controller, run.Epic, run.Spec)
+	host, err := hostOfRun(ctx, e.store, e.hosts, e.controller, run.Epic, run.Spec)
 	if err != nil {
 		e.logger.InfoContext(ctx, "evidence capture left for a restart", "run", run.ID, "err", err)
 		return

@@ -227,11 +227,7 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 	if err != nil {
 		return store.Capture{}, err
 	}
-	field, err := recordHost(afterRelease, c.controller)
-	if err != nil {
-		return store.Capture{}, fmt.Errorf("capture evidence: %w", err)
-	}
-	row, _, host, err := c.captureOn(ctx, epic, field)
+	row, field, host, err := c.briefsOn(ctx, epic, afterRelease)
 	if err != nil {
 		return store.Capture{}, fmt.Errorf("capture evidence: %w", err)
 	}
@@ -427,6 +423,22 @@ func (c *Captures) roleOf(ctx context.Context, caller string) (string, error) {
 func (c *Captures) epicOn(ctx context.Context, epic string) (store.EpicRow, hostexec.Host, error) {
 	row, _, host, err := c.captureOn(ctx, epic, "")
 	return row, host, err
+}
+
+// briefsOn returns the stored row of epic, the Host field a capture of briefs is filed with when they are marked after release
+// or not (see recordHost), and the host that capture runs on.
+func (c *Captures) briefsOn(
+	ctx context.Context, epic string, afterRelease bool,
+) (store.EpicRow, string, hostexec.Host, error) {
+	field, err := recordHost(afterRelease, c.controller)
+	if err != nil {
+		return store.EpicRow{}, "", nil, err
+	}
+	row, _, host, err := c.captureOn(ctx, epic, field)
+	if err != nil {
+		return store.EpicRow{}, "", nil, err
+	}
+	return row, field, host, nil
 }
 
 // captureOn returns the stored row of epic, the name of the host a capture whose Host is host runs on, and that Host (see
