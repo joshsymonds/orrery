@@ -21,6 +21,12 @@ var verifyRole string
 // is cut, with a line that says how many lines it holds, and the step reads the rest with git.
 const verifyLinesMax = 400
 
+// afterReleaseLine is the line a verification prompt gives under each Requirement whose evidence item is marked read
+// after release: the release's last step reads it, so no verification captures it before release, and a choice naming
+// it captures nothing.
+const afterReleaseLine = "  read after release: the release's last step reads it after the release, no verification " +
+	"captures it before release, and a choice that names it captures nothing"
+
 // VerifySchema is the schema the verification step returns: its status, and its choice of each Done gate and of each
 // Requirement it decides on, each with its reason. kinds.DecodeVerifyReturn reads it.
 const VerifySchema = `{
@@ -64,7 +70,7 @@ const VerifySchema = `{
 // whatever you choose, each under a `## ` heading and None. when it has no lines (planner.WriteSection). An evidence
 // item that does not encode fails it.
 func verifyPrompt(facts verifyFacts) (string, error) {
-	requirements, err := planner.RequirementItems(facts.requirements)
+	requirements, err := verifyRequirementLines(facts.requirements)
 	if err != nil {
 		return "", fmt.Errorf("verification prompt of %s: %w", facts.what, err)
 	}
@@ -83,6 +89,24 @@ func verifyPrompt(facts verifyFacts) (string, error) {
 	planner.WriteSection(&out, "Requirements", requirements)
 	planner.WriteSection(&out, "Captured whatever you choose", floorLines(facts.scope.Floor))
 	return out.String(), nil
+}
+
+// verifyRequirementLines returns the Requirements as planner.RequirementItems gives them, each followed by
+// afterReleaseLine when its evidence item is marked read after release. Nothing is refused for it: the line only tells
+// the step what the mark means.
+func verifyRequirementLines(requirements []store.EpicRequirement) ([]string, error) {
+	lines := make([]string, 0, 5*len(requirements))
+	for _, requirement := range requirements {
+		items, err := planner.RequirementItems([]store.EpicRequirement{requirement})
+		if err != nil {
+			return nil, fmt.Errorf("requirement %s: %w", requirement.ID, err)
+		}
+		lines = append(lines, items...)
+		if requirement.Item.AfterRelease {
+			lines = append(lines, afterReleaseLine)
+		}
+	}
+	return lines, nil
 }
 
 // cappedLines returns the lines of text that are not blank, cut to verifyLinesMax with a last line that says how many
