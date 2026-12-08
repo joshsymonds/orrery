@@ -3,6 +3,7 @@ package planner
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -96,85 +97,67 @@ func TestPlannerAfterReleasePromptListsAMarkedRequirementUnderItsOwnSection(t *t
 	}
 }
 
-// TestPlannerAfterReleaseCheckAcceptsAClaimContributionOrCompleteLeaving: the plan check accepts a return that claims a
-// marked Requirement, one that contributes to it, and a complete return that leaves it unclaimed.
-func TestPlannerAfterReleaseCheckAcceptsAClaimContributionOrCompleteLeaving(t *testing.T) {
+// TestPlannerAfterReleaseAcceptedPlanCapturesNothingAndCompletesWithoutIt: a return the plan check accepts, once the
+// planner stores it as planOf does, captures a marked Requirement nothing before release. A task that claims it or
+// contributes to it is composed in a batch that captures nothing for it, while the unmarked Requirement is still
+// captured. A complete return that leaves it unclaimed names no Requirement but the unmarked one as unbuilt.
+func TestPlannerAfterReleaseAcceptedPlanCapturesNothingAndCompletesWithoutIt(t *testing.T) {
 	t.Parallel()
 	epic := store.EpicRow{Requirements: []store.EpicRequirement{
 		afterReleaseRequirement("R1", false), afterReleaseRequirement("R2", true),
 	}}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
+	want := kinds.VerifyScope{Items: []string{"R1"}, Floor: []string{"R1"}, Fallback: []string{"R1"}}
 	cases := []struct {
 		name    string
 		outcome string
 		tasks   []map[string]any
 	}{
-		{"a task claims a marked Requirement", "work", []map[string]any{
+		{"a task claims a marked Requirement and the batch captures nothing for it", "work", []map[string]any{
 			afterReleaseTask("Claim it", []string{"R1", "R2"}, []string{}),
 		}},
-		{"a task contributes to a marked Requirement that another task claims", "work", []map[string]any{
+		{"a task contributes to a marked Requirement and the batch captures nothing for it", "work", []map[string]any{
 			afterReleaseTask("Build it", []string{"R1"}, []string{"R2"}),
 			afterReleaseTask("Test it", []string{"R2"}, []string{}),
 		}},
-		{"a complete return leaves the marked Requirement unclaimed", "complete", []map[string]any{
-			afterReleaseTask("Claim R1", []string{"R1"}, []string{}),
-		}},
+		{"a complete return leaves the marked Requirement unclaimed and the epic complete", "complete",
+			[]map[string]any{afterReleaseTask("Claim R1", []string{"R1"}, []string{})}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := check(afterReleaseReturn(t, tc.outcome, tc.tasks...)); got != nil {
+			value := afterReleaseReturn(t, tc.outcome, tc.tasks...)
+			if got := check(value); got != nil {
 				t.Errorf("returnCheck = %q, want none", got)
 			}
-		})
-	}
-}
-
-// TestPlannerAfterReleaseBatchCapturesNothingForAMarkedRequirement: the batch that composes a task which claims or
-// contributes to a marked Requirement captures nothing for it. kinds.VerifyScopeOf leaves it out of the items, the
-// floor and the fallback, while the unmarked Requirement stays in each.
-func TestPlannerAfterReleaseBatchCapturesNothingForAMarkedRequirement(t *testing.T) {
-	t.Parallel()
-	requirements := []store.EpicRequirement{afterReleaseRequirement("R1", false), afterReleaseRequirement("R2", true)}
-	want := kinds.VerifyScope{Items: []string{"R1"}, Floor: []string{"R1"}, Fallback: []string{"R1"}}
-	cases := []struct {
-		name string
-		task store.EpicTask
-	}{
-		{"a composed task claims the marked Requirement", store.EpicTask{
-			Seq: 1, Title: "claims", Status: "open", Requirements: []string{"R1", "R2"},
-		}},
-		{"a composed task contributes to the marked Requirement", store.EpicTask{
-			Seq: 1, Title: "contributes", Status: "open", Requirements: []string{"R1"}, Contributes: []string{"R2"},
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			rows := kinds.Rows{Epic: store.EpicRow{Requirements: requirements, Tasks: []store.EpicTask{tc.task}}}
-			batch := store.NodeRun{Result: `{"composed":[{"task":1}]}`}
+			ret, err := Parse(value)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			plan := planOf(ret)
+			tasks := make([]store.EpicTask, 0, len(plan.Tasks))
+			for i, task := range plan.Tasks {
+				tasks = append(tasks, store.EpicTask{
+					Seq: int64(i + 1), Title: task.Title, Status: "open",
+					Requirements: task.Requirements, Contributes: task.Contributes,
+				})
+			}
+			rows := kinds.Rows{Epic: store.EpicRow{Requirements: epic.Requirements, Tasks: tasks}}
+			if tc.outcome == "complete" {
+				if got := kinds.Unbuilt(rows); len(got) != 1 || !strings.HasPrefix(got[0], "R1 is not green") {
+					t.Errorf("Unbuilt = %q, want only R1 named as not green", got)
+				}
+				return
+			}
+			entries := make([]string, 0, len(tasks))
+			for _, task := range tasks {
+				entries = append(entries, fmt.Sprintf(`{"task":%d}`, task.Seq))
+			}
+			batch := store.NodeRun{Result: `{"composed":[` + strings.Join(entries, ",") + `]}`}
 			if got := kinds.VerifyScopeOf(batch, rows, 0); !reflect.DeepEqual(got, want) {
 				t.Errorf("VerifyScopeOf = %+v, want %+v", got, want)
 			}
 		})
-	}
-}
-
-// TestPlannerAfterReleaseUnbuiltLeavesAMarkedRequirementUnnamed: a Requirement no task claims is named by kinds.Unbuilt
-// only when it is unmarked, so a plan that leaves a marked one unclaimed is complete.
-func TestPlannerAfterReleaseUnbuiltLeavesAMarkedRequirementUnnamed(t *testing.T) {
-	t.Parallel()
-	marked := kinds.Rows{Epic: store.EpicRow{
-		Requirements: []store.EpicRequirement{afterReleaseRequirement("R2", true)},
-	}}
-	if got := kinds.Unbuilt(marked); got != nil {
-		t.Errorf("Unbuilt of a marked unclaimed Requirement = %q, want none", got)
-	}
-	unmarked := kinds.Rows{Epic: store.EpicRow{
-		Requirements: []store.EpicRequirement{afterReleaseRequirement("R2", false)},
-	}}
-	if got := kinds.Unbuilt(unmarked); len(got) != 1 || !strings.HasPrefix(got[0], "R2 is not green") {
-		t.Errorf("Unbuilt of an unmarked unclaimed Requirement = %q, want it named as not green", got)
 	}
 }
 
