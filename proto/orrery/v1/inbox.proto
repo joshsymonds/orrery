@@ -1,0 +1,319 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+import "orrery/v1/contracts.proto";
+import "orrery/v1/designs.proto";
+import "orrery/v1/epics.proto";
+import "orrery/v1/orrery.proto";
+
+// Devices registers the devices that sign in to the client inbox: the web pages and the Android app. A Connect request
+// names its device in the X-Orrery-Device header, by the id the device minted. A device's user is its Tailscale login,
+// which is provisional: the login is the only authentication, and no account or role exists yet.
+service Devices {
+  // Register records a device that signs in to the inbox and returns the device as stored.
+  rpc Register(DevicesRegisterRequest) returns (DevicesRegisterResponse);
+}
+
+// Inbox carries what a device takes from and gives to the client inbox: the alerts and message receipts it takes in
+// sequence order, the acks that clear them, the messages it sends, and the open alerts it lists. A Connect request
+// names its device in the X-Orrery-Device header, as Devices describes.
+service Inbox {
+  // Take streams the inbox items after the sequence number the request names, in sequence order. When no item is
+  // waiting, the stream sends a none item as a keepalive. The stream ends when the device or the server goes.
+  rpc Take(InboxTakeRequest) returns (stream InboxTakeResponse);
+
+  // Ack records the device's acks: the state it has reached for each alert, and the place it has read to in each
+  // conversation.
+  rpc Ack(InboxAckRequest) returns (InboxAckResponse);
+
+  // Send sends one client message and returns its receipt.
+  rpc Send(InboxSendRequest) returns (InboxSendResponse);
+
+  // List returns the open alerts.
+  rpc List(InboxListRequest) returns (InboxListResponse);
+}
+
+// DeviceKind is the kind of a device that signs in to the inbox.
+enum DeviceKind {
+  // The kind is not set. No device has this kind.
+  DEVICE_KIND_UNSPECIFIED = 0;
+
+  // A web page, open in a browser.
+  DEVICE_KIND_WEB = 1;
+
+  // The orrery Android app, on a phone.
+  DEVICE_KIND_ANDROID = 2;
+}
+
+// AlertAckState is how far a device has taken an alert.
+enum AlertAckState {
+  // The state is not set. No ack has this state.
+  ALERT_ACK_STATE_UNSPECIFIED = 0;
+
+  // The device has received the alert.
+  ALERT_ACK_STATE_DELIVERED = 1;
+
+  // The owner has seen the alert on the device.
+  ALERT_ACK_STATE_SEEN = 2;
+}
+
+// ReceiptState is how far a client message has got.
+enum ReceiptState {
+  // The state is not set. No receipt has this state.
+  RECEIPT_STATE_UNSPECIFIED = 0;
+
+  // The message has been sent on to where it goes.
+  RECEIPT_STATE_SENT = 1;
+
+  // The message has been delivered to its target.
+  RECEIPT_STATE_DELIVERED = 2;
+
+  // The message failed. Its receipt's code and reason say why.
+  RECEIPT_STATE_FAILED = 3;
+}
+
+// Device is a device that signs in to the client inbox.
+message Device {
+  // The device's id, minted by the device.
+  string id = 1;
+
+  // The device's user: its Tailscale login. Provisional, as Devices describes.
+  string user = 2;
+
+  // The kind of device.
+  DeviceKind kind = 3;
+
+  // The name the device gave itself.
+  string name = 4;
+
+  // The unix seconds the device was first registered.
+  int64 created = 5;
+
+  // The unix seconds the device was last seen, from a request it made.
+  int64 last_seen = 6;
+
+  // The endpoint of the device's push subscription, or empty for none.
+  string push = 7;
+}
+
+// Alert is an alert in the client inbox, made from a notice.
+message Alert {
+  // The alert's id.
+  string id = 1;
+
+  // The pane, session, epic or design the alert is keyed by, as a notice is keyed.
+  string key = 2;
+
+  // The state the alert's notice reports, such as waiting, done or limited.
+  string state = 3;
+
+  // The alert's title.
+  string title = 4;
+
+  // The alert's body.
+  string body = 5;
+
+  // The block of the epic's page the alert opens on, as the notice names it, or empty for the epic view.
+  string block = 6;
+
+  // The seq of the event in the notice's conversation that asks, as notice_history.message holds it, or 0 when none.
+  int64 message = 7;
+
+  // The unix seconds the alert was raised.
+  int64 time = 8;
+
+  // Whether the alert is quiet: a device shows a quiet alert without alerting the owner.
+  bool quiet = 9;
+
+  // The unix seconds the owner first saw the alert, or 0 when the owner has not seen it.
+  int64 seen = 10;
+}
+
+// AlertCleared records that an alert is no longer open.
+message AlertCleared {
+  // The id of the alert that is cleared.
+  string id = 1;
+
+  // Why the alert is cleared.
+  string reason = 2;
+
+  // The unix seconds the owner first saw the alert, or 0 when the owner has not seen it.
+  int64 seen = 3;
+}
+
+// AlertAck is a device's ack of an alert: the state it has reached for it.
+message AlertAck {
+  // The id of the alert the ack is for.
+  string alert_id = 1;
+
+  // The state the device has reached.
+  AlertAckState state = 2;
+
+  // The unix seconds the device reached the state.
+  int64 time = 3;
+}
+
+// ClientMessage is a message a device sends to orrery, as one of the requests the orrery.v1 calls take.
+message ClientMessage {
+  // The message's id, minted by the device.
+  string id = 1;
+
+  // The device's own sequence number for the message.
+  int64 device_seq = 2;
+
+  // The unix seconds the owner composed the message on the device.
+  int64 composed = 3;
+
+  // The request the message sends.
+  oneof body {
+    // A say, as the Control service's Say takes it.
+    SayRequest say = 4;
+
+    // An answer, as the Control service's Answer takes it.
+    AnswerRequest answer = 5;
+
+    // A text sent to a pane, as the Panes service's SendText takes it.
+    SendTextRequest send_text = 6;
+
+    // Keys sent to a pane, as the Panes service's SendKeys takes it.
+    SendKeysRequest send_keys = 7;
+
+    // An epic answer, as the Epics service's Answer takes it.
+    EpicsAnswerRequest epic_answer = 8;
+
+    // A design answer, as the Designs service's Answer takes it.
+    DesignsAnswerRequest design_answer = 9;
+
+    // A design say, as the Designs service's Say takes it.
+    DesignsSayRequest design_say = 10;
+
+    // A contract answer, as the Contracts service's Answer takes it.
+    ContractsAnswerRequest contract_answer = 11;
+  }
+}
+
+// MessageReceipt is how far a client message has got, reported to the device that sent it.
+message MessageReceipt {
+  // The id of the client message the receipt is for.
+  string id = 1;
+
+  // The state the message has reached.
+  ReceiptState state = 2;
+
+  // The unix seconds the message reached the state.
+  int64 at = 3;
+
+  // The Connect code of a failed message, or empty for a message that did not fail.
+  string code = 4;
+
+  // Why the message failed, or empty for a message that did not fail.
+  string reason = 5;
+
+  // true when the host was not connected, or did not answer in time, so the message waits in the host's inbox to land.
+  bool queued = 6;
+}
+
+// ConversationAck is a device's ack of its place in a conversation. A conversation is named by pane and host, or by
+// session alone.
+message ConversationAck {
+  // The pane the conversation runs in, % followed by digits. Set with host, and empty when session names the
+  // conversation.
+  string pane = 1;
+
+  // The orrery name of the host the pane runs on. Set with pane, and empty when session names the conversation.
+  string host = 2;
+
+  // The id of the headless session the conversation is, when session alone names it.
+  string session = 3;
+
+  // The id of the transcript the device read to, as WatchConversation's transcript names it.
+  string transcript = 4;
+
+  // The seq of the last conversation item the device has read.
+  int64 seq = 5;
+}
+
+// InboxTakeRequest asks for the inbox items after a sequence number.
+message InboxTakeRequest {
+  // The seq of the last inbox item the device has taken. The stream sends the items after it.
+  int64 after = 1;
+}
+
+// InboxTakeResponse is one item of the inbox, in sequence order.
+message InboxTakeResponse {
+  // The item's sequence number.
+  int64 seq = 1;
+
+  // The item itself.
+  oneof item {
+    // An alert raised or changed.
+    Alert alert = 2;
+
+    // An alert cleared.
+    AlertCleared cleared = 3;
+
+    // The receipt of a message the device sent.
+    MessageReceipt receipt = 4;
+
+    // A keepalive: no item is waiting.
+    bool none = 5;
+  }
+}
+
+// InboxAckRequest records the device's acks.
+message InboxAckRequest {
+  // The seq of the last inbox item the device has handled. The acks in this request are for the items up to it.
+  int64 through = 1;
+
+  // The device's acks of alerts.
+  repeated AlertAck alerts = 2;
+
+  // The device's acks of its place in conversations.
+  repeated ConversationAck conversations = 3;
+}
+
+// InboxAckResponse is the reply to an Ack. It has no fields.
+message InboxAckResponse {}
+
+// InboxSendRequest sends one client message.
+message InboxSendRequest {
+  // The message to send.
+  ClientMessage message = 1;
+}
+
+// InboxSendResponse is the reply to a Send.
+message InboxSendResponse {
+  // The receipt of the message, in the state it had reached when the call returned.
+  MessageReceipt receipt = 1;
+}
+
+// InboxListRequest asks for the open alerts. It has no fields.
+message InboxListRequest {}
+
+// InboxListResponse is the reply to a List.
+message InboxListResponse {
+  // The open alerts.
+  repeated Alert alerts = 1;
+}
+
+// DevicesRegisterRequest records a device that signs in to the inbox.
+message DevicesRegisterRequest {
+  // The device's id, minted by the device.
+  string id = 1;
+
+  // The kind of device.
+  DeviceKind kind = 2;
+
+  // The name the device gives itself.
+  string name = 3;
+
+  // The endpoint of the device's push subscription, or empty for none.
+  string push = 4;
+}
+
+// DevicesRegisterResponse is the reply to a Register.
+message DevicesRegisterResponse {
+  // The device as stored.
+  Device device = 1;
+}

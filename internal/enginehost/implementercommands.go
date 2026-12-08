@@ -112,17 +112,34 @@ func (c *implementerCommands) event(at time.Time, event session.Event) {
 	}
 }
 
-// commandOf returns the command a Bash call's input names. An input that is not a JSON object with a string command is
-// logged, and names none.
-func (c *implementerCommands) commandOf(input json.RawMessage) string {
+// bashCommand returns the command a Bash call's input names. An input that is not a JSON object with a string command is
+// an error.
+func bashCommand(input json.RawMessage) (string, error) {
 	var in struct {
 		Command string `json:"command"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
+		return "", fmt.Errorf("bash call input: %w", err)
+	}
+	return in.Command, nil
+}
+
+// commandOf returns the command a Bash call's input names. An input that is not a JSON object with a string command is
+// logged, and names none.
+func (c *implementerCommands) commandOf(input json.RawMessage) string {
+	command, err := bashCommand(input)
+	if err != nil {
 		c.log().WarnContext(context.Background(), "implementer command input not parsed", "step", c.step, "err", err)
 		return ""
 	}
-	return in.Command
+	return command
+}
+
+// repository returns the step's repository and whether it is known yet, as setProject sets them.
+func (c *implementerCommands) repository() (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.project, c.known
 }
 
 // endCall ends the open call id at the clock reading at, and enters it when it ran past watchToolLong. A call that is not

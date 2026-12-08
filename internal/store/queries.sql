@@ -1597,6 +1597,9 @@ WHERE id = ?;
 -- name: MarkEvidenceCaptureDelivered :exec
 UPDATE evidence_captures SET delivered = 1 WHERE id = ?;
 
+-- name: MarkEvidenceCaptureSettled :exec
+UPDATE evidence_captures SET settled = 1 WHERE id = ?;
+
 -- name: ListRunningEvidenceCaptures :many
 SELECT * FROM evidence_captures WHERE state = 'running' ORDER BY created, id;
 
@@ -1636,7 +1639,7 @@ ORDER BY created, id;
 SELECT * FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR c.delivered = 0))
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
 ORDER BY created, id;
 
 -- name: ListUnservedEpicBriefs :many
@@ -1645,8 +1648,29 @@ SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') 
 FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
 WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = r.id AND (c.state = 'running' OR c.delivered = 0))
+    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
 ORDER BY r.created, r.id;
+
+-- name: ListWaitingBriefsPastFailedStart :many
+SELECT r.id, r.item, r.phase, r.revision, f.at AS failed_at, f.reason AS failure
+FROM evidence_runs r JOIN evidence_gatherer_failures f ON f.epic = r.epic
+WHERE r.epic = ? AND r.state = 'waiting' AND r.source = 'captured' AND r.created < f.at AND NOT EXISTS (
+    SELECT 1 FROM evidence_gatherers g WHERE g.epic = r.epic AND g.ended = 0)
+ORDER BY r.created, r.id;
+
+-- name: ListUnjudgedEpicRuns :many
+SELECT r.id, r.item, r.phase, r.revision
+FROM evidence_runs r
+WHERE r.epic = ? AND r.state = 'judging' AND NOT EXISTS (
+    SELECT 1 FROM steps s WHERE s.id = r.judge_step AND s.end_value = '')
+ORDER BY r.created, r.id;
+
+-- name: UpsertEvidenceGathererFailure :exec
+INSERT INTO evidence_gatherer_failures (epic, at, reason) VALUES (?, ?, ?)
+ON CONFLICT (epic) DO UPDATE SET at = excluded.at, reason = excluded.reason;
+
+-- name: DeleteEvidenceGathererFailure :exec
+DELETE FROM evidence_gatherer_failures WHERE epic = ?;
 
 -- name: ListOpenBriefsOfCapture :many
 SELECT * FROM evidence_runs
@@ -1840,6 +1864,13 @@ ON CONFLICT (epic, step) DO NOTHING;
 
 -- name: ListEpicReviewHolds :many
 SELECT * FROM epic_review_holds WHERE epic = ? ORDER BY step;
+
+-- name: UpsertEpicReviewSlowdowns :exec
+INSERT INTO epic_review_slowdowns (epic, revision, slowdowns) VALUES (?, ?, ?)
+ON CONFLICT (epic) DO UPDATE SET revision = excluded.revision, slowdowns = excluded.slowdowns;
+
+-- name: GetEpicReviewSlowdowns :one
+SELECT * FROM epic_review_slowdowns WHERE epic = ?;
 
 -- name: FreezeEpicNodeRun :execrows
 UPDATE epic_node_runs SET revision = ?
@@ -2968,6 +2999,19 @@ INSERT INTO process_run_tests (run, name, package, duration_usec, outcome) VALUE
 -- name: ListProcessRunTests :many
 SELECT * FROM process_run_tests WHERE run = ? ORDER BY duration_usec DESC, name;
 
+-- name: GateHistory :many
+SELECT * FROM process_runs
+WHERE repository = sqlc.arg(repository) AND kind IN ('step gate', 'node check') AND exit = 0
+    AND COALESCE(killed, 0) = 0 AND epic <> sqlc.arg(epic) AND command_key = sqlc.arg(command_key)
+    AND CASE WHEN machine <> '' THEN machine ELSE host END = sqlc.arg(machine)
+ORDER BY ended DESC, id DESC
+LIMIT sqlc.arg(max_runs);
+
+-- name: GetCheckRun :one
+SELECT * FROM process_runs WHERE output = sqlc.arg(output)
+ORDER BY COALESCE(ended, started) DESC, id DESC
+LIMIT 1;
+
 -- name: ExpectedGateCost :one
 SELECT cpu_usec, peak_bytes, run_usec FROM process_runs
 WHERE repository = ?1 AND killed = 0 AND cpu_usec IS NOT NULL AND kind IN ('capture', 'node check', 'step gate')
@@ -2986,6 +3030,18 @@ WHERE g.repository = ?1 AND g.killed = 0 AND g.run_usec > 0
     LIMIT 1
   )
 ORDER BY g.ended DESC, g.id DESC;
+
+-- name: NewestPassingRunTimes :many
+SELECT run_usec FROM process_runs
+WHERE repository = sqlc.arg(repository) AND kind = sqlc.arg(kind) AND command_key = sqlc.arg(command_key)
+    AND machine = sqlc.arg(machine) AND exit = 0 AND killed = 0 AND run_usec > 0
+ORDER BY ended DESC, id DESC
+LIMIT sqlc.arg(count);
+
+-- name: ListCommandRuns :many
+SELECT * FROM process_runs WHERE repository = sqlc.arg(repository) AND command_key = sqlc.arg(command_key)
+ORDER BY ended DESC, id DESC
+LIMIT sqlc.arg(count);
 
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)
@@ -3076,6 +3132,9 @@ SELECT * FROM epic_host_calls WHERE outcome = '' ORDER BY epic, seq;
 
 -- name: GetOpenHostCall :one
 SELECT * FROM epic_host_calls WHERE epic = sqlc.arg(epic) AND outcome = '' ORDER BY seq DESC LIMIT 1;
+
+-- name: GetHostCall :one
+SELECT * FROM epic_host_calls WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
 -- name: GetHostCallResult :one
 SELECT * FROM epic_host_calls
@@ -3216,3 +3275,60 @@ DELETE FROM put_off_questions WHERE put_off_questions.host = sqlc.arg(from_host)
 
 -- name: RenamePutOffs :execrows
 UPDATE put_off_questions SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: InsertUser :exec
+INSERT INTO users (login, created) VALUES (?, ?);
+
+-- name: GetUser :one
+SELECT * FROM users WHERE login = ?;
+
+-- name: InsertDevice :exec
+INSERT INTO devices (id, user, kind, name, created, last_seen) VALUES (?, ?, ?, ?, ?, ?);
+
+-- name: GetDevice :one
+SELECT * FROM devices WHERE id = ?;
+
+-- name: InsertDeviceInboxItem :one
+INSERT INTO device_inbox (device, kind, item, queued) VALUES (?, ?, ?, ?) RETURNING id;
+
+-- name: ListUnsettledDeviceInbox :many
+SELECT * FROM device_inbox WHERE device = ? AND settled IS NULL ORDER BY id;
+
+-- name: InsertClientMessage :exec
+INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetClientMessage :one
+SELECT * FROM client_messages WHERE id = ?;
+
+-- name: InsertAlertAck :exec
+INSERT INTO alert_acks (alert, device, delivered, seen) VALUES (?, ?, ?, ?);
+
+-- name: GetAlertAck :one
+SELECT * FROM alert_acks WHERE alert = ? AND device = ?;
+
+-- name: InsertAlertPush :exec
+INSERT INTO alert_pushes (alert, device, endpoint, published, accepted) VALUES (?, ?, ?, ?, ?);
+
+-- name: ListAlertPushes :many
+SELECT * FROM alert_pushes WHERE alert = ? AND device = ? ORDER BY endpoint;
+
+-- name: InsertConversationAck :exec
+INSERT INTO conversation_acks (device, conversation, transcript, seq, at) VALUES (?, ?, ?, ?, ?);
+
+-- name: GetConversationAck :one
+SELECT * FROM conversation_acks WHERE device = ? AND conversation = ? AND transcript = ?;
+
+-- name: SetNoticeHistoryAlert :exec
+UPDATE notice_history SET alert_id = sqlc.arg(alert_id), user = sqlc.arg(user), quiet = sqlc.arg(quiet)
+WHERE id = sqlc.arg(id);
+
+-- name: ClearNoticeHistoryAlert :exec
+UPDATE notice_history SET cleared = sqlc.arg(cleared), cleared_reason = sqlc.arg(cleared_reason)
+WHERE alert_id = sqlc.arg(alert_id);
+
+-- name: SetPendingNoticeAlertID :exec
+UPDATE pending_notices SET alert_id = sqlc.arg(alert_id) WHERE id = sqlc.arg(id);
+
+-- name: SetPaneSendMessage :exec
+UPDATE pane_sends SET message = sqlc.arg(message) WHERE id = sqlc.arg(id);

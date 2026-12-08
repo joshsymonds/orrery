@@ -2,8 +2,10 @@ package enginehost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -135,10 +137,11 @@ func (r *stepRun) watchMonitor(ctx context.Context, trip watchTrip) (verdict, do
 
 // watchJudge makes the monitor call for trip and returns the verdict and doing line it gives with the evidence it was
 // given. The call shows the monitor the watch evidence: the step's wall time, its commits and diff stat since its
-// start, its earlier verdicts, its long tool calls, the repository's measured command durations and the rulings
-// escalation gives its task, each read as the call is made. The escalation also says whether the step is offered
-// escalate, which sets the schema of the call and the verdicts its reply may give. A read-only step has no worktree to
-// read. A run with no Haiku caller, a failed call and an unparsable reply each return an error and an empty reply.
+// start, its earlier verdicts, its long tool calls, the earlier runs of the commands of its open long Bash calls, the
+// repository's measured command durations and the rulings escalation gives its task, each read as the call is made. The
+// escalation also says whether the step is offered escalate, which sets the schema of the call and the verdicts its reply
+// may give. A read-only step has no worktree to read. A run with no Haiku caller, a failed call and an unparsable reply
+// each return an error and an empty reply.
 func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, error) {
 	if r.haiku == nil {
 		return watchReply{}, errWatchLoopNoCaller
@@ -156,6 +159,7 @@ func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, e
 		nudges:    r.watch.nudgeLog(now),
 		verdicts:  r.watch.verdictLog(now),
 		tools:     r.watch.toolLog(now),
+		history:   r.commandHistory(ctx, now),
 		durations: durations,
 		rulings:   rulings,
 		rounds:    stepMonitorRounds(r.failures),
@@ -171,6 +175,57 @@ func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, e
 		return watchReply{}, err
 	}
 	return watchReply{verdict: verdict, doing: doing, evidence: stepMonitorEvidence(parts)}, nil
+}
+
+// commandHistory renders the command history part at a clock reading. For each open main-conversation Bash call that has
+// run past watchToolLong, it names the call's command and lists the newest exceptionalHistoryRuns runs of that command in
+// the step's repository, newest first, read from the store. A step with no store, or whose repository is not known yet,
+// says the history is not available. A read that fails says why. A failed read never fails the monitor call.
+func (r *stepRun) commandHistory(ctx context.Context, at time.Time) string {
+	calls := r.watch.longBashCalls(at)
+	if len(calls) == 0 {
+		return "No open main-conversation Bash call has run past " + watchToolLong.String() + "."
+	}
+	if r.store == nil {
+		return "The command history is not available: the step has no store."
+	}
+	repository, known := r.implementers.repository()
+	if !known || repository == "" {
+		return "The command history is not available: the step's repository is not known yet."
+	}
+	lines := make([]string, 0, len(calls))
+	for _, call := range calls {
+		lines = append(lines, r.commandHistoryOf(ctx, at, repository, call))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// commandHistoryOf renders the history of one open long Bash call in repository at a clock reading: its command, and the
+// earlier runs of the command's key in the step's workspace, as implementerCommands records them.
+func (r *stepRun) commandHistoryOf(ctx context.Context, at time.Time, repository string, call watchBashCall) string {
+	ran := call.ran.Round(time.Second)
+	if call.input == "" {
+		return fmt.Sprintf("A Bash call has run %s; its command has not been read yet.", ran)
+	}
+	command, err := bashCommand(json.RawMessage(call.input))
+	if err != nil {
+		return fmt.Sprintf("A Bash call has run %s; its command could not be read: %v.", ran, err)
+	}
+	header := fmt.Sprintf("Command %q has run %s.", watchCut(command), ran)
+	key := store.CommandKey([]string{command}, r.dir)
+	runs, err := r.store.CommandRuns(ctx, repository, key, exceptionalHistoryRuns)
+	if err != nil {
+		return fmt.Sprintf("%s Its earlier runs in %s could not be read: %v.", header, repository, err)
+	}
+	if len(runs) == 0 {
+		return fmt.Sprintf("%s It has no earlier run in %s.", header, repository)
+	}
+	var out strings.Builder
+	out.WriteString(header + " Its earlier runs in " + repository + ", newest first:")
+	for _, run := range runs {
+		out.WriteString("\n" + stepMonitorRunLine(run, at))
+	}
+	return out.String()
 }
 
 // watchNudge interrupts the step for trip with its verdict and doing line. A landed interrupt records the nudge on the

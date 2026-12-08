@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -91,6 +92,19 @@ type ProcessRunTest struct {
 	Package  string
 	Duration time.Duration
 	Outcome  string
+}
+
+// RecordedRun is a process run with the tests it ran, longest first.
+type RecordedRun struct {
+	Run   ProcessRun
+	Tests []ProcessRunTest
+}
+
+// GateHistoryQuery selects the history of one gate: the runs of a repository's gates with one command key, outside one
+// epic, on one machine.
+type GateHistoryQuery struct {
+	Repository, CommandKey, Epic, Machine string
+	Limit                                 int
 }
 
 // commitID matches a commit id: 40 hex digits standing alone, not part of a longer word.
@@ -201,9 +215,18 @@ func (s *Store) ProcessRun(ctx context.Context, id int64) (ProcessRun, []Process
 	if err != nil {
 		return ProcessRun{}, nil, err
 	}
+	tests, err := processRunTests(ctx, queries, id)
+	if err != nil {
+		return ProcessRun{}, nil, err
+	}
+	return run, tests, nil
+}
+
+// processRunTests returns the tests the process run with the id given ran, longest first, as queries read them.
+func processRunTests(ctx context.Context, queries *sqlcgen.Queries, id int64) ([]ProcessRunTest, error) {
 	rows, err := queries.ListProcessRunTests(ctx, id)
 	if err != nil {
-		return ProcessRun{}, nil, fmt.Errorf("list tests of process run %d: %w", id, err)
+		return nil, fmt.Errorf("list tests of process run %d: %w", id, err)
 	}
 	tests := make([]ProcessRunTest, 0, len(rows))
 	for _, test := range rows {
@@ -212,7 +235,117 @@ func (s *Store) ProcessRun(ctx context.Context, id int64) (ProcessRun, []Process
 			Outcome: test.Outcome,
 		})
 	}
-	return run, tests, nil
+	return tests, nil
+}
+
+// recordedRunOf reads a process_runs row with the tests it ran, as queries read them.
+func recordedRunOf(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ProcessRun) (RecordedRun, error) {
+	run, err := processRunOf(row)
+	if err != nil {
+		return RecordedRun{}, err
+	}
+	tests, err := processRunTests(ctx, queries, row.ID)
+	if err != nil {
+		return RecordedRun{}, err
+	}
+	return RecordedRun{Run: run, Tests: tests}, nil
+}
+
+// GateHistory returns the runs of kind step gate or node check in q.Repository that exited 0 and were not killed, whose
+// command key is q.CommandKey, whose epic is not q.Epic, and whose machine (its reported machine, else its host) is
+// q.Machine, newest first by end, at most q.Limit, each with its tests.
+func (s *Store) GateHistory(ctx context.Context, query GateHistoryQuery) ([]RecordedRun, error) {
+	queries := sqlcgen.New(s.read)
+	rows, err := queries.GateHistory(ctx, sqlcgen.GateHistoryParams{
+		Repository: query.Repository, Epic: query.Epic, CommandKey: query.CommandKey, Machine: query.Machine,
+		MaxRuns: int64(query.Limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list gate history of %q in %q: %w", query.CommandKey, query.Repository, err)
+	}
+	history := make([]RecordedRun, 0, len(rows))
+	for _, row := range rows {
+		run, readErr := recordedRunOf(ctx, queries, row)
+		if readErr != nil {
+			return nil, readErr
+		}
+		history = append(history, run)
+	}
+	return history, nil
+}
+
+// CheckRun returns the process run that the node check with id check entered, which is the run whose output is
+// "node check <id>" (internal/enginehost/nodecheck.go:458-460 sets that output), the newest when there are several, with
+// its tests. It returns false when there is none.
+func (s *Store) CheckRun(ctx context.Context, check string) (RecordedRun, bool, error) {
+	queries := sqlcgen.New(s.read)
+	row, err := queries.GetCheckRun(ctx, "node check "+check)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RecordedRun{}, false, nil
+	}
+	if err != nil {
+		return RecordedRun{}, false, fmt.Errorf("read run of node check %s: %w", check, err)
+	}
+	run, err := recordedRunOf(ctx, queries, row)
+	if err != nil {
+		return RecordedRun{}, false, err
+	}
+	return run, true, nil
+}
+
+// normalRunSample is how many of the newest passing runs NormalRunTime takes its median from.
+const normalRunSample = 30
+
+// middlePair is how many middle values a median of an even count is the mean of: a pair. It is also the divisor that
+// tells an even count from an odd one.
+const middlePair = 2
+
+// NormalRunTime returns the normal run time of the runs of kind that share commandKey in repository and ran on machine:
+// the median of the run times of the newest normalRunSample of them that passed, with exit 0, were not killed and have
+// a measured run time. The count is how many runs that median is read from. With an even count the median is the mean
+// of the two middle run times. It returns zero and zero when no such run is recorded.
+func (s *Store) NormalRunTime(
+	ctx context.Context, repository, kind, commandKey, machine string,
+) (time.Duration, int, error) {
+	usecs, err := sqlcgen.New(s.read).NewestPassingRunTimes(ctx, sqlcgen.NewestPassingRunTimesParams{
+		Repository: repository, Kind: kind, CommandKey: commandKey, Machine: machine, Count: normalRunSample,
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("passing run times of %q in %s on %s: %w", commandKey, repository, machine, err)
+	}
+	count := len(usecs)
+	if count == 0 {
+		return 0, 0, nil
+	}
+	slices.Sort(usecs)
+	middle := count / middlePair
+	if count%middlePair == 1 {
+		return time.Duration(usecs[middle]) * time.Microsecond, count, nil
+	}
+	return time.Duration(usecs[middle-1]+usecs[middle]) * time.Microsecond / middlePair, count, nil
+}
+
+// CommandRuns returns at most limit process runs of repository whose command key is commandKey, of any kind, newest
+// first. A limit of zero or less returns no runs.
+func (s *Store) CommandRuns(ctx context.Context, repository, commandKey string, limit int) ([]ProcessRun, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := sqlcgen.New(s.read).ListCommandRuns(ctx, sqlcgen.ListCommandRunsParams{
+		Repository: repository, CommandKey: commandKey, Count: int64(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list runs of %q in %s: %w", commandKey, repository, err)
+	}
+	runs := make([]ProcessRun, 0, len(rows))
+	for _, row := range rows {
+		run, readErr := processRunOf(row)
+		if readErr != nil {
+			return nil, readErr
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
 }
 
 // processRunOf reads a process_runs row as a ProcessRun. An argv stored as [] reads as nil, and a NULL column as nil or

@@ -89,14 +89,19 @@ type stallRig struct {
 
 // newStallRig returns a rig at rest under a running plan run. The pass that starts the plan run gives the planner its
 // first turn, which claims the epic-created trigger, and the turn then ends as a wait.
-func newStallRig(t *testing.T) stallRig {
+// Each of configure edits the runner's Config before the runner is built.
+func newStallRig(t *testing.T, configure ...func(*Config)) stallRig {
 	t.Helper()
 	ctx := context.Background()
 	s := openRunStore(t)
 	createRunEpic(t, s, planBuildPin())
 	wake := &stallWakeStore{Store: s}
 	planner := &claimingPlanner{fakePlanner: &fakePlanner{known: []string{runEpic}}, t: t, store: s, claims: true}
-	runner := New(Config{Store: wake, Planner: planner, Builder: &fakeBuilder{}, Now: runClock})
+	cfg := Config{Store: wake, Planner: planner, Builder: &fakeBuilder{}, Now: runClock}
+	for _, edit := range configure {
+		edit(&cfg)
+	}
+	runner := New(cfg)
 	runner.Pass(ctx)
 	if !hasRunningPlan(runsOf(t, s)) {
 		t.Fatal("the pass that starts the plan run left no plan run running")

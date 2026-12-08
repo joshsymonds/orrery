@@ -29,7 +29,8 @@ const (
 	// NoJudgeDelay is the Config.JudgeDelay that judges an unwatched judged notice at once. It is negative, since a zero
 	// Config.JudgeDelay selects JudgeDelay.
 	NoJudgeDelay time.Duration = -1
-	// JudgeTimeout is how long a judge may run before its context is canceled. A judge still running then is late.
+	// JudgeTimeout is how long a judge may run before its context is canceled, unless Config.JudgeTimeout names another
+	// bound. A judge still running then is late.
 	JudgeTimeout = 15 * time.Second
 )
 
@@ -119,7 +120,8 @@ type Rebuild func(ctx context.Context, data []byte, at int64) (Notice, error)
 
 // Config holds the Router's collaborators. A nil After uses time.AfterFunc and a nil Logger discards. JudgeDelay is how
 // long a judged notice waits unwatched before it is judged: zero selects the JudgeDelay constant, and NoJudgeDelay, or
-// any negative value, judges at once. StoreAfter arms
+// any negative value, judges at once. JudgeTimeout is how long a judge may run before it is late: zero selects the
+// JudgeTimeout constant. StoreAfter arms
 // the bound on each store call the Router makes, and a nil StoreAfter uses time.AfterFunc. A nil Pages shows nothing.
 // Viewing reports whether the page views key now: a notice whose key it reports is held as a watched notice is, and a
 // nil Viewing reports none. Rebuild maps each source kind to its Rebuild; a stored row of a kind it lacks is not
@@ -130,14 +132,16 @@ type Config struct {
 	After      func(d time.Duration, f func()) (stop func() bool)
 	StoreAfter func(d time.Duration, f func()) (stop func() bool)
 	JudgeDelay time.Duration
-	Desk       DeskSink
-	Phone      PhoneSink
-	Pages      PageSink
-	Viewing    func(key notice.Key) bool
-	Subscribed func() (bool, error)
-	Log        Recorder
-	Logger     *slog.Logger
-	Rebuild    map[string]Rebuild
+	// JudgeTimeout bounds each judge; zero selects the JudgeTimeout constant.
+	JudgeTimeout time.Duration
+	Desk         DeskSink
+	Phone        PhoneSink
+	Pages        PageSink
+	Viewing      func(key notice.Key) bool
+	Subscribed   func() (bool, error)
+	Log          Recorder
+	Logger       *slog.Logger
+	Rebuild      map[string]Rebuild
 }
 
 // Router decides where each notice goes and writes one Line per ping or silence. Each notice it delivers to the desk is
@@ -206,6 +210,9 @@ func New(cfg Config) *Router {
 		cfg.JudgeDelay = JudgeDelay
 	case cfg.JudgeDelay < 0:
 		cfg.JudgeDelay = 0
+	}
+	if cfg.JudgeTimeout == 0 {
+		cfg.JudgeTimeout = JudgeTimeout
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -373,11 +380,11 @@ func (r *Router) delayServed(ctx context.Context, ent *entry) bool {
 	return false
 }
 
-// judge asks ent's Judge under a context that JudgeTimeout cancels, and routes ent by the answer. A judge that
+// judge asks ent's Judge under a context that Config.JudgeTimeout cancels, and routes ent by the answer. A judge that
 // fails or runs late routes ent as needed, and the reason says so.
 func (r *Router) judge(ctx context.Context, ent *entry) {
 	jctx, cancel := context.WithCancel(ctx)
-	stop := r.cfg.After(JudgeTimeout, cancel)
+	stop := r.cfg.After(r.cfg.JudgeTimeout, cancel)
 	verdict, err := ent.n.Judge(jctx)
 	late := !stop()
 	cancel()

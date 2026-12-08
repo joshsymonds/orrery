@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -11,6 +12,15 @@ import (
 // binary of the host the step runs on, then `release-step`. A gate with that argv is a release step's check.
 func releaseStepArgv(argv []string) bool {
 	return len(argv) >= 2 && argv[0] == hostexec.Orrery && argv[1] == releasestep.Command
+}
+
+// ProcessRunKind returns the kind a gate that requests kind and runs argv is recorded as in the process runs: a release
+// step for a release step's argv, and otherwise kind. It is the kind of the run a gate's normal run time is read from.
+func ProcessRunKind(kind grants.Kind, argv []string) string {
+	if releaseStepArgv(argv) {
+		return store.ProcessRunReleaseStep
+	}
+	return string(kind)
 }
 
 // storeReleaseStep returns the stored form of a contract's release step: its text, target and undo, and its kind with

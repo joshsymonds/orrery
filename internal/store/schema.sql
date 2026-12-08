@@ -86,7 +86,7 @@ CREATE TABLE pending_notices (
     watch_logged BOOLEAN NOT NULL,
     source_kind TEXT NOT NULL,
     source BLOB
-, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', design TEXT NOT NULL DEFAULT '', design_epic TEXT NOT NULL DEFAULT '', design_contract TEXT NOT NULL DEFAULT '', design_question TEXT NOT NULL DEFAULT '', design_step TEXT NOT NULL DEFAULT '');
+, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', design TEXT NOT NULL DEFAULT '', design_epic TEXT NOT NULL DEFAULT '', design_contract TEXT NOT NULL DEFAULT '', design_question TEXT NOT NULL DEFAULT '', design_step TEXT NOT NULL DEFAULT '', alert_id TEXT NOT NULL DEFAULT '');
 CREATE TABLE pending_notice_ids (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     high INTEGER NOT NULL
@@ -543,7 +543,7 @@ CREATE TABLE notice_history (
     block_ref TEXT NOT NULL DEFAULT '',
     time INTEGER NOT NULL,
     read BOOLEAN NOT NULL DEFAULT 0
-, host TEXT NOT NULL DEFAULT '', design TEXT NOT NULL DEFAULT '', design_epic TEXT NOT NULL DEFAULT '', design_contract TEXT NOT NULL DEFAULT '', design_question TEXT NOT NULL DEFAULT '', design_step TEXT NOT NULL DEFAULT '', message INTEGER NOT NULL DEFAULT 0, account TEXT NOT NULL DEFAULT '');
+, host TEXT NOT NULL DEFAULT '', design TEXT NOT NULL DEFAULT '', design_epic TEXT NOT NULL DEFAULT '', design_contract TEXT NOT NULL DEFAULT '', design_question TEXT NOT NULL DEFAULT '', design_step TEXT NOT NULL DEFAULT '', message INTEGER NOT NULL DEFAULT 0, account TEXT NOT NULL DEFAULT '', alert_id TEXT NOT NULL DEFAULT '', user TEXT NOT NULL DEFAULT '', quiet BOOLEAN NOT NULL DEFAULT 0, cleared INTEGER NOT NULL DEFAULT 0, cleared_reason TEXT NOT NULL DEFAULT '');
 CREATE INDEX notice_history_time ON notice_history (time);
 CREATE TABLE planner_unresolvable (
     epic TEXT NOT NULL,
@@ -689,7 +689,7 @@ CREATE TABLE pane_sends (
     text TEXT NOT NULL,
     client TEXT NOT NULL,
     at INTEGER NOT NULL
-, host TEXT NOT NULL DEFAULT '');
+, host TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '');
 CREATE TABLE closure_verdicts (
     session_id TEXT PRIMARY KEY,
     changed INTEGER NOT NULL,
@@ -1021,7 +1021,7 @@ CREATE TABLE evidence_captures (
     delivered INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER);
+, started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER, settled INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX evidence_captures_repository_commit ON evidence_captures (repository, commit_sha);
 CREATE TABLE evidence_capture_files (
     capture TEXT NOT NULL,
@@ -1480,6 +1480,76 @@ CREATE TABLE process_run_tests (
     duration_usec INTEGER NOT NULL,
     outcome TEXT NOT NULL CHECK (outcome IN ('pass', 'fail', 'skip'))
 );
+CREATE TABLE epic_review_slowdowns (
+    epic TEXT PRIMARY KEY,
+    revision TEXT NOT NULL,
+    slowdowns TEXT NOT NULL
+);
+CREATE INDEX process_runs_repository_command_key ON process_runs (repository, command_key);
+CREATE TABLE users (
+    login TEXT PRIMARY KEY,
+    created INTEGER NOT NULL
+);
+CREATE TABLE devices (
+    id TEXT PRIMARY KEY,
+    user TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL
+);
+CREATE TABLE device_inbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    item TEXT NOT NULL,
+    queued INTEGER NOT NULL,
+    settled INTEGER NULL
+);
+CREATE INDEX device_inbox_device_id ON device_inbox (device, id) WHERE settled IS NULL;
+CREATE TABLE client_messages (
+    id TEXT PRIMARY KEY,
+    device TEXT NOT NULL,
+    device_seq INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    body BLOB NOT NULL,
+    received INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    state_at INTEGER NOT NULL,
+    code TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    work INTEGER NULL,
+    UNIQUE (device, device_seq)
+);
+CREATE TABLE alert_acks (
+    alert TEXT NOT NULL,
+    device TEXT NOT NULL,
+    delivered INTEGER NULL,
+    seen INTEGER NULL,
+    PRIMARY KEY (alert, device)
+);
+CREATE TABLE alert_pushes (
+    alert TEXT NOT NULL,
+    device TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    published INTEGER NOT NULL,
+    accepted INTEGER NULL,
+    PRIMARY KEY (alert, device, endpoint)
+);
+CREATE TABLE conversation_acks (
+    device TEXT NOT NULL,
+    conversation TEXT NOT NULL,
+    transcript TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (device, conversation, transcript)
+);
+CREATE TABLE evidence_gatherer_failures (
+    epic TEXT PRIMARY KEY,
+    at INTEGER NOT NULL,
+    reason TEXT NOT NULL
+);
 CREATE INDEX host_inbox_unsettled ON host_inbox (host, id) WHERE settled IS NULL;
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
@@ -1580,8 +1650,12 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (185,19
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (186,198,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (187,199,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (188,200,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (189,205,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (189,201,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (190,202,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (191,203,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (192,204,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (193,205,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);

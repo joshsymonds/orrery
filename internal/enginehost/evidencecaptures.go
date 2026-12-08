@@ -14,6 +14,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -105,7 +106,8 @@ type CaptureSteps interface {
 // duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Now is time.Now, and a nil Logger
 // discards.
 // HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process run each capture's gate enters;
-// a nil HostLoad records no host load.
+// a nil HostLoad records no host load. Roots holds the roots of each host, by the host's name, under which a capture's
+// gate that a ruling moves to that host readies its checkout (see gateMoveReady); a host Roots lacks is not moved to.
 type CapturesConfig struct {
 	Store        CaptureStore
 	Steps        CaptureSteps
@@ -121,6 +123,10 @@ type CapturesConfig struct {
 	Logger       *slog.Logger
 	NewTimer     func(time.Duration) (<-chan time.Time, func() bool)
 	HostLoad     func(ctx context.Context, host string) (node.Load, error)
+	// Live is the LiveRuns each capture's gate is registered in while it runs (see gateRun.Live). A nil Live registers
+	// none.
+	Live  *LiveRuns
+	Roots map[string]hostrepo.RootLister
 }
 
 // Captures runs the commands that CaptureEvidence asks for, records each as a capture, and tells the step that asked for it
@@ -185,8 +191,11 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			turns:        turns,
 			ledger:       cfg.Store,
 			load:         cfg.HostLoad,
+			live:         cfg.Live,
 			logger:       logger,
 			now:          now,
+			hosts:        hosts,
+			roots:        cfg.Roots,
 		},
 		turns:    turns,
 		hosts:    hosts,
@@ -437,8 +446,8 @@ func captureItem(capture store.Capture, prefix []string) evidence.Item {
 // worktree now, so the queues hold the captures Resume takes up in the order it calls this, and then drives it in the background
 // (see resumeTurn). A capture is queued ahead of the captures with no grant when it has one. The drive, not this call, reads the
 // runner the capture names from the epic's project on its host, so taking a capture up asks no host anything and orreryd's
-// start never waits on a host. A runner the project no longer names, or one that cannot be read, leaves the capture's turn and
-// its row running, as it stood, and is logged.
+// start never waits on a host. A runner the project no longer names, or one that cannot be read, ends the capture not
+// captured (see unresumed).
 func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) error {
 	row, host, err := c.epicOn(ctx, capture.Epic)
 	if err != nil {
@@ -448,12 +457,13 @@ func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) err
 	entry := c.turns.queue(key, capture.ID, capture.Created, capture.Grant != "")
 	started, err := c.begin(ctx, capture.ID, func(driveCtx context.Context) {
 		prefix, found, prefixErr := runnerPrefix(driveCtx, host, row, capture.Runner)
-		if prefixErr == nil && !found {
-			prefixErr = fmt.Errorf("runner %s is no longer named by the project at %s", capture.Runner, row.Base)
-		}
-		if prefixErr != nil {
-			c.turns.leave(key, entry)
-			c.logger.WarnContext(driveCtx, "resume capture", "capture", capture.ID, "err", prefixErr)
+		switch {
+		case prefixErr != nil:
+			c.unresumed(driveCtx, host, key, entry, capture, fmt.Errorf("runner %s: %w", capture.Runner, prefixErr))
+			return
+		case !found:
+			c.unresumed(driveCtx, host, key, entry, capture,
+				fmt.Errorf("runner %s is no longer named by the project at %s", capture.Runner, row.Base))
 			return
 		}
 		c.resumeTurn(driveCtx, host, key, entry, capture, captureItem(capture, prefix))
@@ -462,6 +472,46 @@ func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) err
 		c.turns.leave(key, entry)
 	}
 	return err
+}
+
+// unresumed ends a running capture whose drive cannot rebuild its command, since the runner it names cannot be read or is
+// no longer named: cause says which runner and why. A capture with a grant has its gate's holder stopped and cleared
+// first, so no gate of it runs on unseen in its worktree; a failure to do so is added to the reason, as captureFinished
+// adds it. The capture's turn is then left, and the capture is settled as any drive's end is (see settle): its end is
+// recorded not captured, with the reason captureNotResumed gives, and delivered, so its briefs are settled, and a brief
+// the capture left goes back to a gatherer with that reason in its history. A drive cut short by Close records nothing
+// and stops no gate, so a restart takes the capture up again; one the warden cancelled ends with the warden's reason.
+func (c *Captures) unresumed(
+	ctx context.Context,
+	host hostexec.Host,
+	key captureTurnKey,
+	entry *captureTurnEntry,
+	capture store.Capture,
+	cause error,
+) {
+	c.logger.WarnContext(ctx, "capture not resumed", "capture", capture.ID, "err", cause)
+	end := store.EvidenceCapture{NotCaptured: captureNotResumed(cause)}
+	var warden wardenCancelError
+	if capture.Grant != "" && (ctx.Err() == nil || errors.As(context.Cause(ctx), &warden)) {
+		end = captureFinished(end, c.stopGate(ctx, host, key, capture))
+	}
+	c.turns.leave(key, entry)
+	end.At = c.now()
+	c.settle(ctx, capture, end, nil, false)
+}
+
+// stopGate stops and clears the holder of the gate capture launched under its grant, on host, the host key names: the
+// holder of the gate named for the capture's id, as captureGate names it.
+func (c *Captures) stopGate(ctx context.Context, host hostexec.Host, key captureTurnKey, capture store.Capture) error {
+	gate := c.captures.onHost(key.host, host).forEpic(capture.Epic).captureGate(
+		captureWorktreePath(c.captures.worktrees, key.repository, capture.Commit), capture.ID,
+		captureItem(capture, nil), nil,
+	)
+	plan, err := planGate(gate)
+	if err != nil {
+		return err
+	}
+	return gateClear(ctx, plan.host, plan.dir)
 }
 
 // resumeTurn is the drive of a running capture that resumeRunning queued as entry. A capture with no grant clears the worktree
@@ -515,8 +565,12 @@ func (c *Captures) readoptGranted(
 	item evidence.Item,
 	own string,
 ) (store.EvidenceCapture, error) {
-	captures := c.captures.onHost(key.host, host).forEpic(capture.Epic)
-	_, err := host.Lstat(ctx, own)
+	task, err := c.captureTask(ctx, capture)
+	if err != nil {
+		return store.EvidenceCapture{}, err
+	}
+	captures := c.captures.onHost(key.host, host).forEpic(capture.Epic).forTask(task)
+	_, err = host.Lstat(ctx, own)
 	switch {
 	case err == nil:
 		return captures.readopt(ctx, key.repository, capture.Commit, capture.ID, item, capture.Grant)
@@ -557,6 +611,12 @@ func (c *Captures) runTurn(
 	item evidence.Item,
 	release func(),
 ) {
+	task, taskErr := c.captureTask(ctx, capture)
+	if taskErr != nil {
+		release()
+		c.settle(ctx, capture, store.EvidenceCapture{}, taskErr, false)
+		return
+	}
 	launched := false
 	started := func(startCtx context.Context, grant, holder string) error {
 		if err := c.retry(startCtx, "capture grant", capture.ID, func(storeCtx context.Context) error {
@@ -567,13 +627,38 @@ func (c *Captures) runTurn(
 		launched = true
 		return nil
 	}
-	end, err := c.captures.onHost(key.host, host).forEpic(capture.Epic).run(
+	end, err := c.captures.onHost(key.host, host).forEpic(capture.Epic).forTask(task).run(
 		ctx, key.repository, capture.Commit, capture.ID, item, started,
 	)
 	if !errors.Is(err, errGateDetach) {
 		release()
 	}
 	c.settle(ctx, capture, end, err, launched)
+}
+
+// captureTask returns the label T<n> of the task capture runs for: the item of the first of its briefs, in the order
+// the capture names them, whose evidence run is a task's. A brief with no stored run is passed over, and "" is returned
+// when no brief names a task, as a capture of a Requirement's item does.
+func (c *Captures) captureTask(ctx context.Context, capture store.Capture) (string, error) {
+	for _, id := range capture.Briefs {
+		run, err := c.store.EvidenceRun(ctx, id)
+		if errors.Is(err, store.ErrNoEvidenceRun) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("task of capture %s: brief %s: %w", capture.ID, id, err)
+		}
+		if isTaskLabel(run.Item) {
+			return run.Item, nil
+		}
+	}
+	return "", nil
+}
+
+// isTaskLabel reports whether item is the label T<n> that a task's evidence run is filed under.
+func isTaskLabel(item string) bool {
+	digits, found := strings.CutPrefix(item, "T")
+	return found && digits != "" && strings.Trim(digits, "0123456789") == ""
 }
 
 // settle records the end a drive of capture ran to, and delivers it. A drive that returned an error, which is a gate that

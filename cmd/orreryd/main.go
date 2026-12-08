@@ -32,6 +32,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/alerts"
 	"github.com/joshsymonds/orrery/internal/build"
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/designnotice"
@@ -166,6 +167,7 @@ type options struct {
 	sessionShell    string
 	holderScope     string
 	judgeDelay      time.Duration           // the --judge-delay test seam's wait, route.JudgeDelay by default
+	judgeTimeout    time.Duration           // the --judge-timeout test seam's bound, route.JudgeTimeout by default
 	storeBusy       time.Duration           // the --store-busy-timeout test seam's wait, store.BusyTimeout by default
 	metricsListen   string                  // the --metrics-listen address, "" when unset
 	relayListen     string                  // the --relay-listen address, "" when unset
@@ -556,10 +558,14 @@ func routeJudgeDelay(d time.Duration) time.Duration {
 	return d
 }
 
-// checkLimits refuses a negative --judge-delay or --store-busy-timeout, each as a usage error.
-func checkLimits(judgeDelay, storeBusy time.Duration) error {
+// checkLimits refuses a negative --judge-delay or --store-busy-timeout, and a --judge-timeout that is not positive, each
+// as a usage error.
+func checkLimits(judgeDelay, judgeTimeout, storeBusy time.Duration) error {
 	if judgeDelay < 0 {
 		return usagef("--judge-delay must not be negative, got %v", judgeDelay)
+	}
+	if judgeTimeout <= 0 {
+		return usagef("--judge-timeout must be positive, got %v", judgeTimeout)
 	}
 	if storeBusy < 0 {
 		return usagef("--store-busy-timeout must not be negative, got %v", storeBusy)
@@ -591,6 +597,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	relayAt := flags.Int64("relay-at", 0, "test seam: unix seconds the notice relay's watching checks read as now")
 	hostName := flags.String("host", "", "test seam: host name in place of the machine's")
 	judgeDelay := flags.Duration("judge-delay", route.JudgeDelay, "test seam: wait of a done before its judge")
+	judgeTimeout := flags.Duration("judge-timeout", route.JudgeTimeout, "test seam: bound of a done's judge")
 	storeBusy := flags.Duration("store-busy-timeout", store.BusyTimeout,
 		"test seam: how long a store write waits for the write lock")
 	if err := flags.Parse(args); err != nil {
@@ -605,7 +612,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	if *claude == "" {
 		return options{}, usagef("--claude is empty")
 	}
-	if err := checkLimits(*judgeDelay, *storeBusy); err != nil {
+	if err := checkLimits(*judgeDelay, *judgeTimeout, *storeBusy); err != nil {
 		return options{}, err
 	}
 	if err := checkFlagValues(*dueAt, *relayAt, *gateway); err != nil {
@@ -640,6 +647,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 		sessionShell:  *sessionShell,
 		holderScope:   *holderScope,
 		judgeDelay:    *judgeDelay,
+		judgeTimeout:  *judgeTimeout,
 		storeBusy:     *storeBusy,
 		metricsListen: *metricsListen,
 		relayListen:   *relayListen,
@@ -743,15 +751,16 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	viewing := newViewTracker(time.Now)
 	home := getenv("HOME")
 	hub := newRelay(routeConfig(serveRouteInputs{
-		Host:       host,
-		Now:        time.Now,
-		JudgeDelay: routeJudgeDelay(opts.judgeDelay),
-		Desk:       desk,
-		Phone:      notices,
-		Pages:      pages,
-		Subscribed: hasSubscription(store),
-		Log:        noticeLog,
-		Logger:     logger,
+		Host:         host,
+		Now:          time.Now,
+		JudgeDelay:   routeJudgeDelay(opts.judgeDelay),
+		JudgeTimeout: opts.judgeTimeout,
+		Desk:         desk,
+		Phone:        notices,
+		Pages:        pages,
+		Subscribed:   hasSubscription(store),
+		Log:          noticeLog,
+		Logger:       logger,
 	}, viewing), serveRelay(opts, home, logger))
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
@@ -1004,6 +1013,14 @@ type sessionHost struct {
 	// startWarden). wardenWake hands the broker's wakes to it.
 	warden     *enginehost.Warden
 	wardenWake wardenWakeRelay
+	// exceptionalTasks hands the exceptional runs the warden rules on that name a task to the build runner (see
+	// exceptionalTasksRelay), which startFlow sets once it builds the runner.
+	exceptionalTasks exceptionalTasksRelay
+	// controllerHosts holds the hosts the controller resolves, which the warden's moves name (see startWarden).
+	controllerHosts hostexec.Hosts
+	// live is the LiveRuns the steps', node checks' and captures' gates register in while they run, and the warden reads
+	// (see startBroker). Each run's machine is reported to the broker.
+	live *enginehost.LiveRuns
 
 	// fleetHosts holds the fleethost.Host of each hosts.toml host by name, whose host state the grants broker samples (see
 	// startBroker).
@@ -1015,6 +1032,11 @@ type sessionHost struct {
 
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
+
+	// clients is the client inbox's device registry and clientQueue its item queue. They are the empty ones until
+	// client-inbox-devices replaces them, and nothing reads them yet.
+	clients     clientinbox.Registry
+	clientQueue clientinbox.Queue
 
 	checks     *enginehost.NodeChecks
 	stopWriter context.CancelFunc
@@ -1059,6 +1081,9 @@ type sessionHost struct {
 	// relay listens (see startRelay).
 	stopRelay context.CancelFunc
 	relayDone chan error
+	// relayAddr is the address the relay listens on, as its listener bound it, or "" when no relay runs. A --relay-listen
+	// of port 0 binds a free port, which this names.
+	relayAddr string
 	// draining is set once shutdown starts. From then on the relay and the session socket serve only the Fleet service,
 	// which is what a host needs to finish the work the shutdown's phases send it, and answer every other call
 	// unavailable (see drainingRelay and drainingSessions).
@@ -1113,6 +1138,10 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 		summariesDone: make(chan struct{}),
 		reportsDone:   make(chan struct{}),
 		serveDone:     make(chan error, 1),
+
+		// The client inbox has no registry or queue yet: client-inbox-devices replaces these empty ones.
+		clients:     clientinbox.EmptyRegistry{},
+		clientQueue: clientinbox.EmptyQueue{},
 	}
 }
 
@@ -1168,6 +1197,7 @@ func startSessions(
 	// resolves its host through hosts. Each hosts.toml host's name resolves to its Exec, which its remote host serves, so
 	// work whose host is that name runs on that machine.
 	hosts, remotes := routedHosts(ctx, opts, hostName, getenv, logger)
+	host.controllerHosts = hosts
 	placement, err := hostPlacement(hostName, getenv, remotes)
 	if err != nil {
 		return nil, err
@@ -1203,7 +1233,7 @@ func startSessions(
 		// checks are the first component the pass reaches, so they are given the one value every such component gets.
 		host.newNodeChecks(
 			st, stateDir, opts, childEnviron, host.passHostsOf(ctx, logger, hosts), hostName,
-			hostLoadOf(remotes), logger,
+			hostLoadOf(remotes), rootListers(remotes), logger,
 		)
 		steps := host.newSteps(
 			st, opts, stateDir, childEnviron, haiku, hostName, host.passHosts, placement, remotes, getenv,
@@ -1224,16 +1254,15 @@ func startSessions(
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
 		host.startEvidence(
-			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(remotes), logger,
+			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(remotes), rootListers(remotes), logger,
 		)
-		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, logger)
+		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
 			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts),
-			opts.plannerWrap, stateDir,
-			host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
+			opts.plannerWrap, stateDir, host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
 		host.wakeOnTake(ctx, opts, st, logger)
 		host.startSummaries(ctx, st, haiku, logger)
@@ -1386,6 +1415,7 @@ func (h *sessionHost) startRelay(
 	// answer the host work those phases send them (see stop).
 	relayCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h.stopRelay = cancel
+	h.relayAddr = relay.Addr().String()
 	h.relayDone = make(chan error, 1)
 	go func() { h.relayDone <- relay.Serve(relayCtx) }()
 	return nil
@@ -1571,7 +1601,9 @@ func (h *sessionHost) reconcile(
 // are served; the broker is still closed at shutdown, since its restore may have started member commands. The broker
 // closes as soon as ctx ends: the signal that ends ctx also starts Serve's shutdown, whose Close after shutdownWait
 // cancels each held Acquire, and an Acquire canceled while the broker is open ends its grant. The broker's warden wakes
-// go to h.wardenWake, which holds them until startWarden sets the warden they reach.
+// go to h.wardenWake, which holds them until startWarden sets the warden they reach. The broker's normal run times are
+// read from st (see normalRunTime), and h.live, which reports each registered run's machine to the broker, is built
+// with it.
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
 		Host:    hostName,
@@ -1598,8 +1630,10 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 				PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, RunUsec: runUsec, Measured: true,
 			}, nil
 		},
-		Wake: func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
+		Wake:   func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
+		Normal: normalRunTime(st),
 	})
+	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {
 		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", err)
@@ -1616,6 +1650,16 @@ func grantHosts(remotes map[string]*fleethost.Host) map[string]grants.HostProces
 		hosts[name] = host
 	}
 	return hosts
+}
+
+// normalRunTime returns the Normal the grants broker reads a run's normal run time with: the median run time of the
+// past runs of the query's command on the query's machine, read from st (see store.NormalRunTime). The runs are of the
+// kind their gate records them as (see enginehost.ProcessRunKind), in the query's project.
+func normalRunTime(st *store.Store) func(context.Context, grants.NormalQuery) (time.Duration, int, error) {
+	return func(ctx context.Context, q grants.NormalQuery) (time.Duration, int, error) {
+		kind := enginehost.ProcessRunKind(q.Kind, q.Argv)
+		return st.NormalRunTime(ctx, q.Project, kind, store.CommandKey(q.Argv, q.Workspace), q.Machine)
+	}
 }
 
 // stopBroker closes the broker, which waits for its member commands to end. Each Acquire the broker is blocking returns
@@ -1749,6 +1793,7 @@ func (h *sessionHost) startEvidence(
 	environ []string,
 	hosts hostexec.Hosts,
 	hostLoad func(context.Context, string) (node.Load, error),
+	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
@@ -1771,7 +1816,7 @@ func (h *sessionHost) startEvidence(
 	})
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
-	h.buildCaptures(st, stateDir, opts, environ, hosts, hostLoad, logger)
+	h.buildCaptures(st, stateDir, opts, environ, hosts, hostLoad, roots, logger)
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}
@@ -1808,6 +1853,7 @@ func (h *sessionHost) buildCaptures(
 	environ []string,
 	hosts hostexec.Hosts,
 	hostLoad func(context.Context, string) (node.Load, error),
+	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
 ) {
 	h.captures = enginehost.NewCaptures(enginehost.CapturesConfig{
@@ -1823,6 +1869,8 @@ func (h *sessionHost) buildCaptures(
 		GateScope:    opts.holderScope,
 		Logger:       logger,
 		HostLoad:     hostLoad,
+		Live:         h.live,
+		Roots:        roots,
 	})
 	h.captureWorktrees.Store(h.captures)
 }
@@ -1831,7 +1879,10 @@ func (h *sessionHost) buildCaptures(
 // load of each host and getenv the environment its role file is read from. Its owner is router, so each tell routes one
 // notice (see wardenOwner). It takes up the warden steps a previous run left (see Warden.Resume), a failure to do so is
 // logged and serving goes on, and then the broker's wakes that waited reach it (see wardenWakeRelay). The warden is built
-// after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown.
+// after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown. It
+// hands the exceptional runs that name a task to h.exceptionalTasks, which waits for the build runner, reads the live
+// runs from h.live, and resolves the hosts its moves name through h.controllerHosts. Its steps run on controller, the
+// controller's host, in the warden's home under stateDir (see wardenHome).
 func (h *sessionHost) startWarden(
 	ctx context.Context,
 	st *store.Store,
@@ -1839,23 +1890,48 @@ func (h *sessionHost) startWarden(
 	router enginehost.Router,
 	hostLoad func(context.Context, string) (node.Load, error),
 	getenv func(string) string,
+	controller, stateDir string,
 	logger *slog.Logger,
 ) {
 	h.warden = enginehost.NewWarden(enginehost.WardenConfig{
-		Broker:    h.broker,
-		Captures:  h.captures,
-		Gatherers: h.gatherers,
-		Owner:     wardenOwner{router: router},
-		Steps:     steps,
-		Store:     st,
-		HostLoad:  hostLoad,
-		Getenv:    getenv,
-		Logger:    logger,
+		Broker:     h.broker,
+		Captures:   h.captures,
+		Gatherers:  h.gatherers,
+		Owner:      wardenOwner{router: router},
+		Steps:      steps,
+		Store:      st,
+		HostLoad:   hostLoad,
+		Getenv:     getenv,
+		Logger:     logger,
+		Tasks:      &h.exceptionalTasks,
+		Live:       h.live,
+		Hosts:      h.controllerHosts,
+		Controller: controller,
+		Home:       wardenHome(h.controllerHosts, controller, filepath.Join(stateDir, "warden")),
 	})
 	if err := h.warden.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
 	}
 	h.wardenWake.set(ctx, h.warden)
+}
+
+// wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and
+// whenever it has gone (enginehost.WardenHome). The drives of two hosts may start steps at once, so it makes dir under a
+// lock of its own. A nil hosts resolves every name to this machine, as a Steps with no Hosts does.
+func wardenHome(hosts hostexec.Hosts, controller, dir string) func(context.Context) (string, error) {
+	if hosts == nil {
+		hosts = hostexec.LocalHosts()
+	}
+	var mu sync.Mutex
+	return func(ctx context.Context) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		host, err := hosts.Host(controller)
+		if err != nil {
+			return "", fmt.Errorf("find the controller %s: %w", controller, err)
+		}
+		return enginehost.WardenHome(ctx, host, dir)
+	}
 }
 
 // resumeCaptures takes up the captures a previous run left. A failure to take them up is logged and serving goes on.
@@ -1906,7 +1982,8 @@ func (h *sessionHost) newSteps(
 		Upkeep:     st,
 		GateTriage: triage,
 		Host:       hostName, Hosts: hosts, Placement: placement,
-		HostLoad: hostLoadOf(remotes),
+		HostLoad: hostLoadOf(remotes), Live: h.live,
+		Roots: rootListers(remotes),
 	})
 	triage.SetSteps(steps)
 	return steps
@@ -1927,6 +2004,7 @@ func (h *sessionHost) newNodeChecks(
 	hosts hostexec.Hosts,
 	hostName string,
 	hostLoad func(context.Context, string) (node.Load, error),
+	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
 ) {
 	h.checks = enginehost.NewNodeChecks(enginehost.NodeChecksConfig{
@@ -1941,6 +2019,8 @@ func (h *sessionHost) newNodeChecks(
 		GateScope:    opts.holderScope,
 		Logger:       logger,
 		HostLoad:     hostLoad,
+		Live:         h.live,
+		Roots:        roots,
 	})
 }
 
@@ -1957,8 +2037,8 @@ func (h *sessionHost) resumeNodeChecks(ctx context.Context, logger *slog.Logger)
 // each epic with pending triggers through a turn that starts no step. Each planned task's gate and judge are resolved
 // by resolve. The build runner moves the builds the flow gives it through the steps and the evidence runner. The check,
 // evidence and agent nodes of the flow run on the node checks, the evidence runner and the steps, and read the
-// environment through getenv. With a
-// router, the attention loop runs under the same context and routes the epics that need their owner through it,
+// environment through getenv. The evidence runner is the flow's Judges too, so the stall check takes up a judging run
+// nothing judges. With a router, the attention loop runs under the same context and routes the epics that need their owner through it,
 // passing at each value of attentionTicks when it is not nil. With flowTicks set, the flow passes at start and once per
 // SIGUSR1, and logs each pass to the file flowTicks names (flowSeam). Without flowTicks, each wake passes the flow too:
 // a store write that moves an epic, a step end or hold of an epic, and a freed step slot that refused an epic
@@ -2006,7 +2086,10 @@ func (h *sessionHost) startFlow(
 		Hosts:    hosts,
 		Logger:   logger,
 		Wake:     h.flowWake.Wake,
+		Runs:     h.broker,
 	})
+	// The warden's exceptional runs that name a task wait for this runner, which carries out their rulings.
+	h.exceptionalTasks.set(buildRun)
 	var flowCtx context.Context
 	flowCtx, h.stopFlow = context.WithCancel(ctx)
 	ticks, passed := flowSeam(flowCtx, flowTicks, logger)
@@ -2019,6 +2102,8 @@ func (h *sessionHost) startFlow(
 		Steps:      h.steps,
 		Reviewers:  interpret.NewEpicReviewers(),
 		Ending:     st,
+		Gatherers:  h.gatherers,
+		Judges:     h.evidence,
 		StateDir:   stateDir,
 		Hosts:      hosts,
 		Controller: controller,
@@ -3085,33 +3170,35 @@ func newDoneJudge(claude string, models map[string]string) *donejudge.Judge {
 
 // serveRouteInputs is what serve gives routeConfig besides the viewing tracker.
 type serveRouteInputs struct {
-	Host       string
-	JudgeDelay time.Duration
-	Now        func() time.Time
-	After      func(d time.Duration, f func()) (stop func() bool)
-	Desk       route.DeskSink
-	Phone      route.PhoneSink
-	Pages      route.PageSink
-	Subscribed func() (bool, error)
-	Log        route.Recorder
-	Logger     *slog.Logger
+	Host         string
+	JudgeDelay   time.Duration
+	JudgeTimeout time.Duration
+	Now          func() time.Time
+	After        func(d time.Duration, f func()) (stop func() bool)
+	Desk         route.DeskSink
+	Phone        route.PhoneSink
+	Pages        route.PageSink
+	Subscribed   func() (bool, error)
+	Log          route.Recorder
+	Logger       *slog.Logger
 }
 
 // routeConfig returns the route.Config that serve builds its router from. Its Viewing check is viewing.viewed, so a
 // notice whose key the page views is held. serve and the viewing tests both build the router through it.
 func routeConfig(in serveRouteInputs, viewing *viewTracker) route.Config {
 	return route.Config{
-		Host:       in.Host,
-		Now:        in.Now,
-		After:      in.After,
-		JudgeDelay: in.JudgeDelay,
-		Desk:       in.Desk,
-		Phone:      in.Phone,
-		Pages:      in.Pages,
-		Viewing:    viewing.viewed,
-		Subscribed: in.Subscribed,
-		Log:        in.Log,
-		Logger:     in.Logger,
+		Host:         in.Host,
+		Now:          in.Now,
+		After:        in.After,
+		JudgeDelay:   in.JudgeDelay,
+		JudgeTimeout: in.JudgeTimeout,
+		Desk:         in.Desk,
+		Phone:        in.Phone,
+		Pages:        in.Pages,
+		Viewing:      viewing.viewed,
+		Subscribed:   in.Subscribed,
+		Log:          in.Log,
+		Logger:       in.Logger,
 	}
 }
 

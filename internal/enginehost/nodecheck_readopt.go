@@ -158,8 +158,7 @@ func (n *NodeChecks) readoptEnd(
 		}
 		return n.readoptLost(ctx, host, repo, worktree, check, err), nil
 	}
-	gate := n.gate(worktree, check, nil)
-	gate.Host = host
+	gate := n.checkGate(host, repo, worktree, check, nil)
 	result, err := readoptGrantedGate(ctx, n.pools, req, gate, check.Grant)
 	switch {
 	case errors.Is(err, errGateDetach):
@@ -179,7 +178,7 @@ func (n *NodeChecks) readoptRequest(
 	if err := captureEnsureWorktree(ctx, host, repo, check.Revision, worktree); err != nil {
 		return grants.Request{}, err
 	}
-	return n.request(ctx, host, hostName, worktree, check)
+	return n.checkRequest(ctx, host, hostName, repo, worktree, check)
 }
 
 // readoptLost ends check, whose gate cannot be readopted because of cause, as lost at a restart. Nothing reads its

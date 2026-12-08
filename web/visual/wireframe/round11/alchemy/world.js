@@ -189,15 +189,15 @@
 
   // ---- a replay: the contract stage as it stood on 23 Nov, after v0.86.176. Twelve contracts and their start
   // order are real (start-order.md). Which were reacting at that moment is worked out from the release order.
-  // Each part's title is in W.TITLES.
+  // Each part's title is in W.TITLES. `when` is the day its tag was cut.
   W.STAGE = {
     id: 'orrery-contract-stage', conv: '2519979f', nm: 'The contract stage runs in Orrery', at: at(-8, 25), sig: 'scroll@24,24,44', why: 'Moves the contract stage from gambit into Orrery as 12 contracts covering the server, the web and Android, so gambit can be retired.',
     parts: [
-      { id: 'orrery-engine-parity', why: 'Routes a failing task the way gambit did: the orchestrator’s attempt writes, a task splits once, and a test runner runs.', after: [], st: 'gold', tag: 'v0.86.171', sig: 'furnace@24,26,38 balance@40,9,16' },
-      { id: 'orrery-design-record', why: 'Adds the design as a record that holds its contracts and their start order, so an epic waits for the ones it starts after.', after: [], st: 'gold', tag: 'v0.86.173', sig: 'book@24,24,44' },
-      { id: 'orrery-stage-tools', why: 'Lets any conversation run the contract stage with Orrery’s own tools, records and rules, without gambit.', after: ['orrery-engine-parity', 'orrery-design-record'], st: 'gold', tag: 'v0.86.176', sig: 'key@24,24,42' },
-      { id: 'orrery-stage-web-tree', why: 'The web’s inbox tree shows designs with their contracts and epics, and a conversation’s title names its work.', after: ['orrery-design-record'], st: 'gold', tag: 'v0.86.174', sig: 'window@24,24,44 tree@24,29,20' },
-      { id: 'orrery-stage-android-tree', why: 'The Android inbox tree shows designs with their contracts and epics, and a conversation’s title names its work.', after: ['orrery-design-record'], st: 'gold', tag: 'v0.86.175', sig: 'phone@24,24,44 tree@24,26,17' },
+      { id: 'orrery-engine-parity', why: 'Routes a failing task the way gambit did: the orchestrator’s attempt writes, a task splits once, and a test runner runs.', after: [], st: 'gold', tag: 'v0.86.171', when: 'Nov 23', sig: 'furnace@24,26,38 balance@40,9,16' },
+      { id: 'orrery-design-record', why: 'Adds the design as a record that holds its contracts and their start order, so an epic waits for the ones it starts after.', after: [], st: 'gold', tag: 'v0.86.173', when: 'Nov 23', sig: 'book@24,24,44' },
+      { id: 'orrery-stage-tools', why: 'Lets any conversation run the contract stage with Orrery’s own tools, records and rules, without gambit.', after: ['orrery-engine-parity', 'orrery-design-record'], st: 'gold', tag: 'v0.86.176', when: 'Nov 23', sig: 'key@24,24,42' },
+      { id: 'orrery-stage-web-tree', why: 'The web’s inbox tree shows designs with their contracts and epics, and a conversation’s title names its work.', after: ['orrery-design-record'], st: 'gold', tag: 'v0.86.174', when: 'Nov 23', sig: 'window@24,24,44 tree@24,29,20' },
+      { id: 'orrery-stage-android-tree', why: 'The Android inbox tree shows designs with their contracts and epics, and a conversation’s title names its work.', after: ['orrery-design-record'], st: 'gold', tag: 'v0.86.175', when: 'Nov 23', sig: 'phone@24,24,44 tree@24,26,17' },
       { id: 'orrery-stage-records', why: 'The server stores every record that round 8’s drawings of the contract stage need.', after: ['orrery-stage-tools'], st: 'quick', prog: 3, of: 6, tasks: [5, 9], holder: 'implementer', step: 'writing the record of a dismissed question', age: 2, sig: 'scroll@24,24,44' },
       { id: 'retire-gambit-orrery', why: 'Removes every place Orrery reads or names gambit, so the two are no longer tied.', after: ['orrery-stage-tools'], st: 'quick', prog: 1, of: 4, tasks: [7, 7], holder: 'reviewer', step: 'reviewing the whole change, first round', age: 14, sig: 'helm@24,24,42 cross@24,30,13' },
       { id: 'orrery-stage-web-held', why: 'The web opens a design, contract or epic in round 8’s held layout, with its colour, fold-back and motion.', after: ['orrery-stage-web-tree'], st: 'quick', prog: 4, of: 5, tasks: [6, 6], holder: 'judge', step: 'judging requirement 5 against its capture', age: 0, sig: 'window@24,24,44 arrowUp@24,29,16' },
@@ -209,17 +209,8 @@
   };
 
   // ---- a replay: round 9 as it was proposed on 26 Nov. Four contracts, proposed together and accepted 82 seconds
-  // after the link. An ordinary proposal: accepting it starts all four, in start order. `card` gives each part the
-  // few plain criteria its proposal card leads with, reworded from its real contract; `plate` names its picture.
-  W.ACCEPT = {
-    design: 'accounts-round9', when: 'Nov 26',
-    card: {
-      'accounts-pins': ['Accounts sit in groups, with one default', 'A directory can be pinned to one account', 'Billed seats are counted in dollars'],
-      'accounts-round9-web-inbox': ['The inbox shows a band for each account group', 'The band opens a popover of that group’s accounts', 'An accounts page lists them by group, with pins'],
-      'accounts-round9-web-head': ['2 host meters at the head: load and memory', 'The account it spends from, with its group', 'Click the account to pin the directory elsewhere'],
-      'accounts-round9-android': ['Groups, pins and the default, as on the web', 'The account band at the top of the inbox', 'No host meters on the phone'],
-    },
-  };
+  // after the link. An ordinary proposal: accepting it starts all four, in start order.
+  W.ACCEPT = { design: 'accounts-round9', when: 'Nov 26' };
   // A live check fails after release: one part of a finished design tarnishes. Invented.
   W.TARNISH = { part: 'evidence-shared-captures', holder: 'planner', step: 'reading the failed check to plan a fix', tasks: [0, 0], prog: 2, of: 3, age: 1, failed: 'A live check failed: one commit was built twice, for two briefs.' };
 
@@ -250,6 +241,7 @@
     { name: 'Hookshot', path: '~/Personal/Hookshot', desc: 'A project of its own, with two conversations and one epic building.', count: [1, 0, 0], map: [[36, 26, 20, 14, '#a6e3a1'], [66, 44, 16, 12, '#f5c2e7']], dots: [[34, 24, 'c'], [64, 46, 'c'], [44, 30, 'b']] },
     { name: 'mirror', path: '~/Personal/mirror', desc: 'A service that runs on gnomon. One part of it needs you.', count: [0, 0, 1], map: [[52, 34, 24, 15, '#f2cdcd']], dots: [[48, 30, 'c'], [60, 40, 'w']] },
   ];
+  W.BILLED = ['savecraft']; // the projects whose account is billed, so what their work costs is in dollars (invented); the others spend a subscription's tokens
   W.ACCOUNT = { name: 'personal-1', group: 'Personal', hue: '#cba6f7', g: [['5h', 62], ['7d', 41], ['Fable', 23]] };
   // ---- a conversation's own figures, for the account band at its head: why it has this account (default, or the
   // prefix a pin names), its context as tokens of its window, and what it has used. Invented. `doing` is what a
@@ -261,7 +253,10 @@
   };
   // ---- a question a conversation asks in its own transcript. Venus's is real (whether gate boxes run spot or on
   // demand was open on Nov 24); the options' words are invented.
-  W.ASKS = { '55642ea1': [{ k: 'day', text: 'Tuesday, Nov 24' }, { k: 'ask', t: '09:12', q: 'Gate boxes: spot, or on demand?', inv: true, options: [['Spot', 'Cheaper. A gate run can be cut off and has to start again.'], ['On demand', 'Never cut off. About three times the price.']] }] };
+  W.ASKS = { '55642ea1': [{ k: 'day', text: 'Tuesday, Nov 24' }, { k: 'ask', t: '09:12', q: 'Gate boxes: spot, or on demand?', inv: true, options: [['Spot', 'Cheaper. A gate run can be cut off and has to start again.'], ['On demand', 'Never cut off. About three times the price.']] }],
+    // Jupiter names a part that another conversation steers: its chip is looked at there, not opened. Invented.
+    '00e75975': [{ k: 'day', text: 'Tuesday, Dec 1' }, { k: 'you', t: '16:40', text: 'Was the 40 minute stall yours?', inv: true },
+      { k: 'reply', t: '16:41', md: 'No. Nothing {host-capacity} changed was running then. One stale host held the engine’s main pass, which is what {fleet-skew-engine} fixes, and Mars steers that.', inv: true }] };
 
   // ---- the rare thing that needs him: an act that cannot be undone, which is his call and no one else's. In the
   // everyday field there is none. The scene #needs stands one up (invented, after what happened on Dec 1): the part
@@ -286,7 +281,6 @@
   // ---- an opened part. The four answers, then the contract's sentences, its picture and its proofs. {steers} is
   // the code of whichever conversation directs the design today.
   W.WORK = {
-    // Sentences reword its real intent, less what its title and description already say; proofs are its real R1 to R5.
     'fleet-skew-engine': {
       next: 'T2 to T12, then the gates, a judge for each of R1 to R5, review, and release.',
       brings: 'A release that needs a manual host switch.', bringsInv: true,
@@ -295,12 +289,6 @@
       tasks: ['Host-call drive seam', 'Carry a flow action’s host work as a drive', 'Read stranded tasks and start held epics off the pass', 'Read wait refs and drive amendments off the pass', 'Pass the builder as a drive', 'Keeper sends a behind host only its UpdateOrrery',
         'A host call waits on its host’s readiness with no timer', 'Release reads a controller step’s candidate on the controller and lands a protocol raise', 'Agent declines Work it cannot read and keeps its stream', 'Raise FleetProtocolVersion to 2 and tie it to the wire',
         'Guard every pass path against a host call, wired as orreryd runs', 'docs/contract.md: host drives, protocol skew and the protocol version'],
-      says: [
-        'A host that’s behind gets its update and nothing else. The release updates it, and no one switches it manually.',
-        'A host that’s handed work it can’t read says so, and keeps listening.',
-      ],
-      why: 'On Dec 1, one stale host blocked every epic for 40 minutes, until you switched the hosts manually.',
-      plate: 'behaviour',
       ask: {
         q: 'Switch vermissian by hand?',
         a: { when: 'What the release needs', what: 'vermissian on the new protocol' },
@@ -311,34 +299,9 @@
         ],
         rec: ['Recommended: now.', 'The conversations resume on their own, and the fix has been waiting since Dec 1.'],
       },
-      proofs: [
-        { pic: 'three', say: '3 hosts fail; every other epic keeps moving' },
-        { pic: 'update', say: 'A host that’s behind gets only its update' },
-        { pic: 'decline', say: 'Work it can’t read is declined, and it keeps listening' },
-        { pic: 'version', say: 'The protocol number changes when the wire does' },
-        { pic: 'doc', say: 'It’s written in docs/contract.md' },
-      ],
     },
-    // web-head. Real: starts after web-inbox; R1 says "load and memory". Invented: the plain rewording.
-    'accounts-round9-web-head': {
-      next: 'It starts when the inbox band lands.',
-      says: [
-        'At the top of every conversation you see the machine it runs on and 2 of its meters: load and memory.',
-        'Below that is the account it spends from: the group, how loaded it is, and why that account was picked.',
-        'Click the account to pin the directory to another one. Undo puts it back.',
-        'Usage is shown in tokens or billed dollars, never list price.',
-      ],
-      why: 'You see what a conversation runs on and spends from in the place you’re already looking, and move it with one click.',
-      plate: 'head',
-      proofs: [
-        { pic: 'meters', say: 'Load and memory for its own machine' },
-        { pic: 'acct', say: 'Account, group, load and why' },
-        { pic: 'fallback', say: 'A limited account shows where its work went' },
-        { pic: 'pinundo', say: 'Pin a directory; Undo puts it back' },
-        { pic: 'noread', say: 'A host it can’t read shows its name, never 0%' },
-        { pic: 'money', say: 'Tokens or billed dollars, never list price' },
-      ],
-    },
+    // web-head, while it is built. Real: its two requirements, R1 and R2, and the stages after a build.
+    'accounts-round9-web-head': { next: 'Its last tasks, then the gates, a judge for R1 and for R2, review, and release.', brings: 'A meter the judge can’t tell from the controller’s, twice.', bringsInv: true },
   };
 
   // ---- what he types when he creates something from empty field (invented), and what a model drafts from it: a

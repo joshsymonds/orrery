@@ -12,14 +12,15 @@ Each journey names its screens in `/tmp/round11/alchemy-mobile/` and counts pres
    drive", "implementer† on vermissian · 4 m", a bar for tasks (0 of 12) and one for requirements proven (0 of 5).
    The field above is framed on that part, with the same step under it. (`home.png`)
 2. He presses the row. A channel runs up with the card from where the part stands (`f-card-trail.png`). The card
-   opens on "Now": the step, who is doing it and who steers it, the Build stage lit,
-   the two bars, the machine's readings. (`k-build-card-mid.png`, `card.png`)
+   stands under its design: the design's plate, title and "0 of 1 part landed" in a band at the top, one press
+   from the design. Under it the part's own title, who steers it, and "Now": the step, who is doing it, the Build
+   stage lit, the two bars, the machine's readings. (`k-build-card-mid.png`, `card.png`)
 3. "The engine's record" unfolds: three planner turns and twelve tasks, the first marked building.
    (`k-build-record.png`)
 4. The target button at the foot closes the card and frames the part on the field, with its lineage lit: Mars's
    seal, the design, the part, and the cord and rod between them, each ringed in Mars's colour.
    (`k-build-at-mid.png`, `k-build-at.png`)
-5. The card itself leads with "Steered by Mars", which opens Mars. (`k-link-card.png`)
+5. Under its title the card says "Steered by Mars", which opens Mars. (`k-link-card.png`)
 
 No press to see it. One press to everything the engine knows about it.
 
@@ -34,6 +35,9 @@ Drawn on the contract stage as it stood on Nov 23.
 3. He presses the stalled row. Its card says "Salt was told†." and offers "Hand it to the planner". (`k-stalled.png`)
 4. He presses it. One ring runs out from the part; the card now says "Building" and "reading where it stopped to
    plan on". (`k-hand-mid.png`, `k-handed.png`)
+5. "Which of the twelve is this?" The band at the card's top says "Part 7 of 12, in start order". He presses "All
+   12 parts" and the list folds open: every part by its mark, its title, how it stands and a line of what it is,
+   this one boxed. He presses another and is on its card. (`card-parts-many.png`, `k-parts-sibling.png`)
 
 ## 3. "Where are we?", asked of a conversation
 
@@ -52,13 +56,16 @@ Drawn on the contract stage as it stood on Nov 23.
    back through what was said: his own words, the replies, each tool call as one line. He presses a line and its
    result opens under it; an edit opens to its diff; a run of four calls opens to four lines. (`conv-top.png`,
    `conv-run-open.png`, `conv-diff.png`)
-5. With the head down, a chip in Steers is one press from its card, over the conversation. The card's first row is lit in Mars's red
-   and says "open underneath": this is the conversation that steers it. "Ask about this" at the card's foot brings
+5. With the head down, a chip in Steers is one press from its card, over the conversation. "Ask about this" at the
+   card's foot brings
    him back with that piece on a line over the composer, marked ABOUT. The cross takes it off. (`f-conv-card.png`,
    `f-conv-about.png`)
 6. The button beside the composer raises the lineage sheet: every design and part it steers, as they stand.
    (`lineage.png`)
-7. Another conversation, Venus, has asked him something of its own: spot or on demand. It is a block in Venus's
+7. Jupiter's reply names a part that Mars steers. Its chip opens a look, not a card: what the part is, what is
+   being done to it, and "Steered by Mars, not by this conversation." He reads it and puts it away.
+   (`conv-peek.png`)
+8. Another conversation, Venus, has asked him something of its own: spot or on demand. It is a block in Venus's
    green in the page, with two buttons. He presses one and it is said as his turn. Nothing about it was urgent, and
    nothing on home said so. (`conv-ask.png`, `c-ask-done.png`)
 
@@ -68,16 +75,25 @@ Drawn on round 9 as it was proposed on Nov 26.
 
 1. Home has a calm row above "Building now": "Ready to begin", the design's title, "4 parts proposed by Sulphur",
    "Read it". On the field its four parts stand as empty moulds. (`accept.png`)
-2. He presses the row. The proposal card: the title, the picture of the page it will draw, one sentence, then
-   "What gets built", four parts in start order, each with three plain criteria. (`f-proposal-mid.png`,
-   `proposal.png`)
-3. He presses "Let's begin". Quicksilver runs down the rods and every mould takes its metal. The sheet says which
+2. He presses the row. The proposal card: the title, who steers it, one sentence, and its blueprints: five
+   sheets in a row, the first open. A small map of the whole sheet, and under it the sheet at full size in a
+   window he slides: the machine band with two meters, the account band, and "list price" under a red hatch,
+   "Won't be built". Under the window, what must be true, one pin to a row. (`f-proposal-mid.png`,
+   `proposal.png`, `b-proposal-sheet.png`)
+3. Pin 1 says "Its own machine's load and memory". He wants all four meters. He presses the pin's row: the window
+   goes to it and a note opens. He says so and sends it to Sulphur. The sheet is drawn again as revision 2, with
+   four meters, and pin 1 has its new words. (`b-pin.png`, `b-revised.png`)
+4. He presses "Let's begin". Quicksilver runs down the rods and every mould takes its metal. The sheet says which
    part is building now, with Undo until a part lands. (`f-begin-mid1.png`, `f-begin-mid2.png`, `f-begin-done.png`)
-4. Done. Home has no ready row, and "Building now" has one more. (`f-begin-home.png`)
-5. From Sulphur's conversation the same proposal is a calm band above the composer. (`f-accept-conv.png`,
-   `f-accept-conv-proposal.png`)
+5. Done. Home has no ready row, and "Building now" has one more. (`f-begin-home.png`)
+6. From Sulphur's conversation the same proposal is a calm band above the composer, and the transcript has a card
+   for each drawing Sulphur attached and for the revision. (`f-accept-conv.png`, `f-accept-conv-proposal.png`,
+   `b-conv-art.png`)
+7. Days later the same sheets have filled in. Each region is in the colour of the part that changed it; pins that
+   hold are gold. Under the sheet, each part by its title with its captures: he presses one and sees the sheet as
+   it stood then. (`b-series.png`, `b-field.png`)
 
-Two presses from a cold start to begun. Nothing in it is a question.
+Two presses from a cold start to begun, when he has nothing to say about a drawing. Nothing in it is a question.
 
 ## 5. The rare day: something needs him
 
@@ -98,7 +114,7 @@ Two presses from a cold start to begun. Nothing in it is a question.
 9. To change his mind, the part's card says "You answered: Switch when it's idle. See it, or undo".
    (`f-answered-card.png`, `f-answered-again.png`)
 
-With the list folded away, the same need is a peach band over the strip, and an edge tab points to the part when
+With the list folded away, the same need is a peach band over the strip, and a marker with the part's title points to it when
 it is out of view. (`needs-low.png`, `f-needs-whole.png`) In Mars's conversation it is a band above the composer.
 (`f-needs-conv.png`)
 

@@ -10,16 +10,17 @@ import (
 
 // wardenState is what the broker keeps for the warden of each host: the granted runs on each host at the last settle,
 // the facts that woke the warden and wait for progress, and the timers armed for the behind-forecast fact and the named
-// checks.
+// checks. exceptional is the one timer of the exceptional-run watch, nil when none is armed.
 type wardenState struct {
-	runs      map[string]map[string]bool
-	fired     map[string]map[WakeReason]bool
-	forecasts map[string]*wardenArm
-	checks    map[string]*wardenArm
+	runs        map[string]map[string]bool
+	fired       map[string]map[WakeReason]bool
+	forecasts   map[string]*wardenArm
+	checks      map[string]*wardenArm
+	exceptional *wardenArm
 }
 
 // wardenArm is one armed timer of the warden. stop ends it, as the stop of the timer it was armed on does. due is when
-// a forecast timer fires, and after is the delay a named check was asked for.
+// a forecast or exceptional timer fires, and after is the delay a named check was asked for.
 type wardenArm struct {
 	stop  func() bool
 	due   time.Time
@@ -103,7 +104,8 @@ func (b *Broker) wardenLocked() {
 }
 
 // wardenHostLocked settles the facts of host at now: it counts progress, wakes the warden for the facts that hold and
-// have not fired since the last progress, and keeps the behind-forecast timer armed.
+// have not fired since the last progress, and for the requests that wait on host's unread state and have not woken it
+// for the host's present run of failed samples, and keeps the behind-forecast timer armed.
 func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time) {
 	b.progressLocked(host, granted)
 	view := b.wardenViewLocked(host, granted)
@@ -122,10 +124,53 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 	for _, reason := range reasons {
 		b.markFiredLocked(host, reason)
 	}
+	if woken := b.unreadWaitsLocked(host, view); len(woken) > 0 {
+		reasons = append(reasons, WakeHostUnread)
+		why = append(why, unreadWhy(host, b.samples[host], woken, now))
+	}
 	if len(reasons) > 0 {
 		b.wakeLocked(WardenWake{Host: host, At: now, Reasons: reasons, Why: why})
 	}
 	b.forecastLocked(host, view, now)
+}
+
+// unreadWaitsLocked returns the requests of view that wait on host because its state cannot be read, and that have not
+// woken the warden for the host's present run of failed samples. Such a request waits with the reason WaitHostUnread,
+// and the host's last two samples failed, both taken since the request queued, so a single failed sample wakes no one.
+// Each request returned is recorded as woken for that run, so it wakes the warden once for it. A sample that reads ends
+// the run, and the request is admitted as Plan judges it; a later run of failures wakes it afresh. There is no count of
+// wakes and no limit on the wait: what to do about it is the warden's to judge.
+func (b *Broker) unreadWaitsLocked(host string, view wardenView) []*waiter {
+	sample, ok := b.samples[host]
+	if !ok || sample.read || sample.unreadBefore.IsZero() {
+		return nil
+	}
+	var woken []*waiter
+	for _, waiting := range view.waits {
+		if waiting.reason != WaitHostUnread || sample.unreadBefore.Before(waiting.queuedAt) ||
+			waiting.unreadWoken[host].Equal(sample.unreadSince) {
+			continue
+		}
+		if waiting.unreadWoken == nil {
+			waiting.unreadWoken = make(map[string]time.Time)
+		}
+		waiting.unreadWoken[host] = sample.unreadSince
+		woken = append(woken, waiting)
+	}
+	return woken
+}
+
+// unreadWhy is the Why line of the host-unread fact on host at now, from the host's last sample: since when the reads
+// of its state have failed and the error the last one failed with, then each request of woken, with what it runs for
+// and how long it has waited.
+func unreadWhy(host string, sample hostSample, woken []*waiter, now time.Time) string {
+	waited := make([]string, 0, len(woken))
+	for _, waiting := range woken {
+		waited = append(waited, fmt.Sprintf("%s has waited %v", describeRequest(waiting), now.Sub(waiting.queuedAt)))
+	}
+	return fmt.Sprintf("host unread on %s: reads of its state have failed for %v, since %s, the last with: %s; "+
+		"nothing that needs it is admitted until a read succeeds; %s", host, now.Sub(sample.unreadSince),
+		sample.unreadSince.UTC().Format(time.RFC3339), sample.unread, strings.Join(waited, "; "))
 }
 
 // progressLocked compares the granted runs on host with the runs at the last settle. A run admitted or ended on host is
@@ -200,6 +245,7 @@ func (b *Broker) stopWardenLocked() {
 	for host := range b.warden.checks {
 		stopArmLocked(b.warden.checks, host)
 	}
+	b.stopExceptionalLocked()
 }
 
 // stopArmLocked stops the timer armed for host in arms, if one is, and forgets it.
@@ -208,6 +254,126 @@ func stopArmLocked(arms map[string]*wardenArm, host string) {
 		arm.stop()
 		delete(arms, host)
 	}
+}
+
+// judgeExceptionalLocked judges each granted run at now, then arms the one timer for the earliest instant a run next comes
+// due. Each granted run is judged by judgeRunLocked.
+func (b *Broker) judgeExceptionalLocked(now time.Time) {
+	for _, grant := range b.grantedLocked() {
+		b.judgeRunLocked(grant, now)
+	}
+	b.armExceptionalLocked(b.exceptionalDueLocked(), now)
+}
+
+// judgeRunLocked judges the granted run at now. A look LookAgain asked for that has fallen due is taken, and it wakes the
+// warden once, unless a mark the run takes wakes it already.
+func (b *Broker) judgeRunLocked(grant grantRun, now time.Time) {
+	watch := &grant.run.watch
+	looked := !watch.lookAt.IsZero() && !now.Before(watch.lookAt)
+	if looked {
+		watch.lookAt = time.Time{}
+	}
+	if marked := b.markPointsLocked(grant, now); !marked && looked {
+		b.wakeExceptionalLocked(grant, now)
+	}
+}
+
+// markPointsLocked marks the granted run at now for each point it has passed: MarkFailure for the failure point, if the
+// run is unmarked, and MarkDisaster for the disaster point. Each mark wakes the warden once, with the mark then set. It
+// reports whether it marked the run.
+func (b *Broker) markPointsLocked(grant grantRun, now time.Time) bool {
+	run := grant.run
+	watch := &run.watch
+	marked := false
+	if watch.failure > 0 && watch.mark == "" && !now.Before(run.grantedAt.Add(watch.failure)) {
+		watch.mark = MarkFailure
+		b.wakeExceptionalLocked(grant, now)
+		marked = true
+	}
+	if watch.disaster > 0 && watch.mark != MarkDisaster && !now.Before(run.grantedAt.Add(watch.disaster)) {
+		watch.mark = MarkDisaster
+		b.wakeExceptionalLocked(grant, now)
+		marked = true
+	}
+	return marked
+}
+
+// wakeExceptionalLocked wakes the warden for the host of the granted run grant, with WakeExceptional and the line that says
+// why. A broker with no Config.Wake wakes no one.
+func (b *Broker) wakeExceptionalLocked(grant grantRun, now time.Time) {
+	if b.wake == nil {
+		return
+	}
+	why := exceptionalWhy(grant.id, grant.run, b.machineOfLocked(grant.run), now)
+	b.wakeLocked(WardenWake{
+		Host: b.hostOr(grant.run.req.Host), At: now, Reasons: []WakeReason{WakeExceptional}, Why: []string{why},
+	})
+}
+
+// exceptionalDueLocked returns the earliest instant a granted run next comes due: its failure point while it is unmarked,
+// its disaster point while it is not marked MarkDisaster, or the look LookAgain asked for. It is zero when none is due.
+func (b *Broker) exceptionalDueLocked() time.Time {
+	var due time.Time
+	for _, grant := range b.grantedLocked() {
+		run := grant.run
+		watch := &run.watch
+		if watch.failure > 0 && watch.mark == "" {
+			due = soonest(due, run.grantedAt.Add(watch.failure))
+		}
+		if watch.disaster > 0 && watch.mark != MarkDisaster {
+			due = soonest(due, run.grantedAt.Add(watch.disaster))
+		}
+		if !watch.lookAt.IsZero() {
+			due = soonest(due, watch.lookAt)
+		}
+	}
+	return due
+}
+
+// soonest returns the earlier of due and at, where a zero due is no instant.
+func soonest(due, at time.Time) time.Time {
+	if due.IsZero() || at.Before(due) {
+		return at
+	}
+	return due
+}
+
+// armExceptionalLocked arms the one timer of the exceptional-run watch for due, the instant a run next comes due, which is
+// after now. A timer already armed for due stays armed, and a zero due stops the armed timer and arms none.
+func (b *Broker) armExceptionalLocked(due, now time.Time) {
+	if arm := b.warden.exceptional; arm != nil && arm.due.Equal(due) {
+		return
+	}
+	b.stopExceptionalLocked()
+	if due.IsZero() {
+		return
+	}
+	arm := &wardenArm{due: due}
+	arm.stop = b.afterFunc(due.Sub(now), func() { b.fireExceptional(arm) })
+	b.warden.exceptional = arm
+}
+
+// stopExceptionalLocked stops the armed timer of the exceptional-run watch, if one is armed.
+func (b *Broker) stopExceptionalLocked() {
+	if arm := b.warden.exceptional; arm != nil {
+		arm.stop()
+		b.warden.exceptional = nil
+	}
+}
+
+// fireExceptional runs when the armed timer of the exceptional-run watch fires. It clears the timer if arm is still the
+// broker's, then judges the granted runs at the time it fires. Nothing happens once the broker is closed.
+func (b *Broker) fireExceptional(arm *wardenArm) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.warden.exceptional != arm {
+		return
+	}
+	b.warden.exceptional = nil
+	if b.closed {
+		return
+	}
+	b.judgeExceptionalLocked(b.now())
 }
 
 // grantedLocked returns the granted runs: the attached grants, then the detached ones, each in grant id order.
@@ -293,7 +459,8 @@ func describeRequests(queued []*waiter) string {
 	return strings.Join(names, "; ")
 }
 
-// describeRequest names a request for a Why line: its id, what it runs for, and why it waits.
+// describeRequest names a request for a Why line: its id, what it runs for (its project, its kind, and its epic, unit
+// and task when it has them), and why it waits.
 func describeRequest(queued *waiter) string {
 	parts := []string{queued.req.Project, string(queued.req.Kind)}
 	if queued.req.Epic != "" {
@@ -301,6 +468,9 @@ func describeRequest(queued *waiter) string {
 	}
 	if queued.req.Ref != "" {
 		parts = append(parts, "unit "+queued.req.Ref)
+	}
+	if queued.req.Task != "" {
+		parts = append(parts, "task "+queued.req.Task)
 	}
 	if queued.reason != "" {
 		parts = append(parts, "waiting on "+string(queued.reason))

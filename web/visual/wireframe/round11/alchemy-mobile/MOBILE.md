@@ -1,8 +1,10 @@
 # Round 11: the alchemical field on a phone
 
 The phone is its own view of the field, built for a thumb. The desk's field, codes, sigils, lineages and clusters
-are all here, and the data is the desk's (`real.js`, `sigils.js`, `world.js` and `talk.js` are copied unchanged
-from `../alchemy/`).
+are all here, and the data is the desk's (`real.js`, `sigils.js`, `world.js`, `talk.js` and `sheets.js` are copied
+unchanged from `../alchemy/`, and so are the desk's blueprint drawing, `blueprint.js`, and its styles,
+`blueprint.css`). The phone's own screens are in `screens.js` (it was `sheets.js`, the name the desk's sheet data
+now has).
 
 Open `index.html`. It is a working prototype for touch: tap, pan, pinch, hold, drag a sheet. On a desk it draws a
 412 × 915 phone beside a list of scenes; a wheel stands in for a pinch.
@@ -25,7 +27,107 @@ Open `index.html`. It is a working prototype for touch: tap, pan, pinch, hold, d
 
 His fifth point, pane widths, is the desk's. On the phone a sheet or a conversation has the whole width.
 
-## The newest (3 Dec): no top bar, the project card, the head as one row
+## The newest (3 Dec): contracts as blueprints, a look, and no unmatched pair
+
+The owner: a contract is a set of blueprints that fill in ("ghosts is a FANTASTIC idea… it shows you the final
+blueprint, shows you the current shape, and each epic shows what changes on the actual blueprint as it arrives");
+and the desk has three layouts and no unmatched pair.
+
+| Decided | On the phone now |
+|---|---|
+| Contracts are blueprints. | A design's card is its blueprints: the folio, each sheet with Before, Blueprint and Now, pins and their title block, what won't be built, who has filled it, what is held, a change outside the contract with its two actions, the record, and a goal with nothing to show. A part's card has its share. The parchment picture, the contract in sentences, the proposal's bullets and the requirement tiles are gone (`proposal.png`, `b-proposal-sheet.png`, `b-series.png`, `b-part.png`). |
+| A web sheet at phone width reads only as shapes. | **A sheet is read at full size through a window, under a map.** The map is the whole sheet at the card's width: shapes, colours, and each pin as a numbered dot. The window under it is the sheet at 1:1, as wide as the card; it slides sideways, and a white frame on the map says where it is. A touch on the map, a pin, or a row of the title block takes the window there. The title block and the pins are full size (`b-proposal-sheet.png`, `b-pin.png`). |
+| No unmatched pair; Steered by and Steers are plain links. | The lit "open underneath" row and "Open Mars instead" are gone. A card stands over a conversation only when that conversation steers the piece. |
+| A piece named in another conversation's transcript gets a peek. | A chip for a piece the conversation does not steer opens a look: mark, state, title, what is being done to it or its description, and who steers it. It has a close and nothing else (`conv-peek.png`). |
+
+How it is built, which decides how well it matches: the phone calls the desk's own `B.contract` with the desk's own
+`sheets.js`. Every word, pin, verdict, region, tint and rule on a sheet is the desk's code running. The phone adds
+only room: the folio as one row, controls 48 high, the title block one pin to a row, captures a finger apart, the
+goal's question down the page, and the map with its window.
+
+Calls of mine in it:
+
+- **Full size is how a sheet opens.** The desk opens a sheet fitted and offers "Full size". On a phone fitted is
+  the unreadable one, so the phone opens at full size with the map, and the desk's own button, now reading "Fit",
+  gives the fitted sheet.
+- **The window slides sideways only.** It is as tall as its sheet (none is over 330), so the card scrolls down
+  the page and the sheet across it, and the two never fight for one drag.
+- **A pin always opens a note.** On the desk a pin goes into the composer when the conversation is beside it. On
+  the phone the card covers the conversation, so the note opens under the sheet either way.
+- **A change he makes in the blueprints is said on the card,** in a line over the card's foot with Undo: sending
+  words on a pin, ruling on a stray change, taking or dropping an offer. The field's own toast is under the card.
+- **A part's card follows the desk's order:** what is being done to it now, as one bold line under "Steered by";
+  then its share of the blueprints; then stages, the machine and the engine's record. "Now" is lower than it was.
+- **A look is a sheet over the conversation,** with a close and no other press, as the desk's peek has none.
+- **The moments of filling are scenes** (`mid`, `done`, `hmid`, `measure`, `scenario`, `sealed`), as on the desk.
+  The scene's note takes the project card's second line.
+
+Fixed on the way: a card opened from another card kept the first card's scroll, so it could open half way down.
+A card now opens at its top. And the glass itself can no longer be scrolled by anything.
+
+Weak points of it:
+
+- **The first sheet starts about 760 px down a proposal's card,** under the head, "Steered by", the sentence and
+  the folio. The desk has the same weakness at 505.
+- **The map is small.** At 0.42 it says where things are and what colour, not what they say.
+- **Pins are close on the fitted sheet,** where their 48 dp presses overlap. The title block's rows are the sure
+  way to a pin there.
+- **A sheet nothing captures** (the phone screen, the terminal) is a drawn target on the phone as on the desk.
+- **Work arriving is not animated.** He steps between captures; nothing pours.
+
+## The round before (3 Dec): no part as a mark alone
+
+His words, on the desk's header: "The epic icons are confusing, we should always include title and a description
+when possible next to the icon." The rule: no part and no design appears as a mark alone.
+
+| It was | It is |
+|---|---|
+| The marker at the field's edge was a mark and an arrow. | It carries its piece's title, whole, on the field's side of the mark, and sits where the title covers no piece (`edge-needs.png`, `k-beam-off.png`). |
+| A card's pager was a row of dots. | A part's card stands under its design: the design's row (plate, state, title, how much has landed), then "Part 7 of 12, in start order · All 12 parts", which folds open a list of the parts with mark, title, state and description (`card.png`, `card-parts.png`, `card-parts-many.png`). This is the desk's condensed design. |
+
+What my own audit of the phone found, and what I did:
+
+- **The tree in a design's card** named 4 of a 12-part design's parts and drew the other 8 as marks alone
+  (`many-design.png` as it was). It is gone. The card lists every part with its description, under "12 parts, in
+  start order"; the picture of the tree is the field's, one press away by the target button.
+- **The replay's row of dots** is gone. Its head already says "2 of 4".
+- **The strip** gave a part's step without its title ("writing the host-call drive"). It now leads with the title.
+- **A proposal's parts** had a number beside each mark. The number is gone, as on the desk.
+- **A part's card** had its sigil in the head and its title three blocks further down, with the design's title
+  beside the sigil. The title now stands straight under the sigil, and the design's title is in the design's row.
+- **The rows of a design's parts** (its card, the lineage sheet) gained each part's description, on one line.
+- Everything else already had its title: rows, chips, the about line, Find's rows, the widget's rows, the Ask.
+
+Calls of mine in it:
+
+- **A marker's title may make words step out.** The desk seats a marker where it covers nothing. A phone's field is
+  often too full of words for a 200 px marker to find such a seat, so the marker then keeps clear of pieces, other
+  markers and controls, and the words under it step out whole.
+- **The design's band scrolls with the card.** The desk keeps it fixed. Fixed, it would hold about 100 px of a
+  phone's card for good.
+- **The field itself still thins its words.** From far off a part on the field is its mark without a title, as on
+  the desk; the rule is for references to a piece, and the field is the piece. If he means the field too, that
+  is a different change: fewer pieces drawn from far off.
+- **Find's grid of seals** shows a conversation's seal with its code and no title. A code is a conversation's
+  name, and the rule is about parts and designs, so I left it.
+
+The audit now checks the rule on every still: each part's and design's mark outside the field must stand in a row,
+chip, head or marker that carries a title, and its own title where the row leads to it. Taking a title out of a
+row, a chip, a card's head or the design's row makes it report.
+
+Three other things found while reading the frames, and fixed:
+
+- **"load" stays in one place, on purpose:** the drawing of round 9's head as it was proposed on Nov 26, which
+  said "load and memory". (It was a parchment sketch; since the blueprints it is the first revision of the
+  sheet "A conversation's header, on the web", drawn by the desk's code.) Everywhere else the audit reports any
+  label that is the word "load" alone, or "load" with a figure; a blueprint is the one exemption, and the audit's
+  comment says why.
+- **On a 360-wide phone the part being built opened half under the "?" button.** A framed piece now keeps clear of
+  the column of round buttons.
+- **In the lineage sheet a design's line broke before its separator** ("1 building" then "· 0 of 1 landed"). It is
+  one line.
+
+## Two rounds before (3 Dec): no top bar, the project card, the head as one row
 
 His words: "usage/spend is just wrong to track in the upper bar", and for the head, "it collapses automatically and
 you can touch it to unfurl it".
@@ -59,16 +161,16 @@ One fault found while doing it: a conversation rested 16 px short of its end. Th
 type loaded and the app took that for his scrolling. The transcript now has the browser's anchoring off, and the
 page is drawn again when a face of type arrives late.
 
-## The round before that (3 Dec): the conversation screen
+## Three rounds before (3 Dec): the conversation screen
 
 | He said | On the phone now |
 |---|---|
 | The conversation needs to look more lively. | Its meters move: a reading arrives every 2.6 s† and each bar slides to it while its trace steps on. A working conversation has an arc turning on its seal, dots by its state and a caret on the reply that is arriving (`conv.png`). |
-| The header is missing parts of today's header, and "load" is wrong. | The head has every part of today's phone head and of the desk's new one: directory, state, what it is doing, Steers, the description, the machine band with **cpu, memory, disk, net**, round 9's account band under it, context and usage, Find and Hide in More. "load" is gone from every screen (`conv.png`, `conv-water.png`, `conv-failed.png`). |
+| The header is missing parts of today's header, and "load" is wrong. | The head has every part of today's phone head and of the desk's new one: directory, state, what it is doing, Steers, the description, the machine band with **cpu, memory, disk, net**, round 9's account band under it, context and usage, Find and Hide in More. "load" is gone from every live screen; it stays only in the replay sketch of round 9's contract, which said it (`conv.png`, `conv-water.png`, `conv-failed.png`). |
 | The colouring is wrong and boring. | Each meter and each window has its series colour, and takes yellow from 75% and red from 90%. Tool lines take the five series colours by kind. |
 | The summary and title don't look different enough from the conversation. | Two grounds: a dark head under the conversation's colour, closed by a brass edge and a shadow, with nothing in it larger than the title; a lighter page in reading type under it. The description is small and grey. |
 | (After his review of the desk's pane) The head never collapses. | Superseded the same day by the section above: the head is one row and the whole head is a sheet. |
-| (The same review) With two things open, they match or they do not. | A phone shows one at a time. A card that stands over a conversation says which: lit, with the desk's mark and "open underneath", or plain with "Open Mars instead" (`conv-card.png`, `conv-card-other.png`). |
+| (The same review; superseded by "no unmatched pair", above) With two things open, they match or they do not. | A phone shows one at a time. A card that stood over a conversation said which: lit, with the desk's mark and "open underneath", or plain with "Open Mars instead" (those frames are gone). |
 | Why does the box at the bottom have the epic's name? | It doesn't any more. An about line stands over the composer only when "Ask about this" on a card brought him there, labelled ABOUT, with a cross (`conv-about.png`). |
 | Fill the conversations with conversation. | The desk's real transcripts, like for like with today's phone: his words, Markdown replies with a table, tool calls with results, code and a diff, runs, sub-agents, thinking, the day and new rules, a question with options (`conv-top.png`, `conv-mid.png`, `conv-diff.png`, `conv-run-open.png`, `conv-ask.png`). |
 
@@ -91,9 +193,9 @@ Calls of mine in it:
 
 | He said | On the phone now |
 |---|---|
-| The beam should always be visible, with the icon as an arrow when the piece is off screen. | A trail never disappears. With its piece out of view it runs to the edge of the field's room, where the piece's icon stands in its colour with an arrow; a press flies the field back (`k-beam-off.png`, `k-beam-back.png`). |
+| The beam should always be visible, with the icon as an arrow when the piece is off screen. | A trail never disappears. With its piece out of view it runs to the edge of the field's room, where the piece's marker stands in its colour, with an arrow and (since the round above) its title; a press flies the field back (`k-beam-off.png`, `k-beam-back.png`). |
 | Selecting should highlight everything connected. | What he opens is picked out: its conversation, designs, parts, cords and rods lit, each piece ringed in its conversation's colour, the rest drawn back to a fifth. It stays lit after a card or a conversation closes, until he taps the stone or opens something else (`k-picked.png`, `k-picked-conv.png`). The ring is the desk's. |
-| The attached conversation, and the reverse, more prominent at the top. | A card leads with "Steered by": the conversation's seal, code, state and title, as one button that opens it (`k-link-card.png`). A design with none leads with "Start a conversation about this" (`k-link-none.png`). A conversation's head puts "Steers", the designs it drives, straight under its title and description (`k-link-conv.png`). The words are the desk's. |
+| The attached conversation, and the reverse, more prominent at the top. | A card has "Steered by" near its top (since the newest round, straight under its title): the conversation's seal, code, state and title, as one button that opens it (`k-link-card.png`). A design with none leads with "Start a conversation about this" (`k-link-none.png`). A conversation's head puts "Steers", the designs it drives, straight under its title and description (`k-link-conv.png`). The words are the desk's. |
 | A 2/3 pane stacks vertically. | Desk only; noted in `INTERACTIONS.md`. |
 
 Three calls of mine in it:
@@ -172,7 +274,7 @@ word. The phone mirrors them in `model.js` and draws them in these places:
 - **Needs him:** an act that is his and may not be undoable. The scene is the desk's: a part is built and proven,
   and its release cannot update vermissian, so it asks whether to switch the machine by hand (`needs.png`,
   `ask.png`). It shows as a solid peach row at the top of home, a flare on the part, a peach band over the strip
-  when the list is folded (`needs-low.png`), an edge tab when the part is out of view, a count in every
+  when the list is folded (`needs-low.png`), a titled marker at the field's edge when the part is out of view, a count in every
   conversation's head, a band above the composer of its own conversation, the first line of its card, one
   notification, a peach widget row and a lit tile.
 - **Each choice says whether it can be undone.** "Switch it now" cannot: the sheet that follows says so and offers
@@ -211,8 +313,8 @@ These were mine to make. Each is drawn.
    moved last, at 0.85, where the field says the step in full. It was the whole lineage, further off.
 9. **A card has a "show it on the field" button.** One tap opens a card from a row; this is the way from the card
    to where the piece stands (`k-build-at.png`).
-10. **A tree in a card names a part only where the name has room,** as the field does. In a design of twelve parts
-    the names would lie on each other (`many-design.png`); the rows under the tree name every part.
+10. **A design's card lists its parts and draws no tree.** (It drew one until the rule that no part is a mark
+    alone: in a design of twelve parts the tree could name four.)
 11. **The phone does not draw the desk's "tarnish" scene** (a live check that fails after release), or editing the
     words of something that already exists. Neither was asked of the phone.
 12. **Help is one sheet per screen, not one per control.** It lists the marks that screen draws and what a finger
@@ -358,7 +460,8 @@ widget and a `TileService`.
   done and planned, requirements proven and total. A part in flight with no holder is stalled.
 - Per need: a stable key, so a notification, a tray row and an Ask are one item; and per choice, whether it can be
   undone and until when.
-- Per proposal: for each part, a few plain criteria and, where it has one, its picture.
+- Per design, its blueprints, as the desk lists them: sheets as keyed regions, pins, the series of captures, what
+  is held, what strayed and the record. The phone asks for nothing more: it draws the same sheets.
 - An undo for a beginning, while no part has landed.
 - Per cluster: a stable id, its name, its tint and who named it.
 - A suggestion as structure: for each suggested cluster, its name, its reason and the place meant for each piece.
@@ -380,8 +483,8 @@ Venus's two options are invented; the transcripts are quoted from real sessions.
   flight (`many-low.png`); the list names all five.
 - **The need drawn is one example.** One part, one question with two choices. A second need at once, or a need in
   another project, is not drawn.
-- **The proposal card scrolls.** At 412 × 915 the picture and the first part fit above the foot; the other three
-  parts are a scroll away (`proposal.png`). "Let's begin" stays pinned.
+- **The proposal card scrolls.** At 412 × 915 its head, its conversation, its sentence and the folio fit above the
+  foot; the first sheet is a scroll away (`proposal.png`). "Let's begin" stays pinned.
 - **Help is words, not a tour.** It does not point at the thing it explains.
 - **The voice check does not fit interface copy.** See "Words, and the voice check". The phone-only words were
   judged by rule and by eye.

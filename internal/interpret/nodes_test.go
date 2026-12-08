@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -249,8 +250,10 @@ func (f *fakeEvidence) add(
 // newNodeFakes sets it, so a test that is not about the verification choice runs as an integrate run ran before one was
 // made; a test of the choice leaves verified empty, and the step runs until the test ends it.
 type fakeSteps struct {
-	store    *store.Store
-	refuse   error
+	store  *store.Store
+	refuse error
+	// mu guards calls: a pass drives its epics at once, so two drives can Start a step together.
+	mu       sync.Mutex
 	calls    []enginehost.StepStart
 	verified string
 	// wake, when set, is called with the epic of each step Start stores: orreryd wakes an epic when its step ends, so a
@@ -279,7 +282,9 @@ func noRoleFallbackLine(run store.NodeRun) string {
 // Start records start, and stores its step row unless the fake refuses. A verification step is ended done with the
 // fake's verified return when it has one.
 func (f *fakeSteps) Start(ctx context.Context, start enginehost.StepStart) (string, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, start)
+	f.mu.Unlock()
 	if f.refuse != nil {
 		return "", f.refuse
 	}

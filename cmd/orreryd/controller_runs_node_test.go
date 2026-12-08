@@ -5,10 +5,8 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -28,7 +26,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -265,36 +262,33 @@ func runAgentOn(t *testing.T, keeper *fleetctl.Keeper, name string, agent *node.
 	return stop
 }
 
-// reportHealth stores the health of host through keeper, with the readings this machine's load and state sample as the node
-// of cmd/orrery reports them, so the controller reads host's load and state as it reads any host's. Readings that cannot
-// be sampled are reported unread, with the reason, as the node does.
+// quietHostMemory is the memory quietHostReadings report as both total and available: more than any test's gate asks of
+// the grants broker.
+const quietHostMemory = 64 << 30
+
+// quietHostReadings are the readings reportHealth reports: a machine with no load, no memory stall and all of
+// quietHostMemory available. They are fixed, not sampled from the machine the test runs on. The test node reports its
+// health once and its clock never fires a later report, and the grants broker holds every request while a host's memory
+// pressure is above zero or its readings are unread, so a sample taken on a busy machine would hold each gate's grant
+// until the package timed out (failure ledger item 352).
+func quietHostReadings() *fleetv1.HostReadings {
+	return &fleetv1.HostReadings{
+		PressureRead: true,
+		MemTotal:     quietHostMemory,
+		MemAvailable: quietHostMemory,
+		Cpus:         8,
+	}
+}
+
+// reportHealth stores the health of host through keeper, with quietHostReadings as its readings, so the controller reads
+// host's load and state as it reads any host's, and a gate's grant never waits on the load of the machine running the
+// test.
 func reportHealth(t *testing.T, keeper *fleetctl.Keeper, host string) {
 	t.Helper()
-	fsys, cpus := os.DirFS("/"), runtime.NumCPU()
 	health := &fleetv1.Health{
 		Time:     timestamppb.New(routingNow()),
 		Protocol: fleetctl.ProtocolVersion,
-	}
-	load, loadErr := hostload.Read(fsys, cpus)
-	state, stateErr := hostload.ReadState(fsys, hostload.GateSliceDir(os.Getuid()), cpus)
-	switch {
-	case loadErr != nil:
-		health.ReadingsUnread = loadErr.Error()
-	case stateErr != nil:
-		health.ReadingsUnread = stateErr.Error()
-	default:
-		health.Readings = &fleetv1.HostReadings{
-			LoadPercent:       load.LoadPercent,
-			MemoryPercent:     load.MemoryPercent,
-			PressureSomeAvg10: state.PressureSomeAvg10,
-			PressureRead:      state.PressureRead,
-			MemTotal:          state.MemTotal,
-			MemAvailable:      state.MemAvailable,
-			Cpus:              int64(state.CPUs),
-			GateSliceCpuUsec:  state.GateSliceCPUUsec,
-			GateSliceMemory:   state.GateSliceMemory,
-			Scopes:            maps.Clone(state.Scopes),
-		}
+		Readings: quietHostReadings(),
 	}
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Health{Health: health}}
 	if _, err := keeper.Report(t.Context(), host, req); err != nil {

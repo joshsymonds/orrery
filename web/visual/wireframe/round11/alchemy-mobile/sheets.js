@@ -1,657 +1,333 @@
-// Round 11, the alchemical field on a phone: everything that is not the field. The home list, a piece's
-// card, the Ask, a proposal, a conversation and its lineage, what changed, finding, making, moving and tying, and
-// the Android notification. Each returns HTML for app.js to place in a sheet, the conversation layer or the shade.
-// V.H is the route home is at now (home, field, accept or scale) and V.W the width of the glass; app.js sets both
-// before it draws.
+// Round 11, "blueprint": what each design's blueprints show. W.BP[design] = { sheets, pins, caps, held, strayed,
+// record }.
+//   sheets  one artifact each. kind picks the drawing; live says a capture of this kind exists in the project, so
+//           the sheet fills; side marks a side effect; restyled is the capture at which a part changed its style
+//           files and left its outline as it was. A region is [key, …where, what, { by, at, was, gone, same,
+//           wont, varies, drawn, merged, check }]: by is the part (or parts) that change it, at the capture at
+//           which each first did. wont is why a thing won't be built, check how that is checked, unck that nothing
+//           can check it.
+//   pins    { n, sheet, at: [x, y], say, part, req, big, v: [[capture, verdict]] }.
+//   caps    the series: the base, then each passed batch and each landing, in order. k is base, batch, land, gap
+//           (no capture was kept) or recut (the capture command changed; earlier steps do not compare).
+//   held    what must read the same after every part; off marks what no capture reaches.
+// Real: the two Orrery designs, their parts, start order, tags and requirements; Hookshot's contract, its scene,
+// its base figure and its band. Invented, marked † where drawn: batch counts and dates after Dec 3, verdicts,
+// what strayed, the log line, the terminal screen, wire names in the request, the security contract, and every
+// step of the measure but the first.
 (() => {
-  const { A, W, K, F } = window;
-  const V = (window.V = {});
-  const dag = '<sup class="dag">†</sup>';
-  const code = c => A.code(c.code);
-  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const { W, B } = window;
+  const { lab, val, bar, blk, dot, btn, line } = B.h;
+  const HEAD = 'accounts-round9-web-head', INBOX = 'accounts-round9-web-inbox', PINS = 'accounts-pins', DROID = 'accounts-round9-android';
+  const meter = (n, p, t) => `${lab(n)}${bar(p)}${val(t)}`;
+  const win = (n, k, t) => `${lab(n)}${blk(k)}${val(t)}`;
 
-  // ------------------------------------------------------------------ small drawings
-  // The interface icons the desk's set (A.ui) does not have.
-  const ICON = {
-    up: '<path d="M6 14.5l6-6 6 6"/>', whole: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-    cluster: '<path d="M12 2.5l3.6 2.1v4.1L12 10.8 8.4 8.7V4.6zM6.6 12.4l3.6 2.1v4.1l-3.6 2.1L3 18.6v-4.1zM17.4 12.4l3.6 2.1v4.1l-3.6 2.1-3.6-2.1v-4.1z"/>', pen: '<path d="M4 20l1-4.2L16 4.8l3.2 3.2L8.2 19zM13.6 7.2l3.2 3.2"/>',
-    lineage: '<circle cx="12" cy="5" r="2.5"/><path d="M12 7.5V12M6 19v-4h12v4"/><circle cx="6" cy="19" r="1.4"/><circle cx="18" cy="19" r="1.4"/>',
-    box: '<path d="M4.5 9h15v10.5h-15zM3 4.5h18V9H3zM10 13h4"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.3 1-1.3 2M12 17h.01"/>',
-    spot: '<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/><circle cx="12" cy="12" r="1.2"/>',
-  };
-  const ic = (name, size = 20, sw = 2) => (ICON[name] ? `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>` : A.ui(name, size, sw));
-  const miniAtom = (p, size = 28) => `<svg class="ma st-${p.st}${F.orphan(p) ? ' stalled' : ''}" width="${size}" height="${size}" viewBox="-14 -14 28 28" style="--warm:${F.warmth(p)}"><path class="pl" d="${F.hex(0, 0, 12.5)}"/>${A.sigilG(p.sig, 15, (1.1 * 28) / size)}</svg>`;
-  const miniDesign = (d, size) => `<svg class="md st-${F.stateOf(d)}${d.conv ? '' : ' loose'}" width="${size}" height="${size}" viewBox="-22 -22 44 44"><circle class="bez" r="20.5"/>${F.rim(d, 18, 0.2)}${A.sigilG(d.sig, 24, (1.5 * 44) / size)}</svg>`;
-  const mark = size => `<svg width="${size}" height="${size}" viewBox="-37 -37 74 74">${A.markG(36)}</svg>`;
-  const swatch = (tint, size = 22) => `<svg class="sw" width="${size}" height="${size}" viewBox="-12 -12 24 24" style="--c:${tint}"><path d="${F.hex(0, 0, 10.5)}"/></svg>`;
-  const htab = host => `<span class="htab">${W.HOSTS[host].tab}</span>`;
-  const big = (hit, size) => (hit.kind === 'seal' ? A.sealSVG(hit.c.code, size) : hit.kind === 'design' ? miniDesign(hit.d, size) : `<span class="big st-${hit.p.st}" style="width:${size}px;height:${size}px;--warm:${F.warmth(hit.p)}">${A.sigilSVG(hit.p.sig, size * 0.72)}</span>`);
-
-  // ------------------------------------------------------------------ words
-  // The words for a state are the desk's (../alchemy/panels.js), so a piece says the same thing on both.
-  const stKick = { gold: 'Landed', quick: 'Building', lead: 'Not started', wait: 'Needs you', mould: 'Proposed' };
-  const says = c => (c.asks ? 'needs you' : c.state === 'failed' ? 'could not start' : c.state);
-  // What a part that has not started is waiting for: the parts before it that have not landed.
-  const after = p => p.all.filter(u => u.st !== 'gold').map(u => `“${u.nm}”`).join(' and ');
-  // What a part's row says: what is being done to it, or the one fact its state needs.
-  const partSays = p => (p.st === 'quick' ? F.stepOf(p) : p.st === 'gold' ? `landed${p.tag ? ' as ' + p.tag : ''}` : p.st === 'wait' ? '<i class="asks">needs you</i>' : p.st === 'mould' ? 'proposed' : after(p) ? `starts after ${after(p)}` : 'not started');
-  // The same for a design, in the two or three words a row has room for.
-  const listSays = d => {
-    const n = d.parts.length, g = d.parts.filter(p => p.st === 'gold').length, b = d.parts.filter(p => p.st === 'quick' && !F.orphan(p)).length;
-    return d.parts.some(p => p.st === 'wait') ? '<i class="asks">needs you</i>' : d.parts.some(p => p.st === 'mould') ? 'ready to begin' : !d.conv ? 'no conversation' : !n ? 'shaping' : g === n ? `<i class="gold">landed${d.fresh ? ' ' + d.fresh : ''}</i>` : b ? `<i class="run">${b} building</i>` : `${g} of ${n} landed`;
-  };
-  // How a part stands, and a design, as a sentence under its kind, where its kind does not already say it.
-  const standOf = p => (p.st === 'mould' ? `Proposed on ${W.ACCEPT.when}.` : p.st === 'gold' ? `Landed${p.tag ? ' as ' + p.tag : ''}.` : p.st === 'lead' && after(p) ? `Starts after ${after(p)}.` : '');
-  const designStand = d => {
-    const n = d.parts.length, g = d.parts.filter(p => p.st === 'gold').length;
-    return d.parts.some(p => p.st === 'wait') ? F.lineOf(d) : F.ready({ designs: [d] }).length ? `Proposed on ${W.ACCEPT.when}.` : !n ? (d.conv ? `No contract yet${d.shaping ? `: ${d.shaping}` : ''}.` : 'No contract and no conversation.') : g === n ? `All ${g} parts landed${d.fresh ? ' ' + d.fresh : ''}.` : `${g} of ${n} parts landed.`;
-  };
-  // What kind of thing a design's card is, and how it stands in a word.
-  const designKind = d => (F.ready({ designs: [d] }).length ? 'A proposal · ready to begin' : !d.conv ? 'A design' : `A design · ${!d.parts.length ? 'shaping' : F.stateOf(d) === 'gold' ? 'landed' : d.parts.some(p => p.st === 'quick') ? 'building' : 'not building'}`);
-  // How far along a part being built is: two bars he can trust, tasks done and requirements proven.
-  const bar = (name, n, of) => `<span><i>${name}</i><u><s style="width:${(100 * n) / of}%"></s></u><b>${n} of ${of}</b></span>`;
-  const bars = p => `<span class="bars">${p.tasks[1] ? bar('tasks', ...p.tasks) : ''}${bar('proven', p.prog, p.of)}</span>`;
-
-  // ------------------------------------------------------------------ meters
-  // The desk's meters (../alchemy/panels.js), so a machine reads the same on both. A machine's four readings, in a
-  // fixed order: cpu, memory, disk, net. Each takes its own series colour; at warn or crit its bar, trace and value
-  // take the level's. A reading arrives every few seconds and the meter moves to it, so each keeps a trace of its
-  // last readings. tick counts the readings that have arrived.
-  let tick = 0;
-  const level = v => (v >= 90 ? ' l-crit' : v >= 75 ? ' l-warn' : '');
-  const wob = [6, 1.5, 0.2, 4];
-  const seed = t => [...t].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 9973, 7);
-  const at = (host, i, t) => { const [, v] = W.HOSTS[host].m[i], k = seed(host) + i * 17; return Math.max(1, Math.min(99, Math.round(v + wob[i] * (Math.sin((t + k) * 1.7) + 0.6 * Math.sin((t + k) * 0.61))))); };
-  const trace = (host, i) => Array.from({ length: 20 }, (_, n) => `${n * 2.4},${(13 - (at(host, i, tick - 19 + n) / 100) * 12).toFixed(1)}`).join(' ');
-  // What the meters of a host read now: for drawing them, and for moving the ones already drawn. num is the figure
-  // and unit what it is counted in, where that is not percent.
-  V.readings = host => W.HOSTS[host].m.map(([name, , inv, text], i) => { const v = at(host, i, tick); return { name, v, inv, level: level(v), num: text ? ((parseFloat(text) * v) / W.HOSTS[host].m[i][1]).toFixed(1) : `${v}%`, unit: text ? text.split(' ')[1] : '', pts: trace(host, i) }; });
-  V.tick = () => ++tick;
-  // A meter: its name and its figure, and under them its trace and its bar.
-  const meters = host => V.readings(host).map((r, i) => `<span class="meter s${i + 1}${r.level}" data-meter="${host}:${i}"><i>${r.name}</i><b><span>${r.num}</span>${r.unit ? `<small>${r.unit}</small>` : ''}${r.inv ? dag : ''}</b><svg class="tr" height="14" viewBox="0 0 46 14" preserveAspectRatio="none"><polyline points="${r.pts}"/></svg><u><s style="width:${r.v}%"></s></u></span>`).join('');
-  // What has gone red on a conversation's machine, for the row at its head: a chip for each meter at 90% or over.
-  // A machine that does not answer has no readings; the note under the row says so.
-  V.alerts = (m, cid) => {
-    const c = m.convos.find(x => x.id === cid);
-    return c.state === 'failed' ? '' : V.readings(c.host).filter(r => r.level === ' l-crit').map(r => `<span class="alert">${r.name} ${r.num}${r.unit ? ' ' + r.unit : ''}${r.inv ? dag : ''}</span>`).join('');
-  };
-  // The machine band: the word machine and the host, then its four meters across.
-  // A host that does not answer is drawn down: its name struck, and no meters.
-  const hostBand = (host, down) => `<div class="mband${down ? ' down' : ''}"><div class="bwho"><span class="lbl">machine</span>${ic('server', 14, 1.8)}<b>${host}</b>${down ? '<span class="downw">not answering</span>' : ''}</div>${down ? '' : `<div class="meters">${meters(host)}</div>`}</div>`;
-  // The account's windows, as counted blocks: a different look from the machine's flowing bars.
-  const quota = a => a.g.map(([n, v], i) => `<span class="quota q${i + 1}${level(v)}"><i>${n}</i><u>${Array.from({ length: 10 }, (_, k) => `<s class="${k < Math.round(v / 10) ? 'on' : ''}"></s>`).join('')}</u><b>${v}%</b></span>`).join('');
-  // A conversation's context: five blocks of twenty and its percent. ok under 60, warn under 80. whole: after the
-  // word context, and followed by its tokens of the window, which the desk keeps in a tip.
-  const context = (cid, whole) => {
-    const [t, w] = (W.HEADS[cid] || W.HEADS['']).ctx, pct = Math.round((100 * t) / w);
-    return `<span class="ctx l-${pct < 60 ? 'ok' : pct < 80 ? 'warn' : 'crit'}">${whole ? '<i>context</i>' : ''}<u>${[1, 2, 3, 4, 5].map(n => `<s class="${n <= Math.max(1, Math.round(pct / 20)) ? 'on' : ''}"></s>`).join('')}</u><b>${pct}%</b>${whole ? `<em>${Math.round(t / 1000)}k of ${w / 1e6}M${dag}</em>` : ''}</span>`;
-  };
-  // The account band, under the machine band: the account by its mark, name and group, and why this conversation
-  // has it; its windows; then the conversation's own context and usage.
-  const accountBand = cid => {
-    const a = W.ACCOUNT, h = W.HEADS[cid] || W.HEADS[''];
-    return `<div class="aband" style="--ah:${a.hue}"><div class="bwho"><span class="lbl">account</span><i class="adot"></i><b>${a.name}${dag}</b><em>${a.group}</em><span class="awhy">${h.why === 'default' ? 'default' : `${ic('pin', 13, 1.8)}<code>${h.why}</code>`}</span></div>
-      <div class="meters">${quota(a)}</div><div class="own">${context(cid, true)}<span class="ureadout"><i>usage</i><b>${h.usage}${dag}</b></span></div></div>`;
-  };
-  // A piece named in words: its sigil, its name and its state now. A reply, the telling of what changed and the
-  // lineage strip are all made of these. go: where pressing it leads; with none it is drawn inside a larger button.
-  // now: a part being built also says what the work on it is doing, and who is doing it.
-  const chip = (m, id, go, now) => {
-    const hit = F.find(m, id), tag = go ? `a data-go="${openGo(m, id, go)}"` : 'span', end = go ? 'a' : 'span', p = hit.p, told = now && p && p.st === 'quick';
-    if (hit.kind === 'seal') return `<${tag} class="chip cv" style="--h:${code(hit.c).hue}">${A.sealSVG(hit.c.code, 22)}<b>${code(hit.c).name}</b></${end}>`;
-    if (hit.kind === 'design') return `<${tag} class="chip st-${F.stateOf(hit.d)}">${miniDesign(hit.d, 26)}<b>${hit.d.nm}</b><i>${listSays(hit.d)}</i></${end}>`;
-    return `<${tag} class="chip part st-${p.st}${told ? ' now' : ''}" style="--warm:${F.warmth(p)}">${miniAtom(p, 26)}<b>${p.nm}</b><i>${told ? `<em>${F.stepOf(p)}</em> ${F.whoOf(p)}` : stKick[p.st].toLowerCase()}</i></${end}>`;
-  };
-  const pieceOf = (m, id) => { const hit = F.find(m, id); return hit.kind === 'seal' ? hit.c : hit.p || hit.d; };
-  // One tap opens: a conversation's screen, or a design's or a part's card. base: the screen the card rises over.
-  const openGo = (m, id, base) => (m.convos.some(c => c.id === id) ? 'conv:' + id : `${base}/card:${id}`);
-  const fill = (m, text) => text.replace(/\{([\w-]+)\}/g, (_, id) => chip(m, id));
-  const plain = (m, text) => text.replace(/\{([\w-]+)\}/g, (_, id) => { const hit = F.find(m, id); return hit.kind === 'seal' ? code(hit.c).name : (hit.p || hit.d).nm; });
-  // A part's Ask, by the part's id: the desk's. The phone adds, to each choice, what it costs and whether it can be
-  // undone.
-  V.askOf = (m, key) => ({ ...W.WORK[key].ask, choices: W.WORK[key].ask.choices.map((c, i) => ({ ...c, ...K.COSTS[key][i] })), conv: F.partOf(m, key).d.conv });
-
-  // ------------------------------------------------------------------ what floats over the field
-  // A "?" opens help for the screen he is on, and leads back to it. back: the over to return to.
-  const helpBtn = (base, back, cls) => `<a class="${cls}" data-go="${base}/help:${back}" aria-label="Help for this screen"><b>?</b></a>`;
-  // The project, and how much is being built in his other projects; then the whole plate, Reorganize and help.
-  // over: what the sheet holds now, which is what help is asked about.
-  // A minimap (the desk's): the project's field, whole. Each cluster is its cells in its tint; a conversation is a
-  // dot in its colour and a design a small brass one; a part being built is a white dot and one that needs him a
-  // peach one.
-  const minimap = (m, w, h) => {
-    const HW = W.R * Math.sqrt(3), pts = F.extent(m), xs = pts.map(q => q[0]), ys = pts.map(q => q[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), k = Math.min((w - 6) / (Math.max(...xs) - x0), (h - 6) / (Math.max(...ys) - y0));
-    const ox = (w - k * (Math.max(...xs) - x0)) / 2, oy = (h - k * (Math.max(...ys) - y0)) / 2, at = q => [(ox + k * (q[0] - x0)).toFixed(1), (oy + k * (q[1] - y0)).toFixed(1)], cell = Math.max(1.2, k * HW + 0.4).toFixed(1);
-    const dot = (q, r, cls, style = '') => { const [x, y] = at(q); return `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"${style}/>`; };
-    return `<svg class="mini" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${m.clusters.map(c => `<path fill="${c.hue}" opacity=".42" d="${c.cells.map(q => { const [x, y] = at(F.px(q)); return `M${x} ${y}h${cell}v${cell}h-${cell}z`; }).join('')}"/>`).join('')}
-      ${m.designs.map(d => dot(F.px(d.at), 1.3, F.stateOf(d) === 'gold' ? 'ng' : 'nd')).join('')}${m.convos.map(c => dot(F.px(c.at), 1.9, 'nc', ` fill="${code(c).hue}"`)).join('')}
-      ${m.designs.flatMap(d => d.parts.filter(q => q.st === 'quick' || q.st === 'wait').map(q => dot(F.px(F.add(d.at, q.rel)), q.st === 'wait' ? 2.8 : 2, q.st === 'wait' ? 'nw' : 'nb'))).join('')}</svg>`;
-  };
-  // Another project's minimap, from what the shared world invents for it: blobs for clusters, dots for conversations,
-  // building and needs.
-  const fakemap = (pr, w, h) => `<svg class="mini" width="${w}" height="${h}" viewBox="0 0 100 66">${pr.map.map(([x, y, rx, ry, hue]) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${hue}" opacity=".42"/>`).join('')}${pr.dots.map(([x, y, kind]) => `<circle class="n${kind}" cx="${x}" cy="${y}" r="${kind === 'w' ? 3.4 : kind === 'b' ? 2.6 : 2}"/>`).join('')}</svg>`;
-  const counts = (b, r, n) => `<span class="pcounts"><i class="${b ? 'run' : ''}"><b>${b}</b> building</i><i class="${r ? 'rdy' : ''}"><b>${r}</b> ready</i><i class="${n ? 'asks' : ''}"><b>${n}</b> needs you</i></span>`;
-  // The top of the field. Left: the project card, which is also the switch: the minimap, the directory's name and one
-  // line of what the project is (the desk's card). A scene that is a replay or invented says so beside the name.
-  // Right: the whole plate, Reorganize, help.
-  V.top = (m, over) => {
-    const cur = W.PROJECTS[0], scene = { accept: `a replay of ${W.ACCEPT.when}`, many: 'a replay of Nov 23', scale: `at scale${dag}`, needs: `invented${dag}` }[V.H];
-    return `<button class="proj" data-go="${V.H}/projects" aria-label="${cur.name}: the projects">${minimap(m, 60, 40)}<span class="pw"><b>${cur.name}${scene ? `<em>${scene}</em>` : ''}</b><i>${cur.line}</i></span>${ic('down', 14)}</button><span class="tools"><button class="round" data-do="whole" aria-label="Show the whole plate">${ic('whole', 20)}</button><button class="round" data-go="${V.H}/reorg" aria-label="Reorganize: ask for suggested clusters">${ic('cluster', 22, 1.7)}</button>${helpBtn(V.H, over, 'round')}</span>`;
-  };
-  // The dock, under the thumb: find anything, and the one control that makes something.
-  V.dock = () => `<button class="findbar" data-go="${V.H}/find">${ic('find', 20)}<span>Find a conversation or work</span></button><button class="newb" data-go="${V.H}/here" aria-label="Ask for a design, or start a conversation">${ic('plus', 24, 2.4)}</button>`;
-  // A tab at the field's edge for a piece that is out of view: the piece's own icon, in its colour, with an arrow
-  // pointing the way. It stands for something that needs him, or for the piece whose sheet is open, and where its
-  // trail then ends. act: what a press does (the field goes there). tint: its colour.
-  V.edge = (m, id, x, y, turn, act, tint, label) => { const hit = F.find(m, id); return `<button class="edge" ${act} style="left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;--c:${tint}" aria-label="${label}"><i style="transform:rotate(${turn.toFixed(0)}deg)"></i>${hit.kind === 'seal' ? A.sealSVG(hit.c.code, 24) : hit.kind === 'design' ? miniDesign(hit.d, 26) : miniAtom(hit.p, 24)}</button>`; };
-
-  // ------------------------------------------------------------------ home: what is being built, then every conversation
-  // What needs him, as a row: the question in full, the full title of the part it is about, then who asks and what
-  // disagrees. It is the one solid peach thing on the screen.
-  const meta = (m, w) => `<em>${code(m.convos.find(k => k.id === w.conv)).name}</em> · ${w.sub}`;
-  const needRow = (m, w) => { const c = m.convos.find(k => k.id === w.conv); return `<a class="wrow" data-go="${V.H}/ask:${w.key}" style="--h:${code(c).hue}">${A.sealSVG(c.code, 36)}<span class="wt"><b>${w.q}${dag}</b><span>${F.partOf(m, w.part).p.nm}</span><i>${meta(m, w)}</i></span>${ic('right', 18)}</a>`; };
-  // A proposal that is ready to begin, as a calm row: the design, its title, how many parts are proposed and by
-  // whom. It opens the proposal.
-  const readyRow = (m, d, go) => `<a class="ready" ${go}>${miniDesign(d, 36)}<span class="wt"><b>${d.nm}</b><i>${d.parts.length} parts proposed by ${code(m.convos.find(k => k.id === d.conv)).name}</i></span><em>Read it${ic('right', 16)}</em></a>`;
-  // A part being built, as a row: its full title; what the work on it is doing; who is doing it, on which machine,
-  // and when it last moved; and how far along it is. One that has stalled says so, and goes cold.
-  const nowRow = ({ d, p }, go) => `<a class="brow${F.orphan(p) ? ' stalled' : ''}" data-go="${go}" style="--warm:${F.warmth(p)}">${miniAtom(p, 32)}<span><b>${p.nm}${p.inv ? dag : ''}</b><i class="live">${F.stepOf(p)}</i><i>${F.whoOf(p)}</i>${bars(p)}<em>part of ${d.nm}</em></span></a>`;
-  // A design's row: its full title, never cut, and its state.
-  const designRow = d => `<a class="ls st-${F.stateOf(d)}" data-go="${V.H}/card:${d.id}">${miniDesign(d, 30)}<b>${d.nm}${d.inv ? dag : ''}</b><i>${listSays(d)}</i></a>`;
-  const fieldOrder = c => { const [x, y] = F.px(c.at); return Math.round(y / 170) * 1e5 + x; };
-  // One row for each conversation, in the order the seals sit in the field: its code and state, its full title
-  // (two lines if it needs them, never cut), and its description in two lines. Under it, unless it is asked for
-  // alone, its designs that are not settled and stand with it.
-  // (A design that stands in another cluster than its conversation is listed where it stands.)
-  const home = (m, id) => m.clusters.find(cl => cl.has.has(id));
-  const together = (m, d) => m.convos.some(c => c.id === d.conv) && home(m, d.id) === home(m, d.conv);
-  const convRow = (m, c, alone) => {
-    const k = code(c);
-    return `<a class="lr" data-go="conv:${c.id}" data-row="${c.id}" style="--h:${k.hue}">${A.sealSVG(c.code, 40)}<span class="l1"><b>${k.name}</b><i${c.asks ? ' class="asks"' : c.state === 'failed' ? ' class="bad"' : ''}>${says(c)}</i>${htab(c.host)}</span><span class="l2">${c.title}${c.inv ? dag : ''}</span>${c.now ? `<span class="l3">${c.now}</span>` : ''}</a>`
-      + (alone ? '' : m.designs.filter(d => d.conv === c.id && together(m, d) && (F.stateOf(d) !== 'gold' || d.fresh)).map(designRow).join(''));
-  };
-  // The list is the field read out: each cluster in the order it sits, under a head in its tint, then the pieces
-  // that stand alone. Nothing is filtered away, so there is no filter to forget.
-  const inCluster = (m, cl) => ({ convs: m.convos.filter(c => cl.has.has(c.id)).sort((a, b) => fieldOrder(a) - fieldOrder(b)), rest: m.designs.filter(d => cl.has.has(d.id) && !together(m, d)) });
-  const building = (m, cl) => { const n = F.live(m).filter(x => cl.has.has(x.d.id) && !F.orphan(x.p)).length; return n ? `<i class="run">${n} building</i>` : ''; };
-  const groupOf = (m, cl) => {
-    const { convs, rest } = inCluster(m, cl), b = building(m, cl);
-    return `<a class="gh" data-go="${V.H}/cluster:${cl.key}" style="--c:${cl.hue}">${swatch(cl.hue)}<b>${cl.name}</b><i>${convs.length ? `${convs.length} conversation${convs.length > 1 ? 's' : ''}` : `${rest.length} designs`}${b ? ' · ' + b : ''}</i>${cl.needs ? '<em>needs you</em>' : ''}${ic('right', 16)}</a>` + convs.map(c => convRow(m, c)).join('') + rest.map(designRow).join('');
-  };
-  // A framed cluster's pieces, told in full: each conversation with its description, and under it every design that
-  // stands with it, each with its own.
-  const toldRow = d => `<a class="ls told st-${F.stateOf(d)}" data-go="${V.H}/card:${d.id}">${miniDesign(d, 30)}<span><b>${d.nm}${d.inv ? dag : ''}</b>${d.why ? `<i>${d.why}</i>` : ''}</span></a>`;
-  const groupRows = (m, cl) => { const { convs, rest } = inCluster(m, cl); return convs.map(c => convRow(m, c, true) + m.designs.filter(d => d.conv === c.id && together(m, d)).map(toldRow).join('')).join('') + rest.map(toldRow).join(''); };
-  V.home = m => {
-    const n = m.needs.length, now = F.live(m), ready = F.ready(m), away = m.shelf.length + m.older, ev = W.SINCE.events;
-    const groups = m.clusters, inOne = id => groups.some(cl => cl.has.has(id));
-    const alone = [...m.convos].filter(c => !inOne(c.id)).sort((a, b) => fieldOrder(a) - fieldOrder(b)), loose = m.designs.filter(d => !inOne(d.id) && !together(m, d));
-    const hosts = Object.entries(W.HOSTS).map(([name, h]) => `<span class="hl${level(h.m[0][1])}">${htab(name)}${name}${level(h.m[0][1]) ? ` · cpu ${h.m[0][1]}%` : ''}</span>`).join('');
-    return `<div class="home">
-      ${n ? `<section class="tray"><div class="lbl">Needs you<b>${n}</b></div>${m.needs.map(w => needRow(m, w)).join('')}</section>` : ''}
-      ${ready.length ? `<section class="readys"><div class="lbl">Ready to begin<b>${ready.length}</b></div>${ready.map(d => readyRow(m, d, `data-go="${V.H}/card:${d.id}"`)).join('')}</section>` : ''}
-      <section class="nows"><div class="lbl">Building now<b>${F.building(m)}</b></div>${now.length ? now.map(x => nowRow(x, `${V.H}/card:${x.p.id}`)).join('') : '<p class="quiet">Nothing is building.</p>'}</section>
-      ${m.far ? '' : m.looked ? `<a class="since seen" data-go="${V.H}/since:0"><u></u><span><i>You’re up to date.</i></span><em>Replay ${ev.length}</em></a>` : `<a class="since" data-go="${V.H}/since:0"><u></u><span><b>Since ${W.SINCE.when}${dag}</b><i>${plain(m, ev[0].say)}</i></span><em>${ev.length} to step through</em></a>`}
-      <div class="lbl">Conversations<b>${m.convos.length} in ${groups.length} clusters</b></div>${groups.map(cl => groupOf(m, cl)).join('')}
-      ${alone.length || loose.length ? `<div class="gh none"><b>On their own</b><i>${alone.length + loose.length} pieces</i></div>${alone.map(c => convRow(m, c)).join('')}${loose.map(designRow).join('')}` : ''}
-      <a class="wfrow reorg" data-go="${V.H}/reorg">${ic('cluster', 20, 1.7)}<span>Ask Haiku to suggest clusters</span></a>
-      <div class="hostsfoot">${hosts}</div>
-      ${away ? `<a class="wfrow away" data-go="${V.H}/find"><span>${away.toLocaleString('en')} landed and put away${dag} · find them by name</span></a>` : ''}
-      <a class="wfrow" data-go="${V.H}/scenes"><span>${dag} wireframe: the other scenes</span></a>
-    </div>`;
-  };
-  // The strip the sheet is folded to when the field has the whole screen: how much is being built and what the
-  // newest of that work is doing; or, while a proposal is ready to begin, that, calmly, and its title.
-  V.strip = m => {
-    const now = F.live(m), ready = F.ready(m);
-    return `<button class="strip" data-go="${V.H === 'field' ? 'home' : V.H}">${ready.length ? `<span class="readyc"><b>${ready.length}</b>ready to begin</span><i>${ready[0].nm}</i>` : `<span class="built"><b>${F.building(m)}</b>building</span><i>${now.length ? F.stepOf(now[0].p) : `${m.convos.length} conversations · ${m.designs.length} designs`}</i>`}${ic('up', 18)}</button>`;
-  };
-  // The rare thing, over the field when the list is folded away: the question, and the one press that opens it.
-  V.urgent = m => m.needs.map(w => `<a class="needband" data-go="${V.H}/ask:${w.key}"><span><b>Needs you</b>${w.q}${dag}</span><em>Answer</em></a>`).join('');
-  // What changed since he last looked, as a replay he steps through. One change at a time: the field flies to the
-  // piece and plays what happened to it once; the sheet says it in a sentence. Back, Next, play it again, or open
-  // the piece. Done marks him as having looked.
-  V.since = (m, n) => {
-    const ev = W.SINCE.events, e = ev[n];
-    return `<div class="pad"><div class="lbl"><span>Since you last looked · ${W.SINCE.when}${dag}</span><b>${n + 1} of ${ev.length}</b></div>
-      <p class="evs">${fill(m, e.say)}</p><div class="dots">${ev.map((_, i) => `<i class="${i === n ? 'on' : i < n ? 'seen' : ''}"></i>`).join('')}</div>
-      <footer class="acts">${n ? `<a class="btn sq" data-go="${V.H}/since:${n - 1}" aria-label="The change before">${ic('left', 22)}</a>` : ''}<a class="btn sq" data-do="again" aria-label="Play it again">${ic('play', 20)}</a><a class="btn" data-go="${openGo(m, e.id, V.H)}">Open</a>${n < ev.length - 1 ? `<a class="btn pri" data-go="${V.H}/since:${n + 1}">Next</a>` : '<a class="btn pri" data-do="looked">Done</a>'}</footer></div>`;
+  const round9 = {
+    sheets: [
+      { id: 'head', kind: 'web', nm: 'A conversation’s header, on the web', live: true, h: 262,
+        revs: ['as first drawn, with 2 meters', 'Building 4 meters: cpu, memory, disk and net. Pin 1 changed its words.'],
+        regions: rev => [
+          ['title', 20, 16, 566, 44, `${dot()}${lab('Mars')}${val('Android bugs and the host fleet')}`, { same: true }],
+          ['title.context', 592, 16, 178, 44, `${lab('context')}${blk(6)}${val('61%')}`, { gone: 'moves into the account band', by: [HEAD], at: 7 }],
+          ['title.buttons', 776, 16, 104, 44, `${btn('Find')}${btn('More')}`, { same: true }],
+          ['machine.host', 20, 68, 196, 42, `${lab('machine')}${val('ultraviolet')}`, { by: [HEAD], at: 5 }],
+          ...(rev > 1
+            ? [['machine.cpu', 222, 68, 160, 42, meter('cpu', 18, '8%'), { by: [HEAD], at: 5 }], ['machine.memory', 388, 68, 170, 42, meter('memory', 34, '27%'), { by: [HEAD], at: 5 }],
+              ['machine.disk', 564, 68, 152, 42, meter('disk', 40, '34%'), { by: [HEAD], at: 7 }], ['machine.net', 722, 68, 158, 42, meter('net', 12, '0.4 MB/s'), { by: [HEAD], at: 7 }]]
+            : [['machine.load', 222, 68, 160, 42, meter('load', 18, '8%'), { by: [HEAD], at: 5 }], ['machine.memory', 388, 68, 170, 42, meter('memory', 34, '27%'), { by: [HEAD], at: 5 }]]),
+          ['account.who', 20, 118, 196, 42, `${lab('account')}${dot()}${val('personal-1')}`, { by: [HEAD], at: 5 }],
+          ['account.windows', 222, 118, 336, 42, `${win('5h', 6, '62%')}${win('7d', 4, '41%')}`, { by: [HEAD], at: 7 }],
+          ['account.why', 564, 118, 92, 42, val('default'), { by: [HEAD], at: 7 }],
+          ['account.context', 662, 118, 122, 42, `${lab('context')}${val('61%')}`, { by: [HEAD], at: 7 }],
+          ['account.usage', 790, 118, 90, 42, val('4.2M tokens'), { by: [HEAD], at: 7 }],
+          ['account.price', 662, 166, 218, 30, val('$ list price'), { wont: 'list price, anywhere', check: 'checked: the words are in no captured state' }],
+          ['said', 20, 168, 600, 28, `${line(46)}${line(24)}`, { same: true }],
+        ] },
+      { id: 'phone', kind: 'phone', nm: 'A conversation’s header, on the phone', live: false, nolive: 'Nothing in this project captures a phone screen yet.', h: 296, frame: [300, 10, 300, 276],
+        regions: () => [
+          ['title', 310, 22, 280, 40, `${dot()}${lab('Mars')}${val('Android bugs and the…')}`, { same: true }],
+          ['machine', 310, 68, 280, 40, `${lab('machine')}${bar(20)}${bar(34)}`, { wont: 'the machine’s meters. The phone keeps them hidden, as today.', unck: true, check: 'unchecked: nothing captures a phone screen yet' }],
+          ['account.who', 310, 114, 280, 32, `${dot()}${val('personal-1')}${lab('default')}`, { by: [DROID], at: 9 }],
+          ['account.windows', 310, 150, 280, 32, `${win('5h', 6, '62%')}${win('7d', 4, '41%')}`, { by: [DROID], at: 9 }],
+          ['account.context', 310, 186, 280, 32, `${lab('context')}${val('61%')}${val('4.2M tokens')}`, { by: [DROID], at: 9 }],
+          ['said', 310, 226, 280, 50, `${line(70)}${line(40)}`, { same: true }],
+        ] },
+      { id: 'accounts', kind: 'web', nm: 'Inbox bands and the accounts page', live: true, h: 236, restyled: 7, restyledBy: 'The head shows machine and account',
+        regions: () => [
+          ['inbox.title', 20, 14, 270, 28, val('Inbox'), { same: true }],
+          ['inbox.band.personal', 20, 46, 270, 34, `${lab('personal')}${win('5h', 6, '62%')}`, { by: [INBOX], at: 3 }],
+          ['inbox.band.work', 20, 84, 270, 34, `${lab('work')}${val('$12.40 today')}`, { by: [INBOX], at: 3 }],
+          ['inbox.rows', 20, 124, 270, 96, `${line(80)}${line(55)}${line(72)}`, { same: true }],
+          ['page.title', 320, 14, 560, 28, val('Accounts'), { by: [INBOX], at: 3 }],
+          ['page.group.personal', 320, 46, 560, 26, `${lab('personal')}${lab('the default group')}`, { by: [INBOX], at: 3 }],
+          ['page.account.1', 320, 76, 396, 32, `${dot()}${val('personal-1')}${win('5h', 6, '62%')}${lab('default')}`, { by: [INBOX], at: 4 }],
+          ['page.account.1.pin', 722, 76, 158, 32, val('~/Personal/orrery'), { by: [INBOX, HEAD], at: [4, 7] }],
+          ['page.account.2', 320, 112, 560, 32, `${dot()}${val('personal-2')}${win('5h', 2, '18%')}`, { by: [INBOX], at: 4 }],
+          ['page.group.work', 320, 152, 560, 26, `${lab('work')}${lab('billed')}`, { by: [INBOX], at: 4 }],
+          ['page.account.3', 320, 182, 560, 32, `${dot()}${val('team-seat')}${val('$84.10 billed in 7 days')}`, { by: [INBOX], at: 4 }],
+        ] },
+      { id: 'store', kind: 'schema', nm: 'What Orrery stores about accounts', live: true, h: 300, tw: 620,
+        lines: () => [
+          ['', 'the store’s schema', { head: true }],
+          ['accounts', 'table accounts', { same: true }], ['accounts.id', '  id, name, kind', { same: true }],
+          ['accounts.seat', '  seat          subscription | billed', { by: [PINS], at: 1 }], ['accounts.group', '  group_id      → account_groups.id', { by: [PINS], at: 1 }],
+          ['groups', 'table account_groups', { by: [PINS], at: 1 }], ['groups.cols', '  id, name, default_account', { by: [PINS], at: 1 }],
+          ['pins', 'table directory_pins', { by: [PINS], at: 2 }], ['pins.cols', '  prefix, account_id, pinned_at', { by: [PINS], at: 2 }],
+          ['sessions', 'table sessions', { same: true }], ['sessions.cols', '  id, directory, host, started_at', { same: true }],
+        ] },
+      { id: 'log', kind: 'cli', nm: 'What serve logs for a request', side: true, live: true, inv: true, h: 220, tw: 700,
+        lines: () => [
+          ['', 'serve’s log, one request', { head: true }],
+          ['line', 'request dir=~/Personal/orrery model=fable-5.2', { same: true }],
+          ['line.account', '        account=personal-1 why=default', { by: [PINS], at: 2, note: 'a side effect of routing by directory' }],
+          ['line.ms', '        ms=412', { varies: true }],
+        ] },
+      { id: 'empty', kind: 'web', nm: 'The inbox with nothing in it', side: true, kept: 'empty', live: true, inv: true, h: 230,
+        regions: () => [
+          ['empty.title', 20, 14, 270, 28, val('Inbox'), { same: true }], ['empty.words', 20, 60, 270, 30, val('No conversations yet'), { same: true }],
+          ['empty.start', 20, 96, 110, 34, btn('Start one'), { gone: 'goes', by: [HEAD], at: 5 }],
+        ] },
+    ],
+    pins: [
+      { n: 1, sheet: 'head', at: [561, 68], say: 'Its own machine’s load and memory', until: 2, big: true, part: HEAD, req: 'R1', seen: 'on its own host and on another', v: [] },
+      { n: 1, sheet: 'head', at: [884, 68], say: 'Its own machine’s cpu, memory, disk and net', rev: 2, moved: 2, big: true, part: HEAD, req: 'R1', seen: 'on its own host and on another', v: [[6, 'unsure'], [7, 'holds']] },
+      { n: 2, sheet: 'head', at: [219, 118], say: 'The account it spends from, and why', big: true, part: HEAD, req: 'R2', v: [[7, 'holds']] },
+      { n: 3, sheet: 'head', at: [770, 118], say: 'The context meter moves down into the account band', part: HEAD, req: 'R2', v: [[7, 'holds']] },
+      { n: 4, sheet: 'head', at: [200, 68], say: 'A host that can’t be read shows its name and no meters, never 0%', part: HEAD, req: 'R1', v: [[5, 'fails'], [7, 'holds']] },
+      { n: 5, sheet: 'phone', at: [294, 130], say: 'The account band, in three lines', big: true, part: DROID, req: 'R4', v: [[9, 'holds']] },
+      { n: 6, sheet: 'accounts', at: [284, 49], say: 'One band for each account group', big: true, part: INBOX, req: 'R1', v: [[4, 'holds']] },
+      { n: 7, sheet: 'accounts', at: [874, 79], say: 'A pin shows on the account it points to', part: INBOX, req: 'R5', v: [[4, 'holds']] },
+      { n: 8, sheet: 'store', at: [470, 164], say: 'A directory pins to one account', big: true, part: PINS, req: 'R3', v: [[2, 'holds']] },
+      { n: 9, sheet: 'store', at: [470, 76], say: 'A billed seat is counted in dollars', part: PINS, req: 'R6', v: [[2, 'holds']] },
+    ],
+    caps: [
+      { k: 'base', say: 'Before any part', when: 'Nov 26' },
+      { k: 'batch', part: PINS, say: 'Account groups: its first batch passed', when: 'Nov 26' }, { k: 'land', part: PINS, say: 'Account groups landed', when: 'Nov 27' },
+      { k: 'batch', part: INBOX, say: 'The inbox band: its first batch passed', when: 'Dec 4', inv: true }, { k: 'land', part: INBOX, say: 'The inbox band landed', when: 'Dec 4', inv: true },
+      { k: 'batch', part: HEAD, say: 'The head: its first batch passed', when: 'Dec 5', inv: true }, { k: 'gap', part: HEAD, say: 'The head’s second batch passed. No capture was kept: it went over the size limit', when: 'Dec 5', inv: true },
+      { k: 'batch', part: HEAD, say: 'The head: its third batch passed', when: 'Dec 5', inv: true }, { k: 'land', part: HEAD, say: 'The head landed', when: 'Dec 5', inv: true },
+      { k: 'land', part: DROID, say: 'Android landed', when: 'Dec 6', inv: true },
+    ],
+    held: [{ kind: 'web', n: 38, say: 'other pages and states' }, { kind: 'cli', n: 9, say: 'command outputs' }, { kind: 'schema', n: 14, say: 'other tables' }, { kind: 'api', n: 22, say: 'other requests', inv: true },
+      { kind: 'phone', off: true, say: 'Phone screens' }, { kind: 'measure', off: true, say: 'Timings' }],
+    strayed: [{ k: 'empty', at: 5, part: HEAD, say: 'The inbox’s empty state lost its “Start one” button' }],
+    record: [['Decisions', ['A limited account shows where its work went, and asks you only when its group has no room. You, Nov 26.']],
+      ['Start order', ['Account groups first. The inbox band and Android after it. The head after the inbox band.']],
+      ['How', ['The two web parts change no server, proto or store file.', 'No new dependency.']]],
   };
 
-  // ------------------------------------------------------------------ a cluster: its name is his to change
-  // Reached by its name on the field or its head in the list. Its name and who gave it; its tint; its pieces, each
-  // with its title and description; and, for the tidy-minded, a way to add a piece to it. mode: none, "name" (he is typing a name) or "add".
-  V.cluster = (m, arg) => {
-    const [key, mode] = arg.split(':'), cl = m.clusters.find(c => c.has.has(key)), x = `${helpBtn(V.H, 'cluster:' + key, 'x')}<a class="x" data-go="${V.H}" aria-label="Close">${ic('close', 20)}</a>`;
-    const convs = cl.ids.filter(id => m.convos.some(c => c.id === id)).length, works = cl.has.size - convs, head = `<header>${swatch(cl.hue, 44)}<div><div class="kick">A cluster<span> · named by ${cl.mine ? 'you' : 'Haiku' + dag}</span></div><h3>${cl.name}</h3></div>${x}</header>`;
-    if (mode === 'name') return `<div class="about">${head}<input class="inp name" value="${esc(cl.name)}" autocomplete="off" aria-label="This cluster's name">
-      <footer class="acts">${cl.mine ? `<a class="btn" data-do="haiku:${key}">Let Haiku name it</a>` : ''}<a class="btn pri" data-go="${V.H}/cluster:${key}">Done</a></footer><div class="kbd">keyboard</div></div>`;
-    if (mode === 'add') {
-      // what can join: a conversation, which brings its designs, or an unattached design. Nearest first
-      const far = id => { const [px, py] = F.placeOf(m, id); return Math.hypot(px - cl.mid[0], py - cl.mid[1]); };
-      const others = [...m.convos.map(c => c.id), ...m.designs.filter(d => !d.conv).map(d => d.id)].filter(id => !cl.has.has(id)).sort((a, b) => far(a) - far(b)).slice(0, 6);
-      return `<div class="pad"><div class="lbl"><span>Add to ${cl.name}</span><b>nearest first</b></div>${others.map(id => { const hit = F.find(m, id); return `<a class="mrow" data-do="into:${key}:${id}"${hit.kind === 'seal' ? ` style="--h:${code(hit.c).hue}"` : ''}>${big(hit, 36)}<span><b>${F.title(pieceOf(m, id))}</b>${hit.kind === 'seal' ? `<i class="code">${code(hit.c).name}</i>` : ''}</span></a>`; }).join('')}</div>`;
-    }
-    return `<div class="about">${head}
-      ${facts([`${convs} conversation${convs === 1 ? '' : 's'}`, `${works} design${works === 1 ? '' : 's'}`, building(m, cl), cl.needs ? '<i class="asks">needs you</i>' : ''])}
-      <div class="tints">${W.CLUSTER_HUES.map((t, i) => `<button class="${t === cl.hue ? 'on' : ''}" data-do="tint:${key}:${i}" style="--c:${t}" aria-label="Tint ${i + 1}">${swatch(t, 30)}</button>`).join('')}</div>
-      <div class="tells">${groupRows(m, cl)}</div>
-      <footer class="acts stick"><a class="btn pri" data-go="${V.H}/cluster:${key}:name">${ic('pen', 18)}Rename</a><a class="btn" data-go="${V.H}/cluster:${key}:add">${ic('plus', 18)}Add a piece</a></footer></div>`;
-  };
-  // ------------------------------------------------------------------ reorganize: a suggestion, never a move
-  // Each suggested cluster is a row with its own switch. The field above draws exactly what the switched-on rows
-  // would do: where each piece would stand, a line from where it stands now, and the borders and names that would
-  // result. sug: every suggestion; on: the ids switched on; plan: what those would make.
-  V.reorg = (m, sug, on, plan) => {
-    const moved = p => Object.keys(p.moves).map(id => { const hit = F.find(m, id); return hit.kind === 'seal' ? code(hit.c).name : hit.d.nm; }).join(', ').replace(/, ([^,]*)$/, ' and $1'), n = sug.filter(p => on.has(p.id)).length;
-    if (!sug.length) return `<div class="pad"><div class="lbl"><span>Haiku has nothing to suggest${dag}</span></div><p class="says">These ${m.clusters.length} clusters already hold together.</p><footer class="acts"><a class="btn pri" data-go="${V.H}">Done</a></footer></div>`;
-    return `<div class="pad"><div class="lbl"><span>Haiku suggests${dag}</span><b>${Object.keys(plan.at).length} pieces would move</b></div>
-      ${sug.map(p => `<div class="rrow${on.has(p.id) ? ' on' : ''}" style="--c:${p.hue}"><button class="tog" data-do="pick2:${p.id}" aria-pressed="${on.has(p.id)}" aria-label="${p.name}: ${on.has(p.id) ? 'leave it out' : 'take it'}">${on.has(p.id) ? ic('check', 20, 2.6) : ''}</button><a data-do="look:${p.id}">${swatch(p.hue)}<span><b>${p.name}</b><i>${p.why} Moves ${moved(p)}.</i></span></a></div>`).join('')}
-      <footer class="acts stick"><a class="btn" data-go="${V.H}">Not now</a>${n ? `<a class="btn pri" data-do="reorganize">Accept ${n === sug.length ? (n > 1 ? `both` : 'it') : `${n} of ${sug.length}`}</a>` : '<span class="btn off">Accept none</span>'}</footer></div>`;
-  };
-  // The real name, as it was given: one press away, under the description.
-  const named = real => `<p class="named"><span>Named</span> ${real}</p>`;
-  const facts = rows => `<div class="facts">${rows.filter(Boolean).map(r => `<span>${r}</span>`).join('')}</div>`;
-
-  // ------------------------------------------------------------------ a picture of the future: a parchment plate
-  // Sepia ink on a light page, pinned at a tilt under a wax seal. Nothing live in this product is light, inked or
-  // tilted. The drawings are the desk's; the phone shows a before-and-after one half at a time, and flips it.
-  const PEN = 'fill="none" stroke="#3b2a1a" stroke-linecap="round" stroke-linejoin="round"', INK = PEN + ' stroke-width="1.6"';
-  const inkPart = (name, cx, cy, s) => `<g ${PEN} transform="translate(${cx - s / 2} ${cy - s / 2}) scale(${s / 48})" stroke-width="${(1.6 * 48) / s}">${A.PART[name]}</g>`;
-  const hand = (x, y, t, cls = '') => `<text class="hand ${cls}" x="${x}" y="${y}">${t}</text>`;
-  function plateBehaviour() {
-    const half = (x, lines, words) => [0, 1, 2].map(i => inkPart('flask', x + 62, 64 + i * 50, 30) + hand(x + 42, 69 + i * 50, 'epic ' + 'ABC'[i], 'end') + inkPart('towerO', x + 192, 64 + i * 50, 34)).join('') + inkPart('moon', x + 192, 67, 12) + lines + hand(x + 115, 212, words[0], 'mid') + hand(x + 115, 230, words[1], 'mid');
-    return `<svg class="ink" viewBox="0 0 460 244">`
-      + half(0, `<path ${INK} d="M78 64h92M78 114h30V74M78 164h44V74"/><path class="rub" d="M138 54l16 20M154 54l-16 20"/>${hand(224, 36, 'a host that fell behind', 'end')}`, ['one pass visits every epic,', 'so all three stop at the silent host'])
-      + half(230, `<path ${INK} d="M308 64h36"/>${inkPart('hourglass', 354, 64, 16)}<path ${INK} stroke-dasharray="3 4" d="M366 64h34"/><path ${INK} d="M308 114h92M391 107l9 7-9 7M308 164h92M391 157l9 7-9 7"/>`, ['only epic A waits, and it wakes', 'when its host answers']) + '</svg>';
-  }
-  // Work with an interface: the page it will draw, in ink, exactly as the contract has it (the desk's drawing).
-  function plateHead() {
-    const rect = (x, y, w, h) => `<rect ${INK} x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>`;
-    const meter = (x, y, lab) => `${hand(x, y, lab)}<path ${INK} d="M${x} ${y + 9}h44"/><path ${PEN} stroke-width="4" d="M${x} ${y + 9}h${lab.length * 4}"/>`;
-    return `<svg class="ink" viewBox="0 0 460 292">` + rect(10, 30, 440, 232) + `<path ${INK} d="M10 66h440M10 152h440"/>`
-      + hand(24, 53, 'title') + `<path ${PEN} stroke-width="3" d="M62 49h170"/>`
-      + hand(24, 92, 'machine') + rect(24, 104, 104, 28) + hand(76, 123, 'vermissian', 'mid') + meter(148, 114, 'load') + meter(206, 114, 'memory')
-      + hand(24, 178, 'account') + `<circle ${INK} cx="31" cy="204" r="6"/>` + rect(44, 190, 172, 28) + hand(130, 209, 'the account · its group', 'mid') + rect(392, 190, 48, 28) + hand(416, 209, 'pin', 'mid')
-      + meter(24, 240, '5h') + meter(88, 240, '7d') + meter(152, 240, 'Fable')
-      + `<path ${INK} d="M416 218v56"/>` + hand(450, 287, 'press: pin the directory', 'end') + '</svg>';
-  }
-  // proposed: the contract is one he is offered, not one he has accepted.
-  const plate = (kind, proposed) => `<figure class="plate${kind === 'head' ? '' : ' flips'}"><figcaption><b>A picture of the future</b><span>not built yet · from the contract you ${proposed ? 'are offered' : 'accepted'}</span></figcaption>`
-    + (kind === 'head' ? plateHead() : `<div class="flipwin"><div class="flipper then">${plateBehaviour()}</div></div><div class="flipkeys"><button data-do="flip:now">Today</button><button class="on" data-do="flip:then">When this lands</button></div>`)
-    + '<div class="waxseal"><span>not<br>built<br>yet</span></div></figure>';
-  const PICT = {
-    three: 'towerO@13,27,22 cross@13,8,8 towerO@35,27,22 cross@35,8,8 towerO@57,27,22 cross@57,8,8 flask@85,26,22 arrowR@85,6,12',
-    update: 'towerO@24,25,40 arrowDown@24,28,16 flask@70,26,26 cross@70,27,32', decline: 'scrollO@22,24,34 cross@23,23,11 arrowsLR@70,24,30',
-    version: 'link@22,24,34 arrowR@48,24,14 link@74,24,34 spark@88,8,11', doc: 'book@48,24,42',
-    meters: 'towerO@22,25,36 marks4@66,25,34', acct: 'coin@20,24,34 dots3@66,24,34', fallback: 'coin@18,24,30 cross@18,24,13 arrowR@48,24,15 coin@78,24,30',
-    pinundo: 'pin@26,23,36 ouroboros@68,24,32', noread: 'towerO@28,25,38 moon@28,29,13 cross@70,24,18', money: 'coin@24,24,34 tag@72,24,32 cross@72,24,38',
-  };
-
-  // ------------------------------------------------------------------ a card: a part or a design, as a full-screen sheet
-  // One tap opens it, from the field, a row or a chip. Its title, its description where one was written, and its
-  // real name where that differs. A part being built then says what is being done to it now. Then what is next,
-  // what would bring it to him, the contract in plain sentences, the why, the picture of the future and how he
-  // will know.
-  // The foot of a card: Ask about this, which opens its conversation with this piece on the composer's about line;
-  // the way back to where the piece stands in the field; and more. begin: on a proposal, the press that begins it;
-  // asking is then the quieter of the two.
-  const cardFoot = (c, id, base, first = '', more = '', begin = '') => `<footer class="acts stick">${c ? `<a class="btn${begin ? '' : ' pri'}" data-go="conv:${c.id}:${id}">Ask about this</a>` : first}${begin || (base === V.H ? `<a class="btn sq" data-go="${V.H}/at:${id}" aria-label="Show it on the field">${ic('spot', 22)}</a>${more}` : '')}</footer>`;
-  // The engine's stages, in the order a part passes through them, and which roles work in each (the desk's).
-  const STAGES = [['Plan', ['planner']], ['Build', ['implementer']], ['Gates', ['gate', 'integrate']], ['Judge', ['judge']], ['Review', ['reviewer']], ['Release', ['release']]];
-  // What is being done to a part right now: the step in plain words, who is doing it and where, the stage it is
-  // in, and how far along. The engine's own record (planner turns, tasks) is one press down. A stalled part says
-  // who was told, and offers the one thing he could do about it.
-  const nowBlock = (p, w, c) => {
-    const at = STAGES.findIndex(st => st[1].includes(p.holder)), lost = F.orphan(p), state = i => (i < p.tasks[0] ? 'done' : i === p.tasks[0] ? 'building' : 'waiting');
-    const rec = w.turns ? `<details class="eng"><summary><b>The engine’s record</b><span>${w.turns.length} planner turns · ${w.tasks.length} tasks</span></summary>
-      <ol>${w.turns.map(t => `<li><b>turn ${t[0]}</b><span>${t[2]}</span><i>${t[1]}</i></li>`).join('')}</ol>
-      <ol>${w.tasks.map((t, i) => `<li class="${state(i)}"><b>T${i + 1}</b><span>${t}</span><i>${state(i)}</i></li>`).join('')}</ol></details>` : '';
-    return `<section class="nowb${lost ? ' stalled' : ''}" style="--warm:${F.warmth(p)}"><div class="lbl">Now</div><b class="step">${F.stepOf(p)}</b><div class="who">${F.whoOf(p)}${c && !lost ? ` · ${code(c).name} steers it` : ''}</div>
-      <div class="stages">${STAGES.map((st, i) => `<span class="${i < at ? 'done' : i === at ? 'on' : ''}">${st[0]}</span>`).join('')}</div>${bars(p)}${hostBand(p.host)}${rec}
-      ${lost ? `<div class="hand"><span>${c ? `${code(c).name} was told.${dag}` : ''}</span><a class="btn" data-do="hand:${p.id}">Hand it to the planner</a></div>` : ''}</section>`;
-  };
-  // Where a card is among its design and that design's parts, in start order: a sideways swipe steps along them.
-  const steps = (d, id) => { const ring = [d, ...F.standing(d)]; return ring.length > 1 ? `<div class="dots">${ring.map(q => `<i class="${q.id === id ? 'on' : ''}"></i>`).join('')}</div>` : ''; };
-  // A design's own tree, as it stands in the field: the plate and its parts on their rods.
-  const tree = d => {
-    // the room the tree takes: the plate, and each part with its title and state under it. Its words are sized for
-    // the glass at the scale the tree is drawn (--k), as the field's are
-    const pts = [[-70, -66], [70, 66], ...d.parts.flatMap(p => { const [x, y] = F.px(p.rel); return [[x - 78, y - 30], [x + 78, y + 112]]; })], xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-    const one = F.draw({ convos: [], designs: [{ ...d, at: [0, 0] }] }, { bare: true });
-    const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0, k = Math.min(1, (V.W - 40) / w);
-    return `<div class="tree" style="height:${(h * k).toFixed(0)}px"><div class="treein" style="width:${w.toFixed(0)}px;height:${h.toFixed(0)}px;transform:scale(${k.toFixed(3)});--k:${k.toFixed(3)}"><svg width="${w.toFixed(0)}" height="${h.toFixed(0)}" viewBox="${x0.toFixed(0)} ${y0.toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}">${one.pieces}</svg><div class="names" style="left:${(-x0).toFixed(0)}px;top:${(-y0).toFixed(0)}px">${one.names}</div></div></div>`;
-  };
-  // A part's row: its full title, never cut, over what its state needs said. One being built says what is being
-  // done to it, then who is doing it and how far along it is.
-  const partRow = (p, base) => `<a class="pr st-${p.st}${F.orphan(p) ? ' stalled' : ''}" data-go="${base}/card:${p.id}" style="--warm:${F.warmth(p)}">${miniAtom(p, 32)}<span><b>${p.nm}</b><i${p.st === 'quick' ? ' class="live"' : ''}>${partSays(p)}</i>${p.st === 'quick' ? `<i>${F.whoOf(p)} · ${F.progOf(p)}</i>` : ''}</span></a>`;
-  const askLine = (need, base) => `<a class="askline" data-go="${base}/ask:${need.key}">${ic('right', 16, 2.4)}<span><b>It needs you: ${need.q}${dag}</b> Answer</span></a>`;
-  // A calm line that leads somewhere: to a proposal that is ready, or back to an answer he gave.
-  const calmLine = (go, b, rest) => `<a class="calmline" data-go="${go}">${ic('right', 16, 2.4)}<span><b>${b}</b> ${rest}</span></a>`;
-  // The conversation that steers a design or a part, at the top of its card: its seal, code, state and title, as
-  // one button that opens it, with nothing in its composer. A card that stands over a conversation matches it or
-  // does not, as the desk's two panes do: over its own, the row is lit in that conversation's colour, carries the
-  // desk's mark and says the conversation is underneath; over another, the row is plain and offers to open its own
-  // in that one's place. A design that has none offers to start one.
-  // (the words are the desk's)
-  const steers = (c, id, base) => {
-    const match = c && base.split(':')[1] === c.id, other = c && base !== V.H && !match;
-    return c ? `<a class="conn${match ? ' match' : other ? ' other' : ''}" data-go="${match ? base : 'conv:' + c.id}" style="--h:${code(c).hue}">${A.sealSVG(c.code, 40)}<span><u>Steered by</u><b>${code(c).name}</b><i${c.asks ? ' class="asks"' : ''}>${says(c)}</i><em>${c.title}</em></span>${match ? `<s class="mk">${ic('link', 14, 2.2)}open underneath</s>` : `<s>${other ? `Open ${code(c).name} instead` : 'Open'}${ic('right', 16)}</s>`}</a>`
-      : `<a class="conn none" data-do="pluck:${id}">${ic('plus', 22)}<span><u>No conversation steers it</u><em>Start a conversation about this</em></span>${ic('right', 16)}</a>`;
-  };
-  V.card = (m, id, base) => {
-    const hit = F.find(m, id), c = hit.c, x = `${helpBtn(base, 'card:' + id, 'x')}<a class="x" data-go="${base}" aria-label="Close">${ic('close', 20)}</a>`;
-    const cl = m.clusters.find(q => q.has.has(hit.d.id)), inCl = cl ? ` · in <u style="color:${cl.hue}">${cl.name}</u>` : '', real = x => (x.real && x.real !== x.nm && x.real !== x.why ? named(x.real) : '');
-    if (hit.kind === 'design') {
-      const d = hit.d, order = [...d.parts].sort((a, b) => a.tier - b.tier || a.rel[1] - b.rel[1]), offer = F.ready({ designs: [d] }).length, pic = order.map(p => W.WORK[p.id]).find(w => w && w.plate);
-      // a proposal's card is short and bold: its title, the picture of what will be built, its sentence, then each
-      // part as a number, its title and a few plain criteria, in start order, and the one press that begins all of it
-      const get = (p, i) => `<a class="get" data-go="${base}/card:${p.id}"><u>${i + 1}</u>${miniAtom(p, 34)}<span><b>${p.nm}</b><ul>${W.ACCEPT.card[p.id].map(t => `<li>${t}</li>`).join('')}</ul></span></a>`;
-      const head = `<header>${miniDesign(d, 64)}<div><div class="kick st-${F.stateOf(d)}">${designKind(d)}${d.inv ? dag : ''}<span>${offer ? '' : inCl}</span></div><div class="stand">${designStand(d)}</div></div>${x}</header>${steers(c, id, base)}${steps(d, id)}<h2>${d.nm}</h2>`, why = d.why ? `<p class="sub">${d.why}</p>` : '';
-      const body = offer ? `${pic ? plate(pic.plate, true) : ''}${why}<h4>What gets built<span>${order.length} parts, in start order</span></h4><div class="gets">${order.map(get).join('')}</div>`
-        : `${why}${real(d)}` + (d.parts.length ? `<h4>Its parts, in start order</h4>${tree(d)}<div class="prs">${order.map(p => partRow(p, base)).join('')}</div>` : '');
-      return `<div class="card">${head}
-        ${body}
-        ${cardFoot(c, id, base, `<a class="btn pri" data-do="pluck:${id}">Start a conversation</a>`, `<a class="btn sq" data-go="${V.H}/menu:${id}" aria-label="Move or tie">${ic('more', 22, 3.4)}</a>`, offer ? `<a class="btn pri two" data-do="begin:${id}"><b>Let’s begin</b><i>starts all ${order.length}, in start order</i></a>` : '')}</div>`;
-    }
-    const { d, p } = hit, w = W.WORK[id] || {}, need = m.needs.find(q => q.part === id), live = p.st === 'quick', gets = p.st === 'mould' && W.ACCEPT.card[id];
-    const next = !live ? [] : p.holder === 'release' ? [['What is next', 'It lands when the release is tagged.']] : [['What is next', w.next], ['What would bring it to you', w.brings && w.brings + (w.bringsInv ? dag : '')]].filter(r => r[1]);
-    const answered = !need && id in m.answered && V.askOf(m, id).choices[m.answered[id]];
-    return `<div class="card"><header>${big(hit, 64)}<div><div class="kick st-${p.st}">${F.orphan(p) ? `Stalled${dag}` : stKick[p.st]}${p.inv ? dag : ''}<span> · part of ${d.nm}${inCl}</span></div>${standOf(p) ? `<div class="stand">${standOf(p)}</div>` : ''}</div>${x}</header>${steers(c, id, base)}${steps(d, id)}
-      <h2>${p.nm}</h2>${p.why ? `<p class="sub">${p.why}</p>` : ''}${real(p)}
-      ${need ? askLine(need, base) : answered ? calmLine(`${base}/ask:${id}`, `You answered: ${answered.act}.`, answered.final ? 'See it' : 'See it, or undo') : ''}${live ? nowBlock(p, w, c) : ''}
-      ${next.length ? `<dl>${next.map(r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`).join('')}</dl>` : ''}
-      ${gets ? `<h4>What gets built</h4><ul class="crit">${gets.map(t => `<li>${t}</li>`).join('')}</ul>${w.plate ? plate(w.plate, true) : ''}` : ''}
-      ${w.says ? `<h4>The contract</h4>${w.says.filter(t => t !== p.why).map(t => `<p>${t}</p>`).join('')}<div class="why"><span>why</span>${w.why}</div>${gets ? '' : plate(w.plate)}
-      <h4>How you will know<span>${w.proofs.length} requirements</span></h4><div class="pr2">${w.proofs.map((q, i) => `<div class="pf"><span class="num">R${i + 1}</span><svg class="pict" width="96" height="48" viewBox="0 0 96 48" style="--w:1.6"><g class="sgk">${A.sigil(PICT[q.pic])}</g></svg><p>${q.say}</p><span class="pst">${ic('knot', 12)}not proven yet</span></div>`).join('')}</div>`
-    : gets ? '' : `<p class="quiet wf">This wireframe shows the full contract for two parts: ${Object.keys(W.WORK).map(q => `“${F.partOf(m, q).p.nm}”`).join(' and ')}.</p>`}
-      ${cardFoot(c, id, base)}</div>`;
+  // ---- hosts push their state (real; landed Dec 1). No interface of its own: its blueprints are who calls
+  // whom, a fault, a request, command output, a unit file and a code shape.
+  const RST = 'host-restart-interrupts', PROTO = 'host-protocol', PANE = 'host-pane-work', ENG = 'host-engine-work', OWEB = 'hosts-offline-web', ODROID = 'hosts-offline-android';
+  const hosts = {
+    sheets: [
+      { id: 'calls', kind: 'seq', nm: 'Who calls whom, to run work on a host', live: true, h: 330, step: 25, lanes: ['Panes', 'The engine', 'The host’s inbox', 'The host'],
+        calls: () => [
+          ['old.pane', 0, 3, 'send keys to a pane', { gone: 'goes', by: [PANE], at: 4 }],
+          ['old.ping', 1, 3, 'ping, every 5 s', { gone: 'goes', by: [ENG], at: 7 }],
+          ['old.run', 1, 3, 'run this step', { gone: 'goes', by: [ENG], at: 8 }],
+          ['report', 3, 2, 'report: my sessions and status', { by: [PROTO], at: 2 }],
+          ['take', 3, 2, 'take my work', { by: [PROTO], at: 2 }],
+          ['leave.pane', 0, 2, 'leave: send to a pane', { by: [PANE], at: 4 }],
+          ['leave.step', 1, 2, 'leave: launch, say, stop, git, files, gates', { by: [ENG], at: 7 }],
+          ['link', 3, 1, 'dial the session’s link', { by: [ENG], at: 8 }],
+          ['result', 3, 2, 'result', { by: [PROTO, ENG], at: [3, 8] }],
+          ['wont.link', 1, 3, '', { wont: 'a session link the controller dials', check: 'checked: not seen in the 4 captured runs' }],
+        ] },
+      { id: 'quiet', kind: 'fault', nm: 'A host goes quiet, then comes back', live: true, ghost: 'drawn', h: 240, cols: 6, lanes: ['The fault', 'ultraviolet', 'The controller', 'A step on it', 'Every other epic'],
+        beats: () => [
+          ['fault.stop', 0, 2, 3, 'stops answering', { same: true }], ['fault.back', 0, 5, 1, 'answers again', { same: true }],
+          ['host.reports', 1, 0, 2, 'reports every few seconds', { by: [PROTO], at: 2 }], ['host.return', 1, 5, 1, 'reports', { by: [PROTO], at: 2 }],
+          ['ctl.heard', 2, 0, 2, 'heard 4 s ago', { by: [PROTO], at: 3 }], ['ctl.quiet', 2, 2, 1, '60 s unheard: quiet', { by: [ENG], at: 7 }],
+          ['ctl.refuse', 2, 3, 2, 'refuses work for it: “last heard 14:02”', { by: [ENG], at: 7 }], ['ctl.return', 2, 5, 1, 'its return', { by: [ENG], at: 8 }],
+          ['step.run', 3, 0, 2, 'running', { same: true }], ['step.cut', 3, 2, 3, 'interrupted, not failed', { by: [RST], at: 1 }], ['step.resume', 3, 5, 1, 'picks up again', { by: [RST], at: 1 }],
+          ['rest.frozen', 4, 2, 3, 'frozen: the engine waits on the host', { gone: 'goes', by: [PROTO], at: 3, drawn: true }], ['rest.moves', 4, 0, 6, 'keeps moving', { by: [PROTO], at: 3 }],
+        ] },
+      { id: 'take', kind: 'api', nm: 'A host takes its work', live: true, inv: true, h: 262, tw: 640,
+        lines: () => [
+          ['', 'the request', { head: true }],
+          ['req', 'POST /orrery.fleet.v1.Fleet/Take', { by: [PROTO], at: 2 }], ['req.body', '{ "host": "ultraviolet", "after": 418 }', { by: [PROTO], at: 2 }],
+          ['', 'the answer', { head: true }],
+          ['work', '{ "work": [', { by: [PROTO], at: 2 }],
+          ['work.pane', '    { "id": 419, "kind": "PANE_SEND", "pane": "%12" },', { by: [PANE], at: 4 }],
+          ['work.step', '    { "id": 420, "kind": "STEP_LAUNCH", "step": "7b6a…" },', { by: [ENG], at: 7 }],
+          ['work.attach', '    { "id": 421, "kind": "ATTACH", "dial": "holder" } ],', { by: [ENG], at: 8 }],
+          ['protocol', '  "protocol": 1 }', { by: [PANE, ENG], at: [4, 7], merged: true }],
+        ] },
+      { id: 'pools', kind: 'cli', nm: 'What “orrery pools” prints', live: true, h: 240, tw: 700,
+        lines: () => [
+          ['', '$ orrery pools', { head: true }],
+          ['gate', 'gate on vermissian (cap 64)', { same: true }],
+          ['gate.heard', '  heard 4 s ago', { by: [ENG], at: 7 }],
+          ['gate.1', '  gate-1   admitted   granted … just check-changed 1m', { varies: true }],
+          ['gate.2', '  gate-2   awake      free', { same: true }],
+          ['gnomon', 'gate on gnomon (cap 16)', { same: true }],
+          ['gnomon.ping', '  unreachable: ping timed out', { gone: 'goes', by: [ENG], at: 7 }],
+          ['gnomon.quiet', '  quiet since 14:02 · 3 waiting in its inbox', { by: [ENG], at: 7 }],
+        ] },
+      { id: 'unit', kind: 'config', nm: 'The unit that starts a host', live: true, h: 240, tw: 640,
+        lines: () => [
+          ['', 'nix/home-manager.nix · orrery-node', { head: true }],
+          ['exec', 'ExecStart = orrery node \\', { same: true }], ['controller', '    --controller ultraviolet \\', { same: true }],
+          ['relay', '    --relay ultraviolet:7716 \\', { same: true }], ['secret', '    --secret-file /run/secrets/fleet', { same: true }],
+          ['listen', '    --listen 0.0.0.0:7717', { gone: 'goes', by: [ENG], at: 8 }],
+          ['listen.kept', '    --listen, taken and ignored', { wont: 'a flag kept for old units', check: 'checked: the word is in none of the 4 captured states' }],
+        ] },
+      { id: 'node', kind: 'code', nm: 'What the node and fleet packages offer', live: true, inv: true, h: 290, tw: 660,
+        lines: () => [
+          ['', 'package node', { head: true }],
+          ['ping', 'func (c *Client) Ping(ctx) error', { gone: 'goes', by: [ENG], at: 7 }], ['reach', 'func (c *Client) Reach(host string) bool', { gone: 'goes', by: [ENG], at: 7 }],
+          ['listen', 'func (a *Agent) Listen(addr string) error', { gone: 'goes', by: [ENG], at: 8 }], ['run', 'func (a *Agent) Run(ctx) error', { same: true }],
+          ['', 'package fleet', { head: true }],
+          ['work', 'type Work struct { ID uint64; Kind Kind }', { by: [PROTO], at: 2 }], ['leave', 'func (i *Inbox) Leave(host string, w Work) error', { by: [PROTO], at: 2 }],
+          ['take', 'func (i *Inbox) Take(host string, after uint64) []Work', { by: [PROTO], at: 3 }], ['heard', 'func (i *Inbox) Heard(host string) (time.Time, bool)', { by: [ENG], at: 7 }],
+        ] },
+      { id: 'tree', kind: 'tui', nm: 'The pane tree, with a quiet host', live: false, inv: true, nolive: 'The one terminal tape here shows no hosts.', h: 164, tw: 560,
+        lines: () => [
+          ['', 'orrery tree', { head: true }],
+          ['uv', '▾ ultraviolet            heard 4 s ago', { by: [OWEB], at: 5 }], ['uv.1', '    orrery · Mars          working', { same: true }],
+          ['gn', '▾ gnomon                 quiet since 14:02', { by: [OWEB], at: 5 }], ['gn.1', '    hookshot · Vulcan      3 waiting', { by: [OWEB], at: 5 }],
+        ] },
+    ],
+    pins: [
+      { n: 1, sheet: 'calls', at: [836, 240], say: 'Nothing on the controller calls a host', big: true, part: ENG, req: 'R3', seen: 'by a scan of every package', v: [[9, 'holds']] },
+      { n: 2, sheet: 'calls', at: [300, 240], say: 'A host that accepts no connection runs a step end to end', big: true, part: ENG, req: 'R1', v: [[8, 'unsure'], [9, 'holds']] },
+      { n: 3, sheet: 'calls', at: [808, 147], say: 'A host reports, and takes its own work', part: PROTO, req: 'R2', v: [[3, 'holds']] },
+      { n: 4, sheet: 'quiet', at: [500, 108], say: 'Unheard for 60 s is quiet', big: true, part: ENG, req: 'R2', v: [[9, 'holds']] },
+      { n: 5, sheet: 'quiet', at: [740, 108], say: 'Refused work says when the host was last heard', part: ENG, req: 'R2', v: [[9, 'holds']] },
+      { n: 6, sheet: 'quiet', at: [884, 196], say: 'Nothing else waits on a quiet host', big: true, part: PROTO, req: 'R4', v: [[3, 'holds']] },
+      { n: 7, sheet: 'unit', at: [330, 134], say: 'The unit passes no --listen', big: true, part: ENG, req: 'R3', v: [[9, 'holds']] },
+      { n: 8, sheet: 'pools', at: [430, 172], say: 'A quiet host says since when, and what waits', big: true, part: ENG, req: 'R2', v: [[9, 'holds']] },
+      { n: 9, sheet: 'take', at: [520, 170], say: 'Engine work rides the same inbox as pane work', big: true, part: ENG, req: 'R1', v: [[9, 'holds']] },
+      { n: 10, sheet: 'node', at: [470, 60], say: 'Ping, Reach and Listen are gone', big: true, part: ENG, req: 'R3', v: [[9, 'holds']] },
+    ],
+    caps: [
+      { k: 'base', say: 'Before any part', when: 'Nov 28' },
+      { k: 'land', part: RST, say: 'Restarts interrupt, landed as v0.86.253', when: 'Nov 29' },
+      { k: 'batch', part: PROTO, say: 'One protocol: a batch passed', when: 'Nov 30', inv: true }, { k: 'land', part: PROTO, say: 'One protocol landed as v0.86.262', when: 'Nov 30' },
+      { k: 'land', part: PANE, say: 'Pane calls landed as v0.86.271', when: 'Dec 1' }, { k: 'land', part: OWEB, say: 'The web’s last-heard landed as v0.86.272', when: 'Dec 1' },
+      { k: 'land', part: ODROID, say: 'Android’s last-heard landed as v0.86.274', when: 'Dec 1' },
+      { k: 'batch', part: ENG, say: 'Engine work: its first batch passed', when: 'Dec 1', inv: true }, { k: 'recut', part: ENG, say: 'Engine work: recaptured with a new command. Earlier steps don’t compare', when: 'Dec 1', inv: true },
+      { k: 'land', part: ENG, say: 'Engine work landed as v0.86.276', when: 'Dec 1' },
+    ],
+    held: [{ kind: 'cli', n: 11, say: 'other command outputs' }, { kind: 'api', n: 31, say: 'other requests', inv: true }, { kind: 'web', n: 52, say: 'pages and states' }, { kind: 'config', n: 6, say: 'other unit and config files' },
+      { kind: 'measure', off: true, say: 'How long a step takes to start' }],
+    record: [['Decisions', ['--listen leaves the agent and Orrery’s own unit together, so the pin carries both. You, Nov 28: “Sure, sounds good on your recommendation.”']],
+      ['Start order', ['Restarts interrupt first. One protocol after it. Pane calls after that; then engine work and both last-heard parts.']],
+      ['How', ['Engine packages keep calling the same four host interfaces.', 'Tests use fake hosts, a fake relay and a fake clock.']]],
   };
 
-  // ------------------------------------------------------------------ the Ask: the difference, the choices as actions, the recommendation last
-  // done: the choice he made, when he has made one. The sheet then says what happens now and, where it can be put
-  // back, offers Undo. What needs him is an act that may not be undoable; each choice says which.
-  V.ask = (m, key, base, done) => {
-    const a = V.askOf(m, key), c = m.convos.find(x => x.id === a.conv), k = code(c), { p } = F.partOf(m, key);
-    const head = `<header style="--h:${k.hue}">${A.sealSVG(c.code, 30)}<span>Asked by <em>${k.name}</em> · ${p.nm}</span></header>`;
-    if (done !== undefined) {
-      const ch = a.choices[done];
-      return `<div class="ask done">${head}<h3>${ic('check', 22, 2.6)}${ch.act}</h3><p class="nowline">${ch.done}</p><p class="undoline">${ch.undo}</p>
-        <footer class="acts">${ch.final ? '' : `<a class="btn" data-do="unanswer:${key}">${ic('undo', 18)}Undo</a>`}<a class="btn pri" data-go="${base}">Done</a></footer></div>`;
-    }
-    return `<div class="ask">${head}<h3>${a.q}${dag}</h3>
-      <div class="diff"><div><span>${a.a.when}</span><b>${a.a.what}</b></div><div><span>${a.b.when}</span><b>${a.b.what}</b></div></div>
-      <div class="choices">${a.choices.map((ch, i) => `<button class="choice" data-do="answer:${key}:${i}"><b>${ch.act}</b><span class="then">${ch.then}</span><span class="cost">${ch.undo}</span></button>`).join('')}</div>
-      <p class="rec"><b>${a.rec[0]}</b> ${a.rec[1]}</p></div>`;
-  };
-  // What the sheet says once he has begun a proposal: what is being built now, and how to put it back.
-  V.begun = (m, id, base) => {
-    const { d, c } = F.find(m, id), k = code(c), quick = d.parts.filter(p => p.st === 'quick');
-    return `<div class="ask done"><header style="--h:${k.hue}">${A.sealSVG(c.code, 30)}<span><em>${k.name}</em> · ${d.nm}</span></header><h3>${ic('check', 22, 2.6)}Begun</h3>
-      <p class="nowline">${quick.map(p => `“${p.nm}”`).join(' and ')} ${quick.length > 1 ? 'are' : 'is'} building now, and the rest start in order.</p><p class="undoline">Undo until a part lands.</p>
-      <footer class="acts"><a class="btn" data-do="unbegin:${id}">${ic('undo', 18)}Undo</a><a class="btn pri" data-go="${base}">Done</a></footer></div>`;
-  };
-
-  // ------------------------------------------------------------------ a conversation, full screen
-  // Its colour, its code, its full title and its description never leave the head. Straight under them, what it
-  // steers, as live pieces: each design, and each part that has not landed, as it stands now and one press from its card. A part
-  // being built says there what the work on it is doing. It speaks in the same pieces: a reply names work as chips,
-  // then says a few sentences.
-  // (a design with a part being built, or one that needs him, comes first; the rest in the order they stand)
-  const astir = d => d.parts.some(p => p.st === 'quick' || p.st === 'wait');
-  const lineageIds = (m, cid) => m.designs.filter(d => d.conv === cid).sort((a, b) => astir(b) - astir(a) || F.px(a.at)[0] - F.px(b.at)[0]).flatMap(d => [d.id, ...F.standing(d).filter(p => p.st !== 'gold').map(p => p.id)]);
-  // Markdown, as a reply writes it (the desk's reader): paragraphs, headings, lists, tables, bold, emphasis and
-  // inline code. A piece named {id} is drawn as that piece. A table is the width of the page, and its cells wrap.
-  const inline = (m, t) => fill(m, esc(t)).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  const md = (m, text) => text.split(/\n\n+/).map(block => {
-    const lines = block.split('\n'), out = [];
-    for (let i = 0; i < lines.length;) {
-      const l = lines[i], run = re => { const got = []; while (i < lines.length && re.test(lines[i])) got.push(lines[i++]); return got; };
-      if (/^#+ /.test(l)) { out.push(`<h5>${inline(m, l.replace(/^#+ /, ''))}</h5>`); i++; }
-      else if (/^\|/.test(l)) { const rows = run(/^\|/).filter(r => !/^\|[-| ]+\|$/.test(r)).map(r => r.split('|').slice(1, -1)); out.push(`<table>${rows.map((r, n) => `<tr>${r.map(c => `<t${n ? 'd' : 'h'}>${inline(m, c.trim())}</t${n ? 'd' : 'h'}>`).join('')}</tr>`).join('')}</table>`); }
-      else if (/^- /.test(l)) out.push(`<ul>${run(/^- /).map(r => `<li>${inline(m, r.slice(2))}</li>`).join('')}</ul>`);
-      else if (/^\d+\. /.test(l)) out.push(`<ol>${run(/^\d+\. /).map(r => `<li>${inline(m, r.replace(/^\d+\. /, ''))}</li>`).join('')}</ol>`);
-      else out.push(`<p>${inline(m, run(/^(?!#+ |\||- |\d+\. )/).join(' '))}</p>`);
-    }
-    return out.join('');
-  }).join('');
-  // Code, in the system's syntax colours: comments, strings, numbers, keywords, calls and types.
-  const KEYS = new Set('func return if else for range switch case default package import var const type struct interface nil true false defer go map chan break continue'.split(' '));
-  const syntax = t => esc(t).replace(/(\/\/.*$)|(&quot;(?:[^&]|&(?!quot;))*&quot;|`[^`]*`)|\b(\d+)\b|\b([A-Za-z_]\w*)(?=\()|\b([A-Za-z_]\w*)\b/gm, (_, com, str, num, fn, word) => (com ? `<span class="y-c">${com}</span>` : str ? `<span class="y-s">${str}</span>` : num ? `<span class="y-n">${num}</span>` : fn ? (KEYS.has(fn) ? `<span class="y-k">${fn}</span>` : `<span class="y-f">${fn}</span>`) : KEYS.has(word) ? `<span class="y-k">${word}</span>` : /^[A-Z]/.test(word) ? `<span class="y-t">${word}</span>` : word));
-  // The kinds of tool, each with its icon and its series colour: search, change, run, read, delegate; else the engine's.
-  const KIND = { Bash: ['shell', 3], Read: ['doc', 4], Edit: ['edit', 2], Write: ['edit', 2], Grep: ['find', 1], Glob: ['find', 1], ToolSearch: ['find', 1], Agent: ['agent', 5] };
-  // One tool call, as a line a finger can press: its icon, its tool, its input cut to the line; what it added and
-  // removed; a cross if it failed; that it is running. A call with a result opens to it, and an edit to its diff. A
-  // long result shows its first lines and offers the rest.
-  const toolLine = (it, key, open, all) => {
-    const [icon, series] = KIND[it.tool] || ['gear', 0], opens = it.result !== undefined || it.diff;
-    const end = `${it.add !== undefined ? `<span class="pm"><b class="plus">+${it.add}</b> <b class="minus">−${it.rem}</b></span>` : ''}${it.err ? '<span class="fail">✗</span>' : ''}${it.running ? '<span class="rmark">running</span>' : ''}${it.done ? `<span class="dmark">finished · ${it.done}</span>` : ''}`;
-    const line = `<${opens ? `button data-do="unfold:${key}" aria-expanded="${!!open}"` : 'div'} class="line tool k${series}${it.running ? ' running' : ''}${it.err ? ' err' : ''}">${ic(icon, 14, 1.8)}<b>${it.tool}</b>${it.who ? `<em>${it.who}</em>` : ''}<span class="in">${esc(it.input)}</span>${end}${opens ? ic(open ? 'down' : 'right', 12) : ''}</${opens ? 'button' : 'div'}>`;
-    if (!opens || !open) return line;
-    if (it.diff) return `${line}<pre class="opened dif">${it.diff.map(([sign, l]) => `<span class="d${sign === '+' ? 'a' : sign === '-' ? 'r' : 'c'}"><i>${sign}</i>${it.code ? syntax(l) : esc(l)}</span>`).join('')}</pre>`;
-    const lines = it.result.split('\n'), clip = it.clip || 12, cut = lines.length > clip && !all, shown = (cut ? lines.slice(0, clip) : lines).join('\n');
-    return `${line}<pre class="opened${it.err ? ' err' : ''}${it.code ? ' src' : ''}">${it.code ? syntax(shown) : esc(shown)}</pre>${lines.length > clip ? `<button class="allb" data-do="showall:${key}">${cut ? `Show all ${lines.length} lines` : 'Show less'}${ic(cut ? 'down' : 'up', 14)}</button>` : ''}`;
-  };
-  const count = calls => Object.entries(calls.reduce((n, c) => ({ ...n, [c.tool]: (n[c.tool] || 0) + 1 }), {})).map(([t, n]) => `${t} ${n}`).join(' · ');
-  // What was said, one item each, like for like with today's phone: a rule for a day and for what is new; his words
-  // as a block with his rail and the time; a reply as plain Markdown; thinking and each tool call as a line; three or
-  // more calls in a row as one run line that opens to a line per call; a question it asks, as a block with its
-  // options. Words he sent from his phone say so beside YOU, under the phone's icon. Every piece a reply names stands in a strip above its words, where a finger can press it; in the words it
-  // is only drawn. o.open and o.all hold what he has opened and shown in full.
-  const said = (m, cid, base, t, i, o) => {
-    const key = `${cid}:${i}`, open = k => (k in o.open ? o.open[k] : undefined), time = t.t ? `<time>${t.t}</time>` : '';
-    // what he says when he starts a conversation, and what a conversation that needs him said, are kept as who and text
-    const it = t.k ? t : t.who === 'you' ? { k: 'you', text: t.text, inv: t.inv } : { k: 'reply', md: t.text, strip: t.strip, inv: t.inv };
-    if (it.k === 'day') return `<div class="rule"><span>${it.text}</span></div>`;
-    if (it.k === 'new') return '<div class="rule new"><span>new since you looked</span></div>';
-    if (it.k === 'you') return `<div class="block you" data-turn="${i}"><div class="bh">${ic(it.phone ? 'phone' : 'person', 14, 1.8)}<b>YOU</b>${it.phone ? '<span>· from your phone</span>' : ''}${time}</div><p>${esc(it.text)}${it.inv ? dag : ''}</p></div>`;
-    if (it.k === 'ask') return `<div class="block qn"><div class="bh">${A.sealSVG(m.convos.find(c => c.id === cid).code, 16)}<b>ASKS</b>${time}</div><p>${esc(it.q)}${it.inv ? dag : ''}</p><div class="opts">${it.options.map((op, n) => `<button data-do="reply:${n}"><b>${op[0]}</b>${op[1] ? `<i>${op[1]}</i>` : ''}</button>`).join('')}</div></div>`;
-    if (it.k === 'think') return `<div class="line thinking">${ic('think', 12)}thinking</div>`;
-    if (it.k === 'tool') return `<div class="body">${toolLine(it, i, open(key) ?? it.open, o.all[key])}</div>`;
-    if (it.k === 'run') {
-      const shown = open(key) ?? it.open, live = it.calls.some(c => c.running);
-      return `<div class="body"><button class="line runl${live ? ' running' : ''}" data-do="unfold:${i}" aria-expanded="${!!shown}"><b>${it.calls.length} tool calls</b><span class="in">${count(it.calls)}</span>${live ? '<span class="rmark">running</span>' : ''}<span class="dots3">${it.calls.map(c => `<i class="${c.err ? 'failed' : c.running ? 'running' : 'ok'}"></i>`).join('')}</span>${ic(shown ? 'down' : 'right', 12)}</button>${shown ? `<div class="calls">${it.calls.map((c, n) => toolLine(c, `${i}.${n}`, open(`${key}.${n}`) ?? c.open, o.all[`${key}.${n}`])).join('')}</div>` : ''}</div>`;
-    }
-    const named = [...new Set([...(it.strip || []), ...[...it.md.matchAll(/\{([\w-]+)\}/g)].map(x => x[1])])];
-    return `<div class="reply${it.live ? ' live' : ''}" data-turn="${i}">${named.length ? `<div class="chips">${named.map(id => chip(m, id, base)).join('')}</div>` : ''}${md(m, it.md).replace(/<\/p>$/, `${it.inv ? dag : ''}${it.live ? '<i class="caret"></i>' : ''}</p>`)}</div>`;
-  };
-  // A conversation, full screen. Its head is one row and takes no more height than that: the way back, its seal (an
-  // arc turns round it while it works), its code, its state, its context, its title, how many designs it steers, a
-  // red chip for anything on its machine that has gone red, and More; under the row, why it could not start, if it
-  // could not. A press on the row pulls the whole head down over what was said, as a sheet: what it is doing now
-  // and its directory; its description; what it steers, as chips; the machine band; the account band. A touch
-  // outside the sheet,
-  // or a second press on the row, puts it back. Under the head, on the page's ground, what was said. Then the dock:
-  // what runs under it, what needs him or is ready, its state with Interrupt, what he asked about (only when Ask
-  // about this brought him here), and the composer.
-  // o: ref (the piece he asked about), turns, head (the whole head is down), seen, open, all.
-  V.conv = (m, cid, o) => {
-    const c = m.convos.find(x => x.id === cid), k = code(c), base = 'conv:' + cid + (o.ref ? ':' + o.ref : ''), ids = lineageIds(m, cid), ref = o.ref && F.find(m, o.ref), h = W.HEADS[cid] || W.HEADS[''];
-    const working = c.state === 'working', down = c.state === 'failed', need = m.needs.find(w => w.conv === cid), ready = F.ready(m).find(d => d.conv === cid), n = m.needs.length;
-    const turns = (o.turns || (need ? W.NEEDS.talk : W.TRANSCRIPT[cid]) || []).filter(t => !(o.seen && t.k === 'new'));
-    const steered = m.designs.filter(d => d.conv === cid).length, red = V.alerts(m, cid);
-    return `<div class="talk${working ? ' working' : ''}" style="--h:${k.hue}">
-      <div class="chead">
-        <div class="crow"><a class="back" data-go="${V.H}" aria-label="Back to the field">${ic('left', 22)}</a>
-          <div class="hrow" role="button" data-go="${o.head ? base : base + '/head'}" aria-expanded="${!!o.head}" aria-label="${o.head ? 'Put the head back' : 'The whole head: its description, what it steers, its machine and its account'}"><span class="sealwrap">${A.sealSVG(c.code, 40)}<i class="spin"></i></span>
-            <div class="tt"><div class="code"><b>${k.name}${dag}</b><span class="st${c.asks ? ' asks' : ` s-${c.state}`}">${says(c)}${working && !c.asks ? '<i class="wd"><s></s><s></s><s></s></i>' : ''}</span>${context(cid)}${ic(o.head ? 'up' : 'down', 14)}</div><h3>${c.title}${c.inv ? dag : ''}</h3>
-              ${steered || red ? `<div class="hchips">${steered ? `<span class="sn">steers ${steered}</span>` : ''}<span class="alerts">${red}</span></div>` : ''}</div></div>
-          ${n ? `<a class="loud" data-go="${V.H}" aria-label="${n} need${n > 1 ? '' : 's'} you"><b>${n}</b></a>` : ''}<a class="x" data-go="${base}/more" aria-label="More">${ic('more', 22, 3.4)}</a></div>
-        ${down ? `<p class="cnote" role="alert">It couldn’t start: ${c.host} didn’t respond.</p>` : ''}
-        <div class="hpanel"${o.head ? '' : ' hidden'}><div class="pwhere">${working && h.doing ? `<span class="doing">${h.doing}</span>` : ''}<span class="place">~/Personal/orrery</span></div>
-          ${c.now ? `<p class="cdesc">${c.now}</p>` : ''}${c.label !== c.title ? named(c.label) : ''}
-          <nav class="lin" aria-label="What ${k.name} steers">${ids.length ? '<span class="lbl">Steers</span>' : ''}${ids.length ? ids.map(id => chip(m, id, base, true)).join('') : '<span class="quiet">It steers no work yet.</span>'}</nav>
-          ${hostBand(c.host, down)}${accountBand(cid)}</div>
-      </div>
-      ${o.head ? '<div class="hveil" aria-label="Put the head back"></div>' : ''}
-      <div class="turns">${turns.map((t, i) => said(m, cid, base, t, i, o)).join('')}</div>
-      <footer>${working && h.runs ? h.runs.map(r => `<div class="aline">${ic('agent', 14, 1.8)}<b>${r.who}</b><i>${r.clock}</i><span>${r.what}</span></div>`).join('') : ''}
-        ${need ? `<a class="waitband" data-go="${base}/ask:${need.key}">${ic('right', 16, 2.4)}<span><b>It needs you: ${need.q}${dag}</b> Answer</span></a>` : ready ? `<div class="calmband">${calmLine(`${base}/card:${ready.id}`, `“${ready.nm}” is ready to begin.`, 'Read it')}</div>` : ''}
-        ${working ? '<div class="sline"><i class="dotl"></i><span>working</span><button><span>Interrupt</span></button></div>' : ''}
-        ${ref ? `<div class="aboutl"><i>About</i>${ref.kind === 'design' ? miniDesign(ref.d, 22) : A.sigilSVG(ref.p.sig, 18)}<b>${(ref.p || ref.d).nm}</b><a class="x" data-go="conv:${cid}" aria-label="Not about this">${ic('close', 18)}</a></div>` : ''}
-        <div class="composer"><a class="linb" data-go="${base}/lineage" aria-label="${k.name}'s lineage">${ic('lineage', 22)}</a><div class="field"><span class="ph">Say something to ${k.name}</span></div><button class="send" aria-label="Send">${ic('send', 18, 2.4)}</button></div></footer>
-    </div>`;
-  };
-  // More, from a conversation's head: what today's head keeps there, and help.
-  V.more = (m, cid, base) => `<div class="pad"><div class="lbl">${code(m.convos.find(x => x.id === cid)).name}</div>${mrow(`data-go="${base}"`, 'find', 'Find in this conversation')}${mrow('data-do="seen"', 'check', 'Mark seen')}${mrow(`data-go="${base}"`, 'box', 'Archive')}${mrow(`data-go="${base}/help:conv"`, 'help', 'Help')}</div>`;
-  // The lineage sheet: the conversation's description in full and its real name; its designs, and under each its
-  // parts with their states (a landed design keeps to one line); the way to move its seal; and the account it
-  // spends from.
-  V.lineage = (m, cid, base) => {
-    const c = m.convos.find(x => x.id === cid), k = code(c), ds = m.designs.filter(d => d.conv === cid).sort((a, b) => F.px(a.at)[0] - F.px(b.at)[0]);
-    const block = d => `<section class="ib"><a class="ih" data-go="${base}/card:${d.id}">${miniDesign(d, 40)}<span><b>${d.nm}${d.inv ? dag : ''}</b><i class="st-${F.stateOf(d)}">${F.lineOf(d) || 'landed'}</i></span>${ic('right', 16)}</a>`
-      + (F.stateOf(d) === 'gold' ? `<div class="pr quiet">${d.parts.length} part${d.parts.length > 1 ? 's' : ''} landed${d.parts.some(p => p.tag) ? ', newest ' + d.parts.map(p => p.tag).filter(Boolean).sort().pop() : ''}.</div>` : [...d.parts].sort((x, y) => x.tier - y.tier || x.rel[1] - y.rel[1]).map(p => partRow(p, base)).join('') + (d.parts.length ? '' : '<div class="pr quiet">No contract yet.</div>')) + '</section>';
-    return `<div class="pad" style="--h:${k.hue}">${c.now ? `<p class="sub">${c.now}</p>` : ''}${named(c.label)}<div class="lbl"><span><em>${k.name}</em> steers</span><b>${ds.length ? `${ds.length} design${ds.length > 1 ? 's' : ''}` : 'no work yet'}</b></div>${ds.map(block).join('')}
-      ${mrow(`data-go="${V.H}/move:${cid}"`, 'move', `Move ${k.name} on the field…`)}</div>`;
+  // ---- a measure. Hookshot's real contract asks whether the renderer can give +5 to +9 fps in market_day on the
+  // Deck. Its base (21.2 fps, 1% low 15.3), its scene and its band are real, and so is the first step: the head
+  // ran 0.97 fps faster than the base, inside the 1.5 fps a session drifts. The other steps are invented.
+  const AB = 'address-buffers', RNW = 'read-never-wait', SLOT = 'draw-slots', SKIP = 'upper-draw-skip';
+  const deck = {
+    sheets: [
+      { id: 'fps', kind: 'measure', nm: 'Frames a second in the market, on the Deck', live: true, h: 298,
+        m: { lo: 16, hi: 32, tick: 4, bin: 1, unit: 'fps', base: 21.2, baseSay: '1% low 15.3', band: [26.2, 30.2], bandSay: '+5 to +9 fps', scene: 'Median fps in market_day · held 150 s, judged from 60 s · 2 interleaved runs · 15 W, 1600 MHz',
+          hist: [[17, 1], [18, 2], [19, 5], [20, 9], [21, 12], [22, 9], [23, 5], [24, 2], [25, 1]],
+          steps: [{ part: AB, at: 1, d: 0.97, spread: 1.5 }, { part: RNW, at: 2, d: 2.6, spread: 0.8, inv: true }, { part: SLOT, at: 3, d: -1.4, spread: 0.6, inv: true }, { part: SKIP, at: 5, d: 3.1, spread: 0.7, inv: true }] } },
+    ],
+    pins: [
+      { n: 1, sheet: 'fps', at: [880, 86], say: 'The median reaches the band', big: true, part: SKIP, req: 'R3', seen: 'you decide from the figures', v: [] },
+      { n: 2, sheet: 'fps', at: [150, 262], say: 'The 1% low doesn’t fall under 15.3', big: true, part: RNW, req: 'R3', v: [[2, 'holds']] },
+      { n: 3, sheet: 'fps', at: [36, 28], say: 'Every run at 15 W and 1600 MHz, with no device fault', big: true, part: AB, req: 'R2', v: [[1, 'holds'], [3, 'holds']] },
+    ],
+    caps: [
+      { k: 'base', say: 'Today: probe 23 on the Deck', when: 'session 27' },
+      { k: 'land', part: AB, say: 'Address buffers landed: measured at its tip', when: 'session 27' }, { k: 'land', part: RNW, say: 'Reads never wait landed: measured at its tip', when: 'session 30', inv: true },
+      { k: 'land', part: SLOT, say: 'Draw slots landed: measured at its tip', when: 'session 31', inv: true }, { k: 'batch', part: SKIP, say: 'Upper draws: a batch passed. Not measured: the Deck was busy', when: 'session 32', inv: true },
+      { k: 'land', part: SKIP, say: 'Upper draws landed: measured at its tip', when: 'session 33', inv: true },
+    ],
+    held: [{ kind: 'measure', n: 2, say: 'other scenes: Kakariko at night, the near bar' }, { kind: 'web', off: true, say: 'The picture itself: a wrong frame is caught by eye' }],
+    record: [['Decisions', ['No pass or fail is written ahead. You decide from the figures.']],
+      ['How', ['Every figure is the Deck’s. Nothing from gnomon or vermissian counts.', 'The two measuring switches are never on by default.']]],
   };
 
-  // ------------------------------------------------------------------ moving and tying, by name
-  const mrow = (go, icon, b) => `<a class="mrow" ${go}>${ic(icon, 22)}<span><b>${b}</b></span></a>`;
-  V.menu = (m, id) => {
-    const hit = F.find(m, id), c = hit.c, design = hit.kind === 'design';
-    return `<div class="pad"><div class="lbl">${design ? hit.d.nm : code(c).name}</div>
-      ${design ? mrow(`data-go="${V.H}/tie:${id}"`, 'knot', c ? 'Tie to another conversation…' : 'Tie to a conversation…') : ''}
-      ${design && c ? mrow(`data-do="tie:${id}:"`, 'close', `Untie from ${code(c).name}`) : ''}
-      ${mrow(`data-go="${V.H}/move:${id}"`, 'move', 'Move to another place…')}</div>`;
+  // ---- a scenario. An invented security contract: no call reaches orreryd or serve without an allowed login,
+  // and no token is written to a log or a step's output.
+  const LOGIN = 'login-gate-serve', SOCK = 'login-gate-socket', SCRUB = 'login-gate-scrub';
+  const login = {
+    sheets: [
+      { id: 'paths', kind: 'scenario', nm: 'Every way in, and every place a token leaks', live: true, h: 316,
+        revs: ['as first drawn, with 5 paths', 'Added a sixth path: 10,000 guessed logins, none gets in.'],
+        s: {
+          zones: [[20, 12, 242, 290, 'Anyone on the network'], [300, 12, 580, 290, 'This machine']],
+          // a node's seventh field keeps it for the second revision
+          nodes: [['a1', 32, 34, 222, 58, 'A call with no login'], ['a2', 32, 100, 222, 58, 'A login that ran out'], ['a3', 32, 166, 222, 58, 'A stolen login, replayed'], ['a4', 32, 232, 222, 58, '10,000 guessed logins', 2],
+            ['serve', 410, 96, 110, 56, 'serve'], ['log', 640, 34, 226, 58, 'serve’s log'], ['out', 640, 140, 226, 58, 'A step’s output'], ['other', 316, 232, 204, 58, 'Another local user'], ['orreryd', 580, 238, 110, 46, 'orreryd']],
+          paths: [
+            ['p.nologin', [[254, 63], [410, 106]], [300, 75.7, 15], 'a1', { by: [LOGIN], at: 1, open: 'answered today', probe: 'curl with no cookie, expecting 401' }],
+            ['p.expired', [[254, 129], [410, 118]], [300, 125.8, -4], 'a2', { by: [LOGIN], at: 2, open: 'still works today', probe: 'a cookie past its hour, expecting 401' }],
+            ['p.replay', [[254, 195], [410, 130]], [0, 0, 0], 'a3', {}], // no probe: unchecked
+            ['p.guess', [[254, 261], [410, 142]], [300, 226, -37], 'a4', { rev: 2, by: [LOGIN], at: 2, open: 'not tried today', probe: '10,000 guessed logins, expecting none to get in' }],
+            ['p.log', [[520, 112], [640, 70]], [580, 91, -19], 'log', { by: [SCRUB], at: 4, open: 'a login token is written here', probe: 'log in, then search the log for the token' }],
+            ['p.step', [[650, 238], [724, 198]], [687, 218, -28], 'out', { by: [SCRUB], at: 5, open: 'a step can print the account’s token', probe: 'run a step that prints its environment' }],
+            ['p.socket', [[520, 261], [580, 261]], [550, 261, 0], 'other', { by: [SOCK], at: 3, open: 'opens the socket today', probe: 'connect as another user, expecting refusal' }],
+          ] } },
+      { id: 'guess', kind: 'none', until: 2, nm: 'The login can’t be guessed', goal: 'The login can’t be guessed', inv: true, h: 200,
+        ask: 'I can’t capture, measure or run anything that shows this yet. What would show it’s done?',
+        offers: [['scenario', 'Run 10,000 guessed logins; none gets in', 'a sixth path on the scenario'], ['none', 'Leave this goal out', 'the contract drops it']] },
+    ],
+    pins: [
+      { n: 1, sheet: 'paths', at: [281, 30], say: 'No call is answered without an allowed login', big: true, part: LOGIN, req: 'R1', v: [[2, 'holds']] },
+      { n: 2, sheet: 'paths', at: [610, 130], say: 'No token reaches a log or a step’s output', big: true, part: SCRUB, req: 'R3', v: [[5, 'holds']] },
+      { n: 3, sheet: 'paths', at: [550, 226], say: 'Only its owner opens the socket', part: SOCK, req: 'R2', v: [[3, 'holds']] },
+    ],
+    caps: [
+      { k: 'base', say: 'Today: 5 probes get in', when: 'Dec 3', inv: true }, { k: 'batch', part: LOGIN, say: 'Serve’s login: a batch passed, probes run again', when: 'Dec 4', inv: true }, { k: 'land', part: LOGIN, say: 'Serve’s login landed', when: 'Dec 4', inv: true },
+      { k: 'land', part: SOCK, say: 'The socket’s owner landed', when: 'Dec 4', inv: true }, { k: 'batch', part: SCRUB, say: 'Token scrubbing: a batch passed, probes run again', when: 'Dec 5', inv: true }, { k: 'land', part: SCRUB, say: 'Token scrubbing landed', when: 'Dec 5', inv: true },
+    ],
+    held: [{ kind: 'api', n: 53, say: 'requests answer as before, with a login', inv: true }, { kind: 'cli', n: 20, say: 'command outputs' }, { kind: 'scenario', off: true, say: 'A stolen login, replayed' }],
+    record: [['How', ['No new dependency.', 'Logins stay the tailnet’s; Orrery stores none.']]],
   };
-  // Tying is two presses: the conversation, then a confirmation that says what moves before anything does.
-  V.tie = (m, arg) => {
-    const [id, cid] = arg.split(':'), { d, c: from } = F.find(m, id), to = m.convos.find(c => c.id === cid), running = d.parts.filter(p => p.st === 'quick' || p.st === 'wait');
-    if (to) return `<div class="pad"><div class="lbl">Tie “${d.nm}” to ${code(to).name}?</div><p class="says">${code(to).name} will steer it${running.length ? `, including ${running.map(p => `“${p.nm}”`).join(' and ')}, which ${running.length > 1 ? 'are' : 'is'} building` : ''}.${from ? ` ${code(from).name} keeps its other work.` : ''}</p>
-      <footer class="acts"><a class="btn" data-go="${V.H}/tie:${id}">Back</a><a class="btn pri" data-do="tie:${id}:${cid}">Tie it to ${code(to).name}</a></footer></div>`;
-    return `<div class="pad"><div class="lbl">Tie ${d.nm} to</div>${[...m.convos].sort((a, b) => fieldOrder(a) - fieldOrder(b)).map(c => `<a class="mrow${c.id === d.conv ? ' on' : ''}" ${c.id === d.conv ? '' : `data-go="${V.H}/tie:${id}:${c.id}"`} style="--h:${code(c).hue}">${A.sealSVG(c.code, 36)}<span><b>${c.title}</b><i class="code">${code(c).name}</i></span>${c.id === d.conv ? '<em>steers it now</em>' : ''}</a>`).join('')}</div>`;
-  };
-  // While he chooses a place: what he is placing, the cluster it would join when he came from one, and the one
-  // press that puts it there.
-  V.placing = (name, chosen, into) => `<div class="placing"><div><b>${chosen ? `Put ${name} here?` : `Tap a place for ${name}`}</b>${chosen && into ? `<i>It joins ${into}.</i>` : ''}</div><a class="btn" data-do="unplace">Cancel</a>${chosen ? '<a class="btn pri" data-do="place">Put it here</a>' : ''}</div>`;
-  // The line that stays after something he did, until he does something else: what happened, and Undo.
-  V.toast = text => `<div class="toast"><span>${text}</span><a class="btn" data-do="undo">${ic('undo', 18)}Undo</a></div>`;
+  W.BP = { 'accounts-round9': round9, 'hosts-push': hosts, 'deck-payoff': deck, 'login-gate': login };
 
-  // ------------------------------------------------------------------ finding: a code is a key
-  // With nothing typed: every seal, in the order they sit in the field, one press each. Typed: conversations by
-  // code, title or real name, then work on the plate by title or real name, then work that landed and was put away. The best match is nearest the
-  // thumb, just above the field he types in.
-  V.find = (m, q) => {
-    const input = `<div class="findin">${ic('find', 20)}<input class="inp" placeholder="A code, a name, a tag" value="${esc(q)}" autocomplete="off"><a class="x" data-go="${V.H}" aria-label="Close">${ic('close', 20)}</a></div><div class="kbd">keyboard</div>`;
-    if (!q) return `<div class="find"><div class="grid">${[...m.convos].sort((a, b) => fieldOrder(a) - fieldOrder(b)).map(c => `<a class="gs${c.asks ? ' asks' : ''}" data-go="conv:${c.id}" style="--h:${code(c).hue}">${A.sealSVG(c.code, 40)}<b>${code(c).name}</b></a>`).join('')}</div>${input}</div>`;
-    // a name that starts with what he typed is best, then a word in it; a title or a tag counts only once he has typed three letters
-    const s = q.toLowerCase(), at = w => (w || '').toLowerCase().indexOf(s), word = (w, i) => /[\s,&-]/.test(w[i - 1]);
-    const score = (name, ...more) => Math.max(at(name) === 0 ? 100 : at(name) > 0 && word(name, at(name)) ? 60 : at(name) > 0 && s.length > 2 ? 30 : 0, ...more.map(w => (s.length > 2 && at(w) >= 0 ? (at(w) === 0 || word(w, at(w)) ? 40 : 22) : 0)));
-    const hits = [
-      ...m.convos.map(c => ({ n: score(code(c).name, c.title, c.label) + 20, html: `<a class="fr" data-go="conv:${c.id}" style="--h:${code(c).hue}">${A.sealSVG(c.code, 36)}<span><b>${c.title}</b><i class="code">${code(c).name}</i></span><em>${says(c)}</em></a>` })),
-      ...m.designs.map(d => ({ n: score(d.nm, d.real) + 10, html: `<a class="fr" data-go="${V.H}/card:${d.id}">${miniDesign(d, 36)}<span><b>${d.nm}</b>${d.why ? `<i>${d.why}</i>` : ''}</span><em>${listSays(d)}</em></a>` })),
-      ...m.designs.flatMap(d => (F.stateOf(d) === 'gold' && d.parts.length === 1 ? [] : d.parts.map(p => ({ n: score(p.nm, p.real, p.tag), html: `<a class="fr" data-go="${V.H}/card:${p.id}">${miniAtom(p, 32)}<span><b>${p.nm}</b><i>${p.tag && p.tag.toLowerCase().includes(s) ? p.tag + ' · ' : ''}part of ${d.nm}</i></span><em>${stKick[p.st].toLowerCase()}</em></a>` })))),
-      ...m.shelf.map(r => { const tags = r.parts.map(p => p.tag).filter(Boolean); return { n: score(r.title, ...tags) - 5, html: `<div class="fr away"><span class="big sm">${A.sigilSVG(A.sigilFor(r.title), 20)}</span><span><b>${r.title}</b><i>landed and put away${dag}${tags.length ? ' · ' + tags[tags.length - 1] : ''}</i></span></div>` }; }),
-    ].filter(h => h.n > 20).sort((a, b) => b.n - a.n).slice(0, 7);
-    return `<div class="find">${hits.length ? `<div class="hits">${hits.reverse().map(h => h.html).join('')}</div>` : `<p class="foot none">Nothing in this project is called “${esc(q)}”.</p>`}${input}</div>`;
-  };
-
-  // ------------------------------------------------------------------ making something, at a place
-  // From "+" or a hold on empty field. Two offers, and no more words than their names: ask the nearest
-  // conversation for a design here (a dotted line on the field runs to its seal), or start a new conversation here.
-  V.here = near => `<div class="pad"><a class="mrow" data-go="${V.H}/design" style="--h:${code(near).hue}">${A.sealSVG(near.code, 36)}<span><b>Ask ${code(near).name} for a design here</b></span></a><a class="mrow" data-go="${V.H}/new">${ic('plus', 22)}<span><b>Start a new conversation here</b></span></a></div>`;
-  // Nothing is made without a title and a description. He types one line; Draft has a model write both from it;
-  // both are his to change, and neither may be empty: until then the button that makes the thing is off. The words
-  // and the steps are the desk's. o: what he typed, the step he is at, the title and description, and, for a
-  // conversation, the symbol and colour he chose (none: left to chance). by: who drafts.
-  const off = ok => (ok ? '' : ' off');
-  const drafting = (o, by, ask, act, label) => `${o.from ? '' : `<input class="inp what" placeholder="${ask}" value="${esc(o.text)}" autocomplete="off">`}
-    ${o.step ? `<label class="fl"><span class="lbl">Title</span><input class="inp title" value="${esc(o.title)}" placeholder="Required" autocomplete="off"></label>
-    <label class="fl"><span class="lbl">Description</span><textarea class="inp why" rows="3" placeholder="Required: what it is and why">${esc(o.why)}</textarea></label>
-    <div class="row2"><span class="hint">drafted by ${by}${dag}</span><a class="btn pri make${off(o.title.trim() && o.why.trim())}" data-do="${act}">${label}</a></div>`
-    : `<div class="row2"><i></i><a class="btn pri make${off(o.text.trim())}" data-do="draft">Draft</a></div>`}<div class="kbd">keyboard</div>`;
-  // codes: symbols not yet given.
-  V.fresh = (o, codes) => { const seal = k => k + (o.hue === null ? '' : '@' + o.hue); return `<div class="fresh"><div class="lbl">${o.from ? 'A conversation for this design' : 'A new conversation'}</div>
-    <div class="codes"><span class="lbl">symbol</span><button class="any${o.sym ? '' : ' on'}" data-do="sym:" aria-label="Any symbol">${ic('dice', 20, 1.8)}</button>${codes.map(k => `<button class="${o.sym === k ? 'on' : ''}" data-do="sym:${k}" aria-label="${A.code(k).name}">${A.sealSVG(seal(k), 30)}</button>`).join('')}</div>
-    <div class="codes"><span class="lbl">colour</span><button class="any${o.hue === null ? ' on' : ''}" data-do="hue:" aria-label="Any colour">${ic('dice', 20, 1.8)}</button>${A.HUES.map((h, i) => `<button class="sw${o.hue === i ? ' on' : ''}" data-do="hue:${i}" style="--h:${h}" aria-label="Colour ${i + 1}"><i></i></button>`).join('')}</div>
-    ${drafting(o, 'Haiku', 'What is it about?', 'start', 'Start')}</div>`; };
-  V.design = (o, near) => `<div class="fresh"><div class="lbl"><span>A design, asked of <em style="color:${code(near).hue}">${code(near).name}</em></span></div>${drafting(o, code(near).name, 'What should it build?', 'lay', 'Create')}</div>`;
-
-  // ------------------------------------------------------------------ help, on demand
-  // Nothing on any screen teaches itself. "?" opens what the marks on this screen mean and what a finger does here.
-  const HELP = {
-    field: m => ({ title: 'The field', marks: [
-      [A.sealSVG(m.convos[0].code, 28), 'A conversation, by its colour and symbol. A dashed ring: it’s working. A red cross: it couldn’t start.'],
-      [miniDesign(m.designs.find(d => d.parts.length > 1), 30), 'A design. Its rim has a segment for each part. A cord ties it to the conversation that steers it.'],
-      [miniAtom({ st: 'mould', sig: 'flask@24,24,44' }), 'A part that is proposed.'], [miniAtom({ st: 'lead', sig: 'flask@24,24,44' }), 'Not started.'],
-      [miniAtom({ st: 'quick', sig: 'flask@24,24,44', holder: 'implementer', age: 0 }), 'Building. It’s brightest just after it moves.'], [miniAtom({ st: 'quick', sig: 'flask@24,24,44', holder: '', age: 40 }), 'Stalled: no step is running.'],
-      [miniAtom({ st: 'gold', sig: 'flask@24,24,44' }), 'Landed.'], [miniAtom({ st: 'wait', sig: 'flask@24,24,44' }), 'Needs you. Nothing else is this colour.'],
-      [swatch(m.clusters[0].hue, 26), 'A cluster: pieces that stand near each other, under one name.'], [`<b class="hd">${dag}</b>`, 'Invented for this drawing.'],
-    ], does: [['Drag', 'Look around.'], ['Pinch', 'Zoom. Nearer, pieces say more.'], ['Tap a piece', 'Open it.'], ['Tap a cluster’s name', 'Rename it, recolour it, add to it.'], ['Tap the centre mark', 'What changed since you looked.'],
-      ['Hold a conversation or a design', 'Move it, or tie it to another conversation.'], ['Hold empty field', 'Ask for a design there, or start a conversation.'], ['Drag the sheet’s handle', 'Fold the list away, or open it whole.']] }),
-    card: () => ({ title: 'A card', marks: [['<span class="hs on">Build</span>', 'The stage a part is in, of the 6 it passes through.'], ['<span class="hbar"><s></s></span>', 'tasks: built, of those planned. proven: requirements proven, of those in the contract.'], ['<span class="dots"><i class="on"></i><i></i><i></i></span>', 'Where this card is among the design and its parts.']],
-      does: [['Swipe sideways', 'The next part, in start order.'], ['Tap a part’s row', 'Open that part.'], [ic('spot', 20), 'Show it on the field.'], [ic('more', 20, 3.4), 'Move the design, or tie it.'], ['Drag the handle down', 'Close.']] }),
-    conv: () => ({ title: 'A conversation', marks: [['<span class="sn">steers 3</span>', 'How many designs it steers. They are in its head, and in its lineage.'], ['<span class="ctx l-ok"><u><s class="on"></s><s class="on"></s><s></s><s></s><s></s></u></span>', 'How full its context is. Yellow from 60%, red from 80%.'], ['<span class="alert">cpu 96%</span>', 'Something on its machine is at 90% or over.'],
-      ['<span class="hchip">chip</span>', 'A design or a part it steers, as it stands now. One being built says what the work is doing.'], ['<span class="htool"></span>', 'A tool call. Its colour is its kind: search, change, run, read, delegate.']],
-      does: [['Tap the head', 'Pull it down whole: the description, what it steers, the machine, the account.'], ['Touch outside it', 'Put it back.'], ['Tap a tool line', 'Its result. A change opens to its diff.'], ['Tap a chip', 'Open that piece.'], [ic('more', 20, 3.4), 'Find, mark seen, archive.'], [ic('lineage', 20), 'Everything it steers.'], [ic('left', 20), 'Back to the field.']] }),
-    cluster: () => ({ title: 'A cluster', marks: [[swatch(W.CLUSTER_HUES[0], 26), 'Its tint, on the field and in the list.']], does: [['Tap a tint', 'Recolour it.'], ['Rename', 'Your name stays until you hand it back to Haiku.'], ['Add a piece', 'Set a conversation or a design down inside it.']] }),
-    reorg: () => ({ title: 'Reorganize', marks: [['<span class="hring"></span>', 'Where a piece would stand. A dotted line runs from where it stands now.'], ['<span class="hring sq"></span>', 'The cluster that would result.']], does: [['Tap a switch', 'Take that suggestion, or leave it out.'], ['Tap a row', 'Look at it on the field.'], ['Accept', 'Move the pieces. Undo puts them back.']] }),
-    since: () => ({ title: 'What changed', marks: [['<span class="hring w"></span>', 'Work moved.'], ['<span class="hring r"></span>', 'A conversation couldn’t start.']], does: [['Next, or swipe sideways', 'The next change.'], [ic('play', 20), 'Play it again.'], ['Open', 'The piece it happened to.']] }),
-    here: () => ({ title: 'Making something here', marks: [['<span class="hring"></span>', 'Where it would stand.'], ['<span class="hline"></span>', 'The nearest conversation, which would be asked.']], does: [['Hold empty field', 'Choose another place.'], ['Draft', 'A model writes the title and the description from your line. Change either. Neither can be empty.']] }),
-  };
-  // arg: the over he asked from, which is where closing returns him ("" on the field, "conv" in a conversation).
-  V.help = (m, arg, base) => {
-    const ctx = arg.split(':')[0], h = HELP[HELP[ctx] ? ctx : { new: 'here', design: 'here' }[ctx] || 'field'](m);
-    return `<div class="pad help"><div class="lbl"><span>Help · ${h.title}</span><a class="x" data-go="${!arg || arg === 'conv' ? base : `${base}/${arg}`}" aria-label="Close">${ic('close', 20)}</a></div>
-      <h4>Marks</h4>${h.marks.map(([pic, text]) => `<div class="hm"><span class="hp">${pic}</span><span>${text}</span></div>`).join('')}
-      <h4>What a finger does</h4>${h.does.map(([what, text]) => `<div class="hm"><b>${what}</b><span>${text}</span></div>`).join('')}</div>`;
+  // ---- the two designs that are not Orrery's own work today: Hookshot's measure, stood on this field for the
+  // drawing, and the invented security contract. Each is added to the field only in its own scenes.
+  const part = (id, nm, sig, why, after, o) => ({ id, nm, sig, why, after, st: 'lead', tag: '', host: 'vermissian', inv: true, ...o });
+  W.BP_DESIGNS = {
+    'deck-payoff': { id: 'deck-payoff', conv: null, inv: true, nm: 'Hookshot: 5 to 9 more frames on the Deck', sig: 'dial@24,24,40', at: [5, -21],
+      why: 'Finds out whether the renderer can give 5 to 9 more frames a second in the market on the Steam Deck, one change at a time, each measured on the Deck.',
+      parts: [part(AB, 'Address buffers skip a copy', 'tray@24,24,40', 'Draws bind their buffers by address, so the renderer stops copying them each frame.', []),
+        part(RNW, 'Reads never wait on the GPU', 'eye@24,24,40', 'Readbacks take the last finished frame, so the main thread stops waiting for the GPU.', [AB]),
+        part(SLOT, 'Draw slots are kept between frames', 'ladder@24,24,40', 'Descriptor slots are reused across frames in place of being rebuilt.', [RNW]),
+        part(SKIP, 'Upper draws skip stale passes', 'arch@24,24,40', 'The upper screen’s passes are skipped when nothing in them changed.', [SLOT])] },
+    'login-gate': { id: 'login-gate', conv: 'bpconv', inv: true, nm: 'No call gets in without a login', sig: 'shield@24,24,40 key@24,25,18', at: [5, -21],
+      why: 'Makes sure no call reaches orreryd or serve without an allowed login, and that no token is ever written to a log or a step’s output.',
+      parts: [part(LOGIN, 'Serve refuses a call with no login', 'gate@24,24,40', 'Every request to serve is checked for an allowed login before anything else runs.', []),
+        part(SOCK, 'Only its owner opens the socket', 'key@24,24,40', 'orreryd’s socket is readable by the user who runs it and no one else.', []),
+        part(SCRUB, 'Tokens never reach a log', 'drop@24,24,36', 'Tokens are removed from serve’s log and from what a step can print.', [LOGIN])] },
   };
 
-  // ------------------------------------------------------------------ the project switch, and the wireframe's own index
-  // The projects (the desk's list): one card each, this one first, with its minimap, its name, its path, what it is,
-  // and how much in it is building, ready and needing him. This one also names the account its directory spends
-  // from, which is the only place usage shows outside a conversation.
-  V.projects = m => {
-    const [cur, ...rest] = W.PROJECTS, a = W.ACCOUNT;
-    return `<div class="pad"><div class="lbl">Projects</div>
-      <div class="pj cur">${minimap(m, 96, 64)}<span class="pw"><b>${cur.name}</b><code>${cur.path}</code><p>${cur.desc}</p>${counts(F.building(m), F.ready(m).length, m.needs.length)}</span>
-        <div class="pacct" style="--ah:${a.hue}"><span class="lbl">spends from</span><i class="adot"></i><b>${a.name}${dag}</b><em>${a.group}</em><span class="meters">${quota(a)}</span></div></div>
-      ${rest.map(pr => `<div class="pj">${fakemap(pr, 96, 64)}<span class="pw"><b>${pr.name}</b><code>${pr.path}</code><p>${pr.desc}${dag}</p>${counts(...pr.count)}</span></div>`).join('')}</div>`;
-  };
-  V.SCENES = [['home', 'Home: what is being built, the clusters, the field above'], ['field', 'The field, whole screen'], ['home/card:fleet-skew-engine', 'A part being built, one tap from the field'], ['conv:d8cfd49a', 'A conversation: Mars, working, and what it said'], ['conv:d8cfd49a/head', 'Its whole head, pulled down: description, Steers, machine, account'], ['conv:2b205aae', 'A conversation on a machine at its limit: Water'], ['conv:55642ea1', 'A conversation asks a question of its own: Venus'], ['conv:712d8a34', 'A conversation that could not start'], ['conv:d8cfd49a:fleet-skew-engine', 'A conversation, asked about a part'],
-    ['many', 'Five parts being built, one of them stalled'], ['many/card:orrery-stage-android-held', 'A stalled part'], ['needs', 'The rare day: a part cannot go on without him'], ['needs/ask:fleet-skew-engine', 'Its Ask'], ['notify', 'Android: the notification, that day only'],
-    ['widget', 'Android: the home-screen widget'], ['widget:needs', 'The widget on the rare day'], ['tile', 'Android: the quick-settings tile'], ['tile:needs', 'The tile on the rare day'], ['widget:accept', 'The widget with a proposal ready'], ['accept', 'A proposal ready to begin, as on Nov 26'], ['accept/card:accounts-round9', 'The proposal card'], ['home/card:accounts-round9', 'A design’s card'],
-    ['home/cluster:d8cfd49a', 'A cluster: rename, recolour, add'], ['home/reorg', 'Reorganize: Haiku suggests, he accepts'], ['home/since:0', 'Since he looked: a replay in steps'], ['home/find', 'Find: every seal'], ['home/here', 'Making something: a design, or a conversation'], ['home/help:', 'Help, on demand'], ['home/menu:limit-forecast', 'Move to… and Tie to…'],
-    ['scale', 'Thirty conversations, a hundred designs'], ['scale/find:gate', 'At scale: finding']];
-  V.scenes = () => `<div class="pad"><div class="lbl">Wireframe scenes${dag}</div>${V.SCENES.map(([go, t]) => `<a class="mrow slim" data-go="${go}"><span><b>${t}</b></span></a>`).join('')}</div>`;
+  // The conversation that steers the invented security contract. It stands with it.
+  W.BP_CONVO = { id: 'bpconv', code: 'vulcan', label: 'Lock down who can call Orrery', title: 'Locking down who can call Orrery', state: 'idle', host: 'vermissian', at: [7, -24], inv: true,
+    now: 'A conversation about making sure nothing reaches Orrery without a login, and that no token ends up where it can be read.' };
 
-  // ------------------------------------------------------------------ Android's own surfaces
-  // Drawn as the system draws them, in the system's type and shapes, so none is taken for Orrery's screen.
-  const sysbar = n => `<div class="sbar"><span>${n.time}</span><span>5G ▮▮▮ 82%</span></div>`;
-  // The notification. Orrery sends one only on the day a part cannot go on without him, and it grows. Collapsed:
-  // the question and why it is his. Expanded: the difference, each choice with whether it can be undone, and the
-  // recommendation. It answers nothing: what needs him may not be undoable, so its one action opens the Ask.
-  // phase: closed or open.
-  V.shade = (m, phase) => {
-    const n = K.NOTICE, w = m.asked[0], a = V.askOf(m, w.key), c = m.convos.find(x => x.id === a.conv);
-    const head = `<div class="nh"><span class="napp">${mark(18)}</span><span>${n.app} · ${n.time}</span><button class="nexp" data-go="notify${phase === 'closed' ? ':open' : ''}" aria-label="${phase === 'closed' ? 'Expand' : 'Collapse'}">${ic(phase === 'closed' ? 'down' : 'up', 16, 2.4)}</button></div>`;
-    const more = phase === 'open' ? `<div class="nbig"><p>${a.a.when}: ${a.a.what}. ${a.b.when}: ${a.b.what}.</p>${a.choices.map(ch => `<p><b>${ch.act}.</b> ${ch.then} ${ch.undo}</p>`).join('')}<p>${a.rec[0]} ${a.rec[1]}</p></div><div class="na"><button data-do="openask:${w.key}">Open</button></div>` : '';
-    return `${sysbar(n)}<div class="clock"><b>${n.time}</b><span>Wed, Dec 2</span></div>
-      <div class="note" data-do="openask:${w.key}">${head}<div class="nrow"><div class="ntext"><div class="nt">${a.q}</div><div class="nx">${w.sub}</div>${more}</div>${A.sealSVG(c.code, 44)}</div></div>
-      <p class="wfnote">${dag} The Android notification shade, on the rare day a part can’t go on without you. Orrery sends no other notification. The arrow grows it. It answers nothing from here: Open, or its body, opens the Ask in the app.</p>`;
-  };
-  // The home-screen widget: what is being built now, outside the app. A row opens that part's card; the count
-  // opens home. On the rare day, what needs him comes first, in peach, and opens its Ask. A widget cannot be
-  // swiped or held, so it answers nothing: it only opens.
-  V.widget = m => {
-    const n = K.NOTICE, now = F.live(m).filter(x => !F.orphan(x.p)), need = m.needs.length, apps = k => `<div class="apps">${Array.from({ length: k }, () => '<i></i>').join('')}</div>`;
-    const count = need ? `<span class="loud"><b>${need}</b>need${need > 1 ? '' : 's'} you</span>` : `<span class="built"><b>${now.length}</b>building</span>`;
-    const ask = w => { const c = m.convos.find(x => x.id === w.conv); return `<a class="wgrow need" data-do="openask:${w.key}" style="--h:${code(c).hue}">${A.sealSVG(c.code, 34)}<span><b>${w.q}</b><i>${meta(m, w)}</i></span></a>`; };
-    const ready = F.ready(m), begin = d => readyRow(m, d, `data-do="opencard:${d.id}"`).replace('class="ready"', 'class="wgrow"');
-    const row = ({ p }) => `<a class="wgrow" data-do="opencard:${p.id}" style="--warm:${F.warmth(p)}">${miniAtom(p, 30)}<span><b>${p.nm}</b><i><em>${F.stepOf(p)}</em> · ${F.whoOf(p)}</i></span></a>`;
-    return `${sysbar(n)}<div class="launcher">${apps(4)}
-      <div class="wg"><a class="wghead" data-do="openhome">${mark(22)}<b>orrery</b>${count}</a>${m.needs.map(ask).join('')}${ready.map(begin).join('')}${now.slice(0, 3 - need - ready.length).map(row).join('')}
-        <a class="wgsince" data-do="opensince"><u></u>Since ${W.SINCE.when}: ${W.SINCE.events.length} changes</a></div>
-      <div class="wgrow2">${apps(2)}<a class="wg small" data-do="openhome">${mark(26)}${count}</a></div>${apps(4)}</div>
-      <p class="wfnote">${dag} An Android home screen, with the widget at two sizes. A row opens that part’s card in the app, and the count opens home.${need ? ' The peach row opens its Ask.' : ready.length ? ' The first row opens the proposal.' : ''}</p>`;
-  };
-  // The quick-settings tile: how much is being built, or that a proposal is ready, as its second line. It is lit
-  // only while something needs him, and a press then opens that Ask; on any other day a press opens home, or the
-  // proposal. The system colours a tile, so it is not peach.
-  V.tile = m => {
-    const n = K.NOTICE, w = m.needs[0], r = F.ready(m), tile = (label, sub, on, act = '') => `<a class="qs${on ? ' on' : ''}"${act}><i></i><span><b>${label}</b>${sub ? `<em>${sub}</em>` : ''}</span></a>`;
-    return `${sysbar(n)}<div class="qsp"><div class="bright"><i></i></div><div class="qsg">${tile('Internet', 'home', true)}${tile('Bluetooth', '', false)}${tile('Do Not Disturb', '', false)}${tile('Flashlight', '', false)}
-      ${tile('Orrery', w ? '1 needs you' : r.length ? `${r.length} ready to begin` : `${F.building(m)} building`, !!w, ` data-do="${w ? 'openask:' + w.key : r.length ? 'opencard:' + r[0].id : 'openhome'}"`)}${tile('Battery Saver', '', false)}</div></div>
-      <p class="wfnote">${dag} Android quick settings. The Orrery tile says how much is being built${r.length ? ', or that a proposal is ready to begin' : ''}. ${w ? 'It’s lit because something needs you, and a press opens that Ask.' : `It lights only when something needs you. A press opens ${r.length ? 'the proposal' : 'home'}.`}</p>`;
+  // What Sulphur said when it proposed round 9, cut to the turn that attached the drawings. Invented.
+  W.TRANSCRIPT['7c0c46d4'] = [
+    { k: 'day', text: 'Thursday, Nov 26' },
+    { k: 'you', t: '10:21', text: 'Draw me round 9: which account each conversation spends from, and a way to pin a directory to one.', inv: true },
+    { k: 'reply', t: '10:26', md: 'Round 9 is 5 blueprints across 4 parts. Look at a conversation’s header first: its machine band has 2 meters, and on the phone the machine’s meters stay hidden.', inv: true },
+    { k: 'art', design: 'accounts-round9', sheet: 'head', rev: 1 },
+    { k: 'art', design: 'accounts-round9', sheet: 'phone', rev: 1 },
+  ];
+
+  // ---- moments. A scene's name, the design it is about, and how each of its parts stands then. A building part
+  // says how many of its batches have passed, which is how far its colour has reached.
+  const quick = (o) => ({ st: 'quick', of: 6, prog: 0, tasks: [0, 9], age: 2, host: 'vermissian', ...o });
+  const gold = tag => ({ st: 'gold', tag: tag || '' });
+  W.MOMENTS = {
+    mid: { design: 'accounts-round9', say: 'round 9, part built · invented from Dec 4 on',
+      parts: { [INBOX]: gold(), [HEAD]: quick({ batches: 3, prog: 4, of: 10, tasks: [7, 11], holder: 'implementer', step: 'drawing the account band’s windows' }), [DROID]: quick({ batches: 0, prog: 0, of: 8, tasks: [2, 9], holder: 'implementer', step: 'laying out the three-line band', age: 9 }) } },
+    pour: { design: 'accounts-round9', say: 'round 9, as a batch of the head passes · invented',
+      parts: { [INBOX]: gold(), [HEAD]: quick({ batches: 0, prog: 0, of: 10, tasks: [3, 11], holder: 'gate', step: 'running the checks on its first batch', age: 0 }) } },
+    done: { design: 'accounts-round9', say: 'round 9, all of it landed · invented', parts: { [INBOX]: gold(), [HEAD]: gold(), [DROID]: gold() } },
+    hmid: { design: 'hosts-push', before: 'fleet-skew', say: 'hosts push their state, on Dec 1 before engine work began',
+      parts: { [ENG]: { st: 'lead', tag: '' }, [OWEB]: { st: 'lead', tag: '' }, [ODROID]: { st: 'lead', tag: '' } } },
+    measure: { design: 'deck-payoff', say: 'a measure · Hookshot’s real contract, with invented steps',
+      parts: { [AB]: gold(), [RNW]: gold(), [SLOT]: gold(), [SKIP]: quick({ batches: 1, prog: 1, of: 6, tasks: [4, 7], holder: 'implementer', step: 'skipping the passes whose inputs did not change' }) } },
+    scenario: { design: 'login-gate', say: 'a scenario · an invented security contract, as proposed', parts: { [LOGIN]: { st: 'mould' }, [SOCK]: { st: 'mould' }, [SCRUB]: { st: 'mould' } } },
+    sealed: { design: 'login-gate', say: 'the same contract, part built · invented',
+      parts: { [LOGIN]: gold(), [SOCK]: gold(), [SCRUB]: quick({ batches: 1, prog: 1, of: 4, tasks: [3, 6], holder: 'implementer', step: 'scrubbing tokens from what a step can print' }) } },
   };
 })();

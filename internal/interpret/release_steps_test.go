@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -65,7 +66,9 @@ func releaseRoles(t *testing.T) func(string) string {
 // when the start is made, so a test can see what the release had recorded before a step started.
 type orderedSteps struct {
 	*fakeSteps
-	store  *store.Store
+	store *store.Store
+	// mu guards before: a pass drives its epics at once, so two drives can Start a step together.
+	mu     sync.Mutex
 	before [][]store.ReleaseRun
 }
 
@@ -75,7 +78,9 @@ func (o *orderedSteps) Start(ctx context.Context, start enginehost.StepStart) (s
 	if err != nil {
 		return "", fmt.Errorf("read epic %s: %w", start.Epic, err)
 	}
+	o.mu.Lock()
 	o.before = append(o.before, flow.Releases)
+	o.mu.Unlock()
 	return o.fakeSteps.Start(ctx, start)
 }
 

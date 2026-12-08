@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/stamp"
@@ -182,7 +183,8 @@ type StepGateVerdict struct {
 // the rate limits their sessions were rejected with, the running steps a caller started, the listings of the steps a
 // caller started, the sessions row a caller names, which Start checks a caller against before it stores a step, and the
 // host the stored epic a step starts under lives on. It also stores a step's purpose once, when the step has none (see
-// SetStepPurpose). *store.Store satisfies it.
+// SetStepPurpose), and reads the newest runs of a command in a repository, which the step watch shows its monitor (see
+// watchJudge). *store.Store satisfies it.
 type StepStore interface {
 	GateCostLedger
 	Step(ctx context.Context, id string) (store.StepRow, error)
@@ -198,6 +200,7 @@ type StepStore interface {
 	CallerStepListings(ctx context.Context, caller, epic string) ([]store.StepListing, error)
 	CallerSession(ctx context.Context, caller store.EpicCaller) (string, bool, error)
 	EpicHost(ctx context.Context, epic string) (string, error)
+	CommandRuns(ctx context.Context, repository, commandKey string, limit int) ([]store.ProcessRun, error)
 }
 
 // EndEscalated is the end a step stopped by an escalate verdict is stored with. Its reason holds the watch evidence the
@@ -282,6 +285,11 @@ type StepsConfig struct {
 	// HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process runs a task's implementer
 	// enters (see implementerCommands). A nil HostLoad records no host load.
 	HostLoad func(ctx context.Context, host string) (node.Load, error)
+	// Live is the LiveRuns each step's gate is registered in while it runs (see gateRun.Live). A nil Live registers none.
+	Live *LiveRuns
+	// Roots holds the roots of each host, by the host's name, under which a step gate that a ruling moves to that host
+	// readies its checkout (see gateMoveReady). A host Roots lacks is not moved to.
+	Roots map[string]hostrepo.RootLister
 }
 
 // StepAdopter is what Readopt registers each open step with, and what Reconcile asks whether the step is live. Manager
@@ -324,6 +332,8 @@ type Steps struct {
 	hosts        hostexec.Hosts
 	placement    HostPlacer
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
+	live         *LiveRuns
+	roots        map[string]hostrepo.RootLister
 
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
@@ -386,6 +396,8 @@ func NewSteps(cfg StepsConfig) *Steps {
 		hosts:        cfg.Hosts,
 		placement:    cfg.Placement,
 		hostLoad:     cfg.HostLoad,
+		live:         cfg.Live,
+		roots:        cfg.Roots,
 		loops:        map[string]context.CancelFunc{},
 		causes:       map[string]context.CancelCauseFunc{},
 		runs:         map[string]*stepRun{},
@@ -505,6 +517,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		triage:     s.gateTriage,
 		hostName:   hostName,
 		hostLoad:   s.hostLoad,
+		live:       s.live,
+		hosts:      s.hosts, roots: s.roots,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.
@@ -1016,7 +1030,7 @@ func (s *Steps) resolveStepGate(
 	if err != nil {
 		return stepGate{}, err
 	}
-	grant.Epic, grant.Ref = start.Epic, start.ID
+	grant.Epic, grant.Ref, grant.Task = start.Epic, start.ID, start.Task
 	return stepGate{
 		argv: resolved.Argv, limit: resolved.Limit, name: start.GateName, source: resolved.Source,
 		needs: stepNeeds(resolved.Needs), grant: grant,
@@ -1058,7 +1072,7 @@ func (s *Steps) dataCommandGate(
 	if err != nil {
 		return stepGate{}, err
 	}
-	grant.Epic, grant.Ref = start.Epic, start.ID
+	grant.Epic, grant.Ref, grant.Task = start.Epic, start.ID, start.Task
 	return stepGate{
 		argv: gate.Argv, limit: gate.Limit, name: gate.Name, source: stepGateSourceData,
 		needs: stepNeeds(gate.Needs), grant: grant,
@@ -1094,6 +1108,8 @@ func dataAgentGate(start StepStart) (stepGate, error) {
 }
 
 // stepGrant returns the grant request a step gate runs under in workspace, of kind grants.KindStepGate (see gateGrant).
+// The request names workspace as the repository the gate belongs to: a step's workspace is its repository, which a
+// read-only step's worktree is cut from.
 func stepGrant(
 	ctx context.Context,
 	hostName string,
@@ -1103,7 +1119,12 @@ func stepGrant(
 	needs []grants.Need,
 	getenv func(string) string,
 ) (grants.Request, error) {
-	return gateGrant(ctx, grants.KindStepGate, hostName, host, workspace, gateName, argv, needs, getenv)
+	req, err := gateGrant(ctx, grants.KindStepGate, hostName, host, workspace, gateName, argv, needs, getenv)
+	if err != nil {
+		return grants.Request{}, err
+	}
+	req.Repository = workspace
+	return req, nil
 }
 
 // gateGrant returns the grant request of kind a gate runs under in workspace: the project and the pool definitions

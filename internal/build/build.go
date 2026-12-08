@@ -278,6 +278,7 @@ type Store interface {
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove, park string,
 		decision *store.TaskDecision, at time.Time,
 	) error
+	RecordDecision(ctx context.Context, epic string, decision store.TaskDecision, at time.Time) error
 	StartTry(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, kind string,
 		version *store.TaskVersionInput, decision *store.TaskDecision, at time.Time,
@@ -389,7 +390,8 @@ func (packageGit) RemoveWorktrees(ctx context.Context, host hostexec.Host, repo,
 // reproduction without it. Hosts resolves each epic's Host, which is the host the epic's repository writes and reads
 // run on; a nil Hosts is hostexec.LocalHosts. Wake, when set, is called with an epic whose task's unit waited out the
 // wait of a free rerun, once that wait has passed, so the epic's flow passes the task again; with none, the wait ends at
-// the next pass the flow makes for any other reason.
+// the next pass the flow makes for any other reason. Runs is the run control that the rulings on exceptional runs are
+// carried out through.
 type Config struct {
 	Store    Store
 	Steps    Steps
@@ -402,11 +404,13 @@ type Config struct {
 	Now      func() time.Time
 	Logger   *slog.Logger
 	Wake     func(epics []string)
+	Runs     enginehost.RunControl
 }
 
 // Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks. afterFunc
 // runs a function once a duration has passed, on a goroutine of its own; New makes it time.AfterFunc. waitMu guards
-// waking, the tasks, keyed by epic and seq, whose wake afterFunc holds and has not run.
+// waking, the tasks, keyed by epic and seq, whose wake afterFunc holds and has not run. rulingMu guards rulings, the
+// rulings on exceptional runs under way, keyed by grant.
 type Runner struct {
 	store     Store
 	steps     Steps
@@ -421,9 +425,13 @@ type Runner struct {
 	wake      func(epics []string)
 	afterFunc func(time.Duration, func())
 	stuck     stuckBook
+	runs      enginehost.RunControl
 
 	waitMu sync.Mutex
 	waking map[string]bool
+
+	rulingMu sync.Mutex
+	rulings  map[string]*exceptionalRuling
 }
 
 // New returns a Runner for cfg, with the defaults Config documents filled in.
@@ -433,6 +441,8 @@ func New(cfg Config) *Runner {
 		stateDir: cfg.StateDir, git: cfg.Git, hosts: cfg.Hosts, now: cfg.Now, logger: cfg.Logger, wake: cfg.Wake,
 		afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 		waking:    map[string]bool{},
+		runs:      cfg.Runs,
+		rulings:   map[string]*exceptionalRuling{},
 	}
 	if runner.git == nil {
 		runner.git = packageGit{}

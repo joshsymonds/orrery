@@ -527,7 +527,7 @@ base_value="$5"
 shift 5
 cd "gate/$sub" || exit 1
 m="../$sub.meta"
-read -r current _ <"$m/runner" 2>/dev/null || current=""
+read -r current _ 2>/dev/null <"$m/runner" || current=""
 [ "$current" != "$id" ] || exit 0
 exec 9>"$m/runner.lock"
 if ! flock -w 30 9; then
@@ -552,7 +552,7 @@ host_stream() {
 id="$2"
 log="$3"
 from="$(($4 + 1))"
-if ! cd "gate/$1.meta" 2>/dev/null || ! read -r current _ <runner 2>/dev/null || [ "$current" != "$id" ]; then
+if ! cd "gate/$1.meta" 2>/dev/null || ! read -r current _ 2>/dev/null <runner || [ "$current" != "$id" ]; then
     echo "orrery-gate-stream $id unknown"
     exit 0
 fi

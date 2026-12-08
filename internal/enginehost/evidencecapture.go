@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -45,9 +46,15 @@ type evidenceCapture struct {
 	// load records no host load, and a nil now is time.Now (see gateLedger).
 	load func(ctx context.Context, host string) (node.Load, error)
 	now  func() time.Time
+	// live is the LiveRuns each capture's gate is registered in while it runs (see gateRun.Live), and nil registers none.
+	live *LiveRuns
 	// turns serializes the adds and removals of the worktrees the captures share (see captureTurns).
 	turns  *captureTurns
 	logger *slog.Logger
+	// hosts resolves the names a capture's gate that a ruling moves is moved to, and roots holds the roots of each of
+	// those hosts (see gateMoveReady).
+	hosts hostexec.Hosts
+	roots map[string]hostrepo.RootLister
 	// host is the Host the capture's git, worktrees, gate and artifact reads run on: the host its epic is stored on. It is
 	// set with on, and a capture run without one has no Host to run on (see hostOf).
 	host hostexec.Host
@@ -55,6 +62,9 @@ type evidenceCapture struct {
 	hostName string
 	// epic is the epic the capture runs for, which its grant requests name as their epic. It is set with forEpic.
 	epic string
+	// task is the label T<n> of the task the capture runs for, which its grant requests name as their task, and empty for
+	// a capture that runs for none. It is set with forTask.
+	task string
 	// logTail is the number of newest output bytes a capture keeps, and the size at which a log read back counts as
 	// cut, in place of evidenceCaptureLogTail when it is not zero. Tests set it to keep their logs small.
 	logTail int
@@ -95,6 +105,13 @@ func (c evidenceCapture) forEpic(epic string) evidenceCapture {
 	return c
 }
 
+// forTask returns the capture that runs for task, the label T<n> of a task, whose grant requests name task as their
+// task. An empty task is a capture that runs for none.
+func (c evidenceCapture) forTask(task string) evidenceCapture {
+	c.task = task
+	return c
+}
+
 // hostOf returns the Host the capture runs on, the one set with on. It is never the local host by default: a capture runs
 // on the host its epic is stored on, so it is set before the capture runs.
 func (c evidenceCapture) hostOf() hostexec.Host {
@@ -120,23 +137,23 @@ func (c evidenceCapture) run(
 	if err := captureReset(ctx, c.hostOf(), worktree, revision, item.Artifacts); err != nil {
 		return c.end(ctx, worktree, item, nil, captureNotStarted(err)), nil
 	}
-	req, err := c.captureGrantRequest(ctx, worktree, id, item)
+	req, err := c.captureRequest(ctx, repo, worktree, id, item)
 	if err != nil {
 		return c.end(ctx, worktree, item, nil, captureNotStarted(err)), nil
 	}
 	// launched is set once the grant holds and started returns nil. From then the gate may run, so a gate that ends with its
 	// context did not finish, where one that never launched did not start.
 	launched := false
-	gate := c.captureGate(worktree, id, item, func(gateCtx context.Context, grant, holder string) error {
-		if started != nil {
-			if startErr := started(gateCtx, grant, holder); startErr != nil {
-				return startErr
+	gate := c.captureRunGate(
+		repo, revision, worktree, id, item, func(gateCtx context.Context, grant, holder string) error {
+			if started != nil {
+				if startErr := started(gateCtx, grant, holder); startErr != nil {
+					return startErr
+				}
 			}
-		}
-		launched = true
-		return nil
-	})
-	gate.Run.Revision = revision
+			launched = true
+			return nil
+		})
 	result, err := runGrantedGate(ctx, c.pools, req, gate)
 	if errors.Is(err, errGateDetach) {
 		// The gate keeps running under its holder in worktree, so the worktree is left as it is.
@@ -191,8 +208,7 @@ func (c evidenceCapture) readoptIn(
 	req, err := c.readoptRequest(ctx, repo, revision, worktree, id, item)
 	var result gateResult
 	if err == nil {
-		gate := c.captureGate(worktree, id, item, nil)
-		gate.Run.Revision = revision
+		gate := c.captureRunGate(repo, revision, worktree, id, item, nil)
 		result, err = readoptGrantedGate(ctx, c.pools, req, gate, grant)
 	}
 	switch {
@@ -213,7 +229,7 @@ func (c evidenceCapture) readoptRequest(
 	if err := c.turns.addWorktree(ctx, c.hostOf(), repo, revision, worktree); err != nil {
 		return grants.Request{}, err
 	}
-	return c.captureGrantRequest(ctx, worktree, id, item)
+	return c.captureRequest(ctx, repo, worktree, id, item)
 }
 
 // readoptLost ends the capture of a gate that readoptIn cannot re-adopt, so the gate is lost at a restart. Nothing reads its
@@ -229,9 +245,22 @@ func (c evidenceCapture) readoptLost(
 	return captureFinished(c.endAt(ctx, repo, worktree, item, nil, store.LostAtRestart, own), err)
 }
 
+// captureRequest returns the grant request run id's capture queues in worktree, a worktree of the repository repo, as
+// captureGrantRequest does, and names repo as the request's repository.
+func (c evidenceCapture) captureRequest(
+	ctx context.Context, repo, worktree, id string, item evidence.Item,
+) (grants.Request, error) {
+	req, err := c.captureGrantRequest(ctx, worktree, id, item)
+	if err != nil {
+		return grants.Request{}, err
+	}
+	req.Repository = repo
+	return req, nil
+}
+
 // captureGrantRequest returns the grant request run id's capture queues in worktree: one member of the default gate pool.
 // Its pools are read through the capture's host, and the request names that host, as set with onHost, as its host. It
-// names the capture's epic, as set with forEpic, and the capture id, id, as its unit.
+// names the capture's epic, as set with forEpic, its task, as set with forTask, and the capture id, id, as its unit.
 func (c evidenceCapture) captureGrantRequest(
 	ctx context.Context, worktree, id string, item evidence.Item,
 ) (grants.Request, error) {
@@ -243,7 +272,7 @@ func (c evidenceCapture) captureGrantRequest(
 	if err != nil {
 		return grants.Request{}, err
 	}
-	req.Epic, req.Ref = c.epic, id
+	req.Epic, req.Ref, req.Task = c.epic, id, c.task
 	return req, nil
 }
 
@@ -267,8 +296,23 @@ func (c evidenceCapture) captureGate(
 		Started:  started,
 		Tail:     c.tail(),
 		Ledger:   gateLedger{ledger: c.ledger, load: c.load, logger: c.logger, now: c.now},
+		Live:     c.live,
 		Run:      store.ProcessRun{Epic: c.epic, Output: "evidence capture " + id},
 	}
+}
+
+// captureRunGate returns the gate that runs item's capture in worktree, a worktree of repo at revision, as run id:
+// captureGate gives it, with its process run naming revision, and with the Move that moves it to another host at
+// revision (see gateMoveOf).
+func (c evidenceCapture) captureRunGate(
+	repo, revision, worktree, id string,
+	item evidence.Item,
+	started func(ctx context.Context, grant, holder string) error,
+) gateRun {
+	gate := c.captureGate(worktree, id, item, started)
+	gate.Run.Revision = revision
+	gate.Move = gateMoveOf(c.hosts, c.roots, c.hostOf(), item.Capture, repo, revision, c.gateStateDir)
+	return gate
 }
 
 // end keeps what a gate that ran left from worktree, then clears the gate's holder directory, on every path. result is the
@@ -440,6 +484,12 @@ func captureEnsureWorktree(ctx context.Context, host hostexec.Host, repo, revisi
 // captureNotStarted is the reason a capture captured nothing because its worktree, grant or gate did not start.
 func captureNotStarted(err error) string {
 	return "could not start: " + err.Error()
+}
+
+// captureNotResumed is the reason a capture a restart took up captured nothing because its command could not be rebuilt:
+// the runner it names cannot be read, or the project no longer names it (see Captures.unresumed).
+func captureNotResumed(err error) string {
+	return "could not resume: " + err.Error()
 }
 
 // captureNotFinished is the reason a capture captured nothing because its gate did not finish: what it left could not be

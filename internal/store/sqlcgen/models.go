@@ -34,6 +34,21 @@ type AccountPin struct {
 	Created int64
 }
 
+type AlertAck struct {
+	Alert     string
+	Device    string
+	Delivered interface{}
+	Seen      interface{}
+}
+
+type AlertPush struct {
+	Alert     string
+	Device    string
+	Endpoint  string
+	Published int64
+	Accepted  interface{}
+}
+
 type ArchivedMetAtBase struct {
 	Epic         string
 	Question     int64
@@ -120,6 +135,21 @@ type CallerEvent struct {
 	Event   string
 	Session string
 	At      int64
+}
+
+type ClientMessage struct {
+	ID        string
+	Device    string
+	DeviceSeq int64
+	Kind      string
+	Target    string
+	Body      []byte
+	Received  int64
+	State     string
+	StateAt   int64
+	Code      string
+	Reason    string
+	Work      interface{}
 }
 
 type ClosureVerdict struct {
@@ -225,6 +255,14 @@ type ContractWorking struct {
 	Writer    string
 	Created   int64
 	Updated   int64
+}
+
+type ConversationAck struct {
+	Device       string
+	Conversation string
+	Transcript   string
+	Seq          int64
+	At           int64
 }
 
 type CronJob struct {
@@ -389,6 +427,24 @@ type DesignStepRead struct {
 	Step     string
 	Contract string
 	Version  int64
+}
+
+type Device struct {
+	ID       string
+	User     string
+	Kind     string
+	Name     string
+	Created  int64
+	LastSeen int64
+}
+
+type DeviceInbox struct {
+	ID      int64
+	Device  string
+	Kind    string
+	Item    string
+	Queued  int64
+	Settled interface{}
 }
 
 type DueResume struct {
@@ -793,6 +849,12 @@ type EpicReviewRound struct {
 	Outcome  string
 }
 
+type EpicReviewSlowdown struct {
+	Epic      string
+	Revision  string
+	Slowdowns string
+}
+
 type EpicReviewVerdict struct {
 	Epic     string
 	Position int64
@@ -1136,6 +1198,7 @@ type EvidenceCapture struct {
 	Started      int64
 	CpuUsec      sql.NullInt64
 	PeakBytes    sql.NullInt64
+	Settled      int64
 }
 
 type EvidenceCaptureBrief struct {
@@ -1161,6 +1224,12 @@ type EvidenceGatherer struct {
 	Ended     int64
 	Progress  int64
 	EndReason string
+}
+
+type EvidenceGathererFailure struct {
+	Epic   string
+	At     int64
+	Reason string
 }
 
 type EvidenceRun struct {
@@ -1343,15 +1412,21 @@ type NoticeHistory struct {
 	DesignStep     string
 	Message        int64
 	Account        string
+	AlertID        string
+	User           string
+	Quiet          bool
+	Cleared        int64
+	ClearedReason  string
 }
 
 type PaneSend struct {
-	ID     int64
-	Pane   string
-	Text   string
-	Client string
-	At     int64
-	Host   string
+	ID      int64
+	Pane    string
+	Text    string
+	Client  string
+	At      int64
+	Host    string
+	Message string
 }
 
 type PendingNotice struct {
@@ -1374,6 +1449,7 @@ type PendingNotice struct {
 	DesignContract string
 	DesignQuestion string
 	DesignStep     string
+	AlertID        string
 }
 
 type PendingNoticeID struct {
@@ -1689,4 +1765,9 @@ type StepListing struct {
 	Caller          string
 	Summary         string
 	Host            string
+}
+
+type User struct {
+	Login   string
+	Created int64
 }

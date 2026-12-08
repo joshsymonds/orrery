@@ -27,7 +27,7 @@
   // title on three lines.
   const NAME = [[-3, 2], [-2, 2], [-1, 2], [0, 2], [1, 2], [-3, 3], [-2, 3], [-1, 3], [0, 3]];
   const SEAL = [[0, 0], [-1, 0], [1, 0], [-2, -1], [-1, -1], [0, -1], [1, -1], [2, -1], [3, -1], [-1, -2], [0, -2], [1, -2], [2, -2], [3, -2]], OVER = [[1, -3], [2, -3]];
-  const PART = [[0, 0], [-1, 0], [-2, 0], [-2, 1], [-1, 1], [0, 1], [1, 1], [-2, 2], [-1, 2], [0, 2]]; // a part, the run of its rod into it, and its title
+  const PART = [[0, 0], [-1, 0], [1, 0], [-2, 1], [-1, 1], [0, 1], [1, 1], [-2, 2], [-1, 2], [0, 2]]; // a part, a cell each side of it, and its title
   const hex = (x, y, r) => 'M' + [0, 1, 2, 3, 4, 5].map(i => { const a = (Math.PI / 180) * (60 * i - 90); return f1(x + r * Math.cos(a)) + ' ' + f1(y + r * Math.sin(a)); }).join('L') + 'Z';
   Object.assign(F, { R, px, add, cellsOf, snap, hex, LUGS });
 
@@ -36,13 +36,17 @@
   // Every order of a short list, for trying each arrangement of a tier.
   const orders = list => (list.length < 2 ? [list] : list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map(rest => [x, ...rest])));
   const PLATE = { rel: [0, 0], i: 0 }; // what a part that starts after nothing is rodded to
-  // A design's parts stand as a tree that grows to the right: one tier per step of the start order. Parts stand
-  // three cells apart each way, so each has room under it for its title.
-  //  - The tiers are ordered so that as few rods cross as can be. Every arrangement is tried, tier by tier, while
-  //    the number of arrangements stays small; a tier too long to try keeps the order it was given.
-  //  - A part stands level with what it starts after where it can, so most rods run straight.
-  //  - Where a rod must change rows it does so in a clear lane between two tiers, never under a name: a tier that
-  //    needs a lane stands three cells from the one before it, and each rod has its own track in the lane.
+  // A design's parts stand round its plate, by start order.
+  //  - A part that starts after nothing stands beside the plate: such parts are arrayed round it, to its right
+  //    and its left by turns, spread over each side, clear of the design's title under the plate and of the cord
+  //    that comes down to it.
+  //  - A part that starts after others stands further out, in the direction of what it starts after: its tier is
+  //    one step further from the plate than the furthest of them.
+  //  - Within a tier the order is the one that crosses the fewest rods (every order is tried while there are
+  //    few), and parts keep a title's width apart.
+  //  - Each stands on a cell, with two rows under it for its title, and moves out a cell at a time until its
+  //    cells are clear of the plate, the design's title and the parts placed before it. A rod runs straight
+  //    from each part it starts directly after, or from the plate.
   function grow(parts) {
     const by = Object.fromEntries(parts.map(p => [p.id, p]));
     for (const p of parts) p.all = p.after.filter(a => by[a]).map(a => by[a]);
@@ -61,25 +65,27 @@
     const search = t => { if (t === tiers.length) { const n = crossings(); if (n < least) { least = n; best = [...tiers]; } } else for (const o of choices[t]) { tiers[t] = o; search(t + 1); } };
     search(0);
     best.forEach((tier, t) => { tiers[t] = tier; tier.forEach((p, i) => { p.i = i; }); });
-    // rows: three apart, so each part's title has two rows under it; level with what each part starts after where that is free
-    const from = p => (p.ups.length ? p.ups : [PLATE]), even = n => Math.round(n / 3) * 3;
-    let col = 0;
-    for (const tier of tiers) {
-      const want = tier.map(p => even(from(p).reduce((n, u) => n + u.rel[1], 0) / from(p).length)), rows = [];
-      tier.forEach((p, i) => rows.push(i ? Math.max(want[i], rows[i - 1] + 3) : want[0]));
-      const slip = even(rows.reduce((n, r, i) => n + want[i] - r, 0) / rows.length);
-      col += col ? 4 : 5; // a design's first parts stand clear of its title; after that a title's width apart, which leaves a lane
-      tier.forEach((p, i) => { const r = rows[i] + slip; p.rel = [col - Math.floor(r / 2), r]; });
-    }
-    for (const p of parts) p.h = ['gold', 'mould'].includes(p.st) ? 0 : 1;
-    // each rod's way, from the cell it leaves: level out to its own track in the lane, along the track, level in
-    for (const tier of tiers) {
-      const bent = tier.flatMap(p => from(p).filter(u => u.rel[1] !== p.rel[1]).map(u => [u, p])).sort((a, b) => a[0].i - b[0].i || a[1].i - b[1].i);
-      for (const p of tier) p.ways = from(p).map(u => {
-        const a = px(u.rel), b = px(p.rel), k = bent.findIndex(r => r[0] === u && r[1] === p), x = b[0] - (2.1 + (p.rel[1] & 1) / 2) * HW + (k - (bent.length - 1) / 2) * 11; // the lane: left of this tier's titles, right of the last tier's
-        return { from: u, pts: k < 0 ? [a, b] : [a, [x, a[1]], [x, b[1]], b] };
-      });
-    }
+    const from = p => (p.ups.length ? p.ups : [PLATE]), DEG = Math.PI / 180, R0 = 5 * HW, STEP = 4 * HW, APART = 3.8 * HW;
+    const roots = tiers[0] || [], sides = [roots.filter((_, i) => !(i % 2)), roots.filter((_, i) => i % 2)];
+    sides.forEach((side, s) => side.forEach((p, k) => { const reach = Math.min(50, 25 * (side.length - 1)), off = side.length > 1 ? -reach + (2 * reach * k) / (side.length - 1) : 0; p.ang = (s ? 180 - off : off) * DEG; p.rad = R0; }));
+    const taken = new Set([...LUGS, ...NAME, [0, -2], [1, -2], [-1, -1], [1, -1], [0, -3], [1, -3]].map(key)); // the plate, its title, and the way the cord comes down
+    tiers.forEach((tier, t) => {
+      if (t) {
+        for (const p of tier) { const x = p.ups.reduce((n, u) => n + Math.cos(u.ang), 0), y = p.ups.reduce((n, u) => n + Math.sin(u.ang), 0); p.ang = Math.atan2(y, x); if (p.ang < -Math.PI / 2) p.ang += 2 * Math.PI; p.rad = Math.max(...p.ups.map(u => u.rad)) + STEP; }
+        // a title's width apart along the tier, each as near the direction it wants as that allows
+        const turn = [...tier].sort((a, b) => a.ang - b.ang), want = turn.map(p => p.ang);
+        turn.forEach((p, i) => { if (i) p.ang = Math.max(p.ang, turn[i - 1].ang + APART / p.rad); });
+        const slip = turn.reduce((n, p, i) => n + want[i] - p.ang, 0) / turn.length;
+        for (const p of turn) p.ang += slip;
+      }
+      for (const p of tier) {
+        for (let out = 0; ; out++) {
+          const rel = snap(cellsOf([(p.rad + out * HW) * Math.cos(p.ang), (p.rad + out * HW) * Math.sin(p.ang)])), cells = PART.map(n => key(add(rel, n)));
+          if (out > 40 || !cells.some(c => taken.has(c))) { p.rel = rel; p.rad += out * HW; for (const c of cells) taken.add(c); break; }
+        }
+      }
+    });
+    for (const p of parts) { p.h = ['gold', 'mould'].includes(p.st) ? 0 : 1; p.ways = from(p).map(u => ({ from: u, pts: [px(u.rel), px(p.rel)] })); }
     return parts;
   }
   // A design and its parts, with their words. nm is the title; why is the description, which nothing is without:
@@ -88,6 +94,10 @@
     parts: r.parts.map(p => ({ ...p, real: p.title, nm: W.TITLES[p.id] || W.TITLES[r.id], sig: A.sigilFor(p.title), why: p.title, ...(o.parts || {})[p.id] })) });
   // A design is being shaped (no contract yet), open (some part not landed) or gold (every part landed). A gold
   // design is folded: its parts are set in its rim. If a landed part tarnishes, that part alone unfolds.
+  // A design's area has a name of two or three words, for the widest views. In the product a model writes it with
+  // the title; here it is the head of the title.
+  const SMALL = new Set(['the', 'a', 'an', 'and', 'of', 'to', 'on', 'in', 'for', 'its', 'their', 'by', 'with', 'never', 'each', 'every', 'that', 'is', 'are', 'at']);
+  F.area = d => { const w = d.nm.split(':')[0].split(' '), cut = w.length <= 3 ? w : w.slice(0, 3); while (cut.length > 1 && SMALL.has(cut[cut.length - 1].toLowerCase())) cut.pop(); return cut.join(' ').replace(/[,;.]+$/, ''); };
   F.stateOf = d => (!d.parts.length ? 'shaping' : d.parts.every(p => p.st === 'gold') ? 'gold' : 'open');
   const standing = d => { const open = d.parts.filter(p => p.st !== 'gold'); return open.every(p => p.st === 'tarnish') ? open : d.parts; };
   const orphan = p => p.st === 'quick' && !p.holder;
@@ -197,7 +207,7 @@
     const top = skip && (inside.length ? inside : spots).reduce((a, b) => (room([b[0], b[1] - 9]) > room([a[0], a[1] - 9]) ? b : a));
     return [{ t: 'cells', key: k.key, hue: k.hue, cls, ord: -3, fill: cells.map(c => hex(...px(c), R + 0.4)).join(''),
       edge: cells.flatMap(c => LUGS.slice(1).map((n, i) => (set.has(key(add(c, n))) ? '' : `M${corner(px(c), SIDE[i][0])}L${corner(px(c), SIDE[i][1])}`))).join('') },
-    { t: 'label', cls: `cl ${cls}`, key: k.key, at: top || k.label, style: `--h:${k.hue}`, html: cls === 'pending' ? '<i>naming…</i>' : `<b>${k.name}</b>${cls === 'proposed' ? '<i>proposed</i>' : ''}`, ord: -1 }];
+    { t: 'label', cls: `cl ${cls}`, key: k.key, at: top || k.label, style: `--h:${k.hue}`, html: cls === 'pending' ? '<i>naming…</i>' : `${cls === 'proposed' ? '' : A.ui('move', 12)}<b>${k.name}</b>${cls === 'proposed' ? '<i>proposed</i>' : ''}`, ord: -1 }];
   };
 
   // No two pieces that stand on the plate carry the same sigil: where the drawing vocabulary gives two the same,
@@ -218,23 +228,36 @@
   // The field as it is (now); a moment before Engine work landed (land); with a landed part tarnished (tarnish); with
   // the contract stage replayed (many); with round 9 as it was proposed (accept); or with thirty conversations and
   // a hundred designs (scale). ed holds what he has done in this sitting: places, ties, things begun, answers given.
-  F.build = (variant, ed) => {
+  F.build = (variant, ed, project = 'orrery') => {
     if (variant === 'scale') return scale();
-    const convos = [...W.CONVOS, ...ed.convos].map(c => ({ ...c }));
-    let designs = Object.keys(W.DRAWN).map(id => design(real[id], W.DRAWN[id])).concat([...W.LOOSE, ...ed.designs].map(l => ({ ...l, conv: l.conv || null, parts: [] })));
+    // The field is one project directory's. Orrery's is built from its real designs; another project's from what
+    // sheets.js gives it. What he made in this sitting stands in the project he made it in.
+    const field = (W.FIELDS || {})[project], here = x => (x.project || 'orrery') === project;
+    const convos = [...(field ? field.convos : W.CONVOS), ...ed.convos.filter(here)].map(c => ({ ...c }));
+    let designs = (field ? field.designs.map(d => ({ ...d, parts: d.parts.map(q => ({ ...q })) })) : Object.keys(W.DRAWN).map(id => design(real[id], W.DRAWN[id])))
+      .concat([...(field ? field.loose : W.LOOSE), ...ed.designs.filter(here)].map(l => ({ ...l, conv: l.conv || null, parts: [] })));
     const part = id => F.partOf({ designs }, id);
     // a moment before Engine work landed: the design that began after it does not stand yet
-    if (variant === 'land') { designs = designs.filter(d => d.id !== 'fleet-skew'); Object.assign(part('host-engine-work').p, { st: 'quick', prog: 4, of: 4, tasks: [9, 9], holder: 'release', step: 'tagging the release as v0.86.276', age: 0 }); }
+    if (variant === 'land') { designs = designs.filter(d => d.id !== 'fleet-skew'); Object.assign(part('host-engine-work').p, { st: 'quick', batches: 2, prog: 4, of: 4, tasks: [9, 9], holder: 'release', step: 'tagging the release as v0.86.276', age: 0 }); }
     // the rare thing: a part that cannot go on without his call, until he has answered it
     // then it goes on, doing what he picked
-    if (variant === 'now' && ed.need) Object.assign(part(W.NEEDS.part).p, W.NEEDS.as, W.NEEDS.part in ed.answered ? { ...W.NEEDS.then[ed.answered[W.NEEDS.part]], age: 0 } : { st: 'wait' });
+    if (variant === 'now' && ed.need && !field) Object.assign(part(W.NEEDS.part).p, W.NEEDS.as, W.NEEDS.part in ed.answered ? { ...W.NEEDS.then[ed.answered[W.NEEDS.part]], age: 0 } : { st: 'wait' });
     if (variant === 'tarnish') Object.assign(part(W.TARNISH.part).p, { st: 'tarnish', ...W.TARNISH });
     if (variant === 'many') {
       convos.push({ ...W.ENDED[0] });
       designs.push({ ...W.STAGE, parts: W.STAGE.parts.map(p => ({ ...p, nm: W.TITLES[p.id], real: real[p.id].title, host: 'vermissian', ...(ed.beats[p.id] ? { age: 0, holder: p.holder || ed.beats[p.id], step: p.step || 'reading where it stopped to plan on' } : {}) })) });
     }
+    // a moment of one design's filling: its parts stand as they did then
+    const mo = (W.MOMENTS || {})[variant]; // the moments are in sheets.js; without it the field is built as it is today
+    if (mo) {
+      if (mo.before) designs = designs.filter(d => !mo.before.includes(d.id)); // designs that began only after this moment
+      for (const [id, o] of Object.entries(mo.parts)) Object.assign(part(id).p, o);
+    }
+    for (const id of ed.batch || []) part(id).p.batches = (part(id).p.batches || 0) + 1; // a batch of his passing, replayed
+    for (const id of ed.landed || []) Object.assign(part(id).p, { st: 'gold' });
     // a proposal: every part a mould. Accepted, all of them start, in start order.
-    if (variant === 'accept') for (const p of designs.find(d => d.id === W.ACCEPT.design).parts) {
+    const offered = variant === 'accept' ? W.ACCEPT.design : mo && mo.offer ? mo.design : null;
+    if (offered) for (const p of designs.find(d => d.id === offered).parts) {
       Object.assign(p, { st: 'mould', tag: '' });
       if (ed.accepted) Object.assign(p, p.after.length ? { st: 'lead' } : { st: 'quick', prog: 0, of: 6, tasks: [0, 0], holder: 'planner', step: 'reading the contract to plan its tasks', age: 0, host: 'vermissian' });
     }
@@ -244,7 +267,7 @@
     for (const d of designs) for (const x of [d, ...d.parts]) if (titles[x.id]) Object.assign(x, { nm: titles[x.id], mine: true });
     for (const d of designs) { if (d.id in ed.conv) d.conv = ed.conv[d.id]; if (ed.at[d.id]) d.at = ed.at[d.id]; }
     for (const c of convos) if (ed.at[c.id]) c.at = ed.at[c.id];
-    return finish({ convos, designs, cname: ed.cname, shelf: REAL.filter(r => !designs.some(d => d.id === r.id)), older: 0 });
+    return finish({ convos, designs, cname: ed.cname, shelf: field ? [] : REAL.filter(r => !designs.some(d => d.id === r.id)), older: 0, proposed: (mo && mo.when) || W.ACCEPT.when, project, since: field ? field.since : W.SINCE });
   };
   // The field at scale. Twenty-seven real conversations and three invented ones; the project's 66 real designs and
   // 34 real epics from before designs existed, each standing as a design of one; nothing dismissed from these, and
@@ -262,7 +285,7 @@
     work.forEach(d => grow(d.parts));
     for (const g of S.groups) g.of.forEach((id, i) => { const [col, row] = add(g.at, S.seats[i]); m.convos.push({ ...convos.find(c => c.id === id), at: [col - (row - (row & 1)) / 2, row] }); });
     for (const c of m.convos) for (const d of work.filter(x => x.conv === c.id)) m.designs.push({ ...d, at: F.freeNear(m, d, add(c.at, [-1, 3])) });
-    return finish(m);
+    return finish(Object.assign(m, { project: 'orrery', since: W.SINCE }));
   }
 
   // ------------------------------------------------------------------ placement
@@ -315,37 +338,58 @@
   // Every piece is drawn about 0,0 in its own units.
   const lugs = (cls, dy = 0) => LUGS.map(c => { const [x, y] = px(c); return `<path class="${cls}" d="${hex(x, y + dy, R - 1.2)}"/>`; }).join('');
   const arc = (r, a0, a1) => { const p = a => [r * Math.cos(a), r * Math.sin(a)].map(f1).join(' '); return `M${p(a0)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}`; };
-  // A design's rim: one segment for each part, in the part's metal.
-  F.rim = (d, r, gap) => {
-    const n = d.parts.length;
-    if (!n) return `<circle class="seg s-shape" r="${r}"/>`;
-    return d.parts.map((p, i) => { const g = n > 1 ? gap : 0, a0 = -Math.PI / 2 + (i / n) * 2 * Math.PI + g / 2, a1 = -Math.PI / 2 + ((i + 1) / n) * 2 * Math.PI - g / 2; return n === 1 ? `<circle class="seg s-${p.st}" data-seg="${p.id}" r="${r}"/>` : `<path class="seg s-${p.st}" data-seg="${p.id}" d="${arc(r, a0, a1)}"/>`; }).join('');
+  // Progress is one mark everywhere, in one colour: it traces the piece's own outline, from the top, clockwise,
+  // over a dim track, and never leaves the shape. A part's is the edge of its hexagon, as far as its requirements
+  // are proven. A design's is the edge of its circle, as far as its parts' work adds up to. An epic's own colour
+  // says which epic it is (its fill, its number) and is never the colour of progress.
+  F.done = x => (x.parts ? (x.parts.length ? x.parts.reduce((n, p) => n + F.done(p), 0) / x.parts.length : 0) : x.st === 'gold' || x.st === 'tarnish' ? 1 : (x.st === 'quick' || x.st === 'wait') && x.of ? Math.max(0.05, Math.min(0.97, x.prog / x.of)) : 0);
+  F.trace = (x, r) => {
+    const f = F.done(x), whole = f > 0.999, shape = x.parts ? null : hex(0, 0, r);
+    if (shape) return `<path class="pt" d="${shape}"/>${f > 0 ? `<path class="pa" pathLength="1"${whole ? '' : ` stroke-dasharray="${f.toFixed(3)} 1"`} d="${shape}"/>` : ''}`;
+    return `<circle class="pt" r="${r}"/>${whole ? `<circle class="pa" r="${r}"/>` : f > 0 ? `<path class="pa" d="${arc(r, -Math.PI / 2, -Math.PI / 2 + f * 2 * Math.PI)}"/>` : ''}`;
   };
-  const hostTab = (host, x, y) => `<g class="host" transform="translate(${x} ${y})"><rect x="-7" y="-7" width="14" height="14" rx="3.5"/><text y="3.3">${W.HOSTS[host].tab}</text></g>`;
+  // Where a part runs, or ran: its machine. One that has not started has run nowhere. The engine records the host
+  // of a step, not of an epic; what a landed part ran on is invented here.
+  const HOSTS = Object.keys(W.HOSTS), pick = id => [...id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 997, 7);
+  F.hostOf = p => (p.st === 'lead' || p.st === 'mould' ? '' : p.host || HOSTS[pick(p.id) % HOSTS.length]);
+  // What a piece has cost: tokens where its project's account is a subscription, dollars where it is billed. A
+  // part that has not started has cost nothing; a design's is the sum of its parts'. Every figure is invented.
+  F.costOf = x => (x.parts ? x.parts.reduce((n, p) => n + F.costOf(p), 0) : x.st === 'lead' || x.st === 'mould' ? 0 : Math.round((0.6 + (pick(x.id) % 90) / 10) * (x.code ? 0.7 : Math.max(0.2, F.done(x))) * 10) / 10);
+  F.costSays = (n, m) => (!n ? '' : W.BILLED.includes(m.project) ? `$${(n * 3.1).toFixed(2)}${dag}` : `${n.toFixed(1)}M tokens${dag}`);
+  // A design's parts by machine: [host, how many], the busiest first.
+  F.split = d => HOSTS.map(h => [h, d.parts.filter(p => F.hostOf(p) === h).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+  // a piece's machine, as its letter: drawn only under the Machines lens
+  const hostTab = (host, x, y) => (host ? `<g class="host" transform="translate(${x} ${y})"><rect x="-7.5" y="-7.5" width="15" height="15" rx="3.5"/><text y="3.4">${W.HOSTS[host].tab}</text></g>` : '');
   const asks = d => d.parts.some(p => p.st === 'wait');
   // How warm a part being built is: 1 the moment it moves, falling steadily with the minutes since. No threshold.
   const warmth = p => Math.exp(-p.age / 16);
-  const plate = d => `${asks(d) ? '<circle class="glow g-wait" r="80"/>' : ''}${lugs('side', 4)}${lugs('lug')}<circle class="bez" r="42"/><circle class="well" r="32.5"/>${F.rim(d, 37, 0.13)}${A.sigilG(d.sig, 46, 2.1)}<circle class="lin" r="47"/>`;
+  // A design is a circle among raised hexes; the hexes wear its area's colour, and nothing else about them changes.
+  // Under the Machines lens a ring round it is split by where its parts run.
+  const plate = d => {
+    let at = 0;
+    const split = F.split(d), n = split.reduce((k, x) => k + x[1], 0), ms = split.map(([h, k]) => { const a0 = -Math.PI / 2 + (at / n) * 2 * Math.PI; at += k; return split.length === 1 ? `<circle class="hsp" r="48" style="--m:${W.HOSTS[h].hue}"/>` : `<path class="hsp" style="--m:${W.HOSTS[h].hue}" d="${arc(48, a0 + 0.04, -Math.PI / 2 + (at / n) * 2 * Math.PI - 0.04)}"/>`; }).join('');
+    return `${asks(d) ? '<circle class="glow g-wait" r="80"/>' : ''}${lugs('side', 4)}${lugs('lug')}<circle class="bez" r="42"/>${F.trace(d, 39.5)}<circle class="well" r="34"/>${A.sigilG(d.sig, 46, 2.1)}${ms}<circle class="lin" r="47"/>`;
+  };
+  // A part is a hex in its own colour, with its sigil: a faint tint before it starts, a wash while it is built,
+  // solid once landed. Its progress runs round its own edge. Nothing on it moves by itself: a pulse is one real event.
   function atom(p) {
-    const run = p.st === 'quick' && !orphan(p);
-    // what is being built wears a bright ring; the rare part that needs him flares
-    const glow = p.st === 'wait' ? '<circle class="flare f2" r="58"/><circle class="flare" r="42"/><circle class="glow g-wait" r="48"/>' : run ? `<circle class="glow g-quick" r="44"/><path class="corona" d="${hex(0, 0, 29.5)}"/>` : '';
+    const glow = p.st === 'wait' ? '<circle class="flare f2" r="58"/><circle class="flare" r="42"/><circle class="glow g-wait" r="48"/>' : '';
     const body = p.st === 'mould' ? `<path class="pl" d="${hex(0, 0, 24)}"/><path class="pit" d="${hex(0, 2.6, 19.5)}"/>` : `${p.h ? `<path class="side" d="${hex(0, 4, 24)}"/>` : ''}<path class="pl" d="${hex(0, 0, 24)}"/>`;
-    const fill = p.st === 'quick' ? `<g clip-path="url(#atomclip)"><rect class="liq" x="-25" y="${f1(23 - 46 * Math.max(0.16, p.prog / p.of))}" width="50" height="50"/></g>` : '';
     const mark = p.st === 'wait' ? '<g class="flag" transform="translate(16 -17)"><circle r="7.5"/><path d="M-2.2 -2.4a2.3 2.3 0 1 1 3.4 2c-.8.5-1.2.9-1.2 1.8M0 4.2v.2"/></g>' : '';
-    return `${glow}${body}${fill}${A.sigilG(p.sig, 28, 1.7)}${mark}${p.st === 'quick' ? hostTab(p.host, 18, 17) : ''}<path class="lin" d="${hex(0, 0, 33)}"/>`;
+    return `${glow}${body}<path class="tin" d="${hex(0, 0, 19)}"/>${F.trace(p, 23)}${A.sigilG(p.sig, 28, 1.7)}${mark}${hostTab(F.hostOf(p), 20, 20)}<path class="lin" d="${hex(0, 0, 35)}"/>`;
   }
   function seal(c) {
     const under = (c.asks ? '<circle class="glow g-wait" r="50"/><circle class="ask" r="25.8"/>' : '') + (c.state === 'working' ? '<circle class="busy" r="27.5"/>' : '');
     const bad = c.state === 'failed' ? '<g class="bad" transform="translate(-17 16)"><circle r="7.5"/><path d="M-2.8 -2.8l5.6 5.6M2.8 -2.8l-5.6 5.6"/></g>' : '';
     return `${under}${A.sealG(c.code)}${bad}${hostTab(c.host, 18, 17)}<circle class="lin" r="31"/>`;
   }
-  // A cord sags a little on its way from the seal, and ends in a knot at the design's edge.
+  // A cord sags a little on its way from the seal to the design. It is drawn over every piece it crosses, the
+  // design's own raised hexes among them, from the seal's edge to the design's circle, where its knot is. The view
+  // finds both ends, since how large a seal and a circle are drawn depends on the camera.
   const cordMid = (a, b) => {
     const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1, sag = Math.min(30, len * 0.11);
     return [(a[0] + b[0]) / 2 + (dy / len) * sag * (dx < 0 ? 0.5 : -0.5), (a[1] + b[1]) / 2 + sag * 0.7];
   };
-  const knotAt = (m, b) => { const l = Math.hypot(b[0] - m[0], b[1] - m[1]); return [b[0] - ((b[0] - m[0]) / l) * 44, b[1] - ((b[1] - m[1]) / l) * 44]; };
   F.cord = (a, b, o) => ({ t: 'cord', a, m: cordMid(a, b), b, ...o });
 
   // ------------------------------------------------------------------ words
@@ -368,49 +412,52 @@
   // The same in a word, for the widest view: what kind of work, and when it last moved.
   const VERB = { planner: 'planning', implementer: 'writing', gate: 'checking', integrate: 'integrating', judge: 'judging', reviewer: 'reviewing', release: 'releasing' };
   F.verbOf = p => (orphan(p) ? `stalled · ${ago(p.age)}` : `${VERB[p.holder]} · ${ago(p.age)}`);
-  // How far along: tasks done of those planned, and requirements proven of those the contract has.
-  F.progOf = p => `${p.tasks[1] ? `${p.tasks[0]} of ${p.tasks[1]} tasks · ` : ''}${p.prog} of ${p.of} proven`;
   // Under a part's name, when it is not being built: only what its look does not already say.
   F.wordOf = p => (p.st === 'wait' ? '<i class="asks">needs you</i>' : p.st === 'mould' ? 'proposed' : '');
   // What Alt writes on every piece in place of its usual line: how far along, who holds it, under which tag.
   const detail = p => (p.st === 'gold' ? p.tag || 'landed' : p.st === 'quick' || p.st === 'tarnish' ? `${p.prog}/${p.of} · ${p.holder || 'no one'}` : p.queued ? `queued, ${p.queued} ahead${dag}` : p.st === 'mould' ? 'proposed' : p.st === 'wait' ? 'needs you' : '');
-  // A figure for the spend lens. Spend is not recorded per part today, so these are made up from the name.
-  const spend = id => `$${(([...id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 997, 7) % 380) / 10 + 0.4).toFixed(2)}${dag}`;
 
   // ------------------------------------------------------------------ the items the view places
-  // o.up: ids of the open lineage, which lifts; o.carried: ids in his hand; o.cut: a design whose cord is in his
-  // hand; o.settled: the keys of the clusters as they stood before he picked something up (a cluster whose
+  // o.up: ids of the open lineage, which lifts; o.carried: ids in his hand;
+  // o.settled: the keys of the clusters as they stood before he picked something up (a cluster whose
   // gathering has changed since says "naming…" until he lets go and a model has named it); o.over: more items, drawn above the
   // rest. Items are painted in order: what is up is painted last.
   F.items = (m, o = {}) => {
     const up = o.up || new Set(), carried = o.carried || new Set(), by = Object.fromEntries(m.convos.map(c => [c.id, c])), out = [];
     const lk = (...ids) => ids.join(' '), put = (top, rank, it) => out.push({ ...it, ord: (top ? 10 : 0) + rank });
-    const lens = host => (host ? `--m:${W.HOSTS[host].hue}` : '');
+    const lens = host => (host ? `--m:${W.HOSTS[host].hue}` : ''), hostSays = p => { const h = F.hostOf(p); return h ? `${p.st === 'quick' || p.st === 'wait' ? 'on' : 'ran on'} ${h}${p.host ? '' : dag}` : 'not started'; };
     for (const d of m.designs) {
+      // its area: the cells it and its parts keep, with one more all round, in the colour of the cluster it stands in
+      const clu = m.clusters.find(k => k.has.has(d.id)), pop = clu ? clu.hue : '#8d8a7c', cells = [...new Map(ring(foot(d)).map(q => [key(q), q])).values()], set = new Set(cells.map(key));
+      out.push({ t: 'cells', key: 'area:' + d.id, hue: pop, cls: 'area', ord: -2, fill: cells.map(q => hex(...px(q), R + 0.4)).join(''), edge: cells.flatMap(q => LUGS.slice(1).map((n, i) => (set.has(key(add(q, n))) ? '' : `M${corner(px(q), SIDE[i][0])}L${corner(px(q), SIDE[i][1])}`))).join('') });
       const c = d.conv && by[d.conv], lin = c ? `--lh:${A.code(c.code).hue};` : '', top = up.has(d.id), zd = (top ? LIFT : 0) + (carried.has(d.id) ? CARRY : 0), P = px(d.at), dk = 'design:' + d.id, st = F.stateOf(d), line = F.lineOf(d);
-      if (c && o.cut !== d.id) {
+      if (c) {
         const hue = A.code(c.code).hue, cord = F.cord(px(c.at), P, { cls: A.code(c.code).jet ? 'jet' : '', hue, lk: lk(c.id, d.id), id: d.id });
-        put(top, 0, cord);
-        put(top, 3, { t: 'piece', kind: 'knot', id: d.id, cls: 'knot', at: knotAt(cord.m, P), z: zd, zkey: 'knot:' + d.id, lk: lk(c.id, d.id), style: `--h:${hue}`, html: '<circle r="5"/>', say: `The knot that ties ${d.nm} to ${A.code(c.code).name}` });
+        put(top, 5.5, cord);
+        put(top, 5.6, { t: 'piece', kind: 'knot', id: d.id, cls: 'knot', at: P, on: cord, z: zd, zkey: 'knot:' + d.id, lk: lk(c.id, d.id), style: `--h:${hue}`, html: '<circle r="5"/>' });
       }
-      put(top, 2, { t: 'piece', kind: 'design', id: d.id, cls: `des st-${st}${d.conv ? '' : ' loose'}${carried.has(d.id) ? ' carried' : ''}`, at: P, z: zd, zkey: dk, flat: true, shade: 60, lk: d.id, style: lin, html: plate(d), say: `${d.nm}, a design. ${d.why}`.trim() });
-      put(top, 6, { t: 'label', cls: `dn st-${st}${d.conv ? '' : ' loose'}${carried.has(d.id) ? ' carried' : ''}`, at: [P[0], P[1] + 62], lk: d.id, html: `<b>${d.nm}${d.inv ? dag : ''}</b>${line ? `<span>${line}</span>` : ''}${d.why ? `<span class="ds">${d.why}</span>` : ''}<span class="dt">${d.parts.length ? `${d.parts.filter(p => p.st === 'gold').length}/${d.parts.length} landed` : 'no contract'}</span><span class="sp">${spend(d.id)}</span>` });
+      put(top, 2, { t: 'piece', kind: 'design', id: d.id, cls: `des st-${st}${d.conv ? '' : ' loose'}${carried.has(d.id) ? ' carried' : ''}`, at: P, z: zd, zkey: dk, flat: true, shade: 60, lk: d.id, style: `${lin}--pop:${pop}`, html: plate(d), say: `${d.nm}, a design. ${d.why}`.trim() });
+      put(top, 6, { t: 'label', cls: `dn st-${st}${d.conv ? '' : ' loose'}${carried.has(d.id) ? ' carried' : ''}`, at: [P[0], P[1] + 62], lk: d.id, area: d.id, rank: st === 'open' ? 0 : st === 'shaping' ? 1 : 2, style: `--pop:${pop}`, html: `<b>${d.nm}${d.inv ? dag : ''}</b><i class="an">${F.area(d)}${d.inv ? dag : ''}</i>${line ? `<span>${line}</span>` : ''}${d.why ? `<span class="ds">${d.why}</span>` : ''}<span class="dt">${d.parts.length ? `${d.parts.filter(p => p.st === 'gold').length}/${d.parts.length} landed` : 'no contract'}</span><span class="mc">${F.split(d).map(([h, n]) => `<i style="--m:${W.HOSTS[h].hue}"></i>${h} ${n}`).join(' · ') || 'nothing has run'}${F.split(d).length ? dag : ''}</span><span class="sp">${F.costSays(F.costOf(d), m) || 'nothing spent'}</span>` });
       for (const p of standing(d)) {
         const Q = px(add(d.at, p.rel)), pk = 'part:' + p.id, zp = zd + p.h * CARD, w = F.wordOf(p), run = p.st === 'quick', live = run || p.st === 'tarnish';
         // a rod runs from the plate, or from each part it starts after that is standing; with none standing, from the plate
         const ways = p.ways.filter(way => way.from === PLATE || standing(d).includes(way.from));
-        for (const way of ways.length ? ways : [{ pts: [[0, 0], px(p.rel)] }]) put(top, 1, { t: 'rod', cls: `s-${p.st}`, rod: p.id, lk: p.id, pts: way.pts.map(q => add(P, q)) });
-        put(top, 4, { t: 'piece', kind: 'part', id: p.id, cls: `atom st-${p.st}${orphan(p) ? ' stalled' : ''}${run ? ' runs' : ''}`, at: Q, z: zp, zkey: pk, flat: true, shade: p.h ? 23 : 0, lk: p.id, style: `--warm:${run ? warmth(p).toFixed(3) : 1};${lin}${lens(run && p.host)}`, html: atom(p), say: `${p.nm}, part of ${d.nm}. ${live ? F.stepOf(p).replace(/<[^>]*>/g, '') : p.why}`.trim() });
+        for (const way of ways.length ? ways : [{ pts: [[0, 0], px(p.rel)] }]) put(top, 1, { t: 'rod', cls: `s-${p.st}`, rod: p.id, from: way.from && way.from !== PLATE ? way.from.id : '', lk: p.id, pts: way.pts.map(q => add(P, q)) });
+        put(top, 4, { t: 'piece', kind: 'part', id: p.id, cls: `atom st-${p.st}${orphan(p) ? ' stalled' : ''}${F.hostOf(p) ? ' ran' : ''}`, at: Q, z: zp, zkey: pk, flat: true, shade: p.h ? 23 : 0, lk: p.id, style: `--warm:${run ? warmth(p).toFixed(3) : 1};--t:${window.B.tint(d, p.id).hue};${lin}${lens(F.hostOf(p))}`, html: atom(p), say: `${p.nm}, part of ${d.nm}. ${live ? F.stepOf(p).replace(/<[^>]*>/g, '') : p.why}`.trim() });
         put(top, 6, { t: 'label', cls: `pn st-${p.st}${orphan(p) ? ' stalled' : ''}${carried.has(d.id) ? ' carried' : ''}`, at: [Q[0], Q[1] + 26], lk: p.id, style: `--warm:${run ? warmth(p).toFixed(3) : 1}`,
-          html: `<b>${p.nm}${p.inv ? dag : ''}</b>${live ? `<span class="lv">${F.verbOf(p)}</span><span class="live">${F.stepOf(p)}</span><span class="who">${F.whoOf(p)}</span>` : w ? `<span class="st">${w}</span>` : ''}${p.why ? `<span class="ds">${p.why}</span>` : ''}<span class="dt${p.queued ? ' q' : ''}">${detail(p)}</span>` });
+          html: `<b>${p.nm}${p.inv ? dag : ''}</b>${live ? `<span class="lv">${F.verbOf(p)}</span><span class="live">${F.stepOf(p)}</span><span class="who">${F.whoOf(p)}</span>` : w ? `<span class="st">${w}</span>` : ''}${p.why ? `<span class="ds">${p.why}</span>` : ''}<span class="dt${p.queued ? ' q' : ''}">${detail(p)}</span><span class="mc">${hostSays(p)}</span><span class="sp">${F.costSays(F.costOf(p), m) || 'nothing yet'}</span>` });
       }
     }
     for (const c of m.convos) {
       const top = up.has(c.id), k = A.code(c.code), P = px(c.at), say = c.state === 'failed' ? 'could not start' : c.state;
       put(top, 5, { t: 'piece', kind: 'seal', id: c.id, cls: `cv st-${c.state}${carried.has(c.id) ? ' carried' : ''}`, at: P, z: (top ? LIFT : 0) + (carried.has(c.id) ? CARRY : 0), zkey: 'seal:' + c.id, shade: 20, lk: c.id, style: `--h:${k.hue};${lens(c.host)}`, html: seal(c), say: `${k.name}: ${c.title}. ${say}` });
-      put(top, 6, { t: 'label', cls: `cn${m.clusters.some(k => k.has.has(c.id)) ? ' inc' : ''}${carried.has(c.id) ? ' carried' : ''}`, at: P, rise: 29, lk: c.id, style: `--h:${k.hue}`, html: `<span class="ds">${c.now}</span><b>${c.title}${c.inv ? dag : ''}</b><i class="cd">${k.name}</i><span class="dt">${say} · ${c.host}</span><span class="sp">${spend(c.id)} today</span>` });
+      put(top, 6, { t: 'label', cls: `cn${m.clusters.some(k => k.has.has(c.id)) ? ' inc' : ''}${carried.has(c.id) ? ' carried' : ''}`, at: P, rise: 29, lk: c.id, style: `--h:${k.hue}`, html: `<span class="ds">${c.now}</span><b>${c.title}${c.inv ? dag : ''}</b><i class="cd">${k.name}</i><span class="dt">${say} · ${c.host}</span><span class="mc">on ${c.host}</span><span class="sp">${F.costSays(F.costOf(c), m)}</span>` });
     }
-    for (const k of m.clusters) out.push(...F.clusterItems(k, o.settled && !o.settled.has(k.key) ? 'pending' : ''));
+    for (const k of m.clusters) {
+      const its = F.clusterItems(k, o.settled && !o.settled.has(k.key) ? 'pending' : '');
+      if ([...k.has].every(id => carried.has(id))) for (const it of its) it.cls += ' lifted'; // all of it is in his hand
+      out.push(...its);
+    }
     put(false, 2, { t: 'piece', kind: 'centre', id: 'orrery', cls: 'centre', at: [0, 0], z: 0, zkey: 'centre', flat: true, html: A.markG(36), say: 'Orrery. What changed since you last looked' });
     return out.sort((a, b) => a.ord - b.ord).concat(o.over || []);
   };

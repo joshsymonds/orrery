@@ -16,6 +16,10 @@ A route is `<base>[/<over>]`. The base is the screen; the over is what the one s
 | `many` | The contract stage as it stood on Nov 23: five parts in flight, one of them stalled | `many.png` |
 | `accept` | Round 9 as it was proposed on Nov 26: four parts, ready to begin | `accept.png` |
 | `scale` | Thirty conversations, a hundred designs | `scale.png` |
+| `mid`, `done` | Round 9 part built, and all of it landed† | `b-field.png` |
+| `hmid` | Hosts push their state, on Dec 1 before engine work began | |
+| `measure` | Hookshot's contract, which is a number to measure† | `b-measure.png` |
+| `scenario`, `sealed` | An invented security contract as proposed, and part built† | `b-login-paths.png`, `b-sealed.png` |
 | `conv:<id>[:<piece>]` | A conversation, full screen. With a piece, that piece is on the about line over the composer; only "Ask about this" leads to that route | `conv.png`, `conv-about.png` |
 | `notify[:open]` | Android's notification shade, on the rare day | `notify.png`, `notify-open.png` |
 | `widget[:needs\|:accept]` | Android's home screen with the widget | `widget.png`, `widget-needs.png`, `widget-accept.png` |
@@ -27,7 +31,7 @@ A route is `<base>[/<over>]`. The base is the screen; the over is what the one s
 | `list` | The list, whole screen | full | `list.png` |
 | `low` | The strip (any scene but the everyday field, whose folded route is `field`) | 52 dp | `needs-low.png`, `many-low.png`, `accept-low.png` |
 | `at:<id>` | The strip, with the field framed on a piece | 52 dp | `at.png` |
-| `card:<id>` | A design's or a part's card. A proposed design's card is the proposal card | full | `card.png`, `card-design.png`, `proposal.png` |
+| `card:<id>` | A design's or a part's card: its contract, as blueprints. A proposed design's card is the proposal | full | `card.png`, `card-design.png`, `proposal.png` |
 | `ask:<part>` | An Ask, or what happened once answered | fits | `ask.png`, `f-answer-done.png` |
 | `begun:<design>` | What happened once a proposal was begun | fits | `f-begin-done.png` |
 | `since:<n>` | One step of the replay of what changed | fits | `since.png` |
@@ -44,6 +48,7 @@ A route is `<base>[/<over>]`. The base is the screen; the over is what the one s
 | `projects` | The projects: a card each | fits | `projects.png` |
 | `lineage` | (in a conversation) its lineage sheet | fits, at least 30% | `lineage.png` |
 | `more` | (in a conversation) More | fits | `conv-more.png` |
+| `peek:<id>` | (in a conversation) A look at a piece that conversation does not steer | fits | `conv-peek.png` |
 | `head` | (in a conversation) its whole head, pulled down from its row over what was said | what it holds, at most 70% | `conv-head.png` |
 
 In a conversation, `card`, `ask`, `begun`, `help`, `lineage` and `more` rise in a second sheet over the conversation
@@ -128,7 +133,7 @@ on the field moves by itself.
 | The field, further off than 0.85 | "writing · 4 m" |
 | The field, 0.85 and nearer | "writing the host-call drive", then "implementer† on vermissian · 4 m"; from 1.9, its description, where there is room |
 | Home, "Building now" | Title; step; who, machine and minutes; a bar for tasks and a bar for requirements proven; the design it is part of |
-| The strip | "1 building" and the step of the part that moved last |
+| The strip | "1 building", then the title of the part that moved last over its step |
 | A conversation's head | Its chip carries the step, then who, machine and minutes |
 | A design's card, a lineage sheet | Its row: step, then who, machine, minutes, tasks and proven |
 | Its own card | The "Now" block (section 6) |
@@ -166,7 +171,7 @@ Top to bottom (`home.png`, `needs.png`, `many.png`, `accept.png`):
 | Round button: three cells | Always | Reorganize |
 | Round button: "?" | Always | Help for what the sheet holds now (`help.png`); closing returns there |
 | The field | Always | Section 2 |
-| An edge tab: the part's own icon in a peach ring, with an arrow | A part needs him and is out of view, and the list is folded | The field flies to it (`at:<id>`) |
+| **A marker at the field's edge** (`edge-needs.png`): the part's own mark in a peach ring, an arrow toward the part, and the part's title, whole, on the field's side of the mark | A part needs him and is out of view, and the list is folded | The field flies to it (`at:<id>`) |
 | A peach band over the strip: "Needs you", the question, "Answer" | A part needs him and the list is folded (`needs-low.png`) | Its Ask |
 | The sheet's handle | Always | Drag to one of three heights |
 | "Needs you" tray, peach, with a count | A part needs him | Nothing |
@@ -189,7 +194,7 @@ Top to bottom (`home.png`, `needs.png`, `many.png`, `accept.png`):
 | "† wireframe: the other scenes" | The wireframe only | Scene list |
 | The dock: "Find a conversation or work", and "+" | With the list or the strip | Find; the two offers, for a place in the middle of the view |
 
-**The strip** (`field.png`, `accept-low.png`): "1 building" in quicksilver and the step of the newest part; or,
+**The strip** (`field.png`, `accept-low.png`): "1 building" in quicksilver, then the newest part's title over its step; or,
 while a proposal is ready, "1 ready to begin" in plain ink and its title. A press opens the list.
 
 **From a cold start** the field is framed on what needs him or is ready to begin; with neither, on the part that
@@ -201,7 +206,8 @@ whole plate.
 Stills: `conv.png` (as it opens), `conv-head.png` (its whole head pulled down), `conv-top.png`, `conv-mid.png`,
 `conv-reply.png`, `conv-diff.png`, `conv-run-open.png`, `conv-result-all.png`, `conv-water.png`,
 `conv-water-head.png`, `conv-failed.png`, `conv-failed-head.png`, `conv-ask.png`, `conv-ask-head.png`,
-`conv-about.png`, `conv-more.png`, `conv-card.png`, `conv-card-other.png`, `f-needs-conv.png`, `f-accept-conv.png`.
+`conv-about.png`, `conv-more.png`, `conv-card.png`, `conv-peek.png`, `conv-art.png`, `f-needs-conv.png`,
+`f-accept-conv.png`.
 
 Three grounds, top to bottom. The **head** is the dark instrument ground, edged in the conversation's colour at the
 top and in brass at the foot, with a shadow on what is under it. It is set in labels, mono figures and meters, and
@@ -281,12 +287,21 @@ with none at the end. Opening and folding an item leaves the page where it was.
 
 A conversation with no transcript shows none (`conv-failed.png`).
 
-**A card over a conversation** (the desk's matching, for one screen). A card opened from Steers or from a reply
-stands over the conversation. Its "Steered by" row then says which of two things is true. Over its own
-conversation the row is lit in that conversation's colour and carries the desk's mark, a link glyph and "open
-underneath"; a press closes the card (`conv-card.png`). Over another conversation the row is plain, its seal
-dimmed, and says "Open Mars instead"; a press goes to that conversation (`conv-card-other.png`). Over the field it
-says "Open".
+**A piece and a conversation are open together only when that conversation steers the piece** (the desk's rule;
+its work layout is this on a desk). On the phone that pair is a card over its own conversation, reached from
+Steers or from a chip in a reply (`conv-card.png`). The card's "Steered by" is a plain link to the conversation
+under it. There is no unmatched pair and no state for one.
+
+**A look** (`conv-peek.png`, `c-peek.png`). A chip in a reply that names a part or a design another conversation
+steers, or none does, opens a small sheet to read and put away: the piece's mark, in its part's colour; what it is
+and how it stands; its title; for a part being built, the step and who; its description otherwise; and "Steered by
+MARS, not by this conversation." It has a close and no other press: it opens nothing. A card asked for by address
+over a conversation that does not steer it is the same look.
+
+**A blueprint in the transcript** (`conv-art.png`, `b-conv-art.png`). When the conversation attaches a sheet, or
+revises one, the transcript has a card of the drawing: a cropped picture of the sheet, "a blueprint" or "revision
+2", the sheet's name, and Open, which opens the design's card at that sheet and revision. Words he said about a
+pin say so beside YOU: "· on pin 1 · A conversation's header, on the web".
 
 ### The dock
 
@@ -329,47 +344,95 @@ with what its state needs said (a landed design keeps to one line); "Move Mars o
 
 ## 6. A card
 
-**A part** (`card.png`, `many-stalled.png`, `needs-card.png`, `proposal-part.png`).
+No part and no design is ever a mark alone. Wherever a mark stands outside the field itself, in a row, a chip, a
+card's head or a marker, its title stands with it, and its description where there is room. The audit checks it
+on every still (`scenes.mjs`, scene `audit`).
 
-| Element | Shown when |
-|---|---|
-| Sigil in its metal; kind ("Building", "Not started", "Landed", "Proposed", "Needs you", "Stalled†"); the design it is part of; its cluster; "?" (`help-card.png`) and close | Always |
-| "Steered by": the conversation's seal, code, state and title, and "Open". One button; it opens that conversation with nothing over its composer (`k-link-card.png`) | Always, straight under the head |
-| One sentence on how it stands | Only where its kind does not say it: when it was proposed, what it starts after, what it landed as |
-| Dots: where it is among the design and its parts | The design has parts |
-| Title; description; "Named …" where the real name differs from both | Always |
-| "It needs you: … Answer", peach | It needs him |
-| "You answered: … See it, or undo", calm | He answered it in this sitting |
-| **Now**: the step; who, machine, minutes and which conversation steers it; six stages with the current one lit (Plan, Build, Gates, Judge, Review, Release); a bar for tasks and one for requirements proven; the machine band as a conversation's head has it: the host, then cpu, memory, disk and net, each with its trace and bar | It is being built |
-| "The engine's record": planner turns and tasks, folded; a press unfolds it (`k-build-record.png`) | The record is drawn for it |
-| Stalled: "Salt was told†." and "Hand it to the planner" | It has stalled (`k-stalled.png`). The button hands it on, and it is building again (`k-handed.png`) |
-| "What is next", "What would bring it to you" | It is being built |
-| "What gets built": three plain criteria, and its picture where it has one | It is proposed |
-| "The contract": plain sentences, the why, the picture of the future (a before-and-after picture flips between "Today" and "When this lands"), "How you will know" with one requirement per card | The contract is drawn for it |
-| Foot: "Ask about this" | Opens the conversation with this part on the about line over its composer (`conv-about.png`) |
-| Foot: a target button | Closes the card and frames the part on the field |
+**A part** (`card.png`, `many-stalled.png`, `needs-card.png`, `proposal-part.png`, `card-parts.png`,
+`card-parts-many.png`, `b-part.png`). A part's card stands under its design, as on the desk.
 
-**A design** (`card-design.png`, `card-shaping.png`, `many-design.png`). The same head and the same "Steered by"
-row; with no conversation the row says "No conversation steers it" and is the button "Start a conversation about
-this" (`k-link-none.png`). Then its sentence and "Named …";
-"Its parts, in start order" as the tree and then a row each. The
-foot adds a "more" button (its menu) and, with no conversation, "Start a conversation" in place of "Ask". The
-tree names a part only where the name has room; the rows under it name every part.
+| Element | Shown when | Press |
+|---|---|---|
+| **Its design**, a darker band at the card's top: the design's plate with its rim; "A design · building"; the design's title, whole; "5 of 12 parts landed." | Always | Opens the design's card |
+| **Where it stands**: "Part 7 of 12, in start order", and "All 12 parts" with a chevron | The design has more than one part | Folds the list of parts open under the line, and shut |
+| **The list of parts**, in start order. A row is the part's mark in its own colour; its title, whole; its state; its description on one line, cut if it must be. The open part's row is boxed in white | The list is open (`k-parts-mid.png`, `card-parts.png`) | Another row opens that part, and the list is shut on it. The open part's own row shuts the list |
+| Sigil in its metal, ringed in its own colour; kind ("Building", "Not started", "Landed", "Proposed", "Needs you", "Stalled†"); its cluster; one sentence on how it stands where its kind does not say it; "?" (`help-card.png`) and close | Always | |
+| Title, straight under the sigil | Always | |
+| "Steered by": the conversation's seal, code, state and title, and "Open". A plain link | Always | The conversation |
+| What is being done to it: the step, bold; then who, machine, minutes, tasks and requirements proven | It is being built | |
+| Description | Always | |
+| "It needs you: … Answer", peach | It needs him | The Ask |
+| "You answered: … See it, or undo", calm | He answered it in this sitting | What happened |
+| **Its share of the blueprints** (`b-part-sheet.png`): "3 of 5", then only the sheets it changes, with every other part's regions and pins stepped back to a quarter. Section 6a | Its design has blueprints | As in 6a |
+| **Now**: the step; who, machine, minutes and which conversation steers it; six stages with the current one lit; a bar for tasks and one for requirements proven; the machine band | It is being built | |
+| "The engine's record": planner turns and tasks, folded | The record is drawn for it | Unfolds it (`k-build-record.png`) |
+| Stalled: "Salt was told†." and "Hand it to the planner" | It has stalled (`k-stalled.png`) | Hands it on, and it is building again (`k-handed.png`) |
+| "What is next", "What would bring it to you" | It is being built | |
+| "Named …" | The real name differs from the title and the description | |
+| Foot: "Ask about this" | Always | Opens the conversation with this part on the about line over its composer (`conv-about.png`) |
+| Foot: a target button | Over the field | Closes the card and frames the part on the field |
 
-**A proposal** (`proposal.png`): the card of a design whose parts are proposed. It is short and picture-first.
+The list of parts is folded whenever he arrives at a card. A sideways swipe still steps along the design and its
+parts in the same order, and the number in "Part N of M" follows.
+
+**A design** (`card-design.png`, `card-shaping.png`, `many-design.png`). Its plate, what it is and how it stands;
+its title; the same "Steered by" link (with no conversation the row says "No conversation steers it" and is the
+button "Start a conversation about this", `k-link-none.png`); its sentence; then its contract, as blueprints
+(section 6a). Once it is building, the parts come first, as the key to the colours: "4 parts · in start order, each
+in its own colour", a row for each with its mark in its colour, its title, and on one line how it stands and its
+description; a row opens that part. A design whose blueprints are not drawn says so in a line under its parts. The
+foot adds a "more" button (its menu) and, with no conversation, "Start a conversation" in place of "Ask about this".
+
+**A proposal** (`proposal.png`, `b-proposal-sheet.png`): the card of a design whose parts are proposed. It is its
+blueprints first, then its parts, over the one press that starts all of it.
 
 | Element | Press |
 |---|---|
-| "A proposal · ready to begin"; "Proposed on Nov 26." | Nothing |
-| The title | Nothing |
-| The picture of what will be built | Nothing |
-| The design's one sentence | Nothing |
-| "What gets built · 4 parts, in start order": each part as a number, its sigil, its title in bold and three plain criteria | That part's card |
+| "A proposal · ready to begin"; "Proposed on Nov 26."; the title; "Steered by"; the design's one sentence | The conversation |
+| Its blueprints (section 6a), with the layer that shows what is there and what will be together called "Both" | As in 6a |
+| "4 parts · in start order, each in its own colour" | A row opens that part |
+| "Held as it is", and "The record" | As in 6a |
 | Foot: "Ask about this" | The conversation, with the design on the about line over its composer |
 | Foot: "Let's begin · starts all 4, in start order" | Begins every part |
+| Foot, while a goal has nothing to show it is done: "Let's begin · 1 goal has nothing to show it's done", dimmed (`b-blocked.png`) | Nothing: it is not a button until the goal is settled |
 
 Begun (`f-begin-done.png`): a tick and "Begun"; which part is building now and that the rest start in order; "Undo
 until a part lands."; Undo (which returns to the proposal); Done.
+
+## 6a. A contract, as its blueprints
+
+A design's contract is drawn, not written: a few sheets, each one real artifact. What a sheet shows, its inks, its
+kinds, its pins and its rules are the desk's and are specified in `../alchemy/INTERACTIONS.md` and
+`../alchemy/CONCEPT.md` ("The rules", "The kinds of sheet", "What the engine can and cannot do"). The phone draws
+them with the desk's own code (`blueprint.js`) from the desk's own data (`sheets.js`), so a sheet says the same on
+both. This section is what is the phone's: the room each thing has, and what a finger does.
+
+Stills: `b-proposal-sheet.png`, `b-proposal-fit.png`, `b-proposal-before.png`, `b-proposal-plan.png`, `b-pin.png`,
+`b-revised.png`, `b-series.png`, `b-stray.png`, `b-stray-kept.png`, `b-record.png`, `b-part-sheet.png`,
+`b-measure.png`, `b-blocked.png`, `b-offer-taken.png`, `b-sealed.png`; every sheet of round 9 as `b-r9-<sheet>.png`,
+of hosts push as `b-hosts-<sheet>.png` and of the security contract as `b-login-<sheet>.png`.
+
+| Element | On the phone | Press |
+|---|---|---|
+| **The folio** | One row to swipe, a tab to a sheet: a cropped picture, the kind's mark and the sheet's number, its whole name, "side effect" where it is one, and how far it is filled, with a bar in the colours of the parts that filled it ("not started", "3 of 11 filled", "filled", "drawn only", "nothing shows it's done") | A tab shows that sheet |
+| **A sheet's head** | Its kind and its name on their own lines; then **Fit** or **Full size**, and the three layers, each 48 high: Before, Blueprint, and Now (Both, on a proposal). On a proposal with a revision: "revision 2 of 2" between two arrows | A layer shows it. An arrow steps a revision |
+| A note under the head | Where the desk has one: "Drawn target…" for a sheet nothing captures; "The ghost is drawn, not captured"; "Restyled by …" with a button for the two pictures; "Revised: …" | The button shows and hides the two pictures |
+| **The map** (as it opens) | The whole sheet at the width of the card, about 0.42 of its size: its shapes and colours, each pin as a small numbered dot, and a white frame over the part the window shows. The rest is dimmed | A touch brings that place to the middle of the window |
+| **The window** | The sheet at full size, in a window the width of the card and as tall as the sheet. Its words are the size they were drawn at. It slides sideways under the finger, and the frame on the map follows. It opens on the first pin of the title block | Slide it. A pin is a 48 dp press |
+| **Fit** | The map and the window give way to the sheet whole at 0.42, with its pins at full size on it, as the desk draws a narrow pane. What won't be built is then also said in the title block, since the sheet's own words are too small | Full size brings the map and the window back |
+| **Pins** | A numbered balloon on the thing it is about; the few that matter most are larger. Gold with a tick once a judge says it holds; dashed with a cross when it failed; dotted with a question mark when the judge could not tell | Picks it: the window goes to it, and a note opens under the sheet |
+| **The title block** | Under the window, one pin to a row at full size, the large ones first: the balloon, its words, and "not judged yet", "holds", "failed its last judging" or "the judge could not tell"; "moved" when a revision moved its region. A region two parts changed has a row with both colours and both titles | A row picks its pin, as the balloon does |
+| **A note on a pin** (`b-pin.png`) | Under the sheet, the width of the card whatever part of the sheet is in the window: "On pin 1 · its words"; a field, "Say what should change"; Cancel; "Send to Sulphur" on a proposal, "Send to the planner" once it is building. Send is off until there are words | Cancel closes it. Send, on a proposal: the sheet's next revision stands, with "Revised: …" and "revision 2 of 2"; pin 1 has its new words; his words and the new drawing are in the conversation; a line says "Sent. The drawing was revised." with Undo (`b-revised.png`). Send, once building: "Sent to the planner, about pin 2." with Undo |
+| **Who has filled it** (not on a proposal, nor on a sheet nothing captures) | A row to a part that changes this sheet, in its colour and by its title, with "11 of 11 here"; first "Before". Each capture is a mark 48 apart: a dot for a batch, a hexagon for a landing, dashed for a landing with no capture, broken where the capture command changed. "Shown: …" says which capture the sheet is at | A mark shows the sheet as it stood then |
+| **Held as it is** | A count, never a drawing: "83 captures must read the same after every part", then a chip for each kind of capture; what no capture reaches is dashed and says so | Nothing |
+| **A change outside the contract** (`b-stray.png`) | Red, on the Held strip: what changed, and the part that changed it by its colour and title | "Hand it to the planner": it goes, with a line and Undo. "Keep it as a side effect": it becomes a sheet of its own, and that sheet is shown (`b-stray-kept.png`), with a line and Undo |
+| **The record** | Folded: "The record · Decisions · Start order · How" | Unfolds to the real name, the decisions and who made them, the start order, and the limits on how |
+| **A goal with nothing to show it is done** (`b-blocked.png`) | Its tab is dashed with a question mark. The sheet is the question, down the page: "Nothing shows this is done", the goal, what the conversation says, and what it offers, each a row 57 high | An offer is carried out: "Run 10,000 guessed logins" adds a path to the scenario and shows it (`b-offer-taken.png`); "Leave this goal out" drops it. Either leaves a line with Undo, and "Let's begin" can then be pressed |
+
+**On the field** (`b-field.png`). As on the desk: each of the six cells round a design's plate is one of its
+sheets, a mould that fills like a vessel with the colours of the parts that have filled it; a sheet nothing
+captures is a grey dashed cell. A part's cell wears its colour inside its metal: dashed before it starts, a ring
+while it is built, a fill once it has landed.
 
 ## 7. Needing him
 
@@ -440,7 +503,7 @@ the screen it was opened from, and closing it returns there.
 | Opened from | Marks | What a finger does |
 |---|---|---|
 | The field, the list, the strip | A conversation; a design; a part proposed, not started, building, stalled, landed and needing him; a cluster; the dagger | Drag, pinch, tap a piece, tap a cluster's name, tap the centre mark, hold a conversation or a design, hold empty field, drag the sheet's handle |
-| A card | The stage, the two bars, the dots | Swipe sideways, tap a part's row, the target button, the "more" button, drag the handle down |
+| A card | The stage, the two bars, "Part 2 of 4"; on a blueprint, the four inks and a pin | Swipe sideways, tap a part's row, slide a sheet, tap a pin or its words, the three layers, the target button, the "more" button, drag the handle down |
 | A conversation | "steers 3", the context blocks, a red chip, a Steers chip, a tool line | Tap the head, touch outside it, tap a tool line, tap a chip, More, the lineage button, the back arrow |
 | A cluster | Its tint | Tap a tint, Rename, Add a piece |
 | Reorganize | The dashed ring, the dashed border | Tap a switch, tap a row, Accept |
@@ -450,7 +513,8 @@ the screen it was opened from, and closing it returns there.
 ## 10. The replay of what changed (`since.png`)
 
 One step per change: the field flies to the piece and plays what happened once; the sheet says it in a sentence
-whose pieces are drawn as pieces.
+whose pieces are drawn as pieces, each with its title. Its place among the changes is the count at the sheet's
+head, "2 of 4".
 
 | Control | Press |
 |---|---|
@@ -485,7 +549,7 @@ sideways to a pane; on the phone it reaches from the middle of the sheet's top e
 | Sheet | The trail |
 |---|---|
 | An Ask, a menu, the tie sheet, a step of the replay, "Begun" (`ask.png`, `menu.png`, `since.png`) | Runs out from the sheet's edge as the sheet rises, stays while the sheet is open, follows the camera, and runs back when the sheet closes |
-| The same, with its piece out of view (`k-beam-off.png`) | It never disappears. It runs to the edge of the field's room nearest the piece, where the piece's own icon stands in its colour with an arrow toward it. A press on the icon flies the field back to the piece (`k-beam-back-mid.png`, `k-beam-back.png`) |
+| The same, with its piece out of view (`k-beam-off.png`) | It never disappears. It runs to the edge of the field's room nearest the piece, where the piece's marker stands in its colour: its own mark in a ring, an arrow toward it, and its title, whole. A press on the marker flies the field back to the piece (`k-beam-back-mid.png`, `k-beam-back.png`) |
 | A card, which rises past its piece (`f-card-trail.png`) | Runs up with the card, over it, from where the piece stands, and goes once the card is at rest. It runs back down when the card closes |
 | A conversation, which comes in from the side (`f-conv-trail.png`, `f-conv-trail-field.png`, `f-conv-trail-back.png`) | Runs from its seal, on the field or in its row, to the head of the conversation as that slides in, and back as it slides out |
 
@@ -503,6 +567,13 @@ sideways to a pane; on the phone it reaches from the middle of the sheet's top e
 | A design is created | Its cord runs out from the seal that was asked and its knot closes | `f-design-mid.png` |
 | A part lands (replay) | It fills and turns gold, a pulse runs back along its rods, and a finished design folds into its rim | `k-since-0-mid.png` |
 | Anything else in the replay, and a stalled part handed on | One ring from the piece | `k-since-1-mid.png`, `k-hand-mid.png` |
+
+**Where a marker sits.** A marker at the field's edge is 48 high and up to 200 wide: the mark at the edge, the
+title on the field's side of it. It walks along its edge to the nearest seat where neither lies over a piece, a
+piece's words, another marker, the project card, the round buttons or the "Needs you" band; if that whole edge is
+taken it steps one row in, then two. That is the desk's rule. A phone's field is often too full of words for it:
+then the marker takes the nearest seat clear of everything but words, and the words under it step out, as they do
+under the sheet's edge. A conversation's marker carries the conversation's title.
 
 **What moves by itself.** Only this, and only while the page is live. A reading arrives from each machine every
 2.6 s†: every meter on the glass, in a conversation's head or on a part's card, slides its bar to it over 0.7 s and
@@ -548,19 +619,34 @@ A widget answers nothing; it only opens.
 - Switching project, and hosts, pools, accounts and settings, which sit behind the project card.
 - A live check that fails after release (the desk's "tarnish" scene) and the desk's machines and spend lenses.
 - A need in another project anywhere but its card in the project list, where its count is peach (`projects.png`: mirror†).
+- Blueprints for any design but round 9 and hosts push, and the two that stand in their own scenes.
+- The motion of work arriving in a blueprint: a batch pouring into its regions, and a landing setting. The sheets
+  are drawn as they stand at each capture, and he steps between captures.
+- The two pictures of a restyled sheet. They are two empty frames, as on the desk.
 - Landscape, tablets, and a real device.
 
 ## 14. Desk only
+
+- **The condensed design, fixed.** On the desk the design's header stays at the pane's top while the part scrolls
+  under it, the list of parts folds open over the part, and condensing and opening out are animated. On the phone
+  the design's band is the top of the part's card and scrolls away with it, the list opens in the card's flow, and
+  the card changes as any card does. Hovering a row to outline its part on the field is the desk's too.
+- **A marker for an open part's design.** The desk marks an open part's design at the field's edge when the part
+  is in view and the design is not. On the phone a card covers the field.
 
 - **In a conversation.** Number keys on a question's options, and every other key. "rename" on the title. Find as a
   button in the head, and "Open in a new window" in More. Tips: the phone writes the context's tokens out and says
   "· from your phone" in words. Times in a gutter beside replies: the phone gives the time on his words and on a
   question, as today's phone does. Undo after answering a conversation's question. Steers as blocks with "Open";
   the phone has chips.
-- **Two panes that match.** With a part or a design open at the left and a conversation at the right, the desk
-  lights the rows that match in both panes, runs both beams in one colour and bridges the field between them. The
-  phone shows one thing at a time; its part of this is the "Steered by" row of a card over a conversation
-  (section 5).
+- **The work layout.** On the desk a piece and the conversation that steers it stand side by side, 60 / 40, with a
+  divider he drags, the project's minimap in the corner as the way back to the field, and no field. On the phone
+  the same pair is a card over its conversation, and Back or the card's close are the way out.
+- **A switch, and its toast.** On the desk, opening a piece the open conversation does not steer switches the pair,
+  and "Closed: <title>" with Undo says so. The phone never has two things side by side to switch: over a
+  conversation a piece it does not steer is a look, and anything else he opens takes the screen.
+- **In a blueprint.** `[` and `]` between sheets, `1` `2` `3` for the layers. A pin taken into the composer of the
+  conversation beside it: on the phone a pin always opens its note. A hover on a region or a capture.
 - **The head folding and unfurling in place.** On the desk the head stands whole until he scrolls or types, then
   folds to its row, and unfurls when he clicks it. On the phone it is always the row, and the whole head is a sheet
   over the transcript. The desk's row also keeps what it is doing, the directory, Find and close; on the phone

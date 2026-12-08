@@ -179,6 +179,11 @@ func TestNoticeAccountMigration00172KeepsRows(t *testing.T) {
 	if kept != 2 {
 		t.Errorf("history rows without an account = %d, want 2", kept)
 	}
+	// The store's reads name the columns of the newest schema, which later migrations add to notice_history, so the store
+	// is moved to the newest version before its history is read.
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("Up to the newest version after 00172: %v", err)
+	}
 	history, err := s.NoticeHistory(ctx, 0)
 	if err != nil {
 		t.Fatalf("NoticeHistory after Up: %v", err)

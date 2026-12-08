@@ -67,7 +67,11 @@ func (r *Runner) passStalls(ctx context.Context, candidates []stallable) {
 // so the next pass gives the plan run its turn. An epic that holds a standing wait is not idle, so it gets neither
 // trigger nor park: the wait is what it waits on, and once the wait ends the next pass judges it as any other idle epic.
 // An epic with no park in its slot whose open tasks are all held parked on their own task parks is waiting on the
-// planner's answer to those parks, so it is not idle either, on any pass (awaitingTaskParks).
+// planner's answer to those parks, so it is not idle either, on any pass (awaitingTaskParks). An idle epic that holds a
+// gathering run nothing works on has those runs sent back to its gatherers instead (releaseHeld), when the Runner has
+// gatherers to wake, and is not judged for a stall in that pass. A judging run that nothing judges, idle epic or not, is
+// handed to the Runner's Judges to take up again (takeUpJudging), from the rows the walk decided on when those are not
+// idle, and otherwise from the rows read again, and an epic with such a run is not judged for a stall in that pass.
 // amending reports whether one of the epic's amendments is checking or capturing. An epic with a host call under way is
 // not judged at all: it waits on that call, and the call's end decides it (see driveHost). The call is read before the
 // flow, so a call that ended has its work's writes in the flow read after it.
@@ -79,18 +83,90 @@ func (r *Runner) stallCheck(ctx context.Context, candidate stallable, amending b
 	if open {
 		return nil
 	}
-	if candidate.decided != nil && !stallIdle(*candidate.decided, amending) {
-		return nil
+	if candidate.decided != nil && !stallIdle(*candidate.decided, amending, r.judgeHeld) {
+		_, err = r.takeUpJudging(ctx, *candidate.decided)
+		return err
 	}
 	epic := candidate.epic
 	flow, err := r.store.EpicFlow(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read epic %s: %w", epic, err)
 	}
-	if !stallIdle(flow, amending) {
+	if took, takeErr := r.takeUpJudging(ctx, flow); took || takeErr != nil {
+		return takeErr
+	}
+	if !stallIdle(flow, amending, r.judgeHeld) {
 		return nil
 	}
+	if r.gatherers != nil && slices.ContainsFunc(flow.Underway.Unserved, heldGathering) {
+		return r.releaseHeld(ctx, epic)
+	}
 	return r.stallOf(ctx, flow)
+}
+
+// heldGathering reports whether run, a run nothing works on, is a gathering run an ended gatherer holds, not one that
+// waits and not one that is judging.
+func heldGathering(run store.UnservedRun) bool {
+	return !run.Waiting && !run.Judging
+}
+
+// judgeHeld reports whether run, a run the store finds nothing working on, is held by a judge all the same: it is judging
+// and a judge of it is under way in this process (Judges.Judging), which the store cannot see, since a judge's start runs
+// before its step is stored. A Runner with no Judges cannot tell, so it counts every judging run as its judge's.
+func (r *Runner) judgeHeld(run store.UnservedRun) bool {
+	return run.Judging && (r.judges == nil || r.judges.Judging(run.ID))
+}
+
+// takeUpJudging hands the judging runs of flow that nothing judges to the Runner's Judges, which takes each up again
+// (Judges.TakeUpJudging), and reports whether flow held any. A run nothing judges is a judging run with no judge step whose
+// end is not stored (store.UnservedRun) and no judge under way in this process (judgeHeld). The rows may be older than the
+// pass's end, and the Judges reads each run again before it judges it, so a run that ended since is left as it is. A
+// Runner with no Judges hands none. Each run taken up is logged with its epic.
+func (r *Runner) takeUpJudging(ctx context.Context, flow store.EpicFlow) (bool, error) {
+	if r.judges == nil {
+		return false, nil
+	}
+	var orphans []string
+	for _, run := range flow.Underway.Unserved {
+		if run.Judging && !r.judgeHeld(run) {
+			orphans = append(orphans, run.ID)
+		}
+	}
+	if len(orphans) == 0 {
+		return false, nil
+	}
+	taken, err := r.judges.TakeUpJudging(ctx, orphans)
+	if len(taken) > 0 {
+		r.logger.WarnContext(ctx, "judging evidence runs nothing judged taken up again", "epic", flow.Epic.ID,
+			"runs", taken)
+	}
+	if err != nil {
+		return true, fmt.Errorf("take up the judging runs of epic %s: %w", flow.Epic.ID, err)
+	}
+	return true, nil
+}
+
+// releaseHeld sends the gathering runs of epic that nothing works on back to waiting
+// (store.Store.ReleaseOrphanedBriefs) and wakes the epic's gatherers, which take them. No planner action writes a
+// gathering run, so a stall that named them would wake the planner for a move it does not have. The gatherer that held
+// each stays in the run's history with how it ended, which the next gatherer reads. The epic is not judged for a stall
+// in this pass: its runs now wait for the gatherer the wake starts, so they are under way, and a later pass reads them
+// as waiting for a gatherer, which a failed start makes idle and names in the stall cause (see waitingLines).
+func (r *Runner) releaseHeld(ctx context.Context, epic string) error {
+	released, err := r.store.ReleaseOrphanedBriefs(ctx, epic)
+	if err != nil {
+		return fmt.Errorf("send the gathering runs of epic %s back to waiting: %w", epic, err)
+	}
+	if len(released) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(released))
+	for _, run := range released {
+		ids = append(ids, run.ID)
+	}
+	r.logger.WarnContext(ctx, "gathering runs nothing worked on sent back to waiting", "epic", epic, "runs", ids)
+	r.gatherers.Wake(ctx, epic)
+	return nil
 }
 
 // stallOf judges the idle epic whose rows are flow, as stallCheck gives.
@@ -201,12 +277,14 @@ func (r *Runner) parkStall(
 // step labeled with the epic, whatever its task label, so the step of a task integrator, a build, an evidence judge, a
 // planner turn or a conversation's start for the epic counts, and the evidence runs read are every run of the epic,
 // current or not, that something works on (store.Underway). A run that nothing works on, a brief held by a gatherer
-// that has ended with no capture in flight for it (store.UnservedRun), is not under way, so it leaves the epic idle and
-// the stall's cause names it. It has no pending planner action and no open question, and it has no pending trigger
-// while a plan run is running. A step at stage limited has not ended, so it is running; a step that ended keeps its
-// stage, so the stage is not read. An epic whose open tasks all wait on their own task parks is not idle (see
-// awaitingTaskParks).
-func stallIdle(flow store.EpicFlow, amending bool) bool {
+// that has ended with no capture in flight for it, or one that waits from before the epic's last failed gatherer start
+// while no gatherer runs (store.UnservedRun), is not under way, so it leaves the epic idle and the stall's cause names
+// it. A judging run with no judge step whose end is not stored is under way only while held reports a judge of it under
+// way in this process, as a judge's start, which stores no step until it has started, is (see Runner.judgeHeld). It has
+// no pending planner action and no open question, and it has no pending trigger while a plan run is running. A step at
+// stage limited has not ended, so it is running; a step that ended keeps its stage, so the stage is not read. An epic
+// whose open tasks all wait on their own task parks is not idle (see awaitingTaskParks).
+func stallIdle(flow store.EpicFlow, amending bool, held func(store.UnservedRun) bool) bool {
 	epic := flow.Epic
 	if !mayStall(epic) || amending || flow.Waiting {
 		return false
@@ -214,11 +292,7 @@ func stallIdle(flow store.EpicFlow, amending bool) bool {
 	if flow.Actions != 0 || epic.OpenQuestions != 0 || slices.ContainsFunc(epic.Turns, turnIsRunning) {
 		return false
 	}
-	if len(flow.Underway.Steps) != 0 || len(flow.Underway.Evidence) != 0 {
-		return false
-	}
-	if slices.ContainsFunc(flow.Steps, stepRunning) || slices.ContainsFunc(flow.Checks, checkRunning) ||
-		slices.ContainsFunc(flow.Evidence, func(run store.EvidenceRun) bool { return evidenceServed(flow, run) }) {
+	if workUnderway(flow, held) {
 		return false
 	}
 	if epic.Parked != "" {
@@ -228,6 +302,20 @@ func stallIdle(flow store.EpicFlow, amending bool) bool {
 		return false
 	}
 	return flow.Pending == 0 || !hasRunningPlan(flow.Runs)
+}
+
+// workUnderway reports whether the epic whose rows are flow has a step, node check or evidence run under way, as
+// stallIdle reads them: a step or evidence run the store holds under way (store.Underway), a run the store finds nothing
+// working on that held finds held all the same, or a step, check or evidence run of the rows its decisions read that is
+// running.
+func workUnderway(flow store.EpicFlow, held func(store.UnservedRun) bool) bool {
+	if len(flow.Underway.Steps) != 0 || len(flow.Underway.Evidence) != 0 ||
+		slices.ContainsFunc(flow.Underway.Unserved, held) {
+		return true
+	}
+	served := func(run store.EvidenceRun) bool { return evidenceServed(flow, run, held) }
+	return slices.ContainsFunc(flow.Steps, stepRunning) || slices.ContainsFunc(flow.Checks, checkRunning) ||
+		slices.ContainsFunc(flow.Evidence, served)
 }
 
 // awaitingTaskParks reports whether epic, which holds no park in its slot, has open tasks and each of them is held
@@ -277,10 +365,11 @@ func evidenceRunning(run store.EvidenceRun) bool {
 }
 
 // evidenceServed reports whether run, an evidence run of the epic whose rows are flow, is under way: it has not ended,
-// and it is not among the runs that nothing works on (store.Underway.Unserved).
-func evidenceServed(flow store.EpicFlow, run store.EvidenceRun) bool {
-	return evidenceRunning(run) &&
-		!slices.ContainsFunc(flow.Underway.Unserved, func(idle store.UnservedRun) bool { return idle.ID == run.ID })
+// and it is not among the runs that nothing works on (store.Underway.Unserved), unless held finds it held all the same.
+func evidenceServed(flow store.EpicFlow, run store.EvidenceRun, held func(store.UnservedRun) bool) bool {
+	return evidenceRunning(run) && !slices.ContainsFunc(flow.Underway.Unserved, func(idle store.UnservedRun) bool {
+		return idle.ID == run.ID && !held(idle)
+	})
 }
 
 // turnIsRunning reports whether turn has not ended.
@@ -348,10 +437,48 @@ func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string
 	return cause.String(), nil
 }
 
-// unservedLines returns the lines of a stall cause that name the evidence runs nothing works on: a heading, then one
-// line for each run with its item, phase and commit, the gatherer that held it and how that gatherer ended, cut to its
-// first line. None gives no lines.
+// unservedLines returns the lines of a stall cause that name the evidence runs nothing works on: the gathering runs an
+// ended gatherer holds (heldLines), then the runs that wait for a gatherer that failed to start (waitingLines). None
+// gives no lines. A judging run gives none: the stall check takes it up, or counts it as its judge's, before it judges
+// the epic stalled (see Runner.takeUpJudging).
 func unservedLines(runs []store.UnservedRun) []string {
+	var held, waiting []store.UnservedRun
+	for _, run := range runs {
+		if run.Judging {
+			continue
+		}
+		if run.Waiting {
+			waiting = append(waiting, run)
+			continue
+		}
+		held = append(held, run)
+	}
+	return append(heldLines(held), waitingLines(waiting)...)
+}
+
+// waitingLines returns the lines of a stall cause that name the runs that wait for a gatherer: a heading, then one line
+// for each run with its item, phase and commit, and when the epic's last gatherer start failed and why, cut to its first
+// line. None gives no lines.
+func waitingLines(runs []store.UnservedRun) []string {
+	if len(runs) == 0 {
+		return nil
+	}
+	lines := []string{
+		"evidence runs that wait for a gatherer: the last start of a gatherer for the epic failed after " +
+			"each was filed, no gatherer has started since, and the gatherers try the start again:",
+	}
+	for _, run := range runs {
+		lines = append(lines, fmt.Sprintf("- %s (%s, %s, at %s): the start failed at %s: %s",
+			run.ID, run.Item, run.Phase, run.Revision, run.StartFailed.UTC().Format(time.RFC3339),
+			firstLine(run.StartFailure)))
+	}
+	return lines
+}
+
+// heldLines returns the lines of a stall cause that name the gathering runs nothing works on: a heading, then one line
+// for each run with its item, phase and commit, the gatherer that held it and how that gatherer ended, cut to its first
+// line. None gives no lines.
+func heldLines(runs []store.UnservedRun) []string {
 	if len(runs) == 0 {
 		return nil
 	}

@@ -4562,7 +4562,9 @@ type ConversationItem struct {
 	// The stage record of the item, unset when the item carries none.
 	Design *EngineDesign `protobuf:"bytes,20,opt,name=design,proto3" json:"design,omitempty"`
 	// The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
-	Parent        string `protobuf:"bytes,21,opt,name=parent,proto3" json:"parent,omitempty"`
+	Parent string `protobuf:"bytes,21,opt,name=parent,proto3" json:"parent,omitempty"`
+	// The id of the ClientMessage that sent a prompt item, or empty for none.
+	Message       string `protobuf:"bytes,22,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4740,6 +4742,13 @@ func (x *ConversationItem) GetDesign() *EngineDesign {
 func (x *ConversationItem) GetParent() string {
 	if x != nil {
 		return x.Parent
+	}
+	return ""
+}
+
+func (x *ConversationItem) GetMessage() string {
+	if x != nil {
+		return x.Message
 	}
 	return ""
 }
@@ -7879,7 +7888,9 @@ type PresenceReportRequest struct {
 	//	*PresenceReportRequest_ViewingPane
 	//	*PresenceReportRequest_ViewingSession
 	//	*PresenceReportRequest_ViewingEpic
-	Viewing       isPresenceReportRequest_Viewing `protobuf_oneof:"viewing"`
+	Viewing isPresenceReportRequest_Viewing `protobuf_oneof:"viewing"`
+	// Whether the reporting page or app is in the foreground.
+	Foreground    bool `protobuf:"varint,5,opt,name=foreground,proto3" json:"foreground,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7953,6 +7964,13 @@ func (x *PresenceReportRequest) GetViewingEpic() string {
 		}
 	}
 	return ""
+}
+
+func (x *PresenceReportRequest) GetForeground() bool {
+	if x != nil {
+		return x.Foreground
+	}
+	return false
 }
 
 type isPresenceReportRequest_Viewing interface {
@@ -8366,7 +8384,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x05items\x18\x02 \x03(\v2\x1b.orrery.v1.ConversationItemR\x05items\x12\x12\n" +
 	"\x04goal\x18\x03 \x01(\tR\x04goal\x123\n" +
 	"\awaiting\x18\x04 \x03(\v2\x19.orrery.v1.WaitingMessageR\awaiting\x128\n" +
-	"\acontext\x18\x05 \x01(\v2\x1e.orrery.v1.ConversationContextR\acontext\"\xa9\x04\n" +
+	"\acontext\x18\x05 \x01(\v2\x1e.orrery.v1.ConversationContextR\acontext\"\xc3\x04\n" +
 	"\x10ConversationItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\x03R\x04time\x12\x12\n" +
@@ -8390,7 +8408,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\aremoved\x18\x12 \x01(\x03R\aremoved\x12\x16\n" +
 	"\x06client\x18\x13 \x01(\tR\x06client\x12/\n" +
 	"\x06design\x18\x14 \x01(\v2\x17.orrery.v1.EngineDesignR\x06design\x12\x16\n" +
-	"\x06parent\x18\x15 \x01(\tR\x06parent\"E\n" +
+	"\x06parent\x18\x15 \x01(\tR\x06parent\x12\x18\n" +
+	"\amessage\x18\x16 \x01(\tR\amessage\"E\n" +
 	"\x13ConversationContext\x12\x16\n" +
 	"\x06tokens\x18\x01 \x01(\x03R\x06tokens\x12\x16\n" +
 	"\x06window\x18\x02 \x01(\x03R\x06window\"T\n" +
@@ -8614,13 +8633,16 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x10PoolsFreeRequest\x12\x16\n" +
 	"\x06member\x18\x01 \x01(\tR\x06member\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\"\x13\n" +
-	"\x11PoolsFreeResponse\"\xb9\x01\n" +
+	"\x11PoolsFreeResponse\"\xd9\x01\n" +
 	"\x15PresenceReportRequest\x12 \n" +
 	"\finput_age_ms\x18\x01 \x01(\x03R\n" +
 	"inputAgeMs\x12#\n" +
 	"\fviewing_pane\x18\x02 \x01(\tH\x00R\vviewingPane\x12)\n" +
 	"\x0fviewing_session\x18\x03 \x01(\tH\x00R\x0eviewingSession\x12#\n" +
-	"\fviewing_epic\x18\x04 \x01(\tH\x00R\vviewingEpicB\t\n" +
+	"\fviewing_epic\x18\x04 \x01(\tH\x00R\vviewingEpic\x12\x1e\n" +
+	"\n" +
+	"foreground\x18\x05 \x01(\bR\n" +
+	"foregroundB\t\n" +
 	"\aviewing\"\x18\n" +
 	"\x16PresenceReportResponse2\xd2\x02\n" +
 	"\bSessions\x127\n" +
