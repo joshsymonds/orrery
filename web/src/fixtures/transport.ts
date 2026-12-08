@@ -16,6 +16,12 @@ import {
 import { createClients } from "../client";
 import { Contracts } from "../gen/orrery/v1/contracts_pb";
 import { Epics, EpicsContinueResponseSchema, EpicsGetResponseSchema, Evidence, Steps } from "../gen/orrery/v1/epics_pb";
+import {
+  AlertClearedSchema,
+  Inbox,
+  InboxListResponseSchema,
+  InboxTakeResponseSchema,
+} from "../gen/orrery/v1/inbox_pb";
 import { Notices, NoticesListResponseSchema, NoticesWatchResponseSchema } from "../gen/orrery/v1/notice_pb";
 import {
   AskResponseSchema,
@@ -385,6 +391,29 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       },
       seen: absorb,
       readAll: absorb,
+    });
+    router.service(Inbox, {
+      // List answers the open alerts, the ones no device has seen, oldest first.
+      list: () => create(InboxListResponseSchema, { alerts: slices.alerts.filter((alert) => alert.seen === 0n) }),
+      // Take sends each alert, then a cleared item, as seen, for each alert a device has seen, numbering them in seq order
+      // from the request's after. It then stays open until its call aborts, as Notices.Watch does.
+      take: async function* (request, context) {
+        let seq = request.after;
+        for (const alert of slices.alerts) {
+          seq += 1n;
+          yield create(InboxTakeResponseSchema, { seq, item: { case: "alert", value: alert } });
+        }
+        for (const alert of slices.alerts) {
+          if (alert.seen !== 0n) {
+            seq += 1n;
+            const cleared = create(AlertClearedSchema, { id: alert.id, reason: "seen", seen: alert.seen });
+            yield create(InboxTakeResponseSchema, { seq, item: { case: "cleared", value: cleared } });
+          }
+        }
+        await held(context.signal);
+      },
+      ack: absorb,
+      send: refuse,
     });
     router.service(Host, { status: () => slices.host });
   }, { transport: { interceptors: [gate] } });

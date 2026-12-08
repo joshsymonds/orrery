@@ -16,6 +16,7 @@ import {
   type EpicsListResponse,
   EpicsListResponseSchema,
 } from "../gen/orrery/v1/epics_pb";
+import type { Alert } from "../gen/orrery/v1/inbox_pb";
 import type { InAppNotice, ListedNotice } from "../gen/orrery/v1/notice_pb";
 import type { UsageReading, UsageSeatSpend } from "../gen/orrery/v1/usage_pb";
 import {
@@ -61,7 +62,7 @@ import {
   tidecacheGapsHistory,
 } from "./epics";
 import { host } from "./host";
-import { noticeHistory, noticeStack } from "./notices";
+import { inboxAlerts, noticeHistory, noticeStack } from "./notices";
 import { panes, paneStreams } from "./panes";
 import { headless, sessions, sessionStreams } from "./sessions";
 import { taskRecordStories } from "./taskrecord";
@@ -101,6 +102,9 @@ export interface Slices {
   // order, before it stays open.
   readonly noticeLog: readonly ListedNotice[];
   readonly noticesShowing: readonly InAppNotice[];
+  // alerts are the alerts the inbox serves, oldest first. An alert with a seen time is one a device has seen: Take sends it
+  // cleared as seen after the alerts, and List leaves it out.
+  readonly alerts: readonly Alert[];
   // say is how the fixture answers Control.Say. refused fails it as a session that takes no messages does, and unanswered
   // fails it as a call with no answer does. Unset, the write is absorbed.
   readonly say?: "refused" | "unanswered";
@@ -148,6 +152,7 @@ export const shippedSlices: Slices = {
   evidenceArtifacts,
   noticeLog: noticeHistory,
   noticesShowing: [],
+  alerts: inboxAlerts,
   asks: new Map<string, AskAnswer>(),
   heldGets: new Set<string>(),
   failingEpicCommands: new Map<"pause" | "resume" | "stop" | "retry", string>(),
@@ -161,8 +166,8 @@ export const shippedSlices: Slices = {
 // them.
 export const noticeStackSlices: Slices = { ...shippedSlices, noticesShowing: noticeStack };
 
-// noNoticeSlices are the shipped slices with no notice in the history and none showing.
-export const noNoticeSlices: Slices = { ...shippedSlices, noticeLog: [], noticesShowing: [] };
+// noNoticeSlices are the shipped slices with no notice in the history and none showing, and so no alert.
+export const noNoticeSlices: Slices = { ...shippedSlices, noticeLog: [], noticesShowing: [], alerts: [] };
 
 // EpicScenario names an epic page scenario of round 6 that the page stories draw over the slices it is given.
 export type EpicScenario =
