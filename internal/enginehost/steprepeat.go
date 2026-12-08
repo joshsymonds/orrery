@@ -156,10 +156,9 @@ func (r *stepRun) sendBackText(failures []string, moved bool, note string, logge
 	text.WriteString("Your return failed these checks. Return again with a result that passes them:\n- ")
 	text.WriteString(strings.Join(failures, "\n- "))
 	for _, check := range logged {
-		fmt.Fprintf(&text, "\nThe whole output of %s is kept in %s. Read it with "+
-			"`orrery step check %s %s --round %d`, with --before N to page back through its lines and "+
-			"--match TEXT to keep only the lines that hold TEXT.",
-			check.Name, check.Log, r.id, check.Name, check.Round)
+		fmt.Fprintf(&text, "\nThe whole output of %s is kept in %s. Read it with the orrery MCP tool step_check, or with "+
+			"`orrery tool step_check` and %s on stdin; add \"before\":N to those arguments to page back through its lines.",
+			check.Name, check.Log, stepCheckArguments(r.id, check.Name, check.Round))
 	}
 	if note != "" {
 		text.WriteString("\n" + note)
@@ -180,6 +179,12 @@ func (r *stepRun) sendBackText(failures []string, moved bool, note string, logge
 			"one sent back since your last return that passed its checks ends the step.")
 	}
 	return text.String()
+}
+
+// stepCheckArguments returns the JSON arguments of step_check that read check of step id in round, which a send-back
+// names so the step can read the check's kept output with the orrery tool or the MCP tool.
+func stepCheckArguments(id, check string, round int) string {
+	return fmt.Sprintf(`{"id":%q,"check":%q,"round":%d}`, id, check, round)
 }
 
 // stepLoopRepeatReason returns the reason a step ends checks_failed when round repeats earlier, a round sent back before
