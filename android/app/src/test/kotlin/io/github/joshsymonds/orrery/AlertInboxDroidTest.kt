@@ -1,4 +1,4 @@
-package io.github.joshsymonds.orrery.ui
+package io.github.joshsymonds.orrery
 
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,13 +27,13 @@ import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
-import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.mainThreadComposeRule
+import io.github.joshsymonds.orrery.ui.NoticesScreen
+import io.github.joshsymonds.orrery.ui.PaneListScreen
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Rule
