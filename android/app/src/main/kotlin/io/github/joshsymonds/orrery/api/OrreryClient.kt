@@ -208,6 +208,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.EventListener
@@ -3265,9 +3266,12 @@ class OrreryClient(
     }
 
     /** The events with a seq after [after], as a stream in seq order, until the server or this client goes. */
-    fun watchEvents(after: Long): Flow<OrreryEvent> {
+    fun watchEvents(after: Long): Flow<OrreryEvent> = watchMessages(after).map { it.toOrreryEvent() }
+
+    /** The messages of Events.Watch after [after], whole, so a reader sees each event's payload, not only its case. */
+    internal fun watchMessages(after: Long): Flow<WatchResponse> {
         val request = WatchRequest.newBuilder().setAfter(after).build()
-        return serverFlow({ streaming.events.watch(CLIENT_HEADERS) }, request) { it.toOrreryEvent() }
+        return serverFlow({ streaming.events.watch(CLIENT_HEADERS) }, request) { it }
     }
 
     /** Reports how long ago the device's newest input was, by its own clock, and whether the app is in the foreground. */
