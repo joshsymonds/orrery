@@ -305,13 +305,14 @@ func New(cfg Config) (http.Handler, error) {
 	)
 	mux.Handle(pickerPath, pickerService)
 	blueprintsPath := registerBlueprintsStubs(mux, cfg.HandlerOptions...)
+	projectsPath, fieldPath := registerMagnumStubs(mux, cfg.HandlerOptions...)
 	if cfg.Web != nil {
 		mux.Handle("/", newPageHandler(cfg.Web))
 	}
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, noticesPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, blueprintsPath,
+		routesPath, blueprintsPath, projectsPath, fieldPath,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := allowed[r.Header.Get(HeaderLogin)]; !ok {
