@@ -139,18 +139,18 @@ func (r *DeviceRegistry) Register(
 	req *orreryv1.DevicesRegisterRequest,
 ) (*orreryv1.DevicesRegisterResponse, error) {
 	if req.GetId() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("device id is empty"))
+		return nil, refused(connect.CodeInvalidArgument, errors.New("device id is empty"))
 	}
 	kind, ok := kindName(req.GetKind())
 	if !ok {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("device kind is not set or not known"))
+		return nil, refused(connect.CodeInvalidArgument, errors.New("device kind is not set or not known"))
 	}
 	// The store takes the device id before the login, as its RegisterDevice says, whatever the Store interface's
 	// parameter names give.
 	row, err := r.st.RegisterDevice(ctx, req.GetId(), caller.Login, kind, req.GetName(), r.clock.Now())
 	switch {
 	case errors.Is(err, store.ErrDeviceOfAnotherLogin):
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, refused(connect.CodePermissionDenied, err)
 	case err != nil:
 		return nil, fmt.Errorf("register device %s: %w", req.GetId(), err)
 	}
@@ -165,14 +165,14 @@ func (r *DeviceRegistry) Report(ctx context.Context, caller Caller, req *orreryv
 		return err
 	}
 	r.change(func() []RegistryEvent {
-		p := r.presenceLocked(caller.Device)
-		p.there = req.GetForeground()
-		p.reportedAt = r.clock.Now()
-		p.disarm()
-		if p.there {
-			r.armLocked(caller.Device, p)
+		pres := r.presenceLocked(caller.Device)
+		pres.there = req.GetForeground()
+		pres.reportedAt = r.clock.Now()
+		pres.disarm()
+		if pres.there {
+			r.armLocked(caller.Device, pres)
 		}
-		return p.settle(caller.Device)
+		return pres.settle(caller.Device)
 	})
 	return nil
 }
@@ -231,7 +231,7 @@ func (r *DeviceRegistry) streamEnded(ctx context.Context, device string) {
 		return p.settle(device)
 	})
 	if err := r.st.TouchDevice(ctx, device, r.clock.Now()); err != nil {
-		slog.Default().Error("client inbox: write last seen of ended stream", "device", device, "error", err)
+		slog.Default().ErrorContext(ctx, "client inbox: write last seen of ended stream", "device", device, "error", err)
 	}
 	r.tell(append([]RegistryEvent{{Device: device, StreamEnded: true}}, events...))
 }
@@ -290,13 +290,13 @@ func (r *DeviceRegistry) expireWhen(device string, ch <-chan time.Time, cancel <
 // after a newer report has replaced its own changes nothing.
 func (r *DeviceRegistry) expire(device string) {
 	r.change(func() []RegistryEvent {
-		p := r.presenceLocked(device)
-		if !p.there || r.clock.Now().Before(p.reportedAt.Add(PresenceWindow)) {
+		pres := r.presenceLocked(device)
+		if !pres.there || r.clock.Now().Before(pres.reportedAt.Add(PresenceWindow)) {
 			return nil
 		}
-		p.there = false
-		p.window = nil
-		return p.settle(device)
+		pres.there = false
+		pres.window = nil
+		return pres.settle(device)
 	})
 }
 
@@ -331,11 +331,11 @@ func (r *DeviceRegistry) checkOwner(ctx context.Context, caller Caller) error {
 	row, err := r.deviceRow(ctx, caller.Device)
 	switch {
 	case errors.Is(err, ErrNoDevice):
-		return connect.NewError(connect.CodeNotFound, err)
+		return refused(connect.CodeNotFound, err)
 	case err != nil:
 		return err
 	case row.User != caller.Login:
-		return connect.NewError(connect.CodePermissionDenied, store.ErrDeviceOfAnotherLogin)
+		return refused(connect.CodePermissionDenied, store.ErrDeviceOfAnotherLogin)
 	}
 	return nil
 }
@@ -394,4 +394,9 @@ func deviceProto(device store.Device) *orreryv1.Device {
 		Created:  device.Created.Unix(),
 		LastSeen: device.LastSeen.Unix(),
 	}
+}
+
+// refused returns the connect error of code that carries err, which a Register or Report call answers with.
+func refused(code connect.Code, err error) *connect.Error {
+	return connect.NewError(code, err)
 }
