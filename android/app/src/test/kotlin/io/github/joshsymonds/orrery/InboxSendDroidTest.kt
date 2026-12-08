@@ -21,6 +21,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -552,6 +553,54 @@ class InboxSendDroidTest {
             assertEquals(EPIC_ID, sent.epicAnswer.epicId)
             assertEquals(EPIC_QUESTION_ID, sent.epicAnswer.question)
             assertEquals(ANSWER_TEXT, sent.epicAnswer.text)
+            assertEquals(0, requestCount(server, OLD_EPIC_ANSWER_PATH))
+            assertDrawnNothingBeyond(before, setOf(ANSWER_TEXT))
+        }
+    }
+
+    @Test
+    fun anEpicAnswerRepeatedAfterNoAnswerGoesAsTheFirstIdAndDecisionAndMakesNoEpicsAnswerCall() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            inbox.dropFirstThenDeliver()
+            serveEpic(server)
+            setEpic(clientOn(server))
+            composeRule.awaitUntil("the epic's Other") { drawn("ask-other") }
+            composeRule.onNodeWithTag("ask-other", useUnmergedTree = true).performClick()
+            composeRule.awaitUntil("the Other box is open") { drawn("ask-other-text") }
+            val before = drawnWords()
+
+            // The first send gets no answer; the screen then reads the epic again and clears the box it sent from.
+            composeRule.onNodeWithTag("ask-other-text", useUnmergedTree = true).performTextInput(ANSWER_TEXT)
+            val reads = requestCount(server, EPICS_GET_PATH)
+            composeRule.onNodeWithTag("ask-confirm", useUnmergedTree = true).performClick()
+            awaitAnswered(inbox, 1)
+            composeRule.awaitUntil("the epic was read again after no answer") {
+                requestCount(server, EPICS_GET_PATH) > reads
+            }
+
+            composeRule.onNodeWithTag("ask-other-text", useUnmergedTree = true).performTextInput(ANSWER_TEXT)
+            composeRule.awaitUntil("the answer can be sent again") {
+                composeRule.onAllNodes(hasTestTag("ask-confirm") and isEnabled(), useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            val readsAgain = requestCount(server, EPICS_GET_PATH)
+            composeRule.onNodeWithTag("ask-confirm", useUnmergedTree = true).performClick()
+            composeRule.awaitUntil("the repeat landed and the epic was read again") {
+                inbox.sent.size == 2 &&
+                    requestCount(server, EPICS_GET_PATH) > readsAgain &&
+                    Quiescence.inFlight() == null
+            }
+            composeRule.waitForIdle()
+
+            val (first, repeated) = inbox.sent
+            assertEquals(ClientMessage.BodyCase.EPIC_ANSWER, repeated.bodyCase)
+            assertEquals(first.id, repeated.id)
+            assertTrue(first.epicAnswer.id.isNotEmpty())
+            assertEquals(first.epicAnswer.id, repeated.epicAnswer.id)
+            assertEquals(EPIC_ID, repeated.epicAnswer.epicId)
+            assertEquals(EPIC_QUESTION_ID, repeated.epicAnswer.question)
+            assertEquals(ANSWER_TEXT, repeated.epicAnswer.text)
             assertEquals(0, requestCount(server, OLD_EPIC_ANSWER_PATH))
             assertDrawnNothingBeyond(before, setOf(ANSWER_TEXT))
         }
