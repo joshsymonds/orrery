@@ -5,17 +5,15 @@ import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
+import { type AlertBook, emptyBook, endHere, listAlerts, markSeen } from "./alertbook";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type InAppNotice, InAppNoticeSchema } from "./gen/orrery/v1/notice_pb";
+import { type Alert, AlertSchema } from "./gen/orrery/v1/inbox_pb";
 import type { Row } from "./rows";
 import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { until } from "./testwait";
 
-const noticesListPath = "/orrery.v1.Notices/List";
-const noticesSeenPath = "/orrery.v1.Notices/Seen";
-const noticesReadAllPath = "/orrery.v1.Notices/ReadAll";
 const wideWidth = 1024;
 const narrowWidth = 700;
 const webTime = 1_800_000_000;
@@ -24,31 +22,22 @@ const now = webTime + 60;
 const diskAlertKey = "disk-full";
 const alertKey = "backup";
 
-// ListedRow is a row of the notice log as Notices.List answers it, with the read mark the server keeps for it.
-interface ListedRow {
-  key: Record<string, string>;
-  state: string;
-  title: string;
-  body: string;
-  time: string;
-  read: boolean;
+// Seen is one report the page made that alerts were seen: their ids, and whether they left the stack with it.
+interface Seen {
+  ids: string[];
+  leave: boolean;
 }
 
-// FakeServer answers the notice calls and records them: each Seen's key, each ReadAll, and each List. A Seen marks the
-// log row under its key read, and a ReadAll marks every row read, so each List answers the log as the page left it.
-// While listFails is set, a List answers with a server error. The watch streams stay open, and every other call answers
-// an empty object.
+// FakeServer answers the page's calls and records them: each request's path and body, in order, and each report of
+// seen alerts the page made through onAlertsSeen. Every call answers an empty object, and an event stream stays open
+// until its call aborts.
 interface FakeServer {
   fetch: typeof globalThis.fetch;
   requests: { path: string; body: string }[];
-  listed: ListedRow[];
-  lists: number;
-  listFails: boolean;
-  seen: Record<string, string>[];
-  readAlls: number;
+  seen: Seen[];
 }
 
-function fakeServer(listed: ListedRow[]): FakeServer {
+function fakeServer(): FakeServer {
   const server: FakeServer = {
     fetch: async (input, init) => {
       const request = new Request(input, init);
@@ -60,36 +49,10 @@ function fakeServer(listed: ListedRow[]): FakeServer {
           headers: { "content-type": "application/connect+json" },
         });
       }
-      if (path === noticesListPath) {
-        server.lists++;
-        if (server.listFails) {
-          return new Response(JSON.stringify({ code: "internal", message: "list detail" }), {
-            status: 500,
-            headers: { "content-type": "application/json" },
-          });
-        }
-        return json({ notices: server.listed });
-      }
-      if (path === noticesSeenPath) {
-        const body = (await request.json()) as { key?: Record<string, string> };
-        server.seen.push(body.key ?? {});
-        const sent = JSON.stringify(body.key ?? {});
-        server.listed = server.listed.map((row) => (JSON.stringify(row.key) === sent ? { ...row, read: true } : row));
-        return json({});
-      }
-      if (path === noticesReadAllPath) {
-        server.readAlls++;
-        server.listed = server.listed.map((row) => ({ ...row, read: true }));
-        return json({});
-      }
       return json({});
     },
     requests: [],
-    listed,
-    lists: 0,
-    listFails: false,
     seen: [],
-    readAlls: 0,
   };
   return server;
 }
@@ -98,22 +61,61 @@ function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 }
 
-// listedMessage is a row of the notice log under key, timed at time in unix seconds, read or not.
-function listedMessage(key: Record<string, string>, title: string, time: number, read: boolean): ListedRow {
-  return { key, state: "done", title, body: `${title} body`, time: String(time), read };
+// alertOf is an alert with id, under key as the inbox writes a key, titled title and raised at time in unix seconds. It is
+// in state, and read when read is true, which sets its seen time.
+function alertOf(id: string, key: string, title: string, time: number, state = "done", read = false): Alert {
+  return create(AlertSchema, {
+    id,
+    key,
+    state,
+    title,
+    body: `${title} body`,
+    time: BigInt(time),
+    seen: read ? BigInt(time) : 0n,
+  });
 }
 
-// readOnly is a notice log of one row, which is read.
-function readOnly(): ListedRow[] {
-  return [listedMessage({ pane: "b" }, "web finished", webTime, true)];
+// readOnly is an alert book of one alert, which is read.
+function readOnly(): Alert[] {
+  return [alertOf("web", "pane::b", "web finished", webTime, "done", true)];
 }
 
-// The notice log the centre lists: an unread pane notice, an unread alert, and a read pane notice.
-function listed(): ListedRow[] {
+// listed is the notice centre's alerts: an unread pane alert, an unread alert, and a read pane alert.
+function listed(): Alert[] {
   return [
-    listedMessage({ pane: "b" }, "web finished", webTime, false),
-    listedMessage({ alert: diskAlertKey }, "disk nearly full", webTime - 120, false),
-    listedMessage({ pane: "c" }, "docs failed", webTime - 300, true),
+    alertOf("web", "pane::b", "web finished", webTime),
+    alertOf("disk", `alert:${diskAlertKey}`, "disk nearly full", webTime - 120),
+    alertOf("docs", "pane::c", "docs failed", webTime - 300, "done", true),
+  ];
+}
+
+// stackedAlerts are the alerts the page's stack holds, one per pane and one for the alert. The docs and api alerts are
+// read, so two alerts count as unread: the web finished one and the disk one.
+function stackedAlerts(): Alert[] {
+  return [
+    alertOf("web", "pane::b", "web finished", webTime),
+    alertOf("docs", "pane::c", "docs failed", webTime - 300, "done", true),
+    alertOf("disk", `alert:${diskAlertKey}`, "disk nearly full", webTime - 120),
+    alertOf("api", "pane::a", "api needs you", webTime - 60, "waiting", true),
+  ];
+}
+
+// rows are two conversations in the api directory, one waiting, and one in docs, all seen, so no dwell timer runs.
+function rows(): Row[] {
+  return [
+    row({
+      key: "a",
+      label: "api one",
+      state: "waiting",
+      question: "Ship it?",
+      questionHash: "hash-a",
+      changed: 300,
+      seen: 300,
+      archiveKind: "session",
+      archiveId: "sess-a",
+    }),
+    row({ key: "b", label: "api two", changed: 200, seen: 200 }),
+    row({ key: "c", label: "docs", project: "/work/docs", state: "done", changed: 150, seen: 150 }),
   ];
 }
 
@@ -140,35 +142,6 @@ function row(init: Partial<Row> & Pick<Row, "key">): Row {
   };
 }
 
-// rows are two conversations in the api directory, one waiting, and one in docs, all seen, so no dwell timer runs.
-function rows(): Row[] {
-  return [
-    row({
-      key: "a",
-      label: "api one",
-      state: "waiting",
-      question: "Ship it?",
-      questionHash: "hash-a",
-      changed: 300,
-      seen: 300,
-      archiveKind: "session",
-      archiveId: "sess-a",
-    }),
-    row({ key: "b", label: "api two", changed: 200, seen: 200 }),
-    row({ key: "c", label: "docs", project: "/work/docs", state: "done", changed: 150, seen: 150 }),
-  ];
-}
-
-// stackNotice is a notice the page's stack shows, under key and titled title.
-function stackNotice(key: Record<string, string>, title: string): InAppNotice {
-  return create(InAppNoticeSchema, { key, state: "done", title, body: `${title} body` });
-}
-
-// waitingNotice is a notice the page's stack shows for a waiting row under key, titled title.
-function waitingNotice(key: Record<string, string>, title: string): InAppNotice {
-  return create(InAppNoticeSchema, { key, state: "waiting", title, body: `${title} body` });
-}
-
 // rowsWith is the page's rows with the row under key changed by changed.
 function rowsWith(key: string, changed: Partial<Row>): Row[] {
   return rows().map((item) => (item.key === key ? { ...item, ...changed } : item));
@@ -176,12 +149,12 @@ function rowsWith(key: string, changed: Partial<Row>): Row[] {
 
 interface Setup {
   width: number;
-  listed?: ListedRow[];
+  // alerts is the alert inbox the page holds, which the stack and the notice centre are drawn from. It is listed() when
+  // none is given.
+  alerts?: Alert[];
   rows?: Row[];
-  notices?: InAppNotice[];
-  // The wait between checks while the page loads. A test whose timers are mocked passes settle, since the default wait is
-  // a timer.
-  step?: () => Promise<void>;
+  // alertsFailed is whether the latest read of the alert inbox failed, which the notice centre says.
+  alertsFailed?: boolean;
 }
 
 // withDesk mounts App at the setup's width over a fake server in a fresh DOM, and runs check with its container and the
@@ -195,8 +168,31 @@ async function withDesk(
   window.happyDOM.setViewport({ width: setup.width, height: 800 });
   const container = document.createElement("div");
   document.body.append(container);
-  const server = fakeServer(setup.listed ?? listed());
+  const server = fakeServer();
   const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
+  // The page holds the alert book, and a report of seen alerts is applied to it and drawn, as main.tsx applies it.
+  let book: AlertBook = listAlerts(emptyBook, setup.alerts ?? listed());
+  const draw = () => {
+    render(
+      <App
+        rows={setup.rows ?? rows()}
+        now={now}
+        clients={clients}
+        alerts={book}
+        alertsFailed={setup.alertsFailed ?? false}
+        onAlertsSeen={onAlertsSeen}
+      />,
+      container,
+    );
+  };
+  function onAlertsSeen(ids: string[], leave: boolean): void {
+    server.seen.push({ ids, leave });
+    book = markSeen(book, ids);
+    if (leave) {
+      book = endHere(book, ids);
+    }
+    draw();
+  }
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
       render(null, container);
@@ -206,9 +202,8 @@ async function withDesk(
   });
   try {
     await act(() => {
-      render(<App rows={setup.rows ?? rows()} now={now} clients={clients} notices={setup.notices} />, container);
+      draw();
     });
-    await until(signal, () => server.lists > 0, "the notice log listed", { step: setup.step });
     await act(() => {});
     await check(container, server);
   } finally {
@@ -350,16 +345,6 @@ function stackMore(container: HTMLElement): HTMLElement {
   return one(container, "button.notices-more");
 }
 
-// stackedNotices are the notices the page's stack holds, one per pane and one for the alert.
-function stackedNotices(): InAppNotice[] {
-  return [
-    stackNotice({ pane: "b" }, "web finished"),
-    stackNotice({ pane: "c" }, "docs failed"),
-    stackNotice({ alert: diskAlertKey }, "disk nearly full"),
-    stackNotice({ pane: "a" }, "api needs you"),
-  ];
-}
-
 // pressRow clicks the row under key, which moves the cursor to it and opens its reply box with the focus in it, then
 // takes the focus off the box, so the page's keys reach the list.
 async function pressRow(container: HTMLElement, key: string): Promise<void> {
@@ -413,7 +398,6 @@ const sendKeysSuffix = "/orrery.v1.Panes/SendKeys";
 const markSeenSuffix = "/orrery.v1.Panes/MarkSeen";
 const archiveSuffix = "/orrery.v1.Epics/Archive";
 const bringBackSuffix = "/orrery.v1.Control/BringBack";
-const seenSuffix = "/orrery.v1.Notices/Seen";
 
 test("NoticeBell: the inbox head draws the bell between search and New, labelled Notices", (t) =>
   withDesk(t.signal, { width: wideWidth }, (container) => {
@@ -450,7 +434,7 @@ test("NoticeBell: with unread notices the head bell and the rail tile tip Notice
   }));
 
 test("NoticeBell: with no unread notices the head bell and the rail tile tip Notices", (t) =>
-  withDesk(t.signal, { width: wideWidth, listed: readOnly() }, async (container) => {
+  withDesk(t.signal, { width: wideWidth, alerts: readOnly() }, async (container) => {
     await openCentre(container);
     await until(t.signal, () => centreRows(container).length === 1, "the log's one row");
     await press(one(container, 'section.ncentre button[aria-label="Close"]'));
@@ -468,7 +452,7 @@ test("NoticeBell: the unread count is drawn in the new role on the head bell and
   }));
 
 test("NoticeBell: no count is drawn on either bell when no notice is unread", (t) =>
-  withDesk(t.signal, { width: wideWidth, listed: readOnly() }, async (container) => {
+  withDesk(t.signal, { width: wideWidth, alerts: readOnly() }, async (container) => {
     await openCentre(container);
     await until(t.signal, () => centreRows(container).length === 1, "the log's one row");
     await press(one(container, 'section.ncentre button[aria-label="Close"]'));
@@ -492,31 +476,31 @@ test("NoticeBell: a click on the rail's Notices tile opens the notice centre", (
   }));
 
 test("NoticeStack: the N more in Notices link opens the notice centre in the page", (t) =>
-  withDesk(t.signal, { width: wideWidth, notices: stackedNotices() }, async (container) => {
+  withDesk(t.signal, { width: wideWidth, alerts: stackedAlerts() }, async (container) => {
     assert.equal(stackMore(container).textContent, "1 more in Notices");
     assert.equal(centreDrawn(container), false);
     await press(stackMore(container));
     assert.ok(centre(container) !== null, "the centre is drawn once the link is pressed");
   }));
 
-// pressStackOpenWithCentre opens the centre, then presses Open on the stack row that names pane b. The press sends Seen
-// for the row's key, closes the centre, and lands the cursor on the row.
+// pressStackOpenWithCentre opens the centre, then presses Open on the stack row that names pane b. The press reports the
+// row's alert seen, closes the centre, and lands the cursor on the row.
 async function pressStackOpenWithCentre(signal: AbortSignal, container: HTMLElement, server: FakeServer): Promise<void> {
   await openCentre(container);
   await press(stackRowOf(container, "web finished body")?.querySelector("button:not(.quiet)"));
-  await until(signal, () => server.seen.length === 1, "the Seen the stack row sent");
-  assert.deepEqual(server.seen, [{ pane: "b" }]);
+  await until(signal, () => server.seen.length === 1, "the seen report the stack row sent");
+  assert.deepEqual(server.seen, [{ ids: ["web"], leave: true }]);
   assert.equal(centreDrawn(container), false, "the centre closes once the stack row is opened");
   await until(signal, () => cursored(container) === "b", "the cursor on the stack row's pane");
 }
 
-test("NoticeStack: at 1024px, Open on a stack row with the centre open sends Seen, closes the centre, and lands on the row", (t) =>
-  withDesk(t.signal, { width: wideWidth, notices: stackedNotices() }, (container, server) =>
+test("NoticeStack: at 1024px, Open on a stack row with the centre open reports seen, closes the centre, and lands on the row", (t) =>
+  withDesk(t.signal, { width: wideWidth, alerts: stackedAlerts() }, (container, server) =>
     pressStackOpenWithCentre(t.signal, container, server),
   ));
 
-test("NoticeStack: at 700px, Open on a stack row with the centre open sends Seen, closes the centre, and lands on the row", (t) =>
-  withDesk(t.signal, { width: narrowWidth, notices: stackedNotices() }, (container, server) =>
+test("NoticeStack: at 700px, Open on a stack row with the centre open reports seen, closes the centre, and lands on the row", (t) =>
+  withDesk(t.signal, { width: narrowWidth, alerts: stackedAlerts() }, (container, server) =>
     pressStackOpenWithCentre(t.signal, container, server),
   ));
 
@@ -526,7 +510,7 @@ test("NoticeStack: a put-off pane notice draws Open and Bring it back, and no An
     {
       width: wideWidth,
       rows: rowsWith("a", { putOff: true, questionHash: "hash-a", changed: 300 }),
-      notices: [waitingNotice({ pane: "a" }, "api needs you")],
+      alerts: [alertOf("api", "pane::a", "api needs you", webTime, "waiting")],
     },
     async (container, server) => {
       const stackRow = stackRowOf(container, "api needs you body");
@@ -536,7 +520,7 @@ test("NoticeStack: a put-off pane notice draws Open and Bring it back, and no An
       await until(t.signal, () => callsTo(server, bringBackSuffix) === 1, "the Bring it back call");
       const call = server.requests.find((request) => request.path.endsWith(bringBackSuffix));
       assert.deepEqual(JSON.parse(call?.body ?? "{}"), { kind: "pane", id: "a", questionHash: "hash-a", changed: "300" });
-      assert.equal(callsTo(server, seenSuffix), 0, "Bring it back sends no Seen");
+      assert.deepEqual(server.seen, [], "Bring it back reports no alert seen");
       assert.ok(stackRowOf(container, "api needs you body") !== undefined, "the notice stays on the stack");
     },
   ));
@@ -547,7 +531,7 @@ test("NoticeStack: an archived waiting row's notice draws Open and no Answer and
     {
       width: wideWidth,
       rows: rowsWith("a", { archived: true }),
-      notices: [waitingNotice({ pane: "a" }, "api needs you")],
+      alerts: [alertOf("api", "pane::a", "api needs you", webTime, "waiting")],
     },
     (container) => {
       const stackRow = stackRowOf(container, "api needs you body");
@@ -556,45 +540,37 @@ test("NoticeStack: an archived waiting row's notice draws Open and no Answer and
     },
   ));
 
-test("NoticeStack: a notice that leaves the stack after 8 s leaves its log row unread, so the bell still counts it", (t) => {
+test("NoticeStack: a notice that leaves the stack after 8 s leaves its alert unread, so the bell still counts it", (t) => {
   mockTimers(t, ["setTimeout"]);
-  return withDesk(
-    t.signal,
-    { width: wideWidth, notices: [stackNotice({ pane: "b" }, "web finished")], step: settle },
-    async (container, server) => {
-      await until(t.signal, () => stackRowOf(container, "web finished body") !== undefined, "the notice in the stack", {
-        step: settle,
-      });
-      await until(t.signal, () => bellCount(container) === "2", "the bell's count of 2", { step: settle });
-      await advance(t, 8000);
-      assert.equal(stackRowOf(container, "web finished body"), undefined, "the notice is still on the stack at 8000 ms");
-      const listsBefore = server.lists;
-      await act(() => {
-        window.dispatchEvent(new window.Event("focus"));
-      });
-      await until(t.signal, () => server.lists > listsBefore, "the log listed after the notice left the stack", {
-        step: settle,
-      });
-      assert.deepEqual(server.seen, [], "no Seen was sent for the notice that left the stack");
-      assert.equal(bellCount(container), "2", "the notice that left the stack no longer counts as unread");
-    },
-  );
+  return withDesk(t.signal, { width: wideWidth }, async (container, server) => {
+    await until(t.signal, () => stackRowOf(container, "web finished body") !== undefined, "the notice in the stack", {
+      step: settle,
+    });
+    await until(t.signal, () => bellCount(container) === "2", "the bell's count of 2", { step: settle });
+    await advance(t, 8000);
+    assert.equal(stackRowOf(container, "web finished body"), undefined, "the notice is still on the stack at 8000 ms");
+    await settle();
+    assert.deepEqual(server.seen, [], "no seen report was made for the notice that left the stack");
+    assert.equal(bellCount(container), "2", "the notice that left the stack no longer counts as unread");
+  });
 });
 
-test("NoticeBell: Dismiss on a stack row lists the log again, and the bell's count drops by the notice it read", (t) =>
-  withDesk(t.signal, { width: wideWidth, notices: stackedNotices() }, async (container) => {
+test("NoticeBell: Dismiss on a stack row reports its alert seen, and the bell's count drops by the notice it read", (t) =>
+  withDesk(t.signal, { width: wideWidth, alerts: stackedAlerts() }, async (container, server) => {
     await until(t.signal, () => bellCount(container) === "2", "the bell's count of 2");
     await press(stackRowOf(container, "web finished body")?.querySelector(".acts > button.quiet"));
     await until(t.signal, () => bellCount(container) === "1", "the bell's count after Dismiss");
+    assert.deepEqual(server.seen, [{ ids: ["web"], leave: true }], "Dismiss reports its alert seen and leaving the stack");
   }));
 
-test("NoticeBell: Mark all read in the centre lists the log again, and the bell's count clears", (t) =>
-  withDesk(t.signal, { width: wideWidth }, async (container) => {
+test("NoticeBell: Mark all read in the centre reports the unread alerts seen, and the bell's count clears", (t) =>
+  withDesk(t.signal, { width: wideWidth }, async (container, server) => {
     await until(t.signal, () => bellCount(container) === "2", "the bell's count of 2");
     await openCentre(container);
     await until(t.signal, () => markAllOf(container) !== undefined, "the Mark all read control");
     await press(markAllOf(container));
     await until(t.signal, () => bellCount(container) === "", "the bell's count cleared");
+    assert.deepEqual(server.seen, [{ ids: ["web", "disk"], leave: false }], "Mark all read reports the unread alerts seen");
   }));
 
 test("NoticeCentre: its rows are the notice log's rows, each drawn with its body", (t) =>
@@ -607,42 +583,41 @@ test("NoticeCentre: its rows are the notice log's rows, each drawn with its body
     );
   }));
 
-test("NoticeCentre: a click on a row sends Seen for its key, lands on it, and closes the centre", (t) =>
+test("NoticeCentre: a click on a row reports its alert seen, lands on it, and closes the centre", (t) =>
   withDesk(t.signal, { width: wideWidth }, async (container, server) => {
     await openCentre(container);
     await until(t.signal, () => centreRows(container).length === 3, "the centre's three rows");
     await press(centreRowOf(container, "web finished body"));
-    await until(t.signal, () => server.seen.length === 1, "the Seen the row sent");
-    assert.deepEqual(server.seen, [{ pane: "b" }]);
+    await until(t.signal, () => server.seen.length === 1, "the seen report the row sent");
+    assert.deepEqual(server.seen, [{ ids: ["web"], leave: true }]);
     await until(t.signal, () => cursored(container) === "b", "the cursor on the row's pane");
     assert.equal(centreDrawn(container), false, "the centre closes once its row is opened");
   }));
 
-test("NoticeCentre: an alert row sends Seen, lands nowhere, and closes the centre", (t) =>
+test("NoticeCentre: an alert row reports its alert seen, lands nowhere, and closes the centre", (t) =>
   withDesk(
     t.signal,
-    { width: wideWidth, listed: [listedMessage({ alert: alertKey }, "backup failed", webTime, false)] },
+    { width: wideWidth, alerts: [alertOf("backup", `alert:${alertKey}`, "backup failed", webTime)] },
     async (container, server) => {
       await pressRow(container, "c");
       await until(t.signal, () => cursored(container) === "c", "the cursor on the docs row");
       await openCentre(container);
       await until(t.signal, () => centreRows(container).length === 1, "the centre's alert row");
       await press(centreRowOf(container, "backup failed body"));
-      await until(t.signal, () => server.seen.length === 1, "the Seen the alert row sent");
-      assert.deepEqual(server.seen, [{ alert: alertKey }]);
+      await until(t.signal, () => server.seen.length === 1, "the seen report the alert row sent");
+      assert.deepEqual(server.seen, [{ ids: ["backup"], leave: true }]);
       assert.equal(cursored(container), "c", "the alert row moves the cursor nowhere");
       assert.equal(centreDrawn(container), false, "the centre closes once its row is opened");
     },
   ));
 
-test("NoticeCentre: Mark all read sends ReadAll, then lists the log again", (t) =>
+test("NoticeCentre: Mark all read reports the unread alerts seen, and does not take them off the stack", (t) =>
   withDesk(t.signal, { width: wideWidth }, async (container, server) => {
     await openCentre(container);
     await until(t.signal, () => markAllOf(container) !== undefined, "the Mark all read control");
-    const listsBefore = server.lists;
     await press(markAllOf(container));
-    await until(t.signal, () => server.readAlls === 1, "the ReadAll the centre sent");
-    await until(t.signal, () => server.lists > listsBefore, "the log listed again after ReadAll");
+    await until(t.signal, () => server.seen.length === 1, "the seen report Mark all read made");
+    assert.deepEqual(server.seen, [{ ids: ["web", "disk"], leave: false }]);
   }));
 
 test("NoticeCentre: Close closes the centre", (t) =>
@@ -652,22 +627,15 @@ test("NoticeCentre: Close closes the centre", (t) =>
     assert.equal(centreDrawn(container), false);
   }));
 
-test("NoticeBell: a failed List keeps the rows and says so", (t) =>
-  withDesk(t.signal, { width: wideWidth }, async (container, server) => {
+test("NoticeBell: a failed read of the alert inbox keeps the rows and says so", (t) =>
+  withDesk(t.signal, { width: wideWidth, alertsFailed: true }, async (container) => {
     await openCentre(container);
-    await until(t.signal, () => centreRows(container).length === 3, "the centre's three rows");
-    server.listFails = true;
-    const listsBefore = server.lists;
-    await act(() => {
-      window.dispatchEvent(new window.Event("focus"));
-    });
-    await until(t.signal, () => server.lists > listsBefore, "the failed List sent");
     await until(t.signal, () => container.querySelector('section.ncentre [role="alert"]') !== null, "the failure line");
     assert.equal(
       one(container, 'section.ncentre [role="alert"]').textContent,
       "The notices could not be read.",
     );
-    assert.equal(centreRows(container).length, 3, "the rows the last List held stay drawn");
+    assert.equal(centreRows(container).length, 3, "the rows the alert book holds stay drawn");
   }));
 
 test("NoticeCentre: wide, the centre is an overlay in the page, and the inbox list stays drawn", (t) =>
@@ -691,7 +659,7 @@ test("NoticeCentre: under 760px the centre is a Notices page, and Back returns t
   }));
 
 test("NoticeCentre: under 760px Back from the centre returns to the page open before it", (t) =>
-  withDesk(t.signal, { width: narrowWidth, notices: stackedNotices() }, async (container) => {
+  withDesk(t.signal, { width: narrowWidth, alerts: stackedAlerts() }, async (container) => {
     await press(one(container, `[data-key="b"]`));
     assert.equal(readerDrawn(container), true, "the reader page is drawn before the centre opens");
     await press(stackMore(container));
@@ -717,7 +685,7 @@ test("NoticeCentre: Escape closes the centre overlay, and once it is shut Escape
   }));
 
 test("NoticeCentre: under 760px Escape closes the centre page, and the reader page the centre covered draws again", (t) =>
-  withDesk(t.signal, { width: narrowWidth, notices: stackedNotices() }, async (container) => {
+  withDesk(t.signal, { width: narrowWidth, alerts: stackedAlerts() }, async (container) => {
     await pressRow(container, "b");
     await press(stackMore(container));
     assert.ok(centre(container) !== null, "the centre page is drawn");
@@ -757,7 +725,7 @@ test("NoticeCentre: with the list on screen beside the centre, x and e act on th
   }));
 
 test("NoticeCentre: under 760px the centre covers the cursor row, so x, e and A do nothing on it until it is shut, and then its head's More Archive archives it", (t) =>
-  withDesk(t.signal, { width: narrowWidth, notices: stackedNotices() }, async (container, server) => {
+  withDesk(t.signal, { width: narrowWidth, alerts: stackedAlerts() }, async (container, server) => {
     await pressRow(container, "a");
     await press(stackMore(container));
     assert.ok(centre(container) !== null, "the centre page is drawn");

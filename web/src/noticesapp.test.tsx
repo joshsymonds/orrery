@@ -22,9 +22,9 @@ const sessionsListPath = "/orrery.v1.Sessions/List";
 const epicsListPath = "/orrery.v1.Epics/List";
 const epicsGetPath = "/orrery.v1.Epics/Get";
 const panesWatchPath = "/orrery.v1.Panes/WatchConversation";
-const noticesWatchPath = "/orrery.v1.Notices/Watch";
-const noticesSeenPath = "/orrery.v1.Notices/Seen";
-const noticesListPath = "/orrery.v1.Notices/List";
+const inboxListPath = "/orrery.v1.Inbox/List";
+const inboxTakePath = "/orrery.v1.Inbox/Take";
+const inboxAckPath = "/orrery.v1.Inbox/Ack";
 const apiRow = "pane:box:%1";
 const webRow = "pane:box:%2";
 const alertKey = "five-hour-alert";
@@ -32,7 +32,7 @@ const alertKey = "five-hour-alert";
 const clockSeconds = 1_800_000_000;
 // A poll interval far longer than any test waits, so the rows load once, when the page starts.
 const longPollMs = 60_000;
-// The pause before a stream that failed unavailable reopens, short so the tests' waits stay well inside their deadline.
+// The pause before a refused Ack is sent again, short so the tests' waits stay well inside their deadline.
 const retryMs = 5;
 
 // Synthetic panes, both waiting and both read. The api pane changed last, so the list shows it first.
@@ -67,30 +67,32 @@ const panesBody = {
   ],
 };
 
-// Fixtures are the epics the list answers with, and the detail Epics.Get answers each epic's id with.
+// Fixtures are the epics the list answers with, the detail Epics.Get answers each epic's id with, and the alerts
+// Inbox.List answers with.
 interface Fixtures {
   epics?: Epic[];
   details?: EpicsGetResponse[];
-  // The notice history Notices.List answers with, as the JSON rows the server sends.
-  listed?: object[];
+  // The alerts Inbox.List answers with, as the JSON rows the server sends.
+  alerts?: object[];
 }
 
-// FakeServer answers the page's lists from the fixtures above and holds the Notices.Watch stream open for a test to
-// send changes into. It records the key of each Notices.Seen the page sent, as the JSON body named it, counts the
-// Notices.List calls and the pane streams the page opened.
+// FakeServer answers the page's lists from the fixtures above and holds the Inbox.Take stream open for a test to send
+// items into. It records the alert ids of each Inbox.Ack that reports alerts seen, one list per Ack, counts the
+// Inbox.List calls and the pane streams the page opened.
 interface FakeServer {
   fetch: typeof globalThis.fetch;
-  // The controller of the open Notices.Watch stream, or null before the page opens it and after it is aborted.
-  notices: ReadableStreamDefaultController<Uint8Array> | null;
-  seen: Record<string, string>[];
+  // The controller of the open Inbox.Take stream, or null before the page opens it and after it is aborted.
+  take: ReadableStreamDefaultController<Uint8Array> | null;
+  // The alert ids of each Ack that reported alerts seen, in the order the page sent them.
+  acks: string[][];
+  alerts: object[];
   lists: number;
-  listed: object[];
   paneStreams: number;
-  // While set, Notices.Seen answers with a server error.
+  // While set, Inbox.Ack answers with a server error.
   seenFails: boolean;
 }
 
-function fakeServer({ epics = [], details = [], listed = [] }: Fixtures = {}): FakeServer {
+function fakeServer({ epics = [], details = [], alerts = [] }: Fixtures = {}): FakeServer {
   const server: FakeServer = {
     fetch: async (input, init) => {
       const request = new Request(input, init);
@@ -112,10 +114,10 @@ function fakeServer({ epics = [], details = [], listed = [] }: Fixtures = {}): F
         }
         return json(toJson(EpicsGetResponseSchema, detail));
       }
-      if (path === noticesWatchPath) {
+      if (path === inboxTakePath) {
         const stream = new ReadableStream<Uint8Array>({
           start: (controller) => {
-            server.notices = controller;
+            server.take = controller;
           },
         });
         // The abort is heard on the signal the transport passed: a Request's own signal stops following it once the
@@ -124,22 +126,25 @@ function fakeServer({ epics = [], details = [], listed = [] }: Fixtures = {}): F
         signal.addEventListener(
           "abort",
           () => {
-            server.notices?.error(signal.reason);
-            server.notices = null;
+            server.take?.error(signal.reason);
+            server.take = null;
           },
           { once: true },
         );
         return new Response(stream, { status: 200, headers: { "content-type": "application/connect+json" } });
       }
-      if (path === noticesListPath) {
+      if (path === inboxListPath) {
         server.lists++;
-        return json({ notices: server.listed });
+        return json({ alerts: server.alerts });
       }
-      if (path === noticesSeenPath) {
-        const body = (await request.json()) as { key?: Record<string, string> };
-        server.seen.push(body.key ?? {});
+      if (path === inboxAckPath) {
+        // An Ack that acknowledges items through a seq names no alerts, and is not a seen report.
+        const body = (await request.json()) as { alerts?: { alertId?: string }[] };
+        if (body.alerts !== undefined) {
+          server.acks.push(body.alerts.map((ack) => ack.alertId ?? ""));
+        }
         if (server.seenFails) {
-          return new Response(JSON.stringify({ code: "internal", message: "seen detail" }), {
+          return new Response(JSON.stringify({ code: "internal", message: "ack detail" }), {
             status: 500,
             headers: { "content-type": "application/json" },
           });
@@ -151,10 +156,10 @@ function fakeServer({ epics = [], details = [], listed = [] }: Fixtures = {}): F
       }
       return new Response("{}", { status: 404, headers: { "content-type": "application/json" } });
     },
-    notices: null,
-    seen: [],
+    take: null,
+    acks: [],
+    alerts,
     lists: 0,
-    listed,
     paneStreams: 0,
     seenFails: false,
   };
@@ -169,27 +174,39 @@ function clientsFor(server: FakeServer): ReturnType<typeof createClients> {
   return createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
 }
 
-// listedMessage is a row of the notice log under key, timed at time in unix seconds.
-function listedMessage(key: Record<string, string>, title: string, time: number): object {
-  return { key, state: "done", title, body: `${title} body`, time: String(time), read: false };
+// listedAlert is an alert Inbox.List answers with under id, keyed by key as the inbox writes a key, titled title and
+// raised at time in unix seconds.
+function listedAlert(id: string, key: string, title: string, time: number): object {
+  return { id, key, state: "done", title, body: `${title} body`, block: "", time: String(time) };
 }
 
-// shownMessage is the Notices.Watch change that shows a notice under key, opening the block it names when one is given.
-function shownMessage(key: Record<string, string>, title: string, block?: Record<string, string>): object {
-  return { shown: { key, state: "done", title, body: `${title} body`, block } };
+// itemSeq numbers the items the tests send on the inbox stream, in the order they are sent.
+let itemSeq = 0;
+
+// alertMessage is the Inbox.Take item that raises the alert id under key, as the inbox writes a key, titled title, in
+// state, opening the block given, at time in unix seconds.
+function alertMessage(
+  id: string,
+  key: string,
+  title: string,
+  { state = "done", block = "", time = clockSeconds } = {},
+): object {
+  itemSeq++;
+  return { seq: String(itemSeq), alert: { id, key, state, title, body: `${title} body`, block, time: String(time) } };
 }
 
-// endedMessage is the Notices.Watch change that ends the notice under key.
-function endedMessage(key: Record<string, string>): object {
-  return { ended: key };
+// clearedMessage is the Inbox.Take item that clears the alert id, so the page takes it off the stack.
+function clearedMessage(id: string): object {
+  itemSeq++;
+  return { seq: String(itemSeq), cleared: { id, reason: "resolved", seen: "0" } };
 }
 
-// sendNotice writes one change onto the open Notices.Watch stream.
-function sendNotice(server: FakeServer, message: object): void {
-  if (server.notices === null) {
-    throw new Error("the notice stream is not open");
+// sendItem writes one item onto the open Inbox.Take stream.
+function sendItem(server: FakeServer, message: object): void {
+  if (server.take === null) {
+    throw new Error("the inbox stream is not open");
   }
-  server.notices.enqueue(envelope(0, message));
+  server.take.enqueue(envelope(0, message));
 }
 
 // envelope frames one Connect message: a flag byte, a 4-byte big-endian length, and the JSON payload.
@@ -292,7 +309,7 @@ function pageButtons(root: HTMLElement): string[] {
 }
 
 // withPage starts a page over a fake server in a fresh DOM, waits until its list, its cursor's pane stream and its
-// notice stream are up, runs check, and stops the page. The pane stream opens from an effect declared after the
+// inbox stream are up, runs check, and stops the page. The pane stream opens from an effect declared after the
 // cursor's own effect, so once it is open the cursor has settled and a click lands on the cursor the page holds.
 // scrolled holds the class of each element a scrollIntoView ran on, in the order the calls ran. step is the wait
 // between the checks; a test whose timers are mocked passes settle, since the default wait is a timer.
@@ -322,10 +339,10 @@ async function withPage(
       await until(signal, () => server.paneStreams === 1, "the api pane's stream");
     } else {
       // The cursor and the pane stream are opened from effects, which a mocked timer holds back, so a test with mocked
-      // timers waits for the list to draw and for the notice stream alone.
+      // timers waits for the list to draw and for the inbox stream alone.
       await until(signal, () => lineDrawn(root, apiRow), "the api row in the list", { step });
     }
-    await until(signal, () => server.notices !== null, "the notice stream", { step });
+    await until(signal, () => server.take !== null, "the inbox stream", { step });
     await check(root, server, scrolled);
   } finally {
     await teardown();
@@ -335,34 +352,32 @@ async function withPage(
 test("NoticeStack: a notice from the stream shows in the page's stack", (t) =>
   withPage(t.signal, async (root, server) => {
     assert.deepEqual(stackRows(root), []);
-    sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
+    sendItem(server, alertMessage("web", webRow, "web needs you"));
     await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
   }));
 
 test("NoticeStack: an ended notice leaves the stack", (t) =>
   withPage(t.signal, async (root, server) => {
-    sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
+    sendItem(server, alertMessage("web", webRow, "web needs you"));
     await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
-    sendNotice(server, endedMessage({ pane: "%2" }));
+    sendItem(server, clearedMessage("web"));
     await until(t.signal, () => stackRows(root).length === 0, "the stack to empty");
   }));
 
-test("NoticeStack: Open on a pane notice sends Seen with its key and moves the cursor to that pane's row", (t) =>
+test("NoticeStack: Open on a pane notice reports its alert seen and moves the cursor to that pane's row", (t) =>
   withPage(t.signal, async (root, server) => {
-    sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
+    sendItem(server, alertMessage("web", webRow, "web needs you"));
     await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
     assert.equal(clickRowControl(root, "web needs you"), true, "no Open control for the notice");
-    await until(t.signal, () => server.seen.length === 1, "the Seen report");
-    assert.equal(server.seen[0].pane, "%2");
+    await until(t.signal, () => server.acks.length === 1, "the Ack the click sent");
+    assert.deepEqual(server.acks, [["web"]]);
     await until(t.signal, () => isCursored(root, webRow), "the cursor on the web row");
     assert.equal(isCursored(root, apiRow), false, "the cursor is still on the api row");
   }));
 
-test("NoticeStack: Open the conversation on a waiting pane notice sends Seen with its key and moves the cursor to that pane's row", (t) =>
+test("NoticeStack: Open the conversation on a waiting pane notice reports its alert seen and moves the cursor to that pane's row", (t) =>
   withPage(t.signal, async (root, server) => {
-    sendNotice(server, {
-      shown: { key: { pane: "%2" }, state: "waiting", title: "web needs you", body: "web needs you body" },
-    });
+    sendItem(server, alertMessage("web", webRow, "web needs you", { state: "waiting" }));
     await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
     assert.equal(
       rowOf(root, "web needs you")?.querySelector(".acts > button:not(.quiet)")?.textContent,
@@ -370,17 +385,17 @@ test("NoticeStack: Open the conversation on a waiting pane notice sends Seen wit
       "the waiting pane notice does not open its conversation",
     );
     assert.equal(clickRowControl(root, "web needs you"), true, "no Open the conversation control for the notice");
-    await until(t.signal, () => server.seen.length === 1, "the Seen report");
-    assert.equal(server.seen[0].pane, "%2");
+    await until(t.signal, () => server.acks.length === 1, "the Ack the click sent");
+    assert.deepEqual(server.acks, [["web"]]);
     await until(t.signal, () => isCursored(root, webRow), "the cursor on the web row");
     assert.equal(isCursored(root, apiRow), false, "the cursor is still on the api row");
   }));
 
-test("NoticeStack: an alert notice has no open control, and its Dismiss sends Seen and moves nothing", (t) =>
+test("NoticeStack: an alert notice has no open control, and its Dismiss reports it seen and moves nothing", (t) =>
   withPage(t.signal, async (root, server) => {
     assert.equal(clickRow(root, webRow), true, "no row for the web pane");
     await until(t.signal, () => isCursored(root, webRow), "the cursor on the web row");
-    sendNotice(server, shownMessage({ alert: alertKey }, "limit reached"));
+    sendItem(server, alertMessage("limit", `alert:${alertKey}`, "limit reached"));
     await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "the alert notice in the stack");
     assert.deepEqual(
       [...(rowOf(root, "limit reached")?.querySelectorAll("button") ?? [])].map((button) => button.textContent),
@@ -388,46 +403,49 @@ test("NoticeStack: an alert notice has no open control, and its Dismiss sends Se
       "the alert notice has an open control",
     );
     assert.equal(clickRowControl(root, "limit reached", true), true, "no Dismiss for the notice");
-    await until(t.signal, () => server.seen.length === 1, "the Seen report");
-    assert.equal(server.seen[0].alert, alertKey);
+    await until(t.signal, () => server.acks.length === 1, "the Ack the Dismiss sent");
+    assert.deepEqual(server.acks, [["limit"]]);
     assert.equal(isCursored(root, webRow), true, "the cursor left the web row");
     assert.equal(isCursored(root, apiRow), false, "the cursor moved to the api row");
   }));
 
-test("NoticeStack: a failed Seen is dropped without a page error, and the click still moves the cursor", (t) =>
-  withPage(t.signal, async (root, server) => {
-    server.seenFails = true;
-    sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
-    await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
-    // The load-time List and the one the shown notice starts land before the click, so the list after it is the failed
-    // report's alone.
-    await until(t.signal, () => server.lists >= 2, "the notice log listed for the shown notice");
-    const listsBefore = server.lists;
-    assert.equal(clickRowControl(root, "web needs you"), true, "no Open control for the notice");
-    await until(t.signal, () => server.seen.length === 1, "the Seen report");
-    await until(t.signal, () => isCursored(root, webRow), "the cursor on the web row");
-    // The failed report's handling relists the log, so a list after the click means the failure was handled.
-    await until(t.signal, () => server.lists > listsBefore, "the notice log listed after the failed report");
-    assert.deepEqual(errorTexts(root), []);
-  }));
+test("NoticeStack: a refused Ack is sent again, and the click still moves the cursor without a page error", (t) => {
+  mockTimers(t, ["setTimeout"]);
+  return withPage(
+    t.signal,
+    async (root, server) => {
+      server.seenFails = true;
+      sendItem(server, alertMessage("web", webRow, "web needs you"));
+      await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack", { step: settle });
+      assert.equal(clickRowControl(root, "web needs you"), true, "no Open control for the notice");
+      await until(t.signal, () => server.acks.length === 1, "the Ack the click sent", { step: settle });
+      await until(t.signal, () => isCursored(root, webRow), "the cursor on the web row", { step: settle });
+      // The refused Ack is kept and sent again once the reader's retry delay has passed on the mocked clock.
+      await advance(t, 1000);
+      await until(t.signal, () => server.acks.length >= 2, "the refused Ack sent again", { step: settle });
+      assert.ok(server.acks.every((ids) => ids.join() === "web"), "a refused Ack names another alert");
+      assert.deepEqual(errorTexts(root), []);
+    },
+    {},
+    settle,
+  );
+});
 
-test("NoticeBell: a notice from the Watch stream lists the log again", (t) =>
+test("NoticeBell: an alert taken from the inbox stream draws without listing the inbox again", (t) =>
   withPage(t.signal, async (root, server) => {
     await until(t.signal, () => server.lists >= 1, "the load-time List");
-    const listsBefore = server.lists;
-    sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
-    await until(t.signal, () => server.lists > listsBefore, "the notice log listed again");
+    sendItem(server, alertMessage("web", webRow, "web needs you"));
+    await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
+    assert.equal(server.lists, 1, "the inbox was listed again for an alert taken from the stream");
   }));
 
-test("NoticeBell: an ended notice from the Watch stream lists the log again", (t) =>
+test("NoticeBell: an alert cleared on the inbox stream leaves the stack without listing the inbox again", (t) =>
   withPage(t.signal, async (root, server) => {
-    sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
+    sendItem(server, alertMessage("web", webRow, "web needs you"));
     await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
-    // The load-time List and the one the shown notice starts are the two lists before the end.
-    await until(t.signal, () => server.lists >= 2, "the notice log listed for the shown notice");
-    const listsBefore = server.lists;
-    sendNotice(server, endedMessage({ pane: "%2" }));
-    await until(t.signal, () => server.lists > listsBefore, "the notice log listed again");
+    sendItem(server, clearedMessage("web"));
+    await until(t.signal, () => stackRows(root).length === 0, "the stack to empty");
+    assert.equal(server.lists, 1, "the inbox was listed again for an alert cleared on the stream");
   }));
 
 test("NoticeStack: the stack is drawn inside .panes, the reading area it sits over", (t) => {
@@ -435,7 +453,7 @@ test("NoticeStack: the stack is drawn inside .panes, the reading area it sits ov
   return withPage(
     t.signal,
     async (root, server) => {
-      sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
+      sendItem(server, alertMessage("web", webRow, "web needs you"));
       await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack", {
         step: settle,
       });
@@ -448,47 +466,45 @@ test("NoticeStack: the stack is drawn inside .panes, the reading area it sits ov
   );
 });
 
-test("NoticeStack: Dismiss takes its row off at once, sends Seen for its key, and the other notices stay", (t) => {
+test("NoticeStack: Dismiss takes its row off at once, reports its alert seen, and the other notices stay", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withPage(
     t.signal,
     async (root, server) => {
-      sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
-      sendNotice(server, shownMessage({ alert: alertKey }, "limit reached"));
+      sendItem(server, alertMessage("web", webRow, "web needs you"));
+      sendItem(server, alertMessage("limit", `alert:${alertKey}`, "limit reached"));
       await until(t.signal, () => stackRows(root).length === 2, "both notices in the stack", { step: settle });
       await act(() => {
         clickRowControl(root, "web needs you", true);
       });
       assert.equal(rowOf(root, "web needs you"), undefined, "the row stayed after its Dismiss");
       assert.notEqual(rowOf(root, "limit reached"), undefined, "the other notice left the stack");
-      await until(t.signal, () => server.seen.length === 1, "the Seen report", { step: settle });
-      assert.equal(server.seen[0].pane, "%2", "the Seen report names another notice");
+      await until(t.signal, () => server.acks.length === 1, "the Ack the Dismiss sent", { step: settle });
+      assert.deepEqual(server.acks, [["web"]], "the Ack names another notice");
     },
     {},
     settle,
   );
 });
 
-test("NoticeStack: Dismiss lists the notice log again once its Seen lands", (t) =>
+test("NoticeStack: Dismiss reports its alert seen without listing the inbox again", (t) =>
   withPage(t.signal, async (root, server) => {
-    sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
+    sendItem(server, alertMessage("web", webRow, "web needs you"));
     await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
-    const listsBefore = server.lists;
     await act(() => {
       clickRowControl(root, "web needs you", true);
     });
-    await until(t.signal, () => server.seen.length === 1, "the Seen report");
-    await until(t.signal, () => server.lists > listsBefore, "the notice log listed again");
+    await until(t.signal, () => server.acks.length === 1, "the Ack the Dismiss sent");
+    assert.equal(server.lists, 1, "the inbox was listed again after a Dismiss");
   }));
 
-test("NoticeStack: a row's age is the age of the log's newest row under its key", (t) => {
+test("NoticeStack: a row's age is the age of the newest alert under its key", (t) => {
   mockTimers(t, ["setTimeout", "Date"]);
   t.mock.timers.setTime(clockSeconds * 1000);
   return withPage(
     t.signal,
     async (root, server) => {
-      sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
-      sendNotice(server, shownMessage({ pane: "%1" }, "api needs you"));
+      sendItem(server, alertMessage("api", apiRow, "api needs you", { time: clockSeconds - 2 * 3600 }));
       await until(
         t.signal,
         () => rowOf(root, "web needs you") !== undefined && rowOf(root, "api needs you") !== undefined,
@@ -496,26 +512,26 @@ test("NoticeStack: a row's age is the age of the log's newest row under its key"
         { step: settle },
       );
       await settleTurns();
-      assert.equal(rowOf(root, "web needs you")?.querySelector(".when")?.textContent, "3h", "the age from the log's newest row");
-      assert.equal(rowOf(root, "api needs you")?.querySelector(".when")?.textContent, "", "a notice with no log row has an age");
+      assert.equal(rowOf(root, "web needs you")?.querySelector(".when")?.textContent, "3h", "the age of the newest alert");
+      assert.equal(rowOf(root, "api needs you")?.querySelector(".when")?.textContent, "2h", "the age of its own alert");
     },
     {
-      // Notices.List answers newest first, so the 3h row leads the older 10h row under the same key.
-      listed: [
-        listedMessage({ pane: "%2" }, "web needs you", clockSeconds - 3 * 3600),
-        listedMessage({ pane: "%2" }, "web needs you", clockSeconds - 10 * 3600),
+      // Inbox.List answers both alerts under one key, the older one first, so the newer 3h alert is the row's age.
+      alerts: [
+        listedAlert("web-old", webRow, "web needs you", clockSeconds - 10 * 3600),
+        listedAlert("web-new", webRow, "web needs you", clockSeconds - 3 * 3600),
       ],
     },
     settle,
   );
 });
 
-test("NoticeStack: a notice leaves the stack at 8 seconds after it appears, and no Seen is sent for it", (t) => {
+test("NoticeStack: a notice leaves the stack at 8 seconds after it appears, and no Ack is sent for it", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withPage(
     t.signal,
     async (root, server) => {
-      sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
+      sendItem(server, alertMessage("web", webRow, "web needs you"));
       await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack", {
         step: settle,
       });
@@ -523,13 +539,8 @@ test("NoticeStack: a notice leaves the stack at 8 seconds after it appears, and 
       assert.notEqual(rowOf(root, "web needs you"), undefined, "the notice left the stack before 8000 ms");
       await advance(t, 1);
       assert.equal(rowOf(root, "web needs you"), undefined, "the notice was still on the stack at 8000 ms");
-      // A focus lists the log, a request sent after the timeout, so a Seen the timeout sent would have reached the
-      // server before it. The list's arrival is the signal the wait ends on.
-      const listsBefore = server.lists;
-      window.dispatchEvent(new Event("focus"));
-      await until(t.signal, () => server.lists > listsBefore, "the notice log listed after the timeout", { step: settle });
       await settleTurns();
-      assert.deepEqual(server.seen, [], "a Seen was sent for the timed-out notice");
+      assert.deepEqual(server.acks, [], "an Ack was sent for the timed-out notice");
     },
     {},
     settle,
@@ -588,28 +599,33 @@ const landingFixtures: Fixtures = {
   ],
 };
 
-// clickEpicNotice waits until the list draws asking, which proves the epics loaded, then sends a notice for epic that
-// opens block and clicks it. It waits until the Seen report lands, so the click has run.
+// noticeIdOf is the id of the alert a test raises for epic.
+function noticeIdOf(epic: Epic): string {
+  return `${epic.slug}-notice`;
+}
+
+// clickEpicNotice waits until the list draws asking, which proves the epics loaded, then raises an alert for epic that
+// opens block and clicks it. It waits until the Ack the click sent has landed, so the click has run.
 async function clickEpicNotice(
   signal: AbortSignal,
   root: HTMLElement,
   server: FakeServer,
   epic: Epic,
-  block?: Record<string, string>,
+  block = "",
 ): Promise<void> {
   await until(signal, () => lineDrawn(root, epicKeyOf(asking)), "the epics the list holds");
   const title = `${epic.slug} needs you`;
-  sendNotice(server, shownMessage({ epic: epic.id }, title, block));
+  sendItem(server, alertMessage(noticeIdOf(epic), `epic:${epic.id}`, title, { block }));
   await until(signal, () => rowOf(root, title) !== undefined, "the notice in the stack");
   assert.equal(clickRowControl(root, title), true, "no control for the notice");
-  await until(signal, () => server.seen.length === 1, "the Seen report");
+  await until(signal, () => server.acks.length === 1, "the Ack the click sent");
 }
 
 test("NoticeStack: a question notice opens its epic at its Now section, with the question's Ask in the page", (t) =>
   withPage(
     t.signal,
     async (root, server, scrolled) => {
-      await clickEpicNotice(t.signal, root, server, asking, { kind: "question", ref: "Q1" });
+      await clickEpicNotice(t.signal, root, server, asking, "question");
       await until(t.signal, () => scrolled.length === 1, "the scroll into view");
       assert.deepEqual(scrolled, ["now"]);
       assert.equal(pageCrumb(root), asking.slug);
@@ -619,7 +635,7 @@ test("NoticeStack: a question notice opens its epic at its Now section, with the
         true,
         "no Ask in the epic page",
       );
-      assert.equal(server.seen[0].epic, asking.id);
+      assert.deepEqual(server.acks, [[noticeIdOf(asking)]], "the Ack names the question's alert");
     },
     landingFixtures,
   ));
@@ -628,7 +644,7 @@ test("NoticeStack: a release-step notice opens its epic at its Now section, wher
   withPage(
     t.signal,
     async (root, server, scrolled) => {
-      await clickEpicNotice(t.signal, root, server, stuck, { kind: "release_step", ref: "2" });
+      await clickEpicNotice(t.signal, root, server, stuck, "release_step");
       await until(t.signal, () => scrolled.length === 1, "the scroll into view");
       assert.deepEqual(scrolled, ["now"]);
       assert.equal(pageCrumb(root), stuck.slug);
@@ -646,7 +662,7 @@ test("EpicReport: NoticeStack: a report notice for an epic under ended earlier o
   withPage(
     t.signal,
     async (root, server, scrolled) => {
-      await clickEpicNotice(t.signal, root, server, shipped, { kind: "report", ref: "" });
+      await clickEpicNotice(t.signal, root, server, shipped, "report");
       await until(t.signal, () => scrolled.length === 1, "the scroll into view");
       assert.deepEqual(scrolled, ["report"]);
       assert.equal(pageCrumb(root), shipped.slug);
@@ -656,11 +672,15 @@ test("EpicReport: NoticeStack: a report notice for an epic under ended earlier o
   ));
 
 test("NoticeStack: a contract notice opens the contract page of its epic, without a scroll into view", (t) =>
-  withPage(t.signal, async (root, server, scrolled) => {
-    await clickEpicNotice(t.signal, root, server, asking, { kind: "contract", ref: "" });
-    await until(t.signal, () => pageCrumb(root) === "contract", "the contract page");
-    assert.deepEqual(scrolled, []);
-  }, landingFixtures));
+  withPage(
+    t.signal,
+    async (root, server, scrolled) => {
+      await clickEpicNotice(t.signal, root, server, asking, "contract");
+      await until(t.signal, () => pageCrumb(root) === "contract", "the contract page");
+      assert.deepEqual(scrolled, []);
+    },
+    landingFixtures,
+  ));
 
 test("NoticeStack: a notice with no block opens its ended earlier epic at the top of the epic view", (t) =>
   withPage(
@@ -683,11 +703,11 @@ test("NoticeStack: a notice for an epic the list does not hold moves the cursor 
       assert.equal(clickRow(root, epicKeyOf(asking)), true, "no line for the epic");
       await until(t.signal, () => isCursored(root, epicKeyOf(asking)), "the cursor on the epic");
       const title = "gone needs you";
-      sendNotice(server, shownMessage({ epic: `${widgetsRepo}/gone` }, title, { kind: "question", ref: "Q1" }));
+      sendItem(server, alertMessage("gone", `epic:${widgetsRepo}/gone`, title, { block: "question" }));
       await until(t.signal, () => rowOf(root, title) !== undefined, "the notice in the stack");
       assert.equal(clickRowControl(root, title), true, "no control for the notice");
-      await until(t.signal, () => server.seen.length === 1, "the Seen report");
-      sendNotice(server, shownMessage({ alert: alertKey }, "limit reached"));
+      await until(t.signal, () => server.acks.length === 1, "the Ack the click sent");
+      sendItem(server, alertMessage("limit", `alert:${alertKey}`, "limit reached"));
       await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "a later notice, drawn after the click");
       assert.equal(isCursored(root, epicKeyOf(asking)), true, "the cursor left the epic");
       assert.deepEqual(scrolled, []);
