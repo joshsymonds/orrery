@@ -10,12 +10,14 @@ import (
 	"sync"
 )
 
-// Routes name where a notice went. None is a silence: nothing was sent.
+// Routes name where a notice went. None is a silence: nothing was sent. Inbox is a notice raised as an alert in the
+// owner's alert inbox.
 const (
 	None      = "none"
 	Desk      = "desk"
 	Phone     = "phone"
 	DeskPhone = "desk+phone"
+	Inbox     = "inbox"
 )
 
 const (

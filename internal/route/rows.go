@@ -21,13 +21,15 @@ const storeDeadline = 200 * time.Millisecond
 // row write, a sent notice's row would outlive a restart in between and be sent to the phone again.
 const RowRetry = 5 * time.Second
 
-// The phases a row records: the wait its notice is in, or sending once its push was handed to the phone.
+// The phases a row records: the wait its notice is in, or sending once its push was handed to the phone, or raised once
+// its alert was handed to the Inbox.
 const (
 	phaseDeciding = "deciding"
 	phaseHeld     = "held"
 	phaseDelayed  = "delayed"
 	phaseDesk     = "desk"
 	phaseSending  = "sending"
+	phaseRaised   = "raised"
 )
 
 // reasonResent is the reason the line of a restored sending row's push, sent again at Attach, gives.
@@ -150,6 +152,7 @@ func storedEntry(row store.NoticeRow) *entry {
 		silent:      row.Silent,
 		watchLogged: row.WatchLogged,
 		delayed:     row.DelayServed,
+		alertID:     row.AlertID,
 	}
 }
 
@@ -167,6 +170,10 @@ func (r *Router) rebuildLocked(ctx context.Context, ent *entry) error {
 	}
 	switch ent.phase {
 	case phaseDeciding, phaseHeld, phaseDelayed, phaseDesk, phaseSending:
+	case phaseRaised:
+		if r.cfg.Inbox == nil {
+			return errors.New("raised notice needs an inbox")
+		}
 	default:
 		return fmt.Errorf("unknown phase %q", ent.phase)
 	}
@@ -176,8 +183,13 @@ func (r *Router) rebuildLocked(ctx context.Context, ent *entry) error {
 
 // resumeLocked resumes the restored ent from its phase. A deciding or held notice decides at once. A delayed notice
 // decides, and a desk notice escalates, when its due passes. A desk notice is shown on Pages again at once. A sending
-// notice is sent to the phone again at once. The caller holds r.mu.
+// notice is sent to the phone again at once. With Config.Inbox set, a desk, sending or raised notice is raised again
+// instead (see reraiseLocked). The caller holds r.mu.
 func (r *Router) resumeLocked(ctx context.Context, ent *entry) {
+	if r.cfg.Inbox != nil && (ent.phase == phaseDesk || ent.phase == phaseSending || ent.phase == phaseRaised) {
+		r.reraiseLocked(ctx, ent)
+		return
+	}
 	switch ent.phase {
 	case phaseDeciding, phaseHeld:
 		r.startLocked(func() { r.decide(ctx, ent) })
@@ -189,6 +201,16 @@ func (r *Router) resumeLocked(ctx context.Context, ent *entry) {
 	case phaseSending:
 		r.resendLocked(ctx, ent)
 	}
+}
+
+// reraiseLocked raises the restored ent again in the Inbox under the alert id its row keeps, minting one first when the
+// row keeps none. Its row becomes raised and is written before the raise, so the id is stored before the Inbox sees it.
+// The raise runs outside the lock. The caller holds r.mu.
+func (r *Router) reraiseLocked(ctx context.Context, ent *entry) {
+	ent.mintID()
+	ent.phase, ent.due = phaseRaised, 0
+	r.rowLocked(ent)
+	r.startLocked(func() { r.reraise(ctx, ent) })
 }
 
 // showRestored builds the desk notice of the restored desk ent outside the lock, as route does, and shows it on Pages
@@ -377,6 +399,7 @@ func rowOf(ent *entry) store.NoticeRow {
 		SourceKind:     ent.n.Source.Kind,
 		Source:         ent.n.Source.Data,
 		Silent:         ent.silent,
+		AlertID:        ent.alertID,
 		Told:           ent.n.Told,
 	}
 }
