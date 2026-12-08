@@ -100,8 +100,14 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
     }
 }
 
+// The committed Magnum binary fixtures. The JVM tests read them from this directory, which the build hands them as a
+// system property; an input, so a changed fixture reruns the tests.
+val magnumBinpb = file("../../testdata/magnum/binpb")
+
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     jvmArgs("--add-modules", "jdk.httpserver")
+    inputs.dir(magnumBinpb)
+    systemProperty("orrery.magnumBinpb", magnumBinpb.absolutePath)
     // Test classes run in parallel JVMs, half the cores and at most four; each JVM starts its own
     // Robolectric sandbox. Four 1 GB forks fit beside Gradle on a 16 GB CI runner. 1 GB is twice
     // Gradle's 512 MB default test heap.
