@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
@@ -115,6 +115,16 @@ type Inbox struct {
 	cfg          Config
 	stopAcks     func()
 	stopRegistry func()
+
+	// mu guards what follows. loops holds each push's retry loop, with the stop of its armed try, or nil while an
+	// attempt runs. holds holds each alert whose push waits for foreground acks. inflight counts the attempts running,
+	// and idle is signaled when none is left. closed is set by Close.
+	mu       sync.Mutex
+	idle     *sync.Cond
+	loops    map[pushKey]func() bool
+	holds    map[string]*hold
+	inflight int
+	closed   bool
 }
 
 var (
@@ -126,7 +136,9 @@ var (
 
 // New returns an Inbox built from cfg. It listens for nothing until Start.
 func New(cfg Config) *Inbox {
-	return &Inbox{cfg: cfg}
+	in := &Inbox{cfg: cfg, loops: map[pushKey]func() bool{}, holds: map[string]*hold{}}
+	in.idle = sync.NewCond(&in.mu)
+	return in
 }
 
 // Start shows the open alerts, listens for acks and registry changes, and resumes the pushes and clears left unfinished
@@ -136,17 +148,42 @@ func (in *Inbox) Start(ctx context.Context) error {
 		return err
 	}
 	in.stopAcks = in.listenAcks(ctx)
-	in.stopRegistry = in.listenRegistry()
+	in.stopRegistry = in.listenRegistry(ctx)
 	return in.resume(ctx)
 }
 
-// Close stops the listeners and the timers.
-func (in *Inbox) Close() {}
+// Close stops the listeners and the timers, and ends every push loop: none publishes again. A push not yet accepted is
+// left unaccepted, so a later Start retries it.
+func (in *Inbox) Close() {
+	if in.stopAcks != nil {
+		in.stopAcks()
+	}
+	if in.stopRegistry != nil {
+		in.stopRegistry()
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.closed = true
+	for key, stop := range in.loops {
+		if stop != nil {
+			stop()
+		}
+		delete(in.loops, key)
+	}
+	for id, h := range in.holds {
+		if h.stop != nil {
+			h.stop()
+		}
+		delete(in.holds, id)
+	}
+}
 
-// Wait returns once the background publishes and timers in flight have finished. It is a test seam.
-func (in *Inbox) Wait() {}
-
-// notBuilt is the error a stub returns until the contract that builds its part is accepted.
-func notBuilt(part string) error {
-	return fmt.Errorf("alertinbox: %s is not built yet", part)
+// Wait returns once the publish attempts in flight have finished. Its retries are not waited for: a retry armed after a
+// refusal runs when its time comes. It is a test seam.
+func (in *Inbox) Wait() {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	for in.inflight > 0 {
+		in.idle.Wait()
+	}
 }
