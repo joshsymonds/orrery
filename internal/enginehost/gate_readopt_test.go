@@ -79,7 +79,7 @@ func gateReadoptRun(t *testing.T, stateDir, name, counter, release string) gateR
 	return gateRun{
 		Host: gateTestHost(),
 		Argv: []string{"/bin/sh", "-c",
-			`n=$(cat "$COUNTER" 2>/dev/null || echo 0); echo $((n + 1)) > "$COUNTER"; ` +
+			`n=$(cat "$COUNTER" 2>/dev/null || echo 0); echo $((n + 1)) > "$COUNTER.tmp"; mv "$COUNTER.tmp" "$COUNTER"; ` +
 				`while [ ! -e "$RELEASE" ]; do sleep 0.05; done; echo done; exit 3`},
 		Dir:      t.TempDir(),
 		Limit:    time.Minute,
@@ -227,7 +227,7 @@ func TestGateReadoptOfStoppedGateRunsItOnce(t *testing.T) {
 	run := gateRun{
 		Host: gateTestHost(),
 		Argv: []string{"/bin/sh", "-c",
-			`n=$(cat "$COUNTER" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "$COUNTER"; ` +
+			`n=$(cat "$COUNTER" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "$COUNTER.tmp"; mv "$COUNTER.tmp" "$COUNTER"; ` +
 				`if [ $n -eq 1 ]; then sleep 60; fi; echo done; exit 3`},
 		Dir:      t.TempDir(),
 		Limit:    time.Minute,
@@ -530,7 +530,7 @@ func TestGateReadoptOfGateKilledAtItsLimitReturnsTimedOut(t *testing.T) {
 	limit := gateLimitFIFO(t)
 	run := gateRun{
 		Host:        gateTestHost(),
-		Argv:        []string{"/bin/sh", "-c", `echo 1 > "$COUNTER"; sleep 60`},
+		Argv:        []string{"/bin/sh", "-c", `echo 1 > "$COUNTER.tmp"; mv "$COUNTER.tmp" "$COUNTER"; sleep 60`},
 		Dir:         t.TempDir(),
 		Limit:       time.Hour,
 		limitSignal: limit,
