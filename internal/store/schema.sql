@@ -1551,6 +1551,214 @@ CREATE TABLE evidence_gatherer_failures (
     reason TEXT NOT NULL
 );
 CREATE INDEX host_inbox_unsettled ON host_inbox (host, id) WHERE settled IS NULL;
+CREATE TABLE blueprint_sheets (
+    design TEXT NOT NULL,
+    id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    family INTEGER NOT NULL CHECK (family IN (0, 1, 2, 3)),
+    name TEXT NOT NULL,
+    side_effect INTEGER NOT NULL CHECK (side_effect IN (0, 1)),
+    captured INTEGER NOT NULL CHECK (captured IN (0, 1)),
+    capture_artifact_kind TEXT NULL,
+    PRIMARY KEY (design, id)
+);
+CREATE TABLE blueprint_capture_lists (
+    design TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    list TEXT NOT NULL CHECK (list IN ('harness_paths', 'argv')),
+    position INTEGER NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (design, sheet, list, position)
+);
+CREATE TABLE blueprint_revisions (
+    design TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    sentence TEXT NOT NULL,
+    artifact_hash TEXT NOT NULL,
+    first_picture_hash TEXT NOT NULL,
+    final_picture_hash TEXT NOT NULL,
+    what_changed TEXT NOT NULL,
+    self_check TEXT NOT NULL,
+    PRIMARY KEY (design, sheet, number)
+);
+CREATE TABLE blueprint_judge_notes (
+    design TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    what TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (design, sheet, number, position)
+);
+CREATE TABLE blueprint_regions (
+    design TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    region TEXT NOT NULL,
+    place_x REAL NULL,
+    place_y REAL NULL,
+    place_width REAL NULL,
+    place_height REAL NULL,
+    text TEXT NOT NULL,
+    disposition INTEGER NOT NULL CHECK (disposition IN (0, 1, 2, 3, 4, 5)),
+    wont_build_why TEXT NOT NULL,
+    how_checked TEXT NOT NULL,
+    unchecked INTEGER NOT NULL CHECK (unchecked IN (0, 1)),
+    PRIMARY KEY (design, sheet, region)
+);
+CREATE TABLE blueprint_region_epics (
+    design TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    region TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    epic TEXT NOT NULL,
+    PRIMARY KEY (design, sheet, region, position)
+);
+CREATE TABLE blueprint_pins (
+    design TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    sheet TEXT NOT NULL,
+    region TEXT NOT NULL,
+    words TEXT NOT NULL,
+    requirement TEXT NOT NULL,
+    epic TEXT NOT NULL,
+    moved_at_revision INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (design, number)
+);
+CREATE TABLE blueprint_captures (
+    design TEXT NOT NULL,
+    id TEXT NOT NULL,
+    kind INTEGER NOT NULL CHECK (kind IN (0, 1, 2, 3, 4, 5, 6, 7)),
+    epic TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    commit_sha TEXT NOT NULL,
+    time INTEGER NOT NULL,
+    PRIMARY KEY (design, id)
+);
+CREATE TABLE blueprint_diffs (
+    design TEXT NOT NULL,
+    capture TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    PRIMARY KEY (design, capture, sheet)
+);
+CREATE TABLE blueprint_diff_changes (
+    design TEXT NOT NULL,
+    capture TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    region TEXT NOT NULL,
+    merged INTEGER NOT NULL CHECK (merged IN (0, 1)),
+    PRIMARY KEY (design, capture, sheet, region)
+);
+CREATE TABLE blueprint_diff_change_epics (
+    design TEXT NOT NULL,
+    capture TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    region TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    epic TEXT NOT NULL,
+    PRIMARY KEY (design, capture, sheet, region, position)
+);
+CREATE TABLE blueprint_restyled (
+    design TEXT NOT NULL,
+    capture TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    region TEXT NOT NULL,
+    base_picture_hash TEXT NOT NULL,
+    tip_picture_hash TEXT NOT NULL,
+    PRIMARY KEY (design, capture, sheet, region)
+);
+CREATE TABLE blueprint_verdicts (
+    design TEXT NOT NULL,
+    pin INTEGER NOT NULL,
+    capture TEXT NOT NULL,
+    outcome INTEGER NOT NULL CHECK (outcome IN (0, 1, 2, 3)),
+    PRIMARY KEY (design, pin, capture)
+);
+CREATE TABLE blueprint_verdict_findings (
+    design TEXT NOT NULL,
+    pin INTEGER NOT NULL,
+    capture TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    claim TEXT NOT NULL,
+    observed TEXT NOT NULL,
+    material INTEGER NOT NULL CHECK (material IN (0, 1)),
+    PRIMARY KEY (design, pin, capture, position)
+);
+CREATE TABLE blueprint_strays (
+    design TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    what TEXT NOT NULL,
+    epic TEXT NOT NULL,
+    raised_to_owner INTEGER NOT NULL CHECK (raised_to_owner IN (0, 1)),
+    planner_reason TEXT NOT NULL,
+    PRIMARY KEY (design, position)
+);
+CREATE TABLE blueprint_landing_sentences (
+    design TEXT NOT NULL,
+    epic TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    will TEXT NOT NULL,
+    did TEXT NOT NULL,
+    PRIMARY KEY (design, epic, sheet)
+);
+CREATE TABLE field_places (
+    dir TEXT NOT NULL,
+    piece TEXT NOT NULL,
+    cell_col INTEGER NOT NULL,
+    cell_row INTEGER NOT NULL,
+    PRIMARY KEY (dir, piece)
+);
+CREATE TABLE field_clusters (
+    dir TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    hue TEXT NOT NULL,
+    named_by TEXT NOT NULL DEFAULT '',
+    anchor TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (dir, id)
+);
+CREATE TABLE field_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    dir TEXT NOT NULL,
+    time INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    event BLOB NOT NULL
+);
+CREATE INDEX field_events_dir_seq ON field_events (dir, seq);
+CREATE TABLE field_looked (
+    dir TEXT NOT NULL,
+    login TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (dir, login)
+);
+CREATE TABLE field_piece_words (
+    dir TEXT NOT NULL,
+    piece TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    real_name TEXT NOT NULL DEFAULT '',
+    title_by TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (dir, piece)
+);
+CREATE TABLE field_reorganize (
+    dir TEXT NOT NULL,
+    suggestion TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    hue TEXT NOT NULL,
+    accepted INTEGER NULL CHECK (accepted IS NULL OR accepted IN (0, 1)),
+    PRIMARY KEY (dir, suggestion)
+);
+CREATE TABLE field_reorganize_moves (
+    dir TEXT NOT NULL,
+    suggestion TEXT NOT NULL,
+    piece TEXT NOT NULL,
+    cell_col INTEGER NOT NULL,
+    cell_row INTEGER NOT NULL,
+    PRIMARY KEY (dir, suggestion, piece)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1657,7 +1865,9 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (191,20
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (192,204,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (193,205,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (194,206,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (195,210,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (195,207,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (196,208,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (197,210,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
