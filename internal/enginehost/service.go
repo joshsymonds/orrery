@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -58,8 +59,8 @@ func Listen(socketPath string) (net.Listener, error) {
 }
 
 // ServeConfig is what ServeWith serves. Each field but PaneSends, Accounts, Designs, Stage, Fleet, Failures and Runs is
-// one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet, Failures
-// and Runs are served by ServeWith alone. Options apply to each handler.
+// one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet, Failures,
+// Runs and ClientInbox are served by ServeWith alone. Options apply to each handler.
 type ServeConfig struct {
 	Commands  Commands
 	Steps     StepCommands
@@ -87,6 +88,9 @@ type ServeConfig struct {
 	Failures FailureStore
 	// Runs is the process run record the Runs service reads. A nil Runs refuses every Runs RPC as unavailable.
 	Runs RunStore
+	// ClientInbox is the client inbox's handler parts, which serve the Devices and Inbox services. A nil ClientInbox
+	// refuses every Devices and Inbox RPC as unavailable.
+	ClientInbox *clientinbox.Handlers
 	// Host is the name of the controller's host: its create checks run on the Host that Hosts resolves it to, and with
 	// no Placement each epic the Epics service creates is stamped with it.
 	Host string
@@ -149,25 +153,30 @@ func Serve(
 	})
 }
 
-// NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, Hosts
-// included, with the nil rules and the options that ServeWith documents.
+// NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, Hosts and
+// the client inbox's Devices and Inbox included, with the nil rules and the options that ServeWith documents.
 func NewHandler(cfg ServeConfig) http.Handler {
 	mux := newServiceMux(cfg)
 	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
+	clientInbox := clientInboxHandlerOf(cfg.ClientInbox)
+	devicesPath, devicesHandler := enginev1connect.NewDevicesHandler(clientInbox, cfg.Options...)
+	mux.Handle(devicesPath, devicesHandler)
+	inboxPath, inboxHandler := enginev1connect.NewInboxHandler(clientInbox, cfg.Options...)
+	mux.Handle(inboxPath, inboxHandler)
 	return mux
 }
 
 // NewRelayHandler returns the handler the relay of --relay-listen serves the calls it admits with: the mux that
-// NewHandler builds without the Hosts service. Hosts is served only on the controller's session socket, so a Hosts call
-// through the relay is answered as not found, which Connect reads as unimplemented, and never reaches the keeper. Every
-// other service is served as NewHandler serves it.
+// NewHandler builds without the Hosts, Devices and Inbox services. Those are served only on the controller's session
+// socket, so a call to one through the relay is answered as not found, which Connect reads as unimplemented, and never
+// reaches the keeper or the client inbox. Every other service is served as NewHandler serves it.
 func NewRelayHandler(cfg ServeConfig) http.Handler {
 	return newServiceMux(cfg)
 }
 
-// newServiceMux returns the mux that answers each service that cfg describes except Hosts, with the nil rules and the
-// options that ServeWith documents. NewHandler adds Hosts to it, and NewRelayHandler does not.
+// newServiceMux returns the mux that answers each service that cfg describes except Hosts, Devices and Inbox, with the
+// nil rules and the options that ServeWith documents. NewHandler adds those services to it, and NewRelayHandler does not.
 func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	path, handler := enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, steps: cfg.Steps}, opts...)
@@ -265,6 +274,81 @@ func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 		return fmt.Errorf("serve engine: %w", err)
 	}
 	return nil
+}
+
+// clientInboxHandler is the Devices and Inbox handler NewHandler mounts on the session socket.
+type clientInboxHandler interface {
+	enginev1connect.DevicesHandler
+	enginev1connect.InboxHandler
+}
+
+// clientInboxHandlerOf returns the handler that serves the Devices and Inbox services from parts, and
+// unavailableClientInbox when parts is nil.
+func clientInboxHandlerOf(parts *clientinbox.Handlers) clientInboxHandler {
+	if parts == nil {
+		return unavailableClientInbox{}
+	}
+	return parts.Sessions()
+}
+
+// unavailableClientInbox refuses every Devices and Inbox RPC as unavailable, which is what a ServeConfig with no
+// ClientInbox answers.
+type unavailableClientInbox struct{}
+
+var _ clientInboxHandler = unavailableClientInbox{}
+
+// Register refuses the call as unavailable.
+func (unavailableClientInbox) Register(
+	context.Context,
+	*connect.Request[v1.DevicesRegisterRequest],
+) (*connect.Response[v1.DevicesRegisterResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// Report refuses the call as unavailable.
+func (unavailableClientInbox) Report(
+	context.Context,
+	*connect.Request[v1.DevicesReportRequest],
+) (*connect.Response[v1.DevicesReportResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// Take refuses the call as unavailable.
+func (unavailableClientInbox) Take(
+	context.Context,
+	*connect.Request[v1.InboxTakeRequest],
+	*connect.ServerStream[v1.InboxTakeResponse],
+) error {
+	return clientInboxUnavailable()
+}
+
+// Ack refuses the call as unavailable.
+func (unavailableClientInbox) Ack(
+	context.Context,
+	*connect.Request[v1.InboxAckRequest],
+) (*connect.Response[v1.InboxAckResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// Send refuses the call as unavailable.
+func (unavailableClientInbox) Send(
+	context.Context,
+	*connect.Request[v1.InboxSendRequest],
+) (*connect.Response[v1.InboxSendResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// List refuses the call as unavailable.
+func (unavailableClientInbox) List(
+	context.Context,
+	*connect.Request[v1.InboxListRequest],
+) (*connect.Response[v1.InboxListResponse], error) {
+	return nil, clientInboxUnavailable()
+}
+
+// clientInboxUnavailable returns the refusal of a Devices or Inbox call that has no client inbox to serve it.
+func clientInboxUnavailable() error {
+	return connect.NewError(connect.CodeUnavailable, errors.New(unavailableMessage))
 }
 
 // stampCallerHost returns the handler that serves each request of next with its Orrery-Host set to host. It deletes
