@@ -13,10 +13,14 @@ import android.graphics.drawable.Icon
 import android.os.Bundle
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.R
+import io.github.joshsymonds.orrery.api.AlertShade
 import io.github.joshsymonds.orrery.api.DesignKey
+import io.github.joshsymonds.orrery.api.InboxAlert
+import io.github.joshsymonds.orrery.api.parseAlertKey
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.CHANNEL_ID
+import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ALERT_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_NOTIFICATION_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_PANE
@@ -47,6 +51,7 @@ data class PushEvent(
     val time: Long = 0L,
     val silent: Boolean = false,
     val design: DesignKey? = null,
+    val id: String = "",
 )
 
 // expanded, when set, is the notification's expanded text, shown when it is opened.
@@ -60,29 +65,75 @@ private sealed interface Prompt {
     object Plain : Prompt
 }
 
-class PushNotifier(private val context: Context) {
+class PushNotifier(private val context: Context) : AlertShade {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val preferences = PushPreferences(context)
 
-    fun show(event: PushEvent) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    /** Posts [event] and returns whether it posted: not when the permission is denied, or its channel is switched off. */
+    fun show(event: PushEvent): Boolean {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         ensureChannels()
         val tag = tagOf(event.epic, event.session, event.pane, event.alert, event.account, event.design)
         val id = notificationId(event.host, tag)
         val replacedChannelId = manager.activeNotifications.firstOrNull { it.id == id }?.notification?.channelId
         val notice = noticeOf(event)
         val channelId = if (event.silent) SILENT_CHANNEL_ID else notice.channelId
-        if (!preferences.posts(channelId)) return
+        if (!preferences.posts(channelId)) return false
         val builder = Notification.Builder(context, channelId)
             .setSmallIcon(SMALL_ICON)
             .setContentTitle(notice.title)
             .setContentText(notice.text)
             .setContentIntent(contentIntent(event, tag, id))
             .setOnlyAlertOnce(replacedChannelId == channelId && event.state !in ALERTING_STATES)
-            .setExtras(timeExtras(event.time))
+            .setExtras(timeExtras(event.time, event.id))
         notice.expanded?.let { builder.setStyle(Notification.BigTextStyle().bigText(it)) }
         actionsOf(event, tag, id).forEach { builder.addAction(it) }
         manager.notify(id, builder.build())
+        return true
+    }
+
+    /** Posts [alert] as the push of it would be posted: the same notice, keyed by the alert's key, and carrying its id. */
+    fun showAlert(alert: InboxAlert): Boolean {
+        val key = parseAlertKey(alert.key)
+        val design = if (key.design.isEmpty()) {
+            null
+        } else {
+            DesignKey(key.design, key.designEpic, key.designContract, key.designQuestion, key.designStep)
+        }
+        return show(
+            PushEvent(
+                pane = key.pane,
+                host = key.host,
+                project = alert.title,
+                state = alert.state,
+                summary = alert.body,
+                label = "",
+                question = "",
+                questionHash = "",
+                session = key.session,
+                epic = key.epic,
+                alert = key.alert,
+                account = key.account,
+                block = alert.block,
+                time = alert.time,
+                silent = alert.quiet,
+                design = design,
+                id = alert.id,
+            ),
+        )
+    }
+
+    /** Cancels the active notification posted for the alert [id], and no other. */
+    fun cancelAlert(id: String) {
+        manager.activeNotifications
+            .filter { it.notification.extras.getString(EXTRA_ALERT_ID) == id }
+            .forEach { manager.cancel(it.id) }
+    }
+
+    override fun show(alert: InboxAlert): Boolean = showAlert(alert)
+
+    override fun cancel(id: String) {
+        cancelAlert(id)
     }
 
     fun showResult(notificationId: Int, title: String, text: String) {
@@ -358,7 +409,10 @@ class PushNotifier(private val context: Context) {
 
     private fun requestCode(host: String, tag: String, slot: String): Int = "$host|$tag|$slot".hashCode()
 
-    private fun timeExtras(time: Long): Bundle = Bundle().apply { putLong(EXTRA_TIME, time) }
+    private fun timeExtras(time: Long, alertId: String = ""): Bundle = Bundle().apply {
+        putLong(EXTRA_TIME, time)
+        if (alertId.isNotEmpty()) putString(EXTRA_ALERT_ID, alertId)
+    }
 
     companion object {
         const val CHANNEL_ID = "panes"
@@ -377,6 +431,7 @@ class PushNotifier(private val context: Context) {
         const val EXTRA_QUESTION_HASH = "io.github.joshsymonds.orrery.extra.QUESTION_HASH"
         const val EXTRA_NOTIFICATION_ID = "io.github.joshsymonds.orrery.extra.NOTIFICATION_ID"
         const val EXTRA_TIME = "io.github.joshsymonds.orrery.extra.TIME"
+        const val EXTRA_ALERT_ID = "io.github.joshsymonds.orrery.extra.ALERT_ID"
         const val EXTRA_DIR = "io.github.joshsymonds.orrery.extra.DIR"
         const val EXTRA_HOST = "io.github.joshsymonds.orrery.extra.HOST"
         const val EXTRA_REQUEST = "io.github.joshsymonds.orrery.extra.REQUEST"

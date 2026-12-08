@@ -18,6 +18,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert as AlertProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAck as AlertAckProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
@@ -126,6 +128,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest as OpenRequestProt
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeResponse as InboxTakeResponseProto
@@ -755,7 +758,7 @@ data class EpicRow(
  * on, empty when it opens the epic view. [time] is when the router delivered the notice, in unix seconds; [read] is
  * whether the owner has read it. [host] is the host the key's pane or session is on, empty for the controller's own.
  * [message] is the seq of the event in the design's working conversation that asks, 0 when none. [designKey] is its design
- * and part as one key.
+ * and part as one key. [id] is the alert's id, empty for a notice that is not an alert of the client inbox.
  */
 data class NoticeRow(
     val pane: String,
@@ -777,6 +780,7 @@ data class NoticeRow(
     val designQuestion: String = "",
     val designStep: String = "",
     val message: Long = 0L,
+    val id: String = "",
 ) {
     val designKey: DesignKey get() = DesignKey(design, designEpic, designContract, designQuestion, designStep)
 }
@@ -1278,6 +1282,12 @@ data class InboxAlert(
     val quiet: Boolean,
     val seen: Long,
 )
+
+/** How far a device has taken an alert: it has received the alert, or the owner has seen it on the device. */
+enum class AlertAckState { DELIVERED, SEEN }
+
+/** A device's ack of an alert: the [state] it has reached for it, at the unix seconds [time]. */
+data class AlertAck(val alertId: String, val state: AlertAckState, val time: Long)
 
 /** An item of the client inbox: its sequence number and what it is. */
 data class InboxItem(val seq: Long, val entry: InboxEntry)
@@ -3343,11 +3353,21 @@ class OrreryClient(
         return serverFlow({ streaming.inbox.take(CLIENT_HEADERS) }, request) { it.toInboxItem() }
     }
 
-    /** Acks the inbox items through [through], and the place the device has read each conversation to. */
-    fun ackInbox(through: Long, conversations: List<ConversationAck>) {
+    /** The open alerts of the client inbox, as Inbox.List answers them. */
+    fun listInbox(): List<InboxAlert> {
+        val response = call(write = false) { standard.inbox.list(InboxListRequest.getDefaultInstance(), CLIENT_HEADERS) }
+        return response.alertsList.map { it.toInboxAlert() }
+    }
+
+    /**
+     * Acks the inbox items through [through], the place the device has read each conversation to, and the [alerts] the
+     * device has reached for each alert.
+     */
+    fun ackInbox(through: Long, conversations: List<ConversationAck>, alerts: List<AlertAck> = emptyList()) {
         val request = InboxAckRequest.newBuilder()
             .setThrough(through)
             .addAllConversations(conversations.map { it.toConversationAckProto() })
+            .addAllAlerts(alerts.map { it.toAlertAckProto() })
             .build()
         call(write = true) { standard.inbox.ack(request, CLIENT_HEADERS) }
     }
@@ -3453,6 +3473,18 @@ class OrreryClient(
         ReceiptStateProto.RECEIPT_STATE_DELIVERED -> ReceiptState.DELIVERED
         ReceiptStateProto.RECEIPT_STATE_FAILED -> ReceiptState.FAILED
         else -> ReceiptState.UNSPECIFIED
+    }
+
+    private fun AlertAck.toAlertAckProto(): AlertAckProto =
+        AlertAckProto.newBuilder()
+            .setAlertId(alertId)
+            .setState(state.toAlertAckStateProto())
+            .setTime(time)
+            .build()
+
+    private fun AlertAckState.toAlertAckStateProto(): AlertAckStateProto = when (this) {
+        AlertAckState.DELIVERED -> AlertAckStateProto.ALERT_ACK_STATE_DELIVERED
+        AlertAckState.SEEN -> AlertAckStateProto.ALERT_ACK_STATE_SEEN
     }
 
     private fun ConversationAck.toConversationAckProto(): ConversationAckProto =
