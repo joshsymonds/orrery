@@ -453,4 +453,15 @@ public interface EpicOrBuilder extends
    */
   com.google.protobuf.ByteString
       getSigilBytes();
+
+  /**
+   * <pre>
+   * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+   * closed as shipped when it had no landing. 0 until it has landed.
+   * </pre>
+   *
+   * <code>int64 landing = 33 [json_name = "landing"];</code>
+   * @return The landing.
+   */
+  long getLanding();
 }

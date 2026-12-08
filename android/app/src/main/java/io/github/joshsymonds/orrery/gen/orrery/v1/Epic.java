@@ -1627,6 +1627,47 @@ public  final class Epic extends
 
   }
 
+  public static final int LANDING_FIELD_NUMBER = 33;
+  private long landing_;
+  /**
+   * <pre>
+   * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+   * closed as shipped when it had no landing. 0 until it has landed.
+   * </pre>
+   *
+   * <code>int64 landing = 33 [json_name = "landing"];</code>
+   * @return The landing.
+   */
+  @java.lang.Override
+  public long getLanding() {
+    return landing_;
+  }
+  /**
+   * <pre>
+   * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+   * closed as shipped when it had no landing. 0 until it has landed.
+   * </pre>
+   *
+   * <code>int64 landing = 33 [json_name = "landing"];</code>
+   * @param value The landing to set.
+   */
+  private void setLanding(long value) {
+    
+    landing_ = value;
+  }
+  /**
+   * <pre>
+   * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+   * closed as shipped when it had no landing. 0 until it has landed.
+   * </pre>
+   *
+   * <code>int64 landing = 33 [json_name = "landing"];</code>
+   */
+  private void clearLanding() {
+
+    landing_ = 0L;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Epic parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -3386,6 +3427,49 @@ public  final class Epic extends
       return this;
     }
 
+    /**
+     * <pre>
+     * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+     * closed as shipped when it had no landing. 0 until it has landed.
+     * </pre>
+     *
+     * <code>int64 landing = 33 [json_name = "landing"];</code>
+     * @return The landing.
+     */
+    @java.lang.Override
+    public long getLanding() {
+      return instance.getLanding();
+    }
+    /**
+     * <pre>
+     * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+     * closed as shipped when it had no landing. 0 until it has landed.
+     * </pre>
+     *
+     * <code>int64 landing = 33 [json_name = "landing"];</code>
+     * @param value The landing to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLanding(long value) {
+      copyOnWrite();
+      instance.setLanding(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+     * closed as shipped when it had no landing. 0 until it has landed.
+     * </pre>
+     *
+     * <code>int64 landing = 33 [json_name = "landing"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLanding() {
+      copyOnWrite();
+      instance.clearLanding();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Epic)
   }
   @java.lang.Override
@@ -3431,13 +3515,14 @@ public  final class Epic extends
             "shortTitle_",
             "description_",
             "sigil_",
+            "landing_",
           };
           java.lang.String info =
-              "\u0000\u001c\u0000\u0000\u0001 \u001c\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003" +
+              "\u0000\u001d\u0000\u0000\u0001!\u001d\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003" +
               "\u0208\u0004\u0208\u0005\u0002\u0006\u0007\u0007\u001b\b\u0004\n\u0208\r\u0002\u000e" +
               "\u0002\u000f\u0007\u0010\u0002\u0011\u0208\u0012\u0208\u0013\u0007\u0014\u0208\u0015" +
               "\u0208\u0016\u0004\u0017\u0007\u0018\u0208\u0019\u0002\u001a\u0208\u001c\u0002\u001d" +
-              "\u0004\u001e\u0208\u001f\u0208 \u0208";
+              "\u0004\u001e\u0208\u001f\u0208 \u0208!\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

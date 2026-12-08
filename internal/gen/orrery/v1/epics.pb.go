@@ -3403,7 +3403,10 @@ type Epic struct {
 	// The epic's description: one sentence on what the epic does.
 	Description string `protobuf:"bytes,31,opt,name=description,proto3" json:"description,omitempty"`
 	// The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
-	Sigil         string `protobuf:"bytes,32,opt,name=sigil,proto3" json:"sigil,omitempty"`
+	Sigil string `protobuf:"bytes,32,opt,name=sigil,proto3" json:"sigil,omitempty"`
+	// When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+	// closed as shipped when it had no landing. 0 until it has landed.
+	Landing       int64 `protobuf:"varint,33,opt,name=landing,proto3" json:"landing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3632,6 +3635,13 @@ func (x *Epic) GetSigil() string {
 		return x.Sigil
 	}
 	return ""
+}
+
+func (x *Epic) GetLanding() int64 {
+	if x != nil {
+		return x.Landing
+	}
+	return 0
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.
@@ -6398,7 +6408,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02by\x18\x03 \x01(\tR\x02by\"\x14\n" +
-	"\x12EpicsCloseResponse\"\xe0\x06\n" +
+	"\x12EpicsCloseResponse\"\xfa\x06\n" +
 	"\x04Epic\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -6433,7 +6443,8 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\vshort_title\x18\x1e \x01(\tR\n" +
 	"shortTitle\x12 \n" +
 	"\vdescription\x18\x1f \x01(\tR\vdescription\x12\x14\n" +
-	"\x05sigil\x18  \x01(\tR\x05sigilJ\x04\b\t\x10\n" +
+	"\x05sigil\x18  \x01(\tR\x05sigil\x12\x18\n" +
+	"\alanding\x18! \x01(\x03R\alandingJ\x04\b\t\x10\n" +
 	"J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\x1b\x10\x1cR\aproblemR\x0eoutcome_detailR\awaitingR\x06upkeep\"\xbe\x02\n" +
 	"\rEpicBuildTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +

@@ -4045,7 +4045,10 @@ type StoredEpic struct {
 	Host string `protobuf:"bytes,35,opt,name=host,proto3" json:"host,omitempty"`
 	// The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
 	// a step passed.
-	ReleaseTag    string `protobuf:"bytes,36,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
+	ReleaseTag string `protobuf:"bytes,36,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
+	// When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+	// closed as shipped when it had no landing. 0 until it has landed.
+	Landing       int64 `protobuf:"varint,37,opt,name=landing,proto3" json:"landing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4323,6 +4326,13 @@ func (x *StoredEpic) GetReleaseTag() string {
 		return x.ReleaseTag
 	}
 	return ""
+}
+
+func (x *StoredEpic) GetLanding() int64 {
+	if x != nil {
+		return x.Landing
+	}
+	return 0
 }
 
 // EpicAction is one action taken on an epic's steering or controls, such as a move.
@@ -8302,7 +8312,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x05round\x18\x01 \x01(\x03R\x05round\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\x14\n" +
 	"\x05tasks\x18\x03 \x03(\x03R\x05tasks\x12\x18\n" +
-	"\aoutcome\x18\x04 \x01(\tR\aoutcome\"\xc1\v\n" +
+	"\aoutcome\x18\x04 \x01(\tR\aoutcome\"\xdb\v\n" +
 	"\n" +
 	"StoredEpic\x12:\n" +
 	"\bcontract\x18\x01 \x01(\v2\x1e.orrery.engine.v1.EpicContractR\bcontract\x12\x14\n" +
@@ -8344,7 +8354,8 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\rsteerer_heard\x18\" \x01(\bR\fsteererHeard\x12\x12\n" +
 	"\x04host\x18# \x01(\tR\x04host\x12\x1f\n" +
 	"\vrelease_tag\x18$ \x01(\tR\n" +
-	"releaseTagJ\x04\b\x13\x10\x14R\frelease_slot\"\x94\x01\n" +
+	"releaseTag\x12\x18\n" +
+	"\alanding\x18% \x01(\x03R\alandingJ\x04\b\x13\x10\x14R\frelease_slot\"\x94\x01\n" +
 	"\n" +
 	"EpicAction\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12\n" +

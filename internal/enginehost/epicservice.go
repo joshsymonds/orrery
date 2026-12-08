@@ -1328,8 +1328,8 @@ func epicGateOf(gate *v1.EpicGate) store.EpicGate {
 // storedEpicMessage returns the StoredEpic message of row: its contract, summary, phase, times, decisions in order, its
 // merged reviewers in order, its steerer and whether it is heard, its paused state and pause source, its parked state
 // with its turns, tasks and questions in order, its branch state, its pinned workflow, its phase time, its seen mark,
-// its report, its release tag, its evidence amendments in order and the epic its close named as its replacement, as
-// stored, with no kind filter. It fails when a task's messages fail.
+// its report, its release tag, its landing, its evidence amendments in order and the epic its close named as its
+// replacement, as stored, with no kind filter. It fails when a task's messages fail.
 func storedEpicMessage(row store.EpicRow) (*v1.StoredEpic, error) {
 	tasks, err := taskMessages(row.Tasks)
 	if err != nil {
@@ -1362,6 +1362,7 @@ func storedEpicMessage(row store.EpicRow) (*v1.StoredEpic, error) {
 		Amendments:   epicMap(row.Amendments, amendmentMessage),
 		SupersededBy: row.SupersededBy,
 		ReleaseTag:   row.ReleaseTag,
+		Landing:      unixOrZero(row.Landing),
 	}, nil
 }
 

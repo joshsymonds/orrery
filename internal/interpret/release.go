@@ -222,10 +222,17 @@ func (r *Runner) stopRelease(ctx context.Context, epic store.EpicRow, act Action
 }
 
 // endEpic ends epic through the Ending, to the phase act names, with the body act's output gives as its tell. An epic
-// with no Ending configured is an error.
+// with no Ending configured is an error. An ending to released or done first lands the epic at at. The landing is
+// stored once, so an earlier release's landing stays. It is written before the phase, so when a pass stops between the
+// two writes, the next pass decides the same ending again and lands the epic then.
 func (r *Runner) endEpic(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if r.ending == nil {
 		return errors.New("no Ending configured")
+	}
+	if act.Outcome == phaseReleased || act.Outcome == phaseDone {
+		if err := r.store.SetEpicLanding(ctx, epic.ID, at); err != nil && !errors.Is(err, store.ErrLandingSet) {
+			return fmt.Errorf("set landing of epic %s: %w", epic.ID, err)
+		}
 	}
 	if err := r.ending.EndEpic(ctx, epic.ID, act.Outcome, act.Output, nil, at); err != nil {
 		return fmt.Errorf("end epic %s: %w", epic.ID, err)
