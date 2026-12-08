@@ -174,7 +174,13 @@ func TestAlertStorePushOnce(t *testing.T) {
 		t.Fatalf("AlertPushes: %v", err)
 	}
 	wantPushes := []AlertPushRow{
-		{Alert: "alert-1", Device: "device-a", Endpoint: "endpoint-a", Published: 1_700_000_100, Accepted: 1_700_000_200},
+		{
+			Alert:     "alert-1",
+			Device:    "device-a",
+			Endpoint:  "endpoint-a",
+			Published: 1_700_000_100,
+			Accepted:  1_700_000_200,
+		},
 		{Alert: "alert-1", Device: "device-a", Endpoint: "endpoint-b", Published: 1_700_000_100},
 		{Alert: "alert-1", Device: "device-b", Endpoint: "endpoint-c", Published: 1_700_000_100},
 	}
