@@ -71,15 +71,15 @@ func TestOfflineSendQueuesReadsWaitForTheHost(t *testing.T) {
 }
 
 // TestOfflineSendQueuesSendsAnswerQueuedAndLandInOrder checks that while routingHost holds no Take, each send to a pane
-// of the host answers queued at once, and queues one item of its kind. Once the host takes, the sends land in the order
-// they were queued: the text, then the key, then the seen time, then the title.
+// of the host that serve still takes answers queued at once, and queues one item of its kind. Once the host takes, the
+// sends land in the order they were queued: the seen time, then the title.
 func TestOfflineSendQueuesSendsAnswerQueuedAndLandInOrder(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	a := newTmuxServer(t)
 	b := newTmuxServer(t)
 	local := startPaneWorkSide(t, a)
-	remote := startPaneWorkSide(t, b)
+	startPaneWorkSide(t, b)
 	rig := newPaneWorkRig(t)
 	panes := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
@@ -89,24 +89,6 @@ func TestOfflineSendQueuesSendsAnswerQueuedAndLandInOrder(t *testing.T) {
 		kind string
 		send func() (bool, error)
 	}{
-		{"SendText", "send_text", func() (bool, error) {
-			resp, err := panes.SendText(ctx, connect.NewRequest(&orreryv1.SendTextRequest{
-				Pane: routingPane, Text: routedText, Host: routingHost,
-			}))
-			if err != nil {
-				return false, err
-			}
-			return resp.Msg.GetQueued(), nil
-		}},
-		{"SendKeys", "send_keys", func() (bool, error) {
-			resp, err := panes.SendKeys(ctx, connect.NewRequest(&orreryv1.SendKeysRequest{
-				Pane: routingPane, Keys: []string{"Escape"}, Host: routingHost,
-			}))
-			if err != nil {
-				return false, err
-			}
-			return resp.Msg.GetQueued(), nil
-		}},
 		{"MarkSeen", "mark_seen", func() (bool, error) {
 			resp, err := panes.MarkSeen(ctx, connect.NewRequest(&orreryv1.MarkSeenRequest{
 				Pane: routingPane, ReadUpTo: &readUpTo, Host: routingHost,
@@ -145,8 +127,6 @@ func TestOfflineSendQueuesSendsAnswerQueuedAndLandInOrder(t *testing.T) {
 	}
 
 	rig.startHost(t, b)
-	// The pane is working, so the text is typed and then Enter is pressed, rather than pasted: the text, Enter, then Escape.
-	awaitInput(t, paneExited(t, b, routingPane), remote.file, routedText+"\r\x1b")
 	waittest.Until(t, nil, "the rename of "+routingPane+" on "+routingHost+" lands", func() bool {
 		return routedOption(t, b, routingPane, protocol.OptionLabel) == landedTitle
 	})
