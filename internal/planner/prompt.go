@@ -49,14 +49,15 @@ type Held struct {
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
-// tasks, the plan shape of the tasks, the Requirements no live task claims, the known failures, the evidence
-// amendments, the triggers, the wait the turn was woken for by a wait's trigger, the gap turns the turn was woken for
-// when there are any, the park chain when the epic holds a planner park, then one park chain headed with its task's
-// number for each task that holds a park, the spent lines and the failed turns that ran before turn. epic is read after
-// the turn is claimed, so its Turns include turn, and triggers are the triggers turn claimed. follows are the store's
-// follow counts per label, spent are the spent lines of failed tasks (spentLines), held is what the epic holds (Held),
-// and history is the history of the planner park the epic holds, the zero ParkHistory when it holds none. It returns an
-// error when a gate, a Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
+// tasks, the plan shape of the tasks, the Requirements no live task claims, the Requirements read after release, the
+// known failures, the evidence amendments, the triggers, the wait the turn was woken for by a wait's trigger, the gap
+// turns the turn was woken for when there are any, the park chain when the epic holds a planner park, then one park
+// chain headed with its task's number for each task that holds a park, the spent lines and the failed turns that ran
+// before turn. epic is read after the turn is claimed, so its Turns include turn, and triggers are the triggers turn
+// claimed. follows are the store's follow counts per label, spent are the spent lines of failed tasks (spentLines),
+// held is what the epic holds (Held), and history is the history of the planner park the epic holds, the zero
+// ParkHistory when it holds none. It returns an error when a gate, a Requirement's evidence item, a task's evidence
+// item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
@@ -85,7 +86,8 @@ func Prompt(
 	}
 	WriteSection(&out, "Tasks", tasks)
 	WriteSection(&out, "Plan shape", planShapeLines(epic.Tasks))
-	WriteSection(&out, "Unclaimed requirements", unclaimedLines(requirementIDs(epic.Requirements), epic.Tasks))
+	WriteSection(&out, "Unclaimed requirements", unclaimedLines(unclaimedIDs(epic.Requirements), epic.Tasks))
+	WriteSection(&out, "Read after release", afterReleaseLines(epic.Requirements))
 	WriteSection(&out, "Known failures", knownFailureLines(held))
 	amendments, err := amendmentLines(epic.Amendments)
 	if err != nil {
@@ -135,15 +137,6 @@ func readingLines(id string) []string {
 			"`orrery step check <step> <check>` reads one, 40 lines at a time from its end; `--before N` pages back " +
 			"and `--match TEXT` keeps only the lines that hold TEXT.",
 	}
-}
-
-// requirementIDs returns the ids of requirements in their order.
-func requirementIDs(requirements []store.EpicRequirement) []string {
-	ids := make([]string, 0, len(requirements))
-	for _, requirement := range requirements {
-		ids = append(ids, requirement.ID)
-	}
-	return ids
 }
 
 // WriteSection writes a `## ` heading, then each of lines on its own line, or None. when there are none.
