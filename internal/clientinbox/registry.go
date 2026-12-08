@@ -231,7 +231,7 @@ func (r *DeviceRegistry) streamEnded(ctx context.Context, device string) {
 		return p.settle(device)
 	})
 	if err := r.st.TouchDevice(ctx, device, r.clock.Now()); err != nil {
-		slog.Default().ErrorContext(ctx, "client inbox: write last seen of ended stream", "device", device, "error", err)
+		slog.Default().ErrorContext(ctx, "client inbox: last seen not written", "device", device, "error", err)
 	}
 	r.tell(append([]RegistryEvent{{Device: device, StreamEnded: true}}, events...))
 }
