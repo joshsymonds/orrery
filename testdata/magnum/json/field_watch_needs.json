@@ -1,0 +1,33 @@
+[
+  {
+    "event": {
+      "seq": "1",
+      "time": "1796162400",
+      "stepMoved": {
+        "epic": "fleet-skew-engine",
+        "step": "writing the host-call drive"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "2",
+      "time": "1796162460",
+      "needRaised": {
+        "need": "fleet-skew-engine-switch",
+        "epic": "fleet-skew-engine",
+        "question": "Switch vermissian by hand?"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "3",
+      "time": "1796166000",
+      "needSettled": {
+        "need": "fleet-skew-engine-switch",
+        "answer": "Switch it now"
+      }
+    }
+  }
+]

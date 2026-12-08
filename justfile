@@ -252,6 +252,15 @@ round6-names:
     esbuild web/src/round6names/round6names.ts --bundle --platform=node --format=esm --external:playwright-core --outfile=web/build/round6names-tool/round6names.mjs --log-level=warning
     node web/build/round6names-tool/round6names.mjs web/visual/wireframe/round6 web/src/catalog/round6.json
 
+# Regenerate the Magnum fixtures in testdata/magnum from the round 11 wireframe: the protojson in json/, converted by
+# scripts/magnum-fixtures.mjs with manifest.json naming each file's message, then the protobuf binary of each orrery.v1
+# fixture beside it in binpb/, which TestMagnumFixturesBinary writes under ORRERY_WRITE_MAGNUM_BINPB=1.
+[script]
+magnum-fixtures:
+    mkdir -p testdata/magnum/json
+    node scripts/magnum-fixtures.mjs testdata/magnum/json
+    ORRERY_WRITE_MAGNUM_BINPB=1 go test -count=1 -run '^TestMagnumFixturesBinary$' ./internal/magnumfixtures/
+
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
 check: reap-test-tmux reap-test-holders pin-check doc-cites lint proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test

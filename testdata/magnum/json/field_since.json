@@ -1,0 +1,48 @@
+{
+  "entries": [
+    {
+      "event": {
+        "seq": "1",
+        "time": "1796161200",
+        "pieceChanged": {
+          "piece": "hosts-push",
+          "state": "landed"
+        }
+      },
+      "sentence": "Hosts push their state to Orrery is done: its last part landed as v0.86.276."
+    },
+    {
+      "event": {
+        "seq": "2",
+        "time": "1796161200",
+        "pieceChanged": {
+          "piece": "fleet-skew-engine",
+          "state": "building"
+        }
+      },
+      "sentence": "No epic waits on another’s machine started. Its planner got stuck once and Android bugs and the host fleet restarted it."
+    },
+    {
+      "event": {
+        "seq": "3",
+        "time": "1796161200",
+        "pieceChanged": {
+          "piece": "712d8a34",
+          "state": "could not start"
+        }
+      },
+      "sentence": "Dismissing toasts that need no action couldn’t start: vermissian didn’t respond."
+    },
+    {
+      "event": {
+        "seq": "4",
+        "time": "1796161200",
+        "pieceChanged": {
+          "piece": "fleet-events",
+          "state": "shaping"
+        }
+      },
+      "sentence": "An event-driven protocol for hosts wrote down three approaches for Hosts and Orrery talk by events."
+    }
+  ]
+}

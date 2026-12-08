@@ -1,0 +1,543 @@
+{
+  "sections": [
+    {
+      "heading": "Inks",
+      "entries": [
+        {
+          "key": "was",
+          "name": "At the start",
+          "text": "dim stone, a thin line: what was there before the first epic"
+        },
+        {
+          "key": "goes",
+          "name": "Goes",
+          "text": "stone, dotted and struck: there at the start, and an epic removes it"
+        },
+        {
+          "key": "todo",
+          "name": "The goal",
+          "text": "bright chalk, dashed, empty: wanted, and no epic has reached it"
+        },
+        {
+          "key": "skel",
+          "name": "A skeleton",
+          "text": "a solid outline, empty: an interface epic fixed its shape, for a later epic to fill"
+        },
+        {
+          "key": "plan",
+          "name": "To come",
+          "text": "an epic’s colour, hatched: what an epic will add and hasn’t yet"
+        },
+        {
+          "key": "wash",
+          "name": "Built",
+          "text": "an epic’s colour, washed: built, and that epic hasn’t landed"
+        },
+        {
+          "key": "set",
+          "name": "Landed",
+          "text": "an epic’s colour, solid: built, and that epic has landed"
+        },
+        {
+          "key": "two",
+          "name": "Two epics",
+          "text": "stripes of both colours: two epics changed it, and what the later one made is drawn"
+        },
+        {
+          "key": "wont",
+          "name": "Won’t be built",
+          "text": "the thing itself under a red hatch, with why and how that is checked"
+        },
+        {
+          "key": "var",
+          "name": "Varies",
+          "text": "grey dots: differs between two captures, so no epic is credited"
+        }
+      ]
+    },
+    {
+      "heading": "Marks",
+      "entries": [
+        {
+          "key": "num",
+          "name": "An epic’s number",
+          "text": "fixed when the contract is accepted, and on everything in its colour"
+        },
+        {
+          "key": "pin",
+          "name": "A pin",
+          "text": "one thing that must be true, on the thing it is about; numbered from the top left; the large ones matter most"
+        },
+        {
+          "key": "pinh",
+          "name": "A gold pin",
+          "text": "a judge says it holds. Dashed with a cross: it failed. Dotted with a question mark: the judge couldn’t tell"
+        }
+      ]
+    },
+    {
+      "heading": "The epic graph",
+      "entries": [
+        {
+          "key": "end",
+          "name": "Start",
+          "text": "the stone pillar at the left, always in view, with its day: every blueprint as it stood before the first epic. Press it to see them whole"
+        },
+        {
+          "key": "endg",
+          "name": "The goal",
+          "text": "the chalk pillar at the right, always in view, and the wider: every blueprint as the goal draws it, in the colours of the epics that add to it. Press it to see them whole"
+        },
+        {
+          "key": "ndone",
+          "name": "Landed",
+          "text": "a solid node, in the order epics landed, with the day, where that falls among the others, and what it did. A pin of its that failed is named under that"
+        },
+        {
+          "key": "nbuild",
+          "name": "Building",
+          "text": "a washed node with a white ring, with what is being done to it"
+        },
+        {
+          "key": "nwait",
+          "name": "Can start",
+          "text": "an outlined node: nothing it waits on is unfinished"
+        },
+        {
+          "key": "nblock",
+          "name": "Waits",
+          "text": "a dashed node, a dashed arrow back to what it waits on, and that epic’s name"
+        },
+        {
+          "key": "arrow",
+          "name": "An arrow",
+          "text": "“starts after”: solid once the earlier epic has landed"
+        },
+        {
+          "key": "here",
+          "name": "A white tick",
+          "text": "on the column where the work is"
+        },
+        {
+          "key": "bub",
+          "name": "A bubble",
+          "text": "under an end: the epics scrolled out of view beyond it, counted by how they stand, with their numbers. Press it to go there"
+        }
+      ]
+    },
+    {
+      "heading": "A track",
+      "entries": [
+        {
+          "key": "station",
+          "name": "A station",
+          "text": "where an epic changes this blueprint: a shadow of the change, with the epic’s number. Solid once landed, washed while it is built, a dashed ghost while it is to come. In the column you chose it is a close-up"
+        },
+        {
+          "key": "lsolid",
+          "name": "A solid line",
+          "text": "built and landed, as far as its last landed station"
+        },
+        {
+          "key": "lwash",
+          "name": "A washed line",
+          "text": "being built now"
+        },
+        {
+          "key": "ldash",
+          "name": "A dashed line",
+          "text": "still to come"
+        },
+        {
+          "key": "ldrawn",
+          "name": "A double line",
+          "text": "drawn only: nothing captures this sheet yet, so it is never shown as built and its pins can’t be judged"
+        },
+        {
+          "key": "group",
+          "name": "A folded group",
+          "text": "a week of landings, or the plan’s later layers: its dates and its epics’ numbers. Press it to open it"
+        }
+      ]
+    },
+    {
+      "heading": "On a sheet",
+      "entries": [
+        {
+          "key": "was",
+          "name": "The start, drawn",
+          "text": "where the start can’t be captured on the old code, the conversation draws it"
+        }
+      ]
+    }
+  ],
+  "example": {
+    "design": "bp-example",
+    "sheets": [
+      {
+        "id": "ex",
+        "kind": "web",
+        "family": "SHEET_FAMILY_SHAPE",
+        "name": "An example blueprint",
+        "sideEffect": false,
+        "captured": true,
+        "revisions": [
+          {
+            "number": 1,
+            "sentence": "An example blueprint",
+            "artifactHash": "851b4eff3f530c4dd17c7deef54bd6197d9918ba56fad2c7f2442f032d46e44e",
+            "firstPictureHash": "4b54cb54d76991aebcef876346b5c63cf4b899620f275d893b288dac3329f4d1",
+            "finalPictureHash": "4b54cb54d76991aebcef876346b5c63cf4b899620f275d893b288dac3329f4d1",
+            "judgeNotes": [],
+            "whatChanged": "",
+            "selfCheck": ""
+          }
+        ],
+        "regions": [
+          {
+            "key": "stay",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 14,
+              "width": 250,
+              "height": 34
+            }
+          },
+          {
+            "key": "goes",
+            "disposition": "REGION_DISPOSITION_GOES",
+            "epics": [
+              "ex3"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 280,
+              "y": 14,
+              "width": 260,
+              "height": 34
+            }
+          },
+          {
+            "key": "one",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "ex0",
+              "ex1"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 62,
+              "width": 250,
+              "height": 34
+            }
+          },
+          {
+            "key": "two",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "ex2"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 280,
+              "y": 62,
+              "width": 260,
+              "height": 34
+            }
+          },
+          {
+            "key": "skel",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "ex0",
+              "ex3"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 110,
+              "width": 250,
+              "height": 34
+            }
+          },
+          {
+            "key": "plan",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "ex2"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 280,
+              "y": 110,
+              "width": 260,
+              "height": 34
+            }
+          },
+          {
+            "key": "goal",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "ex3"
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "place": {
+              "x": 20,
+              "y": 158,
+              "width": 250,
+              "height": 34
+            }
+          },
+          {
+            "key": "wont",
+            "disposition": "REGION_DISPOSITION_WONT_BUILD",
+            "epics": [],
+            "unchecked": false,
+            "wontBuildWhy": "and why",
+            "check": "checked: how",
+            "place": {
+              "x": 280,
+              "y": 158,
+              "width": 260,
+              "height": 34
+            }
+          }
+        ],
+        "captureRef": {
+          "artifactKind": "web",
+          "harnessPaths": [],
+          "argv": []
+        }
+      }
+    ],
+    "pins": [
+      {
+        "number": 1,
+        "sheet": "ex",
+        "region": "one",
+        "words": "A requirement a judge says holds",
+        "requirement": "R1",
+        "epic": "ex1",
+        "movedAtRevision": 0
+      },
+      {
+        "number": 2,
+        "sheet": "ex",
+        "region": "two",
+        "words": "A requirement not judged yet",
+        "requirement": "R1",
+        "epic": "ex2",
+        "movedAtRevision": 0
+      }
+    ],
+    "captures": [
+      {
+        "id": "c1",
+        "kind": "CAPTURE_KIND_BASE",
+        "epic": "",
+        "ordinal": 1,
+        "commit": "f6ce2da70594b990af7bd92f7f3557506df85bd2",
+        "time": 1796083200
+      },
+      {
+        "id": "c2",
+        "kind": "CAPTURE_KIND_LANDING",
+        "epic": "ex0",
+        "ordinal": 2,
+        "commit": "a30907b025add5d6838a4dac896e1fb3bf795d12",
+        "time": 1796083200
+      },
+      {
+        "id": "c3",
+        "kind": "CAPTURE_KIND_LANDING",
+        "epic": "ex1",
+        "ordinal": 3,
+        "commit": "2b0ad810390c5a049dedd5fcb78d621a1ca0b362",
+        "time": 1796169600
+      },
+      {
+        "id": "c4",
+        "kind": "CAPTURE_KIND_BATCH",
+        "epic": "ex2",
+        "ordinal": 4,
+        "commit": "6f32463a174d1a6ab2bcda4a590ec06f957b3e34",
+        "time": 1796256000
+      },
+      {
+        "id": "c5",
+        "kind": "CAPTURE_KIND_LANDING",
+        "epic": "ex2",
+        "ordinal": 5,
+        "commit": "4fdf7641d3f2bccbf2e99440b27cb6e40f9d077a",
+        "time": 1796256000
+      },
+      {
+        "id": "c6",
+        "kind": "CAPTURE_KIND_LANDING",
+        "epic": "ex3",
+        "ordinal": 6,
+        "commit": "2d7d7bb03c7660369bde21c583725c3dee305e1f",
+        "time": 1796342400
+      }
+    ],
+    "diffs": [
+      {
+        "capture": "c2",
+        "sheet": "ex",
+        "changes": [
+          {
+            "region": "one",
+            "epics": [
+              "ex0",
+              "ex1"
+            ],
+            "merged": false
+          },
+          {
+            "region": "skel",
+            "epics": [
+              "ex0",
+              "ex3"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c3",
+        "sheet": "ex",
+        "changes": [
+          {
+            "region": "one",
+            "epics": [
+              "ex0",
+              "ex1"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c4",
+        "sheet": "ex",
+        "changes": [
+          {
+            "region": "two",
+            "epics": [
+              "ex2"
+            ],
+            "merged": false
+          },
+          {
+            "region": "plan",
+            "epics": [
+              "ex2"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c5",
+        "sheet": "ex",
+        "changes": [
+          {
+            "region": "two",
+            "epics": [
+              "ex2"
+            ],
+            "merged": false
+          },
+          {
+            "region": "plan",
+            "epics": [
+              "ex2"
+            ],
+            "merged": false
+          }
+        ]
+      },
+      {
+        "capture": "c6",
+        "sheet": "ex",
+        "changes": [
+          {
+            "region": "goes",
+            "epics": [
+              "ex3"
+            ],
+            "merged": false
+          },
+          {
+            "region": "skel",
+            "epics": [
+              "ex0",
+              "ex3"
+            ],
+            "merged": false
+          },
+          {
+            "region": "goal",
+            "epics": [
+              "ex3"
+            ],
+            "merged": false
+          }
+        ]
+      }
+    ],
+    "verdicts": [
+      {
+        "pin": 1,
+        "capture": "c3",
+        "outcome": "VERDICT_OUTCOME_HOLDS",
+        "findings": []
+      }
+    ],
+    "landingSentences": [
+      {
+        "epic": "ex0",
+        "sheet": "ex",
+        "will": "fix the shapes",
+        "did": "fixed the shapes"
+      },
+      {
+        "epic": "ex1",
+        "sheet": "ex",
+        "will": "fill the first shape",
+        "did": "filled the first shape"
+      },
+      {
+        "epic": "ex2",
+        "sheet": "ex",
+        "will": "add two things",
+        "did": "added two things"
+      },
+      {
+        "epic": "ex3",
+        "sheet": "ex",
+        "will": "fill the last shape, and removed one",
+        "did": "filled the last shape, and removed one"
+      }
+    ],
+    "strays": []
+  }
+}
