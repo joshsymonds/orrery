@@ -18,7 +18,7 @@ import (
 // clean epic, a stop, the epic's ending, the start of the release integrator's round, of a release step, of a release
 // reviewer or of the judge, the record of a candidate, of the release integrator's round, of a release step, of a
 // release reviewer or of the judge, or the replan that sends the release back to planning and the resume once that
-// plan has ended.
+// plan has ended, and the start of an after-release check (startAfterRelease).
 func (r *Runner) release(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	switch act.Work {
 	case kinds.ActPrepare:
@@ -41,13 +41,15 @@ func (r *Runner) release(ctx context.Context, epic store.EpicRow, act Action, at
 		return r.replanRelease(ctx, epic, act, at)
 	case kinds.ActResume:
 		return r.resumeReplanned(ctx, epic, act, at)
+	case kinds.ActAfterRelease:
+		return r.startAfterRelease(ctx, epic, act, at)
 	default:
 		return releaseRefused(act)
 	}
 }
 
 // recordRelease records the run act names: the candidate, the judge, the release integrator's round, a release
-// reviewer's review, or else a release step, which its label names.
+// reviewer's review, an after-release check (recordAfterRelease), or else a release step, which its label names.
 func (r *Runner) recordRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if len(act.Items) == 0 {
 		return releaseRefused(act)
@@ -61,6 +63,8 @@ func (r *Runner) recordRelease(ctx context.Context, epic store.EpicRow, act Acti
 		return r.recordIntegrator(ctx, epic, act, at)
 	case store.ReleasePartReview:
 		return r.recordReleaseReview(ctx, epic, act, at)
+	case store.ReleasePartAfterRelease:
+		return r.recordAfterRelease(ctx, epic, act, at)
 	default:
 		return r.recordReleaseStep(ctx, epic, act, at)
 	}

@@ -17,17 +17,20 @@ import (
 // planning for a change to its candidate that a blocked round or a refusing review asked for, a review, which records
 // whether a release reviewer held the candidate before the first release step started from it, a rereview, which
 // records that a release reviewer reviews a candidate prepared again with the change since the candidate it last
-// reviewed, and a stop, which records that the owner stopped the release at an attempt, so no further step of it starts.
+// reviewed, a stop, which records that the owner stopped the release at an attempt, so no further step of it starts,
+// and an after-release check, which records whether a Requirement marked after_release held at the released commit,
+// with the evidence run that showed it.
 const (
-	ReleasePartCandidate  = "candidate"
-	ReleasePartStep       = "release"
-	ReleasePartJudge      = "judge"
-	ReleasePartVerify     = "verify"
-	ReleasePartIntegrator = "integrator"
-	ReleasePartReplan     = "replan"
-	ReleasePartReview     = "review"
-	ReleasePartRereview   = "rereview"
-	ReleasePartStop       = "stop"
+	ReleasePartCandidate    = "candidate"
+	ReleasePartStep         = "release"
+	ReleasePartJudge        = "judge"
+	ReleasePartVerify       = "verify"
+	ReleasePartIntegrator   = "integrator"
+	ReleasePartReplan       = "replan"
+	ReleasePartReview       = "review"
+	ReleasePartRereview     = "rereview"
+	ReleasePartStop         = "stop"
+	ReleasePartAfterRelease = "afterrelease"
 )
 
 // ReleaseCarriedEnd is the end of a review release run that no step of its own decided: the release integrator found
