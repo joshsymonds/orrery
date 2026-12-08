@@ -2170,7 +2170,8 @@ func (m *Manager) idleDeadline() {
 // nothing, so the session's row and events stay as they were, except for a session still held working, which is
 // recorded done (see settleIdleHeld). The session is taken out of the live set under the lock before it is stopped, and
 // the lock of its host is held through the stop (see stopIdle), so a Say that finds no live session waits, then resumes
-// it from its row. A session whose deadline timer fires before it is due, or fires after it turned busy, is not stopped.
+// it from its row. A session whose deadline timer fires before it is due, or fires after it turned busy, is not stopped,
+// and neither is a session whose holder waits for its answer (see keepWaiting).
 func (m *Manager) checkIdle(ctx context.Context) {
 	defer m.calls.enter()()
 	now := m.now()
@@ -2191,14 +2192,26 @@ func (m *Manager) checkIdle(ctx context.Context) {
 // stopIdle stops session id if it is still due at now, as checkIdle found it. The lock of id's host is held through the
 // stop (see lockOf), so a Say that finds no live session waits for it, then resumes the session from its row. The session is
 // taken out of the live set under the lock before it is stopped, and the stop records nothing, except that a session still
-// held working is recorded done (see settleIdleHeld).
+// held working is recorded done (see settleIdleHeld). A session whose holder waits for its answer is not stopped (see
+// keepWaiting).
 func (m *Manager) stopIdle(ctx context.Context, id string, now time.Time) {
 	lock := m.lockOf(ctx, id)
 	lock.Lock()
 	defer lock.Unlock()
 	m.mu.Lock()
 	live := m.sessions[id]
-	if live == nil || live.closing || live.busy() || now.Sub(live.idleSince) < defaultIdleAfter {
+	if !m.idleDueLocked(live, now) {
+		m.mu.Unlock()
+		return
+	}
+	process := live.process
+	m.mu.Unlock()
+	if waiting, _ := processWait(process); waiting.Waiting {
+		m.keepWaiting(live, now)
+		return
+	}
+	m.mu.Lock()
+	if !m.idleDueLocked(live, now) {
 		m.mu.Unlock()
 		return
 	}
@@ -2221,6 +2234,30 @@ func (m *Manager) stopIdle(ctx context.Context, id string, now time.Time) {
 	if held {
 		m.settleIdleHeld(ctx, live)
 	}
+}
+
+// idleDueLocked reports whether live is still the live session of its id, not closing, not busy, and idle for the idle
+// timeout at now, so an idle stop may take it. The caller holds m.mu.
+func (m *Manager) idleDueLocked(live *liveSession, now time.Time) bool {
+	if live == nil || m.sessions[live.id] != live {
+		return false
+	}
+	return !live.closing && !live.busy() && now.Sub(live.idleSince) >= defaultIdleAfter
+}
+
+// keepWaiting leaves live in the live set while its holder waits for its answer. A waiting session gets no Stop, Kill or
+// Clear while it waits, and a Stop to a holder that does not answer hangs on its node, so the idle check neither stops
+// it, takes it out of the live set nor clears it. Its idle stamp is reset to now, so the idle check finds it again one
+// idle timeout later. The caller holds no lock of m, since keepWaiting takes m.mu itself.
+func (m *Manager) keepWaiting(live *liveSession, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sessions[live.id] != live || live.closing || live.busy() {
+		return
+	}
+	live.idleSince = now
+	m.disarmIdleLocked(live)
+	m.armIdleLocked(live)
 }
 
 // settleIdleHeld records live done, a session the idle check stopped while it was still held working: the task that held

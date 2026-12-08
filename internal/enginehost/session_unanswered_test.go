@@ -9,18 +9,17 @@ import (
 	"testing"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// unansweredClock is the clock of a manager whose unanswered notices a test reads. Now is its time, and AfterFunc arms a timer that advance
-// starts once its move reaches the timer's deadline. The clock has no timer of its own.
+// unansweredClock is the clock of a manager whose unanswered notices and idle deadlines a test reads. Now is its time, and AfterFunc arms
+// a timer that advance fires once its move reaches the timer's deadline. The clock has no timer of its own.
 type unansweredClock struct {
 	mu     sync.Mutex
 	now    time.Time
 	timers []*unansweredTimer
-	// armed receives a signal, without blocking, at each AfterFunc, so awaitArmed looks again.
-	armed chan struct{}
 }
 
 // unansweredTimer is a timer the clock has armed: its deadline, the function it calls, and whether it has fired or been stopped.
@@ -32,7 +31,7 @@ type unansweredTimer struct {
 
 // newUnansweredClock returns a clock at now with no timer armed.
 func newUnansweredClock(now time.Time) *unansweredClock {
-	return &unansweredClock{now: now, armed: make(chan struct{}, 1)}
+	return &unansweredClock{now: now}
 }
 
 // Now returns the clock's time.
@@ -45,13 +44,9 @@ func (c *unansweredClock) Now() time.Time {
 // AfterFunc arms a timer of d that calls f, and returns the function that stops it, as time.AfterFunc does.
 func (c *unansweredClock) AfterFunc(d time.Duration, f func()) func() bool {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	timer := &unansweredTimer{at: c.now.Add(d), fire: f}
 	c.timers = append(c.timers, timer)
-	c.mu.Unlock()
-	select {
-	case c.armed <- struct{}{}:
-	default:
-	}
 	return func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -63,29 +58,29 @@ func (c *unansweredClock) AfterFunc(d time.Duration, f func()) func() bool {
 	}
 }
 
-// awaitArmed waits until a timer due at deadline is armed and has neither fired nor been stopped. It waits on the clock's signal, not on
-// time.
-func (c *unansweredClock) awaitArmed(deadline time.Time) {
-	for {
+// awaitArmed waits until a timer due at deadline is armed and has neither fired nor been stopped. A check that re-arms a timer makes
+// it once the check runs, so a test waits for the timer before it reads the clock again.
+func (c *unansweredClock) awaitArmed(t *testing.T, deadline time.Time) {
+	t.Helper()
+	waittest.Until(t, nil, "a timer due at "+deadline.Format(time.RFC3339Nano)+" armed", func() bool {
 		c.mu.Lock()
+		defer c.mu.Unlock()
 		for _, timer := range c.timers {
 			if timer.at.Equal(deadline) && !timer.ended {
-				c.mu.Unlock()
-				return
+				return true
 			}
 		}
-		c.mu.Unlock()
-		<-c.armed
-	}
+		return false
+	})
 }
 
-// advance moves the clock by d, and starts each timer whose deadline the move reaches, on a goroutine of its own, as time.AfterFunc does.
-// It does not wait for them: the manager's idle deadline blocks until a check runs, which these tests never run, so waiting for it would
-// hang.
+// advance moves the clock by d, and fires each timer whose deadline the move reaches, in deadline order, before it returns. A timer
+// fires on the test's goroutine, so a notice it sends is recorded once advance returns. The idle deadline it fires hands the check to
+// RunIdle, which runs the check on its own goroutine, so a test waits for the check's count before it reads the state the check leaves.
 func (c *unansweredClock) advance(d time.Duration) {
 	c.mu.Lock()
 	c.now = c.now.Add(d)
-	var due []func()
+	var due []*unansweredTimer
 	kept := make([]*unansweredTimer, 0, len(c.timers))
 	for _, timer := range c.timers {
 		switch {
@@ -94,13 +89,14 @@ func (c *unansweredClock) advance(d time.Duration) {
 			kept = append(kept, timer)
 		default:
 			timer.ended = true
-			due = append(due, timer.fire)
+			due = append(due, timer)
 		}
 	}
 	c.timers = kept
 	c.mu.Unlock()
-	for _, fire := range due {
-		go fire()
+	slices.SortStableFunc(due, func(a, b *unansweredTimer) int { return a.at.Compare(b.at) })
+	for _, timer := range due {
+		timer.fire()
 	}
 }
 
@@ -130,7 +126,8 @@ func (r unreachableRig) unansweredManager(t *testing.T, clock *unansweredClock, 
 }
 
 // unansweredWait is an idle engine session on b whose holder withholds its answer once a second controller re-adopts it. Its holder is
-// held by SIGSTOP, and the clock of second is the controller's clock, which starts at since, the start of the wait.
+// held by SIGSTOP, and the clock of second is the controller's clock, which starts at since, the start of the wait. The re-adopted
+// session is live while its holder withholds, so its idle deadline is on that clock, and RunIdle runs its idle checks.
 type unansweredWait struct {
 	rig    unreachableRig
 	id     string
@@ -141,8 +138,9 @@ type unansweredWait struct {
 	since  time.Time
 }
 
-// unansweredLate is how far the second controller's clock has moved past the wait's start when the wait is reported, so that a notice
-// armed from the clock's time rather than the wait's Since falls due later than the test checks.
+// unansweredLate is how far the second controller's clock has moved past the wait's start when the wait is reported. The idle deadline the
+// re-adoption arms then falls after the notice's, and a notice armed from the clock's time rather than the wait's Since falls due later
+// than the test checks.
 const unansweredLate = 3 * time.Minute
 
 // startUnansweredWait starts a session on b, lets its turn end, and stops the first controller, so the session is idle and its replay
@@ -171,6 +169,7 @@ func startUnansweredWait(t *testing.T) unansweredWait {
 	clock.advance(unansweredLate)
 	sink := &fakeSink{}
 	second := rig.unansweredManager(t, clock, sink)
+	runIdleDeadlines(t, second)
 	reconcileUntilWait(t, rig, second)
 	wait, _ := second.HolderWait(id)
 	if !wait.Waiting || !wait.Since.Equal(since) {
@@ -208,31 +207,61 @@ func requireNotices(t *testing.T, sink *fakeSink, id string, bodies ...string) {
 	}
 }
 
-// awaitNotices waits until sink holds as many notices as bodies, and then requires them (see requireNotices). The notice of a due timer is
-// sent on the timer's goroutine, so the wait is for the notice itself.
-func awaitNotices(t *testing.T, sink *fakeSink, id string, bodies ...string) {
+// requireWaitingKept fails unless m still holds session id live and waiting since since, no Stop of b is stored for the idle check to
+// have sent, and the holder pid of id still runs.
+func requireWaitingKept(t *testing.T, rig unreachableRig, m *Manager, id string, pid int, since time.Time) {
 	t.Helper()
-	waittest.Until(t, nil, "the owner's notice of the unanswered wait", func() bool {
-		return len(noticesOf(sink)) >= len(bodies)
-	})
-	requireNotices(t, sink, id, bodies...)
+	if !slices.Contains(m.Live(), id) {
+		t.Fatalf("session %s is taken out of the live set by the idle check while its holder waits", id)
+	}
+	if wait, _ := m.HolderWait(id); !wait.Waiting || !wait.Since.Equal(since) {
+		t.Fatalf("HolderWait of %s = %+v, want waiting since %v", id, wait, since)
+	}
+	if stops := rig.fleet.Queued(t, "b", fleetv1.WorkKind_WORK_KIND_STOP); len(stops) != 0 {
+		t.Fatalf("stop work of b = %+v, want none: the idle check stopped a session that waits", stops)
+	}
+	requireHolderKept(t, rig, id, pid)
 }
 
 // checkUnansweredTold checks that the owner is told once, when the holder has not answered for unansweredAfter from the wait's start, and
-// that no further notice follows for the same wait.
+// that no further notice follows for the same wait. The session is live and idle while it waits, so its idle checks run past the notice,
+// and none of them stops it.
 func checkUnansweredTold(t *testing.T) {
 	t.Helper()
 	w := startUnansweredWait(t)
-	w.clock.awaitArmed(w.since.Add(unansweredAfter))
+	w.clock.awaitArmed(t, w.since.Add(unansweredAfter))
 	// The clock is at unansweredLate past the wait's start, so the notice is due in unansweredAfter - unansweredLate from here.
 	w.clock.advance(unansweredAfter - unansweredLate - time.Second)
 	requireNotices(t, w.sink, w.id)
 
 	w.clock.advance(time.Second)
-	awaitNotices(t, w.sink, w.id, unansweredWords(w.id, w.since))
-
-	w.clock.advance(2 * unansweredAfter)
 	requireNotices(t, w.sink, w.id, unansweredWords(w.id, w.since))
+
+	// The idle deadline of the live session falls after the notice. One span past the notice moves the clock past that deadline, and
+	// a later timer of the clock fires in the same advance. The idle check runs on RunIdle, and the count it leaves is waited for.
+	laterFired := false
+	w.clock.AfterFunc(unansweredAfter, func() { laterFired = true })
+	checks := idleChecksRun(w.second)
+	w.clock.advance(2 * unansweredAfter)
+	if !laterFired {
+		t.Fatal("the later timer of the clock did not fire in the advance past the notice")
+	}
+	waittest.Until(t, nil, "the idle check of the waiting session", func() bool {
+		return idleChecksRun(w.second) > checks
+	})
+	w.clock.awaitArmed(t, w.clock.Now().Add(defaultIdleAfter))
+	requireNotices(t, w.sink, w.id, unansweredWords(w.id, w.since))
+	requireWaitingKept(t, w.rig, w.second, w.id, w.pid, w.since)
+
+	// The idle check re-armed the deadline one idle timeout later, and that check runs too, with no second notice.
+	checks = idleChecksRun(w.second)
+	w.clock.advance(defaultIdleAfter)
+	waittest.Until(t, nil, "the next idle check of the waiting session", func() bool {
+		return idleChecksRun(w.second) > checks
+	})
+	w.clock.awaitArmed(t, w.clock.Now().Add(defaultIdleAfter))
+	requireNotices(t, w.sink, w.id, unansweredWords(w.id, w.since))
+	requireWaitingKept(t, w.rig, w.second, w.id, w.pid, w.since)
 	if wait, _ := w.second.HolderWait(w.id); !wait.Waiting {
 		t.Fatalf("HolderWait of %s reads no wait after its notice, while its holder withholds its answer", w.id)
 	}
@@ -243,18 +272,19 @@ func checkUnansweredTold(t *testing.T) {
 func checkUnansweredAnsweredFirst(t *testing.T) {
 	t.Helper()
 	w := startUnansweredWait(t)
-	w.clock.awaitArmed(w.since.Add(unansweredAfter))
+	w.clock.awaitArmed(t, w.since.Add(unansweredAfter))
 	w.clock.advance(time.Minute)
 	requireNotices(t, w.sink, w.id)
 
 	resumeWithheld(t, w.rig, w.second, w.id, w.pid)
-	w.clock.advance(unansweredAfter)
+	// The clock passes the notice's time, and stays before the idle deadline, so no idle check runs against the answered wait.
+	w.clock.advance(unansweredAfter - unansweredLate)
 	requireNotices(t, w.sink, w.id)
 }
 
 // TestSessionUnansweredTold checks that an engine session whose holder holds its session lock and withholds its answer after a restart
 // tells the owner once, at unansweredAfter from the wait's start, and that a holder that answers first tells the owner nothing. The
-// session is idle, so its replay from is its consumed offset.
+// session is idle, so its replay from is its consumed offset. While it waits it is live, and the idle check leaves it alone.
 func TestSessionUnansweredTold(t *testing.T) {
 	t.Parallel()
 	t.Run("idle session told once at ten minutes", func(t *testing.T) {
