@@ -69,4 +69,24 @@ public interface SayRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getPromptIdBytes();
+
+  /**
+   * <pre>
+   * The id of the design, contract or epic the prompt is about, or empty for none.
+   * </pre>
+   *
+   * <code>string about = 4 [json_name = "about"];</code>
+   * @return The about.
+   */
+  java.lang.String getAbout();
+  /**
+   * <pre>
+   * The id of the design, contract or epic the prompt is about, or empty for none.
+   * </pre>
+   *
+   * <code>string about = 4 [json_name = "about"];</code>
+   * @return The bytes for about.
+   */
+  com.google.protobuf.ByteString
+      getAboutBytes();
 }

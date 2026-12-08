@@ -169,4 +169,24 @@ public interface AlertOrBuilder extends
    * @return The seen.
    */
   long getSeen();
+
+  /**
+   * <pre>
+   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+   * </pre>
+   *
+   * <code>string need_key = 11 [json_name = "needKey"];</code>
+   * @return The needKey.
+   */
+  java.lang.String getNeedKey();
+  /**
+   * <pre>
+   * The key of the need the alert was raised for, or empty when the alert was not raised for a need.
+   * </pre>
+   *
+   * <code>string need_key = 11 [json_name = "needKey"];</code>
+   * @return The bytes for needKey.
+   */
+  com.google.protobuf.ByteString
+      getNeedKeyBytes();
 }

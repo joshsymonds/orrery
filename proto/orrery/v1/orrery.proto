@@ -228,6 +228,34 @@ message HeadlessSession {
 
   // The row's context figure, read from its transcript; unset when none was read.
   ConversationContext context_figure = 19;
+
+  // The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+  string code = 20;
+
+  // The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+  // the owner chose none, and the code's own hue shows.
+  optional uint32 colour = 21;
+
+  // The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+  // flask@24,24,44. Empty when it has none.
+  string symbol = 22;
+
+  // The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+  optional sint32 place_column = 23;
+
+  // The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+  optional sint32 place_row = 24;
+
+  // The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+  // written.
+  string description = 25;
+
+  // True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
+  bool title_by_owner = 26;
+
+  // The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+  // start.
+  string start_failure = 27;
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -465,6 +493,28 @@ message StartRequest {
   // The orrery name of the host the session starts on, a host hosts.toml names or the controller's own. Empty is the
   // controller's.
   string host = 5;
+
+  // The id of the design, contract or epic the new conversation is about, or empty for none.
+  string about = 6;
+
+  // The new conversation's title. Empty means none.
+  string title = 7;
+
+  // The new conversation's description: what it is for, in a sentence or two. Empty means none.
+  string description = 8;
+
+  // The new conversation's code, such as mars. Empty means none.
+  string code = 9;
+
+  // The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+  // means the owner chose none.
+  optional uint32 colour = 10;
+
+  // The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+  optional sint32 place_column = 11;
+
+  // The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+  optional sint32 place_row = 12;
 }
 
 // StartResponse carries the id of the started session.
@@ -483,6 +533,9 @@ message SayRequest {
 
   // A client-chosen prompt id. A say whose prompt id the session already recorded sends nothing and succeeds. Empty means none.
   string prompt_id = 3;
+
+  // The id of the design, contract or epic the prompt is about, or empty for none.
+  string about = 4;
 }
 
 // SayResponse is the reply to a Say. It has no fields.
@@ -1108,7 +1161,9 @@ message ConversationResponse {
 
 // ConversationItem is one item of a conversation.
 message ConversationItem {
-  // The item's kind.
+  // The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
+  // the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
+  // check of its own drawing; or pin, a reference to a pin on a blueprint.
   string kind = 1;
 
   // The unix seconds of the item.
