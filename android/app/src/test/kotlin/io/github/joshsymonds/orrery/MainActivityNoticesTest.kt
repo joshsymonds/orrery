@@ -39,6 +39,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.push.PushNotifier
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -549,15 +550,14 @@ class MainActivityNoticesTest {
         awaitNode(hasTestTag(BELL))
         awaitNone(hasTestTag(NOTICES_BACK))
 
-        // The home list reads the history again once a minute while started, so the clock moves past one such read.
+        // The home reads no notices on a timer: its bell counts the alert book, so the clock moves past two minutes and the
+        // history is not read again.
         settle()
         val listedBefore = server.requests.count { it.rawPath == NOTICES_LIST_PATH }
         composeRule.mainClock.autoAdvance = false
         composeRule.mainClock.advanceTimeBy(2 * SIXTY_SECONDS, ignoreFrameDuration = true)
-        composeRule.awaitUntil("the home list reads the notices again") {
-            server.requests.count { it.rawPath == NOTICES_LIST_PATH } > listedBefore
-        }
         settle()
+        assertEquals(listedBefore, server.requests.count { it.rawPath == NOTICES_LIST_PATH })
 
         assertTrue(
             "the app opened a Notices.Watch stream",

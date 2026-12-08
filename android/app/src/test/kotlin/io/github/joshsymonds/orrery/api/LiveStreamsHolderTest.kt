@@ -6,10 +6,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ApplicationProvider
+import com.connectrpc.Code
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertCleared
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionChanged
@@ -18,7 +22,10 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,8 +33,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val TAKE_PATH = "/orrery.v1.Inbox/Take"
+private const val LIST_PATH = "/orrery.v1.Inbox/List"
 private const val WATCH_PATH = "/orrery.v1.Events/Watch"
 private const val DEVICE_PREFERENCES = "orrery-device"
+private const val ALERT_PREFERENCES = "orrery-alerts"
 private const val SESSION_ID = "fedcba9876543210fedcba9876543210"
 private const val PANE_KEY = "%3"
 private const val NOW = 1_700_000_000L
@@ -38,6 +47,21 @@ private class HostedStreams(
     val listChanges: CopyOnWriteArrayList<ListChange>,
     val alerts: CopyOnWriteArrayList<InboxAlert>,
 )
+
+/** An alert shade that records what it is asked to post and cancel, in order, and posts when [posts] is true. */
+private class RecordingShade(private val posts: Boolean = true) : AlertShade {
+    val shown = CopyOnWriteArrayList<InboxAlert>()
+    val cancelled = CopyOnWriteArrayList<String>()
+
+    override fun show(alert: InboxAlert): Boolean {
+        shown.add(alert)
+        return posts
+    }
+
+    override fun cancel(id: String) {
+        cancelled.add(id)
+    }
+}
 
 // The live streams hosted in a composition: the Compose test clock drives them, a fake server serves Take and Watch.
 @RunWith(RobolectricTestRunner::class)
@@ -53,7 +77,7 @@ class LiveStreamsHolderTest {
             val identity = identity()
             identity.takeCursor = 5L
             composeRule.mainClock.autoAdvance = false
-            val streams = LiveStreams(OrreryClient(server.baseUrl, device = identity), identity)
+            val streams = streamsOf(server, identity, RecordingShade())
             val holder = start(streams)
 
             composeRule.awaitUntil("Inbox.Take is opened from the stored cursor") { server.takeAfters() == listOf(5L) }
@@ -73,7 +97,7 @@ class LiveStreamsHolderTest {
         FakeOrreryServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
-            val streams = LiveStreams(OrreryClient(server.baseUrl, device = identity), identity)
+            val streams = streamsOf(server, identity, RecordingShade())
             val holder = start(streams)
             streams.sessionsListed(40L)
             composeRule.awaitUntil("both streams are open") {
@@ -100,7 +124,7 @@ class LiveStreamsHolderTest {
             val inbox = FakeInbox(server)
             val identity = identity()
             composeRule.mainClock.autoAdvance = false
-            val streams = LiveStreams(OrreryClient(server.baseUrl, device = identity), identity)
+            val streams = streamsOf(server, identity, RecordingShade())
             val holder = start(streams)
             streams.sessionsListed(9L)
             composeRule.awaitUntil("both streams are open") {
@@ -129,7 +153,7 @@ class LiveStreamsHolderTest {
         FakeOrreryServer().use { server ->
             val inbox = FakeInbox(server)
             val identity = identity()
-            val streams = LiveStreams(OrreryClient(server.baseUrl, device = identity), identity)
+            val streams = streamsOf(server, identity, RecordingShade())
             val holder = start(streams)
             streams.sessionsListed(50L)
             composeRule.awaitUntil("both streams are open") {
@@ -161,14 +185,16 @@ class LiveStreamsHolderTest {
             val inbox = FakeInbox(server)
             val identity = identity()
             composeRule.mainClock.autoAdvance = false
-            val streams = LiveStreams(OrreryClient(server.baseUrl, device = identity), identity)
+            val streams = streamsOf(server, identity, RecordingShade())
             val holder = start(streams)
             composeRule.awaitUntil("Inbox.Take is open") { server.takeAfters() == listOf(0L) }
 
+            composeRule.mainClock.autoAdvance = true
             inbox.pushAlert(3L, alert("alert-a"))
             inbox.pushAlert(4L, alert("alert-b"))
             inbox.pushAlert(5L, alert("alert-c"))
             composeRule.awaitUntil("the three alerts are signalled") { holder.alerts.size == 3 }
+            composeRule.mainClock.autoAdvance = false
             streams.conversationRead(conversation(pane = "%3", transcript = "first", seq = 2L))
             streams.conversationRead(conversation(pane = "%3", transcript = "first", seq = 9L))
             streams.conversationRead(conversation(pane = "%4", transcript = "second", seq = 3L))
@@ -179,7 +205,8 @@ class LiveStreamsHolderTest {
 
             val ack: InboxAckRequest = inbox.acked.single()
             assertEquals(5L, ack.through)
-            assertEquals(0, ack.alertsCount)
+            // Each of the three alerts is posted, so its delivered and seen acks ride the same Ack.
+            assertEquals(6, ack.alertsCount)
             assertEquals(
                 listOf(Triple("%3", "first", 9L), Triple("%4", "second", 3L)),
                 ack.conversationsList.map { Triple(it.pane, it.transcript, it.seq) },
@@ -195,7 +222,7 @@ class LiveStreamsHolderTest {
             val inbox = FakeInbox(server)
             val identity = identity()
             composeRule.mainClock.autoAdvance = false
-            val streams = LiveStreams(OrreryClient(server.baseUrl, device = identity), identity)
+            val streams = streamsOf(server, identity, RecordingShade())
             val holder = start(streams)
 
             composeRule.awaitUntil("the start is reported") { inbox.reported.size == 1 }
@@ -222,6 +249,137 @@ class LiveStreamsHolderTest {
             assertEquals(watches, server.watchAfters().size)
         }
     }
+
+    @Test
+    fun theOpenAlertsAreListedBeforeEachTakeOpensAndAreInTheBook() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            inbox.listAlerts(alert(ALERT_ID))
+            val identity = identity()
+            val streams = streamsOf(server, identity, RecordingShade())
+            val holder = start(streams)
+
+            composeRule.awaitUntil("Inbox.Take is opened from the stored cursor") { server.takeAfters() == listOf(0L) }
+            assertEquals(listOf(LIST_PATH, TAKE_PATH), server.pathsOf(LIST_PATH, TAKE_PATH))
+            assertEquals(listOf(ALERT_ID), streams.book.rows.value.map { it.id })
+
+            inbox.take.end()
+            composeRule.awaitUntil("Inbox.Take is opened again") { server.takeAfters().size == 2 }
+            assertEquals(listOf(LIST_PATH, TAKE_PATH, LIST_PATH, TAKE_PATH), server.pathsOf(LIST_PATH, TAKE_PATH))
+            stop(holder, inbox)
+        }
+    }
+
+    @Test
+    fun aTakenAlertIsPostedOnceAndAckedDeliveredAndSeenInAnAck() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            val identity = identity()
+            val shade = RecordingShade()
+            val holder = start(streamsOf(server, identity, shade))
+            composeRule.awaitUntil("Inbox.Take is open") { server.takeAfters() == listOf(0L) }
+
+            inbox.pushAlert(7L, alert(ALERT_ID))
+            composeRule.awaitUntil("the alert is posted") { shade.shown.size == 1 }
+            composeRule.awaitUntil("the Ack is sent") { inbox.acked.isNotEmpty() }
+            settle()
+
+            assertEquals(listOf(inboxAlert(ALERT_ID)), shade.shown.toList())
+            val ack = inbox.acked.single()
+            assertEquals(7L, ack.through)
+            assertEquals(
+                listOf(
+                    ALERT_ID to AlertAckStateProto.ALERT_ACK_STATE_DELIVERED,
+                    ALERT_ID to AlertAckStateProto.ALERT_ACK_STATE_SEEN,
+                ),
+                ack.alertsList.map { it.alertId to it.state },
+            )
+            stop(holder, inbox)
+        }
+    }
+
+    @Test
+    fun aRepeatOfAPostedAlertPostsNothing() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            val identity = identity()
+            val shade = RecordingShade()
+            val holder = start(streamsOf(server, identity, shade))
+            composeRule.awaitUntil("Inbox.Take is open") { server.takeAfters() == listOf(0L) }
+
+            inbox.pushAlert(7L, alert(ALERT_ID))
+            inbox.pushAlert(8L, alert(ALERT_ID))
+            inbox.pushAlert(9L, alert(OTHER_ID))
+            composeRule.awaitUntil("the other alert is posted") { shade.shown.any { it.id == OTHER_ID } }
+
+            assertEquals(listOf(ALERT_ID, OTHER_ID), shade.shown.map { it.id })
+            stop(holder, inbox)
+        }
+    }
+
+    @Test
+    fun aClearedItemMarksItsRowReadAndCancelsItsNotification() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            val identity = identity()
+            // The shade does not post, so the alert stays unread until it is cleared.
+            val shade = RecordingShade(posts = false)
+            val streams = streamsOf(server, identity, shade)
+            val holder = start(streams)
+            composeRule.awaitUntil("Inbox.Take is open") { server.takeAfters() == listOf(0L) }
+
+            inbox.pushAlert(7L, alert(ALERT_ID))
+            composeRule.awaitUntil("the alert is in the book") { streams.book.rows.value.any { it.id == ALERT_ID } }
+            assertFalse("the alert is unread before it is cleared", streams.book.rows.value.single().read)
+
+            inbox.pushCleared(8L, AlertCleared.newBuilder().setId(ALERT_ID).setReason("resolved").build())
+            composeRule.awaitUntil("the alert's notification is cancelled") { shade.cancelled == listOf(ALERT_ID) }
+            assertTrue("the cleared alert's row is read", streams.book.rows.value.single().read)
+            stop(holder, inbox)
+        }
+    }
+
+    @Test
+    fun aFailedAcksAlertAcksAreCarriedByTheNextAck() {
+        FakeOrreryServer().use { server ->
+            val inbox = FakeInbox(server)
+            val identity = identity()
+            val ackCalls = AtomicInteger()
+            // The first Ack fails, and each Ack after it succeeds.
+            inbox.replyAcks {
+                if (ackCalls.getAndIncrement() == 0) {
+                    Reply.Failure(Code.UNAVAILABLE, "synthetic failure", 0L)
+                } else {
+                    Reply.Message(InboxAckResponse.getDefaultInstance(), 0L)
+                }
+            }
+            val streams = streamsOf(server, identity, RecordingShade())
+            val holder = start(streams)
+            composeRule.awaitUntil("Inbox.Take is open") { server.takeAfters() == listOf(0L) }
+
+            inbox.pushAlert(7L, alert(ALERT_ID))
+            composeRule.awaitUntil("the alert is taken") { streams.book.rows.value.any { it.id == ALERT_ID } }
+            // The failed batch waits a pause and goes again after the next batch's pause, so the second Ack carries the alert acks.
+            composeRule.awaitUntil("the second Ack is sent") { inbox.acked.size == 2 }
+            settle()
+
+            assertEquals(inbox.acked[0].alertsList, inbox.acked[1].alertsList)
+            assertEquals(2, inbox.acked[1].alertsCount)
+            assertEquals(emptyList<AlertAck>(), streams.book.pendingAcks())
+            stop(holder, inbox)
+        }
+    }
+
+    /** The streams of [server] on [identity], posting through [shade], with an alert book that starts with no alerts. */
+    private fun streamsOf(server: FakeOrreryServer, identity: DeviceIdentity, shade: AlertShade): LiveStreams {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences(ALERT_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+        return LiveStreams(OrreryClient(server.baseUrl, device = identity), identity, AlertBook(context) { NOW }, shade)
+    }
+
+    /** The paths of the calls the server has received, in order, that are among [paths]. */
+    private fun FakeOrreryServer.pathsOf(vararg paths: String): List<String> =
+        requests.map { it.rawPath }.filter { it in paths }
 
     private fun identity(): DeviceIdentity {
         val context: Context = ApplicationProvider.getApplicationContext()
@@ -333,5 +491,6 @@ class LiveStreamsHolderTest {
 
     private companion object {
         const val ALERT_ID = "alert-synthetic"
+        const val OTHER_ID = "alert-other"
     }
 }
