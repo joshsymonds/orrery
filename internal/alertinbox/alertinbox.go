@@ -135,7 +135,7 @@ func (in *Inbox) Start(ctx context.Context) error {
 	if err := in.showOpen(ctx); err != nil {
 		return err
 	}
-	in.stopAcks = in.listenAcks()
+	in.stopAcks = in.listenAcks(ctx)
 	in.stopRegistry = in.listenRegistry()
 	return in.resume(ctx)
 }
