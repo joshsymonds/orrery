@@ -156,8 +156,9 @@ func (r *stepRun) sendBackText(failures []string, moved bool, note string, logge
 	text.WriteString("Your return failed these checks. Return again with a result that passes them:\n- ")
 	text.WriteString(strings.Join(failures, "\n- "))
 	for _, check := range logged {
-		fmt.Fprintf(&text, "\nThe whole output of %s is kept in %s. Read it with the orrery MCP tool step_check, or with "+
-			"`orrery tool step_check` and %s on stdin; add \"before\":N to those arguments to page back through its lines.",
+		fmt.Fprintf(&text, "\nThe whole output of %s is kept in %s. Read it with the orrery MCP tool step_check, "+
+			"or with `orrery tool step_check` and %s on stdin; add \"before\":N to those arguments to page back "+
+			"through its lines.",
 			check.Name, check.Log, stepCheckArguments(r.id, check.Name, check.Round))
 	}
 	if note != "" {
