@@ -1315,10 +1315,10 @@ internal var eventListenerFactory: EventListener.Factory = EventListener.Factory
  */
 class OrreryClient(
     baseUrl: String,
-    private val composeReadTimeoutMillis: Int = 25_000,
+    internal val composeReadTimeoutMillis: Int = 25_000,
     private val pickerReadTimeoutMillis: Int = 90_000,
     private val streamReadTimeoutMillis: Int = 10_000,
-    private val standardReadTimeoutMillis: Int = TIMEOUT_MS,
+    internal val standardReadTimeoutMillis: Int = TIMEOUT_MS,
     /** The device this client names on every call, in the X-Orrery-Device header, or null for none. */
     internal val device: ClientDevice? = null,
 ) {
