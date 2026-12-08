@@ -854,13 +854,10 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}, &hub.owned, &hub.hostFiles
 	opts.clientSettled = &hub.clientSettled
 	opts.clientParts = clients
-	// The notices the Notices service answers with. A hosts file that fails to load is a start error, as it is refused.
-	pageNotices, pageErr := controllerPageNotices(pages, router, inbox, host, time.Now, getenv)
 	// A row stored under the machine's host name reads the controller's one name, and a row from before the host column
 	// has no host until this names it, so every row reads the host it runs on before the manager reconciles it.
 	startErr := errors.Join(
-		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host),
-		pageErr)
+		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host))
 	// The Keeper is attached before the store restores each stored notice: a remote pane's notice rebuilds from the
 	// Keeper's snapshot of its pane, so the Keeper must be in place first. The Fleet service is served only once the
 	// sessions start, below, so the Keeper set here is in place before any report reads it. Without a store there is no
@@ -876,7 +873,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	var sessions *sessionHost
 	if startErr == nil && opts.sessions {
-		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
+		sessions, startErr = startSessions(ctx, opts, host, st, router, logger, getenv)
 	}
 	// The tidy starts only once the start has succeeded. Its prune deletes the engine sessions that the liveness set does
 	// not name, and that set is empty until startSessions has reconciled, so an earlier prune would delete live sessions.
@@ -1271,20 +1268,19 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 // manager's DeliverCron, from one timer for the next due fire until stop (startCron); and the warden, built once the
 // evidence runs, captures and gatherers have resumed, is woken by the grants broker's warden wakes until stop
 // (startWarden). A readopt, reconcile, restore or resume failure is logged and serving goes on; a failed restore serves no Pools, which refuse as unavailable, and the
-// gates fail for want of pools. The Notices service on it answers from notices, and refuses as unavailable when notices
-// is nil. With st open, each call of the Epics service on it that names an epic records its session in st. The Changes
-// service on it relays the sessions each store write appends events to, from the change feed st publishes to. With st
-// open, the Devices and Inbox services on it serve the client inbox over st (see newClientInbox), and the client sender
-// starts once the manager has reconciled, before the session socket serves (startClientSender). With
-// opts.relayListen set and a hosts file that lists a host, the relay of those agents serves the same calls on that
-// address, except the Hosts service, until stop (startRelay); a relay that fails to open fails startup.
+// gates fail for want of pools. With st open, each call of the Epics service on it that names an epic records its
+// session in st. The Changes service on it relays the sessions each store write appends events to, from the change feed
+// st publishes to. With st open, the Devices and Inbox services on it serve the client inbox over st (see
+// newClientInbox), and the client sender starts once the manager has reconciled, before the session socket serves
+// (startClientSender). With opts.relayListen set and a hosts file that lists a host, the relay of those agents serves
+// the same calls on that address, except the Hosts service, until stop (startRelay); a relay that fails to open fails
+// startup.
 func startSessions(
 	ctx context.Context,
 	opts options,
 	hostName string,
 	st *store.Store,
 	router enginehost.Router,
-	notices enginehost.NoticeSource,
 	logger *slog.Logger,
 	getenv func(string) string,
 ) (*sessionHost, error) {
@@ -1383,7 +1379,7 @@ func startSessions(
 		}
 	}
 	cfg := host.serveConfig(
-		commands, stepCommands, evidence, notices, crons, hostName, hosts, placement,
+		commands, stepCommands, evidence, crons, hostName, hosts, placement,
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
@@ -1553,14 +1549,13 @@ func adoptSessionState(
 	return stateDir, childEnviron, nil
 }
 
-// serveConfig returns what the session socket serves: the services the host holds, and the given commands, evidence,
-// notices and crons, with handlerOpts on each handler, and hostName as the controller's host, which each epic is stamped
-// with and whose panes the socket's calls come from.
+// serveConfig returns what the session socket serves: the services the host holds, and the given commands, evidence and
+// crons, with handlerOpts on each handler, and hostName as the controller's host, which each epic is stamped with and
+// whose panes the socket's calls come from.
 func (h *sessionHost) serveConfig(
 	commands enginehost.Commands,
 	steps enginehost.StepCommands,
 	evidence enginehost.EvidenceCommands,
-	notices enginehost.NoticeSource,
 	crons enginehost.CronCommands,
 	hostName string,
 	hosts hostexec.Hosts,
@@ -1574,7 +1569,6 @@ func (h *sessionHost) serveConfig(
 		Steering:    h.steering,
 		Pools:       h.pools,
 		Evidence:    evidence,
-		Notices:     notices,
 		Crons:       crons,
 		Changes:     h.changes,
 		Contracts:   h.contracts,

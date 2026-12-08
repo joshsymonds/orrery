@@ -96,21 +96,6 @@ func (in *Inbox) SeenKey(ctx context.Context, key notice.Key, _ int64) {
 	}
 }
 
-// ReadAll clears every open alert as seen, on every device.
-func (in *Inbox) ReadAll(ctx context.Context) error {
-	open, err := in.cfg.Store.OpenAlerts(ctx)
-	if err != nil {
-		return fmt.Errorf("alertinbox: list open alerts: %w", err)
-	}
-	var errs []error
-	for _, row := range open {
-		if err = in.clear(ctx, row.ID, seenReason, ""); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
 // listenAcks listens for the acks the client inbox's queue reports, for as long as ctx lives. Each acknowledged alert
 // item is recorded as the device's delivered ack, and then handed to delivered. It returns the stop that ends the
 // listening.

@@ -148,7 +148,7 @@ func TestSessionsHostRoutesParkedEpicNotice(t *testing.T) {
 	opts.fleet = controllerNodeFleet(t, st, attentionWiringHost, opts, getenv)
 	routed := &recordRoute{}
 	logger := slog.New(slog.DiscardHandler)
-	host, err := startSessions(ctx, opts, attentionWiringHost, st, routed, nil, logger, getenv)
+	host, err := startSessions(ctx, opts, attentionWiringHost, st, routed, logger, getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

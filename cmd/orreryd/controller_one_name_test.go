@@ -140,7 +140,7 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 	sessions := evidenceWiringOptions(t)
 	sessions.orrery = name
 	sessions.fleet = controllerNodeFleet(t, st, name, sessions, getenv)
-	host, err := startSessions(t.Context(), sessions, name, st, &recordingRouter{}, nil,
+	host, err := startSessions(t.Context(), sessions, name, st, &recordingRouter{},
 		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)

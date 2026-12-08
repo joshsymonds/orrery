@@ -374,7 +374,7 @@ func (f *restartFixture) startController(t *testing.T) {
 	var host *sessionHost
 	f.fireWhile(t, func() {
 		runNodeOn(t, keeper, routingController, opts, f.getenv)
-		host, err = startSessions(ctx, opts, routingController, st, &recordingRouter{}, nil, logger, f.getenv)
+		host, err = startSessions(ctx, opts, routingController, st, &recordingRouter{}, logger, f.getenv)
 	})
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)

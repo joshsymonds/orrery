@@ -71,8 +71,6 @@ type Store interface {
 	AlertPushes(ctx context.Context, alert string) ([]store.AlertPushRow, error)
 	// UnacceptedAlertPushes returns the pushes no endpoint has accepted yet.
 	UnacceptedAlertPushes(ctx context.Context) ([]store.AlertPushRow, error)
-	// NoticeHistory returns the notice history rows whose time is at or after since.
-	NoticeHistory(ctx context.Context, since int64) ([]store.NoticeHistoryRow, error)
 }
 
 // Relay sends pushes and clears to the push endpoints of the owner's subscriptions.

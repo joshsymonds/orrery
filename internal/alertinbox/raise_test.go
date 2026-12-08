@@ -227,9 +227,7 @@ func TestRaiseQueuesOnce(t *testing.T) {
 		t.Errorf("open alerts = %d, %v; want one row for the resent alert", len(open), err)
 	}
 
-	if err := h.inbox.ReadAll(h.ctx); err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
+	h.inbox.SeenKey(h.ctx, a.Key, h.clock.Unix())
 	before := len(h.queue.Items())
 	settled := 0
 	if err := h.inbox.Raise(h.ctx, a, func() { settled++ }); err != nil {
