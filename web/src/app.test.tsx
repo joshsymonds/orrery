@@ -3,12 +3,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
+import { accepting, carried, clientsOver, FakeInbox } from "./fakeinbox";
 import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import {
   type Epic,
@@ -43,10 +45,18 @@ const seenEpicPath = "/orrery.v1.Epics/Seen";
 const archivePath = "/orrery.v1.Epics/Archive";
 const unarchivePath = "/orrery.v1.Epics/Unarchive";
 const seenFailedText = "could not mark seen";
-const sendKeysPath = "/orrery.v1.Panes/SendKeys";
-const answerPath = "/orrery.v1.Control/Answer";
 // askRefusedText is the Ask's note for an answer the server refused or failed.
 const askRefusedText = "Not answered: the question changed before your answer arrived. This is what it asks now.";
+
+// answersSent are the answers the page sent through Inbox.Send, in order, as the requests they carried.
+function answersSent(fake: FakeServer) {
+  return carried(fake.inbox.messages, "answer");
+}
+
+// keysSent are the keys the page sent through Inbox.Send, in order, as the requests they carried.
+function keysSent(fake: FakeServer) {
+  return carried(fake.inbox.messages, "sendKeys");
+}
 const nudgePath = "/orrery.v1.Steps/Nudge";
 const holdPath = "/orrery.v1.Steps/Hold";
 const stopStepPath = "/orrery.v1.Steps/Stop";
@@ -148,7 +158,13 @@ class FakeServer {
     return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
   };
 
-  readonly clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  // inbox serves the page's Inbox.Send, which carries each key and answer the page sends.
+  readonly inbox = new FakeInbox(accepting);
+
+  readonly clients: Clients = clientsOver(
+    createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }),
+    this.inbox,
+  );
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -1731,7 +1747,7 @@ test("ComposerFocus: | focuses the pinned row's reply box, and Shift+Tab leaves 
     assertSame(document.activeElement, rowElement(container, "c"), "the cursor's row has focus");
     await letTurnsRun();
     assert.equal(fake.callsTo(pullPath).length, 0, "nothing is pulled back");
-    assert.equal(fake.callsTo(sendKeysPath).length, 0, "no Escape key is sent");
+    assert.equal(keysSent(fake).length, 0, "no Escape key is sent");
     await press("k");
     assert.equal(cursorKey(container), "d", "the list's keys work again");
   }));
@@ -2009,8 +2025,8 @@ const otherSessionRow = row({
 test("2 on a waiting pane row sends its digit with the row's question hash", (t) =>
   withApp(t.signal, { rows: [answerableRow] }, async (container, fake) => {
     await press("2");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
+    assert.deepEqual(keysSent(fake)[0], { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
     assert.deepEqual(alertTexts(container), [], "no line shows for a sent answer");
   }));
 
@@ -2026,8 +2042,8 @@ test("1 on a session row answers the request its stream holds with the first opt
     });
     await until(t.signal, () => readerText(container).includes("the streamed question"), "the streamed question");
     await press("1");
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "Yes" });
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "Yes" });
   }));
 
 test("a stream held for another row never answers the cursor's row", (t) =>
@@ -2045,7 +2061,7 @@ test("a stream held for another row never answers the cursor's row", (t) =>
     assert.equal(cursorKey(container), "s2");
     await press("1");
     await settle();
-    assert.equal(fake.callsTo(answerPath).length, 0, "the other row's request was not answered");
+    assert.equal(answersSent(fake).length, 0, "the other row's request was not answered");
     assert.deepEqual(alertTexts(container), [], "a digit with no question of its own shows no line");
   }));
 
@@ -2053,8 +2069,8 @@ test("3 on a row with no answerable question sends nothing and shows no line", (
   withApp(t.signal, {}, async (container, fake) => {
     await press("3");
     await settle();
-    assert.equal(fake.callsTo(sendKeysPath).length, 0);
-    assert.equal(fake.callsTo(answerPath).length, 0);
+    assert.equal(keysSent(fake).length, 0);
+    assert.equal(answersSent(fake).length, 0);
     assert.deepEqual(alertTexts(container), [], "no line names the digit");
   }));
 
@@ -2062,11 +2078,11 @@ test("a rejected answer shows the Ask's refusal words, never the server's text, 
   withApp(t.signal, { rows: [answerableRow] }, async (container, fake) => {
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
     fake.emit(fake.callsTo(paneWatchPath)[0], { transcript: "t1", seq: "1", reset: true, items: [] });
-    fake.failNext.add(sendKeysPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("2");
     await until(t.signal, () => askNote(container) === askRefusedText, "the Ask's refusal");
     await settle();
-    assert.equal(fake.callsTo(sendKeysPath).length, 1, "the answer was not retried");
+    assert.equal(keysSent(fake).length, 1, "the answer was not retried");
     assert.equal(container.textContent?.includes("queue unreachable"), false, "the server's text is not shown");
   }));
 
@@ -2075,12 +2091,12 @@ test("1 2 and 3 do nothing while the filter or a composer has focus", (t) =>
     await press("/");
     await press("2");
     await settle();
-    assert.equal(fake.callsTo(sendKeysPath).length, 0, "a digit in the filter answers nothing");
+    assert.equal(keysSent(fake).length, 0, "a digit in the filter answers nothing");
     await press("Escape");
     await press("i");
     await pressIn(composer(container), "2");
     await settle();
-    assert.equal(fake.callsTo(sendKeysPath).length, 0, "a digit in the reply box answers nothing");
+    assert.equal(keysSent(fake).length, 0, "a digit in the reply box answers nothing");
   }));
 
 test("1 on the list answers the cursor's session row and selects no epic option", (t) =>
@@ -2102,8 +2118,8 @@ test("1 on the list answers the cursor's session row and selects no epic option"
     });
     await until(t.signal, () => readerText(container).includes("the streamed question"), "the streamed question");
     await press("1");
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "Yes" });
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "Yes" });
     assert.equal(fake.callsTo(answerEpicPath).length, 0, "no epic answer is sent");
     assert.equal(optionCards(container).length, 0, "no epic option is drawn to select");
   }));
@@ -2193,8 +2209,8 @@ test("a waiting pane row draws no option chips, and 2 still sends keys [\"2\"] t
   withApp(t.signal, { rows: [fourOptionRow] }, async (container, fake) => {
     assert.deepEqual(chipTexts(container, "f"), [], "the row draws no option chips");
     await press("2");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "f", host: "box", keys: ["2"], expectQuestion: "qh-f" });
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
+    assert.deepEqual(keysSent(fake)[0], { pane: "f", host: "box", keys: ["2"], expectQuestion: "qh-f" });
   }));
 
 test("a pane permission question draws no option chips on its row", (t) =>
@@ -2205,7 +2221,7 @@ test("a pane permission question draws no option chips on its row", (t) =>
 test("a landed pane answer leaves no line on its row, since the conversation holds the answer", (t) =>
   withApp(t.signal, { rows: [fourOptionRow] }, async (container, fake) => {
     await press("2");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
     await settle();
     assert.equal(answerLine(container, "f"), null, "no line names the choice");
     assert.deepEqual(chipTexts(container, "f"), [], "the row draws no chips");
@@ -2215,7 +2231,7 @@ test("a failed answer shows the Ask's refusal words and leaves the row with no c
   withApp(t.signal, { rows: [fourOptionRow] }, async (container, fake) => {
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
     fake.emit(fake.callsTo(paneWatchPath)[0], { transcript: "t1", seq: "1", reset: true, items: [] });
-    fake.failNext.add(sendKeysPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("2");
     await until(t.signal, () => askNote(container) === askRefusedText, "the Ask's refusal");
     await settle();
@@ -2227,8 +2243,8 @@ test("a waiting session row's held permission request answers deny by its reques
   withApp(t.signal, { rows: [waitingSession] }, async (container, fake) => {
     await openPermissionRequest(t.signal, container, fake);
     await press("2");
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "deny" });
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "deny" });
     await settle();
     assert.deepEqual(chipTexts(container, "s1"), [], "the row draws no chips");
     assert.equal(answerLine(container, "s1"), null, "the row draws no answer line");
@@ -2238,7 +2254,7 @@ test("a session row that turns working after an answer draws no chips and no ans
   withApp(t.signal, { rows: [waitingSession] }, async (container, fake) => {
     await openPermissionRequest(t.signal, container, fake);
     await press("2");
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
     await mount(container, { rows: [workingSession], now, clients: fake.clients, seen: fake.seen });
     assert.equal(answerLine(container, "s1"), null, "no answer line");
     assert.deepEqual(chipTexts(container, "s1"), [], "a working row shows no chips");
@@ -2247,7 +2263,7 @@ test("a session row that turns working after an answer draws no chips and no ans
 test("a row that waits on another question after an answer draws no chips for it and no answer line", (t) =>
   withApp(t.signal, { rows: [fourOptionRow] }, async (container, fake) => {
     await press("2");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
     const nextQuestion = JSON.stringify({
       questions: [{ question: "Next?", options: [{ label: "Yes", description: "" }] }],
     });
@@ -2600,8 +2616,8 @@ test("a waiting pane row shows its question's text, never its raw JSON, and a bu
     await act(() => {
       options[1].click();
     });
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-2" });
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
+    assert.deepEqual(keysSent(fake)[0], { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-2" });
   }));
 
 test("a session row's reader draws the question its stream holds, and a button click answers by request id", (t) =>
@@ -2621,8 +2637,8 @@ test("a session row's reader draws the question its stream holds, and a button c
     await act(() => {
       options[0].click();
     });
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "Yes" });
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "Yes" });
   }));
 
 test("a click on the compaction rule shows its summary, and a second click hides it, as o does", (t) =>

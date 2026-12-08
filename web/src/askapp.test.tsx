@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
-import { createClients, createTransport } from "./client";
+import { createTransport } from "./client";
+import { accepting, carried, clientsOver, FakeInbox } from "./fakeinbox";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -14,19 +16,27 @@ import { turn, until as waitUntil } from "./testwait";
 // more.
 const now = 2_000_000_000;
 const day = 86400;
-const answerPath = "/orrery.v1.Control/Answer";
 const notNowPath = "/orrery.v1.Control/NotNow";
 const bringBackPath = "/orrery.v1.Control/BringBack";
 const declinePath = "/orrery.v1.Control/Decline";
 const archivePath = "/orrery.v1.Epics/Archive";
 const epicGetPath = "/orrery.v1.Epics/Get";
 const epicAnswerPath = "/orrery.v1.Epics/Answer";
-const sendKeysPath = "/orrery.v1.Panes/SendKeys";
 const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
 const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
 const refusedWords = "Not answered: the question changed before your answer arrived. This is what it asks now.";
 // The turns a test lets a write it started run to its end before it reads that nothing was sent.
 const flushRounds = 10;
+
+// answersSent are the answers the page sent through Inbox.Send, in order, as the requests they carried.
+function answersSent(fake: FakeServer) {
+  return carried(fake.inbox.messages, "answer");
+}
+
+// keysSent are the keys the page sent through Inbox.Send, in order, as the requests they carried.
+function keysSent(fake: FakeServer) {
+  return carried(fake.inbox.messages, "sendKeys");
+}
 
 // Call is one request the fake server received: its path and its JSON body, and for a stream, the controller that feeds
 // it.
@@ -80,7 +90,10 @@ class FakeServer {
     return new Response(JSON.stringify(reply), { status: 200, headers: { "content-type": "application/json" } });
   };
 
-  readonly clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  // inbox serves the page's Inbox.Send, which carries each answer and key the page sends.
+  readonly inbox = new FakeInbox(accepting);
+
+  readonly clients = clientsOver(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }), this.inbox);
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -297,8 +310,8 @@ test("AskAnswer: a tap on a session's option answers by Control.Answer with its 
     assert.ok(askOf(container) !== null, "the Ask is drawn");
     await click(optionsOf(container)[1]);
     await flush();
-    assert.equal(fake.callsTo(answerPath).length, 1, "the answer was sent");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "No" });
+    assert.equal(answersSent(fake).length, 1, "the answer was sent");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "No" });
   }));
 
 test("AskAnswer: a tap on a pane's option sends its digit with the question hash by Panes.SendKeys", (t) =>
@@ -309,8 +322,8 @@ test("AskAnswer: a tap on a pane's option sends its digit with the question hash
     assert.ok(askOf(container) !== null, "the Ask is drawn");
     await click(optionsOf(container)[1]);
     await flush();
-    assert.equal(fake.callsTo(sendKeysPath).length, 1, "the answer was sent");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
+    assert.equal(keysSent(fake).length, 1, "the answer was sent");
+    assert.deepEqual(keysSent(fake)[0], { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
   }));
 
 // namesOf is the option names the Ask draws, in order.
@@ -336,8 +349,8 @@ test("AskAnswer: a session's option ending (Recommended) draws its words verbati
     assert.equal(recommendedChipsIn(container), 0, "no option draws a recommended chip");
     await click(optionsOf(container)[0]);
     await flush();
-    assert.equal(fake.callsTo(answerPath).length, 1, "the answer was sent");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "Yes (Recommended)" });
+    assert.equal(answersSent(fake).length, 1, "the answer was sent");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "Yes (Recommended)" });
   }));
 
 test("AskAnswer: a pane option ending (Recommended) draws its words verbatim with no chip, and a tap sends its digit", (t) =>
@@ -368,8 +381,8 @@ test("AskAnswer: a pane option ending (Recommended) draws its words verbatim wit
       assert.equal(recommendedChipsIn(container), 0, "no option draws a recommended chip");
       await click(optionsOf(container)[0]);
       await flush();
-      assert.equal(fake.callsTo(sendKeysPath).length, 1, "the answer was sent");
-      assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["1"], expectQuestion: "qh-1" });
+      assert.equal(keysSent(fake).length, 1, "the answer was sent");
+      assert.deepEqual(keysSent(fake)[0], { pane: "a", host: "box", keys: ["1"], expectQuestion: "qh-1" });
     },
   ));
 
@@ -402,7 +415,7 @@ for (const digit of digits) {
       await press(String(digit));
       await flush();
       assert.deepEqual(
-        fake.callsTo(answerPath).map((call) => call.body),
+        answersSent(fake),
         [{ id: "s1", requestId: "req-7", answer: nineOptions[digit - 1] }],
         "the answer with that option was sent once",
       );
@@ -417,7 +430,7 @@ for (const digit of digits) {
       await press(String(digit));
       await flush();
       assert.deepEqual(
-        fake.callsTo(sendKeysPath).map((call) => call.body),
+        keysSent(fake),
         [{ pane: "a", host: "box", keys: [String(digit)], expectQuestion: "qh-1" }],
         "the digit was sent once with the question hash",
       );
@@ -456,8 +469,8 @@ for (const digit of digits) {
       assert.equal(askOf(container), null, "the covered Ask is not on screen");
       await press(String(digit));
       await flush();
-      assert.deepEqual(fake.callsTo(sendKeysPath), [], "no digit is sent to the covered pane");
-      assert.deepEqual(fake.callsTo(answerPath), [], "no answer is sent");
+      assert.deepEqual(keysSent(fake), [], "no digit is sent to the covered pane");
+      assert.deepEqual(answersSent(fake), [], "no answer is sent");
       await click(pageConvo(container, "a"));
       await flush();
       assert.equal(projectPage(container), null, "the page is gone");
@@ -465,7 +478,7 @@ for (const digit of digits) {
       await press(String(digit));
       await flush();
       assert.deepEqual(
-        fake.callsTo(sendKeysPath).map((call) => call.body),
+        keysSent(fake),
         [{ pane: "a", host: "box", keys: [String(digit)], expectQuestion: "qh-1" }],
         "the same digit answers once the page is gone",
       );
@@ -487,15 +500,15 @@ test("AskAnswer: with the inbox collapsed beside a project page, 1 to 9 send no 
       await press(String(digit));
     }
     await flush();
-    assert.deepEqual(fake.callsTo(answerPath), [], "no answer is sent for the covered question");
-    assert.deepEqual(fake.callsTo(sendKeysPath), [], "no digit is sent");
+    assert.deepEqual(answersSent(fake), [], "no answer is sent for the covered question");
+    assert.deepEqual(keysSent(fake), [], "no digit is sent");
     await click(pageConvo(container, "s1"));
     await flush();
     assert.equal(projectPage(container), null, "the page is gone");
     await press("5");
     await flush();
     assert.deepEqual(
-      fake.callsTo(answerPath).map((call) => call.body),
+      answersSent(fake),
       [{ id: "s1", requestId: "req-7", answer: nineOptions[4] }],
       "5 answers once the page is gone",
     );
@@ -546,7 +559,7 @@ test("AskAnswer: with an epic question's Ask in the transcript, key 7 answers th
     await press("7");
     await flush();
     assert.deepEqual(
-      fake.callsTo(answerPath).map((call) => call.body),
+      answersSent(fake),
       [{ id: "s1", requestId: "req-7", answer: "Option 7" }],
       "the conversation's question was answered with option 7",
     );
@@ -562,7 +575,7 @@ test("AskAnswer: a digit past the last option sends nothing", (t) =>
     assert.ok(askOf(container) !== null, "the Ask is drawn");
     await press("3");
     await flush();
-    assert.deepEqual(fake.callsTo(answerPath), []);
+    assert.deepEqual(answersSent(fake), []);
   }));
 
 test("AskAnswer: a press while an answer is in flight sends nothing", (t) =>
@@ -571,7 +584,7 @@ test("AskAnswer: a press while an answer is in flight sends nothing", (t) =>
     fake.emit(fake.callsTo(sessionWatchPath)[0], requestStream);
     await flush();
     assert.ok(askOf(container) !== null, "the Ask is drawn");
-    const release = fake.holdNext(answerPath);
+    const release = fake.inbox.holdNext();
     await click(optionsOf(container)[0]);
     await flush();
     assert.ok(sendingNow(container), "the sending foot is drawn");
@@ -580,7 +593,7 @@ test("AskAnswer: a press while an answer is in flight sends nothing", (t) =>
     await flush();
     release();
     await flush();
-    assert.equal(fake.callsTo(answerPath).length, 1, "only the first press was sent");
+    assert.equal(answersSent(fake).length, 1, "only the first press was sent");
   }));
 
 test("AskAnswer: a refused answer keeps the Ask open with the moved-on words, and its options answer again", (t) =>
@@ -589,7 +602,7 @@ test("AskAnswer: a refused answer keeps the Ask open with the moved-on words, an
     fake.emit(fake.callsTo(sessionWatchPath)[0], requestStream);
     await flush();
     assert.ok(askOf(container) !== null, "the Ask is drawn");
-    fake.refuseNext.set(answerPath, "the question moved on");
+    fake.inbox.refuseNext(new ConnectError("the question moved on", Code.FailedPrecondition));
     await click(optionsOf(container)[0]);
     await flush();
     assert.ok(errorNote(container) !== "", "the refusal's note is drawn");
@@ -598,7 +611,7 @@ test("AskAnswer: a refused answer keeps the Ask open with the moved-on words, an
     assertNone(container.querySelector(".ask .opt.picked"), "no option holds the focus ring");
     await click(optionsOf(container)[0]);
     await flush();
-    assert.equal(fake.callsTo(answerPath).length, 2, "the second answer was sent");
+    assert.equal(answersSent(fake).length, 2, "the second answer was sent");
   }));
 
 test("AskAnswer: the answered line draws only once the stream drops the question", (t) =>
@@ -610,7 +623,7 @@ test("AskAnswer: the answered line draws only once the stream drops the question
     assert.ok(askOf(container) !== null, "the Ask is drawn");
     await click(optionsOf(container)[0]);
     await flush();
-    assert.equal(fake.callsTo(answerPath).length, 1, "the answer was sent");
+    assert.equal(answersSent(fake).length, 1, "the answer was sent");
     await flush();
     assertNone(container.querySelector(".ask.folded"), "the stream still holds the question");
     fake.emit(stream, { transcript: "t1", seq: "2", items: [], state: {} });
@@ -629,7 +642,7 @@ test("AskAnswer: a stream that drops the question before the answer's reply land
     const stream = fake.callsTo(sessionWatchPath)[0];
     fake.emit(stream, requestStream);
     await flush();
-    const release = fake.holdNext(answerPath);
+    const release = fake.inbox.holdNext();
     await click(optionsOf(container)[0]);
     await flush();
     fake.emit(stream, { transcript: "t1", seq: "2", items: [], state: {} });
@@ -650,7 +663,7 @@ test("AskAnswer: a tool line the stream adds after an answer draws after the ans
     assert.ok(askOf(container) !== null, "the Ask is drawn");
     await click(optionsOf(container)[0]);
     await flush();
-    assert.equal(fake.callsTo(answerPath).length, 1, "the answer was sent");
+    assert.equal(answersSent(fake).length, 1, "the answer was sent");
     fake.emit(stream, { transcript: "t1", seq: "2", items: [{ kind: "tool", tool: "Edit", input: "query.go", id: "e1" }], state: {} });
     await flush();
     const drawn = [...(container.querySelector(".reader")?.children ?? [])];

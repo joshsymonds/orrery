@@ -1383,7 +1383,12 @@ export function App({
     const conversation = stream !== null && stream.key === row.key ? stream.conversation : null;
     setAskState(started);
     void actions
-      .answer(clients, row, conversation, choice)
+      .answer(clients, row, conversation, choice, () =>
+        // A queued answer whose receipt fails later draws the refusal, if the Ask still shows its question as sent.
+        setAskState((previous) =>
+          previous.phase === "sent" && previous.key === key ? { ...previous, phase: "error" } : previous,
+        ),
+      )
       .catch(() => false)
       .then((sent) =>
         setAskState((previous) => {
@@ -1582,7 +1587,12 @@ export function App({
     if (interrupting) {
       let cancelled: string[] = [];
       try {
-        cancelled = await actions.interrupt(clients, row);
+        // A queued Escape whose receipt fails later draws the interrupt's line, as a failed Escape draws it.
+        cancelled = await actions.interrupt(clients, row, () =>
+          setEscapeErrors((previous) =>
+            previous.includes(interruptFailedText) ? previous : [...previous, interruptFailedText],
+          ),
+        );
       } catch {
         failures.push(interruptFailedText);
         if (marked) {

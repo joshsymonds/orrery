@@ -1,9 +1,15 @@
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { conversationAsk, type AskTarget } from "./askmodel";
 import type { createClients } from "./client";
 import type { Conversation } from "./conversation";
-import type { PickerRow, StartProposal } from "./gen/orrery/v1/orrery_pb";
+import {
+  AnswerRequestSchema,
+  type PickerRow,
+  type StartProposal,
+  SendKeysRequestSchema,
+} from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 
 export type Clients = ReturnType<typeof createClients>;
@@ -23,15 +29,18 @@ export async function markSeen(clients: Clients, row: Row): Promise<void> {
   }
 }
 
-// answer sends the choice (a digit from 1 to 9) to the row's open question and resolves true. A pane answers by its
-// question hash, so the keys land only while the pane still shows that question. A session answers the open request by
-// its id, with the option at the choice's position. It resolves false, sending nothing, when the choice is not a digit
-// from 1 to 9, when a pane's question offers no option of that number, or when the row has no answerable question.
+// answer sends the choice (a digit from 1 to 9) to the row's open question through the outbox and resolves true once its
+// receipt is delivered, or queued for a host that is not connected. It rejects with the receipt's failure when the receipt
+// fails. A pane answers by its question hash, so the keys land only while the pane still shows that question. A session
+// answers the open request by its id, with the option at the choice's position. later is called if a queued answer's
+// receipt fails afterwards. It resolves false, sending nothing, when the choice is not a digit from 1 to 9, when a pane's
+// question offers no option of that number, or when the row has no answerable question.
 export async function answer(
   clients: Clients,
   row: Row,
   conversation: Conversation | null,
   choice: number,
+  later?: (failure: ConnectError) => void,
 ): Promise<boolean> {
   if (!Number.isInteger(choice) || choice < 1 || choice > lastKeyedOption) {
     return false;
@@ -43,12 +52,18 @@ export async function answer(
     if (row.state !== stateWaiting || row.questionHash === "" || !offered) {
       return false;
     }
-    await clients.panes.sendKeys({
-      pane: row.id,
-      host: row.host,
-      keys: [String(choice)],
-      expectQuestion: row.questionHash,
-    });
+    await clients.outbox.deliver(
+      {
+        case: "sendKeys",
+        value: create(SendKeysRequestSchema, {
+          pane: row.id,
+          host: row.host,
+          keys: [String(choice)],
+          expectQuestion: row.questionHash,
+        }),
+      },
+      { later },
+    );
     return true;
   }
   const request = conversation?.state?.request;
@@ -56,7 +71,13 @@ export async function answer(
   if (request === undefined || option === undefined) {
     return false;
   }
-  await clients.control.answer({ id: row.id, requestId: request.id, answer: option });
+  await clients.outbox.deliver(
+    {
+      case: "answer",
+      value: create(AnswerRequestSchema, { id: row.id, requestId: request.id, answer: option }),
+    },
+    { later },
+  );
   return true;
 }
 
@@ -172,11 +193,21 @@ export async function withdrawQueued(clients: Clients, row: Row, promptId: strin
 }
 
 // interrupt interrupts the row's running turn. For a session it is Control.Interrupt, and it resolves the texts of the
-// queued messages Claude cancelled at the interrupt, in send order. For a pane it sends the Escape key and resolves
-// none.
-export async function interrupt(clients: Clients, row: Row): Promise<string[]> {
+// queued messages Claude cancelled at the interrupt, in send order. For a pane it sends the Escape key through the outbox
+// and resolves none once the receipt is delivered or queued; later is called if a queued key's receipt fails afterwards.
+export async function interrupt(
+  clients: Clients,
+  row: Row,
+  later?: (failure: ConnectError) => void,
+): Promise<string[]> {
   if (row.kind === "pane") {
-    await clients.panes.sendKeys({ pane: row.id, host: row.host, keys: ["Escape"] });
+    await clients.outbox.deliver(
+      {
+        case: "sendKeys",
+        value: create(SendKeysRequestSchema, { pane: row.id, host: row.host, keys: ["Escape"] }),
+      },
+      { later },
+    );
     return [];
   }
   const reply = await clients.control.interrupt({ id: row.id });
