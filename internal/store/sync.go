@@ -18,9 +18,14 @@ const (
 	EventSessionRemoved = "session_removed"
 )
 
-// EventRetention is how long SyncServer keeps events; older events are pruned, except the newest, so the largest
-// seq the log has stored is never lost.
+// EventRetention is how long the store keeps events: Prune deletes older events, except the newest, so the largest seq
+// the log has stored is never lost.
 const EventRetention = 14 * 24 * time.Hour
+
+// pruneBatch is the most rows one write of the prune deletes from events or settled inbox items, and the most stale
+// engine sessions one write of the prune removes with their rows (see prune). Each batch is its own write transaction,
+// so no write holds the writer for more than one batch.
+const pruneBatch = 500
 
 // removedPayload is the fixed payload of a session_removed event.
 const removedPayload = "{}"
@@ -119,84 +124,172 @@ func (s *Store) SyncPane(ctx context.Context, server string, pane Pane, now time
 	})
 }
 
-// SyncServer syncs every pane of one tmux server under host, removes the rows of host on that server whose id is
-// absent from panes, prunes events older than EventRetention, except the newest event, and removes each engine session
-// that has no event at or after the same cutoff, with its unfinished text. A live engine session, as SetEngineLive
-// reports, is kept with its text. The removal appends no event. Rows of other hosts, and of other servers, are kept.
+// SyncServer syncs every pane of one tmux server under host, and removes the rows of host on that server whose id is
+// absent from panes, with one session_removed event each. Rows of other hosts, and of other servers, are kept. It does
+// not prune: Prune does, from the tidy, so a sync writes the rows of its own panes and nothing else.
 func (s *Store) SyncServer(ctx context.Context, host, server string, panes []Pane, now time.Time) error {
-	live := s.engineLiveIDs()
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		present := make(map[string]bool, len(panes))
-		for _, pane := range panes {
-			pane.Host = host
-			if err := syncPane(ctx, queries, server, pane, now); err != nil {
-				return err
-			}
-			present[pane.ID] = true
-		}
-		rows, err := queries.ListServerSessions(ctx, sqlcgen.ListServerSessionsParams{Host: host, Server: server})
-		if err != nil {
-			return fmt.Errorf("list sessions of server %q: %w", server, err)
-		}
-		for _, row := range rows {
-			if present[row.ID] {
-				continue
-			}
-			if err = queries.DeleteSession(ctx, row.ID); err != nil {
-				return fmt.Errorf("delete session %s: %w", row.ID, err)
-			}
-			appendErr := appendEvent(ctx, queries, row.ID, EventSessionRemoved, removedPayload, now)
-			if appendErr != nil {
-				return appendErr
-			}
-		}
-		return pruneRetention(ctx, queries, now, live)
+		return syncServer(ctx, queries, host, server, panes, now)
 	})
 }
 
-// Prune runs the retention prune of SyncServer without a pane sync: it prunes events older than EventRetention, except
-// the newest, and the inbox items settled before the same cutoff, and removes each engine session with no event at or
-// after the cutoff and no live id, with its unfinished text. orreryd calls it on its own timer, since no tmux tidy runs
-// the prune any more.
-func (s *Store) Prune(ctx context.Context, now time.Time) error {
-	live := s.engineLiveIDs()
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		return pruneRetention(ctx, queries, now, live)
-	})
-}
-
-// pruneRetention prunes events older than EventRetention and the inbox items settled before the same cutoff, then
-// removes each engine session with no event at or after the same cutoff and no id in live, with its unfinished text and
-// failure markers. An inbox item that no Result has settled is never pruned.
-func pruneRetention(ctx context.Context, queries *sqlcgen.Queries, now time.Time, live []string) error {
-	cutoff := now.Add(-EventRetention).Unix()
-	if err := queries.PruneEvents(ctx, cutoff); err != nil {
-		return fmt.Errorf("prune events: %w", err)
+// syncServer syncs the rows of host on one tmux server to panes, within the write that queries belongs to. It upserts
+// each pane's row and appends its events, then removes the rows of host on server whose id is absent from panes, with
+// one session_removed event each. It runs no prune. Rows of other hosts, and of other servers, are kept.
+func syncServer(ctx context.Context, queries *sqlcgen.Queries, host, server string, panes []Pane, now time.Time) error {
+	present := make(map[string]bool, len(panes))
+	for _, pane := range panes {
+		pane.Host = host
+		if err := syncPane(ctx, queries, server, pane, now); err != nil {
+			return err
+		}
+		present[pane.ID] = true
 	}
-	if err := queries.PruneSettledInbox(ctx, cutoff); err != nil {
-		return fmt.Errorf("prune settled inbox items: %w", err)
-	}
-	liveJSON, err := json.Marshal(live)
+	rows, err := queries.ListServerSessions(ctx, sqlcgen.ListServerSessionsParams{Host: host, Server: server})
 	if err != nil {
-		return fmt.Errorf("encode live engine sessions: %w", err)
+		return fmt.Errorf("list sessions of server %q: %w", server, err)
 	}
-	// Engine text and failure markers go first: their deletes select engine sessions that the session delete removes.
-	if err = queries.DeleteStaleEngineText(ctx, sqlcgen.DeleteStaleEngineTextParams{
-		Cutoff: cutoff, Live: string(liveJSON),
-	}); err != nil {
-		return fmt.Errorf("delete stale engine text: %w", err)
-	}
-	if err = queries.DeleteStaleEnginePromptFailures(ctx, sqlcgen.DeleteStaleEnginePromptFailuresParams{
-		Cutoff: cutoff, Live: string(liveJSON),
-	}); err != nil {
-		return fmt.Errorf("delete stale engine prompt failures: %w", err)
-	}
-	if err = queries.DeleteStaleEngineSessions(ctx, sqlcgen.DeleteStaleEngineSessionsParams{
-		Cutoff: cutoff, Live: string(liveJSON),
-	}); err != nil {
-		return fmt.Errorf("delete stale engine sessions: %w", err)
+	for _, row := range rows {
+		if present[row.ID] {
+			continue
+		}
+		if err = queries.DeleteSession(ctx, row.ID); err != nil {
+			return fmt.Errorf("delete session %s: %w", row.ID, err)
+		}
+		appendErr := appendEvent(ctx, queries, row.ID, EventSessionRemoved, removedPayload, now)
+		if appendErr != nil {
+			return appendErr
+		}
 	}
 	return nil
+}
+
+// Prune is the retention prune, which orreryd's tidy runs on its timer. It deletes events older than EventRetention,
+// except the newest, and the inbox items settled before the same cutoff. It removes each engine session with no event
+// at or after the cutoff and no live id, with its unfinished text and failure markers. An inbox item that no Result has
+// settled is never pruned. The deletes run in batches of pruneBatch rows (see prune).
+func (s *Store) Prune(ctx context.Context, now time.Time) error {
+	return s.prune(ctx, now, pruneBatch, nil)
+}
+
+// prune is Prune with batch rows to a write. afterCandidates, when set, runs once after the stale engine sessions are
+// read and before any of them is deleted. It is the seam a test uses to change a candidate between its read and its
+// delete (see PruneInBatches).
+//
+// The events are deleted in batches, each batch its own write, until a batch deletes fewer than batch rows; the settled
+// inbox items likewise. The stale engine sessions are read on the read pool first, so a prune that finds none makes no
+// write for them. Each batch of them is then deleted in a write of its own (deleteStaleEngine).
+func (s *Store) prune(ctx context.Context, now time.Time, batch int, afterCandidates func()) error {
+	if batch < 1 {
+		return fmt.Errorf("prune batch of %d rows: must be at least 1", batch)
+	}
+	cutoff := now.Add(-EventRetention).Unix()
+	limit := int64(batch)
+	if err := s.pruneBatches(ctx, limit, func(queries *sqlcgen.Queries) (int64, error) {
+		return queries.PruneEvents(ctx, sqlcgen.PruneEventsParams{Cutoff: cutoff, Batch: limit})
+	}); err != nil {
+		return fmt.Errorf("prune events: %w", err)
+	}
+	if err := s.pruneBatches(ctx, limit, func(queries *sqlcgen.Queries) (int64, error) {
+		return queries.PruneSettledInbox(ctx, sqlcgen.PruneSettledInboxParams{Cutoff: cutoff, Batch: limit})
+	}); err != nil {
+		return fmt.Errorf("prune settled inbox items: %w", err)
+	}
+	return s.pruneStaleEngine(ctx, cutoff, batch, afterCandidates)
+}
+
+// pruneBatches runs del in a write of its own, again and again, until a write deletes fewer than batch rows. A write
+// that fails ends the loop with its error.
+func (s *Store) pruneBatches(ctx context.Context, batch int64, del func(*sqlcgen.Queries) (int64, error)) error {
+	for {
+		var deleted int64
+		if err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+			n, err := del(queries)
+			deleted = n
+			return err
+		}); err != nil {
+			return err
+		}
+		if deleted < batch {
+			return nil
+		}
+	}
+}
+
+// pruneStaleEngine removes each engine session with no event at or after cutoff and no live id, with its engine_text
+// and engine_prompt_failed rows. The candidates are read once, on the read pool, and afterCandidates runs after that
+// read. The candidates are then deleted batch by batch, each batch in its own write (deleteStaleEngine). A prune that
+// finds no candidate makes no write for them.
+func (s *Store) pruneStaleEngine(ctx context.Context, cutoff int64, batch int, afterCandidates func()) error {
+	live, err := s.liveArg()
+	if err != nil {
+		return err
+	}
+	candidates, err := sqlcgen.New(s.read).ListStaleEngineSessionIDs(ctx, sqlcgen.ListStaleEngineSessionIDsParams{
+		Cutoff: cutoff, Live: live,
+	})
+	if err != nil {
+		return fmt.Errorf("list stale engine sessions: %w", err)
+	}
+	if afterCandidates != nil {
+		afterCandidates()
+	}
+	return s.deleteStaleEngineBatches(ctx, cutoff, candidates, batch)
+}
+
+// deleteStaleEngineBatches deletes the candidates batch at a time, each batch in its own write (deleteStaleEngine).
+func (s *Store) deleteStaleEngineBatches(ctx context.Context, cutoff int64, candidates []string, batch int) error {
+	for start := 0; start < len(candidates); start += batch {
+		end := min(start+batch, len(candidates))
+		if err := s.deleteStaleEngine(ctx, cutoff, candidates[start:end]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteStaleEngine deletes the engine sessions ids in one write: the engine_text and engine_prompt_failed rows of each,
+// then its sessions row. Each statement re-checks in its own SQL that the session still has no event at or after cutoff
+// and is not live. The live ids are read for this batch, before its write, so a session that became live after the
+// candidate read is kept, and one that gained an event is kept by the statements' own check.
+func (s *Store) deleteStaleEngine(ctx context.Context, cutoff int64, ids []string) error {
+	idsJSON, err := json.Marshal(ids)
+	if err != nil {
+		return fmt.Errorf("encode stale engine sessions: %w", err)
+	}
+	live, err := s.liveArg()
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		// Engine text and failure markers go first: their deletes select engine sessions that the session delete removes.
+		if err = queries.DeleteStaleEngineText(ctx, sqlcgen.DeleteStaleEngineTextParams{
+			Cutoff: cutoff, Live: live, Ids: string(idsJSON),
+		}); err != nil {
+			return fmt.Errorf("delete stale engine text: %w", err)
+		}
+		if err = queries.DeleteStaleEnginePromptFailures(ctx, sqlcgen.DeleteStaleEnginePromptFailuresParams{
+			Cutoff: cutoff, Live: live, Ids: string(idsJSON),
+		}); err != nil {
+			return fmt.Errorf("delete stale engine prompt failures: %w", err)
+		}
+		if err = queries.DeleteStaleEngineSessions(ctx, sqlcgen.DeleteStaleEngineSessionsParams{
+			Cutoff: cutoff, Live: live, Ids: string(idsJSON),
+		}); err != nil {
+			return fmt.Errorf("delete stale engine sessions: %w", err)
+		}
+		return nil
+	})
+}
+
+// liveArg returns the ids of the live engine sessions, as SetEngineLive gives them, as the JSON array the prune's
+// statements take. It reads them at the call, so each batch sees the sessions live when it runs.
+func (s *Store) liveArg() (string, error) {
+	data, err := json.Marshal(s.engineLiveIDs())
+	if err != nil {
+		return "", fmt.Errorf("encode live engine sessions: %w", err)
+	}
+	return string(data), nil
 }
 
 // syncPane upserts one pane's row and appends its events. A new row appends session_added, then one
@@ -319,7 +412,7 @@ func (s *Store) writeDB(ctx context.Context, fn func(db sqlcgen.DBTX) error) err
 		timer.finish(ctx)
 		return fmt.Errorf("open store connection: %w", err)
 	}
-	done, runErr := runWrite(ctx, conn, fn)
+	done, runErr := runWrite(ctx, conn, s.observer, fn)
 	err = errors.Join(runErr, conn.Close())
 	timer.finish(ctx)
 	if runErr == nil && done.epicEvent {
@@ -348,8 +441,11 @@ type writeDone struct {
 // recordSession); before the commit, the write moves the revision of each of those epics by one (epicMoves.flush), in
 // the same transaction, and reads the sessions those rows name, and the steerer of each epic it moved
 // (epicMoves.flushSessions). It reports what the write did, which is set only when runWrite returns nil.
+//
+// When observer is set, each statement of the write is reported to it before it runs, and the write is reported to its
+// Commit once the flushes ran, before COMMIT (see CallObserver).
 func runWrite(
-	ctx context.Context, conn *sql.Conn, fn func(db sqlcgen.DBTX) error,
+	ctx context.Context, conn *sql.Conn, observer CallObserver, fn func(db sqlcgen.DBTX) error,
 ) (done writeDone, err error) {
 	moves, err := movesOf(conn)
 	if err != nil {
@@ -359,19 +455,29 @@ func runWrite(
 		return writeDone{}, fmt.Errorf("begin store write: %w", err)
 	}
 	moves.arm()
-	statements := &writeConn{conn: conn}
+	statements := &writeConn{conn: conn, observer: observer}
 	defer func() { err = errors.Join(err, statements.close()) }()
 	if err = fn(statements); err != nil {
 		moves.disarm()
-		return writeDone{}, errors.Join(err, rollback(ctx, conn))
+		return writeDone{}, errors.Join(statements.refusal(err), rollback(ctx, conn))
 	}
 	moved, err := moves.flush(ctx, statements)
 	if err != nil {
-		return writeDone{}, errors.Join(err, rollback(ctx, conn))
+		return writeDone{}, errors.Join(statements.refusal(err), rollback(ctx, conn))
 	}
 	session, err := moves.flushSessions(ctx, statements, moved)
 	if err != nil {
-		return writeDone{}, errors.Join(err, rollback(ctx, conn))
+		return writeDone{}, errors.Join(statements.refusal(err), rollback(ctx, conn))
+	}
+	// A refused statement may have returned an error its caller ignored, so the write fails here all the same.
+	if statements.refused != nil {
+		return writeDone{}, errors.Join(statements.refused, rollback(ctx, conn))
+	}
+	if observer != nil {
+		call := Call{Write: true, Queries: statements.queries}
+		if err = observer.Commit(ctx, call); err != nil {
+			return writeDone{}, errors.Join(fmt.Errorf("commit store write refused: %w", err), rollback(ctx, conn))
+		}
 	}
 	if _, err = conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return writeDone{}, errors.Join(fmt.Errorf("commit store write: %w", err), rollback(ctx, conn))
@@ -432,6 +538,43 @@ type writeConn struct {
 	// each once, in the order they first ran. housekeepSeen holds the same marks.
 	housekeep     []housekeepMark
 	housekeepSeen map[housekeepMark]bool
+	// observer is the store's CallObserver, nil when none is set. When it is set, queries holds the names of the
+	// statements that ran in this write, in order, and refused is the error the observer refused a statement with.
+	observer CallObserver
+	queries  []string
+	refused  error
+}
+
+// refusedRowQuery is the query a refused QueryRowContext runs in place of its statement: it returns no row and touches
+// no table, so the write fails with the refusal rather than with a row's error.
+const refusedRowQuery = "SELECT 1 WHERE 0"
+
+// observe reports the statement of query to the observer before it runs, and returns the error the observer refused it
+// with, wrapped. Once a statement is refused every later one is refused too, and the observer is not called again. It
+// does nothing when no observer is set.
+func (w *writeConn) observe(ctx context.Context, query string) error {
+	if w.observer == nil {
+		return nil
+	}
+	if w.refused != nil {
+		return w.refused
+	}
+	name := statementName(query)
+	if err := w.observer.Statement(ctx, name); err != nil {
+		w.refused = fmt.Errorf("store statement %s refused: %w", name, err)
+		return w.refused
+	}
+	w.queries = append(w.queries, name)
+	return nil
+}
+
+// refusal returns the refusal of a statement when the observer refused one, and err otherwise. A caller whose statement
+// was refused gets the refusal in place of the error the statement's caller made of it.
+func (w *writeConn) refusal(err error) error {
+	if w.refused != nil {
+		return w.refused
+	}
+	return err
 }
 
 // writeStatement is a statement a writeConn prepared. The writeConn owns it, and its close closes the statement.
@@ -457,6 +600,9 @@ func (w *writeConn) prepared(ctx context.Context, query string) (writeStatement,
 
 // ExecContext runs query with args as its prepared statement.
 func (w *writeConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if err := w.observe(ctx, query); err != nil {
+		return nil, err
+	}
 	st, err := w.prepared(ctx, query)
 	if err != nil {
 		return nil, err
@@ -488,6 +634,9 @@ func (w *writeConn) recordHousekeep(mark housekeepMark) {
 
 // QueryContext runs query with args as its prepared statement.
 func (w *writeConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if err := w.observe(ctx, query); err != nil {
+		return nil, err
+	}
 	st, err := w.prepared(ctx, query)
 	if err != nil {
 		return nil, err
@@ -500,8 +649,12 @@ func (w *writeConn) QueryContext(ctx context.Context, query string, args ...any)
 }
 
 // QueryRowContext runs query with args as its prepared statement. A query that cannot be prepared runs on the connection
-// unprepared, so its row carries the error.
+// unprepared, so its row carries the error. A query the observer refuses does not run: its row is empty, and the write
+// fails with the refusal (see refusal).
 func (w *writeConn) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if err := w.observe(ctx, query); err != nil {
+		return w.conn.QueryRowContext(ctx, refusedRowQuery)
+	}
 	st, err := w.prepared(ctx, query)
 	if err != nil {
 		return w.conn.QueryRowContext(ctx, query, args...)

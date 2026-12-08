@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -188,79 +189,68 @@ func (k *Keeper) signalTakeLocked(host string) {
 	}
 }
 
-// claimOutcome is what claimItem decides for an item of a host's inbox.
-type claimOutcome int
-
-const (
-	// claimSend means the item is marked taken, and the Take sends it now.
-	claimSend claimOutcome = iota
-	// claimDone means the item needs no send: it is no longer unsettled.
-	claimDone
-	// claimLater means the item waits: its host is behind, or an unsettled cancel names it.
-	claimLater
-)
-
-// claimItem decides whether open sends the item of id now, and marks the item taken when it does. The item is read fresh from the
-// store under k.mu, so the decision and a cancel of the item, which also reads under k.mu, cannot both settle it: a taken item is
-// one a cancel may name, and an untaken one is one a cancel settles, so a claim that finds the item untaken marks it before a
-// cancel can see it.
-func (k *Keeper) claimItem(
-	ctx context.Context,
-	host string,
-	open *take,
-	id int64,
-) (store.InboxItem, claimOutcome, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	items, err := k.cfg.Store.UnsettledWork(ctx, host)
-	if err != nil {
-		return store.InboxItem{}, claimLater, fmt.Errorf("list work of %s: %w", host, err)
-	}
-	item, found := itemOf(items, id)
-	if !found {
-		return store.InboxItem{}, claimDone, nil
-	}
-	named, err := namedByCancel(items, id)
-	if err != nil {
-		return store.InboxItem{}, claimLater, err
-	}
-	if !mayTakeLocked(open, item.Kind) || named {
-		return store.InboxItem{}, claimLater, nil
-	}
-	if item.Taken.IsZero() {
-		if err = k.cfg.Store.MarkTaken(ctx, host, id, k.cfg.Now()); err != nil {
-			return store.InboxItem{}, claimLater, fmt.Errorf("mark work %d of %s taken: %w", id, host, err)
-		}
-	}
-	return item, claimSend, nil
-}
-
 // mayTakeLocked reports whether open may send an item of kind now. An open Take of a behind host sends only update_orrery. The
 // caller holds k.mu.
 func mayTakeLocked(open *take, kind fleetv1.WorkKind) bool {
 	return kind == kindUpdateOrrery || !open.behind
 }
 
-// namedByCancel reports whether a cancel among items names the item of id.
-func namedByCancel(items []store.InboxItem, id int64) (bool, error) {
+// claimQueued claims in one write each unsettled item of host that open may send now and that handled does not hold, and
+// returns the items the write left unsettled, in id order. The host's unsettled items are read once, under k.mu, so the decision
+// to send an item and a cancel of it, which also reads under k.mu, cannot both settle it: the claim marks each item taken before
+// a cancel can see it. An item that an unsettled cancel names waits, as does an item a behind host may not take. An item the
+// write leaves out, because a Result settled it in the meantime, counts as handled, and is added to handled without a send.
+// It claims nothing once open has ended. A cursor write does not wait for mu, so a cursor that Keeper.Cursor replaces before the
+// claim is claimed with its newest body, which the claim reads inside its write and returns for the send; a cursor put after the
+// claim finds its predecessor taken, so it is a new item, which the Take wakes for and sends.
+func (k *Keeper) claimQueued(
+	ctx context.Context,
+	host string,
+	open *take,
+	handled map[int64]bool,
+) ([]store.InboxItem, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if open.ended(ctx) {
+		return nil, nil
+	}
+	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("list work of %s: %w", host, err)
+	}
+	named, err := cancelTargets(items)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
 	for _, item := range items {
-		if item.Kind != kindCancel {
+		if handled[item.ID] || named[item.ID] || !mayTakeLocked(open, item.Kind) {
 			continue
 		}
-		work, err := workOf(item)
-		if err != nil {
-			return false, err
-		}
-		if target, ok := workID(work.GetCancel().GetWork()); ok && target == id {
-			return true, nil
+		ids = append(ids, item.ID)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	claimed, err := k.cfg.Store.ClaimWork(ctx, host, ids, k.cfg.Now())
+	if err != nil {
+		return nil, fmt.Errorf("claim work of %s: %w", host, err)
+	}
+	returned := make(map[int64]bool, len(claimed))
+	for _, item := range claimed {
+		returned[item.ID] = true
+	}
+	for _, id := range ids {
+		if !returned[id] {
+			handled[id] = true
 		}
 	}
-	return false, nil
+	return claimed, nil
 }
 
-// sendQueued sends each unsettled item of host's inbox that handled does not hold, in id order, and adds each item it sends or
-// settles to handled. An item that claimItem leaves for later stays out of handled, so a later pass considers it again. It sends
-// nothing once open has ended.
+// sendQueued claims the unsettled items of host that open may send now, in one write (see claimQueued), and sends each item it
+// claims, in id order, adding each to handled. It sends nothing once open has ended, and an item that is claimed but not sent
+// stays unsettled for the next Take to send, as an item a failed send leaves does.
 func (k *Keeper) sendQueued(
 	ctx context.Context,
 	host string,
@@ -268,31 +258,18 @@ func (k *Keeper) sendQueued(
 	handled map[int64]bool,
 	send func(*fleetv1.TakeResponse) error,
 ) error {
-	items, err := k.unsettled(ctx, host)
+	claimed, err := k.claimQueued(ctx, host, open, handled)
 	if err != nil {
 		return err
 	}
-	for _, item := range items {
-		if handled[item.ID] {
-			continue
-		}
+	for _, item := range claimed {
 		if open.ended(ctx) {
 			return nil
 		}
-		claimed, outcome, claimErr := k.claimItem(ctx, host, open, item.ID)
-		if claimErr != nil {
-			return claimErr
+		if sendErr := sendItem(host, item, send); sendErr != nil {
+			return sendErr
 		}
-		switch outcome {
-		case claimSend:
-			if sendErr := sendItem(host, claimed, send); sendErr != nil {
-				return sendErr
-			}
-			handled[item.ID] = true
-		case claimDone:
-			handled[item.ID] = true
-		case claimLater:
-		}
+		handled[item.ID] = true
 	}
 	return nil
 }
@@ -338,7 +315,8 @@ func (k *Keeper) notify(host string, orphans []orphan) error {
 }
 
 // settle records the Result of one Work of host, which settles the item it names. A Result that names no unsettled item of host
-// is logged and changes nothing. A Result that settles an item no caller waits for is passed on as notify describes.
+// is logged and changes nothing. A Result that settles an item no caller waits for is passed on as notify describes. The Result
+// waits in the queue of Results to settle, and is stored with the others that wait in one write (see settleQueued).
 func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result) error {
 	id, ok := workID(result.GetId())
 	if !ok {
@@ -349,68 +327,132 @@ func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result
 	if err != nil {
 		return fmt.Errorf("marshal result %d of %s: %w", id, host, err)
 	}
-	orphans, err := k.settleResult(ctx, host, id, result, body)
-	if err != nil {
-		return err
+	req := &settleReq{
+		host: host, id: id, result: result, body: body, lead: make(chan struct{}), done: make(chan struct{}),
 	}
-	return k.notify(host, orphans)
+	if settleErr := k.settleQueued(ctx, req); settleErr != nil {
+		return settleErr
+	}
+	return k.notify(host, req.orphans)
 }
 
-// settleResult settles item id of host with result, under k.mu, and hands the Result to the caller that waits on the item. When no
-// caller waits, the item is returned as an orphan. A Result for a canceled item settles the item it cancels too, when that item is
-// still unsettled, since the host answers the cancel and not the item.
-func (k *Keeper) settleResult(
-	ctx context.Context,
-	host string,
-	id int64,
-	result *fleetv1.Result,
-	body []byte,
-) ([]orphan, error) {
+// settleReq is one Result waiting to be settled: the Result of item id of host, marshaled as body, which arrived at at. lead is
+// closed when the write that is running hands the writing of the queue to it, and done is closed once its Result is settled or
+// refused. Once done is closed, orphans holds the items the Result settled that no caller waits for, and err is what the write
+// failed with, if it did.
+type settleReq struct {
+	host    string
+	id      int64
+	result  *fleetv1.Result
+	body    []byte
+	at      time.Time
+	lead    chan struct{}
+	done    chan struct{}
+	orphans []orphan
+	err     error
+}
+
+// settleQueued queues req among the Results waiting to be settled, and returns once req is settled or refused. When no write is
+// running, the caller writes the queue at once, which holds req and each Result queued by then, in one write (see leadSettles).
+// When a write is running, req waits, and the writer hands the writing to the first Result still queued when its write ends, which
+// writes everything queued by then. No timer delays a write. req's arrival time is read under settleMu, in the same critical
+// section that queues req, so a write never begins with req half queued.
+func (k *Keeper) settleQueued(ctx context.Context, req *settleReq) error {
+	k.settleMu.Lock()
+	req.at = k.cfg.Now()
+	k.settleQueue = append(k.settleQueue, req)
+	if !k.settling {
+		k.settling = true
+		k.settleMu.Unlock()
+		k.leadSettles(ctx)
+	} else {
+		k.settleMu.Unlock()
+		select {
+		case <-req.lead:
+			k.leadSettles(ctx)
+		case <-req.done:
+		}
+	}
+	// The write that holds req closes done, so this returns at once.
+	<-req.done
+	return req.err
+}
+
+// leadSettles writes every Result queued so far in one write, and then hands the writing to the first Result still queued, or
+// stops writing when none is. The writer's own Result is queued before it leads, so it is in the batch it writes.
+func (k *Keeper) leadSettles(ctx context.Context) {
+	k.settleMu.Lock()
+	batch := k.settleQueue
+	k.settleQueue = nil
+	k.settleMu.Unlock()
+	k.writeSettles(ctx, batch)
+
+	k.settleMu.Lock()
+	defer k.settleMu.Unlock()
+	if len(k.settleQueue) == 0 {
+		k.settling = false
+		return
+	}
+	close(k.settleQueue[0].lead)
+}
+
+// writeSettles settles the Results of batch in one write under k.mu, and finishes each one (see finishSettleLocked): its
+// waiter is finished, its feed is finished, or its item is returned as an orphan for its caller to notify. A write that fails
+// fails every Result of the batch. Each Result's caller is woken once the write ends, with its own outcome. The write runs on ctx
+// without its cancellation, since it stores the Results of other callers as well.
+func (k *Keeper) writeSettles(ctx context.Context, batch []*settleReq) {
+	ctx = context.WithoutCancel(ctx)
+	settles := make([]store.Settle, 0, len(batch))
+	for _, req := range batch {
+		settles = append(settles, store.Settle{Host: req.host, ID: req.id, Result: req.body, At: req.at})
+	}
 	k.mu.Lock()
-	defer k.mu.Unlock()
-	items, err := k.cfg.Store.UnsettledWork(ctx, host)
-	if err != nil {
-		return nil, fmt.Errorf("list work of %s: %w", host, err)
+	settled, err := k.cfg.Store.SettleWorks(ctx, settles)
+	if err == nil {
+		for i, req := range batch {
+			req.orphans, req.err = k.finishSettleLocked(ctx, req, settled[i])
+		}
 	}
-	item, found := itemOf(items, id)
-	if !found {
-		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", host, "id", id)
+	k.mu.Unlock()
+	for _, req := range batch {
+		if err != nil {
+			req.err = fmt.Errorf("settle work %d of %s: %w", req.id, req.host, err)
+		}
+		close(req.done)
+	}
+}
+
+// finishSettleLocked finishes req after its settle, which settled reports. A Result that settled nothing is logged and changes
+// nothing. A Result that settled its item hands the Result to the caller that waits on the item, or to the feed of its follow,
+// and otherwise returns the item as an orphan. A Result of a cancel also settles the item it names, when that item is still
+// unsettled, since the host answers the cancel and not the item. The caller holds k.mu.
+func (k *Keeper) finishSettleLocked(ctx context.Context, req *settleReq, settled store.Settled) ([]orphan, error) {
+	if !settled.Settled {
+		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", req.host, "id", req.id)
 		return nil, nil
 	}
-	settled, err := k.cfg.Store.SettleWork(ctx, host, id, body, k.cfg.Now())
-	if err != nil {
-		return nil, fmt.Errorf("settle work %d of %s: %w", id, host, err)
-	}
-	if !settled {
-		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", host, "id", id)
+	if waiting := k.waiters[req.id]; waiting != nil {
+		k.finishLocked(req.id, waiting, req.result)
 		return nil, nil
 	}
-	if waiting := k.waiters[id]; waiting != nil {
-		k.finishLocked(id, waiting, result)
+	if k.finishFeedLocked(req.host, req.id, req.result) {
 		return nil, nil
 	}
-	if k.finishFeedLocked(host, id, result) {
-		return nil, nil
-	}
-	orphans := []orphan{{item: item, result: result, undeliver: !result.GetOk() && sendKind(item.Kind)}}
+	item := settled.Item
+	orphans := []orphan{{item: item, result: req.result, undeliver: !req.result.GetOk() && sendKind(item.Kind)}}
 	if item.Kind == kindCancel {
-		target, targetErr := k.cancelTargetLocked(ctx, host, items, item)
-		if targetErr != nil {
-			return nil, targetErr
+		target, err := k.cancelTargetLocked(ctx, req.host, item)
+		if err != nil {
+			return nil, err
 		}
 		orphans = append(orphans, target...)
 	}
 	return orphans, nil
 }
 
-// cancelTargetLocked settles the item that cancel names, when it is among items and so still unsettled, with a canceled Result,
-// and returns it as an orphan. The caller holds k.mu.
-func (k *Keeper) cancelTargetLocked(
-	ctx context.Context,
-	host string,
-	items []store.InboxItem,
-	cancel store.InboxItem,
-) ([]orphan, error) {
+// cancelTargetLocked settles the item that cancel names with a canceled Result, when that item is unsettled, and returns it as an
+// orphan. The item is read by its id. The caller holds k.mu.
+func (k *Keeper) cancelTargetLocked(ctx context.Context, host string, cancel store.InboxItem) ([]orphan, error) {
 	work, err := workOf(cancel)
 	if err != nil {
 		return nil, err
@@ -419,23 +461,14 @@ func (k *Keeper) cancelTargetLocked(
 	if !ok {
 		return nil, nil
 	}
-	item, found := itemOf(items, target)
-	if !found {
+	item, held, err := k.cfg.Store.WorkItem(ctx, host, target)
+	if err != nil {
+		return nil, fmt.Errorf("read work %d of %s: %w", target, host, err)
+	}
+	if !held || !item.Settled.IsZero() {
 		return nil, nil
 	}
 	return k.settleCanceledLocked(ctx, host, item), nil
-}
-
-// unsettled returns host's unsettled inbox items in id order, read under k.mu, so that the waiter of an item queued by a
-// call, a watch or a send is in place before any Take can read the item.
-func (k *Keeper) unsettled(ctx context.Context, host string) ([]store.InboxItem, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	items, err := k.cfg.Store.UnsettledWork(ctx, host)
-	if err != nil {
-		return nil, fmt.Errorf("list work of %s: %w", host, err)
-	}
-	return items, nil
 }
 
 // QueueUpdate queues an UpdateOrrery that installs target on host, running argv on it, in host's inbox. It returns the
