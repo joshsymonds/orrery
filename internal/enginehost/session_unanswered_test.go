@@ -127,7 +127,8 @@ func (r unreachableRig) unansweredManager(t *testing.T, clock *sessionClock, sin
 
 // unansweredWait is an idle engine session on b whose holder withholds its answer once a second controller re-adopts it. Its holder is
 // held by SIGSTOP, and the clock of second is the controller's clock, which starts at since, the start of the wait. The re-adopted
-// session is live while its holder withholds, so its idle deadline is on that clock, and RunIdle runs its idle checks.
+// session is held as waiting while its holder withholds, not live, so it arms no idle deadline of its own; RunIdle runs the idle checks
+// a test hands it (see handIdleCheck).
 type unansweredWait struct {
 	rig    unreachableRig
 	id     string
@@ -138,9 +139,8 @@ type unansweredWait struct {
 	since  time.Time
 }
 
-// unansweredLate is how far the second controller's clock has moved past the wait's start when the wait is reported. The idle deadline the
-// re-adoption arms then falls after the notice's, and a notice armed from the clock's time rather than the wait's Since falls due later
-// than the test checks.
+// unansweredLate is how far the second controller's clock has moved past the wait's start when the wait is reported. A notice armed from
+// the clock's time rather than the wait's Since falls due later than the test checks.
 const unansweredLate = 3 * time.Minute
 
 // startUnansweredWait starts a session on b, lets its turn end, and stops the first controller, so the session is idle and its replay
@@ -207,13 +207,11 @@ func requireNotices(t *testing.T, sink *fakeSink, id string, bodies ...string) {
 	}
 }
 
-// requireWaitingKept fails unless m still holds session id live and waiting since since, no Stop of b is stored for the idle check to
-// have sent, and the holder pid of id still runs.
+// requireWaitingKept fails unless m still holds session id as waiting since since, and not live, no Stop of b is stored for the idle
+// check to have sent, and the holder pid of id still runs.
 func requireWaitingKept(t *testing.T, rig unreachableRig, m *Manager, id string, pid int, since time.Time) {
 	t.Helper()
-	if !slices.Contains(m.Live(), id) {
-		t.Fatalf("session %s is taken out of the live set by the idle check while its holder waits", id)
-	}
+	requireWaiting(t, m, id, false)
 	if wait, _ := m.HolderWait(id); !wait.Waiting || !wait.Since.Equal(since) {
 		t.Fatalf("HolderWait of %s = %+v, want waiting since %v", id, wait, since)
 	}
@@ -223,9 +221,21 @@ func requireWaitingKept(t *testing.T, rig unreachableRig, m *Manager, id string,
 	requireHolderKept(t, rig, id, pid)
 }
 
+// handIdleCheck hands m an idle deadline, as a session's idle timer does at its deadline, so RunIdle runs an idle check, and waits until
+// that check has run. A session that waits for its holder's answer is held, not live, and arms no idle deadline of its own, so the test
+// hands the check the clock's later deadlines would.
+func handIdleCheck(t *testing.T, m *Manager, what string) {
+	t.Helper()
+	checks := idleChecksRun(m)
+	m.idleDeadline()
+	waittest.Until(t, nil, what, func() bool {
+		return idleChecksRun(m) > checks
+	})
+}
+
 // checkUnansweredTold checks that the owner is told once, when the holder has not answered for unansweredAfter from the wait's start, and
-// that no further notice follows for the same wait. The session is live and idle while it waits, so its idle checks run past the notice,
-// and none of them stops it.
+// that no further notice follows for the same wait. The session is idle while it waits, and the idle checks run past the notice and
+// past the idle timeout from the wait's start, and none of them stops it.
 func checkUnansweredTold(t *testing.T) {
 	t.Helper()
 	w := startUnansweredWait(t)
@@ -237,29 +247,21 @@ func checkUnansweredTold(t *testing.T) {
 	w.clock.advance(time.Second)
 	requireNotices(t, w.sink, w.id, unansweredWords(w.id, w.since))
 
-	// The idle deadline of the live session falls after the notice. One span past the notice moves the clock past that deadline, and
-	// a later timer of the clock fires in the same advance. The idle check runs on RunIdle, and the count it leaves is waited for.
+	// One span past the notice moves the clock past the idle timeout from the wait's start, and a later timer of the clock fires in the
+	// same advance. An idle check then runs on RunIdle, and the count it leaves is waited for.
 	laterFired := false
 	w.clock.AfterFunc(unansweredAfter, func() { laterFired = true })
-	checks := idleChecksRun(w.second)
 	w.clock.advance(2 * unansweredAfter)
 	if !laterFired {
 		t.Fatal("the later timer of the clock did not fire in the advance past the notice")
 	}
-	waittest.Until(t, nil, "the idle check of the waiting session", func() bool {
-		return idleChecksRun(w.second) > checks
-	})
-	w.clock.awaitArmed(t, w.clock.Now().Add(defaultIdleAfter))
+	handIdleCheck(t, w.second, "the idle check of the waiting session")
 	requireNotices(t, w.sink, w.id, unansweredWords(w.id, w.since))
 	requireWaitingKept(t, w.rig, w.second, w.id, w.pid, w.since)
 
-	// The idle check re-armed the deadline one idle timeout later, and that check runs too, with no second notice.
-	checks = idleChecksRun(w.second)
+	// One idle timeout later an idle check runs again, with no second notice.
 	w.clock.advance(defaultIdleAfter)
-	waittest.Until(t, nil, "the next idle check of the waiting session", func() bool {
-		return idleChecksRun(w.second) > checks
-	})
-	w.clock.awaitArmed(t, w.clock.Now().Add(defaultIdleAfter))
+	handIdleCheck(t, w.second, "the next idle check of the waiting session")
 	requireNotices(t, w.sink, w.id, unansweredWords(w.id, w.since))
 	requireWaitingKept(t, w.rig, w.second, w.id, w.pid, w.since)
 	if wait, _ := w.second.HolderWait(w.id); !wait.Waiting {
@@ -284,7 +286,7 @@ func checkUnansweredAnsweredFirst(t *testing.T) {
 
 // TestSessionUnansweredTold checks that an engine session whose holder holds its session lock and withholds its answer after a restart
 // tells the owner once, at unansweredAfter from the wait's start, and that a holder that answers first tells the owner nothing. The
-// session is idle, so its replay from is its consumed offset. While it waits it is live, and the idle check leaves it alone.
+// session is idle, so its replay from is its consumed offset. While it waits it is held, not live, and the idle check leaves it alone.
 func TestSessionUnansweredTold(t *testing.T) {
 	t.Parallel()
 	t.Run("idle session told once at ten minutes", func(t *testing.T) {
