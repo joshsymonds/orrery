@@ -105,6 +105,7 @@ class PaneSendAtOnceTest {
                 composeRule.awaitExactlyOne(hasText(REPLY))
                 send(DRAFT)
                 composeRule.awaitExactlyOne(hasText(SENDING))
+                composeRule.awaitUntil { inbox.sent.size == 1 }
 
                 val id = inbox.sent.single().id
                 server.respond(CONVERSATION_PATH, conversation(item("reply", REPLY), item("prompt", DRAFT, message = id)))
