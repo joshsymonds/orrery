@@ -49,6 +49,7 @@ interface StackHandlers {
   onMore?: () => void;
   bringBackRow?: (notice: InAppNotice) => Row | undefined;
   onBringBack?: (row: Row) => Promise<string>;
+  onDrawn?: (notices: InAppNotice[]) => void;
 }
 
 // stackOf is a NoticeStack of notices. Each notice's lead is a bell and its words are its title, and every age is "2m".
@@ -64,6 +65,7 @@ function stackOf(notices: InAppNotice[], handlers: StackHandlers = {}): JSX.Elem
       onBringBack={handlers.onBringBack ?? (() => Promise.resolve(""))}
       onRead={handlers.onRead ?? (() => undefined)}
       onMore={handlers.onMore ?? (() => undefined)}
+      onDrawn={handlers.onDrawn}
     />
   );
 }
@@ -266,6 +268,40 @@ test("NoticeStack: a notice that leaves the list and is shown again under its ke
       drawStack(container, [notice("%1", "one")]);
     });
     assert.deepEqual(rowTitles(container), ["one"], "a notice shown again after it left the list did not show");
+  });
+});
+
+test("NoticeStack: after each commit, onDrawn receives the rows the stack draws, the first three still on it", async (t) => {
+  mockTimers(t, ["setTimeout"]);
+  const drawn: string[][] = [];
+  await withContainer(async (container) => {
+    const four = ["one", "two", "three", "four"].map((title, index) => notice(`%${index + 1}`, title));
+    const onDrawn = (notices: InAppNotice[]) => {
+      drawn.push(notices.map((item) => item.title));
+    };
+    await act(() => {
+      drawStack(container, four, { onDrawn });
+    });
+    assert.deepEqual(drawn[drawn.length - 1], ["one", "two", "three"], "onDrawn did not receive the three rows drawn");
+    await act(() => {
+      clickRowAt(container, 0, "Dismiss");
+    });
+    assert.deepEqual(drawn[drawn.length - 1], ["two", "three", "four"], "onDrawn did not receive the rows left after a Dismiss");
+  });
+});
+
+test("NoticeStack: onDrawn receives a fourth notice once the lifetime moves it into the rows, and none once they all leave", async (t) => {
+  mockTimers(t, ["setTimeout"]);
+  const drawn: string[][] = [];
+  await withContainer(async (container) => {
+    const four = ["one", "two", "three", "four"].map((title, index) => notice(`%${index + 1}`, title));
+    await act(() => {
+      drawStack(container, four, { onDrawn: (notices) => drawn.push(notices.map((item) => item.title)) });
+    });
+    await advance(t, noticeLifetimeMillis);
+    assert.deepEqual(drawn[drawn.length - 1], ["four"], "onDrawn did not receive the fourth notice moved into the rows");
+    await advance(t, noticeLifetimeMillis);
+    assert.deepEqual(drawn[drawn.length - 1], [], "onDrawn received a row after its lifetime ended");
   });
 });
 

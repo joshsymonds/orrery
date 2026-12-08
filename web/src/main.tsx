@@ -225,6 +225,7 @@ export function start(
         alerts={book}
         alertsFailed={alertsFailed}
         onAlertsSeen={onAlertsSeen}
+        seenWindow={win}
         host={host}
         onViewing={onViewing}
         address={address}
