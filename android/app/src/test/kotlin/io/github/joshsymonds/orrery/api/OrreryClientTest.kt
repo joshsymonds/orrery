@@ -3,9 +3,12 @@ package io.github.joshsymonds.orrery.api
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
@@ -23,7 +26,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
@@ -53,6 +55,12 @@ private const val LONG_TIER_MILLIS = 5_000
 private const val TIER_ANSWER_MILLIS = 400L
 
 class OrreryClientTest {
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
+
     /**
      * A client whose tiers keep the app's order (standard, then compose and picker far longer) at scales the tests can
      * wait out: an answer at [TIER_ANSWER_MILLIS] times out the standard tier and is waited for by the others.
@@ -62,6 +70,7 @@ class OrreryClientTest {
         composeReadTimeoutMillis = LONG_TIER_MILLIS,
         pickerReadTimeoutMillis = LONG_TIER_MILLIS,
         standardReadTimeoutMillis = SHORT_TIER_MILLIS,
+        device = device,
     )
 
     private val panesProto = PanesListResponse.newBuilder()
@@ -127,7 +136,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
             server.drop(procedure)
-            val client = OrreryClient(server.baseUrl)
+            val client = OrreryClient(server.baseUrl, device = device)
             client.panes()
 
             assertThrows(NoAnswerException::class.java) {
@@ -495,25 +504,35 @@ class OrreryClientTest {
     @Test
     fun sayPostsExactMessageWithBothHeaders() {
         FakeOrreryServer().use { server ->
-            server.respond(CONTROL_SAY, SayResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
 
-            OrreryClient(server.baseUrl).say("session-1", "echo hi", "prompt-1")
+            OrreryClient(server.baseUrl, device = device).say("session-1", "echo hi", "prompt-1")
 
             val request = server.requests.single()
-            assertConnectRequest(CONTROL_SAY, request)
+            assertConnectRequest(INBOX_SEND, request)
+            val message = inbox.sent.single()
+            assertEquals("prompt-1", message.id)
             assertEquals(
                 SayRequest.newBuilder().setId("session-1").setText("echo hi").setPromptId("prompt-1").build(),
-                SayRequest.parseFrom(request.body),
+                message.say,
             )
         }
     }
 
     @Test
-    fun sayOutlastsTheStandardTimeout() {
+    fun sayAnswerThatOutlastsTheStandardTimeoutIsNoAnswerAsAnyInboxSendIs() {
         FakeOrreryServer().use { server ->
-            server.respond(CONTROL_SAY, SayResponse.getDefaultInstance(), delayMillis = TIER_ANSWER_MILLIS)
+            FakeInbox(server).replySends { message ->
+                val receipt = MessageReceiptProto.newBuilder()
+                    .setId(message.id)
+                    .setState(ReceiptStateProto.RECEIPT_STATE_SENT)
+                    .build()
+                Reply.Message(InboxSendResponse.newBuilder().setReceipt(receipt).build(), TIER_ANSWER_MILLIS)
+            }
 
-            tieredClient(server).say("session-1", "echo hi", "prompt-1")
+            assertThrows(NoAnswerException::class.java) {
+                tieredClient(server).say("session-1", "echo hi", "prompt-1")
+            }
 
             assertEquals(1, server.requests.size)
         }
@@ -522,10 +541,10 @@ class OrreryClientTest {
     @Test
     fun sayResourceExhaustedSurfacesCallExceptionCarryingCode() {
         FakeOrreryServer().use { server ->
-            server.fail(CONTROL_SAY, Code.RESOURCE_EXHAUSTED, "request body over 1 MiB")
+            FakeInbox(server).replySends { Reply.Failure(Code.RESOURCE_EXHAUSTED, "request body over 1 MiB", 0L) }
 
             val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).say("session-1", "echo hi", "prompt-1")
+                OrreryClient(server.baseUrl, device = device).say("session-1", "echo hi", "prompt-1")
             }
 
             assertEquals(Code.RESOURCE_EXHAUSTED, error.code)
@@ -663,7 +682,7 @@ class OrreryClientTest {
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsSay() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(CONTROL_SAY) { it.say("session-1", "echo hi", "prompt-1") }
+        assertDroppedWriteIsNoAnswerAndSentOnce(INBOX_SEND) { it.say("session-1", "echo hi", "prompt-1") }
     }
 
     @Test
@@ -1170,7 +1189,7 @@ class OrreryClientTest {
         const val PUSH_UNREGISTER = "/orrery.v1.Push/Unregister"
         const val PICKER_PROPOSE = "/orrery.v1.Picker/Propose"
         const val CONTROL_START = "/orrery.v1.Control/Start"
-        const val CONTROL_SAY = "/orrery.v1.Control/Say"
+        const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
         const val ANSWERED_ID = "fedcba9876543210fedcba9876543210"
         const val CONTROL_ANSWER = "/orrery.v1.Control/Answer"

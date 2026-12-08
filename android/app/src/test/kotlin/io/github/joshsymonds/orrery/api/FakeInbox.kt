@@ -35,8 +35,12 @@ class FakeInbox(server: FakeOrreryServer) {
     private val acks = CopyOnWriteArrayList<InboxAckRequest>()
     private val reports = CopyOnWriteArrayList<PresenceReportRequest>()
 
-    @Volatile private var receiptFor: (ClientMessage) -> MessageReceiptProto = { message ->
-        MessageReceiptProto.newBuilder().setId(message.id).setState(ReceiptStateProto.RECEIPT_STATE_SENT).build()
+    @Volatile private var reply: (ClientMessage) -> Reply = { message ->
+        val receipt = MessageReceiptProto.newBuilder()
+            .setId(message.id)
+            .setState(ReceiptStateProto.RECEIPT_STATE_SENT)
+            .build()
+        Reply.Message(InboxSendResponse.newBuilder().setReceipt(receipt).build(), 0L)
     }
 
     /** The Devices.Register requests the server has received, in order. */
@@ -72,7 +76,7 @@ class FakeInbox(server: FakeOrreryServer) {
         server.route(INBOX_SEND) { request ->
             val message = InboxSendRequest.parseFrom(request.body).message
             sends.add(message)
-            Reply.Message(InboxSendResponse.newBuilder().setReceipt(receiptFor(message)).build(), 0L)
+            reply(message)
         }
         server.route(INBOX_ACK) { request ->
             acks.add(InboxAckRequest.parseFrom(request.body))
@@ -86,7 +90,15 @@ class FakeInbox(server: FakeOrreryServer) {
 
     /** Answers each Inbox.Send with the receipt [answer] chooses for its message. Unset, a message is answered as sent. */
     fun answerSends(answer: (ClientMessage) -> MessageReceiptProto) {
-        receiptFor = answer
+        reply = { message -> Reply.Message(InboxSendResponse.newBuilder().setReceipt(answer(message)).build(), 0L) }
+    }
+
+    /**
+     * Answers each Inbox.Send with the [Reply] [answer] chooses for its message: a receipt, a Connect error, or
+     * [Reply.Drop], whose connection closes with no answer. Each send is still among [sent], whatever it gets.
+     */
+    fun replySends(answer: (ClientMessage) -> Reply) {
+        reply = answer
     }
 
     /** Pushes an alert raised or changed, at [seq], into the Inbox.Take stream. */

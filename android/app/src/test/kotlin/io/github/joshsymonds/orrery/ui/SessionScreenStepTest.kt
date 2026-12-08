@@ -16,8 +16,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import com.google.protobuf.MessageLite
+import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -33,6 +35,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicBuildTask
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStep
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsNudgeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsNudgeResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsStopRequest
@@ -56,6 +60,7 @@ private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
 private const val INTERRUPT_PATH = "/orrery.v1.Control/Interrupt"
 private const val SAY_PATH = "/orrery.v1.Control/Say"
+private const val INBOX_SEND_PATH = "/orrery.v1.Inbox/Send"
 private const val ANSWER_PATH = "/orrery.v1.Control/Answer"
 private const val CONTROL_STOP_PATH = "/orrery.v1.Control/Stop"
 private val SESSION_CONTROL_PATHS = listOf(INTERRUPT_PATH, SAY_PATH, ANSWER_PATH, CONTROL_STOP_PATH)
@@ -85,8 +90,14 @@ class SessionScreenStepTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
+
     private fun setStepScreen(server: FakeOrreryServer, held: Boolean = false) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         server.respond(EPICS_GET_PATH, stepDetail(held))
         composeRule.setContent {
             MaterialTheme {
@@ -180,11 +191,18 @@ class SessionScreenStepTest {
     private fun countPosts(server: FakeOrreryServer, path: String): Int =
         server.requests.count { it.method == "POST" && it.rawPath == path }
 
-    /** Session control calls the step screen must never make: Say, Answer, Interrupt and Stop on the session. */
+    /**
+     * Session control calls the step screen must never make: Say, as Control.Say or as a say inbox message, and Answer,
+     * Interrupt and Stop on the session.
+     */
     private fun sessionControlPosts(server: FakeOrreryServer): List<String> =
         server.requests
-            .filter { it.method == "POST" && it.rawPath in SESSION_CONTROL_PATHS }
+            .filter { it.method == "POST" && (it.rawPath in SESSION_CONTROL_PATHS || isSayInboxSend(it)) }
             .map { it.rawPath }
+
+    private fun isSayInboxSend(request: RecordedRequest): Boolean =
+        request.rawPath == INBOX_SEND_PATH &&
+            InboxSendRequest.parseFrom(request.body).message.bodyCase == ClientMessage.BodyCase.SAY
 
     private fun setDraft(text: String) {
         composeRule.runOnUiThread { editField().setText(text) }

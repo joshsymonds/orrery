@@ -2052,12 +2052,16 @@ class OrreryClient(
     }
 
     /**
-     * Sends [text] to a headless session as a prompt named [promptId], and waits up to
-     * [composeReadTimeoutMillis] for the answer. Failures are as for [sendComposed].
+     * Sends [text] to a headless session as a Say inbox message whose id is [promptId], the prompt id the session records.
+     * It answers the send's receipt as [sendText] does: true when the answer says it was queued in the host's inbox to
+     * land, not sent now. A failed receipt throws the failure it names, and no answer throws [NoAnswerException]. The
+     * final receipt is not waited for; a caller watches the receipts the message gets after it.
      */
-    fun say(sessionId: String, text: String, promptId: String) {
+    fun say(sessionId: String, text: String, promptId: String): Boolean {
         val request = SayRequest.newBuilder().setId(sessionId).setText(text).setPromptId(promptId).build()
-        call(write = true) { compose.control.say(request, CLIENT_HEADERS) }
+        val receipt = receipts.send(ClientMessageProto.newBuilder().setSay(request).build(), id = promptId)
+        if (receipt.state == ReceiptState.FAILED) throw failure(receipt)
+        return receipt.queued
     }
 
     /**

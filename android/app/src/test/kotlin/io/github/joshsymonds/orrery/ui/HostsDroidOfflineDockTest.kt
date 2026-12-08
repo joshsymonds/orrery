@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
@@ -63,7 +65,6 @@ class HostsDroidOfflineDockTest {
         const val SEND_TEXT = "/orrery.v1.Panes/SendText"
         const val SEND_KEYS = "/orrery.v1.Panes/SendKeys"
         const val SESSION_STREAM = "/orrery.v1.Sessions/WatchConversation"
-        const val SAY = "/orrery.v1.Control/Say"
         const val PANE_ID = "%9"
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
         const val GOAL = "synthetic goal text"
@@ -207,8 +208,14 @@ class HostsDroidOfflineDockTest {
         server.respond(HOST_STATUS, hostStatus())
     }
 
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
+
     private fun setSession(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme {
                 SessionScreen(SESSION_ID, client, clock = { NOW })
@@ -298,7 +305,7 @@ class HostsDroidOfflineDockTest {
     fun aHeadlessSendRefusedUnavailableShowsItsRefusalAndKeepsTheDraft() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            server.fail(SAY, Code.UNAVAILABLE, UNAVAILABLE_MESSAGE)
+            FakeInbox(server).replySends { Reply.Failure(Code.UNAVAILABLE, UNAVAILABLE_MESSAGE, 0L) }
             setSession(server)
 
             composeRule.awaitExactlyOne(hasTestTag("composer"))
