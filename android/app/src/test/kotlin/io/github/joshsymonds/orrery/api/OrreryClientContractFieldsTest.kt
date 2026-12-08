@@ -34,20 +34,12 @@ import org.junit.Test
 class OrreryClientContractFieldsTest {
     private companion object {
         const val DESIGNS_GET = "/orrery.v1.Designs/Get"
-        const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val CONTRACTS_GET = "/orrery.v1.Contracts/Get"
         const val CONTRACTS_ANSWER = "/orrery.v1.Contracts/Answer"
         const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val DESIGN = "example-owner/example-design"
         const val CONTRACT = "example-owner/example-alerts"
         const val FIRST = "example-owner/example-feed"
-    }
-
-    /** The device the design's answers and says are sent from: each is an inbox message, and a message names its device. */
-    private val device: ClientDevice = object : ClientDevice {
-        override val id = "example-device"
-        override val name = "example phone"
-        override fun nextDeviceSeq(): Long = 1L
     }
 
     private val contractProto: Contract = Contract.newBuilder().setId(CONTRACT).setState("proposed").setVersion(2L).build()
@@ -280,7 +272,7 @@ class OrreryClientContractFieldsTest {
                 .setWords("what does the office do today?")
                 .setPlace("phone")
             val inbox = FakeInbox(server)
-            inbox.answerSendsDelivered()
+            inbox.answerSends { message -> deliveredReceipt(message.id) }
             server.respond(DESIGNS_GET, DesignsGetResponse.newBuilder().setDesign(Design.newBuilder().setId(DESIGN)).addLog(line.build()).build())
 
             val result = OrreryClient(server.baseUrl, device = device).sayInDesignQuestion(DESIGN, 3L, "what does the office do today?", "phone")
@@ -312,7 +304,7 @@ class OrreryClientContractFieldsTest {
     fun aSayOnASettledQuestionAnswersRefusedWithTheServersReason() {
         for (code in listOf(Code.FAILED_PRECONDITION, Code.INVALID_ARGUMENT, Code.PERMISSION_DENIED, Code.NOT_FOUND)) {
             FakeOrreryServer().use { server ->
-                FakeInbox(server).answerSendsFailed(code, "Q3 is settled")
+                FakeInbox(server).answerSends { message -> failedReceipt(message.id, code, "Q3 is settled") }
 
                 val result = OrreryClient(server.baseUrl, device = device).sayInDesignQuestion(DESIGN, 3L, "why?", "design")
 
@@ -325,7 +317,7 @@ class OrreryClientContractFieldsTest {
     fun anAnswerSendsThePlaceItWasGivenAndNoneWhenUnsaid() {
         FakeOrreryServer().use { server ->
             val inbox = FakeInbox(server)
-            inbox.answerSendsDelivered()
+            inbox.answerSends { message -> deliveredReceipt(message.id) }
             val answered = DesignQuestion.newBuilder().setId(4L).setAnswer("mail")
             server.respond(
                 DESIGNS_GET,
@@ -348,25 +340,6 @@ class OrreryClientContractFieldsTest {
             server.respond(CONTRACTS_GET, contractGet(version(body)))
 
             assertNull(OrreryClient(server.baseUrl).contract(CONTRACT)!!.versions.single().contract.premises.single().survives)
-        }
-    }
-
-    /** Answers each Inbox.Send as delivered, so a design's answer or say has its final receipt when the send returns. */
-    private fun FakeInbox.answerSendsDelivered() {
-        answerSends { message ->
-            MessageReceiptProto.newBuilder().setId(message.id).setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED).build()
-        }
-    }
-
-    /** Answers each Inbox.Send as failed with [code] and [reason], as a failed message's receipt names them. */
-    private fun FakeInbox.answerSendsFailed(code: Code, reason: String) {
-        answerSends { message ->
-            MessageReceiptProto.newBuilder()
-                .setId(message.id)
-                .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
-                .setCode(code.codeName)
-                .setReason(reason)
-                .build()
         }
     }
 }
