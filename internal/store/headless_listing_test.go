@@ -180,6 +180,9 @@ func TestHeadlessColumnsListingKeepsColumnsAfterEventPrune(t *testing.T) {
 	if err := s.SyncServer(context.Background(), "", "-L a", nil, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
+	if err := s.Prune(context.Background(), now); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
 	if n := eventsAt(t, s, id, t0.Unix()); n != 0 {
 		t.Fatalf("session %s has %d events at t0 after the prune, want 0", id, n)
 	}

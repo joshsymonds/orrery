@@ -186,7 +186,7 @@ func TestFleetWorkDurableStartResultAfterRestart(t *testing.T) {
 }
 
 // TestFleetWorkDurableStartPrunesWithEvents checks that a row a start cancels is pruned with the events once it is older than
-// EventRetention: the sync prune that a heartbeat runs deletes the settled row, and the store no longer holds it.
+// EventRetention: the prune that the tidy runs deletes the settled row, and the store no longer holds it.
 func TestFleetWorkDurableStartPrunesWithEvents(t *testing.T) {
 	t.Parallel()
 	rig := newDurableRig(t)
@@ -205,10 +205,12 @@ func TestFleetWorkDurableStartPrunesWithEvents(t *testing.T) {
 		t.Fatalf("before the prune the item has %d rows, want 1", rows)
 	}
 
-	// The cancel was settled now, so a heartbeat EventRetention and an hour later prunes it. The heartbeat lists a pane, so the
-	// sync that prunes runs.
+	// The cancel was settled now, so the tidy's prune, EventRetention and an hour later, deletes it. A heartbeat's sync runs no
+	// prune, so the test runs the prune the tidy runs on its timer.
 	rig.clock.advance(store.EventRetention + time.Hour)
-	reportFrom(t, second, heartbeatReport(hostPane("-L orrery", "%1", "pane-1", "idle")))
+	if err := rig.store.Prune(t.Context(), rig.clock.Now()); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
 	if rows := inboxRowCount(t, rig.path, id); rows != 0 {
 		t.Fatalf("after the prune the item has %d rows, want none: a settled row older than EventRetention is pruned",
 			rows)

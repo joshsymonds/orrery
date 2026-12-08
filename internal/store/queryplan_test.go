@@ -91,7 +91,8 @@ func TestReaderQueryPlans(t *testing.T) {
 		"PinsSnapshot": {
 			"ListAccountPins", "GetAccountDefault", "ListConversationDirs",
 		},
-		"Close": {},
+		"ClientMessagePrompts": {"GetClientMessage"},
+		"Close":                {},
 	}
 	checkReaderMethodsListed(t, readerQueries)
 

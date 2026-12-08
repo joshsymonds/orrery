@@ -43,10 +43,11 @@ func passStep(unit string, attempt, rerun int64) string {
 	return StepID(passEpic, 1, unit, attempt, rerun, 0, 0)
 }
 
-// passRunID returns the derived id of the evidence run of phase for attempt of task 1 of passEpic, at its first
-// rerun.
-func passRunID(phase string, attempt int64) string {
-	return RunID(passEpic, 1, phase, attempt, 0)
+// runID returns the derived id of the evidence run of phase for attempt and rerun of task 1 of passEpic, held to the
+// item a run of the task in phase is held to as the store holds the task now (RunID).
+func (f *passFixture) runID(phase string, attempt, rerun int64) string {
+	f.t.Helper()
+	return RunID(passEpic, f.task(), phase, attempt, rerun)
 }
 
 // passSteps is a Steps that records each start and answers Status from the rows a test sets. Start returns err when
@@ -105,8 +106,9 @@ type passRun struct {
 }
 
 // passEvidence is an Evidence that records each run it is asked to start and returns err when it is set. A run it
-// starts is stored in the store capturing, as the engine stores it. onRun, when it is set, is called after each start.
-// It keeps no stderr log.
+// starts is stored in the store capturing, as the engine stores it. A run already stored under the id is returned as it
+// is and nothing starts, as enginehost.Evidence.RunTask does. onRun, when it is set, is called after each start. It
+// keeps no stderr log.
 type passEvidence struct {
 	store *store.Store
 	runs  []passRun
@@ -120,6 +122,13 @@ func (f *passEvidence) RunTask(
 	f.runs = append(f.runs, passRun{id: id, epic: epic, seq: seq, revision: revision, phase: phase, retried: retried})
 	if f.err != nil {
 		return store.EvidenceRun{}, f.err
+	}
+	stored, err := f.store.EvidenceRun(ctx, id)
+	if err == nil {
+		return stored, nil
+	}
+	if !errors.Is(err, store.ErrNoEvidenceRun) {
+		return store.EvidenceRun{}, err
 	}
 	spec, err := taskItem(ctx, f.store, epic, seq, phase)
 	if err != nil {
@@ -279,7 +288,7 @@ func newVerifyingFixture(t *testing.T) *passFixture {
 		}},
 	}
 	to := store.TaskBuild{
-		Stage: StageVerify, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: passRunID(StageGreen, 1),
+		Stage: StageVerify, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: f.runID(StageGreen, 1, 0),
 	}
 	if err := f.store.AddTaskReview(f.ctx, passEpic, 1, f.task().Build, to, review); err != nil {
 		t.Fatalf("AddTaskReview: %v", err)
@@ -321,7 +330,7 @@ func (f *passFixture) setBuild(build store.TaskBuild) {
 func (f *passFixture) setGreen(attempt int64, verdict string) {
 	f.t.Helper()
 	f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: attempt, Revision: f.base})
-	f.addRun(passRunID(StageGreen, attempt), evidence.PhaseGreen, f.base, 0, verdict)
+	f.addRun(f.runID(StageGreen, attempt, 0), evidence.PhaseGreen, f.base, 0, verdict)
 }
 
 // setStep stores the row of the step id, ended with end and kept result, keeping the workspace its start recorded.
@@ -439,7 +448,7 @@ func (f *passFixture) expectGreenAt(revision string) {
 	if build.Stage != StageGreen || build.Revision != revision {
 		f.t.Errorf("build stage %q revision %s, want green at %s", build.Stage, build.Revision, revision)
 	}
-	want := passRun{id: passRunID(StageGreen, 1), epic: passEpic, seq: 1, revision: revision, phase: StageGreen}
+	want := passRun{id: f.runID(StageGreen, 1, 0), epic: passEpic, seq: 1, revision: revision, phase: StageGreen}
 	if got := f.lastRun(); got != want {
 		f.t.Errorf("last evidence run = %+v, want %+v", got, want)
 	}
@@ -558,7 +567,7 @@ func TestPassStartsRedAtBaseUnderRunID(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
-	want := passRun{id: passRunID(StageRed, 0), epic: passEpic, seq: 1, revision: f.base, phase: StageRed}
+	want := passRun{id: f.runID(StageRed, 0, 0), epic: passEpic, seq: 1, revision: f.base, phase: StageRed}
 	if got := f.evidence.runs; !slices.Equal(got, []passRun{want}) {
 		t.Fatalf("RunTask calls = %+v, want [%+v]", got, want)
 	}
@@ -840,7 +849,7 @@ func TestPassGreenPassedStartsReviewGate(t *testing.T) {
 		t.Errorf("review start ID %s, ReadOnly %t, AgentGate %+v, want the review gate read-only under its id",
 			start.ID, start.ReadOnly, start.AgentGate)
 	}
-	if build := f.task().Build; build.Stage != StageReview || build.GreenRun != passRunID(StageGreen, 1) {
+	if build := f.task().Build; build.Stage != StageReview || build.GreenRun != f.runID(StageGreen, 1, 0) {
 		t.Errorf("build = %+v, want review with the green run kept", build)
 	}
 }
@@ -932,7 +941,7 @@ func TestPassFailedReviewFindingStartsVerifier(t *testing.T) {
 	f.pass()
 	f.setGreen(1, evidence.VerdictHolds)
 	f.setBuild(store.TaskBuild{
-		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: passRunID(StageGreen, 1),
+		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: f.runID(StageGreen, 1, 0),
 	})
 	f.setStep(passStep(StageReview, 1, 0), "gate_failed", passFailedReview)
 	f.pass()

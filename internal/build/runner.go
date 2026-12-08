@@ -240,9 +240,10 @@ func (r *Runner) park(ctx context.Context, epic, reason string) error {
 // view returns the View of task, which is open in epic, with the epic's branch at tip and the epic's candidate. It
 // reads the evidence run or step of the task's current unit by its derived id, and the reproduction check of a test
 // item's green unit. The run is kept only while its spec is current with the item a run of the unit's phase is held to
-// (store.EpicTask.RunItem), the item the engine started it under, so a run whose item has changed since reads missing.
-// It also reads the runs of a red or green unit at its earlier reruns (readEarlier), so Decide can tell a run that
-// exited store.EnvironmentExit the same way as an earlier one. For an ended implementer step it reads the HEAD of the
+// (store.EpicTask.RunItem), the item the engine started it under. That item is part of the run's derived id (RunID), so
+// once it changes the unit's id names another run, and the run started under the earlier item is not read. It also
+// reads the runs of a red or green unit at its earlier reruns (readEarlier), so Decide can tell a run that exited
+// store.EnvironmentExit the same way as an earlier one. For an ended implementer step it reads the HEAD of the
 // workspace the step's row records, which is the worktree the step ran in whatever path that has, and when the step's
 // refs snapshot is set, the ref moves since it. It reads what a request needs as readRequest gives, and the Runner's
 // clock as the view's Now.
@@ -278,7 +279,7 @@ func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTa
 // item's green unit with the judge steps of a reproduction that exited 0 without timing out, and the runs of the unit
 // at its earlier reruns (readEarlier).
 func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
-	runID, stepID := unitIDs(unitScope(epic.ID, task), task.Seq, task.Build)
+	runID, stepID := unitIDs(unitScope(epic.ID, task), task, task.Build)
 	if runID != "" {
 		run, ok, err := r.evidenceRun(ctx, runID)
 		if err != nil {
@@ -427,16 +428,18 @@ func noVerify(epic store.EpicRow, task store.EpicTask) bool {
 	return pos >= 0 && pos < int64(len(stage)) && !stage[pos].Verify
 }
 
-// unitIDs returns the derived ids of the evidence run and of the step of the unit build is on, in scope, the unit scope
-// of the task (unitScope). A red or green unit has a run and no step, a review, verify or design unit a step and no
-// run, and an implement unit a step. An orchestrate unit's step counts the decisions made on the task where a review
-// step has its gate position. A unit a build is not on has neither, so both ids are empty.
-func unitIDs(scope string, seq int64, build store.TaskBuild) (string, string) {
+// unitIDs returns the derived ids of the evidence run and of the step of the unit build is on, of task in scope, the
+// unit scope of the task (unitScope). A red or green unit has a run and no step, a review, verify or design unit a step
+// and no run, and an implement unit a step. A run's id is held to the item its phase is held to (RunID). An orchestrate
+// unit's step counts the decisions made on the task where a review step has its gate position. A unit a build is not on
+// has neither, so both ids are empty.
+func unitIDs(scope string, task store.EpicTask, build store.TaskBuild) (string, string) {
+	seq := task.Seq
 	switch build.Stage {
 	case StageRed:
-		return RunID(scope, seq, StageRed, build.Attempt, build.Rerun), ""
+		return RunID(scope, task, StageRed, build.Attempt, build.Rerun), ""
 	case StageGreen:
-		return RunID(scope, seq, StageGreen, build.Attempt, build.Rerun), ""
+		return RunID(scope, task, StageGreen, build.Attempt, build.Rerun), ""
 	case StageImplement:
 		return "", StepID(scope, seq, StageImplement, build.Attempt, build.Rerun, 0, 0)
 	case StageOrchestrate:
@@ -481,7 +484,7 @@ func (r *Runner) reproOf(ctx context.Context, epic store.EpicRow, task store.Epi
 	if task.Build.Stage != StageGreen || task.Evidence.Kind != evidence.KindTest {
 		return store.NodeCheck{}, false, nil
 	}
-	return r.nodeCheck(ctx, RunID(unitScope(epic.ID, task), task.Seq, unitRepro, task.Build.Attempt, task.Build.Rerun))
+	return r.nodeCheck(ctx, RunID(unitScope(epic.ID, task), task, unitRepro, task.Build.Attempt, task.Build.Rerun))
 }
 
 // nodeCheck returns the stored node check with id, and false with no error when no check has that id.
@@ -536,7 +539,7 @@ func (r *Runner) earlierRepros(
 	scope := unitScope(epic.ID, task)
 	var repros []store.NodeCheck
 	for rerun := range build.Rerun {
-		check, found, err := r.nodeCheck(ctx, RunID(scope, task.Seq, unitRepro, build.Attempt, rerun))
+		check, found, err := r.nodeCheck(ctx, RunID(scope, task, unitRepro, build.Attempt, rerun))
 		if err != nil {
 			return nil, err
 		}
@@ -559,7 +562,7 @@ func (r *Runner) earlierRuns(
 	scope := unitScope(epic.ID, task)
 	var runs []store.EvidenceRun
 	for rerun := range build.Rerun {
-		runID, _ := unitIDs(scope, task.Seq, store.TaskBuild{Stage: build.Stage, Attempt: build.Attempt, Rerun: rerun})
+		runID, _ := unitIDs(scope, task, store.TaskBuild{Stage: build.Stage, Attempt: build.Attempt, Rerun: rerun})
 		run, ok, err := r.evidenceRun(ctx, runID)
 		if err != nil {
 			return nil, err

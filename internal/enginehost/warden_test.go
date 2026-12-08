@@ -30,16 +30,37 @@ func wardenTestQueue() []string {
 }
 
 // wardenFakeBroker is the broker of the warden tests: a host's running and waiting requests, the queue in order, the
-// checks the warden asks for, and the rulings and looks it is asked for. Reorder moves the waiting requests as the
-// broker does. A refuse set makes StopRun and LookAgain fail with it, recording nothing.
+// host's last sample, the checks the warden asks for, and the rulings and looks it is asked for. Reorder moves the
+// waiting requests as the broker does. A refuse set makes StopRun, LookAgain and AdmitUnread fail with it, recording
+// nothing.
 type wardenFakeBroker struct {
 	mu      sync.Mutex
 	running []grants.BoardRun
 	waiting []grants.BoardWait
+	sample  grants.HostSample
 	checks  []time.Duration
 	stops   []grants.RunStop
 	looks   []wardenLookAgain
+	admits  []grants.UnreadAdmit
 	refuse  error
+}
+
+// AdmitUnread records the admit ruling it is given and returns nil, or the refusal set.
+func (b *wardenFakeBroker) AdmitUnread(ruling grants.UnreadAdmit) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.refuse != nil {
+		return b.refuse
+	}
+	b.admits = append(b.admits, ruling)
+	return nil
+}
+
+// admitted returns the admit rulings the broker was given, in order.
+func (b *wardenFakeBroker) admitted() []grants.UnreadAdmit {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.admits)
 }
 
 // wardenLookAgain is one LookAgain the warden's broker was asked for: the grant it names and the delay.
@@ -90,6 +111,7 @@ func (b *wardenFakeBroker) Board(host string) grants.Board {
 	defer b.mu.Unlock()
 	return grants.Board{
 		Host: host, At: wardenTestTime(), Running: slices.Clone(b.running), Waiting: slices.Clone(b.waiting),
+		Sample: b.sample,
 	}
 }
 
@@ -220,9 +242,8 @@ func (o *wardenFakeOwner) told() []wardenTell {
 	return slices.Clone(o.tells)
 }
 
-// wardenFakeStore is the store of the warden tests: each epic is in a repository at a stored base, on the host
-// epic-box, and holds no open step. It records the command runs it is asked for, and returns the history seeded for
-// each command key, newest first, up to the limit asked.
+// wardenFakeStore is the store of the warden tests: it holds no open step. It records the command runs it is asked for,
+// and returns the history seeded for each command key, newest first, up to the limit asked.
 type wardenFakeStore struct {
 	mu       sync.Mutex
 	commands []wardenCommandRuns
@@ -241,16 +262,6 @@ type wardenCommandRuns struct {
 	repository string
 	commandKey string
 	limit      int
-}
-
-// Epic returns the row of epic id.
-func (*wardenFakeStore) Epic(_ context.Context, id string) (store.EpicRow, error) {
-	return store.EpicRow{ID: id, Repository: "/repos/" + id, Base: "base-1", StoredBase: "stored-1"}, nil
-}
-
-// EpicHost returns the host every test epic is stored on.
-func (*wardenFakeStore) EpicHost(context.Context, string) (string, error) {
-	return "epic-box", nil
 }
 
 // OpenSteps returns no open step.
@@ -306,7 +317,8 @@ func (t *wardenFakeTasks) handed() []ExceptionalRun {
 }
 
 // wardenFakeSteps is the steps of the warden tests. A started step ends with the row queued for it, or with the row the
-// test ends it with, and a subscription is offered its row whenever the step ends.
+// test ends it with, and a subscription is offered its row whenever the step ends. A start on a host in refused is
+// refused with that host's error, as a host that takes no work refuses one, and is not recorded.
 type wardenFakeSteps struct {
 	mu      sync.Mutex
 	started []StepStart
@@ -314,12 +326,14 @@ type wardenFakeSteps struct {
 	ends    map[string]store.StepRow
 	subs    map[string]*StepSubscription
 	starts  chan string
+	refused map[string]error
 }
 
 // newWardenFakeSteps returns steps with none started.
 func newWardenFakeSteps() *wardenFakeSteps {
 	return &wardenFakeSteps{
 		ends: map[string]store.StepRow{}, subs: map[string]*StepSubscription{}, starts: make(chan string, 16),
+		refused: map[string]error{},
 	}
 }
 
@@ -327,6 +341,10 @@ func newWardenFakeSteps() *wardenFakeSteps {
 // sent on starts.
 func (s *wardenFakeSteps) Start(_ context.Context, start StepStart) (string, error) {
 	s.mu.Lock()
+	if err, refused := s.refused[start.Host]; refused {
+		s.mu.Unlock()
+		return "", err
+	}
 	s.started = append(s.started, start)
 	id := fmt.Sprintf("step-%d", len(s.started))
 	if len(s.queued) > 0 {
@@ -439,15 +457,23 @@ func newWardenTest(t *testing.T) (*Warden, *wardenTestFakes) {
 		HostLoad: func(context.Context, string) (node.Load, error) {
 			return node.Load{LoadPercent: 150, MemoryPercent: 50}, nil
 		},
-		Getenv: wardenTestGetenv(t),
-		Now:    wardenTestTime,
-		After:  func(time.Duration) <-chan time.Time { return make(chan time.Time) },
-		Tasks:  f.tasks,
-		Live:   f.live,
-		Hosts:  hostexec.Map{"box": hostexec.NewLocal(), "other": hostexec.NewLocal()},
+		Getenv:     wardenTestGetenv(t),
+		Now:        wardenTestTime,
+		After:      func(time.Duration) <-chan time.Time { return make(chan time.Time) },
+		Tasks:      f.tasks,
+		Live:       f.live,
+		Hosts:      hostexec.Map{"box": hostexec.NewLocal(), "other": hostexec.NewLocal()},
+		Controller: wardenTestController,
+		Home:       func(context.Context) (string, error) { return wardenTestHome, nil },
 	})
 	return w, f
 }
+
+// The warden tests' controller, the host every warden step runs on, and the warden's home there.
+const (
+	wardenTestController = "controller"
+	wardenTestHome       = "/state/orrery/warden"
+)
 
 // wardenTestGetenv writes a role file that names the warden's agent, in a fresh XDG_CONFIG_HOME, and returns the getenv
 // that names it.
@@ -511,18 +537,18 @@ func expectWardenStart(t *testing.T, steps *wardenFakeSteps, want string) {
 	}
 }
 
-// checkWardenStart checks the step a wake starts: it is a read-only step on the epic's host, in the epic's repository
-// at its stored base, labeled with the host and with no epic, and it is judged by its return check and its schema
-// alone. Its prompt holds the board and the wake, and its return check accepts result.
+// checkWardenStart checks the step a wake starts: it is a read-only step on the controller, in the warden's home at its
+// HEAD, labeled with the host it judges and with no epic, and it is judged by its return check and its schema alone.
+// Its prompt holds the board and the wake, and its return check accepts result.
 func checkWardenStart(t *testing.T, start StepStart, result string) {
 	t.Helper()
-	if !start.ReadOnly || start.Task != "warden:box" || start.Epic != "" || start.Host != "epic-box" {
-		t.Errorf("step runs as read-only %v, task %q, epic %q, host %q; want read-only, warden:box, no epic, epic-box",
-			start.ReadOnly, start.Task, start.Epic, start.Host)
+	if !start.ReadOnly || start.Task != "warden:box" || start.Epic != "" || start.Host != wardenTestController {
+		t.Errorf("step runs as read-only %v, task %q, epic %q, host %q; want read-only, warden:box, no epic, %s",
+			start.ReadOnly, start.Task, start.Epic, start.Host, wardenTestController)
 	}
-	if start.Workspace != "/repos/epic-a" || start.Revision != "stored-1" || start.Agent != "warden-agent" {
-		t.Errorf("step runs in %q at %q as agent %q; want /repos/epic-a at stored-1 as warden-agent",
-			start.Workspace, start.Revision, start.Agent)
+	if start.Workspace != wardenTestHome || start.Revision != "" || start.Agent != "warden-agent" {
+		t.Errorf("step runs in %q at %q as agent %q; want %s at HEAD as warden-agent",
+			start.Workspace, start.Revision, start.Agent, wardenTestHome)
 	}
 	if !start.Unjudged || start.ReturnCheck == nil {
 		t.Fatalf("step unjudged %v, return check set %v; want unjudged with a return check",
@@ -545,7 +571,7 @@ func checkWardenStart(t *testing.T, start StepStart, result string) {
 // gatherer, is checked by TestWardenChoiceCarriedOutCancelCapture. Ask sends the named epic's gatherer the briefs and
 // the question. Wait keeps the queue, and a choice may name the warden's next check. Tell gives the owner one notice
 // with the warden's words and the board. Each row also checks that its step is started as a read-only step on the
-// epic's host, and that its return passes the step's check and schema.
+// controller, and that its return passes the step's check and schema.
 func TestWardenChoiceCarriedOut(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

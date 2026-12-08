@@ -241,7 +241,16 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 	verify := store.TaskBuild{Stage: StageVerify, Base: decideBranch, Attempt: 1, Revision: "rev", GreenRun: "green"}
 	design := store.TaskBuild{Stage: StageDesign, Base: decideBranch, Attempt: 1, Revision: "rev"}
 	green := store.TaskBuild{Stage: StageGreen, Base: decideBranch, Attempt: 1, Revision: "rev", RedRun: "red-run"}
-	repro := &store.NodeCheck{ID: RunID(decideEpic, 3, unitRepro, 1, 0), State: store.NodeEnded}
+	repro := &store.NodeCheck{
+		ID: RunID(
+			decideEpic,
+			store.EpicTask{Seq: 3, Evidence: evidence.Item{Kind: evidence.KindTest}},
+			unitRepro,
+			1,
+			0,
+		),
+		State: store.NodeEnded,
+	}
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "an implementer whose gate's grant ended reruns free",
@@ -417,7 +426,7 @@ func TestPassStartErrorRerunsFreeAfterItsWait(t *testing.T) {
 	f.evidence.err = nil
 	clock.at = clock.at.Add(time.Second)
 	f.pass()
-	if got, want := f.lastRun().id, RunID(passEpic, 1, StageRed, 0, 1); got != want {
+	if got, want := f.lastRun().id, f.runID(StageRed, 0, 1); got != want {
 		t.Errorf("rerun's run %s, want %s", got, want)
 	}
 	expectNoClimb(f, 0)

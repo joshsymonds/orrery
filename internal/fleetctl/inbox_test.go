@@ -268,9 +268,10 @@ func TestHostTakesReconnectGetsUnsettledAgain(t *testing.T) {
 	if want := []string{first, second}; !reflect.DeepEqual(idsOf(items), want) {
 		t.Fatalf("after failed send, unsettled = %v, want %v", idsOf(items), want)
 	}
-	if !items[0].Taken.Equal(inboxNow()) || !items[1].Taken.IsZero() {
-		t.Fatalf("after failed send, taken = %v, %v, want the first taken and the second not",
-			items[0].Taken, items[1].Taken)
+	// The Take's one claim marked both items taken, though only the first reached the host. Neither has a Result.
+	if !items[0].Taken.Equal(inboxNow()) || !items[1].Taken.Equal(inboxNow()) {
+		t.Fatalf("after failed send, taken = %v, %v, want both taken by the one claim at %v",
+			items[0].Taken, items[1].Taken, inboxNow())
 	}
 
 	sent := takeWorks(t, keeper, "b", 2)

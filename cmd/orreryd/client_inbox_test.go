@@ -58,7 +58,7 @@ func clientInboxSocket(
 	ctx, stop := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() {
-		served <- enginehost.ServeWith(ctx, ln, enginehost.ServeConfig{ClientInbox: host.clientInbox})
+		served <- enginehost.ServeWith(ctx, ln, enginehost.ServeConfig{ClientInbox: host.clientHandlers})
 	}()
 	t.Cleanup(func() {
 		stop()

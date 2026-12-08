@@ -245,13 +245,18 @@ type sampleArm struct {
 }
 
 // hostSample is one sample of a host: when it was taken, and either the state it read, when read is true, or why the
-// state could not be read. gateSliceCPUPercent is the gate slice's CPU share over the interval from the host's sample
-// before this one (see gateSliceCPUPercent).
+// state could not be read. A sample that failed ends a run of failed samples of its host: unreadSince is when the first
+// sample of that run was taken, which is its own time when the sample before it read or there was none, and unreadBefore
+// is when the failed sample just before it was taken, zero when it is the first of its run (see unreadWaitsLocked).
+// gateSliceCPUPercent is the gate slice's CPU share over the interval from the host's sample before this one (see
+// gateSliceCPUPercent).
 type hostSample struct {
 	at                  time.Time
 	read                bool
 	state               HostState
 	unread              string
+	unreadSince         time.Time
+	unreadBefore        time.Time
 	gateSliceCPUPercent float64
 }
 
@@ -346,6 +351,12 @@ type waiter struct {
 	watchStop func()
 	// watch is the exceptional-run watch of the grant the request holds, started afresh at each grant (see exceptional.go).
 	watch watchedRun
+	// unreadWoken holds, by host, the unreadSince of the run of failed samples of that host that the request has woken
+	// the warden for, so it wakes the warden once for each such run (see unreadWaitsLocked).
+	unreadWoken map[string]time.Time
+	// unreadAdmit is the ruling that admits the request on its hosts although their state cannot be read, the zero
+	// UnreadAdmit when none does (see AdmitUnread).
+	unreadAdmit UnreadAdmit
 }
 
 // storedPool is a pool definition as a grant row records it. Its JSON names are the ones a restore reads back.
@@ -1559,19 +1570,27 @@ func (b *Broker) startSamplesLocked(ctx context.Context, hosts []string) {
 }
 
 // finishSample ends the sample of host, which read state or failed with err. A sample that read is kept with its time,
-// and one that failed is kept with why. Then the broker settles, so Plan runs on the new state, and the ended hook runs.
+// and one that failed is kept with why, and with the run of failed samples it ends: a failed sample after a failed one
+// keeps that one's unreadSince and names its time as unreadBefore. Then the broker settles, so Plan runs on the new state
+// and the warden is woken for the requests that wait on an unread host (see unreadWaitsLocked), and the ended hook runs.
 func (b *Broker) finishSample(ctx context.Context, host string, state HostState, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.sampling, host)
 	if !b.closed {
+		prev, sampled := b.samples[host]
 		sample := hostSample{at: b.now()}
 		if err != nil {
 			sample.unread = err.Error()
-			b.logger.WarnContext(ctx, "host state unread; requests that need it wait", "host", host, "err", err)
+			sample.unreadSince = sample.at
+			if sampled && !prev.read {
+				sample.unreadSince, sample.unreadBefore = prev.unreadSince, prev.at
+			}
+			b.logger.WarnContext(ctx, "host state unread; requests that need it wait", "host", host,
+				"since", sample.unreadSince, "err", err)
 		} else {
 			sample.read, sample.state = true, state
-			sample.gateSliceCPUPercent = gateSliceCPUPercent(b.samples[host], sample)
+			sample.gateSliceCPUPercent = gateSliceCPUPercent(prev, sample)
 		}
 		b.samples[host] = sample
 		b.settleLocked(ctx)
@@ -1682,7 +1701,7 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		}
 		views = append(views, Waiting{
 			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: b.admitKind(entry.req),
-			Expected: entry.expected,
+			Expected: entry.expected, AdmitUnread: entry.unreadAdmit.Request != "",
 		})
 	}
 	return views

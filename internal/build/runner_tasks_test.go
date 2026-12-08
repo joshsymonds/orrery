@@ -75,7 +75,13 @@ func TestPassTasksCreatesBranchAndMovesOnlyNamedTask(t *testing.T) {
 	if got := f.epic().Branch; got != branchCreated {
 		t.Errorf("epic Branch = %q, want %q", got, branchCreated)
 	}
-	want := passRun{id: RunID(passEpic, 2, StageRed, 0, 0), epic: passEpic, seq: 2, revision: f.base, phase: StageRed}
+	want := passRun{
+		id:       RunID(passEpic, f.epic().Tasks[1], StageRed, 0, 0),
+		epic:     passEpic,
+		seq:      2,
+		revision: f.base,
+		phase:    StageRed,
+	}
 	if got := f.evidence.runs; !slices.Equal(got, []passRun{want}) {
 		t.Fatalf("RunTask calls = %+v, want [%+v]", got, want)
 	}

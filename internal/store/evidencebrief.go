@@ -430,14 +430,18 @@ func linkBrief(ctx context.Context, queries *sqlcgen.Queries, capture, id string
 // it or to another running capture that answers it. One the warden cancelled (see NotCapturedWardenCancel) moves each
 // brief it answers back to waiting with no gatherer, even one a running gatherer holds, unless another running capture
 // answers that brief. Any other gathering brief, whose gatherer ended while the capture ran, goes back to waiting with no
-// gatherer, however many gatherers held it before. A capture that is not ended is ErrEvidenceState, and one that does not
-// exist ErrNoCapture. A capture settled again moves nothing.
+// gatherer, however many gatherers held it before. The capture is marked settled in the same write, so it is no longer in
+// flight for the briefs it answers (see UnservedBriefsOf). A capture that is not ended is ErrEvidenceState, and one that
+// does not exist ErrNoCapture. A capture settled again moves nothing.
 func (s *Store) SettleCaptureBriefs(ctx context.Context, capture string, at time.Time) ([]EvidenceRun, error) {
 	var moved []EvidenceRun
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		ended, err := endedCapture(ctx, queries, capture)
 		if err != nil {
 			return err
+		}
+		if err = queries.MarkEvidenceCaptureSettled(ctx, capture); err != nil {
+			return fmt.Errorf("mark capture %s settled: %w", capture, err)
 		}
 		open, err := queries.ListOpenBriefsOfCapture(ctx, capture)
 		if err != nil {
@@ -699,7 +703,8 @@ func (s *Store) EpicsWithWaitingBriefs(ctx context.Context) ([]string, error) {
 
 // StartEvidenceGatherer records step as the next gatherer of epic, started at at, in one write. It numbers the gatherer
 // after the epic's last one. An epic with a running gatherer is ErrGathererRunning and records nothing. Every waiting
-// run of the epic moves to gathering, held by step.
+// run of the epic moves to gathering, held by step, and the failed start recorded for the epic, if any
+// (RecordGathererStartFailure), is removed, since a gatherer has now started.
 func (s *Store) StartEvidenceGatherer(ctx context.Context, epic, step string, at time.Time) (EvidenceGatherer, error) {
 	var gatherer EvidenceGatherer
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -717,6 +722,9 @@ func (s *Store) StartEvidenceGatherer(ctx context.Context, epic, step string, at
 			return fmt.Errorf("insert gatherer %s of epic %s: %w", step, epic, err)
 		}
 		gatherer = gathererOf(stored)
+		if err = queries.DeleteEvidenceGathererFailure(ctx, epic); err != nil {
+			return fmt.Errorf("clear failed gatherer start of epic %s: %w", epic, err)
+		}
 		open, err := queries.ListOpenEvidenceBriefs(ctx, epic)
 		if err != nil {
 			return fmt.Errorf("list open briefs of epic %s: %w", epic, err)
@@ -735,6 +743,21 @@ func (s *Store) StartEvidenceGatherer(ctx context.Context, epic, step string, at
 		return EvidenceGatherer{}, err
 	}
 	return gatherer, nil
+}
+
+// RecordGathererStartFailure records in one write that a start of epic's evidence gatherer failed at at, for reason,
+// in place of any failed start recorded for the epic before. The record stands until a gatherer of the epic starts
+// (StartEvidenceGatherer), and the stall check reads each captured run of the epic that waits from before it, while no
+// gatherer of the epic runs, as one nothing works on (see UnservedRun).
+func (s *Store) RecordGathererStartFailure(ctx context.Context, epic, reason string, at time.Time) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if err := queries.UpsertEvidenceGathererFailure(ctx, sqlcgen.UpsertEvidenceGathererFailureParams{
+			Epic: epic, At: at.Unix(), Reason: reason,
+		}); err != nil {
+			return fmt.Errorf("record failed gatherer start of epic %s: %w", epic, err)
+		}
+		return nil
+	})
 }
 
 // TakeEvidenceBrief makes step the gatherer of the waiting run, which moves to gathering. A run that is not waiting is
@@ -846,9 +869,11 @@ func endGathererBriefs(
 }
 
 // UnservedBriefsOf returns the captured runs that the gatherer step holds gathering and that no capture in flight
-// answers, ordered by created, then id: no capture linked to the run is running, and none has ended without its end
-// being delivered, since a capture's briefs are settled before its end is delivered. These are the briefs the gatherer
-// has started, attached or joined no capture for and has not left.
+// answers, ordered by created, then id: no capture linked to the run is running, and none has ended with its briefs not
+// yet settled (SettleCaptureBriefs) and its end not yet delivered. A capture's briefs are settled before its end is
+// delivered, so a delivered capture that was never settled, as one whose asker settles no briefs, is not in flight
+// either. These are the briefs the gatherer has started, attached or joined no capture for and has not left, and those
+// whose capture captured nothing and left them with it.
 func (s *Store) UnservedBriefsOf(ctx context.Context, step string) ([]EvidenceRun, error) {
 	queries := sqlcgen.New(s.read)
 	stored, err := queries.ListUnservedBriefsOfGatherer(ctx, step)
@@ -864,6 +889,35 @@ func (s *Store) UnservedBriefsOf(ctx context.Context, step string) ([]EvidenceRu
 		runs = append(runs, run)
 	}
 	return runs, nil
+}
+
+// ReleaseOrphanedBriefs sends the gathering runs of epic that nothing works on back to waiting with no gatherer, in one
+// write, and returns them as stored, in the order they were filed. Those are the runs UnservedRun names as held: each
+// is held by a gatherer whose end is recorded, or by a step no gatherer is recorded under, and no capture in flight
+// answers it (ListUnservedEpicBriefs). The gatherer that held each stays among the run's earlier gatherers, with how it
+// ended, so the next gatherer reads that in the run's history (see BriefHistory). No current path leaves such a run, so
+// this is a backstop: no planner action moves a gathering run, and the gatherers take a waiting one.
+func (s *Store) ReleaseOrphanedBriefs(ctx context.Context, epic string) ([]EvidenceRun, error) {
+	var released []EvidenceRun
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		rows, err := queries.ListUnservedEpicBriefs(ctx, epic)
+		if err != nil {
+			return fmt.Errorf("list unserved briefs of epic %s: %w", epic, err)
+		}
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			if releaseErr := releaseBrief(ctx, queries, row.ID); releaseErr != nil {
+				return releaseErr
+			}
+			ids = append(ids, row.ID)
+		}
+		released, err = briefsOf(ctx, queries, ids)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return released, nil
 }
 
 // gathererProgressed reports whether the gatherer stored as row made progress: it reported progress, or a capture was

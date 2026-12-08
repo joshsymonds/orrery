@@ -42,8 +42,10 @@ func Online(heard, now time.Time) bool {
 // send whose landing failed after its caller was answered queued: the host, the Work and the Result the host gave it.
 // A nil Undelivered calls nothing. Owned receives each Result that settles a Work a drive owns, when no caller in this
 // process waits on the Work: the host, the Owner the Work was queued under, and the Work and the Result the host gave
-// it. A nil Owned calls nothing. After is the timer of CallTimeout, and a nil After is time.After. Logger receives what
-// the Keeper logs.
+// it. A nil Owned calls nothing. PaneResult receives each Result that settles a pane message's Work, which SendMessage
+// queued: the host, the item's id and the Result the host gave it, whether the controller that queued it is still running
+// or has restarted since. A nil PaneResult calls nothing. After is the timer of CallTimeout, and a nil After is time.After.
+// Logger receives what the Keeper logs.
 type Config struct {
 	Store       *store.Store
 	Hosts       []string
@@ -51,6 +53,7 @@ type Config struct {
 	Transitions func(host string, event node.PaneEvent)
 	Undelivered func(host string, work *fleetv1.Work, result *fleetv1.Result)
 	Owned       func(host string, owner Owner, work *fleetv1.Work, result *fleetv1.Result)
+	PaneResult  func(host string, id int64, result *fleetv1.Result)
 	After       func(time.Duration) <-chan time.Time
 	Logger      *slog.Logger
 }
@@ -63,16 +66,28 @@ type Keeper struct {
 	// id, for host work and pane work alike. It is held across the store writes that queue, settle, claim and cancel items, so
 	// an item's waiter is in place before any Take can send the item, and a Take's decision to send an item and a cancel of
 	// it cannot both happen. It also guards the behind state of each open Take, and readies, the channel that Ready returns
-	// for each host until that channel closes.
+	// for each host until that channel closes. A cursor write is not made under mu (see cursorMu).
 	mu      sync.Mutex
 	takes   map[string]*take
 	waiters map[int64]*waiter
 	readies map[string]chan struct{}
+	// feedsMu guards feeds. It is taken after mu when both are held, and push takes it alone, so an Output push never waits on
+	// mu or on a store write. A feed in feeds has not been finished or closed, since each of those removes it under feedsMu first.
+	feedsMu sync.Mutex
 	// feeds is the feed that Feed registered for each follow, by host and follow id. A push of a follow with no feed is held.
 	feeds map[feedKey]*followFeed
+	// cursorMu orders the cursor writes: each Cursor holds it across its store write, so the cursors reach the store in the order
+	// their Cursor calls took it, as they did when mu served them. It is not held with mu, so a cursor write waits for no Take
+	// pass, claim or settle, and no push waits for it.
+	cursorMu sync.Mutex
 	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
 	// cannot both queue it.
 	queueMu sync.Mutex
+	// settleMu guards settleQueue, the Results waiting to be settled in arrival order, and settling, which is set while a
+	// write of them runs or is handed on to the next. See settleQueued.
+	settleMu    sync.Mutex
+	settleQueue []*settleReq
+	settling    bool
 	// reports serializes the reports a host sends, so a pane report that reads a host's stored heartbeat is not
 	// overwritten by a heartbeat stored meanwhile.
 	reports sync.Mutex

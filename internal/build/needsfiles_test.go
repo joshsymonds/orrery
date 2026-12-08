@@ -133,7 +133,7 @@ func TestNeedsFilesPassOrchestratorThatEndsSilentRerunsThenParks(t *testing.T) {
 	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
 	first := []int64{1}
 	f.runner.PassTasks(f.ctx, passEpic, first)
-	f.addRun(RunID(passEpic, 1, StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	f.steps.rows[passStep(StageImplement, 1, 0)] = store.StepRow{
 		ID: passStep(StageImplement, 1, 0), End: "returned", Status: "needs_context",

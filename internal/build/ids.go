@@ -45,10 +45,16 @@ func StepID(scope string, seq int64, unit string, attempt, rerun, gatePos, findi
 	)[:idLength]
 }
 
-// RunID returns the id of the evidence run of phase for attempt and rerun of task seq, in scope, as StepID's scope
-// describes. The same inputs give the same id, so a run started again under its id is that run.
-func RunID(scope string, seq int64, phase string, attempt, rerun int64) string {
-	return digest(idNamespace, scope, taskLabel(seq), phase, decimal(attempt), decimal(rerun))[:idLength]
+// RunID returns the id of the evidence run of phase for attempt and rerun of task, in scope, as StepID's scope
+// describes, held to the item a run of task in phase is held to (store.EpicTask.RunItem). The item is what makes a
+// stored run current (evidence.Current), so it is part of the id: a run under another item has another id, and a unit
+// whose item changed since its run started, as a settled version's next checking version changes red's, starts a run
+// of its own rather than finding one it cannot use. The same inputs give the same id, so a run started again under its
+// id is that run.
+func RunID(scope string, task store.EpicTask, phase string, attempt, rerun int64) string {
+	return digest(
+		idNamespace, scope, taskLabel(task.Seq), phase, decimal(attempt), decimal(rerun), keyOf(task.RunItem(phase)),
+	)[:idLength]
 }
 
 // TaskDir returns the directory the worktrees of task seq of epic are added under: a name of taskDirLength hex

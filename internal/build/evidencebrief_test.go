@@ -70,10 +70,10 @@ func TestEvidenceBriefTaskRedAndGreenFileBriefs(t *testing.T) {
 	})
 
 	f.pass()
-	evidenceBriefWantFiled(t, f, passRunID(StageRed, 0), f.base, evidence.PhaseRed)
+	evidenceBriefWantFiled(t, f, f.runID(StageRed, 0, 0), f.base, evidence.PhaseRed)
 	f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: 1, Revision: f.base})
 	f.pass()
-	evidenceBriefWantFiled(t, f, passRunID(StageGreen, 1), f.base, evidence.PhaseGreen)
+	evidenceBriefWantFiled(t, f, f.runID(StageGreen, 1, 0), f.base, evidence.PhaseGreen)
 
 	ev.Close()
 	if woken := wakes.woken(); !slices.Equal(woken, []string{passEpic, passEpic}) {

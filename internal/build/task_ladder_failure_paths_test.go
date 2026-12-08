@@ -24,9 +24,9 @@ func ladderPathsWantFail(t *testing.T, action Action, reason string) {
 
 // ladderPathsHoldingRun returns the red run of task 1 that ended with a verdict that holds at the base, and did not
 // pass.
-func ladderPathsHoldingRun() *store.EvidenceRun {
+func ladderPathsHoldingRun(f *passFixture) *store.EvidenceRun {
 	return &store.EvidenceRun{
-		ID: passRunID(StageRed, 1), Ended: time.Unix(1700000900, 0), Verdict: evidence.VerdictHolds, Passed: false,
+		ID: f.runID(StageRed, 1, 0), Ended: time.Unix(1700000900, 0), Verdict: evidence.VerdictHolds, Passed: false,
 	}
 }
 
@@ -118,12 +118,12 @@ func TestTaskLadderFailurePathsRedHoldsAtBase(t *testing.T) {
 		t.Parallel()
 		f := newPassFixture(t)
 		f.setBuild(store.TaskBuild{Stage: StageRed, Base: f.base, Attempt: 1, Revision: f.base})
-		view := View{Epic: passEpic, Run: ladderPathsHoldingRun(), Task: f.task()}
+		view := View{Epic: passEpic, Run: ladderPathsHoldingRun(f), Task: f.task()}
 		note := taskLabel(view.Task.Seq) + " red: the conclusion holds at the base (exit 0)"
 		want := Action{
 			Kind: ActMove,
 			Next: store.TaskBuild{
-				Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base, RedRun: passRunID(StageRed, 1),
+				Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base, RedRun: f.runID(StageRed, 1, 0),
 			},
 			Notes: []string{note},
 			Tells: []string{note},
@@ -143,18 +143,18 @@ func TestTaskLadderFailurePathsRedHoldsAtBase(t *testing.T) {
 			t.Fatal("task has no checking version after its evidence changed")
 		}
 		note := taskLabel(f.task().Seq) + " red: the conclusion holds at the base (exit 0)"
-		first := Decide(View{Epic: passEpic, Run: ladderPathsHoldingRun(), Task: f.task()})
+		first := Decide(View{Epic: passEpic, Run: ladderPathsHoldingRun(f), Task: f.task()})
 		if first.Kind != ActMove || !reflect.DeepEqual(first.Notes, []string{note}) {
 			t.Fatalf("decision before the note is kept = %v %+v, want the note %q", first.Kind, first.Notes, note)
 		}
 		ladderClimbExecute(f, first)
-		f.addRun(passRunID(StageRed, 1), evidence.PhaseRed, f.base, 0, evidence.VerdictHolds)
+		f.addRun(f.runID(StageRed, 1, 0), evidence.PhaseRed, f.base, 0, evidence.VerdictHolds)
 		want := store.TaskVersionSettle{
 			Version: version.Version,
 			State:   store.VersionApplied,
-			RedRun:  passRunID(StageRed, 1),
+			RedRun:  f.runID(StageRed, 1, 0),
 		}
-		action := Decide(View{Epic: passEpic, Run: ladderPathsHoldingRun(), Task: f.task()})
+		action := Decide(View{Epic: passEpic, Run: ladderPathsHoldingRun(f), Task: f.task()})
 		if action.Kind != ActSettleVersion || action.Settle == nil || *action.Settle != want {
 			t.Fatalf("decision = %v %+v, want settling %+v applied", action.Kind, action.Settle, want)
 		}

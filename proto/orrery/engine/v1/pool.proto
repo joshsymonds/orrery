@@ -187,6 +187,10 @@ message HostSample {
 
   // The gate slice's memory in bytes.
   int64 gate_slice_memory_bytes = 10;
+
+  // The unix seconds the first of the failed samples that run up to this one was taken, so the host's state has not
+  // been read since then, when read is false; 0 when read is true.
+  int64 unread_since = 11;
 }
 
 // PoolStatus is one pool in use: its host, its cap, its members, and the requests waiting for it.

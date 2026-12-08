@@ -465,7 +465,7 @@ func newWaitFixture(t *testing.T) *passFixture {
 	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
 	first := []int64{1}
 	f.runner.PassTasks(f.ctx, passEpic, first)
-	f.addRun(RunID(passEpic, 1, StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	f.returnRequest(0, "needs_context", "needs the other file", file, ".git/config")
 	f.runner.PassTasks(f.ctx, passEpic, first)

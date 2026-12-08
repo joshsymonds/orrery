@@ -445,6 +445,9 @@ func TestStepRowSurvivesEventRetentionPrune(t *testing.T) {
 	if err := s.SyncServer(ctx, "", "-L a", nil, later); err != nil {
 		t.Fatalf("SyncServer past retention: %v", err)
 	}
+	if err := s.Prune(ctx, later); err != nil {
+		t.Fatalf("Prune past retention: %v", err)
+	}
 	if events := eventsOf(t, s); len(events) != 1 {
 		t.Fatalf("events after prune: got %d, want 1 so the prune ran", len(events))
 	}

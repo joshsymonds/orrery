@@ -71,6 +71,12 @@ const (
 	// judgeDelay is the --judge-delay test seam the daemons of the notice tests run with, so a plain done is judged at
 	// once and not after route.JudgeDelay of real time. route's own tests check that wait on fake timers.
 	judgeDelay = "0s"
+	// judgeTimeout is the --judge-timeout test seam the push daemons run with: a bound no judge of a passing run reaches, so
+	// a judge that a loaded machine runs slowly is not cut off as late, as the 15-second default cut one off on the gate
+	// box. Their tests stop orreryd only once its judges have answered. The other daemons keep the default, since a test
+	// that stops orreryd with a judge still in flight waits on it at shutdown. route's own tests check the default bound
+	// on fake timers.
+	judgeTimeout = "1h"
 	// openTreeErrorLog starts the line an attached orrery open writes when its tree's popup command fails.
 	openTreeErrorLog = "orrery open: tree: "
 	// serveListeningLog starts the stderr line orrery serve writes once its API listener is bound, before the address.
@@ -3538,8 +3544,8 @@ func startPushDaemon(
 		0o600)
 	socket := filepath.Join(dir, "orreryd.sock")
 	args := slices.Concat([]string{
-		"-L", server, "--socket", socket, "--judge-delay", judgeDelay, "--claude", fakeClaude,
-		"--summary-model", exampleContextName + "=" + exampleModel, "--push-host", "127.0.0.1",
+		"-L", server, "--socket", socket, "--judge-delay", judgeDelay, "--judge-timeout", judgeTimeout,
+		"--claude", fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel, "--push-host", "127.0.0.1",
 	}, sessionFlags(t), extra)
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's, whose live sessions would
 	// otherwise bind this server's panes.

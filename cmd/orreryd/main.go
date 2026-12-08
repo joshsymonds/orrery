@@ -33,6 +33,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/alerts"
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/designnotice"
@@ -167,6 +168,7 @@ type options struct {
 	sessionShell    string
 	holderScope     string
 	judgeDelay      time.Duration           // the --judge-delay test seam's wait, route.JudgeDelay by default
+	judgeTimeout    time.Duration           // the --judge-timeout test seam's bound, route.JudgeTimeout by default
 	storeBusy       time.Duration           // the --store-busy-timeout test seam's wait, store.BusyTimeout by default
 	metricsListen   string                  // the --metrics-listen address, "" when unset
 	relayListen     string                  // the --relay-listen address, "" when unset
@@ -192,6 +194,14 @@ type options struct {
 	// owned is the relay of the Results that settle a drive's Work, which startFlow sets the flow to. serve sets it to
 	// the hub's relay, and a test that starts sessions without one leaves it nil.
 	owned *ownedRelay
+	// clientSettled is the relay of the Results that settle a pane message's Work, which startClientSender sets to the
+	// client sender's Settled. serve sets it to the hub's relay, and a test that starts sessions without one leaves it
+	// nil.
+	clientSettled *clientSettledRelay
+	// clients and clientQueue are the device registry and item queue of the client inbox, which startSessions uses in
+	// place of the empty ones newSessionHost makes. Production leaves them nil.
+	clients     clientinbox.Registry
+	clientQueue clientinbox.Queue
 	// hostFiles is the relay's routed hosts, which startSessions sets to the Hosts it routes work through. serve sets it
 	// to the relay's own (see remoteFiles).
 	hostFiles *remoteFiles
@@ -557,10 +567,14 @@ func routeJudgeDelay(d time.Duration) time.Duration {
 	return d
 }
 
-// checkLimits refuses a negative --judge-delay or --store-busy-timeout, each as a usage error.
-func checkLimits(judgeDelay, storeBusy time.Duration) error {
+// checkLimits refuses a negative --judge-delay or --store-busy-timeout, and a --judge-timeout that is not positive, each
+// as a usage error.
+func checkLimits(judgeDelay, judgeTimeout, storeBusy time.Duration) error {
 	if judgeDelay < 0 {
 		return usagef("--judge-delay must not be negative, got %v", judgeDelay)
+	}
+	if judgeTimeout <= 0 {
+		return usagef("--judge-timeout must be positive, got %v", judgeTimeout)
 	}
 	if storeBusy < 0 {
 		return usagef("--store-busy-timeout must not be negative, got %v", storeBusy)
@@ -592,6 +606,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	relayAt := flags.Int64("relay-at", 0, "test seam: unix seconds the notice relay's watching checks read as now")
 	hostName := flags.String("host", "", "test seam: host name in place of the machine's")
 	judgeDelay := flags.Duration("judge-delay", route.JudgeDelay, "test seam: wait of a done before its judge")
+	judgeTimeout := flags.Duration("judge-timeout", route.JudgeTimeout, "test seam: bound of a done's judge")
 	storeBusy := flags.Duration("store-busy-timeout", store.BusyTimeout,
 		"test seam: how long a store write waits for the write lock")
 	if err := flags.Parse(args); err != nil {
@@ -606,7 +621,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	if *claude == "" {
 		return options{}, usagef("--claude is empty")
 	}
-	if err := checkLimits(*judgeDelay, *storeBusy); err != nil {
+	if err := checkLimits(*judgeDelay, *judgeTimeout, *storeBusy); err != nil {
 		return options{}, err
 	}
 	if err := checkFlagValues(*dueAt, *relayAt, *gateway); err != nil {
@@ -641,6 +656,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 		sessionShell:  *sessionShell,
 		holderScope:   *holderScope,
 		judgeDelay:    *judgeDelay,
+		judgeTimeout:  *judgeTimeout,
 		storeBusy:     *storeBusy,
 		metricsListen: *metricsListen,
 		relayListen:   *relayListen,
@@ -744,15 +760,16 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	viewing := newViewTracker(time.Now)
 	home := getenv("HOME")
 	hub := newRelay(routeConfig(serveRouteInputs{
-		Host:       host,
-		Now:        time.Now,
-		JudgeDelay: routeJudgeDelay(opts.judgeDelay),
-		Desk:       desk,
-		Phone:      notices,
-		Pages:      pages,
-		Subscribed: hasSubscription(store),
-		Log:        noticeLog,
-		Logger:     logger,
+		Host:         host,
+		Now:          time.Now,
+		JudgeDelay:   routeJudgeDelay(opts.judgeDelay),
+		JudgeTimeout: opts.judgeTimeout,
+		Desk:         desk,
+		Phone:        notices,
+		Pages:        pages,
+		Subscribed:   hasSubscription(store),
+		Log:          noticeLog,
+		Logger:       logger,
 	}, viewing), serveRelay(opts, home, logger))
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
@@ -765,6 +782,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Sends: paneSendsReader(storePath),
 		Desk:  desk,
 	}, &hub.owned, &hub.hostFiles
+	opts.clientSettled = &hub.clientSettled
 	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
 	// The notices the Notices service answers with. A hosts file that fails to load is a start error, as it is refused.
 	pageNotices, pageErr := controllerPageNotices(pages, router, host, time.Now, getenv)
@@ -1046,13 +1064,17 @@ type sessionHost struct {
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
 
-	// clients and clientQueue are the client inbox's device registry and item queue, the empty ones without a store (see
-	// newClientInbox). clientRegistry is the registry the tidy forgets devices of, and clientInbox the Devices and Inbox
-	// handler parts that sessions.sock serves. Without a store clientRegistry and clientInbox are nil.
+	// clients and clientQueue are the client inbox's device registry and item queue, the empty ones without a store
+	// (see newClientInbox), which the client sender reads too (see startClientSender). clientRegistry is the registry
+	// the tidy forgets devices of, and clientHandlers the Devices and Inbox handler parts that sessions.sock serves;
+	// startClientSender sets their Send and conversation-ack parts once a store is open. Without a store
+	// clientRegistry and clientHandlers are nil.
 	clients        clientinbox.Registry
 	clientQueue    clientinbox.Queue
 	clientRegistry *clientinbox.DeviceRegistry
-	clientInbox    *clientinbox.Handlers
+	clientHandlers *clientinbox.Handlers
+	// clientSender is the client sender, nil without a store. shutdown closes it before the store closes.
+	clientSender *clientsend.Sender
 
 	checks     *enginehost.NodeChecks
 	stopWriter context.CancelFunc
@@ -1097,6 +1119,9 @@ type sessionHost struct {
 	// relay listens (see startRelay).
 	stopRelay context.CancelFunc
 	relayDone chan error
+	// relayAddr is the address the relay listens on, as its listener bound it, or "" when no relay runs. A --relay-listen
+	// of port 0 binds a free port, which this names.
+	relayAddr string
 	// draining is set once shutdown starts. From then on the relay and the session socket serve only the Fleet service,
 	// which is what a host needs to finish the work the shutdown's phases send it, and answer every other call
 	// unavailable (see drainingRelay and drainingSessions).
@@ -1160,8 +1185,8 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 
 // newClientInbox builds the client inbox over st: the device registry and the item queue, which read the time from clock
 // and render each item with renderers, and the handler parts that serve the Devices and Inbox services on sessions.sock.
-// The registry takes the queue's streams, so a Take holds its device's stream open. Send and List are left unset, for the
-// contracts that build them.
+// The registry takes the queue's streams, so a Take holds its device's stream open. Send and the conversation acks are
+// set by startClientSender, and List is left unset, for the contract that builds it.
 func (h *sessionHost) newClientInbox(st *store.Store, clock clientinbox.Clock, renderers clientinbox.Renderers) {
 	registry := clientinbox.NewRegistry(st, clock)
 	queue := clientinbox.NewQueue(st, registry, registry, clock, renderers)
@@ -1170,7 +1195,7 @@ func (h *sessionHost) newClientInbox(st *store.Store, clock clientinbox.Clock, r
 	handlers.SetTake(queue.Take)
 	handlers.SetAckThrough(queue.AckThrough)
 	handlers.SetReport(registry.Report)
-	h.clients, h.clientQueue, h.clientRegistry, h.clientInbox = registry, queue, registry, handlers
+	h.clients, h.clientQueue, h.clientRegistry, h.clientHandlers = registry, queue, registry, handlers
 }
 
 // startSessions listens on sessions.sock beside the daemon socket and serves the Engine, Steps, Pools and Evidence
@@ -1198,7 +1223,8 @@ func (h *sessionHost) newClientInbox(st *store.Store, clock clientinbox.Clock, r
 // gates fail for want of pools. The Notices service on it answers from notices, and refuses as unavailable when notices
 // is nil. With st open, each call of the Epics service on it that names an epic records its session in st. The Changes
 // service on it relays the sessions each store write appends events to, from the change feed st publishes to. With st
-// open, the Devices and Inbox services on it serve the client inbox over st (see newClientInbox). With
+// open, the Devices and Inbox services on it serve the client inbox over st (see newClientInbox), and the client sender
+// starts once the manager has reconciled, before the session socket serves (startClientSender). With
 // opts.relayListen set and a hosts file that lists a host, the relay of those agents serves the same calls on that
 // address, except the Hosts service, until stop (startRelay); a relay that fails to open fails startup.
 func startSessions(
@@ -1285,7 +1311,7 @@ func startSessions(
 		host.startEvidence(
 			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(remotes), rootListers(remotes), logger,
 		)
-		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, logger)
+		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
@@ -1345,6 +1371,13 @@ func (h *sessionHost) listenSessions(
 	getenv func(string) string,
 	logger *slog.Logger,
 ) (*sessionHost, error) {
+	// The client sender starts once the manager has reconciled and the Keeper has cancelled its orphans, before the
+	// session socket serves, so no Send is answered before the stored messages are resumed.
+	if st != nil {
+		if err := h.startClientSender(ctx, opts, st, cfg, logger); err != nil {
+			return nil, h.abortStart(err)
+		}
+	}
 	ln, err := enginehost.Listen(protocol.SessionSocketPath(opts.socket))
 	if err != nil {
 		h.shutdown()
@@ -1444,6 +1477,7 @@ func (h *sessionHost) startRelay(
 	// answer the host work those phases send them (see stop).
 	relayCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h.stopRelay = cancel
+	h.relayAddr = relay.Addr().String()
 	h.relayDone = make(chan error, 1)
 	go func() { h.relayDone <- relay.Serve(relayCtx) }()
 	return nil
@@ -1499,7 +1533,7 @@ func (h *sessionHost) serveConfig(
 		Failures:    h.failures,
 		Runs:        h.runs,
 		PaneSends:   h.paneSends,
-		ClientInbox: h.clientInbox,
+		ClientInbox: h.clientHandlers,
 		Host:        hostName,
 		CallerHost:  hostName,
 		Hosts:       hosts,
@@ -1910,7 +1944,8 @@ func (h *sessionHost) buildCaptures(
 // logged and serving goes on, and then the broker's wakes that waited reach it (see wardenWakeRelay). The warden is built
 // after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown. It
 // hands the exceptional runs that name a task to h.exceptionalTasks, which waits for the build runner, reads the live
-// runs from h.live, and resolves the hosts its moves name through h.controllerHosts.
+// runs from h.live, and resolves the hosts its moves name through h.controllerHosts. Its steps run on controller, the
+// controller's host, in the warden's home under stateDir (see wardenHome).
 func (h *sessionHost) startWarden(
 	ctx context.Context,
 	st *store.Store,
@@ -1918,26 +1953,48 @@ func (h *sessionHost) startWarden(
 	router enginehost.Router,
 	hostLoad func(context.Context, string) (node.Load, error),
 	getenv func(string) string,
+	controller, stateDir string,
 	logger *slog.Logger,
 ) {
 	h.warden = enginehost.NewWarden(enginehost.WardenConfig{
-		Broker:    h.broker,
-		Captures:  h.captures,
-		Gatherers: h.gatherers,
-		Owner:     wardenOwner{router: router},
-		Steps:     steps,
-		Store:     st,
-		HostLoad:  hostLoad,
-		Getenv:    getenv,
-		Logger:    logger,
-		Tasks:     &h.exceptionalTasks,
-		Live:      h.live,
-		Hosts:     h.controllerHosts,
+		Broker:     h.broker,
+		Captures:   h.captures,
+		Gatherers:  h.gatherers,
+		Owner:      wardenOwner{router: router},
+		Steps:      steps,
+		Store:      st,
+		HostLoad:   hostLoad,
+		Getenv:     getenv,
+		Logger:     logger,
+		Tasks:      &h.exceptionalTasks,
+		Live:       h.live,
+		Hosts:      h.controllerHosts,
+		Controller: controller,
+		Home:       wardenHome(h.controllerHosts, controller, filepath.Join(stateDir, "warden")),
 	})
 	if err := h.warden.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
 	}
 	h.wardenWake.set(ctx, h.warden)
+}
+
+// wardenHome returns the warden's Home: dir on controller, made there through hosts the first time a step needs it and
+// whenever it has gone (enginehost.WardenHome). The drives of two hosts may start steps at once, so it makes dir under a
+// lock of its own. A nil hosts resolves every name to this machine, as a Steps with no Hosts does.
+func wardenHome(hosts hostexec.Hosts, controller, dir string) func(context.Context) (string, error) {
+	if hosts == nil {
+		hosts = hostexec.LocalHosts()
+	}
+	var mu sync.Mutex
+	return func(ctx context.Context) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		host, err := hosts.Host(controller)
+		if err != nil {
+			return "", fmt.Errorf("find the controller %s: %w", controller, err)
+		}
+		return enginehost.WardenHome(ctx, host, dir)
+	}
 }
 
 // resumeCaptures takes up the captures a previous run left. A failure to take them up is logged and serving goes on.
@@ -2043,8 +2100,8 @@ func (h *sessionHost) resumeNodeChecks(ctx context.Context, logger *slog.Logger)
 // each epic with pending triggers through a turn that starts no step. Each planned task's gate and judge are resolved
 // by resolve. The build runner moves the builds the flow gives it through the steps and the evidence runner. The check,
 // evidence and agent nodes of the flow run on the node checks, the evidence runner and the steps, and read the
-// environment through getenv. With a
-// router, the attention loop runs under the same context and routes the epics that need their owner through it,
+// environment through getenv. The evidence runner is the flow's Judges too, so the stall check takes up a judging run
+// nothing judges. With a router, the attention loop runs under the same context and routes the epics that need their owner through it,
 // passing at each value of attentionTicks when it is not nil. With flowTicks set, the flow passes at start and once per
 // SIGUSR1, and logs each pass to the file flowTicks names (flowSeam). Without flowTicks, each wake passes the flow too:
 // a store write that moves an epic, a step end or hold of an epic, and a freed step slot that refused an epic
@@ -2108,6 +2165,8 @@ func (h *sessionHost) startFlow(
 		Steps:      h.steps,
 		Reviewers:  interpret.NewEpicReviewers(),
 		Ending:     st,
+		Gatherers:  h.gatherers,
+		Judges:     h.evidence,
 		StateDir:   stateDir,
 		Hosts:      hosts,
 		Controller: controller,
@@ -2838,15 +2897,18 @@ func (h *sessionHost) abortStart(err error) error {
 	return err
 }
 
-// shutdown stops the broker, stops the idle check, stops the flow and waits for it to return, which waits for the
-// planner's turns, and waits for the attention loop, the due pass, the limit prober when one runs, the cron fires, the
-// epic summaries, the session titles, the session headlines, the session closures and the
+// shutdown stops the broker, stops the idle check, closes the client sender and waits for its carries, stops the flow
+// and waits for it to return, which waits for the planner's turns, and waits for the attention loop, the due pass, the
+// limit prober when one runs, the cron fires, the epic summaries, the session titles, the session headlines, the session closures and the
 // epic reports to return, stops the caller-event delivery and waits for it to return, closes the warden and waits for its
 // drives, closes the captures and waits for their drives, closes the node checks, the evidence runner and the gatherers
 // and waits for their drives, ends every step loop, stops every live session, and ends the writer after its last flush. The notices the sessions started are
 // waited on in serve. Without a broker, manager and writer it does nothing.
 func (h *sessionHost) shutdown() {
 	h.stopBroker()
+	if h.clientSender != nil {
+		h.phase("client sender", h.clientSender.Close)
+	}
 	if h.manager != nil {
 		h.phase("idle check", func() {
 			h.stopIdle()
@@ -3060,6 +3122,9 @@ type relay struct {
 	panes remotePanes
 	// owned hands the Results that settle a drive's Work to the flow (see ownedRelay). startFlow sets it.
 	owned ownedRelay
+	// clientSettled hands the Results that settle a pane message's Work to the client sender (see clientSettledRelay).
+	// startClientSender sets it.
+	clientSettled clientSettledRelay
 }
 
 // clock returns the time the relay's viewing checks compare the tmux clients' input with: r.now's, or time.Now's when
@@ -3176,33 +3241,35 @@ func newDoneJudge(claude string, models map[string]string) *donejudge.Judge {
 
 // serveRouteInputs is what serve gives routeConfig besides the viewing tracker.
 type serveRouteInputs struct {
-	Host       string
-	JudgeDelay time.Duration
-	Now        func() time.Time
-	After      func(d time.Duration, f func()) (stop func() bool)
-	Desk       route.DeskSink
-	Phone      route.PhoneSink
-	Pages      route.PageSink
-	Subscribed func() (bool, error)
-	Log        route.Recorder
-	Logger     *slog.Logger
+	Host         string
+	JudgeDelay   time.Duration
+	JudgeTimeout time.Duration
+	Now          func() time.Time
+	After        func(d time.Duration, f func()) (stop func() bool)
+	Desk         route.DeskSink
+	Phone        route.PhoneSink
+	Pages        route.PageSink
+	Subscribed   func() (bool, error)
+	Log          route.Recorder
+	Logger       *slog.Logger
 }
 
 // routeConfig returns the route.Config that serve builds its router from. Its Viewing check is viewing.viewed, so a
 // notice whose key the page views is held. serve and the viewing tests both build the router through it.
 func routeConfig(in serveRouteInputs, viewing *viewTracker) route.Config {
 	return route.Config{
-		Host:       in.Host,
-		Now:        in.Now,
-		After:      in.After,
-		JudgeDelay: in.JudgeDelay,
-		Desk:       in.Desk,
-		Phone:      in.Phone,
-		Pages:      in.Pages,
-		Viewing:    viewing.viewed,
-		Subscribed: in.Subscribed,
-		Log:        in.Log,
-		Logger:     in.Logger,
+		Host:         in.Host,
+		Now:          in.Now,
+		After:        in.After,
+		JudgeDelay:   in.JudgeDelay,
+		JudgeTimeout: in.JudgeTimeout,
+		Desk:         in.Desk,
+		Phone:        in.Phone,
+		Pages:        in.Pages,
+		Viewing:      viewing.viewed,
+		Subscribed:   in.Subscribed,
+		Log:          in.Log,
+		Logger:       in.Logger,
 	}
 }
 

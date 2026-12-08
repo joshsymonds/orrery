@@ -216,6 +216,19 @@ func (s *Session) SetReplayFrom(off int64) {
 	}
 }
 
+// consumedStorer is implemented by a process that stores its consumed-output cursor once the output it covers is stored.
+type consumedStorer interface {
+	StoreConsumed(consumed, replayFrom int64)
+}
+
+// StoreConsumed tells the process the stdout offset the store holds as consumed, and the replay-from stored with it, when the
+// process takes them. A replayFrom of 0 allows nothing new. A process without StoreConsumed is left as it is.
+func (s *Session) StoreConsumed(consumed, replayFrom int64) {
+	if storer, ok := s.process.(consumedStorer); ok {
+		storer.StoreConsumed(consumed, replayFrom)
+	}
+}
+
 // Lines returns the stdout lines of the session in the order its process wrote them, each with the
 // events it carries and its offsets. The process exit arrives last, as a Line at the end of the stream
 // whose only event is Exited. Lines is closed after that, or when the session is stopped or detached.
