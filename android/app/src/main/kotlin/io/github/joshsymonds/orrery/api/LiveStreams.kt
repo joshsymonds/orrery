@@ -4,6 +4,8 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
 import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +14,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,7 +56,8 @@ sealed interface ListChange {
  * Inbox.Take resumes from the cursor [identity] keeps; Events.Watch resumes from the newest seq handed over by
  * [sessionsListed] or delivered. Each stream is opened again from its cursor when it ends. Take is also opened again,
  * with Events.Watch, when it has gone 15 seconds with no item, a keepalive included. Before each Take is opened, the open
- * alerts are read into [book]. Each alert Take gives is recorded in [book], acked delivered, and posted on [shade] once.
+ * alerts are read into [book]. Each alert Take gives is recorded in [book] and acked delivered; its notification is posted
+ * by its push, not by the streams, and [shade] cancels it when the alert is seen or cleared.
  */
 class LiveStreams(
     private val client: OrreryClient,
@@ -61,6 +65,18 @@ class LiveStreams(
     val book: AlertBook,
     private val shade: AlertShade,
 ) {
+    companion object {
+        /** The [LiveStreams.run] calls in this process that have not returned, each as a job of its own. */
+        private val runs: MutableSet<Job> = Collections.newSetFromMap(ConcurrentHashMap())
+
+        /**
+         * Whether the app is started: a [LiveStreams.run] is running in this process, so a push posted now is seen. A run
+         * counts from its start until its finally returns it, and stops counting as soon as its coroutine is cancelled, so a
+         * cancelled run never keeps the app started.
+         */
+        val started: Boolean get() = runs.any { it.isActive }
+    }
+
     private val listSignals = Channel<ListChange>(Channel.UNLIMITED)
 
     /** Each change the sessions list has to show, in order: a refresh, or an event that changes its rows. */
@@ -100,15 +116,23 @@ class LiveStreams(
 
     /**
      * Runs the streams until the coroutine running them is cancelled. Every stream is closed, and the phone's last
-     * foreground report is sent, before this returns.
+     * foreground report is sent, before this returns. While it runs, [started] is true.
      */
     suspend fun run() {
-        coroutineScope {
-            listSignals.trySend(ListChange.Refresh)
-            launch { reportForeground() }
-            launch { takeLoop() }
-            launch { watchLoop() }
-            launch { ackLoop() }
+        // A job of its own under the caller's, so cancelling the caller cancels it at once, before the finally runs.
+        val running = Job(currentCoroutineContext()[Job])
+        runs.add(running)
+        try {
+            coroutineScope {
+                listSignals.trySend(ListChange.Refresh)
+                launch { reportForeground() }
+                launch { takeLoop() }
+                launch { watchLoop() }
+                launch { ackLoop() }
+            }
+        } finally {
+            runs.remove(running)
+            running.complete()
         }
     }
 
@@ -206,15 +230,12 @@ class LiveStreams(
     }
 
     /**
-     * Records [alert], taken at [seq], and queues its delivered ack. It is posted once, and only when it was not seen: an
-     * alert posted while the app is in the foreground is seen, so its seen ack is queued as well.
+     * Records [alert], taken at [seq], and queues its delivered ack. It posts nothing: the alert's push posts its
+     * notification, and acks it seen when that posts while the app is started.
      */
     private fun takeAlert(alert: InboxAlert, seq: Long) {
         book.taken(alert, seq)
         book.ack(alert.id, AlertAckState.DELIVERED)
-        if (alert.seen == 0L && book.showOnce(alert.id) { shade.show(alert) }) {
-            book.ack(alert.id, AlertAckState.SEEN)
-        }
     }
 
     private fun taken(seq: Long) {

@@ -6,6 +6,7 @@ import io.github.joshsymonds.orrery.ServerSettings
 import io.github.joshsymonds.orrery.api.AlertAckState
 import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.DesignKey
+import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.sendPendingAcks
 import org.json.JSONException
@@ -71,14 +72,17 @@ class OrreryPushService : PushService() {
     }
 
     /**
-     * Posts a push with an id once per id: a repeat, by an earlier push or by the app, posts nothing and acks nothing.
-     * A posted push is acked as delivered, and the ack is sent on the background; a call that fails keeps it in the
-     * book, and the next call from any sender carries it.
+     * Posts a push with an id once per id: a repeat, from an earlier push, posts nothing and acks nothing. A posted push is
+     * acked as delivered, and also as seen when the app is started, since the alert is then shown in the foreground. The
+     * notification is not cancelled by the seen ack. The acks are sent on the background; a call that fails keeps them in
+     * the book, and the next call from any sender carries them. An alert acked seen this way reads as read in the book,
+     * whether the push or the take recorded it first.
      */
     private fun postOnce(event: PushEvent) {
         val book = AlertBook(this)
         if (!book.showOnce(event.id) { PushNotifier(this).show(event) }) return
         book.ack(event.id, AlertAckState.DELIVERED)
+        if (LiveStreams.started) book.ack(event.id, AlertAckState.SEEN)
         BackgroundWork.run("alert delivered ack") {
             val settings = ServerSettings(this)
             val client = OrreryClient(settings.serverUrl, device = settings.device)

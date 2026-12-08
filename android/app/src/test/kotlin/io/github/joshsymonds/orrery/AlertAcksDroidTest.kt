@@ -171,16 +171,27 @@ class AlertAcksDroidTest {
     }
 
     @Test
-    fun aTakenAlertIsPostedAndAckedSeenWhileTheActivityIsStarted() {
+    fun aTakenAlertPostsNothingAndIsAckedDeliveredOnly() {
         launch()
         composeRule.awaitUntil("Inbox.Take is open") { server.requests.any { it.rawPath == TAKE_PATH } }
 
         inbox.pushAlert(1L, alert(TAKEN))
-        composeRule.awaitUntil("the alert is posted") { postedFor(TAKEN) != null }
         awaitCalls(1)
 
-        assertNotNull(postedFor(TAKEN))
-        assertEquals(listOf(listOf(TAKEN to deliveredAck, TAKEN to seenAck)), ackCalls())
+        assertNull(postedFor(TAKEN))
+        assertEquals(listOf(listOf(TAKEN to deliveredAck)), ackCalls())
+    }
+
+    @Test
+    fun aPushPostedWhileTheActivityIsStartedIsAckedDeliveredAndSeen() {
+        launch()
+        composeRule.awaitUntil("Inbox.Take is open") { server.requests.any { it.rawPath == TAKE_PATH } }
+
+        push(ALERT)
+        awaitCalls(1)
+
+        assertNotNull(postedFor(ALERT))
+        assertEquals(listOf(listOf(ALERT to deliveredAck, ALERT to seenAck)), ackCalls())
     }
 
     @Test

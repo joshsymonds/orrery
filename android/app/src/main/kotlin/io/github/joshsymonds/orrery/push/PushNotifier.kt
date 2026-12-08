@@ -15,8 +15,6 @@ import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.R
 import io.github.joshsymonds.orrery.api.AlertShade
 import io.github.joshsymonds.orrery.api.DesignKey
-import io.github.joshsymonds.orrery.api.InboxAlert
-import io.github.joshsymonds.orrery.api.parseAlertKey
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.CHANNEL_ID
@@ -93,45 +91,12 @@ class PushNotifier(private val context: Context) : AlertShade {
         return true
     }
 
-    /** Posts [alert] as the push of it would be posted: the same notice, keyed by the alert's key, and carrying its id. */
-    fun showAlert(alert: InboxAlert): Boolean {
-        val key = parseAlertKey(alert.key)
-        val design = if (key.design.isEmpty()) {
-            null
-        } else {
-            DesignKey(key.design, key.designEpic, key.designContract, key.designQuestion, key.designStep)
-        }
-        return show(
-            PushEvent(
-                pane = key.pane,
-                host = key.host,
-                project = alert.title,
-                state = alert.state,
-                summary = alert.body,
-                label = "",
-                question = "",
-                questionHash = "",
-                session = key.session,
-                epic = key.epic,
-                alert = key.alert,
-                account = key.account,
-                block = alert.block,
-                time = alert.time,
-                silent = alert.quiet,
-                design = design,
-                id = alert.id,
-            ),
-        )
-    }
-
     /** Cancels the active notification posted for the alert [id], and no other. */
     fun cancelAlert(id: String) {
         manager.activeNotifications
             .filter { it.notification.extras.getString(EXTRA_ALERT_ID) == id }
             .forEach { manager.cancel(it.id) }
     }
-
-    override fun show(alert: InboxAlert): Boolean = showAlert(alert)
 
     override fun cancel(id: String) {
         cancelAlert(id)

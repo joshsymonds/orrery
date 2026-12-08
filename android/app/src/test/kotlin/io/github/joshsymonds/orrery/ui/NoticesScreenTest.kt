@@ -25,7 +25,6 @@ import io.github.joshsymonds.orrery.api.AlertShade
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.InboxAlert
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.NoticeRow
@@ -84,8 +83,6 @@ class NoticesScreenTest {
 
     /** An alert that posts nothing, so every alert stays as the server or the take made it. */
     private object UnpostedShade : AlertShade {
-        override fun show(alert: InboxAlert): Boolean = false
-
         override fun cancel(id: String) = Unit
     }
 
