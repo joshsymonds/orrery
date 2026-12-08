@@ -114,7 +114,7 @@ func (s *Sender) send(
 	if err != nil {
 		return nil, s.internal(ctx, fmt.Errorf("queued mark of message %s: %w", row.ID, err))
 	}
-	stored, err := s.storeMessage(ctx, caller, row)
+	stored, err := s.storeMessage(ctx, row)
 	if err != nil {
 		return nil, err
 	}
@@ -147,29 +147,27 @@ func (s *Sender) checkDevice(ctx context.Context, caller clientinbox.Caller) err
 }
 
 // storeMessage stores row in one write, under mu, and hands it to its target's dispatcher when the write stores it. It
-// refuses a message whose id another device stored, or whose device_seq another message holds, and it stores nothing
-// for a repeat of an id its own device stored: that repeat answers the stored message and is carried by nothing.
+// refuses with already_exists a message whose id another device stored, or whose device_seq another message of its
+// device holds, and stores nothing then. It stores nothing for a repeat of an id its own device stored either: that
+// repeat answers the stored message and is carried by nothing.
 func (s *Sender) storeMessage(
 	ctx context.Context,
-	caller clientinbox.Caller,
 	row store.ClientMessage,
 ) (store.ClientMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, existed, err := s.cfg.Store.StoreClientMessage(ctx, row)
 	switch {
-	case errors.Is(err, store.ErrClientMessageSeqTaken):
+	case errors.Is(err, store.ErrClientMessageTaken):
 		return store.ClientMessage{}, refusal(
 			connect.CodeAlreadyExists,
-			fmt.Errorf("device_seq %d is already used by another message", row.DeviceSeq),
+			fmt.Errorf(
+				"message %s with device_seq %d is refused: another message holds its id or its device_seq",
+				row.ID, row.DeviceSeq,
+			),
 		)
 	case err != nil:
 		return store.ClientMessage{}, s.internal(ctx, fmt.Errorf("store message %s: %w", row.ID, err))
-	case existed && stored.Device != caller.Device:
-		return store.ClientMessage{}, refusal(
-			connect.CodeAlreadyExists,
-			fmt.Errorf("message %s is held by another device", row.ID),
-		)
 	case !existed:
 		s.dispatch(ctx, stored)
 	}
@@ -349,39 +347,67 @@ func receiptStateOf(state string) (orreryv1.ReceiptState, bool) {
 	}
 }
 
-// outcomeOfResult returns the Outcome that a stored fleet Result settles its message with: delivered when the host
-// answered ok, and failed with the Result's code and detail otherwise.
+// outcomeOfResult returns the Outcome that the stored fleet Result raw settles its message with, as ResultOutcome gives
+// it for the Result.
 func outcomeOfResult(raw []byte) (Outcome, error) {
 	var result fleetv1.Result
 	if err := proto.Unmarshal(raw, &result); err != nil {
 		return Outcome{}, fmt.Errorf("read the stored result: %w", err)
 	}
+	return ResultOutcome(&result), nil
+}
+
+// ResultOutcome returns the Outcome that a Result settles a pane message's Work with: delivered when the host answered
+// ok, and failed with the Connect code its result_code names and its detail otherwise. Each Connect code has the
+// result_code of the same name, and an interrupted Result is aborted. A result_code that names no Connect code is
+// unknown. The live carry and the restart of a stored Result both use it, so a Result gives the same Outcome either way.
+func ResultOutcome(result *fleetv1.Result) Outcome {
 	if result.GetOk() {
-		return Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED}, nil
+		return Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED}
 	}
 	return Outcome{
 		State:  orreryv1.ReceiptState_RECEIPT_STATE_FAILED,
-		Code:   connectCodeOf(result.GetResultCode()),
+		Code:   connectCodeOf(result.GetResultCode()).String(),
 		Reason: result.GetDetail(),
-	}, nil
+	}
 }
 
-// connectCodeOf returns the Connect code a failed Result's result code names, which is internal for a code with none.
-func connectCodeOf(code fleetv1.ResultCode) string {
-	switch code {
-	case fleetv1.ResultCode_RESULT_CODE_CANCELED:
-		return "canceled"
-	case fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT:
-		return "invalid_argument"
-	case fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED:
-		return "deadline_exceeded"
-	case fleetv1.ResultCode_RESULT_CODE_NOT_FOUND:
-		return "not_found"
-	case fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED:
-		return "unimplemented"
-	case fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE:
-		return "unavailable"
-	default:
-		return "internal"
+// connectCodeOf returns the Connect code a failed Result's result_code names, which is unknown for a code that names
+// none. An interrupted Result is aborted, as the Connect code aborted names it.
+func connectCodeOf(code fleetv1.ResultCode) connect.Code {
+	for _, pair := range resultConnectCodePairs() {
+		if pair.code == code {
+			return pair.want
+		}
+	}
+	return connect.CodeUnknown
+}
+
+// resultConnectCodePair pairs a result_code with the Connect code it names.
+type resultConnectCodePair struct {
+	code fleetv1.ResultCode
+	want connect.Code
+}
+
+// resultConnectCodePairs returns the pair of each result_code with the Connect code it names, which connectCodeOf looks
+// up.
+func resultConnectCodePairs() []resultConnectCodePair {
+	return []resultConnectCodePair{
+		{fleetv1.ResultCode_RESULT_CODE_CANCELED, connect.CodeCanceled},
+		{fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT, connect.CodeInvalidArgument},
+		{fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED, connect.CodeDeadlineExceeded},
+		{fleetv1.ResultCode_RESULT_CODE_NOT_FOUND, connect.CodeNotFound},
+		{fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED, connect.CodeUnimplemented},
+		{fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE, connect.CodeUnavailable},
+		{fleetv1.ResultCode_RESULT_CODE_ALREADY_EXISTS, connect.CodeAlreadyExists},
+		{fleetv1.ResultCode_RESULT_CODE_PERMISSION_DENIED, connect.CodePermissionDenied},
+		{fleetv1.ResultCode_RESULT_CODE_RESOURCE_EXHAUSTED, connect.CodeResourceExhausted},
+		{fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION, connect.CodeFailedPrecondition},
+		{fleetv1.ResultCode_RESULT_CODE_ABORTED, connect.CodeAborted},
+		{fleetv1.ResultCode_RESULT_CODE_INTERRUPTED, connect.CodeAborted},
+		{fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE, connect.CodeOutOfRange},
+		{fleetv1.ResultCode_RESULT_CODE_INTERNAL, connect.CodeInternal},
+		{fleetv1.ResultCode_RESULT_CODE_DATA_LOSS, connect.CodeDataLoss},
+		{fleetv1.ResultCode_RESULT_CODE_UNAUTHENTICATED, connect.CodeUnauthenticated},
 	}
 }
