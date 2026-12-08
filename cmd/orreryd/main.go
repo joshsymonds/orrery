@@ -702,9 +702,9 @@ func serveRelay(opts options, home string, logger *slog.Logger) *relay {
 // serve serves the session socket and the notices of every host while it opens the store, so no call waits for the store.
 // It binds sessions.sock and no hook or notices socket: the controller's machine reaches orreryd through its node, and
 // the desks reach the desk hub through the node's notices socket, through Fleet.WatchDesk. Once the store is open, the
-// tidy runs the store's retention prune and the notices' retry on its own timer, once the start has succeeded, and it
-// stops before the store closes. A failed sessions start stops serving and returns its error. Once the store is open,
-// serve returns only after the store is closed. serve sends systemd READY=1 once the sessions have started, or once the
+// tidy runs the store's retention prune, forgets the client inbox's devices gone past retention, and retries the notices
+// on its own timer, once the start has succeeded, and it stops before the store closes. A failed sessions start stops
+// serving and returns its error. Once the store is open, serve returns only after the store is closed. serve sends systemd READY=1 once the sessions have started, or once the
 // store has opened when there are no sessions. With --metrics-listen, the ready time is recorded just before READY=1.
 // With a flight recorder, a start to READY over its threshold writes a start trace once READY=1 is sent. Once the store
 // is open, serve renames each row that names the machine's host name as the controller's one name, and names each row
@@ -788,7 +788,12 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	// The tidy starts only once the start has succeeded. Its prune deletes the engine sessions that the liveness set does
 	// not name, and that set is empty until startSessions has reconciled, so an earlier prune would delete live sessions.
-	tidied := startTidy(ctx, st, notices, opts.tidyTicks, logger, startErr == nil)
+	// The devices it forgets are the sessions' client inbox's, which is none when no sessions started.
+	var clients *clientinbox.DeviceRegistry
+	if sessions != nil {
+		clients = sessions.clientRegistry
+	}
+	tidied := startTidy(ctx, st, notices, clients, opts.tidyTicks, logger, startErr == nil)
 	publishCallerWake(&hub.callerWake, sessions)
 	if startErr != nil {
 		stop()
@@ -824,13 +829,14 @@ func openPushes(opts options, getenv func(string) string) (string, *push.Store, 
 const tidyInterval = 10 * time.Second
 
 // startTidy retries the notice rows the store refused, once at its start, and then on each tick of ticks runs the store's
-// retention prune and retries them again, until ctx ends. Nil ticks is a ticker every tidyInterval. A failed prune is
-// logged, and the tidy goes on. The tidy runs only when started is true, which serve sets once the start has succeeded;
-// otherwise, and with no store, nothing is pruned or retried. The returned channel closes once the tidy has returned,
+// retention prune, then the registry's Tidy when clients is not nil, and retries them again, until ctx ends. Nil ticks
+// is a ticker every tidyInterval. A failed prune or tidy is logged, and the tidy goes on. Once the tidy has returned,
+// clients is closed. The tidy runs only when started is true, which serve sets once the start has succeeded; otherwise,
+// and with no store, nothing is pruned, forgotten or retried. The returned channel closes once the tidy has returned,
 // which is at once when it does not run.
 func startTidy(
-	ctx context.Context, st *store.Store, notices *notice.Notices, ticks <-chan time.Time, logger *slog.Logger,
-	started bool,
+	ctx context.Context, st *store.Store, notices *notice.Notices, clients *clientinbox.DeviceRegistry,
+	ticks <-chan time.Time, logger *slog.Logger, started bool,
 ) <-chan struct{} {
 	done := make(chan struct{})
 	if st == nil || !started {
@@ -839,6 +845,9 @@ func startTidy(
 	}
 	go func() {
 		defer close(done)
+		if clients != nil {
+			defer clients.Close()
+		}
 		if ticks == nil {
 			ticker := time.NewTicker(tidyInterval)
 			defer ticker.Stop()
@@ -851,13 +860,25 @@ func startTidy(
 				return
 			case <-ticks:
 			}
-			if err := st.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
-				logger.ErrorContext(ctx, "prune store", "error", err)
-			}
+			pruneAndForget(ctx, st, clients, logger)
 			notices.Retry(ctx)
 		}
 	}()
 	return done
+}
+
+// pruneAndForget runs the store's retention prune, and then the registry's Tidy when clients is not nil. A failure of
+// either is logged, unless ctx has ended, and the other still runs.
+func pruneAndForget(ctx context.Context, st *store.Store, clients *clientinbox.DeviceRegistry, logger *slog.Logger) {
+	if err := st.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
+		logger.ErrorContext(ctx, "prune store", "error", err)
+	}
+	if clients == nil {
+		return
+	}
+	if err := clients.Tidy(ctx); err != nil && ctx.Err() == nil {
+		logger.ErrorContext(ctx, "tidy client inbox", "error", err)
+	}
 }
 
 // stacksDir returns the flight traces directory beside the store, which a slow shutdown writes its goroutine stacks
@@ -1025,10 +1046,13 @@ type sessionHost struct {
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
 
-	// clients is the client inbox's device registry and clientQueue its item queue. They are the empty ones until
-	// client-inbox-devices replaces them, and nothing reads them yet.
-	clients     clientinbox.Registry
-	clientQueue clientinbox.Queue
+	// clients and clientQueue are the client inbox's device registry and item queue, the empty ones without a store (see
+	// newClientInbox). clientRegistry is the registry the tidy forgets devices of, and clientInbox the Devices and Inbox
+	// handler parts that sessions.sock serves. Without a store clientRegistry and clientInbox are nil.
+	clients        clientinbox.Registry
+	clientQueue    clientinbox.Queue
+	clientRegistry *clientinbox.DeviceRegistry
+	clientInbox    *clientinbox.Handlers
 
 	checks     *enginehost.NodeChecks
 	stopWriter context.CancelFunc
@@ -1128,10 +1152,25 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 		reportsDone:   make(chan struct{}),
 		serveDone:     make(chan error, 1),
 
-		// The client inbox has no registry or queue yet: client-inbox-devices replaces these empty ones.
+		// Without a store the client inbox has the empty registry and queue, and no handler parts (see newClientInbox).
 		clients:     clientinbox.EmptyRegistry{},
 		clientQueue: clientinbox.EmptyQueue{},
 	}
+}
+
+// newClientInbox builds the client inbox over st: the device registry and the item queue, which read the time from clock
+// and render each item with renderers, and the handler parts that serve the Devices and Inbox services on sessions.sock.
+// The registry takes the queue's streams, so a Take holds its device's stream open. Send and List are left unset, for the
+// contracts that build them.
+func (h *sessionHost) newClientInbox(st *store.Store, clock clientinbox.Clock, renderers clientinbox.Renderers) {
+	registry := clientinbox.NewRegistry(st, clock)
+	queue := clientinbox.NewQueue(st, registry, registry, clock, renderers)
+	handlers := clientinbox.NewHandlers()
+	handlers.SetRegister(registry.Register)
+	handlers.SetTake(queue.Take)
+	handlers.SetAckThrough(queue.AckThrough)
+	handlers.SetReport(registry.Report)
+	h.clients, h.clientQueue, h.clientRegistry, h.clientInbox = registry, queue, registry, handlers
 }
 
 // startSessions listens on sessions.sock beside the daemon socket and serves the Engine, Steps, Pools and Evidence
@@ -1158,7 +1197,8 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 // (startWarden). A readopt, reconcile, restore or resume failure is logged and serving goes on; a failed restore serves no Pools, which refuse as unavailable, and the
 // gates fail for want of pools. The Notices service on it answers from notices, and refuses as unavailable when notices
 // is nil. With st open, each call of the Epics service on it that names an epic records its session in st. The Changes
-// service on it relays the sessions each store write appends events to, from the change feed st publishes to. With
+// service on it relays the sessions each store write appends events to, from the change feed st publishes to. With st
+// open, the Devices and Inbox services on it serve the client inbox over st (see newClientInbox). With
 // opts.relayListen set and a hosts file that lists a host, the relay of those agents serves the same calls on that
 // address, except the Hosts service, until stop (startRelay); a relay that fails to open fails startup.
 func startSessions(
@@ -1443,27 +1483,28 @@ func (h *sessionHost) serveConfig(
 	handlerOpts []connect.HandlerOption,
 ) enginehost.ServeConfig {
 	cfg := enginehost.ServeConfig{
-		Commands:   commands,
-		Steps:      steps,
-		Epics:      h.epics,
-		Steering:   h.steering,
-		Pools:      h.pools,
-		Evidence:   evidence,
-		Notices:    notices,
-		Crons:      crons,
-		Changes:    h.changes,
-		Contracts:  h.contracts,
-		Designs:    h.designs,
-		Stage:      h.stage,
-		Accounts:   h.accounts,
-		Failures:   h.failures,
-		Runs:       h.runs,
-		PaneSends:  h.paneSends,
-		Host:       hostName,
-		CallerHost: hostName,
-		Hosts:      hosts,
-		Placement:  placement,
-		Options:    handlerOpts,
+		Commands:    commands,
+		Steps:       steps,
+		Epics:       h.epics,
+		Steering:    h.steering,
+		Pools:       h.pools,
+		Evidence:    evidence,
+		Notices:     notices,
+		Crons:       crons,
+		Changes:     h.changes,
+		Contracts:   h.contracts,
+		Designs:     h.designs,
+		Stage:       h.stage,
+		Accounts:    h.accounts,
+		Failures:    h.failures,
+		Runs:        h.runs,
+		PaneSends:   h.paneSends,
+		ClientInbox: h.clientInbox,
+		Host:        hostName,
+		CallerHost:  hostName,
+		Hosts:       hosts,
+		Placement:   placement,
+		Options:     handlerOpts,
 	}
 	// A nil *Captures in the interface would not refuse CaptureEvidence as unavailable, so it stays unset without a store.
 	if h.captures != nil {
@@ -2244,13 +2285,15 @@ func (h *sessionHost) wireStage(
 	return service.AcceptCheck
 }
 
-// wireStore points st's engine liveness at the manager, and makes h.changes the change feed that st's session-events
-// hook publishes each event write to, for the Changes service to relay.
+// wireStore points st's engine liveness at the manager, makes h.changes the change feed that st's session-events hook
+// publishes each event write to, for the Changes service to relay, and builds the client inbox over st (see
+// newClientInbox), which no item renders through yet.
 func (h *sessionHost) wireStore(st *store.Store) {
 	st.SetEngineLive(h.manager.Live)
 	h.changes = enginehost.NewChangeFeed()
 	st.OnSessionEvents(h.changes.Publish)
 	h.paneSends = st
+	h.newClientInbox(st, clientinbox.SystemClock{}, make(clientinbox.Renderers))
 }
 
 // subscribeFlowWake makes wake the flow's wake: the relay the steps and the manager hand epics to, and the store's
