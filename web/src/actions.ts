@@ -13,7 +13,7 @@ import {
   SendTextRequestSchema,
   type StartProposal,
 } from "./gen/orrery/v1/orrery_pb";
-import { type OutboxBody, failureOf } from "./outbox";
+import { type OutboxBody, codeNamed } from "./outbox";
 import type { Row } from "./rows";
 
 export type Clients = ReturnType<typeof createClients>;
@@ -150,10 +150,20 @@ export interface SendOutcome {
   id: string;
 }
 
+// receiptFailures holds each failure a send rejects with because its receipt is failed, so isReceiptFailure can tell
+// it from the failure of a send that got no answer.
+const receiptFailures = new WeakSet<ConnectError>();
+
+// isReceiptFailure is whether error is the failure a send rejects with because the receipt Send answers is failed,
+// rather than one from a send that got no answer, which may have landed.
+export function isReceiptFailure(error: unknown): boolean {
+  return error instanceof ConnectError && receiptFailures.has(error);
+}
+
 // send sends text to the row's Claude Code through the outbox, under the prompt id as the message's id: a send_text to a
 // pane, and a say to a session that carries the prompt id too. It resolves queued from the receipt Send answers, and the
 // id the message went under. It rejects with the refusal Send answers, or with the failure a receipt Send answers as
-// failed names.
+// failed names, which isReceiptFailure tells apart.
 export async function send(clients: Clients, row: Row, text: string, promptId: string): Promise<SendOutcome> {
   const body: OutboxBody =
     row.kind === "pane"
@@ -161,7 +171,9 @@ export async function send(clients: Clients, row: Row, text: string, promptId: s
       : { case: "say", value: create(SayRequestSchema, { id: row.id, text, promptId }) };
   const { id, receipt } = await clients.outbox.send(body, promptId);
   if (receipt.state === ReceiptState.FAILED) {
-    throw failureOf(receipt);
+    const failure = new ConnectError(receipt.reason, codeNamed(receipt.code));
+    receiptFailures.add(failure);
+    throw failure;
   }
   return { queued: receipt.queued, id };
 }
