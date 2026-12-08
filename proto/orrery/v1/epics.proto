@@ -1212,6 +1212,10 @@ message EpicRequirement {
 
   // The test files the requirement's evidence item names.
   repeated string tests = 9;
+
+  // Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+  // before release; false for a requirement whose item is not marked.
+  bool after_release = 10;
 }
 
 // EpicNodeCheck is the check a gate or command node run ran: its state, how it ended, and its output.

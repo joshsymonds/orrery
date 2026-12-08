@@ -389,9 +389,9 @@ func runningCounts(running []*enginev1.Step, ended int32) epicStepCounts {
 }
 
 // epicRequirementMessages converts each requirement of a contract to its EpicRequirement, in order. A requirement with
-// an item carries the item's conclusion, its capture command, its test files and the runs whose item is its id, in the
-// order runs lists them. A requirement with no item, a legacy one, carries no conclusion, no capture, no tests and no
-// runs.
+// an item carries the item's conclusion, its capture command, its test files, whether the item is read after release,
+// and the runs whose item is its id, in the order runs lists them. A requirement with no item, a legacy one, carries no
+// conclusion, no capture, no tests, no after-release mark and no runs.
 func epicRequirementMessages(
 	requirements []*enginev1.EpicRequirement,
 	runs []*enginev1.EvidenceRun,
@@ -412,6 +412,7 @@ func epicRequirementMessages(
 			msg.Conclusion = item.GetConclusion()
 			msg.Capture = item.GetCapture()
 			msg.Tests = item.GetTests()
+			msg.AfterRelease = item.GetAfterRelease()
 			msg.Runs = epicRunMessages(runsByItem[req.GetId()])
 		}
 		out = append(out, msg)

@@ -4975,7 +4975,10 @@ type EpicRequirement struct {
 	// The command the requirement's evidence item runs, its program first; empty when the item runs none.
 	Capture []string `protobuf:"bytes,8,rep,name=capture,proto3" json:"capture,omitempty"`
 	// The test files the requirement's evidence item names.
-	Tests         []string `protobuf:"bytes,9,rep,name=tests,proto3" json:"tests,omitempty"`
+	Tests []string `protobuf:"bytes,9,rep,name=tests,proto3" json:"tests,omitempty"`
+	// Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+	// before release; false for a requirement whose item is not marked.
+	AfterRelease  bool `protobuf:"varint,10,opt,name=after_release,json=afterRelease,proto3" json:"after_release,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5071,6 +5074,13 @@ func (x *EpicRequirement) GetTests() []string {
 		return x.Tests
 	}
 	return nil
+}
+
+func (x *EpicRequirement) GetAfterRelease() bool {
+	if x != nil {
+		return x.AfterRelease
+	}
+	return false
 }
 
 // EpicNodeCheck is the check a gate or command node run ran: its state, how it ended, and its output.
@@ -6466,7 +6476,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x0fEpicStepVerdict\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x18\n" +
 	"\averdict\x18\x02 \x01(\tR\averdict\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xf7\x01\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\x9c\x02\n" +
 	"\x0fEpicRequirement\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
@@ -6478,7 +6488,9 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"conclusion\x12\x14\n" +
 	"\x05state\x18\a \x01(\tR\x05state\x12\x18\n" +
 	"\acapture\x18\b \x03(\tR\acapture\x12\x14\n" +
-	"\x05tests\x18\t \x03(\tR\x05tests\"\x9f\x01\n" +
+	"\x05tests\x18\t \x03(\tR\x05tests\x12#\n" +
+	"\rafter_release\x18\n" +
+	" \x01(\bR\fafterRelease\"\x9f\x01\n" +
 	"\rEpicNodeCheck\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x12\n" +
 	"\x04exit\x18\x02 \x01(\x05R\x04exit\x12\x1b\n" +
