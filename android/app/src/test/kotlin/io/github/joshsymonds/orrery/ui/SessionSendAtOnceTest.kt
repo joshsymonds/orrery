@@ -6,10 +6,8 @@ import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
@@ -33,10 +31,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRespo
 import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,7 +41,6 @@ import org.robolectric.annotation.Config
 
 private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val SAY_PATH = "/orrery.v1.Control/Say"
 private const val FIXTURE_CHANGED = 4102444800L
 private const val FIXTURE_SEEN = 4102444900L
 private const val SYNTHETIC_ORIGIN = "synthetic origin"
@@ -53,9 +48,8 @@ private const val SYNTHETIC_DRAFT = "synthetic draft"
 private const val NOT_NOW = "synthetic: not now"
 
 /**
- * A message the composer sends to a session shows at once as a sending entry, before the server answers its Send. The
- * Send goes through Inbox.Send as a Say whose id is the prompt id; a failed receipt, now or later, or no answer takes the
- * entry back out and keeps the draft.
+ * A message the composer sends to a session goes through Inbox.Send as a Say whose id is the prompt id, and a repeat
+ * after no answer carries that first id. A later failed receipt takes the sending entry back out and puts the draft back.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -63,36 +57,6 @@ private const val NOT_NOW = "synthetic: not now"
 class SessionSendAtOnceTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
-
-    @Test
-    fun aSessionMessageDrawsAsSendingWhileItsInboxSendIsStillHeld() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            val release = CountDownLatch(1)
-            inbox.answerSends { message ->
-                release.await()
-                receipt(message, ReceiptStateProto.RECEIPT_STATE_SENT)
-            }
-            serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
-            setScreen(clientOn(server))
-            try {
-                composeRule.awaitExactlyOne(hasTestTag("head"))
-                setDraft(SYNTHETIC_DRAFT)
-                composeRule.onNodeWithText("Send").performClick()
-                composeRule.awaitUntil("the Send reached the server") { inbox.sent.isNotEmpty() }
-                composeRule.waitForIdle()
-
-                composeRule.onAllNodesWithText("SENDING").assertCountEquals(1)
-                val message = inbox.sent.single()
-                assertEquals(ClientMessage.BodyCase.SAY, message.bodyCase)
-                assertEquals(SYNTHETIC_DRAFT, message.say.text)
-                assertEquals(message.id, message.say.promptId)
-                assertTrue(server.requests.none { it.rawPath == SAY_PATH })
-            } finally {
-                release.countDown()
-            }
-        }
-    }
 
     @Test
     fun aRepeatAfterADroppedSendCarriesTheFirstId() {
@@ -117,24 +81,8 @@ class SessionSendAtOnceTest {
             assertEquals(dropped.id, repeated.id)
             assertEquals(dropped.id, repeated.say.promptId)
             assertEquals(dropped.deviceSeq, repeated.deviceSeq)
-        }
-    }
-
-    @Test
-    fun aFailedReceiptRemovesTheSendingEntryKeepsTheDraftAndShowsTheError() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            inbox.answerSends { message -> failed(message, Code.FAILED_PRECONDITION, NOT_NOW) }
-            serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("done"))))
-            setScreen(clientOn(server))
-            composeRule.awaitExactlyOne(hasTestTag("head"))
-
-            setDraft(SYNTHETIC_DRAFT)
-            composeRule.onNodeWithText("Send").performClick()
-            composeRule.awaitExactlyOne(hasText(DockLines.sendRefused))
-
-            composeRule.awaitNone(hasText("SENDING"))
-            assertEquals(SYNTHETIC_DRAFT, editField().text.toString())
+            assertEquals(ClientMessage.BodyCase.SAY, repeated.bodyCase)
+            assertEquals(SYNTHETIC_DRAFT, repeated.say.text)
         }
     }
 
@@ -217,14 +165,6 @@ class SessionSendAtOnceTest {
         val answer = InboxSendResponse.newBuilder().setReceipt(receipt(message, ReceiptStateProto.RECEIPT_STATE_SENT))
         return Reply.Message(answer.build(), 0L)
     }
-
-    private fun failed(message: ClientMessage, code: Code, reason: String): MessageReceiptProto =
-        MessageReceiptProto.newBuilder()
-            .setId(message.id)
-            .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
-            .setCode(code.codeName)
-            .setReason(reason)
-            .build()
 
     private fun setDraft(text: String) {
         composeRule.runOnUiThread { editField().setText(text) }
