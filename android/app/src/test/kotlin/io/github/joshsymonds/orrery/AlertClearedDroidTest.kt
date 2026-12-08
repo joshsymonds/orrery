@@ -99,6 +99,8 @@ class AlertClearedDroidTest {
         server.respond(PANES_LIST, PanesListResponse.getDefaultInstance())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
+        // Both alerts stay open on the server, unseen, from setup to the end of each case: only a clear can mark a row read.
+        inbox.listAlerts(proto(cleared), proto(kept))
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Settings.Global.putFloat(application.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
     }
@@ -219,14 +221,12 @@ class AlertClearedDroidTest {
 
     @Test
     fun aClearFromTheStreamCancelsItsNotificationAndRemovesItsUnreadRowAndItsPlaceInTheBellCount() {
+        // The server keeps listing both alerts, so the clear alone marks the row read.
         postedUnreadAlerts()
-        // Both alerts are open on the server, which the app lists as it starts: their rows are unread.
-        inbox.listAlerts(proto(cleared), proto(kept))
         launch()
         awaitBell("2")
 
-        // The other device clears one alert, so the server lists only the one still open.
-        inbox.listAlerts(proto(kept))
+        // The other device clears one alert, and the clear arrives on the stream.
         inbox.pushCleared(1L, AlertCleared.newBuilder().setId(cleared.id).setReason("answered").setSeen(CLEARED_SEEN).build())
         awaitBell("1")
         assertNull("the cleared alert's notification is cancelled", postedFor(cleared.id))
@@ -239,14 +239,18 @@ class AlertClearedDroidTest {
 
     @Test
     fun aClearPushWithTheAppStoppedCancelsItsNotificationAndTheNoticesShowNoUnreadMarkForIt() {
+        // The server keeps listing both alerts, so the clear alone marks the row read.
         val service = postedUnreadAlerts()
 
         service.onMessage(PushMessage(clearPush(cleared), decrypted = true), INSTANCE)
         assertNull("the cleared alert's notification is cancelled", postedFor(cleared.id))
         assertNotNull("the kept alert's notification stays", postedFor(kept.id))
+        assertEquals(
+            "the clear leaves only the kept alert unseen",
+            listOf(kept.id),
+            AlertBook(application) { ALERT_TIME }.unseen(),
+        )
 
-        // The server lists the alerts it still holds open, which is what the phone reads when the app starts.
-        inbox.listAlerts(proto(kept))
         launch()
         awaitBell("1")
         openNotices()
