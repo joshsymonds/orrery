@@ -1013,9 +1013,9 @@ func (s *epicService) KickEpic(
 	return connect.NewResponse(&v1.KickEpicResponse{Epic: message}), nil
 }
 
-// ReleaseEpic releases the epic. It resumes a stopped release at its first unfinished step, and starts a release that
-// has not run. An epic that ended with gaps is released on the owner's word instead. It returns the epic read back. An
-// empty id is refused before the store is asked.
+// ReleaseEpic releases the epic. It resumes a stopped release at its first unfinished step, reads the checks of a
+// verifying release again, and starts a release that has not run. An epic that ended with gaps is released on the
+// owner's word instead. It returns the epic read back. An empty id is refused before the store is asked.
 func (s *epicService) ReleaseEpic(
 	ctx context.Context,
 	req *connect.Request[v1.ReleaseEpicRequest],

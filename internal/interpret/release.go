@@ -18,7 +18,8 @@ import (
 // clean epic, a stop, the epic's ending, the start of the release integrator's round, of a release step, of a release
 // reviewer or of the judge, the record of a candidate, of the release integrator's round, of a release step, of a
 // release reviewer or of the judge, or the replan that sends the release back to planning and the resume once that
-// plan has ended, and the start of an after-release check (startAfterRelease).
+// plan has ended, the start of an after-release check (startAfterRelease), and the move of the epic to verifying for an
+// after-release check its judge ruled cannot be told yet (verifyRelease).
 func (r *Runner) release(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	switch act.Work {
 	case kinds.ActPrepare:
@@ -43,6 +44,8 @@ func (r *Runner) release(ctx context.Context, epic store.EpicRow, act Action, at
 		return r.resumeReplanned(ctx, epic, act, at)
 	case kinds.ActAfterRelease:
 		return r.startAfterRelease(ctx, epic, act, at)
+	case kinds.ActVerifying:
+		return r.verifyRelease(ctx, epic, act, at)
 	default:
 		return releaseRefused(act)
 	}

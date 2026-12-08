@@ -273,12 +273,39 @@ func (d *DuePass) checkWaits(ctx context.Context, now time.Time, next *dueMoment
 	}
 }
 
-// reachDeadline reaches the deadline of wait at now, which asks the owner (ReachWaitDeadline). A failed write is logged,
-// and adds now plus dueRetry, so the deadline is reached again on the next pass.
+// reachDeadline reaches the deadline of wait at now, which asks the owner (ReachWaitDeadline), or restarts the wait when
+// its epic verifies (restartedWait). A failed write is logged, and adds now plus dueRetry, so the deadline is reached
+// again on the next pass.
 func (d *DuePass) reachDeadline(ctx context.Context, wait store.Wait, now time.Time, next *dueMoment) {
 	if err := d.cfg.Store.ReachWaitDeadline(ctx, wait.Epic, wait.Seq, now); err != nil {
 		d.cfg.Logger.ErrorContext(ctx, "reach wait deadline", "epic", wait.Epic, "seq", wait.Seq, "error", err)
 		next.add(now.Add(dueRetry))
+		return
+	}
+	d.restartedWait(ctx, wait, now, next)
+}
+
+// restartedWait adds the next check and the deadline of wait to next when reaching its deadline restarted it: the wait is
+// standing, with no deadline question and a deadline after now, as ReachWaitDeadline leaves a verifying epic's wait. Its
+// checks must go on, so its next check is a moment the pass needs. A deadline that asked the owner adds nothing. A read
+// the end of ctx cut short adds nothing either, since the pass is over. A failed read is logged, and adds now plus
+// dueRetry, so the wait is read again on the next pass.
+func (d *DuePass) restartedWait(ctx context.Context, wait store.Wait, now time.Time, next *dueMoment) {
+	waits, err := d.cfg.Store.StandingWaits(ctx)
+	switch {
+	case ctx.Err() != nil:
+		return
+	case err != nil:
+		d.cfg.Logger.ErrorContext(ctx, "read standing waits", "error", err)
+		next.add(now.Add(dueRetry))
+		return
+	}
+	for _, standing := range waits {
+		if standing.Epic == wait.Epic && standing.Seq == wait.Seq && standing.DeadlineQuestion == 0 &&
+			standing.Deadline.After(now) {
+			next.add(standing.NextCheck)
+			next.add(standing.Deadline)
+		}
 	}
 }
 

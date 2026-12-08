@@ -280,10 +280,10 @@ func closeParkQuestions(ctx context.Context, queries *sqlcgen.Queries, epic stri
 
 // EndedPhase reports whether phase is one an epic ends in, which a kick is refused for and no build runs in. The store
 // keeps its own list, since the kinds package that reads the phases imports the store. The closed phases are ended too
-// (IsClosedPhase).
+// (IsClosedPhase), and so is verifying, a landed release that its planner or owner reads again rather than works on.
 func EndedPhase(phase string) bool {
 	switch phase {
-	case "clean", "ended_with_gaps", "released", "done", "stopped":
+	case "clean", "ended_with_gaps", "released", "done", "stopped", PhaseVerifying:
 		return true
 	}
 	return IsClosedPhase(phase)

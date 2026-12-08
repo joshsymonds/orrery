@@ -36,6 +36,9 @@ const (
 	// with Items naming the part, the Requirement, the revision it is checked at and its position among the epic's
 	// Requirements, as the record of the check names them.
 	ActAfterRelease ActionKind = "after_release"
+	// ActVerifying moves the epic from releasing to verifying, with Output as the judge's reason, when an after-release check
+	// of the run was recorded undetermined: the check is not failed, so the release does not stop (afterReleaseCheck).
+	ActVerifying ActionKind = "verifying"
 )
 
 // AfterReleaseItems is the number of items an after-release check's start or record carries: its part, its Requirement,
@@ -96,7 +99,7 @@ func (Release) Decide(node Node, rows Rows) Action {
 
 // Idle reports whether a release run of an epic in phase waits for the phase to move on: Decide gives it no action,
 // whatever the epic's other rows hold. An ended_with_gaps epic's release run waits so, until the owner's release moves
-// the epic to clean.
+// the epic to clean, and a verifying epic's waits until a resume reads its checks again.
 func (Release) Idle(phase string) bool {
 	_, ok := releaseDecision(phase)
 	return !ok
@@ -175,7 +178,7 @@ func releaseClean(run store.NodeRun, rows Rows) Action {
 
 // releaseEnding returns the ending that ends a release of run's epic with outcome, once its steps have ended at
 // revision: the ending itself when every Requirement marked after_release holds, and otherwise the next after-release
-// check (afterReleaseCheck).
+// check (afterReleaseCheck). A check whose judge ruled it cannot be told yet verifies the epic instead of ending it.
 func releaseEnding(run store.NodeRun, rows Rows, revision, outcome string) Action {
 	for i, requirement := range rows.Epic.Requirements {
 		if !requirement.Item.AfterRelease {
@@ -191,6 +194,8 @@ func releaseEnding(run store.NodeRun, rows Rows, revision, outcome string) Actio
 // afterReleaseCheck decides the after-release check of requirement, the position-th of the epic's Requirements, at
 // revision, for the release run at its attempt. It reports deciding false when the Requirement holds at this attempt, and
 // otherwise the action that moves its check on:
+//   - a record of the check that did not pass and was recorded undetermined verifies the epic (ActVerifying), with the
+//     record's reason, since the running system may yet do what the check reads;
 //   - a record of the check that did not pass stops the release with that record's reason, so the judge's findings reach
 //     the planner;
 //   - a check with no evidence run starts its run (ActAfterRelease), as the run's id names it;
@@ -205,10 +210,13 @@ func afterReleaseCheck(
 		return r.Part == store.ReleasePartAfterRelease && r.Attempt == run.Attempt && r.Step == requirement.ID
 	})
 	if found {
-		if !recorded.Passed {
-			return Action{Kind: ActStop, Output: recorded.Reason}, true
+		switch {
+		case recorded.Passed:
+			return Action{}, false
+		case recorded.End == store.ReleaseEndUndetermined:
+			return Action{Kind: ActVerifying, Output: recorded.Reason}, true
 		}
-		return Action{}, false
+		return Action{Kind: ActStop, Output: recorded.Reason}, true
 	}
 	id := afterReleaseWorkID(run, requirement.ID)
 	items := []string{
