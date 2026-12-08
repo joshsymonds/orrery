@@ -1,3 +1,4 @@
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -35,10 +36,11 @@ import {
   writeMark,
 } from "./contracts";
 import { type ContractWorkEpic, ContractWork } from "./contractwork";
-import type {
-  ContractDecision,
-  ContractRowWrite,
-  ContractsGetResponse,
+import {
+  type ContractDecision,
+  ContractsAnswerRequestSchema,
+  type ContractRowWrite,
+  type ContractsGetResponse,
 } from "./gen/orrery/v1/contracts_pb";
 import type { Design } from "./gen/orrery/v1/designs_pb";
 import type { EpicContract, EpicRequirement, EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
@@ -56,7 +58,10 @@ export interface ContractEpic {
 // settles it, the writer's name for a session, and what the page allows the record to do.
 export interface ContractRecordProps {
   id: string;
-  clients: Pick<ReturnType<typeof createClients>, "contracts">;
+  // clients reads and settles the contract. outbox is the outbox a decision's answer goes through: a record that only
+  // reads a contract may be drawn without one, and a press to answer in a record drawn without one is refused.
+  clients: Pick<ReturnType<typeof createClients>, "contracts"> &
+    Partial<Pick<ReturnType<typeof createClients>, "outbox">>;
   writer: (session: string) => string;
   hasEpic: boolean;
   live: boolean;
@@ -458,9 +463,17 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
     setError("");
     setDecisionRefusal(undefined);
     try {
-      await clients.contracts.answer(
-        "accept" in call ? { id, decision, accept: true } : { id, decision, answer: call.words },
-      );
+      const { outbox } = clients;
+      if (outbox === undefined) {
+        throw new Error("the record was drawn without the outbox its answers go through");
+      }
+      await outbox.deliver({
+        case: "contractAnswer",
+        value:
+          "accept" in call
+            ? create(ContractsAnswerRequestSchema, { id, decision, accept: true })
+            : create(ContractsAnswerRequestSchema, { id, decision, answer: call.words }),
+      });
       await reload();
     } catch (failure) {
       setDecisionRefusal({ decision, text: refusalText("Not answered", failure) });

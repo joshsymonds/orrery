@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
+import { FakeInbox } from "./fakeinbox";
 import { type EpicsView, epicsView } from "./epics";
 import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import {
@@ -93,6 +95,9 @@ interface Call {
 // the test feeds through emit. Every call is recorded, and closeStreams ends the ones still open.
 class FakeServer {
   readonly calls: Call[] = [];
+  // inbox takes the page's Inbox.Send messages. An epic answer is carried to epicAnswer, which refuses it as refuseNext
+  // queues for its path.
+  readonly inbox = new FakeInbox({ epics: { answer: () => this.epicAnswer() } });
   // failNext holds the unary paths whose next call the server refuses with a Connect error, once each.
   readonly failNext = new Set<string>();
   // refuseNext maps a unary path to the message its next call is refused with as failed_precondition, once each.
@@ -148,7 +153,18 @@ class FakeServer {
     return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
   };
 
-  readonly clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  readonly clients: Clients = this.inbox.clients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+
+  // epicAnswer answers an Epics.Answer the inbox carries: refused as failed_precondition once when refuseNext queues it,
+  // and answered empty otherwise.
+  private epicAnswer(): object {
+    const refusal = this.refuseNext.get(answerEpicPath);
+    if (refusal !== undefined) {
+      this.refuseNext.delete(answerEpicPath);
+      throw new ConnectError(refusal, Code.FailedPrecondition);
+    }
+    return {};
+  }
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -183,6 +199,11 @@ class FakeServer {
       }
     }
   }
+}
+
+// epicAnswers are the Epics.Answer requests the page sent, in the order the fake inbox took them.
+function epicAnswers(fake: FakeServer) {
+  return fake.inbox.messages.flatMap((message) => (message.body.case === "epicAnswer" ? [message.body.value] : []));
 }
 
 // A clock whose timers fire only when the test advances time.
@@ -2104,7 +2125,7 @@ test("1 on the list answers the cursor's session row and selects no epic option"
     await press("1");
     await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
     assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "Yes" });
-    assert.equal(fake.callsTo(answerEpicPath).length, 0, "no epic answer is sent");
+    assert.equal(epicAnswers(fake).length, 0, "no epic answer is sent");
     assert.equal(optionCards(container).length, 0, "no epic option is drawn to select");
   }));
 
@@ -4537,8 +4558,8 @@ test("Confirm sends Epics.Answer with the epic, a fresh decision id, the questio
     await press("j");
     await clickCard(container, 0);
     await clickConfirm(container);
-    await until(t.signal, () => fake.callsTo(answerEpicPath).length === 1, "the Answer call");
-    const body = fake.callsTo(answerEpicPath)[0].body;
+    await until(t.signal, () => epicAnswers(fake).length === 1, "the Answer call");
+    const body = epicAnswers(fake)[0];
     assert.equal(body.epicId, widgetsFirst);
     assert.equal(body.question, "Q1");
     assert.equal(body.choice, "postgres");
@@ -4555,8 +4576,8 @@ test("Something else sends Epics.Answer with the choice other and the typed text
     assert.ok(box, "Something else shows its text box");
     await typeInto(box, "  use a file  ");
     await clickConfirm(container);
-    await until(t.signal, () => fake.callsTo(answerEpicPath).length === 1, "the Answer call");
-    const body = fake.callsTo(answerEpicPath)[0].body;
+    await until(t.signal, () => epicAnswers(fake).length === 1, "the Answer call");
+    const body = epicAnswers(fake)[0];
     assert.equal(body.question, "Q1");
     assert.equal(body.choice, "other");
     assert.equal(body.text, "use a file", "the typed text is sent trimmed");
@@ -4569,9 +4590,9 @@ test("a number key on the epic page selects its card, and confirm sends that cho
     await press("1");
     assert.equal(selectedCard(container), 0);
     await clickConfirm(container);
-    await until(t.signal, () => fake.callsTo(answerEpicPath).length === 1, "the Answer call");
-    assert.equal(fake.callsTo(answerEpicPath)[0].body.choice, "postgres");
-    assert.equal(fake.callsTo(answerEpicPath)[0].body.text, "Use PostgreSQL for the store.");
+    await until(t.signal, () => epicAnswers(fake).length === 1, "the Answer call");
+    assert.equal(epicAnswers(fake)[0].choice, "postgres");
+    assert.equal(epicAnswers(fake)[0].text, "Use PostgreSQL for the store.");
   }));
 
 test("a refused answer shows the server's message under the question's cards", (t) =>

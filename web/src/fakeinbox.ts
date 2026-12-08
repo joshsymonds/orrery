@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
+import { Code, ConnectError, type ConnectRouter, createRouterTransport, type Transport } from "@connectrpc/connect";
 
+import { createClients } from "./client";
 import type { ContractsAnswerRequest } from "./gen/orrery/v1/contracts_pb";
 import type { DesignsAnswerRequest, DesignsSayRequest } from "./gen/orrery/v1/designs_pb";
 import type { EpicsAnswerRequest } from "./gen/orrery/v1/epics_pb";
@@ -107,6 +108,26 @@ export class FakeInbox {
   // attach makes outbox the receiver of the receipts the fake hands out.
   attach(outbox: { take(item: InboxTakeResponse): void }): void {
     this.target = outbox;
+  }
+
+  // clients makes the page's clients over base: the Inbox calls go to this fake and every other call goes to base. The
+  // outbox of the clients keeps its device_seq in memory and composes on a fixed clock, and this fake hands it the
+  // receipts.
+  clients(base: Transport): ReturnType<typeof createClients> {
+    const inbox = createRouterTransport((router) => this.register(router));
+    const transport: Transport = {
+      unary(method, signal, timeoutMs, header, input, contextValues) {
+        const to = method.parent.typeName === Inbox.typeName ? inbox : base;
+        return to.unary(method, signal, timeoutMs, header, input, contextValues);
+      },
+      stream(method, signal, timeoutMs, header, input, contextValues) {
+        const to = method.parent.typeName === Inbox.typeName ? inbox : base;
+        return to.stream(method, signal, timeoutMs, header, input, contextValues);
+      },
+    };
+    const clients = createClients(transport, { storage: null, clock: { now: () => 0 } });
+    this.attach(clients.outbox);
+    return clients;
   }
 
   // refuseNext refuses the next Send with error, after meanwhile has run. The refused message is still recorded.

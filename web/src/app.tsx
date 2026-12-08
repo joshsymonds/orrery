@@ -1,4 +1,4 @@
-import { toJsonString } from "@bufbuild/protobuf";
+import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -41,8 +41,19 @@ import { type EpicItem, type EpicsView, epicsView, noEpics, type StepItem } from
 import { findMatches } from "./find";
 import { type Followed, follow } from "./follow";
 import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
-import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
-import type { Epic, EpicHistoryEntry, EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
+import {
+  type Design,
+  DesignSchema,
+  DesignsAnswerRequestSchema,
+  DesignsSayRequestSchema,
+} from "./gen/orrery/v1/designs_pb";
+import {
+  type Epic,
+  type EpicHistoryEntry,
+  EpicsAnswerRequestSchema,
+  type EpicsGetResponse,
+  type EpicStep,
+} from "./gen/orrery/v1/epics_pb";
 import type { InAppNotice, NoticeKey } from "./gen/orrery/v1/notice_pb";
 import type { HostStat, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
@@ -2920,9 +2931,15 @@ export function App({
   const answerDesign = useCallback(
     async (designId: string, question: bigint, answer: QuestionAnswer, place = ""): Promise<void> => {
       if ("words" in answer) {
-        await clients.designs.say({ design: designId, question, words: answer.words, place });
+        await clients.outbox.deliver({
+          case: "designSay",
+          value: create(DesignsSayRequestSchema, { design: designId, question, words: answer.words, place }),
+        });
       } else {
-        await clients.designs.answer({ design: designId, question, accept: true, place });
+        await clients.outbox.deliver({
+          case: "designAnswer",
+          value: create(DesignsAnswerRequestSchema, { design: designId, question, accept: true, place }),
+        });
       }
       await refetchDesign(designId);
     },
@@ -4792,11 +4809,22 @@ export function epicCommands(
     resume: () => send("Resume", clients.epics.resume({ id: epicId })),
     stop: () => send("Stop", clients.epics.stop({ id: epicId })),
     retry: () => send("Retry", clients.epics.retry({ id: epicId })),
-    answer: (question, choice, text) =>
-      clients.epics.answer({ epicId, id: crypto.randomUUID(), text, question, choice }).then(
-        () => "",
-        (error: unknown) => (error instanceof Error && error.message !== "" ? error.message : answerFailedText),
-      ),
+    answer: (question, choice, text) => {
+      // The decision's id is the message's id: the server records the decision under it.
+      const id = crypto.randomUUID();
+      return clients.outbox
+        .deliver(
+          {
+            case: "epicAnswer",
+            value: create(EpicsAnswerRequestSchema, { epicId, id, text, question, choice }),
+          },
+          { id },
+        )
+        .then(
+          () => "",
+          (error: unknown) => (error instanceof Error && error.message !== "" ? error.message : answerFailedText),
+        );
+    },
     release: () => sendOnce(() => clients.epics.release({ id: epicId })),
     close: (kind, by) => sendOnce(() => clients.epics.close({ id: epicId, kind, by })),
     reread,

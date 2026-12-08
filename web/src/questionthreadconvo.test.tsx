@@ -6,18 +6,17 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
-import { createClients, createTransport } from "./client";
+import { createTransport } from "./client";
+import { FakeInbox } from "./fakeinbox";
 import {
   type Design,
   DesignLogLineSchema,
   DesignQuestionSchema,
   DesignSchema,
-  DesignsAnswerRequestSchema,
   type DesignsAnswerRequest,
   DesignsGetRequestSchema,
   DesignsGetResponseSchema,
   type DesignsGetResponse,
-  DesignsSayRequestSchema,
   type DesignsSayRequest,
   type DesignQuestion,
   RecordMakerSchema,
@@ -36,8 +35,6 @@ const now = 1000;
 const desk = 1600;
 const session = "sess-tide";
 const getPath = "/orrery.v1.Designs/Get";
-const answerPath = "/orrery.v1.Designs/Answer";
-const sayPath = "/orrery.v1.Designs/Say";
 const watchPath = "/orrery.v1.Panes/WatchConversation";
 const conversationRoot = ".reader";
 const designRoot = ".design-page";
@@ -163,8 +160,9 @@ function json(value: unknown, status = 200): Response {
 }
 
 // Fake is the server the App calls through. It records each Designs.Get's design id, each Designs.Answer's request and each
-// Designs.Say's request, in the order the calls came, and keeps the answers the owner has taken. Each conversation stream is
-// held open until a test writes a message into it with emit.
+// Designs.Say's request, in the order the calls came, and keeps the answers the owner has taken. The answers and says arrive
+// as Inbox.Send messages that the fake inbox carries to the methods below. Each conversation stream is held open until a
+// test writes a message into it with emit.
 class Fake {
   readonly gets: string[] = [];
   readonly answers: DesignsAnswerRequest[] = [];
@@ -199,21 +197,25 @@ class Fake {
       }
       return json(toJson(DesignsGetResponseSchema, recordOf(this.taken)));
     }
-    if (path === answerPath) {
-      const answer = fromJson(DesignsAnswerRequestSchema, JSON.parse(await request.text()));
-      this.answers.push(answer);
-      this.taken.set(answer.question, answer);
-      return json({});
-    }
-    if (path === sayPath) {
-      const said = fromJson(DesignsSayRequestSchema, JSON.parse(await request.text()));
-      this.says.push(said);
-      return json({});
-    }
     return json({});
   };
 
-  readonly clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  // answer records the owner's answer to a question, and keeps it as taken.
+  private answer(answer: DesignsAnswerRequest): void {
+    this.answers.push(answer);
+    this.taken.set(answer.question, answer);
+  }
+
+  // say records the owner's words said in a question's thread.
+  private say(said: DesignsSayRequest): void {
+    this.says.push(said);
+  }
+
+  private readonly inbox = new FakeInbox({
+    designs: { answer: (answer) => this.answer(answer), say: (said) => this.say(said) },
+  });
+
+  readonly clients = this.inbox.clients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
 
   // watchCount is how many conversation streams the App has opened.
   watchCount(): number {
