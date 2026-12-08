@@ -23,6 +23,9 @@ service Designs {
   // Dispose stores the owner's disposition of a ledger item of a design, and returns the item. serve forwards each call
   // to orreryd.
   rpc Dispose(DesignsDisposeRequest) returns (DesignsDisposeResponse);
+
+  // Begin starts every part of a proposed design in one call, or none.
+  rpc Begin(DesignsBeginRequest) returns (DesignsBeginResponse);
 }
 
 // DesignsListRequest asks for every design.
@@ -573,6 +576,22 @@ message Design {
   // The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
   // are apart from contracts.
   repeated DesignDraft drafts = 12;
+
+  // The design's description: one sentence on what the design is for.
+  string description = 13;
+
+  // The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+  string sigil = 14;
+
+  // The short name of the area of the field the design stands in.
+  string area_name = 15;
+
+  // The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+  // place.
+  optional int32 place_col = 16;
+
+  // The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+  optional int32 place_row = 17;
 }
 
 // DesignDraft is a contract the design's stage is writing and has not yet proposed.
@@ -728,4 +747,16 @@ message DesignsDisposeRequest {
 message DesignsDisposeResponse {
   // The ledger item, with its disposition.
   DesignLedgerItem item = 1;
+}
+
+// DesignsBeginRequest asks for a proposed design to be begun.
+message DesignsBeginRequest {
+  // The design's id, as List gave it.
+  string id = 1;
+}
+
+// DesignsBeginResponse names the epics Begin started.
+message DesignsBeginResponse {
+  // The ids of the epics Begin started, in start order.
+  repeated string epics = 1;
 }

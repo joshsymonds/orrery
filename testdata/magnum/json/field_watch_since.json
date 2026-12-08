@@ -1,0 +1,42 @@
+[
+  {
+    "event": {
+      "seq": "1",
+      "time": "1796161200",
+      "pieceChanged": {
+        "piece": "hosts-push",
+        "state": "landed"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "2",
+      "time": "1796161200",
+      "pieceChanged": {
+        "piece": "fleet-skew-engine",
+        "state": "building"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "3",
+      "time": "1796161200",
+      "pieceChanged": {
+        "piece": "712d8a34",
+        "state": "could not start"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "4",
+      "time": "1796161200",
+      "pieceChanged": {
+        "piece": "fleet-events",
+        "state": "shaping"
+      }
+    }
+  }
+]

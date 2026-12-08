@@ -15,10 +15,12 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.ServerSettings
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
@@ -27,8 +29,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadEmptyComposeRule
 import io.github.joshsymonds.orrery.push.PushNotifier
@@ -45,7 +45,6 @@ import org.robolectric.annotation.Config
 
 private const val NOW = 1_700_000_000L
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val SAY_PATH = "/orrery.v1.Control/Say"
 private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val CONTRACTS_LIST_PATH = "/orrery.v1.Contracts/List"
 private const val CONTRACT_GET_PATH = "/orrery.v1.Contracts/Get"
@@ -64,6 +63,7 @@ class ContractMineAboutTest {
 
     private lateinit var context: Context
     private lateinit var server: FakeOrreryServer
+    private lateinit var inbox: FakeInbox
     private val launched = mutableListOf<ActivityController<MainActivity>>()
 
     @Before
@@ -75,7 +75,7 @@ class ContractMineAboutTest {
         server.respond(EPICS_LIST_PATH, EpicsListResponse.getDefaultInstance())
         server.respond(CONTRACTS_LIST_PATH, ContractsListResponse.newBuilder().addContracts(listed()).build())
         server.respond(CONTRACT_GET_PATH, contractRecordProto(state = "proposed", versions = listOf(contractVersionProto(1))))
-        server.respond(SAY_PATH, SayResponse.getDefaultInstance())
+        inbox = FakeInbox(server)
         server.respond(DESIGNS_LIST_PATH, DesignsListResponse.newBuilder().addDesigns(ofOneDesign()).build())
         serveSession()
     }
@@ -161,10 +161,10 @@ class ContractMineAboutTest {
         )
     }
 
-    /** The texts Control.Say sent to the session, oldest first. */
-    private fun said(): List<String> = server.requests
-        .filter { it.rawPath == SAY_PATH }
-        .map { SayRequest.parseFrom(it.body).text }
+    /** The texts Say sent to the session through Inbox.Send, oldest first. */
+    private fun said(): List<String> = inbox.sent
+        .filter { it.bodyCase == ClientMessage.BodyCase.SAY }
+        .map { it.say.text }
 
     /** Opens the live contract from its tile, then presses the row control of [ABOUT_ROW], which returns to the conversation. */
     private fun pressRowControlFromTheContract() {

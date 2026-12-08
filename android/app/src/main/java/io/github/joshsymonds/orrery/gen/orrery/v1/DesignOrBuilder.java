@@ -245,4 +245,104 @@ public interface DesignOrBuilder extends
    * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
    */
   int getDraftsCount();
+
+  /**
+   * <pre>
+   * The design's description: one sentence on what the design is for.
+   * </pre>
+   *
+   * <code>string description = 13 [json_name = "description"];</code>
+   * @return The description.
+   */
+  java.lang.String getDescription();
+  /**
+   * <pre>
+   * The design's description: one sentence on what the design is for.
+   * </pre>
+   *
+   * <code>string description = 13 [json_name = "description"];</code>
+   * @return The bytes for description.
+   */
+  com.google.protobuf.ByteString
+      getDescriptionBytes();
+
+  /**
+   * <pre>
+   * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 14 [json_name = "sigil"];</code>
+   * @return The sigil.
+   */
+  java.lang.String getSigil();
+  /**
+   * <pre>
+   * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 14 [json_name = "sigil"];</code>
+   * @return The bytes for sigil.
+   */
+  com.google.protobuf.ByteString
+      getSigilBytes();
+
+  /**
+   * <pre>
+   * The short name of the area of the field the design stands in.
+   * </pre>
+   *
+   * <code>string area_name = 15 [json_name = "areaName"];</code>
+   * @return The areaName.
+   */
+  java.lang.String getAreaName();
+  /**
+   * <pre>
+   * The short name of the area of the field the design stands in.
+   * </pre>
+   *
+   * <code>string area_name = 15 [json_name = "areaName"];</code>
+   * @return The bytes for areaName.
+   */
+  com.google.protobuf.ByteString
+      getAreaNameBytes();
+
+  /**
+   * <pre>
+   * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+   * place.
+   * </pre>
+   *
+   * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+   * @return Whether the placeCol field is set.
+   */
+  boolean hasPlaceCol();
+  /**
+   * <pre>
+   * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+   * place.
+   * </pre>
+   *
+   * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+   * @return The placeCol.
+   */
+  int getPlaceCol();
+
+  /**
+   * <pre>
+   * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+   * </pre>
+   *
+   * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+   * @return Whether the placeRow field is set.
+   */
+  boolean hasPlaceRow();
+  /**
+   * <pre>
+   * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+   * </pre>
+   *
+   * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+   * @return The placeRow.
+   */
+  int getPlaceRow();
 }

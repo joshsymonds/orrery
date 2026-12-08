@@ -41,12 +41,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.Conversation
 import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.ConversationAck
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
+import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
@@ -58,6 +61,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -219,9 +223,10 @@ internal fun PaneScreen(
     var held by remember(paneId, host) { mutableStateOf<StreamedConversation?>(null) }
     val refreshRequests = remember(paneId, host) { Channel<Unit>(Channel.CONFLATED) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val streams = LocalLiveStreams.current
     val scope = rememberCoroutineScope()
 
-    DisposableEffect(paneId, host, lifecycle) {
+    DisposableEffect(paneId, host, lifecycle, streams) {
         var poller: Job? = null
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -253,6 +258,16 @@ internal fun PaneScreen(
                                                     nowSeconds = clock()
                                                     val next = held.applyDelta(delta)
                                                     held = next
+                                                    // The position the stream now holds, which the live streams ack, named by the pane and the host it runs on.
+                                                    streams?.conversationRead(
+                                                        ConversationAck(
+                                                            pane = paneId,
+                                                            host = next.pane?.host.orEmpty().ifEmpty { host }.ifEmpty { servingHost },
+                                                            session = "",
+                                                            transcript = next.transcript,
+                                                            seq = next.seq,
+                                                        ),
+                                                    )
                                                     // Forgotten here, in the write that holds the delta, so a prompt the stream trims later cannot bring it back.
                                                     sentTexts = unsentTexts(sentTexts, next.conversation.items, queued = emptyList())
                                                     pane = next.pane
@@ -570,6 +585,30 @@ internal fun PaneScreen(
                         open = (sheet as? SheetSubject.Running)?.id,
                         onOpen = openActivity,
                     )
+                    // Sends the dock's text to the pane; [given] is a kept reply's id, or null for the client to name one.
+                    val sendDraft: (String, String?) -> SentMessage = { text, given ->
+                        val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
+                        val after = conversation?.items?.lastOrNull()
+                        // The id is named before the send, so the message is held by the prompt item that carries it.
+                        val id = given ?: client.paneTextId(paneId, paneHost, sent)
+                        val entry = SentText(sent, after, messageId = id)
+                        scope.launch { sentTexts = sentTexts + entry }
+                        val receipt = try {
+                            client.sendComposed(paneId, paneHost, sent, id)
+                        } catch (error: IOException) {
+                            // A refused send or one with no answer takes its entry back out; the dock keeps the draft.
+                            scope.launch { sentTexts = sentTexts.filterNot { it === entry } }
+                            throw error
+                        }
+                        if (about != null) onClearAbout()
+                        // A failed receipt that comes later takes the entry back out, as the dock puts its text back.
+                        val later = client.receipts.laterReceipts(receipt.id)
+                        scope.launch {
+                            val final = later.first { it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED }
+                            if (final.state == ReceiptState.FAILED) sentTexts = sentTexts.filterNot { it === entry }
+                        }
+                        SentMessage(id = receipt.id, queued = receipt.queued)
+                    }
                     Dock(
                         facts = dockFactsOf(
                             kind = if (current?.state.orEmpty().isEmpty()) DockKind.SHELL else DockKind.PANE,
@@ -580,14 +619,8 @@ internal fun PaneScreen(
                         nowSeconds = nowSeconds,
                         client = client,
                         draft = draft,
-                        send = { text ->
-                            val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
-                            val after = conversation?.items?.lastOrNull()
-                            val queued = client.sendComposed(paneId, paneHost, sent)
-                            scope.launch { sentTexts = sentTexts + SentText(sent, after) }
-                            if (about != null) onClearAbout()
-                            queued
-                        },
+                        send = { text -> sendDraft(text, null) },
+                        sendWithId = { text, id -> sendDraft(text, id) },
                         paneId = paneId,
                         paneHost = paneHost,
                         about = about?.let { "${it.id} ${it.text}" },

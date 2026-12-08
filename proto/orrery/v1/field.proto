@@ -1,0 +1,541 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+import "orrery/v1/fieldevent.proto";
+
+// Field serves one project directory's field: every piece of its work with its state and place, the area each design
+// keeps, and the clusters the pieces form. A change to where a piece stands returns an undo token when it can be
+// reversed, and Undo reverses that change. Watch streams the field's events in order, and Since and Looked answer what
+// changed since he last looked.
+service Field {
+  // Get returns one project's whole field in one read: its pieces, its design areas and its clusters.
+  rpc Get(FieldGetRequest) returns (FieldGetResponse);
+
+  // Watch streams the events of one project's field in order, starting after the sequence number the reader has seen up
+  // to. Each message carries one event.
+  rpc Watch(FieldWatchRequest) returns (stream FieldWatchResponse);
+
+  // Since returns the events after the time he last looked at the project, each with its sentence.
+  rpc Since(FieldSinceRequest) returns (FieldSinceResponse);
+
+  // Looked records that he looked at the project now.
+  rpc Looked(FieldLookedRequest) returns (FieldLookedResponse);
+
+  // Move carries a conversation alone, or a design with its parts, to a cell.
+  rpc Move(FieldMoveRequest) returns (FieldMoveResponse);
+
+  // MoveCluster carries every piece of a cluster by the same cells, each keeping its place among the others.
+  rpc MoveCluster(FieldMoveClusterRequest) returns (FieldMoveClusterResponse);
+
+  // Tie steers a design by a conversation, with the cord.
+  rpc Tie(FieldTieRequest) returns (FieldTieResponse);
+
+  // Untie stops a conversation steering a design. The design keeps its place.
+  rpc Untie(FieldUntieRequest) returns (FieldUntieResponse);
+
+  // Rename writes a title for a piece, which stays until it is handed back.
+  rpc Rename(FieldRenameRequest) returns (FieldRenameResponse);
+
+  // HandBackTitle hands a piece's title back to the model, which may write it again.
+  rpc HandBackTitle(FieldHandBackTitleRequest) returns (FieldHandBackTitleResponse);
+
+  // NameCluster names a cluster. An empty name hands the cluster's name back to the model.
+  rpc NameCluster(FieldNameClusterRequest) returns (FieldNameClusterResponse);
+
+  // RecolourCluster gives a cluster one of the six swatches.
+  rpc RecolourCluster(FieldRecolourClusterRequest) returns (FieldRecolourClusterResponse);
+
+  // AddToCluster puts a piece inside a cluster.
+  rpc AddToCluster(FieldAddToClusterRequest) returns (FieldAddToClusterResponse);
+
+  // Draft turns one line he wrote into a title and a description he can edit.
+  rpc Draft(FieldDraftRequest) returns (FieldDraftResponse);
+
+  // CreateDesign makes a design, with a title and a description, where he clicked.
+  rpc CreateDesign(FieldCreateDesignRequest) returns (FieldCreateDesignResponse);
+
+  // PutAway puts a design away.
+  rpc PutAway(FieldPutAwayRequest) returns (FieldPutAwayResponse);
+
+  // BringBack brings a design that was put away back onto the field.
+  rpc BringBack(FieldBringBackRequest) returns (FieldBringBackResponse);
+
+  // ReorganizeList returns the proposals Reorganize makes for a project. Nothing moves until one is accepted.
+  rpc ReorganizeList(FieldReorganizeListRequest) returns (FieldReorganizeListResponse);
+
+  // ReorganizeAccept moves the pieces a proposal names, as the proposal sets out.
+  rpc ReorganizeAccept(FieldReorganizeAcceptRequest) returns (FieldReorganizeAcceptResponse);
+
+  // ReorganizeSkip drops a proposal. Nothing moves.
+  rpc ReorganizeSkip(FieldReorganizeSkipRequest) returns (FieldReorganizeSkipResponse);
+
+  // Undo reverses the change an undo token was returned for.
+  rpc Undo(FieldUndoRequest) returns (FieldUndoResponse);
+}
+
+// FieldGetRequest asks for one project's field.
+message FieldGetRequest {
+  // The project directory's name, as Projects.List names it.
+  string project = 1;
+}
+
+// FieldGetResponse carries one project's whole field.
+message FieldGetResponse {
+  // Every piece of the field: its conversations, its designs and its parts.
+  repeated FieldPiece pieces = 1;
+
+  // The area each design keeps on the field.
+  repeated FieldArea areas = 2;
+
+  // The clusters the pieces form.
+  repeated FieldCluster clusters = 3;
+}
+
+// FieldCell is one cell of the field's grid.
+message FieldCell {
+  // The cell's column from the centre of the field. Odd rows sit half a cell to the right.
+  int32 column = 1;
+
+  // The cell's row from the centre of the field.
+  int32 row = 2;
+}
+
+// FieldPieceKind is what a piece of the field is.
+enum FieldPieceKind {
+  // The kind is not set. Never sent.
+  FIELD_PIECE_KIND_UNSPECIFIED = 0;
+
+  // A conversation: a chat with a model, drawn as a seal.
+  FIELD_PIECE_KIND_CONVERSATION = 1;
+
+  // A design: a body of work a conversation steers, drawn as a circle.
+  FIELD_PIECE_KIND_DESIGN = 2;
+
+  // A part: one contract and the epic that builds it, drawn as a cell.
+  FIELD_PIECE_KIND_PART = 3;
+}
+
+// FieldPieceState is the one state a piece is in, read from the engine's records.
+enum FieldPieceState {
+  // The state is not set. Never sent.
+  FIELD_PIECE_STATE_UNSPECIFIED = 0;
+
+  // A conversation that is working.
+  FIELD_PIECE_STATE_WORKING = 1;
+
+  // A conversation that is idle.
+  FIELD_PIECE_STATE_IDLE = 2;
+
+  // A conversation that could not start.
+  FIELD_PIECE_STATE_COULD_NOT_START = 3;
+
+  // A design with no contract yet.
+  FIELD_PIECE_STATE_SHAPING = 4;
+
+  // A design or a part proposed and not begun, a mould.
+  FIELD_PIECE_STATE_PROPOSED = 5;
+
+  // A design with its contract begun, some parts landed or building.
+  FIELD_PIECE_STATE_OPEN = 6;
+
+  // A part not yet begun.
+  FIELD_PIECE_STATE_NOT_STARTED = 7;
+
+  // A part building.
+  FIELD_PIECE_STATE_BUILDING = 8;
+
+  // A part or design building with no step running.
+  FIELD_PIECE_STATE_STALLED = 9;
+
+  // A piece that asks him for a decision.
+  FIELD_PIECE_STATE_NEEDS_YOU = 10;
+
+  // A part or design that has landed.
+  FIELD_PIECE_STATE_LANDED = 11;
+
+  // A design with no conversation steering it.
+  FIELD_PIECE_STATE_UNATTACHED = 12;
+}
+
+// FieldPiece is one piece of a project's field: a conversation, a design or a part.
+message FieldPiece {
+  // The piece's id: a conversation's id, a design's id, or a part's epic id.
+  string id = 1;
+
+  // What the piece is.
+  FieldPieceKind kind = 2;
+
+  // The piece's title, as stored; empty when none.
+  string title = 3;
+
+  // The piece's description, as stored; empty when none.
+  string description = 4;
+
+  // A conversation's code, which is its alone; empty for a design or a part.
+  string code = 5;
+
+  // A design's or a part's sigil, as stored; empty when none.
+  string sigil = 6;
+
+  // The piece's one state.
+  FieldPieceState state = 7;
+
+  // The machine the piece runs on, by its name; empty when none.
+  string host = 8;
+
+  // The cell the piece stands on, as he left it.
+  FieldCell place = 9;
+
+  // A part's design, by id; empty for a conversation or a design.
+  string design = 10;
+
+  // A design's steering conversation, by id; empty when it has none.
+  string conversation = 11;
+
+  // A part's parts it starts after, by id. The rods are drawn from these.
+  repeated string starts_after = 12;
+
+  // A part's place in its design's start order, counted from 1; 0 for a conversation or a design.
+  int32 start_order = 13;
+}
+
+// FieldArea is the area one design keeps on the field: the cells it and its parts stand on, with one cell more all round.
+message FieldArea {
+  // The design, by id.
+  string design = 1;
+
+  // The area's short name, as stored; empty when none.
+  string name = 2;
+
+  // The cells the area covers.
+  repeated FieldCell cells = 3;
+}
+
+// FieldCluster is a group of pieces that stand near each other on the field.
+message FieldCluster {
+  // The cluster's id.
+  string id = 1;
+
+  // The cluster's name, as stored or written by the model; empty when none.
+  string name = 2;
+
+  // Whether he named the cluster. A cluster he did not name is named by the model.
+  bool owner_named = 3;
+
+  // The cluster's swatch, an index into the six swatches.
+  int32 colour = 4;
+
+  // The pieces in the cluster, by id.
+  repeated string members = 5;
+
+  // The cells the cluster covers.
+  repeated FieldCell cells = 6;
+}
+
+// FieldWatchRequest asks for the events of one project's field after a sequence number.
+message FieldWatchRequest {
+  // The project directory's name, as Projects.List names it.
+  string project = 1;
+
+  // The sequence number the reader has seen up to. The stream sends the events after it, so a reader that reconnects
+  // with the last seq it saw misses none and repeats none.
+  int64 after_seq = 2;
+}
+
+// FieldWatchResponse carries one event of a project's field.
+message FieldWatchResponse {
+  // The event, with the sequence number the stream resumes from.
+  FieldEvent event = 1;
+}
+
+// FieldSinceRequest asks for what changed in one project's field since he last looked at it.
+message FieldSinceRequest {
+  // The project directory's name, as Projects.List names it.
+  string project = 1;
+}
+
+// FieldSinceResponse carries what changed since he last looked.
+message FieldSinceResponse {
+  // The changes, in the order they happened.
+  repeated FieldSinceEntry entries = 1;
+}
+
+// FieldSinceEntry is one change since he last looked, with the sentence that says what happened.
+message FieldSinceEntry {
+  // The event that made the change.
+  FieldEvent event = 1;
+
+  // What happened to the piece, in his terms.
+  string sentence = 2;
+}
+
+// FieldLookedRequest records that he looked at one project's field.
+message FieldLookedRequest {
+  // The project directory's name, as Projects.List names it.
+  string project = 1;
+}
+
+// FieldLookedResponse carries when he looked.
+message FieldLookedResponse {
+  // When he looked, in unix seconds.
+  int64 looked_at = 1;
+}
+
+// FieldMoveRequest carries a conversation, or a design with its parts, to a cell.
+message FieldMoveRequest {
+  // The conversation or design to move, by id.
+  string piece = 1;
+
+  // The cell to move it to.
+  FieldCell place = 2;
+}
+
+// FieldMoveResponse carries the undo token of a move.
+message FieldMoveResponse {
+  // The token Undo reverses this move with.
+  string undo_token = 1;
+}
+
+// FieldMoveClusterRequest carries a cluster, every piece in it, by the same cells.
+message FieldMoveClusterRequest {
+  // The cluster to move, by id.
+  string cluster = 1;
+
+  // The cells to move every piece of the cluster by.
+  FieldCell by = 2;
+}
+
+// FieldMoveClusterResponse carries the undo token of a cluster move.
+message FieldMoveClusterResponse {
+  // The token Undo reverses this move with.
+  string undo_token = 1;
+}
+
+// FieldTieRequest steers a design by a conversation.
+message FieldTieRequest {
+  // The design to tie, by id.
+  string design = 1;
+
+  // The conversation that steers it, by id.
+  string conversation = 2;
+}
+
+// FieldTieResponse carries the undo token of a tie.
+message FieldTieResponse {
+  // The token Undo reverses this tie with.
+  string undo_token = 1;
+}
+
+// FieldUntieRequest stops a design's steering conversation.
+message FieldUntieRequest {
+  // The design to untie, by id.
+  string design = 1;
+}
+
+// FieldUntieResponse carries the undo token of an untie.
+message FieldUntieResponse {
+  // The token Undo reverses this untie with.
+  string undo_token = 1;
+}
+
+// FieldRenameRequest writes a title for a piece.
+message FieldRenameRequest {
+  // The piece to rename, by id.
+  string piece = 1;
+
+  // The title he writes.
+  string title = 2;
+}
+
+// FieldRenameResponse is empty: a title is not reversed by Undo.
+message FieldRenameResponse {}
+
+// FieldHandBackTitleRequest hands a piece's title back to the model.
+message FieldHandBackTitleRequest {
+  // The piece whose title is handed back, by id.
+  string piece = 1;
+}
+
+// FieldHandBackTitleResponse is empty: a title is not reversed by Undo.
+message FieldHandBackTitleResponse {}
+
+// FieldNameClusterRequest names a cluster.
+message FieldNameClusterRequest {
+  // The cluster to name, by id.
+  string cluster = 1;
+
+  // The name he writes. Empty hands the name back to the model.
+  string name = 2;
+}
+
+// FieldNameClusterResponse carries the undo token of a naming.
+message FieldNameClusterResponse {
+  // The token Undo reverses this naming with.
+  string undo_token = 1;
+}
+
+// FieldRecolourClusterRequest gives a cluster a swatch.
+message FieldRecolourClusterRequest {
+  // The cluster to recolour, by id.
+  string cluster = 1;
+
+  // The swatch's index, among the six.
+  int32 colour = 2;
+}
+
+// FieldRecolourClusterResponse carries the undo token of a recolouring.
+message FieldRecolourClusterResponse {
+  // The token Undo reverses this recolouring with.
+  string undo_token = 1;
+}
+
+// FieldAddToClusterRequest puts a piece inside a cluster.
+message FieldAddToClusterRequest {
+  // The cluster to add to, by id.
+  string cluster = 1;
+
+  // The piece to add, by id.
+  string piece = 2;
+}
+
+// FieldAddToClusterResponse carries the undo token of an addition.
+message FieldAddToClusterResponse {
+  // The token Undo reverses this addition with.
+  string undo_token = 1;
+}
+
+// FieldDraftRequest asks for a title and a description to be drafted from one line.
+message FieldDraftRequest {
+  // The line he wrote.
+  string line = 1;
+}
+
+// FieldDraftResponse carries the drafted title and description.
+message FieldDraftResponse {
+  // The drafted title.
+  string title = 1;
+
+  // The drafted description.
+  string description = 2;
+}
+
+// FieldCreateDesignRequest makes a design where he clicked.
+message FieldCreateDesignRequest {
+  // The project directory the design is made in, by name.
+  string project = 1;
+
+  // The title he gave the design.
+  string title = 2;
+
+  // The description he gave the design.
+  string description = 3;
+
+  // The cell he clicked.
+  FieldCell place = 4;
+}
+
+// FieldCreateDesignResponse carries the design made and the undo token of its making.
+message FieldCreateDesignResponse {
+  // The design made, by id.
+  string design = 1;
+
+  // The token Undo reverses this creation with.
+  string undo_token = 2;
+}
+
+// FieldPutAwayRequest puts a design away.
+message FieldPutAwayRequest {
+  // The design to put away, by id.
+  string design = 1;
+}
+
+// FieldPutAwayResponse carries the undo token of a putting away.
+message FieldPutAwayResponse {
+  // The token Undo reverses this putting away with.
+  string undo_token = 1;
+}
+
+// FieldBringBackRequest brings a design back onto the field.
+message FieldBringBackRequest {
+  // The design to bring back, by id.
+  string design = 1;
+}
+
+// FieldBringBackResponse carries the undo token of a bringing back.
+message FieldBringBackResponse {
+  // The token Undo reverses this bringing back with.
+  string undo_token = 1;
+}
+
+// FieldReorganizeListRequest asks for the proposals Reorganize makes for one project.
+message FieldReorganizeListRequest {
+  // The project directory's name, as Projects.List names it.
+  string project = 1;
+}
+
+// FieldReorganizeListResponse carries the proposals.
+message FieldReorganizeListResponse {
+  // The proposals, each a set of moves with its reason.
+  repeated FieldProposal proposals = 1;
+}
+
+// FieldProposal is one proposed reorganization: pieces to move so that a concept stands together.
+message FieldProposal {
+  // The proposal's id.
+  string id = 1;
+
+  // The name of the concept the proposal gathers.
+  string name = 2;
+
+  // One line saying why the moves are proposed.
+  string reason = 3;
+
+  // The moves the proposal makes when accepted.
+  repeated FieldProposedMove moves = 4;
+}
+
+// FieldProposedMove is one piece a proposal moves, and the cell it moves to.
+message FieldProposedMove {
+  // The piece to move, by id.
+  string piece = 1;
+
+  // The cell the piece moves to.
+  FieldCell place = 2;
+}
+
+// FieldReorganizeAcceptRequest accepts one proposal.
+message FieldReorganizeAcceptRequest {
+  // The project directory's name, as Projects.List names it.
+  string project = 1;
+
+  // The proposal accepted, by id.
+  string proposal = 2;
+}
+
+// FieldReorganizeAcceptResponse carries the undo token of an accepted proposal.
+message FieldReorganizeAcceptResponse {
+  // The token Undo reverses this acceptance with.
+  string undo_token = 1;
+}
+
+// FieldReorganizeSkipRequest skips one proposal.
+message FieldReorganizeSkipRequest {
+  // The project directory's name, as Projects.List names it.
+  string project = 1;
+
+  // The proposal skipped, by id.
+  string proposal = 2;
+}
+
+// FieldReorganizeSkipResponse is empty: skipping moves nothing.
+message FieldReorganizeSkipResponse {}
+
+// FieldUndoRequest reverses one change.
+message FieldUndoRequest {
+  // The undo token the change returned.
+  string token = 1;
+}
+
+// FieldUndoResponse is empty.
+message FieldUndoResponse {}

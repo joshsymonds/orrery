@@ -1349,7 +1349,7 @@ func startSessions(
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
 		host.startEvidence(
-			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(remotes), rootListers(remotes), logger,
+			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, remotes, logger,
 		)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
@@ -1893,31 +1893,33 @@ func (h *sessionHost) startEvidence(
 	opts options,
 	environ []string,
 	hosts hostexec.Hosts,
-	hostLoad func(context.Context, string) (node.Load, error),
-	roots map[string]hostrepo.RootLister,
+	hostName string,
+	remotes map[string]*fleethost.Host,
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
-		Store:    st,
-		Steps:    h.steps,
-		Deliver:  h.steps.DeliverChildEnd,
-		Hosts:    hosts,
-		Getenv:   os.Getenv,
-		Logger:   logger,
-		Worktree: h.gathererWorktree,
+		Store:      st,
+		Steps:      h.steps,
+		Deliver:    h.steps.DeliverChildEnd,
+		Hosts:      hosts,
+		Controller: hostName,
+		Getenv:     os.Getenv,
+		Logger:     logger,
+		Worktree:   h.gathererWorktree,
 	})
 	h.evidence = enginehost.NewEvidence(enginehost.EvidenceConfig{
-		Store:     st,
-		Steps:     h.steps,
-		Hosts:     hosts,
-		StateDir:  stateDir,
-		Logger:    logger,
-		Briefs:    st,
-		Gatherers: h.gatherers,
+		Store:      st,
+		Steps:      h.steps,
+		Hosts:      hosts,
+		Controller: hostName,
+		StateDir:   stateDir,
+		Logger:     logger,
+		Briefs:     st,
+		Gatherers:  h.gatherers,
 	})
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
-	h.buildCaptures(st, stateDir, opts, environ, hosts, hostLoad, roots, logger)
+	h.buildCaptures(st, stateDir, opts, environ, hosts, hostName, hostLoadOf(remotes), rootListers(remotes), logger)
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}
@@ -1945,14 +1947,15 @@ func (h *sessionHost) gathererWorktree(ctx context.Context, epic, commit string)
 // buildCaptures builds the capture runner over st, the steps and the pools, with its blobs and capture worktrees under stateDir
 // and its gates under stateDir/gates. Its gates run in environ, under the holder scope that opts names, and each ended capture
 // settles its briefs through the evidence runner, then is delivered to the step that asked for it through the steps'
-// DeliverChildEnd. Its captures run on the hosts of their epics, which hosts resolves. It is published to the gatherers as soon
-// as it is built.
+// DeliverChildEnd. Its captures run on the hosts of their epics, which hosts resolves, and a capture of briefs marked after
+// release runs on hostName, the controller's own. It is published to the gatherers as soon as it is built.
 func (h *sessionHost) buildCaptures(
 	st *store.Store,
 	stateDir string,
 	opts options,
 	environ []string,
 	hosts hostexec.Hosts,
+	hostName string,
 	hostLoad func(context.Context, string) (node.Load, error),
 	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
@@ -1963,6 +1966,7 @@ func (h *sessionHost) buildCaptures(
 		Briefs:       h.evidence,
 		Deliver:      h.steps.DeliverChildEnd,
 		Hosts:        hosts,
+		Controller:   hostName,
 		Pools:        h.pools,
 		Environ:      environ,
 		StateDir:     stateDir,

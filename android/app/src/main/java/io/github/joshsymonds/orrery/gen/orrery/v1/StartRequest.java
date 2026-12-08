@@ -24,7 +24,12 @@ public  final class StartRequest extends
     model_ = "";
     id_ = "";
     host_ = "";
+    about_ = "";
+    title_ = "";
+    description_ = "";
+    code_ = "";
   }
+  private int bitField0_;
   public static final int DIR_FIELD_NUMBER = 1;
   private java.lang.String dir_;
   /**
@@ -363,6 +368,428 @@ public  final class StartRequest extends
     checkByteStringIsUtf8(value);
     host_ = value.toStringUtf8();
 
+  }
+
+  public static final int ABOUT_FIELD_NUMBER = 6;
+  private java.lang.String about_;
+  /**
+   * <pre>
+   * The id of the design, contract or epic the new conversation is about, or empty for none.
+   * </pre>
+   *
+   * <code>string about = 6 [json_name = "about"];</code>
+   * @return The about.
+   */
+  @java.lang.Override
+  public java.lang.String getAbout() {
+    return about_;
+  }
+  /**
+   * <pre>
+   * The id of the design, contract or epic the new conversation is about, or empty for none.
+   * </pre>
+   *
+   * <code>string about = 6 [json_name = "about"];</code>
+   * @return The bytes for about.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAboutBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(about_);
+  }
+  /**
+   * <pre>
+   * The id of the design, contract or epic the new conversation is about, or empty for none.
+   * </pre>
+   *
+   * <code>string about = 6 [json_name = "about"];</code>
+   * @param value The about to set.
+   */
+  private void setAbout(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    about_ = value;
+  }
+  /**
+   * <pre>
+   * The id of the design, contract or epic the new conversation is about, or empty for none.
+   * </pre>
+   *
+   * <code>string about = 6 [json_name = "about"];</code>
+   */
+  private void clearAbout() {
+
+    about_ = getDefaultInstance().getAbout();
+  }
+  /**
+   * <pre>
+   * The id of the design, contract or epic the new conversation is about, or empty for none.
+   * </pre>
+   *
+   * <code>string about = 6 [json_name = "about"];</code>
+   * @param value The bytes for about to set.
+   */
+  private void setAboutBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    about_ = value.toStringUtf8();
+
+  }
+
+  public static final int TITLE_FIELD_NUMBER = 7;
+  private java.lang.String title_;
+  /**
+   * <pre>
+   * The new conversation's title. Empty means none.
+   * </pre>
+   *
+   * <code>string title = 7 [json_name = "title"];</code>
+   * @return The title.
+   */
+  @java.lang.Override
+  public java.lang.String getTitle() {
+    return title_;
+  }
+  /**
+   * <pre>
+   * The new conversation's title. Empty means none.
+   * </pre>
+   *
+   * <code>string title = 7 [json_name = "title"];</code>
+   * @return The bytes for title.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getTitleBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(title_);
+  }
+  /**
+   * <pre>
+   * The new conversation's title. Empty means none.
+   * </pre>
+   *
+   * <code>string title = 7 [json_name = "title"];</code>
+   * @param value The title to set.
+   */
+  private void setTitle(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    title_ = value;
+  }
+  /**
+   * <pre>
+   * The new conversation's title. Empty means none.
+   * </pre>
+   *
+   * <code>string title = 7 [json_name = "title"];</code>
+   */
+  private void clearTitle() {
+
+    title_ = getDefaultInstance().getTitle();
+  }
+  /**
+   * <pre>
+   * The new conversation's title. Empty means none.
+   * </pre>
+   *
+   * <code>string title = 7 [json_name = "title"];</code>
+   * @param value The bytes for title to set.
+   */
+  private void setTitleBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    title_ = value.toStringUtf8();
+
+  }
+
+  public static final int DESCRIPTION_FIELD_NUMBER = 8;
+  private java.lang.String description_;
+  /**
+   * <pre>
+   * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+   * </pre>
+   *
+   * <code>string description = 8 [json_name = "description"];</code>
+   * @return The description.
+   */
+  @java.lang.Override
+  public java.lang.String getDescription() {
+    return description_;
+  }
+  /**
+   * <pre>
+   * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+   * </pre>
+   *
+   * <code>string description = 8 [json_name = "description"];</code>
+   * @return The bytes for description.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDescriptionBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(description_);
+  }
+  /**
+   * <pre>
+   * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+   * </pre>
+   *
+   * <code>string description = 8 [json_name = "description"];</code>
+   * @param value The description to set.
+   */
+  private void setDescription(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    description_ = value;
+  }
+  /**
+   * <pre>
+   * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+   * </pre>
+   *
+   * <code>string description = 8 [json_name = "description"];</code>
+   */
+  private void clearDescription() {
+
+    description_ = getDefaultInstance().getDescription();
+  }
+  /**
+   * <pre>
+   * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+   * </pre>
+   *
+   * <code>string description = 8 [json_name = "description"];</code>
+   * @param value The bytes for description to set.
+   */
+  private void setDescriptionBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    description_ = value.toStringUtf8();
+
+  }
+
+  public static final int CODE_FIELD_NUMBER = 9;
+  private java.lang.String code_;
+  /**
+   * <pre>
+   * The new conversation's code, such as mars. Empty means none.
+   * </pre>
+   *
+   * <code>string code = 9 [json_name = "code"];</code>
+   * @return The code.
+   */
+  @java.lang.Override
+  public java.lang.String getCode() {
+    return code_;
+  }
+  /**
+   * <pre>
+   * The new conversation's code, such as mars. Empty means none.
+   * </pre>
+   *
+   * <code>string code = 9 [json_name = "code"];</code>
+   * @return The bytes for code.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getCodeBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(code_);
+  }
+  /**
+   * <pre>
+   * The new conversation's code, such as mars. Empty means none.
+   * </pre>
+   *
+   * <code>string code = 9 [json_name = "code"];</code>
+   * @param value The code to set.
+   */
+  private void setCode(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    code_ = value;
+  }
+  /**
+   * <pre>
+   * The new conversation's code, such as mars. Empty means none.
+   * </pre>
+   *
+   * <code>string code = 9 [json_name = "code"];</code>
+   */
+  private void clearCode() {
+
+    code_ = getDefaultInstance().getCode();
+  }
+  /**
+   * <pre>
+   * The new conversation's code, such as mars. Empty means none.
+   * </pre>
+   *
+   * <code>string code = 9 [json_name = "code"];</code>
+   * @param value The bytes for code to set.
+   */
+  private void setCodeBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    code_ = value.toStringUtf8();
+
+  }
+
+  public static final int COLOUR_FIELD_NUMBER = 10;
+  private int colour_;
+  /**
+   * <pre>
+   * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+   * means the owner chose none.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+   * @return Whether the colour field is set.
+   */
+  @java.lang.Override
+  public boolean hasColour() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+   * means the owner chose none.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+   * @return The colour.
+   */
+  @java.lang.Override
+  public int getColour() {
+    return colour_;
+  }
+  /**
+   * <pre>
+   * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+   * means the owner chose none.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+   * @param value The colour to set.
+   */
+  private void setColour(int value) {
+    bitField0_ |= 0x00000001;
+    colour_ = value;
+  }
+  /**
+   * <pre>
+   * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+   * means the owner chose none.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+   */
+  private void clearColour() {
+    bitField0_ = (bitField0_ & ~0x00000001);
+    colour_ = 0;
+  }
+
+  public static final int PLACE_COLUMN_FIELD_NUMBER = 11;
+  private int placeColumn_;
+  /**
+   * <pre>
+   * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+   * @return Whether the placeColumn field is set.
+   */
+  @java.lang.Override
+  public boolean hasPlaceColumn() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+   * @return The placeColumn.
+   */
+  @java.lang.Override
+  public int getPlaceColumn() {
+    return placeColumn_;
+  }
+  /**
+   * <pre>
+   * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+   * @param value The placeColumn to set.
+   */
+  private void setPlaceColumn(int value) {
+    bitField0_ |= 0x00000002;
+    placeColumn_ = value;
+  }
+  /**
+   * <pre>
+   * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+   */
+  private void clearPlaceColumn() {
+    bitField0_ = (bitField0_ & ~0x00000002);
+    placeColumn_ = 0;
+  }
+
+  public static final int PLACE_ROW_FIELD_NUMBER = 12;
+  private int placeRow_;
+  /**
+   * <pre>
+   * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+   * @return Whether the placeRow field is set.
+   */
+  @java.lang.Override
+  public boolean hasPlaceRow() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+   * @return The placeRow.
+   */
+  @java.lang.Override
+  public int getPlaceRow() {
+    return placeRow_;
+  }
+  /**
+   * <pre>
+   * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+   * @param value The placeRow to set.
+   */
+  private void setPlaceRow(int value) {
+    bitField0_ |= 0x00000004;
+    placeRow_ = value;
+  }
+  /**
+   * <pre>
+   * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+   */
+  private void clearPlaceRow() {
+    bitField0_ = (bitField0_ & ~0x00000004);
+    placeRow_ = 0;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest parseFrom(
@@ -816,6 +1243,442 @@ public  final class StartRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The id of the design, contract or epic the new conversation is about, or empty for none.
+     * </pre>
+     *
+     * <code>string about = 6 [json_name = "about"];</code>
+     * @return The about.
+     */
+    @java.lang.Override
+    public java.lang.String getAbout() {
+      return instance.getAbout();
+    }
+    /**
+     * <pre>
+     * The id of the design, contract or epic the new conversation is about, or empty for none.
+     * </pre>
+     *
+     * <code>string about = 6 [json_name = "about"];</code>
+     * @return The bytes for about.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAboutBytes() {
+      return instance.getAboutBytes();
+    }
+    /**
+     * <pre>
+     * The id of the design, contract or epic the new conversation is about, or empty for none.
+     * </pre>
+     *
+     * <code>string about = 6 [json_name = "about"];</code>
+     * @param value The about to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAbout(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setAbout(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the design, contract or epic the new conversation is about, or empty for none.
+     * </pre>
+     *
+     * <code>string about = 6 [json_name = "about"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAbout() {
+      copyOnWrite();
+      instance.clearAbout();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the design, contract or epic the new conversation is about, or empty for none.
+     * </pre>
+     *
+     * <code>string about = 6 [json_name = "about"];</code>
+     * @param value The bytes for about to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAboutBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAboutBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The new conversation's title. Empty means none.
+     * </pre>
+     *
+     * <code>string title = 7 [json_name = "title"];</code>
+     * @return The title.
+     */
+    @java.lang.Override
+    public java.lang.String getTitle() {
+      return instance.getTitle();
+    }
+    /**
+     * <pre>
+     * The new conversation's title. Empty means none.
+     * </pre>
+     *
+     * <code>string title = 7 [json_name = "title"];</code>
+     * @return The bytes for title.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getTitleBytes() {
+      return instance.getTitleBytes();
+    }
+    /**
+     * <pre>
+     * The new conversation's title. Empty means none.
+     * </pre>
+     *
+     * <code>string title = 7 [json_name = "title"];</code>
+     * @param value The title to set.
+     * @return This builder for chaining.
+     */
+    public Builder setTitle(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setTitle(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The new conversation's title. Empty means none.
+     * </pre>
+     *
+     * <code>string title = 7 [json_name = "title"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearTitle() {
+      copyOnWrite();
+      instance.clearTitle();
+      return this;
+    }
+    /**
+     * <pre>
+     * The new conversation's title. Empty means none.
+     * </pre>
+     *
+     * <code>string title = 7 [json_name = "title"];</code>
+     * @param value The bytes for title to set.
+     * @return This builder for chaining.
+     */
+    public Builder setTitleBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setTitleBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+     * </pre>
+     *
+     * <code>string description = 8 [json_name = "description"];</code>
+     * @return The description.
+     */
+    @java.lang.Override
+    public java.lang.String getDescription() {
+      return instance.getDescription();
+    }
+    /**
+     * <pre>
+     * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+     * </pre>
+     *
+     * <code>string description = 8 [json_name = "description"];</code>
+     * @return The bytes for description.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDescriptionBytes() {
+      return instance.getDescriptionBytes();
+    }
+    /**
+     * <pre>
+     * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+     * </pre>
+     *
+     * <code>string description = 8 [json_name = "description"];</code>
+     * @param value The description to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDescription(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDescription(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+     * </pre>
+     *
+     * <code>string description = 8 [json_name = "description"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDescription() {
+      copyOnWrite();
+      instance.clearDescription();
+      return this;
+    }
+    /**
+     * <pre>
+     * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+     * </pre>
+     *
+     * <code>string description = 8 [json_name = "description"];</code>
+     * @param value The bytes for description to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDescriptionBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDescriptionBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The new conversation's code, such as mars. Empty means none.
+     * </pre>
+     *
+     * <code>string code = 9 [json_name = "code"];</code>
+     * @return The code.
+     */
+    @java.lang.Override
+    public java.lang.String getCode() {
+      return instance.getCode();
+    }
+    /**
+     * <pre>
+     * The new conversation's code, such as mars. Empty means none.
+     * </pre>
+     *
+     * <code>string code = 9 [json_name = "code"];</code>
+     * @return The bytes for code.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getCodeBytes() {
+      return instance.getCodeBytes();
+    }
+    /**
+     * <pre>
+     * The new conversation's code, such as mars. Empty means none.
+     * </pre>
+     *
+     * <code>string code = 9 [json_name = "code"];</code>
+     * @param value The code to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCode(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setCode(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The new conversation's code, such as mars. Empty means none.
+     * </pre>
+     *
+     * <code>string code = 9 [json_name = "code"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCode() {
+      copyOnWrite();
+      instance.clearCode();
+      return this;
+    }
+    /**
+     * <pre>
+     * The new conversation's code, such as mars. Empty means none.
+     * </pre>
+     *
+     * <code>string code = 9 [json_name = "code"];</code>
+     * @param value The bytes for code to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCodeBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setCodeBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+     * means the owner chose none.
+     * </pre>
+     *
+     * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+     * @return Whether the colour field is set.
+     */
+    @java.lang.Override
+    public boolean hasColour() {
+      return instance.hasColour();
+    }
+    /**
+     * <pre>
+     * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+     * means the owner chose none.
+     * </pre>
+     *
+     * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+     * @return The colour.
+     */
+    @java.lang.Override
+    public int getColour() {
+      return instance.getColour();
+    }
+    /**
+     * <pre>
+     * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+     * means the owner chose none.
+     * </pre>
+     *
+     * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+     * @param value The colour to set.
+     * @return This builder for chaining.
+     */
+    public Builder setColour(int value) {
+      copyOnWrite();
+      instance.setColour(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+     * means the owner chose none.
+     * </pre>
+     *
+     * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearColour() {
+      copyOnWrite();
+      instance.clearColour();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+     * @return Whether the placeColumn field is set.
+     */
+    @java.lang.Override
+    public boolean hasPlaceColumn() {
+      return instance.hasPlaceColumn();
+    }
+    /**
+     * <pre>
+     * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+     * @return The placeColumn.
+     */
+    @java.lang.Override
+    public int getPlaceColumn() {
+      return instance.getPlaceColumn();
+    }
+    /**
+     * <pre>
+     * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+     * @param value The placeColumn to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlaceColumn(int value) {
+      copyOnWrite();
+      instance.setPlaceColumn(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlaceColumn() {
+      copyOnWrite();
+      instance.clearPlaceColumn();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+     * @return Whether the placeRow field is set.
+     */
+    @java.lang.Override
+    public boolean hasPlaceRow() {
+      return instance.hasPlaceRow();
+    }
+    /**
+     * <pre>
+     * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+     * @return The placeRow.
+     */
+    @java.lang.Override
+    public int getPlaceRow() {
+      return instance.getPlaceRow();
+    }
+    /**
+     * <pre>
+     * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+     * @param value The placeRow to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlaceRow(int value) {
+      copyOnWrite();
+      instance.setPlaceRow(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlaceRow() {
+      copyOnWrite();
+      instance.clearPlaceRow();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.StartRequest)
   }
   @java.lang.Override
@@ -832,15 +1695,24 @@ public  final class StartRequest extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "dir_",
             "prompt_",
             "model_",
             "id_",
             "host_",
+            "about_",
+            "title_",
+            "description_",
+            "code_",
+            "colour_",
+            "placeColumn_",
+            "placeRow_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208";
+              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u100b\u0000\u000b" +
+              "\u100f\u0001\f\u100f\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

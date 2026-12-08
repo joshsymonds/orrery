@@ -32,6 +32,10 @@ public  final class HeadlessSession extends
     host_ = "";
     designs_ = emptyProtobufList();
     conversationSummary_ = "";
+    code_ = "";
+    symbol_ = "";
+    description_ = "";
+    startFailure_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1171,6 +1175,481 @@ public  final class HeadlessSession extends
   private void clearContextFigure() {
     contextFigure_ = null;
     bitField0_ = (bitField0_ & ~0x00000001);
+  }
+
+  public static final int CODE_FIELD_NUMBER = 20;
+  private java.lang.String code_;
+  /**
+   * <pre>
+   * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+   * </pre>
+   *
+   * <code>string code = 20 [json_name = "code"];</code>
+   * @return The code.
+   */
+  @java.lang.Override
+  public java.lang.String getCode() {
+    return code_;
+  }
+  /**
+   * <pre>
+   * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+   * </pre>
+   *
+   * <code>string code = 20 [json_name = "code"];</code>
+   * @return The bytes for code.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getCodeBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(code_);
+  }
+  /**
+   * <pre>
+   * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+   * </pre>
+   *
+   * <code>string code = 20 [json_name = "code"];</code>
+   * @param value The code to set.
+   */
+  private void setCode(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    code_ = value;
+  }
+  /**
+   * <pre>
+   * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+   * </pre>
+   *
+   * <code>string code = 20 [json_name = "code"];</code>
+   */
+  private void clearCode() {
+
+    code_ = getDefaultInstance().getCode();
+  }
+  /**
+   * <pre>
+   * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+   * </pre>
+   *
+   * <code>string code = 20 [json_name = "code"];</code>
+   * @param value The bytes for code to set.
+   */
+  private void setCodeBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    code_ = value.toStringUtf8();
+
+  }
+
+  public static final int COLOUR_FIELD_NUMBER = 21;
+  private int colour_;
+  /**
+   * <pre>
+   * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+   * the owner chose none, and the code's own hue shows.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
+   * @return Whether the colour field is set.
+   */
+  @java.lang.Override
+  public boolean hasColour() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+   * the owner chose none, and the code's own hue shows.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
+   * @return The colour.
+   */
+  @java.lang.Override
+  public int getColour() {
+    return colour_;
+  }
+  /**
+   * <pre>
+   * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+   * the owner chose none, and the code's own hue shows.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
+   * @param value The colour to set.
+   */
+  private void setColour(int value) {
+    bitField0_ |= 0x00000002;
+    colour_ = value;
+  }
+  /**
+   * <pre>
+   * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+   * the owner chose none, and the code's own hue shows.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
+   */
+  private void clearColour() {
+    bitField0_ = (bitField0_ & ~0x00000002);
+    colour_ = 0;
+  }
+
+  public static final int SYMBOL_FIELD_NUMBER = 22;
+  private java.lang.String symbol_;
+  /**
+   * <pre>
+   * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+   * flask&#64;24,24,44. Empty when it has none.
+   * </pre>
+   *
+   * <code>string symbol = 22 [json_name = "symbol"];</code>
+   * @return The symbol.
+   */
+  @java.lang.Override
+  public java.lang.String getSymbol() {
+    return symbol_;
+  }
+  /**
+   * <pre>
+   * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+   * flask&#64;24,24,44. Empty when it has none.
+   * </pre>
+   *
+   * <code>string symbol = 22 [json_name = "symbol"];</code>
+   * @return The bytes for symbol.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getSymbolBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(symbol_);
+  }
+  /**
+   * <pre>
+   * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+   * flask&#64;24,24,44. Empty when it has none.
+   * </pre>
+   *
+   * <code>string symbol = 22 [json_name = "symbol"];</code>
+   * @param value The symbol to set.
+   */
+  private void setSymbol(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    symbol_ = value;
+  }
+  /**
+   * <pre>
+   * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+   * flask&#64;24,24,44. Empty when it has none.
+   * </pre>
+   *
+   * <code>string symbol = 22 [json_name = "symbol"];</code>
+   */
+  private void clearSymbol() {
+
+    symbol_ = getDefaultInstance().getSymbol();
+  }
+  /**
+   * <pre>
+   * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+   * flask&#64;24,24,44. Empty when it has none.
+   * </pre>
+   *
+   * <code>string symbol = 22 [json_name = "symbol"];</code>
+   * @param value The bytes for symbol to set.
+   */
+  private void setSymbolBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    symbol_ = value.toStringUtf8();
+
+  }
+
+  public static final int PLACE_COLUMN_FIELD_NUMBER = 23;
+  private int placeColumn_;
+  /**
+   * <pre>
+   * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
+   * @return Whether the placeColumn field is set.
+   */
+  @java.lang.Override
+  public boolean hasPlaceColumn() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
+   * @return The placeColumn.
+   */
+  @java.lang.Override
+  public int getPlaceColumn() {
+    return placeColumn_;
+  }
+  /**
+   * <pre>
+   * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
+   * @param value The placeColumn to set.
+   */
+  private void setPlaceColumn(int value) {
+    bitField0_ |= 0x00000004;
+    placeColumn_ = value;
+  }
+  /**
+   * <pre>
+   * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
+   */
+  private void clearPlaceColumn() {
+    bitField0_ = (bitField0_ & ~0x00000004);
+    placeColumn_ = 0;
+  }
+
+  public static final int PLACE_ROW_FIELD_NUMBER = 24;
+  private int placeRow_;
+  /**
+   * <pre>
+   * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
+   * @return Whether the placeRow field is set.
+   */
+  @java.lang.Override
+  public boolean hasPlaceRow() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <pre>
+   * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
+   * @return The placeRow.
+   */
+  @java.lang.Override
+  public int getPlaceRow() {
+    return placeRow_;
+  }
+  /**
+   * <pre>
+   * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
+   * @param value The placeRow to set.
+   */
+  private void setPlaceRow(int value) {
+    bitField0_ |= 0x00000008;
+    placeRow_ = value;
+  }
+  /**
+   * <pre>
+   * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
+   */
+  private void clearPlaceRow() {
+    bitField0_ = (bitField0_ & ~0x00000008);
+    placeRow_ = 0;
+  }
+
+  public static final int DESCRIPTION_FIELD_NUMBER = 25;
+  private java.lang.String description_;
+  /**
+   * <pre>
+   * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+   * written.
+   * </pre>
+   *
+   * <code>string description = 25 [json_name = "description"];</code>
+   * @return The description.
+   */
+  @java.lang.Override
+  public java.lang.String getDescription() {
+    return description_;
+  }
+  /**
+   * <pre>
+   * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+   * written.
+   * </pre>
+   *
+   * <code>string description = 25 [json_name = "description"];</code>
+   * @return The bytes for description.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDescriptionBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(description_);
+  }
+  /**
+   * <pre>
+   * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+   * written.
+   * </pre>
+   *
+   * <code>string description = 25 [json_name = "description"];</code>
+   * @param value The description to set.
+   */
+  private void setDescription(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    description_ = value;
+  }
+  /**
+   * <pre>
+   * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+   * written.
+   * </pre>
+   *
+   * <code>string description = 25 [json_name = "description"];</code>
+   */
+  private void clearDescription() {
+
+    description_ = getDefaultInstance().getDescription();
+  }
+  /**
+   * <pre>
+   * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+   * written.
+   * </pre>
+   *
+   * <code>string description = 25 [json_name = "description"];</code>
+   * @param value The bytes for description to set.
+   */
+  private void setDescriptionBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    description_ = value.toStringUtf8();
+
+  }
+
+  public static final int TITLE_BY_OWNER_FIELD_NUMBER = 26;
+  private boolean titleByOwner_;
+  /**
+   * <pre>
+   * True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
+   * </pre>
+   *
+   * <code>bool title_by_owner = 26 [json_name = "titleByOwner"];</code>
+   * @return The titleByOwner.
+   */
+  @java.lang.Override
+  public boolean getTitleByOwner() {
+    return titleByOwner_;
+  }
+  /**
+   * <pre>
+   * True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
+   * </pre>
+   *
+   * <code>bool title_by_owner = 26 [json_name = "titleByOwner"];</code>
+   * @param value The titleByOwner to set.
+   */
+  private void setTitleByOwner(boolean value) {
+    
+    titleByOwner_ = value;
+  }
+  /**
+   * <pre>
+   * True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
+   * </pre>
+   *
+   * <code>bool title_by_owner = 26 [json_name = "titleByOwner"];</code>
+   */
+  private void clearTitleByOwner() {
+
+    titleByOwner_ = false;
+  }
+
+  public static final int START_FAILURE_FIELD_NUMBER = 27;
+  private java.lang.String startFailure_;
+  /**
+   * <pre>
+   * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+   * start.
+   * </pre>
+   *
+   * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+   * @return The startFailure.
+   */
+  @java.lang.Override
+  public java.lang.String getStartFailure() {
+    return startFailure_;
+  }
+  /**
+   * <pre>
+   * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+   * start.
+   * </pre>
+   *
+   * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+   * @return The bytes for startFailure.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getStartFailureBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(startFailure_);
+  }
+  /**
+   * <pre>
+   * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+   * start.
+   * </pre>
+   *
+   * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+   * @param value The startFailure to set.
+   */
+  private void setStartFailure(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    startFailure_ = value;
+  }
+  /**
+   * <pre>
+   * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+   * start.
+   * </pre>
+   *
+   * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+   */
+  private void clearStartFailure() {
+
+    startFailure_ = getDefaultInstance().getStartFailure();
+  }
+  /**
+   * <pre>
+   * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+   * start.
+   * </pre>
+   *
+   * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+   * @param value The bytes for startFailure to set.
+   */
+  private void setStartFailureBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    startFailure_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession parseFrom(
@@ -2466,6 +2945,497 @@ public  final class HeadlessSession extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+     * </pre>
+     *
+     * <code>string code = 20 [json_name = "code"];</code>
+     * @return The code.
+     */
+    @java.lang.Override
+    public java.lang.String getCode() {
+      return instance.getCode();
+    }
+    /**
+     * <pre>
+     * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+     * </pre>
+     *
+     * <code>string code = 20 [json_name = "code"];</code>
+     * @return The bytes for code.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getCodeBytes() {
+      return instance.getCodeBytes();
+    }
+    /**
+     * <pre>
+     * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+     * </pre>
+     *
+     * <code>string code = 20 [json_name = "code"];</code>
+     * @param value The code to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCode(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setCode(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+     * </pre>
+     *
+     * <code>string code = 20 [json_name = "code"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCode() {
+      copyOnWrite();
+      instance.clearCode();
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's code: the handle beside its name that the drawings give it, such as mars. Empty when it has none.
+     * </pre>
+     *
+     * <code>string code = 20 [json_name = "code"];</code>
+     * @param value The bytes for code to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCodeBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setCodeBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+     * the owner chose none, and the code's own hue shows.
+     * </pre>
+     *
+     * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
+     * @return Whether the colour field is set.
+     */
+    @java.lang.Override
+    public boolean hasColour() {
+      return instance.hasColour();
+    }
+    /**
+     * <pre>
+     * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+     * the owner chose none, and the code's own hue shows.
+     * </pre>
+     *
+     * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
+     * @return The colour.
+     */
+    @java.lang.Override
+    public int getColour() {
+      return instance.getColour();
+    }
+    /**
+     * <pre>
+     * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+     * the owner chose none, and the code's own hue shows.
+     * </pre>
+     *
+     * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
+     * @param value The colour to set.
+     * @return This builder for chaining.
+     */
+    public Builder setColour(int value) {
+      copyOnWrite();
+      instance.setColour(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The hue the owner chose for the conversation: an index from 0 to 7 into the eight hues of the drawings. Unset when
+     * the owner chose none, and the code's own hue shows.
+     * </pre>
+     *
+     * <code>optional uint32 colour = 21 [json_name = "colour"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearColour() {
+      copyOnWrite();
+      instance.clearColour();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+     * flask&#64;24,24,44. Empty when it has none.
+     * </pre>
+     *
+     * <code>string symbol = 22 [json_name = "symbol"];</code>
+     * @return The symbol.
+     */
+    @java.lang.Override
+    public java.lang.String getSymbol() {
+      return instance.getSymbol();
+    }
+    /**
+     * <pre>
+     * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+     * flask&#64;24,24,44. Empty when it has none.
+     * </pre>
+     *
+     * <code>string symbol = 22 [json_name = "symbol"];</code>
+     * @return The bytes for symbol.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getSymbolBytes() {
+      return instance.getSymbolBytes();
+    }
+    /**
+     * <pre>
+     * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+     * flask&#64;24,24,44. Empty when it has none.
+     * </pre>
+     *
+     * <code>string symbol = 22 [json_name = "symbol"];</code>
+     * @param value The symbol to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSymbol(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSymbol(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+     * flask&#64;24,24,44. Empty when it has none.
+     * </pre>
+     *
+     * <code>string symbol = 22 [json_name = "symbol"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSymbol() {
+      copyOnWrite();
+      instance.clearSymbol();
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's sigil: its parts, each with a place and a size, as the drawings compose one, such as
+     * flask&#64;24,24,44. Empty when it has none.
+     * </pre>
+     *
+     * <code>string symbol = 22 [json_name = "symbol"];</code>
+     * @param value The bytes for symbol to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSymbolBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setSymbolBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
+     * @return Whether the placeColumn field is set.
+     */
+    @java.lang.Override
+    public boolean hasPlaceColumn() {
+      return instance.hasPlaceColumn();
+    }
+    /**
+     * <pre>
+     * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
+     * @return The placeColumn.
+     */
+    @java.lang.Override
+    public int getPlaceColumn() {
+      return instance.getPlaceColumn();
+    }
+    /**
+     * <pre>
+     * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
+     * @param value The placeColumn to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlaceColumn(int value) {
+      copyOnWrite();
+      instance.setPlaceColumn(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The column of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_column = 23 [json_name = "placeColumn"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlaceColumn() {
+      copyOnWrite();
+      instance.clearPlaceColumn();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
+     * @return Whether the placeRow field is set.
+     */
+    @java.lang.Override
+    public boolean hasPlaceRow() {
+      return instance.hasPlaceRow();
+    }
+    /**
+     * <pre>
+     * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
+     * @return The placeRow.
+     */
+    @java.lang.Override
+    public int getPlaceRow() {
+      return instance.getPlaceRow();
+    }
+    /**
+     * <pre>
+     * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
+     * @param value The placeRow to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlaceRow(int value) {
+      copyOnWrite();
+      instance.setPlaceRow(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The row of the conversation's place in its project's field, counted from the centre. Unset when it has no place.
+     * </pre>
+     *
+     * <code>optional sint32 place_row = 24 [json_name = "placeRow"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlaceRow() {
+      copyOnWrite();
+      instance.clearPlaceRow();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+     * written.
+     * </pre>
+     *
+     * <code>string description = 25 [json_name = "description"];</code>
+     * @return The description.
+     */
+    @java.lang.Override
+    public java.lang.String getDescription() {
+      return instance.getDescription();
+    }
+    /**
+     * <pre>
+     * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+     * written.
+     * </pre>
+     *
+     * <code>string description = 25 [json_name = "description"];</code>
+     * @return The bytes for description.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDescriptionBytes() {
+      return instance.getDescriptionBytes();
+    }
+    /**
+     * <pre>
+     * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+     * written.
+     * </pre>
+     *
+     * <code>string description = 25 [json_name = "description"];</code>
+     * @param value The description to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDescription(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDescription(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+     * written.
+     * </pre>
+     *
+     * <code>string description = 25 [json_name = "description"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDescription() {
+      copyOnWrite();
+      instance.clearDescription();
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's description: what it is for and where it stands, in a sentence or two. Empty when none is
+     * written.
+     * </pre>
+     *
+     * <code>string description = 25 [json_name = "description"];</code>
+     * @param value The bytes for description to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDescriptionBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDescriptionBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
+     * </pre>
+     *
+     * <code>bool title_by_owner = 26 [json_name = "titleByOwner"];</code>
+     * @return The titleByOwner.
+     */
+    @java.lang.Override
+    public boolean getTitleByOwner() {
+      return instance.getTitleByOwner();
+    }
+    /**
+     * <pre>
+     * True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
+     * </pre>
+     *
+     * <code>bool title_by_owner = 26 [json_name = "titleByOwner"];</code>
+     * @param value The titleByOwner to set.
+     * @return This builder for chaining.
+     */
+    public Builder setTitleByOwner(boolean value) {
+      copyOnWrite();
+      instance.setTitleByOwner(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * True while the owner wrote the session's title. Field.HandBackTitle clears it, so the title is written again.
+     * </pre>
+     *
+     * <code>bool title_by_owner = 26 [json_name = "titleByOwner"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearTitleByOwner() {
+      copyOnWrite();
+      instance.clearTitleByOwner();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+     * start.
+     * </pre>
+     *
+     * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+     * @return The startFailure.
+     */
+    @java.lang.Override
+    public java.lang.String getStartFailure() {
+      return instance.getStartFailure();
+    }
+    /**
+     * <pre>
+     * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+     * start.
+     * </pre>
+     *
+     * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+     * @return The bytes for startFailure.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getStartFailureBytes() {
+      return instance.getStartFailureBytes();
+    }
+    /**
+     * <pre>
+     * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+     * start.
+     * </pre>
+     *
+     * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+     * @param value The startFailure to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStartFailure(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setStartFailure(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+     * start.
+     * </pre>
+     *
+     * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearStartFailure() {
+      copyOnWrite();
+      instance.clearStartFailure();
+      return this;
+    }
+    /**
+     * <pre>
+     * The reason the session could not start, such as its host not answering. Empty when it started or has not failed to
+     * start.
+     * </pre>
+     *
+     * <code>string start_failure = 27 [json_name = "startFailure"];</code>
+     * @param value The bytes for startFailure to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStartFailureBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setStartFailureBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HeadlessSession)
   }
   @java.lang.Override
@@ -2503,12 +3473,21 @@ public  final class HeadlessSession extends
             "started_",
             "conversationSummary_",
             "contextFigure_",
+            "code_",
+            "colour_",
+            "symbol_",
+            "placeColumn_",
+            "placeRow_",
+            "description_",
+            "titleByOwner_",
+            "startFailure_",
           };
           java.lang.String info =
-              "\u0000\u0013\u0000\u0001\u0001\u0013\u0013\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u001b\u0000\u0001\u0001\u001b\u001b\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0002\u0007\u0208\b\u0208\t\u0002\n\u0007" +
               "\u000b\u0208\f\u0007\r\u0007\u000e\u0002\u000f\u0208\u0010\u001b\u0011\u0002\u0012" +
-              "\u0208\u0013\u1009\u0000";
+              "\u0208\u0013\u1009\u0000\u0014\u0208\u0015\u100b\u0001\u0016\u0208\u0017\u100f\u0002" +
+              "\u0018\u100f\u0003\u0019\u0208\u001a\u0007\u001b\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

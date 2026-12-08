@@ -1,0 +1,173 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+import "orrery/v1/blueprint.proto";
+
+// Blueprints reads a design's blueprints, the blueprint language and the pictures of its sheets, and carries the owner's
+// words on a pin, his answer to a stray and his call on a goal with nothing to show it.
+service Blueprints {
+  // Get returns a design's blueprint record.
+  rpc Get(BlueprintsGetRequest) returns (BlueprintsGetResponse);
+
+  // Language returns the blueprint language the owner reads under ?, and the record of its worked example.
+  rpc Language(BlueprintsLanguageRequest) returns (BlueprintsLanguageResponse);
+
+  // Picture returns the bytes and media type of a picture of a design's sheets, by the hash the record gives it.
+  rpc Picture(BlueprintsPictureRequest) returns (BlueprintsPictureResponse);
+
+  // Comment stores the owner's words on a pin of a design and returns the design's record as it then stands.
+  rpc Comment(BlueprintsCommentRequest) returns (BlueprintsCommentResponse);
+
+  // ResolveStray settles a stray the planner raised to the owner, by handing it to the planner or keeping it as a side
+  // effect, and returns the design's record as it then stands.
+  rpc ResolveStray(BlueprintsResolveStrayRequest) returns (BlueprintsResolveStrayResponse);
+
+  // Offer carries the owner's call on a goal with nothing to show it: accept one of its offers, or leave the goal out,
+  // and returns the design's record as it then stands.
+  rpc Offer(BlueprintsOfferRequest) returns (BlueprintsOfferResponse);
+}
+
+// BlueprintsGetRequest names the design whose blueprint record is read.
+message BlueprintsGetRequest {
+  // The design's id, as Designs.List gave it.
+  string design = 1;
+}
+
+// BlueprintsGetResponse carries a design's blueprint record.
+message BlueprintsGetResponse {
+  // The design's blueprint record.
+  BlueprintRecord record = 1;
+}
+
+// BlueprintsLanguageRequest asks for the blueprint language.
+message BlueprintsLanguageRequest {}
+
+// BlueprintsLanguageResponse carries the blueprint language, section by section, and its worked example.
+message BlueprintsLanguageResponse {
+  // The sections of the language, in the order they are read.
+  repeated BlueprintLanguageSection sections = 1;
+
+  // The record of the worked example the language ends with.
+  BlueprintRecord example = 2;
+}
+
+// BlueprintLanguageSection is one heading of the blueprint language and the marks and inks under it.
+message BlueprintLanguageSection {
+  // The heading the section is read under, such as Inks or Marks.
+  string heading = 1;
+
+  // The entries under the heading, in the order they are read.
+  repeated BlueprintLanguageEntry entries = 2;
+}
+
+// BlueprintLanguageEntry is one ink, mark, pin or step of the blueprint language and what it means.
+message BlueprintLanguageEntry {
+  // The key the entry is drawn by, such as todo or pinh.
+  string key = 1;
+
+  // The entry's name as the owner reads it.
+  string name = 2;
+
+  // What the entry means.
+  string text = 3;
+}
+
+// BlueprintsPictureRequest names one picture of a design's sheets.
+message BlueprintsPictureRequest {
+  // The design the picture belongs to.
+  string design = 1;
+
+  // The picture's hash, as the design's record gives it.
+  string hash = 2;
+}
+
+// BlueprintsPictureResponse carries one picture's bytes.
+message BlueprintsPictureResponse {
+  // The picture's bytes.
+  bytes data = 1;
+
+  // The picture's media type.
+  string media_type = 2;
+}
+
+// BlueprintsCommentRequest carries the owner's words on one pin of a design.
+message BlueprintsCommentRequest {
+  // The design the pin belongs to.
+  string design = 1;
+
+  // The number the pin wears on its sheet, as the design's record gives it.
+  int32 pin = 2;
+
+  // The owner's words on the pin.
+  string words = 3;
+}
+
+// BlueprintsCommentResponse carries the design's record as it stands after the words were stored.
+message BlueprintsCommentResponse {
+  // The design's blueprint record.
+  BlueprintRecord record = 1;
+}
+
+// StrayChoice is the owner's answer to a stray the planner raised to him.
+enum StrayChoice {
+  // The choice is not set.
+  STRAY_CHOICE_UNSPECIFIED = 0;
+
+  // Hand the stray to the planner, to put the change back.
+  STRAY_CHOICE_HAND_TO_PLANNER = 1;
+
+  // Keep the stray as a side effect of the work, with a sheet of its own.
+  STRAY_CHOICE_KEEP_AS_SIDE_EFFECT = 2;
+}
+
+// BlueprintsResolveStrayRequest carries the owner's answer to one stray of a design.
+message BlueprintsResolveStrayRequest {
+  // The design the stray belongs to.
+  string design = 1;
+
+  // The epic that made the change, by id.
+  string epic = 2;
+
+  // What changed outside the contract, as the design's record gives it.
+  string what = 3;
+
+  // The owner's answer.
+  StrayChoice choice = 4;
+}
+
+// BlueprintsResolveStrayResponse carries the design's record as it stands after the answer was stored.
+message BlueprintsResolveStrayResponse {
+  // The design's blueprint record.
+  BlueprintRecord record = 1;
+}
+
+// OfferChoice is the owner's call on a goal with nothing to show it.
+enum OfferChoice {
+  // The choice is not set.
+  OFFER_CHOICE_UNSPECIFIED = 0;
+
+  // Accept one of the goal's offers: its pin is added to the part and sheet it names.
+  OFFER_CHOICE_ACCEPT = 1;
+
+  // Leave the goal out, with its block.
+  OFFER_CHOICE_LEAVE_GOAL_OUT = 2;
+}
+
+// BlueprintsOfferRequest carries the owner's call on a goal of a design.
+message BlueprintsOfferRequest {
+  // The design the goal belongs to.
+  string design = 1;
+
+  // The owner's call.
+  OfferChoice choice = 2;
+
+  // The number of the offer the owner accepts, as the goal's block gives it; set for accept.
+  int32 offer = 3;
+}
+
+// BlueprintsOfferResponse carries the design's record as it stands after the call was carried out.
+message BlueprintsOfferResponse {
+  // The design's blueprint record.
+  BlueprintRecord record = 1;
+}

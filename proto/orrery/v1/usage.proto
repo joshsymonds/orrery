@@ -22,6 +22,10 @@ service Usage {
   // marked shared.
   rpc EpicTotals(UsageEpicTotalsRequest) returns (UsageEpicTotalsResponse);
 
+  // FieldTotals returns, in one call, what each piece of a project has cost: each conversation, each epic and each
+  // design.
+  rpc FieldTotals(UsageFieldTotalsRequest) returns (UsageFieldTotalsResponse);
+
   // Readings returns the usage limit readings, one for each account and claim.
   rpc Readings(UsageReadingsRequest) returns (UsageReadingsResponse);
 
@@ -54,6 +58,35 @@ message UsageEpicSession {
 message UsageEpicTotalsResponse {
   // The sessions of the epic: its step sessions and its steerer.
   repeated UsageEpicSession sessions = 1;
+}
+
+// UsageFieldTotalsRequest names the project whose pieces' costs are totalled.
+message UsageFieldTotalsRequest {
+  // The project's id: the repository id its epics' ids begin with.
+  string project = 1;
+}
+
+// UsageFieldTotal is what one piece of a project has cost: a conversation, an epic or a design.
+message UsageFieldTotal {
+  // The kind of piece: conversation, epic or design.
+  string kind = 1;
+
+  // The piece's id: the conversation's session id, the epic's id or the design's id.
+  string id = 2;
+
+  // The piece's total, in the unit the response names.
+  int64 total = 3;
+}
+
+// UsageFieldTotalsResponse carries what each piece of a project has cost, in one unit.
+message UsageFieldTotalsResponse {
+  // The unit each total is in: tokens where the project's directory is pinned to a subscription, and nano_usd where it
+  // is billed.
+  string unit = 1;
+
+  // The pieces of the project, one entry for each conversation, epic and design; a piece that has not started has a
+  // total of zero.
+  repeated UsageFieldTotal pieces = 2;
 }
 
 // UsageReadingsRequest asks for every usage limit reading.

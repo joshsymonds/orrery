@@ -320,13 +320,15 @@ func New(cfg Config) (http.Handler, error) {
 		cfg.Picker, tokens, cfg.Tmux, cfg.Fleet, cfg.Sessions, now, hostName, cfg.Hosts, cfg.HandlerOptions...,
 	)
 	mux.Handle(pickerPath, pickerService)
+	blueprintsPath := registerBlueprintsStubs(mux, cfg.HandlerOptions...)
+	projectsPath, fieldPath := registerMagnumStubs(mux, cfg.HandlerOptions...)
 	if cfg.Web != nil {
 		mux.Handle("/", newPageHandler(cfg.Web))
 	}
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, devicesPath, inboxPath,
+		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath,
 	}
 	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -36,6 +36,7 @@ import {
 } from "../gen/orrery/v1/orrery_pb";
 import { accountsServe } from "./accounts";
 import { evidenceArtifactKey } from "./epics";
+import { magnumServe } from "./magnum";
 import { type Slices, shippedSlices } from "./slices";
 import { usageServe } from "./usage";
 
@@ -227,9 +228,15 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
   // The usage fake starts from the slices' readings and spend, and serves Usage from its own state.
   const usage = usageServe({ readings: slices.readings, spend: slices.spend });
 
+  // The Magnum fake answers from the committed fixtures, with no state of its own.
+  const magnum = magnumServe();
+
   const transport = createRouterTransport((router) => {
     accounts.register(router);
     usage.register(router);
+    // Registered after the usage fake: the fake registers Usage.FieldTotals as unimplemented, and the router keeps the last
+    // handler it is given for a path, so the magnum fake's handler replaces it.
+    magnum.register(router);
     router.service(Panes, {
       list: () => panes,
       screen: refuse,

@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package orrery.engine.v1;
 
+import "orrery/v1/fieldevent.proto";
+
 // Changes serves the change feed of sessions, so a subscriber hears of a change instead of polling for it. orreryd
 // serves it on the private sessions socket, and never on the public orrery serve API.
 service Changes {
@@ -9,7 +11,8 @@ service Changes {
   // subscription is registered, so a subscriber that reads its sources after receiving it misses nothing. Each later
   // message names the sessions whose events, unfinished text or owed state changed since the last message the
   // subscriber took (owed state being caller events, put-off marks, prompt states, called steps and created epics),
-  // with the newest event seq among them, or 0 when no event was appended.
+  // with the newest event seq among them, or 0 when no event was appended. Each later message also carries the epics
+  // and the designs whose field events changed, as epic_changes and design_changes. Nothing sends those yet.
   rpc Watch(ChangesWatchRequest) returns (stream ChangesWatchResponse);
 }
 
@@ -27,4 +30,28 @@ message ChangesWatchResponse {
   // The sessions whose events, unfinished text or owed state changed (caller events, put-off marks, prompt states,
   // called steps and created epics), sorted and distinct. Empty in the opened message.
   repeated string sessions = 3;
+
+  // The epics whose field events changed, one entry for each epic, sorted by epic. Empty in the opened message.
+  repeated EpicChange epic_changes = 4;
+
+  // The designs whose field events changed, one entry for each design, sorted by design. Empty in the opened message.
+  repeated DesignChange design_changes = 5;
+}
+
+// EpicChange carries the field events of one epic that changed since the last message the subscriber took.
+message EpicChange {
+  // The epic whose field events changed, by id.
+  string epic = 1;
+
+  // The field events of the epic, in the order the field saw them.
+  repeated orrery.v1.FieldEvent events = 2;
+}
+
+// DesignChange carries the field events of one design that changed since the last message the subscriber took.
+message DesignChange {
+  // The design whose field events changed, by id.
+  string design = 1;
+
+  // The field events of the design, in the order the field saw them.
+  repeated orrery.v1.FieldEvent events = 2;
 }

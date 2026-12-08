@@ -1013,9 +1013,9 @@ func (s *epicService) KickEpic(
 	return connect.NewResponse(&v1.KickEpicResponse{Epic: message}), nil
 }
 
-// ReleaseEpic releases the epic. It resumes a stopped release at its first unfinished step, and starts a release that
-// has not run. An epic that ended with gaps is released on the owner's word instead. It returns the epic read back. An
-// empty id is refused before the store is asked.
+// ReleaseEpic releases the epic. It resumes a stopped release at its first unfinished step, reads the checks of a
+// verifying release again, and starts a release that has not run. An epic that ended with gaps is released on the
+// owner's word instead. It returns the epic read back. An empty id is refused before the store is asked.
 func (s *epicService) ReleaseEpic(
 	ctx context.Context,
 	req *connect.Request[v1.ReleaseEpicRequest],
@@ -1328,8 +1328,8 @@ func epicGateOf(gate *v1.EpicGate) store.EpicGate {
 // storedEpicMessage returns the StoredEpic message of row: its contract, summary, phase, times, decisions in order, its
 // merged reviewers in order, its steerer and whether it is heard, its paused state and pause source, its parked state
 // with its turns, tasks and questions in order, its branch state, its pinned workflow, its phase time, its seen mark,
-// its report, its release tag, its evidence amendments in order and the epic its close named as its replacement, as
-// stored, with no kind filter. It fails when a task's messages fail.
+// its report, its release tag, its landing, its evidence amendments in order and the epic its close named as its
+// replacement, as stored, with no kind filter. It fails when a task's messages fail.
 func storedEpicMessage(row store.EpicRow) (*v1.StoredEpic, error) {
 	tasks, err := taskMessages(row.Tasks)
 	if err != nil {
@@ -1362,6 +1362,7 @@ func storedEpicMessage(row store.EpicRow) (*v1.StoredEpic, error) {
 		Amendments:   epicMap(row.Amendments, amendmentMessage),
 		SupersededBy: row.SupersededBy,
 		ReleaseTag:   row.ReleaseTag,
+		Landing:      unixOrZero(row.Landing),
 	}, nil
 }
 
@@ -1812,15 +1813,29 @@ func taskFindingMessage(finding store.TaskFinding) *v1.EpicTaskFinding {
 // evidenceItemMessage returns the EvidenceItem message of item.
 func evidenceItemMessage(item evidence.Item) *v1.EvidenceItem {
 	return &v1.EvidenceItem{
-		Capture:    item.Capture,
-		Limit:      item.Limit,
-		Artifacts:  item.Artifacts,
-		Supplied:   item.Supplied,
-		Conclusion: item.Conclusion,
-		Judge:      item.Judge,
-		Kind:       string(item.Kind),
-		Tests:      item.Tests,
+		Capture:      item.Capture,
+		Limit:        item.Limit,
+		Artifacts:    item.Artifacts,
+		Supplied:     item.Supplied,
+		Conclusion:   item.Conclusion,
+		Judge:        item.Judge,
+		Kind:         string(item.Kind),
+		Tests:        item.Tests,
+		Sources:      evidenceSourceMessages(item.Sources),
+		AfterRelease: item.AfterRelease,
 	}
+}
+
+// evidenceSourceMessages returns the EvidenceSource message of each source, in order; nil when there are none.
+func evidenceSourceMessages(sources []evidence.Source) []*v1.EvidenceSource {
+	if len(sources) == 0 {
+		return nil
+	}
+	out := make([]*v1.EvidenceSource, 0, len(sources))
+	for _, source := range sources {
+		out = append(out, &v1.EvidenceSource{Path: source.Path, Commit: source.Commit})
+	}
+	return out
 }
 
 // requirementItemMessage returns the EvidenceItem message of a requirement's item. The zero Item, which an epic stored

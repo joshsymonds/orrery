@@ -28,7 +28,11 @@ public  final class Design extends
     ideaMessages_ = emptyLongList();
     ideaWriter_ = "";
     drafts_ = emptyProtobufList();
+    description_ = "";
+    sigil_ = "";
+    areaName_ = "";
   }
+  private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
   /**
@@ -934,6 +938,311 @@ public  final class Design extends
   private void removeDrafts(int index) {
     ensureDraftsIsMutable();
     drafts_.remove(index);
+  }
+
+  public static final int DESCRIPTION_FIELD_NUMBER = 13;
+  private java.lang.String description_;
+  /**
+   * <pre>
+   * The design's description: one sentence on what the design is for.
+   * </pre>
+   *
+   * <code>string description = 13 [json_name = "description"];</code>
+   * @return The description.
+   */
+  @java.lang.Override
+  public java.lang.String getDescription() {
+    return description_;
+  }
+  /**
+   * <pre>
+   * The design's description: one sentence on what the design is for.
+   * </pre>
+   *
+   * <code>string description = 13 [json_name = "description"];</code>
+   * @return The bytes for description.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDescriptionBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(description_);
+  }
+  /**
+   * <pre>
+   * The design's description: one sentence on what the design is for.
+   * </pre>
+   *
+   * <code>string description = 13 [json_name = "description"];</code>
+   * @param value The description to set.
+   */
+  private void setDescription(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    description_ = value;
+  }
+  /**
+   * <pre>
+   * The design's description: one sentence on what the design is for.
+   * </pre>
+   *
+   * <code>string description = 13 [json_name = "description"];</code>
+   */
+  private void clearDescription() {
+
+    description_ = getDefaultInstance().getDescription();
+  }
+  /**
+   * <pre>
+   * The design's description: one sentence on what the design is for.
+   * </pre>
+   *
+   * <code>string description = 13 [json_name = "description"];</code>
+   * @param value The bytes for description to set.
+   */
+  private void setDescriptionBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    description_ = value.toStringUtf8();
+
+  }
+
+  public static final int SIGIL_FIELD_NUMBER = 14;
+  private java.lang.String sigil_;
+  /**
+   * <pre>
+   * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 14 [json_name = "sigil"];</code>
+   * @return The sigil.
+   */
+  @java.lang.Override
+  public java.lang.String getSigil() {
+    return sigil_;
+  }
+  /**
+   * <pre>
+   * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 14 [json_name = "sigil"];</code>
+   * @return The bytes for sigil.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getSigilBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(sigil_);
+  }
+  /**
+   * <pre>
+   * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 14 [json_name = "sigil"];</code>
+   * @param value The sigil to set.
+   */
+  private void setSigil(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    sigil_ = value;
+  }
+  /**
+   * <pre>
+   * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 14 [json_name = "sigil"];</code>
+   */
+  private void clearSigil() {
+
+    sigil_ = getDefaultInstance().getSigil();
+  }
+  /**
+   * <pre>
+   * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+   * </pre>
+   *
+   * <code>string sigil = 14 [json_name = "sigil"];</code>
+   * @param value The bytes for sigil to set.
+   */
+  private void setSigilBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    sigil_ = value.toStringUtf8();
+
+  }
+
+  public static final int AREA_NAME_FIELD_NUMBER = 15;
+  private java.lang.String areaName_;
+  /**
+   * <pre>
+   * The short name of the area of the field the design stands in.
+   * </pre>
+   *
+   * <code>string area_name = 15 [json_name = "areaName"];</code>
+   * @return The areaName.
+   */
+  @java.lang.Override
+  public java.lang.String getAreaName() {
+    return areaName_;
+  }
+  /**
+   * <pre>
+   * The short name of the area of the field the design stands in.
+   * </pre>
+   *
+   * <code>string area_name = 15 [json_name = "areaName"];</code>
+   * @return The bytes for areaName.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAreaNameBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(areaName_);
+  }
+  /**
+   * <pre>
+   * The short name of the area of the field the design stands in.
+   * </pre>
+   *
+   * <code>string area_name = 15 [json_name = "areaName"];</code>
+   * @param value The areaName to set.
+   */
+  private void setAreaName(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    areaName_ = value;
+  }
+  /**
+   * <pre>
+   * The short name of the area of the field the design stands in.
+   * </pre>
+   *
+   * <code>string area_name = 15 [json_name = "areaName"];</code>
+   */
+  private void clearAreaName() {
+
+    areaName_ = getDefaultInstance().getAreaName();
+  }
+  /**
+   * <pre>
+   * The short name of the area of the field the design stands in.
+   * </pre>
+   *
+   * <code>string area_name = 15 [json_name = "areaName"];</code>
+   * @param value The bytes for areaName to set.
+   */
+  private void setAreaNameBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    areaName_ = value.toStringUtf8();
+
+  }
+
+  public static final int PLACE_COL_FIELD_NUMBER = 16;
+  private int placeCol_;
+  /**
+   * <pre>
+   * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+   * place.
+   * </pre>
+   *
+   * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+   * @return Whether the placeCol field is set.
+   */
+  @java.lang.Override
+  public boolean hasPlaceCol() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+   * place.
+   * </pre>
+   *
+   * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+   * @return The placeCol.
+   */
+  @java.lang.Override
+  public int getPlaceCol() {
+    return placeCol_;
+  }
+  /**
+   * <pre>
+   * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+   * place.
+   * </pre>
+   *
+   * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+   * @param value The placeCol to set.
+   */
+  private void setPlaceCol(int value) {
+    bitField0_ |= 0x00000001;
+    placeCol_ = value;
+  }
+  /**
+   * <pre>
+   * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+   * place.
+   * </pre>
+   *
+   * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+   */
+  private void clearPlaceCol() {
+    bitField0_ = (bitField0_ & ~0x00000001);
+    placeCol_ = 0;
+  }
+
+  public static final int PLACE_ROW_FIELD_NUMBER = 17;
+  private int placeRow_;
+  /**
+   * <pre>
+   * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+   * </pre>
+   *
+   * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+   * @return Whether the placeRow field is set.
+   */
+  @java.lang.Override
+  public boolean hasPlaceRow() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+   * </pre>
+   *
+   * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+   * @return The placeRow.
+   */
+  @java.lang.Override
+  public int getPlaceRow() {
+    return placeRow_;
+  }
+  /**
+   * <pre>
+   * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+   * </pre>
+   *
+   * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+   * @param value The placeRow to set.
+   */
+  private void setPlaceRow(int value) {
+    bitField0_ |= 0x00000002;
+    placeRow_ = value;
+  }
+  /**
+   * <pre>
+   * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+   * </pre>
+   *
+   * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+   */
+  private void clearPlaceRow() {
+    bitField0_ = (bitField0_ & ~0x00000002);
+    placeRow_ = 0;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Design parseFrom(
@@ -1985,6 +2294,321 @@ public  final class Design extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The design's description: one sentence on what the design is for.
+     * </pre>
+     *
+     * <code>string description = 13 [json_name = "description"];</code>
+     * @return The description.
+     */
+    @java.lang.Override
+    public java.lang.String getDescription() {
+      return instance.getDescription();
+    }
+    /**
+     * <pre>
+     * The design's description: one sentence on what the design is for.
+     * </pre>
+     *
+     * <code>string description = 13 [json_name = "description"];</code>
+     * @return The bytes for description.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDescriptionBytes() {
+      return instance.getDescriptionBytes();
+    }
+    /**
+     * <pre>
+     * The design's description: one sentence on what the design is for.
+     * </pre>
+     *
+     * <code>string description = 13 [json_name = "description"];</code>
+     * @param value The description to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDescription(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDescription(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's description: one sentence on what the design is for.
+     * </pre>
+     *
+     * <code>string description = 13 [json_name = "description"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDescription() {
+      copyOnWrite();
+      instance.clearDescription();
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's description: one sentence on what the design is for.
+     * </pre>
+     *
+     * <code>string description = 13 [json_name = "description"];</code>
+     * @param value The bytes for description to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDescriptionBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDescriptionBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 14 [json_name = "sigil"];</code>
+     * @return The sigil.
+     */
+    @java.lang.Override
+    public java.lang.String getSigil() {
+      return instance.getSigil();
+    }
+    /**
+     * <pre>
+     * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 14 [json_name = "sigil"];</code>
+     * @return The bytes for sigil.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getSigilBytes() {
+      return instance.getSigilBytes();
+    }
+    /**
+     * <pre>
+     * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 14 [json_name = "sigil"];</code>
+     * @param value The sigil to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSigil(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSigil(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 14 [json_name = "sigil"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSigil() {
+      copyOnWrite();
+      instance.clearSigil();
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+     * </pre>
+     *
+     * <code>string sigil = 14 [json_name = "sigil"];</code>
+     * @param value The bytes for sigil to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSigilBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setSigilBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The short name of the area of the field the design stands in.
+     * </pre>
+     *
+     * <code>string area_name = 15 [json_name = "areaName"];</code>
+     * @return The areaName.
+     */
+    @java.lang.Override
+    public java.lang.String getAreaName() {
+      return instance.getAreaName();
+    }
+    /**
+     * <pre>
+     * The short name of the area of the field the design stands in.
+     * </pre>
+     *
+     * <code>string area_name = 15 [json_name = "areaName"];</code>
+     * @return The bytes for areaName.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAreaNameBytes() {
+      return instance.getAreaNameBytes();
+    }
+    /**
+     * <pre>
+     * The short name of the area of the field the design stands in.
+     * </pre>
+     *
+     * <code>string area_name = 15 [json_name = "areaName"];</code>
+     * @param value The areaName to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAreaName(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setAreaName(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The short name of the area of the field the design stands in.
+     * </pre>
+     *
+     * <code>string area_name = 15 [json_name = "areaName"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAreaName() {
+      copyOnWrite();
+      instance.clearAreaName();
+      return this;
+    }
+    /**
+     * <pre>
+     * The short name of the area of the field the design stands in.
+     * </pre>
+     *
+     * <code>string area_name = 15 [json_name = "areaName"];</code>
+     * @param value The bytes for areaName to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAreaNameBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAreaNameBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+     * place.
+     * </pre>
+     *
+     * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+     * @return Whether the placeCol field is set.
+     */
+    @java.lang.Override
+    public boolean hasPlaceCol() {
+      return instance.hasPlaceCol();
+    }
+    /**
+     * <pre>
+     * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+     * place.
+     * </pre>
+     *
+     * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+     * @return The placeCol.
+     */
+    @java.lang.Override
+    public int getPlaceCol() {
+      return instance.getPlaceCol();
+    }
+    /**
+     * <pre>
+     * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+     * place.
+     * </pre>
+     *
+     * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+     * @param value The placeCol to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlaceCol(int value) {
+      copyOnWrite();
+      instance.setPlaceCol(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's column in the field, counted from the centre. Unset together with place_row when the design has no
+     * place.
+     * </pre>
+     *
+     * <code>optional int32 place_col = 16 [json_name = "placeCol"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlaceCol() {
+      copyOnWrite();
+      instance.clearPlaceCol();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+     * </pre>
+     *
+     * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+     * @return Whether the placeRow field is set.
+     */
+    @java.lang.Override
+    public boolean hasPlaceRow() {
+      return instance.hasPlaceRow();
+    }
+    /**
+     * <pre>
+     * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+     * </pre>
+     *
+     * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+     * @return The placeRow.
+     */
+    @java.lang.Override
+    public int getPlaceRow() {
+      return instance.getPlaceRow();
+    }
+    /**
+     * <pre>
+     * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+     * </pre>
+     *
+     * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+     * @param value The placeRow to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlaceRow(int value) {
+      copyOnWrite();
+      instance.setPlaceRow(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's row in the field, counted from the centre. Unset together with place_col when the design has no place.
+     * </pre>
+     *
+     * <code>optional int32 place_row = 17 [json_name = "placeRow"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlaceRow() {
+      copyOnWrite();
+      instance.clearPlaceRow();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Design)
   }
   @java.lang.Override
@@ -2001,6 +2625,7 @@ public  final class Design extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "id_",
             "title_",
             "conversation_",
@@ -2015,11 +2640,17 @@ public  final class Design extends
             "ideaTime_",
             "drafts_",
             io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft.class,
+            "description_",
+            "sigil_",
+            "areaName_",
+            "placeCol_",
+            "placeRow_",
           };
           java.lang.String info =
-              "\u0000\f\u0000\u0000\u0001\f\f\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0002\u0005\u0007\u0006\u0208\u0007\u001b\b\u0208\t%\n\u0208\u000b\u0002\f" +
-              "\u001b";
+              "\u0000\u0011\u0000\u0001\u0001\u0011\u0011\u0000\u0003\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0002\u0005\u0007\u0006\u0208\u0007\u001b\b\u0208\t%\n\u0208\u000b" +
+              "\u0002\f\u001b\r\u0208\u000e\u0208\u000f\u0208\u0010\u1004\u0000\u0011\u1004\u0001" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

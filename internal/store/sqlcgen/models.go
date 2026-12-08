@@ -131,6 +131,156 @@ type ArchivedRow struct {
 	UnarchivedAt int64
 }
 
+type BlueprintCapture struct {
+	Design    string
+	ID        string
+	Kind      int64
+	Epic      string
+	Ordinal   int64
+	CommitSha string
+	Time      int64
+}
+
+type BlueprintCaptureList struct {
+	Design   string
+	Sheet    string
+	List     string
+	Position int64
+	Value    string
+}
+
+type BlueprintDiff struct {
+	Design  string
+	Capture string
+	Sheet   string
+}
+
+type BlueprintDiffChange struct {
+	Design  string
+	Capture string
+	Sheet   string
+	Region  string
+	Merged  int64
+}
+
+type BlueprintDiffChangeEpic struct {
+	Design   string
+	Capture  string
+	Sheet    string
+	Region   string
+	Position int64
+	Epic     string
+}
+
+type BlueprintJudgeNote struct {
+	Design   string
+	Sheet    string
+	Number   int64
+	Position int64
+	What     string
+	Text     string
+}
+
+type BlueprintLandingSentence struct {
+	Design string
+	Epic   string
+	Sheet  string
+	Will   string
+	Did    string
+}
+
+type BlueprintPin struct {
+	Design          string
+	Number          int64
+	Sheet           string
+	Region          string
+	Words           string
+	Requirement     string
+	Epic            string
+	MovedAtRevision int64
+}
+
+type BlueprintRegion struct {
+	Design       string
+	Sheet        string
+	Region       string
+	PlaceX       interface{}
+	PlaceY       interface{}
+	PlaceWidth   interface{}
+	PlaceHeight  interface{}
+	Text         string
+	Disposition  int64
+	WontBuildWhy string
+	HowChecked   string
+	Unchecked    int64
+}
+
+type BlueprintRegionEpic struct {
+	Design   string
+	Sheet    string
+	Region   string
+	Position int64
+	Epic     string
+}
+
+type BlueprintRestyled struct {
+	Design          string
+	Capture         string
+	Sheet           string
+	Region          string
+	BasePictureHash string
+	TipPictureHash  string
+}
+
+type BlueprintRevision struct {
+	Design           string
+	Sheet            string
+	Number           int64
+	Sentence         string
+	ArtifactHash     string
+	FirstPictureHash string
+	FinalPictureHash string
+	WhatChanged      string
+	SelfCheck        string
+}
+
+type BlueprintSheet struct {
+	Design              string
+	ID                  string
+	Kind                string
+	Family              int64
+	Name                string
+	SideEffect          int64
+	Captured            int64
+	CaptureArtifactKind interface{}
+}
+
+type BlueprintStray struct {
+	Design        string
+	Position      int64
+	What          string
+	Epic          string
+	RaisedToOwner int64
+	PlannerReason string
+}
+
+type BlueprintVerdict struct {
+	Design  string
+	Pin     int64
+	Capture string
+	Outcome int64
+}
+
+type BlueprintVerdictFinding struct {
+	Design   string
+	Pin      int64
+	Capture  string
+	Position int64
+	Claim    string
+	Observed string
+	Material int64
+}
+
 type CallerEvent struct {
 	Event   string
 	Session string
@@ -289,6 +439,10 @@ type Design struct {
 	IdeaMessages string
 	IdeaWriter   string
 	IdeaAt       int64
+	Description  string
+	Sigil        string
+	AreaName     string
+	Place        string
 }
 
 type DesignApproach struct {
@@ -525,6 +679,12 @@ type Epic struct {
 	Steerer          string
 	Host             string
 	ReleaseTag       string
+	Number           int64
+	ColourIndex      int64
+	ShortTitle       string
+	Description      string
+	Sigil            string
+	Landing          int64
 }
 
 type EpicAction struct {
@@ -778,6 +938,9 @@ type EpicQuestion struct {
 	EscalationSession string
 	EscalationTold    int64
 	OffersOther       int64
+	Difference        string
+	NeedKey           string
+	Reversibility     string
 }
 
 type EpicQuestionCall struct {
@@ -1202,6 +1365,10 @@ type EvidenceCapture struct {
 	CpuUsec      sql.NullInt64
 	PeakBytes    sql.NullInt64
 	Settled      int64
+	Design       string
+	Sheet        string
+	Kind         string
+	Host         string
 }
 
 type EvidenceCaptureBrief struct {
@@ -1297,6 +1464,64 @@ type FailureOccurrence struct {
 	KeyLines    string
 	Description string
 	Created     int64
+}
+
+type FieldCluster struct {
+	Dir     string
+	ID      string
+	Name    string
+	Hue     string
+	NamedBy string
+	Anchor  string
+}
+
+type FieldEvent struct {
+	Seq   int64
+	Dir   string
+	Time  int64
+	Kind  string
+	Event []byte
+}
+
+type FieldLooked struct {
+	Dir   string
+	Login string
+	Seq   int64
+	At    int64
+}
+
+type FieldPieceWord struct {
+	Dir         string
+	Piece       string
+	Title       string
+	Description string
+	RealName    string
+	TitleBy     string
+}
+
+type FieldPlace struct {
+	Dir     string
+	Piece   string
+	CellCol int64
+	CellRow int64
+}
+
+type FieldReorganize struct {
+	Dir        string
+	Suggestion string
+	Position   int64
+	Name       string
+	Reason     string
+	Hue        string
+	Accepted   interface{}
+}
+
+type FieldReorganizeMove struct {
+	Dir        string
+	Suggestion string
+	Piece      string
+	CellCol    int64
+	CellRow    int64
 }
 
 type GateTriage struct {
@@ -1669,6 +1894,12 @@ type Session struct {
 	Host                string
 	Started             int64
 	ConversationSummary string
+	Code                string
+	Colour              string
+	Symbol              string
+	Place               string
+	Description         string
+	TitleByOwner        bool
 }
 
 type Step struct {
