@@ -655,7 +655,7 @@ func (m *Manager) readoptable(row store.EngineRow) bool {
 // or ends the session of a holder that holds its lock. listed reports whether the host lists the holder, which a held re-adoption clears
 // itself if it then fails. The outcome of a settled re-adoption is the one readoptOutcome gives.
 func (m *Manager) readoptHolder(ctx context.Context, row store.EngineRow, listed bool) (readopted, drained bool) {
-	ado, runCtx := newAdoption(ctx, row.ID)
+	ado, runCtx := newAdoption(ctx, row)
 	ado.mu.Lock()
 	ado.timer = time.AfterFunc(clearTimeout, func() { m.holdAdoption(ado) })
 	ado.mu.Unlock()
@@ -673,6 +673,7 @@ func (m *Manager) readoptHolder(ctx context.Context, row store.EngineRow, listed
 // is the process readopt attached, and readopted and drained are the outcome finish records.
 type adoption struct {
 	id     string
+	row    store.EngineRow
 	cancel context.CancelFunc
 	// stopParent ends the cancel that the end of the caller's ctx makes, and timer the deadline. Both are stopped once the re-adoption is
 	// held or settles.
@@ -687,12 +688,17 @@ type adoption struct {
 	process   holderhost.Process
 	readopted bool
 	drained   bool
+	// noticeOn is set while the owner's notice of the wait since noticeSince is armed or sent, and noticeStop stops its timer while it is
+	// armed (see watchUnanswered).
+	noticeOn    bool
+	noticeSince time.Time
+	noticeStop  func() bool
 }
 
-// newAdoption returns the adoption of session id, and the ctx its re-adoption runs under. That ctx is cancelled when parent ends, until
+// newAdoption returns the adoption of row's session, and the ctx its re-adoption runs under. That ctx is cancelled when parent ends, until
 // the re-adoption is held. It keeps parent's values and not its cancellation, since a held re-adoption outlives the call that starts it.
-func newAdoption(parent context.Context, id string) (*adoption, context.Context) {
-	ado := &adoption{id: id, heldCh: make(chan struct{}), doneCh: make(chan struct{})}
+func newAdoption(parent context.Context, row store.EngineRow) (*adoption, context.Context) {
+	ado := &adoption{id: row.ID, row: row, heldCh: make(chan struct{}), doneCh: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	ado.cancel = cancel
 	ado.stopParent = context.AfterFunc(parent, cancel)
@@ -830,27 +836,37 @@ func processWait(process holderhost.Process) (hostexec.AttachWait, <-chan struct
 
 // attached records process as the process of ado, which readopt has attached, and watches its attach wait when it reports one (see
 // watchWait).
-func (m *Manager) attached(ado *adoption, process holderhost.Process) {
+func (m *Manager) attached(ctx context.Context, ado *adoption, process holderhost.Process) {
 	ado.mu.Lock()
 	ado.process = process
 	ado.mu.Unlock()
 	if waiter, ok := process.(hostexec.AttachWaiter); ok {
-		go m.watchWait(ado, waiter)
+		go m.watchWait(context.WithoutCancel(ctx), ado, waiter)
 	}
 }
 
-// watchWait holds ado once waiter reports an attach wait (see holdAdoption), and ends once ado has settled. A process that reports no wait,
-// or whose follow has settled, reports none, so it is only waited for until ado settles.
-func (m *Manager) watchWait(ado *adoption, waiter hostexec.AttachWaiter) {
+// watchWait holds ado each time waiter reports an attach wait (see holdAdoption), and arms or ends the owner's notice of that wait (see
+// watchUnanswered). It watches until ado has settled and no live session runs its process. A re-adoption that registers its session live
+// settles while the holder may still withhold its answer, so the wait goes on being watched while that session's pump runs, and ends with
+// the pump (see liveDone). The notice ends with the watch. A process that reports no wait is only waited for until the watch ends.
+func (m *Manager) watchWait(ctx context.Context, ado *adoption, waiter hostexec.AttachWaiter) {
+	defer ado.cancelNotice()
+	settled := ado.doneCh
+	var pumped <-chan struct{}
 	for {
 		wait, changed := waiter.AttachWait()
 		if wait.Waiting {
 			m.holdAdoption(ado)
-			return
 		}
+		m.watchUnanswered(ctx, ado, wait)
 		select {
 		case <-changed:
-		case <-ado.doneCh:
+		case <-settled:
+			settled = nil
+			if pumped = m.liveDone(ado); pumped == nil {
+				return
+			}
+		case <-pumped:
 			return
 		}
 	}
@@ -1148,7 +1164,7 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 	if err != nil {
 		return fmt.Errorf("attach holder of session %s: %w", row.ID, err)
 	}
-	m.attached(ado, process)
+	m.attached(ctx, ado, process)
 	owed, err := m.owedPrompts(ctx, row.ID, written)
 	if err != nil {
 		return errors.Join(err, process.Detach())
