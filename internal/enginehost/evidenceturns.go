@@ -244,7 +244,7 @@ func (c *Captures) retire(ctx context.Context, host hostexec.Host, key captureTu
 // worktree is left: the next capture at its commit reuses it, and a later end at that commit retires it.
 func (c *Captures) retireWorktree(ctx context.Context, capture store.Capture) {
 	ctx = context.WithoutCancel(ctx)
-	name, host, err := c.epicHostNamed(ctx, capture.Epic)
+	name, host, err := hostOfRecord(ctx, c.store, c.hosts, capture.Epic, capture.Host)
 	if err == nil {
 		key := captureTurnKey{host: name, repository: capture.Repository, commit: capture.Commit}
 		err = c.retire(ctx, host, key)

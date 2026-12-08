@@ -108,12 +108,14 @@ type CaptureSteps interface {
 // HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process run each capture's gate enters;
 // a nil HostLoad records no host load. Roots holds the roots of each host, by the host's name, under which a capture's
 // gate that a ruling moves to that host readies its checkout (see gateMoveReady); a host Roots lacks is not moved to.
+// Controller is the name Hosts gives the controller's own host, which a capture of briefs marked after release runs on.
 type CapturesConfig struct {
 	Store        CaptureStore
 	Steps        CaptureSteps
 	Briefs       CaptureBriefs
 	Deliver      func(context.Context, DeliverRequest) error
 	Hosts        hostexec.Hosts
+	Controller   string
 	Pools        PoolCommands
 	Environ      []string
 	StateDir     string
@@ -133,16 +135,17 @@ type CapturesConfig struct {
 // when it ends. Each capture is driven in the background, under a context that Close cancels. cancels holds the cancel of
 // each drive still under way, by capture id.
 type Captures struct {
-	store    CaptureStore
-	steps    CaptureSteps
-	briefs   CaptureBriefs
-	deliver  func(context.Context, DeliverRequest) error
-	captures evidenceCapture
-	turns    *captureTurns
-	hosts    hostexec.Hosts
-	newTimer func(time.Duration) (<-chan time.Time, func() bool)
-	now      func() time.Time
-	logger   *slog.Logger
+	store      CaptureStore
+	steps      CaptureSteps
+	briefs     CaptureBriefs
+	deliver    func(context.Context, DeliverRequest) error
+	captures   evidenceCapture
+	turns      *captureTurns
+	hosts      hostexec.Hosts
+	controller string
+	newTimer   func(time.Duration) (<-chan time.Time, func() bool)
+	now        func() time.Time
+	logger     *slog.Logger
 
 	mu      sync.Mutex
 	closed  bool
@@ -177,10 +180,11 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 	}
 	turns := newCaptureTurns()
 	return &Captures{
-		store:   cfg.Store,
-		steps:   cfg.Steps,
-		briefs:  cfg.Briefs,
-		deliver: cfg.Deliver,
+		store:      cfg.Store,
+		steps:      cfg.Steps,
+		briefs:     cfg.Briefs,
+		deliver:    cfg.Deliver,
+		controller: cfg.Controller,
 		captures: evidenceCapture{
 			pools:        cfg.Pools,
 			environ:      cfg.Environ,
@@ -219,11 +223,15 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 	if len(args.Briefs) == 0 {
 		return store.Capture{}, captureRefused("briefs: none named")
 	}
-	epic, limit, err := c.briefsOf(ctx, args.Briefs)
+	epic, limit, afterRelease, err := c.briefsOf(ctx, args.Briefs)
 	if err != nil {
 		return store.Capture{}, err
 	}
-	row, host, err := c.epicOn(ctx, epic)
+	field, err := recordHost(afterRelease, c.controller)
+	if err != nil {
+		return store.Capture{}, fmt.Errorf("capture evidence: %w", err)
+	}
+	row, _, host, err := c.captureOn(ctx, epic, field)
 	if err != nil {
 		return store.Capture{}, fmt.Errorf("capture evidence: %w", err)
 	}
@@ -253,8 +261,8 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 		return store.Capture{}, err
 	}
 	if err = c.store.AddCapture(ctx, store.Capture{
-		ID: id, Epic: epic, Repository: row.Repository, Step: caller, Role: role, Runner: runner, Commit: commit,
-		Argv: args.Argv, Files: args.Files, Briefs: args.Briefs, Limit: limit, Created: c.now(),
+		ID: id, Epic: epic, Repository: row.Repository, Step: caller, Role: role, Runner: runner, Host: field,
+		Commit: commit, Argv: args.Argv, Files: args.Files, Briefs: args.Briefs, Limit: limit, Created: c.now(),
 	}); err != nil {
 		return store.Capture{}, fmt.Errorf("add capture %s: %w", id, err)
 	}
@@ -361,21 +369,24 @@ func (c *Captures) requireRunningStep(ctx context.Context, caller string) error 
 	return nil
 }
 
-// briefsOf returns the epic the briefs belong to and the largest limit of their items. A brief that names no stored run, or a
-// run that is not a captured run waiting or gathering, is refused, and so are briefs of more than one epic.
-func (c *Captures) briefsOf(ctx context.Context, briefs []string) (string, int64, error) {
+// briefsOf returns the epic the briefs belong to, the largest limit of their items, and whether the briefs are marked after
+// release. A brief that names no stored run, or a run that is not a captured run waiting or gathering, is refused, and so are
+// briefs of more than one epic. So are briefs of which some are marked after release and some are not: a capture runs on one
+// host, so each kind is captured on its own.
+func (c *Captures) briefsOf(ctx context.Context, briefs []string) (string, int64, bool, error) {
 	var epic string
 	var limit int64
+	var marked, unmarked bool
 	for _, id := range briefs {
 		run, err := c.store.EvidenceRun(ctx, id)
 		if errors.Is(err, store.ErrNoEvidenceRun) {
-			return "", 0, captureRefused(fmt.Sprintf("brief %s is no stored run", id))
+			return "", 0, false, captureRefused(fmt.Sprintf("brief %s is no stored run", id))
 		}
 		if err != nil {
-			return "", 0, fmt.Errorf("capture evidence: brief %s: %w", id, err)
+			return "", 0, false, fmt.Errorf("capture evidence: brief %s: %w", id, err)
 		}
 		if run.Source != evidence.SourceCaptured || (run.State != store.RunWaiting && run.State != store.RunGathering) {
-			return "", 0, captureRefused(fmt.Sprintf(
+			return "", 0, false, captureRefused(fmt.Sprintf(
 				"brief %s is %s and %s, not a captured run waiting or gathering", id, run.Source, run.State,
 			))
 		}
@@ -383,11 +394,19 @@ func (c *Captures) briefsOf(ctx context.Context, briefs []string) (string, int64
 			epic = run.Epic
 		}
 		if run.Epic != epic {
-			return "", 0, captureRefused(fmt.Sprintf("brief %s belongs to epic %s, not %s", id, run.Epic, epic))
+			return "", 0, false, captureRefused(fmt.Sprintf("brief %s belongs to epic %s, not %s", id, run.Epic, epic))
 		}
 		limit = max(limit, run.Spec.Limit)
+		marked = marked || run.Spec.AfterRelease
+		unmarked = unmarked || !run.Spec.AfterRelease
 	}
-	return epic, limit, nil
+	if marked && unmarked {
+		return "", 0, false, captureRefused(
+			"briefs mix runs marked after release with runs that are not, and a capture runs on one host: " +
+				"capture each kind in a capture of its own",
+		)
+	}
+	return epic, limit, marked, nil
 }
 
 // roleOf returns the role of the step caller: the gatherer's when the store names it the gatherer of its epic, and the step's
@@ -406,15 +425,22 @@ func (c *Captures) roleOf(ctx context.Context, caller string) (string, error) {
 // epicOn returns the stored row of epic and the Host it lives on, which its captures' git, worktrees and artifact reads
 // run on.
 func (c *Captures) epicOn(ctx context.Context, epic string) (store.EpicRow, hostexec.Host, error) {
+	row, _, host, err := c.captureOn(ctx, epic, "")
+	return row, host, err
+}
+
+// captureOn returns the stored row of epic, the name of the host a capture whose Host is host runs on, and that Host (see
+// recordName). host is "" for a capture on the host its epic is stored on.
+func (c *Captures) captureOn(ctx context.Context, epic, host string) (store.EpicRow, string, hostexec.Host, error) {
 	row, err := c.store.Epic(ctx, epic)
 	if err != nil {
-		return store.EpicRow{}, nil, fmt.Errorf("epic %s: %w", epic, err)
+		return store.EpicRow{}, "", nil, fmt.Errorf("epic %s: %w", epic, err)
 	}
-	host, err := hostOfEpic(ctx, c.store, c.hosts, epic)
+	name, resolved, err := hostOfRecord(ctx, c.store, c.hosts, epic, host)
 	if err != nil {
-		return store.EpicRow{}, nil, err
+		return store.EpicRow{}, "", nil, err
 	}
-	return row, host, nil
+	return row, name, resolved, nil
 }
 
 // runnerPrefix returns the argv a capture on runner runs before its own argv. The local runner has none. Any other runner is
@@ -449,11 +475,11 @@ func captureItem(capture store.Capture, prefix []string) evidence.Item {
 // start never waits on a host. A runner the project no longer names, or one that cannot be read, ends the capture not
 // captured (see unresumed).
 func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) error {
-	row, host, err := c.epicOn(ctx, capture.Epic)
+	row, name, host, err := c.captureOn(ctx, capture.Epic, capture.Host)
 	if err != nil {
 		return err
 	}
-	key := captureTurnKey{host: row.Host, repository: row.Repository, commit: capture.Commit}
+	key := captureTurnKey{host: name, repository: row.Repository, commit: capture.Commit}
 	entry := c.turns.queue(key, capture.ID, capture.Created, capture.Grant != "")
 	started, err := c.begin(ctx, capture.ID, func(driveCtx context.Context) {
 		prefix, found, prefixErr := runnerPrefix(driveCtx, host, row, capture.Runner)
@@ -581,14 +607,15 @@ func (c *Captures) readoptGranted(
 }
 
 // runFresh runs capture at its commit in repo on host under a grant of the gate pool. It first takes the turn in the commit's
-// worktree, which it holds until its run ends, so a queued capture holds no gate pool member. The grant names the name its epic
-// is stored with as its host, which is read here, and a capture whose epic's host cannot be read is left for a restart.
+// worktree, which it holds until its run ends, so a queued capture holds no gate pool member. The grant names the host the
+// capture runs on, which is its Host when set and the name its epic is stored with when not (see recordName), and the turn is
+// taken on that host. A capture whose host cannot be read is left for a restart.
 func (c *Captures) runFresh(
 	ctx context.Context, host hostexec.Host, repo string, capture store.Capture, item evidence.Item,
 ) {
-	hostName, hostErr := c.store.EpicHost(ctx, capture.Epic)
+	hostName, hostErr := recordName(ctx, c.store, capture.Epic, capture.Host)
 	if hostErr != nil {
-		c.settle(ctx, capture, store.EvidenceCapture{}, fmt.Errorf("host of epic %s: %w", capture.Epic, hostErr), false)
+		c.settle(ctx, capture, store.EvidenceCapture{}, hostErr, false)
 		return
 	}
 	key := captureTurnKey{host: hostName, repository: repo, commit: capture.Commit}

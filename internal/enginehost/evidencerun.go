@@ -87,22 +87,24 @@ type EvidenceGatherers interface {
 
 // EvidenceConfig configures an Evidence. Store records the runs and Steps runs the judges. StateDir holds the blobs. Hosts
 // resolves the host each epic is stored on to the Host its runs' git and supplied file reads run on, and a nil Hosts is
-// hostexec.LocalHosts. NewTimer arms a timer that sends on its channel once, after a duration, and returns the timer's stop;
+// hostexec.LocalHosts. Controller is the name Hosts gives the controller's own host, which a run of an item marked after
+// release runs on. NewTimer arms a timer that sends on its channel once, after a duration, and returns the timer's stop;
 // a nil NewTimer wraps time.NewTimer. A nil Now is time.Now, and a nil Logger discards. After returns the channel a failed
 // store write of a run waits on before it is tried again (see retryStore), and that a judge of a paused epic waits on before
 // it reads the epic again, and nil is time.After. Briefs reads and attaches captures to the runs they answer, and Gatherers
 // is woken for an epic whose briefs wait; both may be nil.
 type EvidenceConfig struct {
-	Store     EvidenceStore
-	Steps     EvidenceSteps
-	Hosts     hostexec.Hosts
-	StateDir  string
-	Now       func() time.Time
-	Logger    *slog.Logger
-	NewTimer  func(time.Duration) (<-chan time.Time, func() bool)
-	After     func(time.Duration) <-chan time.Time
-	Briefs    EvidenceBriefs
-	Gatherers EvidenceGatherers
+	Store      EvidenceStore
+	Steps      EvidenceSteps
+	Hosts      hostexec.Hosts
+	Controller string
+	StateDir   string
+	Now        func() time.Time
+	Logger     *slog.Logger
+	NewTimer   func(time.Duration) (<-chan time.Time, func() bool)
+	After      func(time.Duration) <-chan time.Time
+	Briefs     EvidenceBriefs
+	Gatherers  EvidenceGatherers
 }
 
 // Evidence runs evidence items. A captured item is filed as a brief for the epic's gatherers, which capture it and attach the
@@ -110,17 +112,18 @@ type EvidenceConfig struct {
 // run is judged and recorded once. cancels holds the cancel of each drive still under way, by run id, and Close cancels them
 // all. A run has at most one drive (see driveOnce), so a judging run has one judge at a time however many paths take it up.
 type Evidence struct {
-	store     EvidenceStore
-	steps     EvidenceSteps
-	captures  evidenceCapture
-	blobs     evidenceBlobs
-	now       func() time.Time
-	newTimer  func(time.Duration) (<-chan time.Time, func() bool)
-	logger    *slog.Logger
-	after     func(time.Duration) <-chan time.Time
-	hosts     hostexec.Hosts
-	briefs    EvidenceBriefs
-	gatherers EvidenceGatherers
+	store      EvidenceStore
+	steps      EvidenceSteps
+	captures   evidenceCapture
+	blobs      evidenceBlobs
+	now        func() time.Time
+	newTimer   func(time.Duration) (<-chan time.Time, func() bool)
+	logger     *slog.Logger
+	after      func(time.Duration) <-chan time.Time
+	hosts      hostexec.Hosts
+	controller string
+	briefs     EvidenceBriefs
+	gatherers  EvidenceGatherers
 
 	mu      sync.Mutex
 	closed  bool
@@ -157,18 +160,19 @@ func NewEvidence(cfg EvidenceConfig) *Evidence {
 	}
 	blobs := evidenceBlobs{dir: filepath.Join(cfg.StateDir, "evidence", "blobs")}
 	return &Evidence{
-		store:     cfg.Store,
-		steps:     cfg.Steps,
-		captures:  evidenceCapture{blobs: blobs},
-		blobs:     blobs,
-		now:       now,
-		newTimer:  newTimer,
-		logger:    logger,
-		after:     after,
-		hosts:     hosts,
-		briefs:    cfg.Briefs,
-		gatherers: cfg.Gatherers,
-		cancels:   map[string]context.CancelCauseFunc{},
+		store:      cfg.Store,
+		steps:      cfg.Steps,
+		captures:   evidenceCapture{blobs: blobs},
+		blobs:      blobs,
+		now:        now,
+		newTimer:   newTimer,
+		logger:     logger,
+		after:      after,
+		hosts:      hosts,
+		controller: cfg.Controller,
+		briefs:     cfg.Briefs,
+		gatherers:  cfg.Gatherers,
+		cancels:    map[string]context.CancelCauseFunc{},
 	}
 }
 
@@ -190,7 +194,7 @@ func (e *Evidence) Run(ctx context.Context, epic, item, revision, phase string) 
 	if phase != evidence.PhaseRed && phase != evidence.PhaseGreen {
 		return store.EvidenceRun{}, fmt.Errorf("%w: phase %q is not red or green", ErrEvidenceRefused, phase)
 	}
-	host, err := hostOfEpic(ctx, e.store, e.hosts, epic)
+	_, host, err := hostOfRun(ctx, e.store, e.hosts, e.controller, epic, spec)
 	if err != nil {
 		return store.EvidenceRun{}, err
 	}
@@ -406,6 +410,69 @@ func hostOfEpic(ctx context.Context, st epicHoster, hosts hostexec.Hosts, epic s
 	return host, nil
 }
 
+// recordHost returns the Host field a record of an epic's evidence holds: the controller's own name when afterRelease is set,
+// and "" for the host the epic is stored on otherwise. An after-release record with no controller named is an error: it
+// cannot run on the controller, and it must not fall back to the epic's host.
+func recordHost(afterRelease bool, controller string) (string, error) {
+	if !afterRelease {
+		return "", nil
+	}
+	if controller == "" {
+		return "", errors.New("an after-release record needs the controller's host, and none is named")
+	}
+	return controller, nil
+}
+
+// recordName returns the name of the host a record of epic runs on: host when it is set, and the name the epic is stored
+// with when it is empty.
+func recordName(ctx context.Context, st epicHoster, epic, host string) (string, error) {
+	if host != "" {
+		return host, nil
+	}
+	name, err := st.EpicHost(ctx, epic)
+	if err != nil {
+		return "", fmt.Errorf("host of epic %s: %w", epic, err)
+	}
+	return name, nil
+}
+
+// hostOfRecord returns the name and the Host a record of epic runs on: recordName's name, resolved by hosts.
+func hostOfRecord(
+	ctx context.Context, st epicHoster, hosts hostexec.Hosts, epic, host string,
+) (string, hostexec.Host, error) {
+	name, err := recordName(ctx, st, epic, host)
+	if err != nil {
+		return "", nil, err
+	}
+	resolved, err := hosts.Host(name)
+	if err != nil {
+		return "", nil, fmt.Errorf("host of epic %s: %w", epic, err)
+	}
+	return name, resolved, nil
+}
+
+// hostOfRun returns the name and the Host a run of epic whose item is spec runs on: the controller's own when spec is marked
+// after release, and the host the epic is stored on otherwise (see recordHost).
+func hostOfRun(
+	ctx context.Context, st epicHoster, hosts hostexec.Hosts, controller, epic string, spec evidence.Item,
+) (string, hostexec.Host, error) {
+	field, err := recordHost(spec.AfterRelease, controller)
+	if err != nil {
+		return "", nil, fmt.Errorf("host of epic %s: %w", epic, err)
+	}
+	return hostOfRecord(ctx, st, hosts, epic, field)
+}
+
+// runHostName returns the name of the host a run of epic whose item is spec runs on, as hostOfRun gives it, without resolving
+// it.
+func runHostName(ctx context.Context, st epicHoster, controller, epic string, spec evidence.Item) (string, error) {
+	field, err := recordHost(spec.AfterRelease, controller)
+	if err != nil {
+		return "", fmt.Errorf("host of epic %s: %w", epic, err)
+	}
+	return recordName(ctx, st, epic, field)
+}
+
 // start drives run at repo in the background, as driveOnce drives it. It returns an error when the runner is closed, and the
 // run then stays as it was stored for a restart to resume.
 func (e *Evidence) start(ctx context.Context, repo string, run store.EvidenceRun) error {
@@ -453,7 +520,7 @@ func (e *Evidence) finish(id string) {
 // the verdict. A read cut short records nothing, so the next restart reads the files again, and so does one whose
 // epic's host cannot be read.
 func (e *Evidence) drive(ctx context.Context, repo string, run store.EvidenceRun) {
-	host, err := hostOfEpic(ctx, e.store, e.hosts, run.Epic)
+	_, host, err := hostOfRun(ctx, e.store, e.hosts, e.controller, run.Epic, run.Spec)
 	if err != nil {
 		e.logger.InfoContext(ctx, "evidence capture left for a restart", "run", run.ID, "err", err)
 		return

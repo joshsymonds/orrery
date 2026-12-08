@@ -103,7 +103,7 @@ func (e *Evidence) runUnder(
 	if asked.Phase != evidence.PhaseRed && asked.Phase != evidence.PhaseGreen {
 		return store.EvidenceRun{}, fmt.Errorf("%w: phase %q is not red or green", ErrEvidenceRefused, asked.Phase)
 	}
-	host, err := hostOfEpic(ctx, e.store, e.hosts, asked.Epic)
+	_, host, err := hostOfRun(ctx, e.store, e.hosts, e.controller, asked.Epic, spec)
 	if err != nil {
 		return store.EvidenceRun{}, err
 	}

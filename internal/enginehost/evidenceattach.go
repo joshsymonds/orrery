@@ -114,7 +114,8 @@ func (e *Evidence) attachRuns(ctx context.Context, briefs []string) ([]store.Evi
 }
 
 // attachCheck refuses an attach of capture to runs, which belong to one epic, unless the caller is that epic's running
-// gatherer and the capture is one that answers them: of the epic's repository, and at the commit each run is at. The
+// gatherer and the capture is one that answers them: of the epic's repository, at the commit each run is at, and on the host
+// each run runs on, since a capture is shared only by briefs on its host. The
 // capture may be ended or still running. It returns the repository of the epic.
 func (e *Evidence) attachCheck(
 	ctx context.Context, caller, capture string, runs []store.EvidenceRun,
@@ -140,10 +141,24 @@ func (e *Evidence) attachCheck(
 	case stored.Repository != row.Repository:
 		return "", attachRefused(fmt.Sprintf("capture %s belongs to another repository than epic %s", capture, epic))
 	}
+	storedHost, err := recordName(ctx, e.store, epic, stored.Host)
+	if err != nil {
+		return "", fmt.Errorf("attach evidence: capture %s: %w", capture, err)
+	}
 	for _, run := range runs {
 		if run.Revision != stored.Commit {
 			return "", attachRefused(fmt.Sprintf(
 				"brief %s is at commit %s, and capture %s is at %s", run.ID, run.Revision, capture, stored.Commit,
+			))
+		}
+		host, hostErr := runHostName(ctx, e.store, e.controller, epic, run.Spec)
+		if hostErr != nil {
+			return "", fmt.Errorf("attach evidence: brief %s: %w", run.ID, hostErr)
+		}
+		if host != storedHost {
+			return "", attachRefused(fmt.Sprintf(
+				"brief %s runs on host %s, and capture %s on host %s: a capture is shared only by briefs on its host",
+				run.ID, host, capture, storedHost,
 			))
 		}
 	}
