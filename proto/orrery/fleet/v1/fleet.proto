@@ -879,6 +879,42 @@ message HostReadings {
 
   // The memory.current in bytes of each scope unit under the gate slice, by the unit's name.
   map<string, uint64> scopes = 10;
+
+  // The host's cpu as its agent samples it. Unset when the agent read none, as an earlier release's node sends it.
+  HostCpu cpu = 11;
+
+  // The host's disk as its agent samples it. Unset when the agent read none.
+  HostDisk disk = 12;
+
+  // The host's network as its agent samples it. Unset when the agent read none.
+  HostNet net = 13;
+}
+
+// HostCpu is the host's cpu as its agent samples it.
+message HostCpu {
+  // The share of the host's CPU time that was busy over the last sample, from 0 to 100, across its online CPUs.
+  double busy_percent = 1;
+}
+
+// HostDisk is the host's disk as its agent samples it.
+message HostDisk {
+  // The share of the host's disk in use, from 0 to 100.
+  double used_percent = 1;
+
+  // The bytes per second the host's disks read over the last sample.
+  uint64 read_bytes_per_sec = 2;
+
+  // The bytes per second the host's disks wrote over the last sample.
+  uint64 write_bytes_per_sec = 3;
+}
+
+// HostNet is the host's network as its agent samples it.
+message HostNet {
+  // The bytes per second the host's network received over the last sample.
+  uint64 rx_bytes_per_sec = 1;
+
+  // The bytes per second the host's network sent over the last sample.
+  uint64 tx_bytes_per_sec = 2;
 }
 
 // HostPane is one pane of a host's tmux servers, as the host's agent lists it.

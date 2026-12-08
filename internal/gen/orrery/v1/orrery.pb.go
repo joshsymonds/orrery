@@ -6656,7 +6656,17 @@ type HostEntry struct {
 	Stats []*HostStat `protobuf:"bytes,9,rep,name=stats,proto3" json:"stats,omitempty"`
 	// Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
 	// Empty when the stats were read.
-	StatsUnread   string `protobuf:"bytes,10,opt,name=stats_unread,json=statsUnread,proto3" json:"stats_unread,omitempty"`
+	StatsUnread string `protobuf:"bytes,10,opt,name=stats_unread,json=statsUnread,proto3" json:"stats_unread,omitempty"`
+	// The host's cpu, from its newest reading. Unset when the host has sent no reading with one.
+	Cpu *HostCpu `protobuf:"bytes,11,opt,name=cpu,proto3" json:"cpu,omitempty"`
+	// The host's memory, from its newest reading. Unset when the host has sent no reading with one.
+	Memory *HostMemory `protobuf:"bytes,12,opt,name=memory,proto3" json:"memory,omitempty"`
+	// The host's disk, from its newest reading. Unset when the host has sent no reading with one.
+	Disk *HostDisk `protobuf:"bytes,13,opt,name=disk,proto3" json:"disk,omitempty"`
+	// The host's network, from its newest reading. Unset when the host has sent no reading with one.
+	Net *HostNet `protobuf:"bytes,14,opt,name=net,proto3" json:"net,omitempty"`
+	// The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
+	Recent        []*HostRecentReading `protobuf:"bytes,15,rep,name=recent,proto3" json:"recent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6761,6 +6771,352 @@ func (x *HostEntry) GetStatsUnread() string {
 	return ""
 }
 
+func (x *HostEntry) GetCpu() *HostCpu {
+	if x != nil {
+		return x.Cpu
+	}
+	return nil
+}
+
+func (x *HostEntry) GetMemory() *HostMemory {
+	if x != nil {
+		return x.Memory
+	}
+	return nil
+}
+
+func (x *HostEntry) GetDisk() *HostDisk {
+	if x != nil {
+		return x.Disk
+	}
+	return nil
+}
+
+func (x *HostEntry) GetNet() *HostNet {
+	if x != nil {
+		return x.Net
+	}
+	return nil
+}
+
+func (x *HostEntry) GetRecent() []*HostRecentReading {
+	if x != nil {
+		return x.Recent
+	}
+	return nil
+}
+
+// HostCpu is a host's cpu at one reading.
+type HostCpu struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The share of the host's CPU time that was busy over the sample, from 0 to 100, across its online CPUs.
+	BusyPercent   float64 `protobuf:"fixed64,1,opt,name=busy_percent,json=busyPercent,proto3" json:"busy_percent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostCpu) Reset() {
+	*x = HostCpu{}
+	mi := &file_orrery_v1_orrery_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostCpu) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostCpu) ProtoMessage() {}
+
+func (x *HostCpu) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_orrery_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostCpu.ProtoReflect.Descriptor instead.
+func (*HostCpu) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *HostCpu) GetBusyPercent() float64 {
+	if x != nil {
+		return x.BusyPercent
+	}
+	return 0
+}
+
+// HostMemory is a host's memory at one reading.
+type HostMemory struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The host's memory in use, (MemTotal - MemAvailable) / MemTotal, from 0 to 100.
+	Percent float64 `protobuf:"fixed64,1,opt,name=percent,proto3" json:"percent,omitempty"`
+	// The host's total memory in bytes.
+	TotalBytes uint64 `protobuf:"varint,2,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	// The host's available memory in bytes.
+	AvailableBytes uint64 `protobuf:"varint,3,opt,name=available_bytes,json=availableBytes,proto3" json:"available_bytes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *HostMemory) Reset() {
+	*x = HostMemory{}
+	mi := &file_orrery_v1_orrery_proto_msgTypes[85]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostMemory) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostMemory) ProtoMessage() {}
+
+func (x *HostMemory) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_orrery_proto_msgTypes[85]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostMemory.ProtoReflect.Descriptor instead.
+func (*HostMemory) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *HostMemory) GetPercent() float64 {
+	if x != nil {
+		return x.Percent
+	}
+	return 0
+}
+
+func (x *HostMemory) GetTotalBytes() uint64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
+func (x *HostMemory) GetAvailableBytes() uint64 {
+	if x != nil {
+		return x.AvailableBytes
+	}
+	return 0
+}
+
+// HostDisk is a host's disk at one reading.
+type HostDisk struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The share of the host's disk in use, from 0 to 100.
+	UsedPercent float64 `protobuf:"fixed64,1,opt,name=used_percent,json=usedPercent,proto3" json:"used_percent,omitempty"`
+	// The bytes per second the host's disks read over the sample.
+	ReadBytesPerSec uint64 `protobuf:"varint,2,opt,name=read_bytes_per_sec,json=readBytesPerSec,proto3" json:"read_bytes_per_sec,omitempty"`
+	// The bytes per second the host's disks wrote over the sample.
+	WriteBytesPerSec uint64 `protobuf:"varint,3,opt,name=write_bytes_per_sec,json=writeBytesPerSec,proto3" json:"write_bytes_per_sec,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *HostDisk) Reset() {
+	*x = HostDisk{}
+	mi := &file_orrery_v1_orrery_proto_msgTypes[86]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostDisk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostDisk) ProtoMessage() {}
+
+func (x *HostDisk) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_orrery_proto_msgTypes[86]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostDisk.ProtoReflect.Descriptor instead.
+func (*HostDisk) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{86}
+}
+
+func (x *HostDisk) GetUsedPercent() float64 {
+	if x != nil {
+		return x.UsedPercent
+	}
+	return 0
+}
+
+func (x *HostDisk) GetReadBytesPerSec() uint64 {
+	if x != nil {
+		return x.ReadBytesPerSec
+	}
+	return 0
+}
+
+func (x *HostDisk) GetWriteBytesPerSec() uint64 {
+	if x != nil {
+		return x.WriteBytesPerSec
+	}
+	return 0
+}
+
+// HostNet is a host's network at one reading.
+type HostNet struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The bytes per second the host's network received over the sample.
+	RxBytesPerSec uint64 `protobuf:"varint,1,opt,name=rx_bytes_per_sec,json=rxBytesPerSec,proto3" json:"rx_bytes_per_sec,omitempty"`
+	// The bytes per second the host's network sent over the sample.
+	TxBytesPerSec uint64 `protobuf:"varint,2,opt,name=tx_bytes_per_sec,json=txBytesPerSec,proto3" json:"tx_bytes_per_sec,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostNet) Reset() {
+	*x = HostNet{}
+	mi := &file_orrery_v1_orrery_proto_msgTypes[87]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostNet) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostNet) ProtoMessage() {}
+
+func (x *HostNet) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_orrery_proto_msgTypes[87]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostNet.ProtoReflect.Descriptor instead.
+func (*HostNet) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{87}
+}
+
+func (x *HostNet) GetRxBytesPerSec() uint64 {
+	if x != nil {
+		return x.RxBytesPerSec
+	}
+	return 0
+}
+
+func (x *HostNet) GetTxBytesPerSec() uint64 {
+	if x != nil {
+		return x.TxBytesPerSec
+	}
+	return 0
+}
+
+// HostRecentReading is one of a host's recent readings, with the time it was taken.
+type HostRecentReading struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The unix seconds the reading was taken at.
+	At int64 `protobuf:"varint,1,opt,name=at,proto3" json:"at,omitempty"`
+	// The host's cpu at the reading.
+	Cpu *HostCpu `protobuf:"bytes,2,opt,name=cpu,proto3" json:"cpu,omitempty"`
+	// The host's memory at the reading.
+	Memory *HostMemory `protobuf:"bytes,3,opt,name=memory,proto3" json:"memory,omitempty"`
+	// The host's disk at the reading.
+	Disk *HostDisk `protobuf:"bytes,4,opt,name=disk,proto3" json:"disk,omitempty"`
+	// The host's network at the reading.
+	Net           *HostNet `protobuf:"bytes,5,opt,name=net,proto3" json:"net,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostRecentReading) Reset() {
+	*x = HostRecentReading{}
+	mi := &file_orrery_v1_orrery_proto_msgTypes[88]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostRecentReading) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostRecentReading) ProtoMessage() {}
+
+func (x *HostRecentReading) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_orrery_proto_msgTypes[88]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostRecentReading.ProtoReflect.Descriptor instead.
+func (*HostRecentReading) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{88}
+}
+
+func (x *HostRecentReading) GetAt() int64 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
+func (x *HostRecentReading) GetCpu() *HostCpu {
+	if x != nil {
+		return x.Cpu
+	}
+	return nil
+}
+
+func (x *HostRecentReading) GetMemory() *HostMemory {
+	if x != nil {
+		return x.Memory
+	}
+	return nil
+}
+
+func (x *HostRecentReading) GetDisk() *HostDisk {
+	if x != nil {
+		return x.Disk
+	}
+	return nil
+}
+
+func (x *HostRecentReading) GetNet() *HostNet {
+	if x != nil {
+		return x.Net
+	}
+	return nil
+}
+
 // RegisterRequest asks for a push subscription to be stored.
 type RegisterRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -6776,7 +7132,7 @@ type RegisterRequest struct {
 
 func (x *RegisterRequest) Reset() {
 	*x = RegisterRequest{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[84]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6788,7 +7144,7 @@ func (x *RegisterRequest) String() string {
 func (*RegisterRequest) ProtoMessage() {}
 
 func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[84]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6801,7 +7157,7 @@ func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
 func (*RegisterRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{84}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *RegisterRequest) GetEndpoint() string {
@@ -6834,7 +7190,7 @@ type RegisterResponse struct {
 
 func (x *RegisterResponse) Reset() {
 	*x = RegisterResponse{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[85]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6846,7 +7202,7 @@ func (x *RegisterResponse) String() string {
 func (*RegisterResponse) ProtoMessage() {}
 
 func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[85]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6859,7 +7215,7 @@ func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterResponse.ProtoReflect.Descriptor instead.
 func (*RegisterResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{85}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{90}
 }
 
 // UnregisterRequest asks for a push subscription to be removed.
@@ -6873,7 +7229,7 @@ type UnregisterRequest struct {
 
 func (x *UnregisterRequest) Reset() {
 	*x = UnregisterRequest{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[86]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6885,7 +7241,7 @@ func (x *UnregisterRequest) String() string {
 func (*UnregisterRequest) ProtoMessage() {}
 
 func (x *UnregisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[86]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6898,7 +7254,7 @@ func (x *UnregisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnregisterRequest.ProtoReflect.Descriptor instead.
 func (*UnregisterRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{86}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *UnregisterRequest) GetEndpoint() string {
@@ -6917,7 +7273,7 @@ type UnregisterResponse struct {
 
 func (x *UnregisterResponse) Reset() {
 	*x = UnregisterResponse{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[87]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6929,7 +7285,7 @@ func (x *UnregisterResponse) String() string {
 func (*UnregisterResponse) ProtoMessage() {}
 
 func (x *UnregisterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[87]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6942,7 +7298,7 @@ func (x *UnregisterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnregisterResponse.ProtoReflect.Descriptor instead.
 func (*UnregisterResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{87}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{92}
 }
 
 // AskRequest asks which panes and directories match a text.
@@ -6956,7 +7312,7 @@ type AskRequest struct {
 
 func (x *AskRequest) Reset() {
 	*x = AskRequest{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[88]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6968,7 +7324,7 @@ func (x *AskRequest) String() string {
 func (*AskRequest) ProtoMessage() {}
 
 func (x *AskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[88]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6981,7 +7337,7 @@ func (x *AskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskRequest.ProtoReflect.Descriptor instead.
 func (*AskRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{88}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *AskRequest) GetText() string {
@@ -7002,7 +7358,7 @@ type AskResponse struct {
 
 func (x *AskResponse) Reset() {
 	*x = AskResponse{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[89]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7014,7 +7370,7 @@ func (x *AskResponse) String() string {
 func (*AskResponse) ProtoMessage() {}
 
 func (x *AskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[89]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7027,7 +7383,7 @@ func (x *AskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskResponse.ProtoReflect.Descriptor instead.
 func (*AskResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{89}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *AskResponse) GetRows() []*PickerRow {
@@ -7060,7 +7416,7 @@ type PickerRow struct {
 
 func (x *PickerRow) Reset() {
 	*x = PickerRow{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[90]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7072,7 +7428,7 @@ func (x *PickerRow) String() string {
 func (*PickerRow) ProtoMessage() {}
 
 func (x *PickerRow) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[90]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7085,7 +7441,7 @@ func (x *PickerRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PickerRow.ProtoReflect.Descriptor instead.
 func (*PickerRow) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{90}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *PickerRow) GetToken() string {
@@ -7148,7 +7504,7 @@ type RunRequest struct {
 
 func (x *RunRequest) Reset() {
 	*x = RunRequest{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[91]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7160,7 +7516,7 @@ func (x *RunRequest) String() string {
 func (*RunRequest) ProtoMessage() {}
 
 func (x *RunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[91]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7173,7 +7529,7 @@ func (x *RunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunRequest.ProtoReflect.Descriptor instead.
 func (*RunRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{91}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *RunRequest) GetToken() string {
@@ -7194,7 +7550,7 @@ type RunResponse struct {
 
 func (x *RunResponse) Reset() {
 	*x = RunResponse{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[92]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7206,7 +7562,7 @@ func (x *RunResponse) String() string {
 func (*RunResponse) ProtoMessage() {}
 
 func (x *RunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[92]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7219,7 +7575,7 @@ func (x *RunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunResponse.ProtoReflect.Descriptor instead.
 func (*RunResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{92}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *RunResponse) GetPane() string {
@@ -7240,7 +7596,7 @@ type ProposeRequest struct {
 
 func (x *ProposeRequest) Reset() {
 	*x = ProposeRequest{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[93]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7252,7 +7608,7 @@ func (x *ProposeRequest) String() string {
 func (*ProposeRequest) ProtoMessage() {}
 
 func (x *ProposeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[93]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7265,7 +7621,7 @@ func (x *ProposeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeRequest.ProtoReflect.Descriptor instead.
 func (*ProposeRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{93}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *ProposeRequest) GetText() string {
@@ -7286,7 +7642,7 @@ type ProposeResponse struct {
 
 func (x *ProposeResponse) Reset() {
 	*x = ProposeResponse{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[94]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7298,7 +7654,7 @@ func (x *ProposeResponse) String() string {
 func (*ProposeResponse) ProtoMessage() {}
 
 func (x *ProposeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[94]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7311,7 +7667,7 @@ func (x *ProposeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeResponse.ProtoReflect.Descriptor instead.
 func (*ProposeResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{94}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *ProposeResponse) GetProposals() []*StartProposal {
@@ -7334,7 +7690,7 @@ type StartProposal struct {
 
 func (x *StartProposal) Reset() {
 	*x = StartProposal{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[95]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7346,7 +7702,7 @@ func (x *StartProposal) String() string {
 func (*StartProposal) ProtoMessage() {}
 
 func (x *StartProposal) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[95]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7359,7 +7715,7 @@ func (x *StartProposal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartProposal.ProtoReflect.Descriptor instead.
 func (*StartProposal) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{95}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *StartProposal) GetHost() string {
@@ -7385,7 +7741,7 @@ type PoolsStatusRequest struct {
 
 func (x *PoolsStatusRequest) Reset() {
 	*x = PoolsStatusRequest{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[96]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7397,7 +7753,7 @@ func (x *PoolsStatusRequest) String() string {
 func (*PoolsStatusRequest) ProtoMessage() {}
 
 func (x *PoolsStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[96]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7410,7 +7766,7 @@ func (x *PoolsStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsStatusRequest.ProtoReflect.Descriptor instead.
 func (*PoolsStatusRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{96}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{101}
 }
 
 // PoolsStatusResponse carries the pools in use and the owner holds.
@@ -7426,7 +7782,7 @@ type PoolsStatusResponse struct {
 
 func (x *PoolsStatusResponse) Reset() {
 	*x = PoolsStatusResponse{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[97]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7438,7 +7794,7 @@ func (x *PoolsStatusResponse) String() string {
 func (*PoolsStatusResponse) ProtoMessage() {}
 
 func (x *PoolsStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[97]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7451,7 +7807,7 @@ func (x *PoolsStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsStatusResponse.ProtoReflect.Descriptor instead.
 func (*PoolsStatusResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{97}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *PoolsStatusResponse) GetPools() []*PoolStatus {
@@ -7488,7 +7844,7 @@ type PoolStatus struct {
 
 func (x *PoolStatus) Reset() {
 	*x = PoolStatus{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[98]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7500,7 +7856,7 @@ func (x *PoolStatus) String() string {
 func (*PoolStatus) ProtoMessage() {}
 
 func (x *PoolStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[98]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7513,7 +7869,7 @@ func (x *PoolStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolStatus.ProtoReflect.Descriptor instead.
 func (*PoolStatus) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{98}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *PoolStatus) GetName() string {
@@ -7568,7 +7924,7 @@ type PoolMemberStatus struct {
 
 func (x *PoolMemberStatus) Reset() {
 	*x = PoolMemberStatus{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[99]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7580,7 +7936,7 @@ func (x *PoolMemberStatus) String() string {
 func (*PoolMemberStatus) ProtoMessage() {}
 
 func (x *PoolMemberStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[99]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7593,7 +7949,7 @@ func (x *PoolMemberStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolMemberStatus.ProtoReflect.Descriptor instead.
 func (*PoolMemberStatus) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{99}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *PoolMemberStatus) GetName() string {
@@ -7641,7 +7997,7 @@ type PoolHolder struct {
 
 func (x *PoolHolder) Reset() {
 	*x = PoolHolder{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[100]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7653,7 +8009,7 @@ func (x *PoolHolder) String() string {
 func (*PoolHolder) ProtoMessage() {}
 
 func (x *PoolHolder) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[100]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7666,7 +8022,7 @@ func (x *PoolHolder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolHolder.ProtoReflect.Descriptor instead.
 func (*PoolHolder) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{100}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *PoolHolder) GetProject() string {
@@ -7716,7 +8072,7 @@ type PoolWaiter struct {
 
 func (x *PoolWaiter) Reset() {
 	*x = PoolWaiter{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[101]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7728,7 +8084,7 @@ func (x *PoolWaiter) String() string {
 func (*PoolWaiter) ProtoMessage() {}
 
 func (x *PoolWaiter) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[101]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7741,7 +8097,7 @@ func (x *PoolWaiter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolWaiter.ProtoReflect.Descriptor instead.
 func (*PoolWaiter) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{101}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *PoolWaiter) GetPosition() int32 {
@@ -7794,7 +8150,7 @@ type PoolHold struct {
 
 func (x *PoolHold) Reset() {
 	*x = PoolHold{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[102]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7806,7 +8162,7 @@ func (x *PoolHold) String() string {
 func (*PoolHold) ProtoMessage() {}
 
 func (x *PoolHold) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[102]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7819,7 +8175,7 @@ func (x *PoolHold) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolHold.ProtoReflect.Descriptor instead.
 func (*PoolHold) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{102}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *PoolHold) GetMember() string {
@@ -7856,7 +8212,7 @@ type PoolsHoldRequest struct {
 
 func (x *PoolsHoldRequest) Reset() {
 	*x = PoolsHoldRequest{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[103]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7868,7 +8224,7 @@ func (x *PoolsHoldRequest) String() string {
 func (*PoolsHoldRequest) ProtoMessage() {}
 
 func (x *PoolsHoldRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[103]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7881,7 +8237,7 @@ func (x *PoolsHoldRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsHoldRequest.ProtoReflect.Descriptor instead.
 func (*PoolsHoldRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{103}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *PoolsHoldRequest) GetMember() string {
@@ -7907,7 +8263,7 @@ type PoolsHoldResponse struct {
 
 func (x *PoolsHoldResponse) Reset() {
 	*x = PoolsHoldResponse{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[104]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7919,7 +8275,7 @@ func (x *PoolsHoldResponse) String() string {
 func (*PoolsHoldResponse) ProtoMessage() {}
 
 func (x *PoolsHoldResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[104]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7932,7 +8288,7 @@ func (x *PoolsHoldResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsHoldResponse.ProtoReflect.Descriptor instead.
 func (*PoolsHoldResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{104}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{109}
 }
 
 // PoolsFreeRequest asks for a held member of a host to be freed.
@@ -7948,7 +8304,7 @@ type PoolsFreeRequest struct {
 
 func (x *PoolsFreeRequest) Reset() {
 	*x = PoolsFreeRequest{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[105]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7960,7 +8316,7 @@ func (x *PoolsFreeRequest) String() string {
 func (*PoolsFreeRequest) ProtoMessage() {}
 
 func (x *PoolsFreeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[105]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7973,7 +8329,7 @@ func (x *PoolsFreeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsFreeRequest.ProtoReflect.Descriptor instead.
 func (*PoolsFreeRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{105}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *PoolsFreeRequest) GetMember() string {
@@ -7999,7 +8355,7 @@ type PoolsFreeResponse struct {
 
 func (x *PoolsFreeResponse) Reset() {
 	*x = PoolsFreeResponse{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[106]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8011,7 +8367,7 @@ func (x *PoolsFreeResponse) String() string {
 func (*PoolsFreeResponse) ProtoMessage() {}
 
 func (x *PoolsFreeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[106]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8024,7 +8380,7 @@ func (x *PoolsFreeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsFreeResponse.ProtoReflect.Descriptor instead.
 func (*PoolsFreeResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{106}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{111}
 }
 
 // PresenceReportRequest reports how long ago the page's newest input was, and what the page views when it reports.
@@ -8048,7 +8404,7 @@ type PresenceReportRequest struct {
 
 func (x *PresenceReportRequest) Reset() {
 	*x = PresenceReportRequest{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[107]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8060,7 +8416,7 @@ func (x *PresenceReportRequest) String() string {
 func (*PresenceReportRequest) ProtoMessage() {}
 
 func (x *PresenceReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[107]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8073,7 +8429,7 @@ func (x *PresenceReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PresenceReportRequest.ProtoReflect.Descriptor instead.
 func (*PresenceReportRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{107}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *PresenceReportRequest) GetInputAgeMs() int64 {
@@ -8155,7 +8511,7 @@ type PresenceReportResponse struct {
 
 func (x *PresenceReportResponse) Reset() {
 	*x = PresenceReportResponse{}
-	mi := &file_orrery_v1_orrery_proto_msgTypes[108]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8167,7 +8523,7 @@ func (x *PresenceReportResponse) String() string {
 func (*PresenceReportResponse) ProtoMessage() {}
 
 func (x *PresenceReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_orrery_proto_msgTypes[108]
+	mi := &file_orrery_v1_orrery_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8180,7 +8536,7 @@ func (x *PresenceReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PresenceReportResponse.ProtoReflect.Descriptor instead.
 func (*PresenceReportResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{108}
+	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{113}
 }
 
 var File_orrery_v1_orrery_proto protoreflect.FileDescriptor
@@ -8722,7 +9078,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\apercent\x18\x03 \x01(\x01H\x00R\apercent\x88\x01\x01\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\tR\x05levelB\n" +
 	"\n" +
-	"\b_percent\"\xd2\x02\n" +
+	"\b_percent\"\xac\x04\n" +
 	"\tHostEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fload_percent\x18\x02 \x01(\x01R\vloadPercent\x12%\n" +
@@ -8734,7 +9090,33 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\awaiting\x18\b \x01(\bR\awaiting\x12)\n" +
 	"\x05stats\x18\t \x03(\v2\x13.orrery.v1.HostStatR\x05stats\x12!\n" +
 	"\fstats_unread\x18\n" +
-	" \x01(\tR\vstatsUnread\"Y\n" +
+	" \x01(\tR\vstatsUnread\x12$\n" +
+	"\x03cpu\x18\v \x01(\v2\x12.orrery.v1.HostCpuR\x03cpu\x12-\n" +
+	"\x06memory\x18\f \x01(\v2\x15.orrery.v1.HostMemoryR\x06memory\x12'\n" +
+	"\x04disk\x18\r \x01(\v2\x13.orrery.v1.HostDiskR\x04disk\x12$\n" +
+	"\x03net\x18\x0e \x01(\v2\x12.orrery.v1.HostNetR\x03net\x124\n" +
+	"\x06recent\x18\x0f \x03(\v2\x1c.orrery.v1.HostRecentReadingR\x06recent\",\n" +
+	"\aHostCpu\x12!\n" +
+	"\fbusy_percent\x18\x01 \x01(\x01R\vbusyPercent\"p\n" +
+	"\n" +
+	"HostMemory\x12\x18\n" +
+	"\apercent\x18\x01 \x01(\x01R\apercent\x12\x1f\n" +
+	"\vtotal_bytes\x18\x02 \x01(\x04R\n" +
+	"totalBytes\x12'\n" +
+	"\x0favailable_bytes\x18\x03 \x01(\x04R\x0eavailableBytes\"\x89\x01\n" +
+	"\bHostDisk\x12!\n" +
+	"\fused_percent\x18\x01 \x01(\x01R\vusedPercent\x12+\n" +
+	"\x12read_bytes_per_sec\x18\x02 \x01(\x04R\x0freadBytesPerSec\x12-\n" +
+	"\x13write_bytes_per_sec\x18\x03 \x01(\x04R\x10writeBytesPerSec\"[\n" +
+	"\aHostNet\x12'\n" +
+	"\x10rx_bytes_per_sec\x18\x01 \x01(\x04R\rrxBytesPerSec\x12'\n" +
+	"\x10tx_bytes_per_sec\x18\x02 \x01(\x04R\rtxBytesPerSec\"\xc7\x01\n" +
+	"\x11HostRecentReading\x12\x0e\n" +
+	"\x02at\x18\x01 \x01(\x03R\x02at\x12$\n" +
+	"\x03cpu\x18\x02 \x01(\v2\x12.orrery.v1.HostCpuR\x03cpu\x12-\n" +
+	"\x06memory\x18\x03 \x01(\v2\x15.orrery.v1.HostMemoryR\x06memory\x12'\n" +
+	"\x04disk\x18\x04 \x01(\v2\x13.orrery.v1.HostDiskR\x04disk\x12$\n" +
+	"\x03net\x18\x05 \x01(\v2\x12.orrery.v1.HostNetR\x03net\"Y\n" +
 	"\x0fRegisterRequest\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x16\n" +
 	"\x06p256dh\x18\x02 \x01(\tR\x06p256dh\x12\x12\n" +
@@ -8884,7 +9266,7 @@ func file_orrery_v1_orrery_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_orrery_proto_rawDescData
 }
 
-var file_orrery_v1_orrery_proto_msgTypes = make([]protoimpl.MessageInfo, 109)
+var file_orrery_v1_orrery_proto_msgTypes = make([]protoimpl.MessageInfo, 114)
 var file_orrery_v1_orrery_proto_goTypes = []any{
 	(*ListRequest)(nil),                       // 0: orrery.v1.ListRequest
 	(*ListResponse)(nil),                      // 1: orrery.v1.ListResponse
@@ -8970,39 +9352,44 @@ var file_orrery_v1_orrery_proto_goTypes = []any{
 	(*HostStatusResponse)(nil),                // 81: orrery.v1.HostStatusResponse
 	(*HostStat)(nil),                          // 82: orrery.v1.HostStat
 	(*HostEntry)(nil),                         // 83: orrery.v1.HostEntry
-	(*RegisterRequest)(nil),                   // 84: orrery.v1.RegisterRequest
-	(*RegisterResponse)(nil),                  // 85: orrery.v1.RegisterResponse
-	(*UnregisterRequest)(nil),                 // 86: orrery.v1.UnregisterRequest
-	(*UnregisterResponse)(nil),                // 87: orrery.v1.UnregisterResponse
-	(*AskRequest)(nil),                        // 88: orrery.v1.AskRequest
-	(*AskResponse)(nil),                       // 89: orrery.v1.AskResponse
-	(*PickerRow)(nil),                         // 90: orrery.v1.PickerRow
-	(*RunRequest)(nil),                        // 91: orrery.v1.RunRequest
-	(*RunResponse)(nil),                       // 92: orrery.v1.RunResponse
-	(*ProposeRequest)(nil),                    // 93: orrery.v1.ProposeRequest
-	(*ProposeResponse)(nil),                   // 94: orrery.v1.ProposeResponse
-	(*StartProposal)(nil),                     // 95: orrery.v1.StartProposal
-	(*PoolsStatusRequest)(nil),                // 96: orrery.v1.PoolsStatusRequest
-	(*PoolsStatusResponse)(nil),               // 97: orrery.v1.PoolsStatusResponse
-	(*PoolStatus)(nil),                        // 98: orrery.v1.PoolStatus
-	(*PoolMemberStatus)(nil),                  // 99: orrery.v1.PoolMemberStatus
-	(*PoolHolder)(nil),                        // 100: orrery.v1.PoolHolder
-	(*PoolWaiter)(nil),                        // 101: orrery.v1.PoolWaiter
-	(*PoolHold)(nil),                          // 102: orrery.v1.PoolHold
-	(*PoolsHoldRequest)(nil),                  // 103: orrery.v1.PoolsHoldRequest
-	(*PoolsHoldResponse)(nil),                 // 104: orrery.v1.PoolsHoldResponse
-	(*PoolsFreeRequest)(nil),                  // 105: orrery.v1.PoolsFreeRequest
-	(*PoolsFreeResponse)(nil),                 // 106: orrery.v1.PoolsFreeResponse
-	(*PresenceReportRequest)(nil),             // 107: orrery.v1.PresenceReportRequest
-	(*PresenceReportResponse)(nil),            // 108: orrery.v1.PresenceReportResponse
-	(*Design)(nil),                            // 109: orrery.v1.Design
-	(*RecordMaker)(nil),                       // 110: orrery.v1.RecordMaker
+	(*HostCpu)(nil),                           // 84: orrery.v1.HostCpu
+	(*HostMemory)(nil),                        // 85: orrery.v1.HostMemory
+	(*HostDisk)(nil),                          // 86: orrery.v1.HostDisk
+	(*HostNet)(nil),                           // 87: orrery.v1.HostNet
+	(*HostRecentReading)(nil),                 // 88: orrery.v1.HostRecentReading
+	(*RegisterRequest)(nil),                   // 89: orrery.v1.RegisterRequest
+	(*RegisterResponse)(nil),                  // 90: orrery.v1.RegisterResponse
+	(*UnregisterRequest)(nil),                 // 91: orrery.v1.UnregisterRequest
+	(*UnregisterResponse)(nil),                // 92: orrery.v1.UnregisterResponse
+	(*AskRequest)(nil),                        // 93: orrery.v1.AskRequest
+	(*AskResponse)(nil),                       // 94: orrery.v1.AskResponse
+	(*PickerRow)(nil),                         // 95: orrery.v1.PickerRow
+	(*RunRequest)(nil),                        // 96: orrery.v1.RunRequest
+	(*RunResponse)(nil),                       // 97: orrery.v1.RunResponse
+	(*ProposeRequest)(nil),                    // 98: orrery.v1.ProposeRequest
+	(*ProposeResponse)(nil),                   // 99: orrery.v1.ProposeResponse
+	(*StartProposal)(nil),                     // 100: orrery.v1.StartProposal
+	(*PoolsStatusRequest)(nil),                // 101: orrery.v1.PoolsStatusRequest
+	(*PoolsStatusResponse)(nil),               // 102: orrery.v1.PoolsStatusResponse
+	(*PoolStatus)(nil),                        // 103: orrery.v1.PoolStatus
+	(*PoolMemberStatus)(nil),                  // 104: orrery.v1.PoolMemberStatus
+	(*PoolHolder)(nil),                        // 105: orrery.v1.PoolHolder
+	(*PoolWaiter)(nil),                        // 106: orrery.v1.PoolWaiter
+	(*PoolHold)(nil),                          // 107: orrery.v1.PoolHold
+	(*PoolsHoldRequest)(nil),                  // 108: orrery.v1.PoolsHoldRequest
+	(*PoolsHoldResponse)(nil),                 // 109: orrery.v1.PoolsHoldResponse
+	(*PoolsFreeRequest)(nil),                  // 110: orrery.v1.PoolsFreeRequest
+	(*PoolsFreeResponse)(nil),                 // 111: orrery.v1.PoolsFreeResponse
+	(*PresenceReportRequest)(nil),             // 112: orrery.v1.PresenceReportRequest
+	(*PresenceReportResponse)(nil),            // 113: orrery.v1.PresenceReportResponse
+	(*Design)(nil),                            // 114: orrery.v1.Design
+	(*RecordMaker)(nil),                       // 115: orrery.v1.RecordMaker
 }
 var file_orrery_v1_orrery_proto_depIdxs = []int32{
 	2,   // 0: orrery.v1.ListResponse.sessions:type_name -> orrery.v1.Session
 	60,  // 1: orrery.v1.Session.context_figure:type_name -> orrery.v1.ConversationContext
 	5,   // 2: orrery.v1.ListHeadlessResponse.sessions:type_name -> orrery.v1.HeadlessSession
-	109, // 3: orrery.v1.HeadlessSession.designs:type_name -> orrery.v1.Design
+	114, // 3: orrery.v1.HeadlessSession.designs:type_name -> orrery.v1.Design
 	60,  // 4: orrery.v1.HeadlessSession.context_figure:type_name -> orrery.v1.ConversationContext
 	59,  // 5: orrery.v1.SessionsWatchConversationResponse.items:type_name -> orrery.v1.ConversationItem
 	68,  // 6: orrery.v1.SessionsWatchConversationResponse.state:type_name -> orrery.v1.ConversationState
@@ -9022,7 +9409,7 @@ var file_orrery_v1_orrery_proto_depIdxs = []int32{
 	50,  // 20: orrery.v1.WatchResponse.engine_text:type_name -> orrery.v1.EngineText
 	48,  // 21: orrery.v1.WatchResponse.engine_interrupt:type_name -> orrery.v1.EngineInterrupt
 	49,  // 22: orrery.v1.WatchResponse.engine_task:type_name -> orrery.v1.EngineTask
-	110, // 23: orrery.v1.EngineDesign.maker:type_name -> orrery.v1.RecordMaker
+	115, // 23: orrery.v1.EngineDesign.maker:type_name -> orrery.v1.RecordMaker
 	54,  // 24: orrery.v1.PanesListResponse.panes:type_name -> orrery.v1.Pane
 	59,  // 25: orrery.v1.ConversationResponse.items:type_name -> orrery.v1.ConversationItem
 	61,  // 26: orrery.v1.ConversationResponse.waiting:type_name -> orrery.v1.WaitingMessage
@@ -9046,92 +9433,101 @@ var file_orrery_v1_orrery_proto_depIdxs = []int32{
 	82,  // 44: orrery.v1.HostStatusResponse.stats:type_name -> orrery.v1.HostStat
 	83,  // 45: orrery.v1.HostStatusResponse.hosts:type_name -> orrery.v1.HostEntry
 	82,  // 46: orrery.v1.HostEntry.stats:type_name -> orrery.v1.HostStat
-	90,  // 47: orrery.v1.AskResponse.rows:type_name -> orrery.v1.PickerRow
-	95,  // 48: orrery.v1.ProposeResponse.proposals:type_name -> orrery.v1.StartProposal
-	98,  // 49: orrery.v1.PoolsStatusResponse.pools:type_name -> orrery.v1.PoolStatus
-	102, // 50: orrery.v1.PoolsStatusResponse.holds:type_name -> orrery.v1.PoolHold
-	99,  // 51: orrery.v1.PoolStatus.members:type_name -> orrery.v1.PoolMemberStatus
-	101, // 52: orrery.v1.PoolStatus.waiters:type_name -> orrery.v1.PoolWaiter
-	100, // 53: orrery.v1.PoolMemberStatus.holder:type_name -> orrery.v1.PoolHolder
-	0,   // 54: orrery.v1.Sessions.List:input_type -> orrery.v1.ListRequest
-	3,   // 55: orrery.v1.Sessions.ListHeadless:input_type -> orrery.v1.ListHeadlessRequest
-	6,   // 56: orrery.v1.Sessions.WatchConversation:input_type -> orrery.v1.SessionsWatchConversationRequest
-	9,   // 57: orrery.v1.Sessions.Older:input_type -> orrery.v1.SessionsOlderRequest
-	12,  // 58: orrery.v1.Events.Watch:input_type -> orrery.v1.WatchRequest
-	17,  // 59: orrery.v1.Control.Start:input_type -> orrery.v1.StartRequest
-	19,  // 60: orrery.v1.Control.Say:input_type -> orrery.v1.SayRequest
-	21,  // 61: orrery.v1.Control.Answer:input_type -> orrery.v1.AnswerRequest
-	23,  // 62: orrery.v1.Control.Interrupt:input_type -> orrery.v1.InterruptRequest
-	25,  // 63: orrery.v1.Control.Decline:input_type -> orrery.v1.DeclineRequest
-	27,  // 64: orrery.v1.Control.Stop:input_type -> orrery.v1.StopRequest
-	29,  // 65: orrery.v1.Control.Seen:input_type -> orrery.v1.SeenRequest
-	31,  // 66: orrery.v1.Control.Resume:input_type -> orrery.v1.ResumeRequest
-	33,  // 67: orrery.v1.Control.Withdraw:input_type -> orrery.v1.WithdrawRequest
-	35,  // 68: orrery.v1.Control.NotNow:input_type -> orrery.v1.NotNowRequest
-	37,  // 69: orrery.v1.Control.BringBack:input_type -> orrery.v1.BringBackRequest
-	39,  // 70: orrery.v1.Control.Rename:input_type -> orrery.v1.RenameRequest
-	52,  // 71: orrery.v1.Panes.List:input_type -> orrery.v1.PanesListRequest
-	55,  // 72: orrery.v1.Panes.Screen:input_type -> orrery.v1.ScreenRequest
-	57,  // 73: orrery.v1.Panes.Conversation:input_type -> orrery.v1.ConversationRequest
-	72,  // 74: orrery.v1.Panes.SendText:input_type -> orrery.v1.SendTextRequest
-	74,  // 75: orrery.v1.Panes.SendKeys:input_type -> orrery.v1.SendKeysRequest
-	76,  // 76: orrery.v1.Panes.MarkSeen:input_type -> orrery.v1.MarkSeenRequest
-	78,  // 77: orrery.v1.Panes.PullQueued:input_type -> orrery.v1.PullQueuedRequest
-	62,  // 78: orrery.v1.Panes.WatchConversation:input_type -> orrery.v1.WatchConversationRequest
-	64,  // 79: orrery.v1.Panes.Older:input_type -> orrery.v1.OlderRequest
-	66,  // 80: orrery.v1.Panes.Rename:input_type -> orrery.v1.PanesRenameRequest
-	80,  // 81: orrery.v1.Host.Status:input_type -> orrery.v1.HostStatusRequest
-	107, // 82: orrery.v1.Presence.Report:input_type -> orrery.v1.PresenceReportRequest
-	84,  // 83: orrery.v1.Push.Register:input_type -> orrery.v1.RegisterRequest
-	86,  // 84: orrery.v1.Push.Unregister:input_type -> orrery.v1.UnregisterRequest
-	88,  // 85: orrery.v1.Picker.Ask:input_type -> orrery.v1.AskRequest
-	91,  // 86: orrery.v1.Picker.Run:input_type -> orrery.v1.RunRequest
-	93,  // 87: orrery.v1.Picker.Propose:input_type -> orrery.v1.ProposeRequest
-	96,  // 88: orrery.v1.Pools.Status:input_type -> orrery.v1.PoolsStatusRequest
-	103, // 89: orrery.v1.Pools.Hold:input_type -> orrery.v1.PoolsHoldRequest
-	105, // 90: orrery.v1.Pools.Free:input_type -> orrery.v1.PoolsFreeRequest
-	1,   // 91: orrery.v1.Sessions.List:output_type -> orrery.v1.ListResponse
-	4,   // 92: orrery.v1.Sessions.ListHeadless:output_type -> orrery.v1.ListHeadlessResponse
-	7,   // 93: orrery.v1.Sessions.WatchConversation:output_type -> orrery.v1.SessionsWatchConversationResponse
-	10,  // 94: orrery.v1.Sessions.Older:output_type -> orrery.v1.SessionsOlderResponse
-	13,  // 95: orrery.v1.Events.Watch:output_type -> orrery.v1.WatchResponse
-	18,  // 96: orrery.v1.Control.Start:output_type -> orrery.v1.StartResponse
-	20,  // 97: orrery.v1.Control.Say:output_type -> orrery.v1.SayResponse
-	22,  // 98: orrery.v1.Control.Answer:output_type -> orrery.v1.AnswerResponse
-	24,  // 99: orrery.v1.Control.Interrupt:output_type -> orrery.v1.InterruptResponse
-	26,  // 100: orrery.v1.Control.Decline:output_type -> orrery.v1.DeclineResponse
-	28,  // 101: orrery.v1.Control.Stop:output_type -> orrery.v1.StopResponse
-	30,  // 102: orrery.v1.Control.Seen:output_type -> orrery.v1.SeenResponse
-	32,  // 103: orrery.v1.Control.Resume:output_type -> orrery.v1.ResumeResponse
-	34,  // 104: orrery.v1.Control.Withdraw:output_type -> orrery.v1.WithdrawResponse
-	36,  // 105: orrery.v1.Control.NotNow:output_type -> orrery.v1.NotNowResponse
-	38,  // 106: orrery.v1.Control.BringBack:output_type -> orrery.v1.BringBackResponse
-	40,  // 107: orrery.v1.Control.Rename:output_type -> orrery.v1.RenameResponse
-	53,  // 108: orrery.v1.Panes.List:output_type -> orrery.v1.PanesListResponse
-	56,  // 109: orrery.v1.Panes.Screen:output_type -> orrery.v1.ScreenResponse
-	58,  // 110: orrery.v1.Panes.Conversation:output_type -> orrery.v1.ConversationResponse
-	73,  // 111: orrery.v1.Panes.SendText:output_type -> orrery.v1.SendTextResponse
-	75,  // 112: orrery.v1.Panes.SendKeys:output_type -> orrery.v1.SendKeysResponse
-	77,  // 113: orrery.v1.Panes.MarkSeen:output_type -> orrery.v1.MarkSeenResponse
-	79,  // 114: orrery.v1.Panes.PullQueued:output_type -> orrery.v1.PullQueuedResponse
-	63,  // 115: orrery.v1.Panes.WatchConversation:output_type -> orrery.v1.WatchConversationResponse
-	65,  // 116: orrery.v1.Panes.Older:output_type -> orrery.v1.OlderResponse
-	67,  // 117: orrery.v1.Panes.Rename:output_type -> orrery.v1.PanesRenameResponse
-	81,  // 118: orrery.v1.Host.Status:output_type -> orrery.v1.HostStatusResponse
-	108, // 119: orrery.v1.Presence.Report:output_type -> orrery.v1.PresenceReportResponse
-	85,  // 120: orrery.v1.Push.Register:output_type -> orrery.v1.RegisterResponse
-	87,  // 121: orrery.v1.Push.Unregister:output_type -> orrery.v1.UnregisterResponse
-	89,  // 122: orrery.v1.Picker.Ask:output_type -> orrery.v1.AskResponse
-	92,  // 123: orrery.v1.Picker.Run:output_type -> orrery.v1.RunResponse
-	94,  // 124: orrery.v1.Picker.Propose:output_type -> orrery.v1.ProposeResponse
-	97,  // 125: orrery.v1.Pools.Status:output_type -> orrery.v1.PoolsStatusResponse
-	104, // 126: orrery.v1.Pools.Hold:output_type -> orrery.v1.PoolsHoldResponse
-	106, // 127: orrery.v1.Pools.Free:output_type -> orrery.v1.PoolsFreeResponse
-	91,  // [91:128] is the sub-list for method output_type
-	54,  // [54:91] is the sub-list for method input_type
-	54,  // [54:54] is the sub-list for extension type_name
-	54,  // [54:54] is the sub-list for extension extendee
-	0,   // [0:54] is the sub-list for field type_name
+	84,  // 47: orrery.v1.HostEntry.cpu:type_name -> orrery.v1.HostCpu
+	85,  // 48: orrery.v1.HostEntry.memory:type_name -> orrery.v1.HostMemory
+	86,  // 49: orrery.v1.HostEntry.disk:type_name -> orrery.v1.HostDisk
+	87,  // 50: orrery.v1.HostEntry.net:type_name -> orrery.v1.HostNet
+	88,  // 51: orrery.v1.HostEntry.recent:type_name -> orrery.v1.HostRecentReading
+	84,  // 52: orrery.v1.HostRecentReading.cpu:type_name -> orrery.v1.HostCpu
+	85,  // 53: orrery.v1.HostRecentReading.memory:type_name -> orrery.v1.HostMemory
+	86,  // 54: orrery.v1.HostRecentReading.disk:type_name -> orrery.v1.HostDisk
+	87,  // 55: orrery.v1.HostRecentReading.net:type_name -> orrery.v1.HostNet
+	95,  // 56: orrery.v1.AskResponse.rows:type_name -> orrery.v1.PickerRow
+	100, // 57: orrery.v1.ProposeResponse.proposals:type_name -> orrery.v1.StartProposal
+	103, // 58: orrery.v1.PoolsStatusResponse.pools:type_name -> orrery.v1.PoolStatus
+	107, // 59: orrery.v1.PoolsStatusResponse.holds:type_name -> orrery.v1.PoolHold
+	104, // 60: orrery.v1.PoolStatus.members:type_name -> orrery.v1.PoolMemberStatus
+	106, // 61: orrery.v1.PoolStatus.waiters:type_name -> orrery.v1.PoolWaiter
+	105, // 62: orrery.v1.PoolMemberStatus.holder:type_name -> orrery.v1.PoolHolder
+	0,   // 63: orrery.v1.Sessions.List:input_type -> orrery.v1.ListRequest
+	3,   // 64: orrery.v1.Sessions.ListHeadless:input_type -> orrery.v1.ListHeadlessRequest
+	6,   // 65: orrery.v1.Sessions.WatchConversation:input_type -> orrery.v1.SessionsWatchConversationRequest
+	9,   // 66: orrery.v1.Sessions.Older:input_type -> orrery.v1.SessionsOlderRequest
+	12,  // 67: orrery.v1.Events.Watch:input_type -> orrery.v1.WatchRequest
+	17,  // 68: orrery.v1.Control.Start:input_type -> orrery.v1.StartRequest
+	19,  // 69: orrery.v1.Control.Say:input_type -> orrery.v1.SayRequest
+	21,  // 70: orrery.v1.Control.Answer:input_type -> orrery.v1.AnswerRequest
+	23,  // 71: orrery.v1.Control.Interrupt:input_type -> orrery.v1.InterruptRequest
+	25,  // 72: orrery.v1.Control.Decline:input_type -> orrery.v1.DeclineRequest
+	27,  // 73: orrery.v1.Control.Stop:input_type -> orrery.v1.StopRequest
+	29,  // 74: orrery.v1.Control.Seen:input_type -> orrery.v1.SeenRequest
+	31,  // 75: orrery.v1.Control.Resume:input_type -> orrery.v1.ResumeRequest
+	33,  // 76: orrery.v1.Control.Withdraw:input_type -> orrery.v1.WithdrawRequest
+	35,  // 77: orrery.v1.Control.NotNow:input_type -> orrery.v1.NotNowRequest
+	37,  // 78: orrery.v1.Control.BringBack:input_type -> orrery.v1.BringBackRequest
+	39,  // 79: orrery.v1.Control.Rename:input_type -> orrery.v1.RenameRequest
+	52,  // 80: orrery.v1.Panes.List:input_type -> orrery.v1.PanesListRequest
+	55,  // 81: orrery.v1.Panes.Screen:input_type -> orrery.v1.ScreenRequest
+	57,  // 82: orrery.v1.Panes.Conversation:input_type -> orrery.v1.ConversationRequest
+	72,  // 83: orrery.v1.Panes.SendText:input_type -> orrery.v1.SendTextRequest
+	74,  // 84: orrery.v1.Panes.SendKeys:input_type -> orrery.v1.SendKeysRequest
+	76,  // 85: orrery.v1.Panes.MarkSeen:input_type -> orrery.v1.MarkSeenRequest
+	78,  // 86: orrery.v1.Panes.PullQueued:input_type -> orrery.v1.PullQueuedRequest
+	62,  // 87: orrery.v1.Panes.WatchConversation:input_type -> orrery.v1.WatchConversationRequest
+	64,  // 88: orrery.v1.Panes.Older:input_type -> orrery.v1.OlderRequest
+	66,  // 89: orrery.v1.Panes.Rename:input_type -> orrery.v1.PanesRenameRequest
+	80,  // 90: orrery.v1.Host.Status:input_type -> orrery.v1.HostStatusRequest
+	112, // 91: orrery.v1.Presence.Report:input_type -> orrery.v1.PresenceReportRequest
+	89,  // 92: orrery.v1.Push.Register:input_type -> orrery.v1.RegisterRequest
+	91,  // 93: orrery.v1.Push.Unregister:input_type -> orrery.v1.UnregisterRequest
+	93,  // 94: orrery.v1.Picker.Ask:input_type -> orrery.v1.AskRequest
+	96,  // 95: orrery.v1.Picker.Run:input_type -> orrery.v1.RunRequest
+	98,  // 96: orrery.v1.Picker.Propose:input_type -> orrery.v1.ProposeRequest
+	101, // 97: orrery.v1.Pools.Status:input_type -> orrery.v1.PoolsStatusRequest
+	108, // 98: orrery.v1.Pools.Hold:input_type -> orrery.v1.PoolsHoldRequest
+	110, // 99: orrery.v1.Pools.Free:input_type -> orrery.v1.PoolsFreeRequest
+	1,   // 100: orrery.v1.Sessions.List:output_type -> orrery.v1.ListResponse
+	4,   // 101: orrery.v1.Sessions.ListHeadless:output_type -> orrery.v1.ListHeadlessResponse
+	7,   // 102: orrery.v1.Sessions.WatchConversation:output_type -> orrery.v1.SessionsWatchConversationResponse
+	10,  // 103: orrery.v1.Sessions.Older:output_type -> orrery.v1.SessionsOlderResponse
+	13,  // 104: orrery.v1.Events.Watch:output_type -> orrery.v1.WatchResponse
+	18,  // 105: orrery.v1.Control.Start:output_type -> orrery.v1.StartResponse
+	20,  // 106: orrery.v1.Control.Say:output_type -> orrery.v1.SayResponse
+	22,  // 107: orrery.v1.Control.Answer:output_type -> orrery.v1.AnswerResponse
+	24,  // 108: orrery.v1.Control.Interrupt:output_type -> orrery.v1.InterruptResponse
+	26,  // 109: orrery.v1.Control.Decline:output_type -> orrery.v1.DeclineResponse
+	28,  // 110: orrery.v1.Control.Stop:output_type -> orrery.v1.StopResponse
+	30,  // 111: orrery.v1.Control.Seen:output_type -> orrery.v1.SeenResponse
+	32,  // 112: orrery.v1.Control.Resume:output_type -> orrery.v1.ResumeResponse
+	34,  // 113: orrery.v1.Control.Withdraw:output_type -> orrery.v1.WithdrawResponse
+	36,  // 114: orrery.v1.Control.NotNow:output_type -> orrery.v1.NotNowResponse
+	38,  // 115: orrery.v1.Control.BringBack:output_type -> orrery.v1.BringBackResponse
+	40,  // 116: orrery.v1.Control.Rename:output_type -> orrery.v1.RenameResponse
+	53,  // 117: orrery.v1.Panes.List:output_type -> orrery.v1.PanesListResponse
+	56,  // 118: orrery.v1.Panes.Screen:output_type -> orrery.v1.ScreenResponse
+	58,  // 119: orrery.v1.Panes.Conversation:output_type -> orrery.v1.ConversationResponse
+	73,  // 120: orrery.v1.Panes.SendText:output_type -> orrery.v1.SendTextResponse
+	75,  // 121: orrery.v1.Panes.SendKeys:output_type -> orrery.v1.SendKeysResponse
+	77,  // 122: orrery.v1.Panes.MarkSeen:output_type -> orrery.v1.MarkSeenResponse
+	79,  // 123: orrery.v1.Panes.PullQueued:output_type -> orrery.v1.PullQueuedResponse
+	63,  // 124: orrery.v1.Panes.WatchConversation:output_type -> orrery.v1.WatchConversationResponse
+	65,  // 125: orrery.v1.Panes.Older:output_type -> orrery.v1.OlderResponse
+	67,  // 126: orrery.v1.Panes.Rename:output_type -> orrery.v1.PanesRenameResponse
+	81,  // 127: orrery.v1.Host.Status:output_type -> orrery.v1.HostStatusResponse
+	113, // 128: orrery.v1.Presence.Report:output_type -> orrery.v1.PresenceReportResponse
+	90,  // 129: orrery.v1.Push.Register:output_type -> orrery.v1.RegisterResponse
+	92,  // 130: orrery.v1.Push.Unregister:output_type -> orrery.v1.UnregisterResponse
+	94,  // 131: orrery.v1.Picker.Ask:output_type -> orrery.v1.AskResponse
+	97,  // 132: orrery.v1.Picker.Run:output_type -> orrery.v1.RunResponse
+	99,  // 133: orrery.v1.Picker.Propose:output_type -> orrery.v1.ProposeResponse
+	102, // 134: orrery.v1.Pools.Status:output_type -> orrery.v1.PoolsStatusResponse
+	109, // 135: orrery.v1.Pools.Hold:output_type -> orrery.v1.PoolsHoldResponse
+	111, // 136: orrery.v1.Pools.Free:output_type -> orrery.v1.PoolsFreeResponse
+	100, // [100:137] is the sub-list for method output_type
+	63,  // [63:100] is the sub-list for method input_type
+	63,  // [63:63] is the sub-list for extension type_name
+	63,  // [63:63] is the sub-list for extension extendee
+	0,   // [0:63] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_orrery_proto_init() }
@@ -9162,7 +9558,7 @@ func file_orrery_v1_orrery_proto_init() {
 	file_orrery_v1_orrery_proto_msgTypes[74].OneofWrappers = []any{}
 	file_orrery_v1_orrery_proto_msgTypes[76].OneofWrappers = []any{}
 	file_orrery_v1_orrery_proto_msgTypes[82].OneofWrappers = []any{}
-	file_orrery_v1_orrery_proto_msgTypes[107].OneofWrappers = []any{
+	file_orrery_v1_orrery_proto_msgTypes[112].OneofWrappers = []any{
 		(*PresenceReportRequest_ViewingPane)(nil),
 		(*PresenceReportRequest_ViewingSession)(nil),
 		(*PresenceReportRequest_ViewingEpic)(nil),
@@ -9173,7 +9569,7 @@ func file_orrery_v1_orrery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_orrery_proto_rawDesc), len(file_orrery_v1_orrery_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   109,
+			NumMessages:   114,
 			NumExtensions: 0,
 			NumServices:   9,
 		},
