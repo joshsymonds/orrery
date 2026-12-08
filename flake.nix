@@ -58,7 +58,7 @@
             version = "0.0.0";
             src = ./.;
             go = pkgs.go_1_27;
-            vendorHash = "sha256-6P4D46pcA0EFfniPoFxTjASIKbMdgh8S+qNXFu6xe5k=";
+            vendorHash = "sha256-/dhBbZvMxT3qXBDBMxeB41TmS/v4SGh4cPh1PID6Ecg=";
             subPackages = [
               "cmd/orrery"
               "cmd/orreryd"
