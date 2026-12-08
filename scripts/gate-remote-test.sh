@@ -1266,6 +1266,33 @@ expect_line "$root/work2.err" '^gate-remote: the slot directory .*/gate/slots is
 expect "a run whose slot directory went never started its command" test ! -e "$root/started-work2"
 release_holder
 expect "no slot waiter outlives a gone slot directory" test -z "$(pgrep -f "$root/box/gate/slots/" || true)"
+
+# A `just check-changed` takes the slot its weight names: one whose scripts/check-changed.sh --weight says full (its Go
+# selection is every package) takes a full-check slot, and one that says light takes a light-check slot.
+cat >"$root/just-check-changed" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+chmod +x "$root/just-check-changed"
+# check_changed_weighs <weight>: stages in work3 a scripts/check-changed.sh whose --weight prints <weight>, then runs
+# `just check-changed` from work3 and waits for it; rc is its status.
+check_changed_weighs() {
+    {
+        echo '#!/usr/bin/env bash'
+        echo "[ \"\${1:-}\" = --weight ] && echo $1"
+    } >"$root/work3/scripts/check-changed.sh"
+    git -C "$root/work3" add scripts/check-changed.sh
+    rc=0
+    spawn "$root/work3.out" "$root/work3.err" "$root/work3" scripts/gate-remote.sh just check-changed
+    wait "$spawned" || rc=$?
+}
+check_changed_weighs full
+expect_status 0 "a check-changed whose weight is full runs"
+expect_line "$root/work3.err" '^gate-remote: took full-check slot 1 of 1 on .* after [0-9]+s$' "a check-changed whose weight is full takes a full-check slot"
+check_changed_weighs light
+expect_status 0 "a check-changed whose weight is light runs"
+expect_line "$root/work3.err" '^gate-remote: took light-check slot 1 of [0-9]+ on .* after [0-9]+s$' "a check-changed whose weight is light takes a light-check slot"
+git -C "$root/work3" rm -q -f scripts/check-changed.sh
 unset ORRERY_GATE_FULL_SLOTS
 
 # Two runs prepare one fresh box at once. The box's object store is made anew with a pre-receive hook that holds the
