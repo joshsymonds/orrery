@@ -53,6 +53,12 @@ func (r *clientSettledRelay) settle(ctx context.Context, work int64, result *fle
 func (h *sessionHost) startClientSender(
 	ctx context.Context, opts options, st *store.Store, cfg enginehost.ServeConfig, logger *slog.Logger,
 ) error {
+	if opts.clients != nil {
+		h.clients = opts.clients
+	}
+	if opts.clientQueue != nil {
+		h.clientQueue = opts.clientQueue
+	}
 	var keeper enginehost.PaneKeeper
 	if opts.fleet != nil {
 		keeper, _ = opts.fleet.Keeper.(enginehost.PaneKeeper)

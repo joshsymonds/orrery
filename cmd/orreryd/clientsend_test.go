@@ -195,8 +195,8 @@ func storedReceipt(t *testing.T, host *sessionHost, id string) *orreryv1.Message
 
 // sendAgain sends msg again through host, and checks that the receipt it answers is the stored receipt of its id. The
 // stored receipt is read before and after the send, and the answer must be one of the two, since a carry may change the
-// stored state between the reads. It returns the answer.
-func sendAgain(t *testing.T, host *sessionHost, msg *orreryv1.ClientMessage) *orreryv1.MessageReceipt {
+// stored state between the reads.
+func sendAgain(t *testing.T, host *sessionHost, msg *orreryv1.ClientMessage) {
 	t.Helper()
 	before := storedReceipt(t, host, msg.GetId())
 	got := sendMessage(t, host.clientHandlers.Sessions(), msg)
@@ -204,7 +204,6 @@ func sendAgain(t *testing.T, host *sessionHost, msg *orreryv1.ClientMessage) *or
 	if !proto.Equal(got, before) && !proto.Equal(got, after) {
 		t.Fatalf("send %s again answered %v, want the stored receipt %v or %v", msg.GetId(), got, before, after)
 	}
-	return got
 }
 
 // awaitSettled waits until the stored state of the message id is no longer sent, and returns that state.
@@ -314,7 +313,6 @@ func TestSendDedupesByIDThroughOrreryd(t *testing.T) {
 	stop()
 	st = reopenPaneStore(t, st, path)
 	host, stop = startSendHost(t, st, fx)
-	handlers = host.clientHandlers.Sessions()
 	// The restart carries the pane message out again, since its Work has not settled. The Keeper answers with the Work
 	// it queued.
 	<-fx.sent

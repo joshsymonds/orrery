@@ -1190,12 +1190,6 @@ func startSessions(
 ) (*sessionHost, error) {
 	host := newSessionHost(logger)
 	host.epicWrites = opts.epicWrites
-	if opts.clients != nil {
-		host.clients = opts.clients
-	}
-	if opts.clientQueue != nil {
-		host.clientQueue = opts.clientQueue
-	}
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
@@ -1292,13 +1286,6 @@ func startSessions(
 		commands, stepCommands, evidence, notices, crons, hostName, hosts, placement,
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
-	// The client sender starts once the manager has reconciled and the Keeper has cancelled its orphans, before the
-	// session socket serves, so no Send is answered before the stored messages are resumed.
-	if st != nil {
-		if err := host.startClientSender(ctx, opts, st, cfg, logger); err != nil {
-			return nil, host.abortStart(err)
-		}
-	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 
@@ -1335,6 +1322,13 @@ func (h *sessionHost) listenSessions(
 	getenv func(string) string,
 	logger *slog.Logger,
 ) (*sessionHost, error) {
+	// The client sender starts once the manager has reconciled and the Keeper has cancelled its orphans, before the
+	// session socket serves, so no Send is answered before the stored messages are resumed.
+	if st != nil {
+		if err := h.startClientSender(ctx, opts, st, cfg, logger); err != nil {
+			return nil, h.abortStart(err)
+		}
+	}
 	ln, err := enginehost.Listen(protocol.SessionSocketPath(opts.socket))
 	if err != nil {
 		h.shutdown()
@@ -2834,10 +2828,10 @@ func (h *sessionHost) abortStart(err error) error {
 // waited on in serve. Without a broker, manager and writer it does nothing.
 func (h *sessionHost) shutdown() {
 	h.stopBroker()
+	if h.clientSender != nil {
+		h.phase("client sender", h.clientSender.Close)
+	}
 	if h.manager != nil {
-		if h.clientSender != nil {
-			h.phase("client sender", h.clientSender.Close)
-		}
 		h.phase("idle check", func() {
 			h.stopIdle()
 			<-h.idleDone
