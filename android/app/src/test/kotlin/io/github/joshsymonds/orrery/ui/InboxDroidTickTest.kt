@@ -1,6 +1,8 @@
 package io.github.joshsymonds.orrery.ui
 
+import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.test.SemanticsMatcher
@@ -8,7 +10,13 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.test.core.app.ApplicationProvider
+import io.github.joshsymonds.orrery.api.DeviceIdentity
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.LiveStreams
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
@@ -31,8 +39,9 @@ import org.robolectric.annotation.Config
 /**
  * Invented tmux panes, each bound to a Claude session, served through FakeOrreryServer on a fake clock that stands still:
  * each check moves it by hand. The inbox is started and stopped by hand through HandLifecycleOwner. A tick is TICK_MILLIS
- * of the fake clock, and the checks are the calls the server received and Compose semantics: the moving flag on a row and
- * no toast at the foot.
+ * of the fake clock. A tick reads Host.Status and no row list; a row list is read again only when the live streams cause
+ * it, as the last test does when the app comes to the front. The checks are the calls the server received and Compose
+ * semantics: the moving flag on a row and no toast at the foot.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -53,6 +62,7 @@ class InboxDroidTickTest {
         const val ROUTES_GET = "/orrery.v1.Routes/Get"
         const val USAGE_READINGS = "/orrery.v1.Usage/Readings"
         const val USAGE_SPEND = "/orrery.v1.Usage/Spend"
+        const val DEVICE_PREFERENCES = "orrery-device"
         const val ALPHA_TAG = "project:$HOST|$ALPHA"
         const val BETA_TAG = "project:$HOST|$BETA"
         const val MOVING_PANE = "%1"
@@ -89,7 +99,10 @@ class InboxDroidTickTest {
         .setClaudeSession("synthetic-claude-$id")
         .build()
 
-    /** The moving pane in [movingCwd] and the staying pane in alpha, with their sessions unarchived and unended. */
+    /**
+     * The moving pane in [movingCwd] and the staying pane in alpha, with their sessions unarchived and unended. The
+     * session list answers seq NOW, the seq the live streams resume their events from.
+     */
     private fun serve(server: FakeOrreryServer, movingCwd: String) {
         server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(HOST).build())
         server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
@@ -107,6 +120,7 @@ class InboxDroidTickTest {
             ListResponse.newBuilder()
                 .addSessions(SessionProto.newBuilder().setId(MOVING_ID))
                 .addSessions(SessionProto.newBuilder().setId(STAYING_ID))
+                .setSeq(NOW)
                 .build(),
         )
     }
@@ -115,11 +129,18 @@ class InboxDroidTickTest {
     private fun startedOwner(): HandLifecycleOwner =
         HandLifecycleOwner().also { it.lifecycle.currentState = Lifecycle.State.STARTED }
 
-    /** Shows the inbox under [owner], made once outside the composition so a recomposition reads with the same client. */
-    private fun setScreen(server: FakeOrreryServer, owner: LifecycleOwner) {
-        val client = OrreryClient(server.baseUrl)
+    /**
+     * Shows the inbox of [client] under [owner], made once outside the composition so a recomposition reads with the same
+     * client. With [streams], they are provided, and run while [owner] is started, as the activity runs them.
+     */
+    private fun setScreen(client: OrreryClient, owner: LifecycleOwner, streams: LiveStreams?) {
         composeRule.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalLiveStreams provides streams) {
+                if (streams != null) {
+                    LaunchedEffect(streams, owner) {
+                        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { streams.run() }
+                    }
+                }
                 PaneListScreen(
                     client = client,
                     onOpenPane = {},
@@ -174,10 +195,18 @@ class InboxDroidTickTest {
         }
     }
 
-    /** Shows the inbox with the moving row in alpha, and waits until the first answer draws it. */
-    private fun showFirstAnswer(server: FakeOrreryServer, owner: LifecycleOwner) {
+    /**
+     * Serves the reads, then shows the inbox of [client] under [owner], and waits until the first answer draws the moving
+     * row in alpha.
+     */
+    private fun showFirstAnswer(
+        server: FakeOrreryServer,
+        owner: LifecycleOwner,
+        client: OrreryClient = OrreryClient(server.baseUrl),
+        streams: LiveStreams? = null,
+    ) {
         serve(server, movingCwd = ALPHA)
-        setScreen(server, owner)
+        setScreen(client, owner, streams)
         awaitDrawn("the first answer draws the moving row in alpha") {
             countNodes(hasTestTag(MOVING_TAG) and hasAnyAncestor(hasTestTag(ALPHA_TAG))) == 1
         }
@@ -185,34 +214,41 @@ class InboxDroidTickTest {
     }
 
     @Test
-    fun whileStartedOneTickReadsOnlyThePanesHeadlessAndSessionLists() {
+    fun whileStartedOneTickReadsOnlyHostStatus() {
         FakeOrreryServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             showFirstAnswer(server, startedOwner())
             val before = readsOf(server)
 
             composeRule.mainClock.advanceTimeBy(TICK_MILLIS, ignoreFrameDuration = true)
-            composeRule.awaitUntil("the tick reads the row lists") {
-                readsOf(server).getOrDefault(PANES_LIST, 0) > before.getOrDefault(PANES_LIST, 0)
+            composeRule.awaitUntil("the tick reads Host.Status") {
+                readsOf(server).getOrDefault(HOST_STATUS, 0) > before.getOrDefault(HOST_STATUS, 0)
             }
             settle()
 
             assertEquals(
-                "one tick calls the three row lists once each and no other read",
-                mapOf(PANES_LIST to 1, LIST_HEADLESS to 1, SESSIONS_LIST to 1),
+                "one tick reads Host.Status once and no row list",
+                mapOf(HOST_STATUS to 1),
                 readsSince(server, before),
             )
         }
     }
 
     @Test
-    fun aRowThatMovesOnATickShowsTheMovingFlagAndNoToast() {
+    fun aRowThatMovesOnAHolderReadShowsTheMovingFlagAndNoToast() {
         FakeOrreryServer().use { server ->
             composeRule.mainClock.autoAdvance = false
-            showFirstAnswer(server, startedOwner())
+            // The streams are served and stay open, so the only read after the first answer is the one the holder causes.
+            FakeInbox(server)
+            val identity = identity()
+            val client = OrreryClient(server.baseUrl, device = identity)
+            val owner = startedOwner()
+            showFirstAnswer(server, owner, client, LiveStreams(client, identity))
 
+            // The move comes with no tick: the app coming to the front reads the lists again, through the streams.
             serve(server, movingCwd = BETA)
-            composeRule.mainClock.advanceTimeBy(TICK_MILLIS, ignoreFrameDuration = true)
+            composeRule.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+            composeRule.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
             awaitDrawn("the moved row is drawn in beta") {
                 countNodes(hasTestTag(MOVING_TAG) and hasAnyAncestor(hasTestTag(BETA_TAG))) == 1
             }
@@ -220,20 +256,21 @@ class InboxDroidTickTest {
             assertEquals("the moved row carries the moving flag", 1, countNodes(hasTestTag(MOVING_TAG) and moving))
             assertEquals("the row that stayed carries no moving flag", 0, countNodes(hasTestTag(STAYING_TAG) and moving))
             assertEquals("the move drew a toast", 0, countNodes(hasTestTag(ARCHIVE_TOAST)))
+            stopped(owner)
         }
     }
 
     @Test
-    fun onceStoppedTheTickStopsAndNoListIsReadAgain() {
+    fun onceStoppedTheTickStopsAndNoHostStatusIsReadAgain() {
         FakeOrreryServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             val owner = startedOwner()
             showFirstAnswer(server, owner)
 
-            // While started, a tick reads the lists, so the quiet that follows a stop is the stop's doing.
+            // While started, a tick reads Host.Status, so the quiet that follows a stop is the stop's doing.
             composeRule.mainClock.advanceTimeBy(TICK_MILLIS, ignoreFrameDuration = true)
-            composeRule.awaitUntil("the tick reads while started") {
-                readsOf(server).getOrDefault(PANES_LIST, 0) == 2
+            composeRule.awaitUntil("the tick reads Host.Status while started") {
+                readsOf(server).getOrDefault(HOST_STATUS, 0) == 2
             }
             settle()
 
@@ -243,7 +280,7 @@ class InboxDroidTickTest {
             composeRule.mainClock.advanceTimeBy(TICK_MILLIS * 3, ignoreFrameDuration = true)
             settle()
 
-            assertEquals("no list is read while the inbox is stopped", emptyMap<String, Int>(), readsSince(server, before))
+            assertEquals("no Host.Status is read while the inbox is stopped", emptyMap<String, Int>(), readsSince(server, before))
         }
     }
 
@@ -262,16 +299,30 @@ class InboxDroidTickTest {
             assertEquals("starting again reads nothing at once", emptyMap<String, Int>(), readsSince(server, before))
 
             composeRule.mainClock.advanceTimeBy(TICK_MILLIS, ignoreFrameDuration = true)
-            composeRule.awaitUntil("the tick reads the row lists again") {
-                readsOf(server).getOrDefault(PANES_LIST, 0) > before.getOrDefault(PANES_LIST, 0)
+            composeRule.awaitUntil("the tick reads Host.Status again") {
+                readsOf(server).getOrDefault(HOST_STATUS, 0) > before.getOrDefault(HOST_STATUS, 0)
             }
             settle()
 
             assertEquals(
-                "the tick calls the three row lists once each",
-                mapOf(PANES_LIST to 1, LIST_HEADLESS to 1, SESSIONS_LIST to 1),
+                "the tick reads Host.Status once and no row list",
+                mapOf(HOST_STATUS to 1),
                 readsSince(server, before),
             )
         }
+    }
+
+    /** A device identity of its own, with the preferences cleared, so no test sees another's take cursor. */
+    private fun identity(): DeviceIdentity {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences(DEVICE_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+        return DeviceIdentity(context)
+    }
+
+    /** Stops the owner, so the streams it runs close, and waits until the work they started has finished. */
+    private fun stopped(owner: HandLifecycleOwner) {
+        composeRule.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+        composeRule.mainClock.autoAdvance = true
+        settle()
     }
 }

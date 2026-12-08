@@ -40,6 +40,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/archive"
 	"github.com/joshsymonds/orrery/internal/childproc"
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/exectest"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -3678,6 +3679,11 @@ func TestOrrerydPushesEncryptedNotifications(t *testing.T) {
 
 	session.appendTranscript(t, assistantTextLine(t, exampleLastMessage))
 	session.setStatus(t, paneregistry.StatusIdle, "")
+	// The done alert supersedes the waiting alert of the same pane, so the phone first gets that alert's clear, sent
+	// before the done push.
+	if cleared := nextNote(t, endpoint); cleared["kind"] != "clear" || cleared["pane"] != pane {
+		t.Fatalf("notification %v, want the clear of the superseded waiting alert for pane %s", cleared, pane)
+	}
 	assertPushed(t, endpoint, pane, protocol.StateDone)
 
 	// orreryd awaits every notification before it exits, so a request still queued after the stop is an extra one.
@@ -3739,6 +3745,8 @@ const (
 	exampleLogin  = "example-user@example.test"
 	otherLogin    = "second-user@example.test"
 	strangerLogin = "stranger@example.test"
+	exampleDevice = "synthetic-device-example"
+	otherDevice   = "synthetic-device-second"
 	servePushHost = "push.example.test"
 	serveEndpoint = "https://" + servePushHost + "/synthetic-topic"
 	serveClient   = "example-client"
@@ -3827,9 +3835,41 @@ func apiDo(t *testing.T, method, target, body string, headers map[string]string)
 	return apiResponse{status: resp.StatusCode, body: string(raw)}
 }
 
-// guardHeaders returns the headers of a Connect request from login that carries the client header the guard needs.
+// deviceOf returns the device the serve tests register for login and send its calls from, or "" for a login that
+// registers none.
+func deviceOf(login string) string {
+	switch login {
+	case exampleLogin:
+		return exampleDevice
+	case otherLogin:
+		return otherDevice
+	}
+	return ""
+}
+
+// guardHeaders returns the headers of a Connect request from login that carries the client header the guard needs,
+// and the device the login registered, when it has one.
 func guardHeaders(login string) map[string]string {
-	return map[string]string{server.HeaderLogin: login, server.HeaderClient: serveClient}
+	headers := map[string]string{server.HeaderLogin: login, server.HeaderClient: serveClient}
+	if device := deviceOf(login); device != "" {
+		headers[clientinbox.HeaderDevice] = device
+	}
+	return headers
+}
+
+// registerServeDevices registers the device of each login through Devices.Register at base, as each login's app does,
+// so the calls that follow pass the device check. It fails the test when a registration is refused.
+func registerServeDevices(t *testing.T, base string, logins ...string) {
+	t.Helper()
+	devices := orreryv1connect.NewDevicesClient(&http.Client{}, base)
+	for _, login := range logins {
+		req := withHeaders(&orreryv1.DevicesRegisterRequest{
+			Id: deviceOf(login), Kind: orreryv1.DeviceKind_DEVICE_KIND_ANDROID, Name: "synthetic phone",
+		}, guardHeaders(login))
+		if _, err := devices.Register(t.Context(), req); err != nil {
+			t.Fatalf("Devices.Register for %s: %v", login, err)
+		}
+	}
 }
 
 // withHeaders returns a Connect request for msg that carries headers.
@@ -3909,14 +3949,15 @@ func assertServeAPI(t *testing.T, base, pane string) {
 }
 
 // assertServeWrites proves a Push.Register call stores a subscription from an allowed login that sends the client
-// header, and that the guard refuses the same call without the header and stores nothing.
+// header and its device, and that the guard refuses the same call without the header and stores nothing.
 func assertServeWrites(t *testing.T, base, stateHome string) {
 	t.Helper()
 	target := base + orreryv1connect.PushRegisterProcedure
 	writeHeaders := map[string]string{
-		server.HeaderLogin:  exampleLogin,
-		server.HeaderClient: serveClient,
-		"Content-Type":      "application/proto",
+		server.HeaderLogin:       exampleLogin,
+		server.HeaderClient:      serveClient,
+		clientinbox.HeaderDevice: exampleDevice,
+		"Content-Type":           "application/proto",
 	}
 	register := apiDo(t, http.MethodPost, target, registerBody(t, freshSubscription(t, serveEndpoint)), writeHeaders)
 	wantStatus(t, register, http.StatusOK)
@@ -3989,6 +4030,7 @@ func TestServeServesAPIOnLoopback(t *testing.T) {
 	writeFile(t, filepath.Join(hostsDir, "hosts.toml"), "name = \""+testHost+"\"\n", 0o600)
 	_, socket := startControllerDaemon(t, name, t.TempDir(), stateHome)
 	daemon, addr := startServe(t, stateHome, configHome, socket, name, exampleLogin, otherLogin)
+	registerServeDevices(t, "http://"+addr, exampleLogin, otherLogin)
 
 	waitForServePane(t, "http://"+addr, pane)
 	assertServeAPI(t, "http://"+addr, pane)

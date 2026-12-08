@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -236,6 +237,10 @@ class WorkerSessionTest {
 
             // The same text is not sent twice: a second Send of it posts nothing, and only a changed draft is sent.
             composeRule.onNodeWithText("Send").performClick()
+            // That Send is in flight until its answer is read: the field and Send are locked meanwhile, so the draft is
+            // edited and Send tapped only once it has ended, as a user can do only then.
+            composeRule.waitForIdle()
+            composeRule.awaitExactlyOne(hasText("Send") and isEnabled())
             setDraft("$DRAFT, changed")
             composeRule.onNodeWithText("Send").performClick()
             composeRule.awaitUntil("the changed draft is nudged") { nudgedTexts(server).lastOrNull() == "$DRAFT, changed" }

@@ -186,10 +186,10 @@ func TestSessionsHostRoutesParkedEpicNotice(t *testing.T) {
 }
 
 // TestRouterRestoresEpicNotice checks that the relay's router rebuilds a stored epic notice. The stored row is still
-// sending, so the router sends its push again when it attaches, and the push carries the stored body.
+// sending, so the router raises its alert in the inbox again when it attaches, and the alert's push carries the stored
+// body.
 func TestRouterRestoresEpicNotice(t *testing.T) {
 	ctx := t.Context()
-	logger := slog.New(slog.DiscardHandler)
 	s := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	source, err := json.Marshal(map[string]string{
 		"epic":  attentionWiringEpic,
@@ -200,23 +200,24 @@ func TestRouterRestoresEpicNotice(t *testing.T) {
 		t.Fatalf("encode source: %v", err)
 	}
 	if err := s.PutNotice(ctx, store.NoticeRow{
-		ID: paneRowID, Epic: attentionWiringEpic, State: "waiting", Time: attentionWiringStamp, Phase: phaseSending,
+		ID: paneRowID, Epic: attentionWiringEpic, State: "waiting", Time: attentionWiringStamp, Phase: "sending",
 		SourceKind: planner.EpicSource, Source: source,
 	}); err != nil {
 		t.Fatalf("put sending row: %v", err)
 	}
 
-	sender := &recordSender{}
-	sinks := newPaneSinks(attachResentAt, false)
-	notices := notice.New(attachHost, sender, sinks.Now, logger, notice.WithStoreDeadline(testStoreDeadline))
-	attachStore(ctx, s, notices, attachRouter(notices, sinks))
-	// Wait orders every send before the reads below.
-	notices.Wait()
+	f := subscribedInbox(t, s)
+	router := f.router(f.clock, nil)
+	attachStore(ctx, s, router)
+	// Wait orders the raise before the reads below, and the inbox's publishes before the relay's are read.
+	router.Wait()
+	f.inbox.Wait()
 
-	if len(sender.pushes) != 1 {
-		t.Fatalf("pushes = %+v, want the restored epic push once", sender.pushes)
+	published := f.relay.Publishes()
+	if len(published) != 1 {
+		t.Fatalf("published pushes = %+v, want the restored epic push once", published)
 	}
-	if got := sender.pushes[0]; got.Summary != attentionWiringBody || got.State != protocol.StateWaiting {
+	if got := published[0].Notification; got.Summary != attentionWiringBody || got.State != protocol.StateWaiting {
 		t.Errorf("push = state %q summary %q, want waiting with %q", got.State, got.Summary, attentionWiringBody)
 	}
 }

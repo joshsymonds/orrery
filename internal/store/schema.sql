@@ -1551,6 +1551,7 @@ CREATE TABLE evidence_gatherer_failures (
     reason TEXT NOT NULL
 );
 CREATE INDEX host_inbox_unsettled ON host_inbox (host, id) WHERE settled IS NULL;
+CREATE INDEX sessions_host_live ON sessions (host, server, id) WHERE kind = '';
 CREATE TABLE blueprint_sheets (
     design TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -1865,13 +1866,14 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (191,20
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (192,204,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (193,205,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (194,206,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (195,209,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (196,210,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (197,211,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (198,212,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (199,213,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (195,207,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (196,209,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (197,210,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (198,211,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (199,212,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (200,213,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);

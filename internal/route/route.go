@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
@@ -19,10 +20,6 @@ import (
 const (
 	// WatchRecheck is how long a watched notice waits before it is checked again.
 	WatchRecheck = 5 * time.Second
-	// DeskWindow is how long after the desk's last input the desk still counts as at hand.
-	DeskWindow = 2 * time.Minute
-	// Escalation is how long a notice at the desk waits unseen before the phone is pushed.
-	Escalation = 5 * time.Minute
 	// JudgeDelay is how long a judged notice waits unwatched before it is judged, unless Config.JudgeDelay names
 	// another wait.
 	JudgeDelay = 10 * time.Second
@@ -36,20 +33,19 @@ const (
 
 // Reasons written to the log. Clauses join with "; ", and a verdict's Why follows its word after ": ".
 const (
-	reasonAtDesk         = "at the desk"
-	reasonAway           = "away"
-	reasonWatching       = "watching"
-	reasonUnseen         = "unseen after 5 minutes"
-	reasonChanged        = "changed"
-	reasonSeen           = "seen"
-	reasonShutdown       = "shutdown"
-	reasonUnneeded       = "unneeded"
-	reasonNeeded         = "needed"
-	reasonJudgeFailed    = "judge failed"
-	reasonJudgeLate      = "judge late"
-	reasonDeskFailed     = "desk notice failed"
-	reasonNoSubscription = "no push subscription"
-	reasonNotRestored    = "not restored"
+	reasonWatching    = "watching"
+	reasonChanged     = "changed"
+	reasonSeen        = "seen"
+	reasonShutdown    = "shutdown"
+	reasonUnneeded    = "unneeded"
+	reasonNeeded      = "needed"
+	reasonJudgeFailed = "judge failed"
+	reasonJudgeLate   = "judge late"
+	reasonDeskFailed  = "desk notice failed"
+	reasonNoInbox     = "no inbox"
+	reasonNotRestored = "not restored"
+	reasonNotRaised   = "not raised"
+	reasonRaised      = "raised"
 )
 
 // Verdict is Judge's answer on a notice. Needed routes the notice as usual. Why, when not empty, is written to the
@@ -59,28 +55,23 @@ type Verdict struct {
 	Why    string
 }
 
-// DeskSink posts notices to the open desk links and reports the newest web input, in unix seconds. *deskstream.Hub
-// satisfies it.
+// DeskSink posts notices to the open desk links. *deskstream.Hub satisfies it.
 type DeskSink interface {
 	Post(deskstream.Notice)
-	Desk() int64
-}
-
-// PageSink shows a notice in open web pages until it ends. *inapp.Hub satisfies it.
-type PageSink interface {
-	Show(key notice.Key, n deskstream.Notice)
-	End(key notice.Key)
-}
-
-// PhoneSink sends push notices and clears. *notice.Notices satisfies it.
-type PhoneSink interface {
-	Notify(ctx context.Context, key notice.Key, build func(context.Context) (push.Notification, error), sent func())
-	Seen(ctx context.Context, key notice.Key, seen int64)
 }
 
 // Recorder writes one Line to the notice log. *Log satisfies it.
 type Recorder interface {
 	Write(Line) error
+}
+
+// InboxSink raises the alerts of routed notices in the owner's alert inbox, and records the keys the owner saw there.
+type InboxSink interface {
+	// Raise records a as an alert of the inbox. settled is called once the inbox has settled the alert, so the notice
+	// that raised it can be ended with it. A failed raise is logged, and the notice stays raised.
+	Raise(ctx context.Context, a alertinbox.Alert, settled func()) error
+	// SeenKey records that the owner saw the notices of key at at, in unix seconds.
+	SeenKey(ctx context.Context, key notice.Key, at int64)
 }
 
 // Source is what a notice needs to be rebuilt after a restart. Kind names the source and Data is its bytes. A zero
@@ -92,7 +83,8 @@ type Source struct {
 
 // Notice is one waiting or done notice to route. A non-empty Silent is the reason it goes nowhere. A nil
 // Watching is never watched. A nil Judge is never judged. A Source with a Kind keeps the notice's row in the store,
-// and a non-nil Told is written into each of those rows, marking its turn or tell told in the same write.
+// and a non-nil Told is written into each of those rows, marking its turn or tell told in the same write. AlertID, when
+// not empty, is the id of the alert the notice raises in the Inbox; empty mints one.
 type Notice struct {
 	Key      notice.Key
 	State    string
@@ -103,6 +95,7 @@ type Notice struct {
 	Judge    func(context.Context) (Verdict, error)
 	Desk     func(context.Context) (deskstream.Notice, error)
 	Push     func(context.Context) (push.Notification, error)
+	AlertID  string
 }
 
 // ErrChanged is what a Rebuild returns when the notice it rebuilds no longer holds, because its pane has changed
@@ -121,11 +114,12 @@ type Rebuild func(ctx context.Context, data []byte, at int64) (Notice, error)
 // Config holds the Router's collaborators. A nil After uses time.AfterFunc and a nil Logger discards. JudgeDelay is how
 // long a judged notice waits unwatched before it is judged: zero selects the JudgeDelay constant, and NoJudgeDelay, or
 // any negative value, judges at once. JudgeTimeout is how long a judge may run before it is late: zero selects the
-// JudgeTimeout constant. StoreAfter arms
-// the bound on each store call the Router makes, and a nil StoreAfter uses time.AfterFunc. A nil Pages shows nothing.
-// Viewing reports whether the page views key now: a notice whose key it reports is held as a watched notice is, and a
-// nil Viewing reports none. Rebuild maps each source kind to its Rebuild; a stored row of a kind it lacks is not
-// restored. Attach calls each Rebuild under the Router's lock, so a Rebuild must not call the Router.
+// JudgeTimeout constant. StoreAfter arms the bound on each store call the Router makes, and a nil StoreAfter uses
+// time.AfterFunc. Viewing reports whether the page views key now: a notice whose key it reports is held as a watched
+// notice is, and a nil Viewing reports none. Rebuild maps each source kind to its Rebuild; a stored row of a kind it
+// lacks is not restored. Attach calls each Rebuild under the Router's lock, so a Rebuild must not call the Router.
+// Inbox, when not nil, raises each routed notice as an alert, and the desk still gets its notice. A nil Inbox posts
+// each routed notice to the desk alone, and raises nothing.
 type Config struct {
 	Host       string
 	Now        func() time.Time
@@ -135,17 +129,14 @@ type Config struct {
 	// JudgeTimeout bounds each judge; zero selects the JudgeTimeout constant.
 	JudgeTimeout time.Duration
 	Desk         DeskSink
-	Phone        PhoneSink
-	Pages        PageSink
 	Viewing      func(key notice.Key) bool
-	Subscribed   func() (bool, error)
 	Log          Recorder
 	Logger       *slog.Logger
 	Rebuild      map[string]Rebuild
+	Inbox        InboxSink
 }
 
-// Router decides where each notice goes and writes one Line per ping or silence. Each notice it delivers to the desk is
-// also kept in the notice history of the store Attach was given, and Seen and ReadAll mark those rows read.
+// Router decides where each notice goes and writes one Line per ping or silence.
 type Router struct {
 	cfg Config
 
@@ -162,10 +153,6 @@ type Router struct {
 	putRow    func(store.NoticeRow) error
 	deleteRow func(int64) error
 	rowID     int64
-	// history is the store the notice history is kept in, and unread the keys that have an unread history row, as far
-	// as the Router knows. Both are set by Attach: history is nil until then, and so is unread.
-	history Rows
-	unread  map[notice.Key]bool
 	// rowPuts are the entries whose last row write failed, and rowDeletes the ids whose delete failed, each with the
 	// key it is logged under. A later row write, the retry RowRetry after a failure, or Close retries them.
 	rowPuts    map[int64]*entry
@@ -181,7 +168,8 @@ type Router struct {
 
 // entry is a notice waiting for its route. Its fields are guarded by Router.mu, except n, which never changes. phase
 // is the wait ent is in, due is when that wait runs out in unix ms, and row is the id of ent's stored row, 0 for none.
-// silent is the Silent flag of that row. shown is whether ent's desk notice is showing on Pages.
+// silent is the Silent flag of that row. alertID is the id of the alert ent raises in the Inbox, kept in its row, and
+// empty when no Inbox is set.
 type entry struct {
 	seq         uint64
 	n           Notice
@@ -190,10 +178,10 @@ type entry struct {
 	due         int64
 	row         int64
 	silent      bool
-	shown       bool
 	ended       bool
 	watchLogged bool
 	delayed     bool
+	alertID     string
 	stop        func() bool
 }
 
@@ -247,6 +235,10 @@ func (r *Router) Notify(ctx context.Context, incoming Notice) {
 	r.seq++
 	at := r.cfg.Now().Unix()
 	ent := &entry{seq: r.seq, n: incoming, at: at, phase: phaseDeciding, due: at * 1000}
+	if r.cfg.Inbox != nil {
+		ent.alertID = incoming.AlertID
+		ent.mintID()
+	}
 	r.pending[incoming.Key] = ent
 	r.rowLocked(ent)
 	r.startLocked(func() { r.decide(ctx, ent) })
@@ -261,17 +253,17 @@ func (r *Router) Changed(key notice.Key) {
 	}
 }
 
-// Seen forwards seen to the phone, which clears the push of key's notice when it has one. It ends the pending notice
-// for key when that notice was recorded at or before seen. When key has an unread history row, it marks read the rows
-// of key's history at or before seen.
+// Seen forwards seen to the Inbox, which records that the owner saw key's notices at seen. It ends the pending notice for
+// key when that notice was recorded at or before seen. Without an Inbox nothing is forwarded.
 func (r *Router) Seen(ctx context.Context, key notice.Key, seen int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.cfg.Phone.Seen(ctx, key, seen)
+	if r.cfg.Inbox != nil {
+		r.cfg.Inbox.SeenKey(ctx, key, seen)
+	}
 	if ent := r.pending[key]; ent != nil && seen >= ent.at {
 		r.endLocked(ent, None, reasonSeen)
 	}
-	r.markHistoryLocked(ctx, key, seen)
 }
 
 // Wait returns once no routing decision is running. Notices that are held or waiting on a timer are not decisions
@@ -400,17 +392,22 @@ func (r *Router) judge(ctx context.Context, ent *entry) {
 	}
 }
 
-// unneeded sends ent to the desk quietly and to the phone silently, at once. Nothing escalates it. A design notice whose
-// desk notice failed to build ends with that failure and reaches no sink, as route leaves it.
+// unneeded sends ent quietly, at once: raised as a quiet alert when there is an Inbox, and posted quietly to the desk
+// otherwise. A design notice whose desk notice failed to build ends with that failure and reaches no sink, as route
+// leaves it.
 func (r *Router) unneeded(ctx context.Context, ent *entry, why string) {
 	dn, built := r.buildDesk(ctx, ent)
 	dn.Quiet = true
 	reason := reasonUnneeded + whyClause(why)
+	if r.cfg.Inbox == nil {
+		r.deskOnly(ent, dn, built, reasonNoInbox+"; "+reason)
+		return
+	}
 	if !built && isDesign(ent.n.Key) {
 		r.endUnbuilt(ent, reason)
 		return
 	}
-	r.deliver(ctx, ent, dn, built, silent(ent.n.Push), true, reason)
+	r.raise(ctx, ent, dn, built, true, reason)
 }
 
 // hold keeps ent pending. It writes the watching line the first time and checks ent again after WatchRecheck.
@@ -429,24 +426,15 @@ func (r *Router) hold(ctx context.Context, ent *entry) {
 	r.rowLocked(ent)
 }
 
-// route sends ent to the desk when the desk is at hand, and away otherwise. clause is added to the reason of the
-// line route writes. A design notice whose desk notice failed to build ends with that failure and reaches no sink.
+// route sends ent to the Inbox when there is one, and otherwise posts it to the desk alone. clause is added to the reason
+// of the line route writes.
 func (r *Router) route(ctx context.Context, ent *entry, clause string) {
-	atDesk := r.cfg.Desk.Desk() >= r.cfg.Now().Add(-DeskWindow).Unix()
+	if r.cfg.Inbox != nil {
+		r.routeInbox(ctx, ent, clause)
+		return
+	}
 	dn, built := r.buildDesk(ctx, ent)
-	if !built && isDesign(ent.n.Key) {
-		reason := reasonAway + clause
-		if atDesk {
-			reason = reasonAtDesk + clause
-		}
-		r.endUnbuilt(ent, reason)
-		return
-	}
-	if atDesk && built {
-		r.atDesk(ctx, ent, dn, clause)
-		return
-	}
-	r.deliver(ctx, ent, dn, built, ent.n.Push, false, reasonAway+clause)
+	r.deskOnly(ent, dn, built, reasonNoInbox+clause)
 }
 
 // endUnbuilt ends ent, a design notice whose desk notice failed to build, with reason and the failure. Nothing is
@@ -460,83 +448,131 @@ func (r *Router) endUnbuilt(ent *entry, reason string) {
 	r.endLocked(ent, None, reason+"; "+reasonDeskFailed)
 }
 
-// atDesk posts the desk notice, shows it on Pages, and arms the escalation that pushes the phone if ent stays unseen.
-func (r *Router) atDesk(ctx context.Context, ent *entry, dn deskstream.Notice, clause string) {
+// deskOnly posts dn to the desk when it was built, and ends ent with the one line of it: route desk when it was posted,
+// and none when the desk notice failed to build, which the reason then says. Without an Inbox this is the whole of a
+// routed notice.
+func (r *Router) deskOnly(ent *entry, dn deskstream.Notice, built bool, reason string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if ent.ended {
 		return
 	}
-	ent.phase, ent.due = phaseDesk, r.dueIn(Escalation)
-	r.rowLocked(ent)
-	r.cfg.Desk.Post(dn)
-	r.recordHistoryLocked(ctx, ent, dn)
-	if r.cfg.Pages != nil {
-		r.cfg.Pages.Show(ent.n.Key, dn)
-		ent.shown = true
-	}
-	r.lineLocked(ent.n.Key, ent.n.State, Desk, reasonAtDesk+clause)
-	r.laterLocked(ent, Escalation, func() { r.escalate(ctx, ent) })
-}
-
-// deliver posts the desk notice when one was built and hands build to the phone when a subscription exists. quiet is
-// whether build is the silent push. It ends ent with reason, plus a clause for each of those that does not happen.
-func (r *Router) deliver(ctx context.Context, ent *entry, dn deskstream.Notice, built bool,
-	build func(context.Context) (push.Notification, error), quiet bool, reason string) {
-	subscribed := r.subscribed()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if ent.ended {
-		return
-	}
-	onDesk := false
+	routed := None
 	if built {
 		r.cfg.Desk.Post(dn)
-		r.recordHistoryLocked(ctx, ent, dn)
-		onDesk = true
+		routed = Desk
 	} else {
 		reason += "; " + reasonDeskFailed
 	}
-	if !subscribed {
-		r.endLocked(ent, routeOf(onDesk, false), reason+"; "+reasonNoSubscription)
-		return
-	}
-	r.handOffLocked(ctx, ent, build, quiet, routeOf(onDesk, true), reason)
+	r.endLocked(ent, routed, reason)
 }
 
-// escalate runs once ent has waited Escalation at the desk. If ent is still pending it goes to the phone and ends.
-func (r *Router) escalate(ctx context.Context, ent *entry) {
-	subscribed := r.subscribed()
+// routeInbox routes ent with Config.Inbox set: it raises ent's alert. A design notice whose desk notice failed to build
+// is not raised, and ends with that failure.
+func (r *Router) routeInbox(ctx context.Context, ent *entry, clause string) {
+	dn, built := r.buildDesk(ctx, ent)
+	if !built && isDesign(ent.n.Key) {
+		r.endUnbuilt(ent, reasonNotRaised+clause)
+		return
+	}
+	r.raise(ctx, ent, dn, built, built && dn.Quiet, reasonRaised+clause)
+}
+
+// raise raises ent's alert in the Inbox and writes the one line of it, with reason. dn is ent's desk notice: it is
+// posted to the desk when built is true, and quiet is whether the alert is quiet, as an unneeded notice's is. ent's row
+// is raised before the Inbox sees the alert, so the alert's id is stored first. ent stays pending until it is seen or
+// ends.
+func (r *Router) raise(ctx context.Context, ent *entry, dn deskstream.Notice, built, quiet bool, reason string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if ent.ended {
+		r.mu.Unlock()
 		return
 	}
-	if !subscribed {
-		r.endLocked(ent, None, reasonUnseen+"; "+reasonNoSubscription)
-		return
+	if !built {
+		reason += "; " + reasonDeskFailed
 	}
-	r.handOffLocked(ctx, ent, ent.n.Push, false, Phone, reasonUnseen)
+	ent.mintID()
+	ent.phase, ent.due, ent.silent = phaseRaised, 0, quiet
+	r.rowLocked(ent)
+	if built {
+		r.cfg.Desk.Post(dn)
+	}
+	r.lineLocked(ent.n.Key, ent.n.State, Inbox, reason)
+	a := alertOf(ent, dn)
+	r.mu.Unlock()
+	r.raiseAlert(ctx, ent, a)
 }
 
-// handOffLocked hands build to the phone, then ends ent with routed and reason. When ent has a row, the row is first
-// written as sending, with quiet as its Silent flag, and it stays until the phone's publish report deletes it by id.
-// An entry without a row has nothing to keep. The caller holds r.mu.
-func (r *Router) handOffLocked(ctx context.Context, ent *entry, build func(context.Context) (push.Notification, error),
-	quiet bool, routed, reason string) {
-	var sent func()
-	if ent.row != 0 {
-		ent.phase, ent.due, ent.silent = phaseSending, 0, quiet
-		r.rowLocked(ent)
-		sent = func() {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			r.deleteRowLocked(ent)
-		}
+// reraise raises the restored ent again, as reraiseLocked began, with the desk notice it rebuilds to. Nothing is posted
+// and no line is written, since the notice's first raise did both. A design notice whose desk notice fails to build now
+// ends with that failure, as route ends it.
+func (r *Router) reraise(ctx context.Context, ent *entry) {
+	dn, built := r.buildDesk(ctx, ent)
+	r.mu.Lock()
+	if ent.ended {
+		r.mu.Unlock()
+		return
 	}
-	r.cfg.Phone.Notify(ctx, ent.n.Key, build, sent)
-	r.stopLocked(ent)
-	r.lineLocked(ent.n.Key, ent.n.State, routed, reason)
+	if !built && isDesign(ent.n.Key) {
+		r.endLocked(ent, None, reasonNotRestored+"; "+reasonDeskFailed)
+		r.mu.Unlock()
+		return
+	}
+	a := alertOf(ent, dn)
+	r.mu.Unlock()
+	r.raiseAlert(ctx, ent, a)
+}
+
+// raiseAlert hands a to the Inbox. The Inbox calls settled once it has settled the alert, which deletes ent's raised
+// row: the alert is the record from then on. A failed raise is logged and leaves ent raised, so the next start raises
+// it again under the same id.
+func (r *Router) raiseAlert(ctx context.Context, ent *entry, alert alertinbox.Alert) {
+	settled := func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.settleLocked(ent)
+	}
+	if err := r.cfg.Inbox.Raise(ctx, alert, settled); err != nil {
+		r.cfg.Logger.ErrorContext(ctx, "raise alert", "key", ent.n.Key, "error", err)
+	}
+}
+
+// settleLocked deletes ent's raised row once the Inbox has settled its alert, so a restart does not raise it again. ent
+// stays pending until it is seen or ends, and has no row after this. The caller holds r.mu.
+func (r *Router) settleLocked(ent *entry) {
+	if ent.ended || ent.row == 0 {
+		return
+	}
+	r.deleteRowLocked(ent)
+	ent.row = 0
+}
+
+// alertOf is the alert ent raises in the Inbox, with dn as its desk notice. It is quiet when ent's row is silent, and
+// its push is silent then too. The caller holds r.mu.
+func alertOf(ent *entry, dn deskstream.Notice) alertinbox.Alert {
+	build := ent.n.Push
+	if ent.silent {
+		build = silent(build)
+	}
+	return alertinbox.Alert{
+		ID:       ent.alertID,
+		Key:      ent.n.Key,
+		State:    dn.State,
+		Title:    dn.Title,
+		Body:     dn.Body,
+		Block:    dn.Block,
+		BlockRef: dn.BlockRef,
+		Message:  dn.Message,
+		Quiet:    ent.silent,
+		Push:     build,
+	}
+}
+
+// mintID gives ent an alert id when it has none, a new one from alertinbox.MintID. The caller holds r.mu.
+func (ent *entry) mintID() {
+	if ent.alertID == "" {
+		ent.alertID = alertinbox.MintID()
+	}
 }
 
 // laterLocked runs f as a decision on ent after d, unless ent ends first. The caller holds r.mu.
@@ -559,8 +595,7 @@ func (r *Router) endLocked(ent *entry, routed, reason string) {
 	}
 }
 
-// stopLocked stops ent's timer and stops treating ent as pending, without a line. When ent was shown on Pages, its
-// notice there ends. The caller holds r.mu.
+// stopLocked stops ent's timer and stops treating ent as pending, without a line. The caller holds r.mu.
 func (r *Router) stopLocked(ent *entry) {
 	ent.ended = true
 	if ent.stop != nil {
@@ -569,10 +604,6 @@ func (r *Router) stopLocked(ent *entry) {
 	ent.stop = nil
 	if r.pending[ent.n.Key] == ent {
 		delete(r.pending, ent.n.Key)
-	}
-	if ent.shown {
-		ent.shown = false
-		r.cfg.Pages.End(ent.n.Key)
 	}
 }
 
@@ -621,30 +652,6 @@ func (r *Router) buildDesk(ctx context.Context, ent *entry) (deskstream.Notice, 
 		return deskstream.Notice{}, false
 	}
 	return dn, true
-}
-
-// subscribed reports whether a push subscription exists. An error reads as subscribed, so the push is attempted.
-func (r *Router) subscribed() bool {
-	ok, err := r.cfg.Subscribed()
-	if err != nil {
-		r.cfg.Logger.Error("check push subscription", "error", err)
-		return true
-	}
-	return ok
-}
-
-// routeOf names the sinks a notice reached.
-func routeOf(onDesk, toPhone bool) string {
-	switch {
-	case onDesk && toPhone:
-		return DeskPhone
-	case onDesk:
-		return Desk
-	case toPhone:
-		return Phone
-	default:
-		return None
-	}
 }
 
 // whyClause is the ": why" that follows a verdict's word in a reason, or nothing when why is empty.

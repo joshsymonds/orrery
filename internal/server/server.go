@@ -25,10 +25,12 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -151,6 +153,13 @@ type ReadReporter func(pane string, at int64)
 // the key the page views with it. The view is the zero protocol.ViewKey when the page views no key.
 type InputReporter func(input int64, view protocol.ViewKey)
 
+// DeviceLookup reads the device a client inbox call names, by its id. *store.Reader satisfies it.
+type DeviceLookup interface {
+	Device(ctx context.Context, id string) (store.Device, error)
+}
+
+var _ DeviceLookup = (*store.Reader)(nil)
+
 // Config holds the guard settings for New.
 type Config struct {
 	// Logins lists the Tailscale logins admitted by the guard, matched exactly.
@@ -223,6 +232,14 @@ type Config struct {
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
+	// Devices looks up the device each client inbox call names, or is nil, which checks no device.
+	Devices DeviceLookup
+	// DeviceCommands is orreryd's Devices client on its private socket, which the client inbox's device calls forward
+	// to, or nil, which answers unavailable.
+	DeviceCommands enginev1connect.DevicesClient
+	// InboxCommands is orreryd's Inbox client on its private socket, which the client inbox's inbox calls forward to,
+	// or nil, which answers unavailable.
+	InboxCommands enginev1connect.InboxClient
 	// Ledger is the reader of the LLM ledger the Usage API answers from, or nil, which answers every Usage read
 	// unavailable.
 	Ledger *ledger.Reader
@@ -251,7 +268,8 @@ type Config struct {
 }
 
 // New returns a handler that admits only the configured logins, and never emits CORS headers. A request to
-// a Connect path must carry the HeaderClient header, and a POST there one of the Connect content types. Requests
+// a Connect path must carry the HeaderClient header, and a POST there one of the Connect content types. When cfg.Devices
+// is set, a Connect call must also name a device of its login, with the exceptions deviceAdmitted documents. Requests
 // that pass the guard reach the Connect services or, when cfg.Web is set, the page, and every other path answers 404.
 func New(cfg Config) (http.Handler, error) {
 	allowed, hostName, err := checkConfig(cfg)
@@ -297,7 +315,8 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(cfg.Web, hostName, cfg.Sessions, now, cfg.Hosts, cfg.HandlerOptions...)
 	mux.Handle(hostPath, hostService)
-	presencePath := registerPresence(mux, cfg.ReportInput, now, cfg.HandlerOptions...)
+	presencePath := registerPresence(mux, cfg, now)
+	devicesPath, inboxPath := registerClientInbox(mux, cfg)
 	pushPath, pushService := newPushHandler(cfg.Push, cfg.HandlerOptions...)
 	mux.Handle(pushPath, pushService)
 	pickerPath, pickerService := newPickerHandler(
@@ -312,8 +331,9 @@ func New(cfg Config) (http.Handler, error) {
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, noticesPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, blueprintsPath, projectsPath, fieldPath,
+		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath,
 	}
+	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := allowed[r.Header.Get(HeaderLogin)]; !ok {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -322,6 +342,15 @@ func New(cfg Config) (http.Handler, error) {
 		if !guardAdmits(r, connectPaths) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
+		}
+		if onConnectPath(r, connectPaths) {
+			if refusal := guard.refusal(r); refusal != nil {
+				if writeErr := connect.NewErrorWriter().Write(w, r, refusal); writeErr != nil {
+					guard.logger.ErrorContext(r.Context(), "write a device refusal", "path", r.URL.Path,
+						"err", writeErr)
+				}
+				return
+			}
 		}
 		mux.ServeHTTP(w, r)
 	}), nil
@@ -1032,6 +1061,86 @@ func guardAdmits(r *http.Request, connectPaths []string) bool {
 		}
 	}
 	return true
+}
+
+// cliClient is the HeaderClient value the orrery CLI sends with its calls to serve (internal/cli/events.go). A call
+// the CLI makes names no device, so the device check admits it on the Sessions, Events and Control services.
+const cliClient = "orrery events"
+
+// Messages of the device refusals. A client reads them to learn what to do: update the app, or register the device.
+const (
+	noDeviceMessage    = "the app names no device and must be updated to a version that registers one"
+	unregisteredDevice = "the device is not registered and must register with Devices.Register"
+	otherLoginDevice   = "the device belongs to another login"
+	deviceLookupFailed = "the device lookup failed; try again"
+)
+
+// deviceGuard refuses a Connect call that names no device of its login, or a device the store does not hold for it. It
+// checks nothing when devices is nil.
+type deviceGuard struct {
+	devices DeviceLookup
+	logger  *slog.Logger
+}
+
+// refusal returns the Connect error that refuses r, or nil when the guard admits it. A call to Devices.Register is
+// always admitted, and so is a CLI call on the Sessions, Events and Control services. Any other Connect call must name
+// in HeaderDevice a device that the store holds for the request's login. A lookup that fails is logged, and refused
+// unavailable with a message that does not carry its cause.
+func (g deviceGuard) refusal(r *http.Request) *connect.Error {
+	if g.devices == nil || deviceAdmitted(r) {
+		return nil
+	}
+	id := r.Header.Get(clientinbox.HeaderDevice)
+	if id == "" {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New(noDeviceMessage))
+	}
+	row, err := g.devices.Device(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrDeviceNotFound):
+		return connect.NewError(connect.CodeUnauthenticated, errors.New(unregisteredDevice))
+	case err != nil:
+		g.logger.ErrorContext(r.Context(), "device lookup failed", "path", r.URL.Path, "device", id, "err", err)
+		return connect.NewError(connect.CodeUnavailable, errors.New(deviceLookupFailed))
+	case row.User != r.Header.Get(HeaderLogin):
+		return connect.NewError(connect.CodePermissionDenied, errors.New(otherLoginDevice))
+	}
+	return nil
+}
+
+// deviceLogger returns logger, or a logger that discards when logger is nil.
+func deviceLogger(logger *slog.Logger) *slog.Logger {
+	if logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return logger
+}
+
+// deviceAdmitted reports whether r is a call the device check admits without a device: Devices.Register, and a CLI call
+// on the Sessions, Events or Control service.
+func deviceAdmitted(r *http.Request) bool {
+	if r.URL.Path == orreryv1connect.DevicesRegisterProcedure {
+		return true
+	}
+	if r.Header.Get(HeaderClient) != cliClient {
+		return false
+	}
+	// The prefixes are the services a CLI call with cliClient may reach without a device.
+	for _, prefix := range []string{"/orrery.v1.Sessions/", "/orrery.v1.Events/", "/orrery.v1.Control/"} {
+		if strings.HasPrefix(r.URL.Path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// onConnectPath reports whether the path of r is under one of connectPaths.
+func onConnectPath(r *http.Request, connectPaths []string) bool {
+	for _, connectPath := range connectPaths {
+		if strings.HasPrefix(r.URL.Path, connectPath) {
+			return true
+		}
+	}
+	return false
 }
 
 // isConnectContentType reports whether r carries one of the four content types a Connect POST may send.

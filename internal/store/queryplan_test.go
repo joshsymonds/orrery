@@ -36,6 +36,7 @@ func TestReaderQueryPlans(t *testing.T) {
 		"HeadlessSessions":   {"ListHeadlessSessions"},
 		"LastTurnEnds":       {"LastTurnEnds"},
 		"Dirs":               {"ListKnownDirs"},
+		"Device":             {"GetDevice"},
 		"HostPanes":          {"ListHostSessions"},
 		"EpicSessions":       {"ListEpicSessions"},
 		"SessionClaude":      {"GetSessionClaude"},

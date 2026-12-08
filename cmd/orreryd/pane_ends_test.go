@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 	"strconv"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/orrery/internal/donejudge"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -23,7 +26,8 @@ const (
 
 // TestRestoredPaneEnds restarts orreryd while a deciding waiting notice's pane has ended. The restore ends the notice
 // `changed` when the controller's node holds no such pane or holds it in another state, and `seen` when the pane was seen
-// at or after the notice's time. Each ends with one line and sends nothing. A pane seen before the notice's time resumes.
+// at or after the notice's time. Each ends with one line and raises no alert. A pane seen before the notice's time
+// resumes.
 func TestRestoredPaneEnds(t *testing.T) {
 	t.Run("a pane killed while orreryd was down ends changed", endsKilledPane)
 	t.Run("a pane in another state ends changed", endsOtherState)
@@ -60,10 +64,22 @@ func panesWith(state protocol.State, seen int64) remotePanes {
 	return everyHostPanes{snapshot: snapshot}
 }
 
+// restartRelay starts the controller's relay over f's inbox, with home and panes as the controller's node's snapshots.
+// It attaches the router to f's store, which restores the notices stored there, and returns once they have routed.
+func restartRelay(f *inboxFixture, home string, panes remotePanes) {
+	hub := f.routeRelay(f.clock, &relay{
+		orrery: paneHost, home: home, logger: slog.New(slog.DiscardHandler),
+		judge: donejudge.New(&paneJudgeCaller{}, nil), reads: newReadTimes(), views: newDoneViews(), panes: panes,
+	})
+	hub.hostFiles.set(hostexec.Map{paneHost: hostexec.NewLocal()})
+	hub.router.Attach(f.t.Context(), f.store)
+	hub.router.Wait()
+}
+
 // restartDeciding stores the row that the controller's node's transition leaves for a deciding waiting notice on the
-// controller's pane, and restarts orreryd over the store with panes as the node's snapshots. It returns the store and
-// the sinks the restart wrote to.
-func restartDeciding(t *testing.T, home string, panes remotePanes) (*store.Store, *paneSinks) {
+// controller's pane, and restarts orreryd over the store with panes as the node's snapshots. It returns the inbox the
+// restart ran in, whose clock reads the restart's time.
+func restartDeciding(t *testing.T, home string, panes remotePanes) *inboxFixture {
 	t.Helper()
 	transition := controllerTransition(paneTestPane, protocol.StateWaiting, filepath.Join(home, paneProject),
 		paneWaitingHook)
@@ -75,58 +91,68 @@ func restartDeciding(t *testing.T, home string, panes remotePanes) (*store.Store
 	}
 	s = reopenPaneStore(t, s, path)
 
-	sinks := newPaneSinks(paneClock+decidingRestartSecs, false)
-	hub := startProcess(t, sinks, s, home, &paneJudgeCaller{}, nil, panes, nil)
-	t.Cleanup(hub.router.Close)
-	hub.router.Wait()
-	return s, sinks
+	f := newInboxFixtureAt(t, s, paneClock+decidingRestartSecs)
+	f.subscribe()
+	restartRelay(f, home, panes)
+	return f
 }
 
 // checkEnded asserts that the restart ended the notice on the controller's pane in reason: one line with route none, no
-// desk post or phone push, and no row left.
-func checkEnded(t *testing.T, s *store.Store, sinks *paneSinks, reason string) {
+// alert raised or published, no desk post, and no row left.
+func checkEnded(t *testing.T, f *inboxFixture, reason string) {
 	t.Helper()
 	restartAt := paneClock + decidingRestartSecs
-	sinks.check(t,
-		[]route.Line{expectedLine(restartAt, paneTestPane, protocol.StateWaiting, route.None, reason)},
-		nil,
-		nil)
-	checkRows(t, s)
+	key := notice.Key{Pane: paneTestPane, Host: paneHost}
+	f.clock.check(t, []route.Line{viewLine(key, restartAt, route.None, reason)}, nil)
+	if open := f.openAlerts(); len(open) != 0 {
+		t.Errorf("open alerts = %+v, want none", open)
+	}
+	f.wantPublishes()
+	checkRows(t, f.store)
 }
 
 // endsKilledPane restarts orreryd after the pane was killed: the node no longer holds it.
 func endsKilledPane(t *testing.T) {
-	s, sinks := restartDeciding(t, t.TempDir(), noPanes{})
-	checkEnded(t, s, sinks, reasonChanged)
+	f := restartDeciding(t, t.TempDir(), noPanes{})
+	checkEnded(t, f, reasonChanged)
 }
 
 // endsOtherState restarts orreryd after the pane moved on from waiting to working.
 func endsOtherState(t *testing.T) {
-	s, sinks := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWorking, 0))
-	checkEnded(t, s, sinks, reasonChanged)
+	f := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWorking, 0))
+	checkEnded(t, f, reasonChanged)
 }
 
 // endsSeenAt restarts orreryd after the pane was seen at the notice's time.
 func endsSeenAt(t *testing.T) {
-	s, sinks := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWaiting, paneClock))
-	checkEnded(t, s, sinks, reasonSeen)
+	f := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWaiting, paneClock))
+	checkEnded(t, f, reasonSeen)
 }
 
 // endsSeenAfter restarts orreryd after the pane was seen a second after the notice's time.
 func endsSeenAfter(t *testing.T) {
-	s, sinks := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWaiting, paneClock+1))
-	checkEnded(t, s, sinks, reasonSeen)
+	f := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWaiting, paneClock+1))
+	checkEnded(t, f, reasonSeen)
 }
 
 // resumesSeenBefore restarts orreryd after the pane was seen a second before the notice's time. The notice resumes as
-// it does when its pane was never seen: it is decided away and goes to the desk and the phone.
+// it does when its pane was never seen: it is decided away and raised as an alert, which is posted to the desk and
+// published once.
 func resumesSeenBefore(t *testing.T) {
-	s, sinks := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWaiting, paneClock-1))
+	f := restartDeciding(t, t.TempDir(), panesWith(protocol.StateWaiting, paneClock-1))
 	restartAt := paneClock + decidingRestartSecs
-	sinks.check(t,
-		[]route.Line{expectedLine(restartAt, paneTestPane, protocol.StateWaiting, route.DeskPhone, reasonAway)},
-		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)},
-		[]push.Notification{expectedPush(protocol.StateWaiting)})
-	sinks.publish()
-	checkRows(t, s)
+	key := notice.Key{Pane: paneTestPane, Host: paneHost}
+	f.clock.check(t,
+		[]route.Line{viewLine(key, restartAt, route.Inbox, reasonRaised)},
+		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)})
+	ids := f.openAlertIDs(store.NoticeHistoryKey(key))
+	if len(ids) != 1 {
+		t.Fatalf("open alerts of the pane = %v, want one", ids)
+	}
+	f.wantQueuedOnce(ids[0])
+	wantPublished(t, f, noticeHostPush{
+		host: paneHost, pane: paneTestPane, project: paneProject, state: protocol.StateWaiting,
+		summary: paneSummary, label: paneLabel, question: paneQuestion,
+	})
+	checkRows(t, f.store)
 }

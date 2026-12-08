@@ -135,8 +135,9 @@ test("input 30 s or more after a send is sent at once", () => {
 
   page.doc.emit("keydown");
   timers.advance(30_000);
+  assert.deepEqual(sends, [0, 30_000], "30 s without input the page stops being there, so it reports not there");
   page.doc.emit("keydown");
-  assert.deepEqual(sends, [0, 0]);
+  assert.deepEqual(sends, [0, 30_000, 0]);
 });
 
 test("no input after a send yields no further send", () => {
@@ -147,7 +148,7 @@ test("no input after a send yields no further send", () => {
 
   page.doc.emit("keydown");
   timers.advance(120_000);
-  assert.deepEqual(sends, [0]);
+  assert.deepEqual(sends, [0, 30_000], "the only send after the input is the not-there report at 30 s");
 });
 
 test("keydown, pointerdown, pointermove, and wheel each count as input", () => {
@@ -160,7 +161,11 @@ test("keydown, pointerdown, pointermove, and wheel each count as input", () => {
     timers.advance(30_000);
     page.doc.emit(type);
   }
-  assert.deepEqual(sends, [0, 0, 0, 0]);
+  assert.deepEqual(
+    sends,
+    [0, 30_000, 0, 30_000, 0, 30_000, 0],
+    "each input is sent at once with age zero, and each 30 s gap ends with a not-there report",
+  );
 });
 
 test("a scroll event is not input and sends nothing", () => {
@@ -204,8 +209,9 @@ test("hiding with a send pending drops it", () => {
   timers.advance(5000);
   page.state.visibilityState = "hidden";
   page.doc.emit("visibilitychange");
+  assert.deepEqual(sends, [0, 5000], "hiding sends the not-there report, carrying the newest input's age");
   timers.advance(30_000);
-  assert.deepEqual(sends, [0]);
+  assert.deepEqual(sends, [0, 5000], "the pending send at the window's end is dropped");
 });
 
 test("a send made at the window end is not repeated without new input", () => {
@@ -220,7 +226,7 @@ test("a send made at the window end is not repeated without new input", () => {
   timers.advance(20_000);
   assert.deepEqual(sends, [0, 20_000]);
   timers.advance(60_000);
-  assert.deepEqual(sends, [0, 20_000]);
+  assert.deepEqual(sends, [0, 20_000, 30_000], "then the not-there report, and no repeat without new input");
 });
 
 test("stop removes every listener and the pending send", () => {
@@ -347,13 +353,15 @@ test("viewing: nothing is sent while hidden, whatever the view", () => {
   timers.advance(5000);
   page.state.visibilityState = "hidden";
   page.doc.emit("visibilitychange");
+  assert.equal(requests.length, 2, "hiding sends the not-there report");
+  assert.equal(requests[1].foreground, false);
   view.set({ case: "viewingPane", value: "%4" });
   watch.viewChanged();
-  assert.equal(requests.length, 1, "a view change while hidden sends nothing");
+  assert.equal(requests.length, 2, "a view change while hidden sends nothing");
 
   page.doc.emit("keydown");
   timers.advance(60_000);
-  assert.equal(requests.length, 1, "input and time while hidden send nothing");
+  assert.equal(requests.length, 2, "input and time while hidden send nothing");
 });
 
 test("viewing: a view change while visible and focused sends at once with the newest input's age", () => {
@@ -414,8 +422,9 @@ test("viewing: a view change while unfocused sends nothing, and the next send ca
 
   page.state.focused = true;
   timers.advance(30_000);
+  assert.equal(requests[1].foreground, false, "30 s after the input the page is not there");
   page.doc.emit("keydown");
-  assert.deepEqual(requests[1].viewing, { case: "viewingPane", value: "%4" });
+  assert.deepEqual(requests[2].viewing, { case: "viewingPane", value: "%4" });
 });
 
 test("viewing: a view change after stop sends nothing", () => {
@@ -430,4 +439,105 @@ test("viewing: a view change after stop sends nothing", () => {
   view.set({ case: "viewingPane", value: "%3" });
   watch.viewChanged();
   assert.equal(requests.length, 1);
+});
+
+// watchReports watches the page and records each report with the fake clock's time at the send and its foreground flag.
+function watchReports(page: ReturnType<typeof fakeWindow>, timers: ReturnType<typeof fakeClock>) {
+  const reports: { at: number; foreground: boolean }[] = [];
+  watchPresence(
+    page.seenWindow,
+    (request) => reports.push({ at: timers.clock.now(), foreground: request.foreground }),
+    timers.clock,
+    noView,
+  );
+  return reports;
+}
+
+test("DeviceWeb: a there report repeats within 30 seconds while visible, focused and in use", () => {
+  const timers = fakeClock();
+  const page = fakeWindow();
+  const reports = watchReports(page, timers);
+
+  page.doc.emit("keydown");
+  for (let i = 0; i < 9; i++) {
+    timers.advance(10_000);
+    page.doc.emit("pointermove");
+  }
+  assert.deepEqual(reports, [
+    { at: 0, foreground: true },
+    { at: 30_000, foreground: true },
+    { at: 60_000, foreground: true },
+    { at: 90_000, foreground: true },
+  ]);
+});
+
+test("DeviceWeb: hiding sends a not-there report at once and nothing while hidden", () => {
+  const timers = fakeClock();
+  const page = fakeWindow();
+  const reports = watchReports(page, timers);
+
+  page.doc.emit("keydown");
+  timers.advance(10_000);
+  page.state.visibilityState = "hidden";
+  page.doc.emit("visibilitychange");
+  assert.deepEqual(reports, [
+    { at: 0, foreground: true },
+    { at: 10_000, foreground: false },
+  ]);
+
+  timers.advance(60_000);
+  assert.equal(reports.length, 2);
+});
+
+test("DeviceWeb: blurring the window sends a not-there report at once and nothing after", () => {
+  const timers = fakeClock();
+  const page = fakeWindow();
+  const reports = watchReports(page, timers);
+
+  page.doc.emit("keydown");
+  timers.advance(10_000);
+  page.state.focused = false;
+  page.win.emit("blur");
+  assert.deepEqual(reports, [
+    { at: 0, foreground: true },
+    { at: 10_000, foreground: false },
+  ]);
+
+  timers.advance(60_000);
+  assert.equal(reports.length, 2);
+});
+
+test("DeviceWeb: 30 seconds without input sends a not-there report", () => {
+  const timers = fakeClock();
+  const page = fakeWindow();
+  const reports = watchReports(page, timers);
+
+  page.doc.emit("keydown");
+  timers.advance(29_999);
+  assert.deepEqual(reports, [{ at: 0, foreground: true }], "still there just before 30 s");
+  timers.advance(1);
+  assert.deepEqual(reports, [
+    { at: 0, foreground: true },
+    { at: 30_000, foreground: false },
+  ]);
+});
+
+test("DeviceWeb: input after a not-there report returns the page to there at once", () => {
+  const timers = fakeClock();
+  const page = fakeWindow();
+  const reports = watchReports(page, timers);
+
+  page.doc.emit("keydown");
+  timers.advance(10_000);
+  page.state.visibilityState = "hidden";
+  page.doc.emit("visibilitychange");
+  timers.advance(5000);
+  page.state.visibilityState = "visible";
+  page.doc.emit("visibilitychange");
+  page.doc.emit("keydown");
+  assert.deepEqual(reports, [
+    { at: 0, foreground: true },
+    { at: 10_000, foreground: false },
+    { at: 15_000, foreground: true },
+  ]);
 });

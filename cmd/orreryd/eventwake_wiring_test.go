@@ -445,8 +445,8 @@ func TestStepEndPushWiringPaneStopFrame(t *testing.T) {
 	})
 	awaitCallerRound(passed)
 
-	sinks := newPaneSinks(noticeHostStart, true)
-	hub := newNoticeHostRelay(t, sinks, sinks)
+	sinks := newPaneSinks(noticeHostStart)
+	hub := newNoticeHostRelay(t, sinks)
 	publishCallerWake(&hub.callerWake, host)
 	tmuxSocket := tmuxSocketOf(t, client)
 	caller := syncWakePane(t, st, tmuxctl.Server{Socket: tmuxSocket}.Column(), pane)

@@ -43,7 +43,10 @@ import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStatus
+import io.github.joshsymonds.orrery.api.ListChange
+import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LlmAccount
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.ui.theme.Move
@@ -54,6 +57,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,7 +67,7 @@ import java.io.IOException
 /** The fixed delay the inbox waits before it reads again after a read that did not answer. */
 internal const val RETRY_DELAY_MILLIS = 5_000L
 
-/** The fixed delay between the inbox's re-reads of its three row lists while it is started. */
+/** The fixed delay between the inbox's reads of Host.Status while it is started. */
 internal const val TICK_MILLIS = 5_000L
 
 /**
@@ -171,11 +175,12 @@ internal class TreeData(
  * epic or its detail, shows that the server did not answer, and reads again after [RETRY_DELAY_MILLIS] or at once on
  * Try now. A failed contracts read keeps the contracts last read, and a failed host read keeps the host last read.
  *
- * While the inbox is at least started, it also re-reads its three row lists every [TICK_MILLIS] once an answer has
- * landed. A tick keeps the epics, details, contracts and host of the held answer, and its answer goes through the same
- * move marks as a full read. A tick that does not answer keeps what is drawn and waits for the next tick, and it
- * does not show the server did not answer. The ticks stop when the lifecycle drops below started, and start again when
- * it is started again.
+ * While the inbox is at least started, it reads Host.Status every [TICK_MILLIS] once an answer has landed, and draws the
+ * host and hosts it gives; when a host's reach changed, the three row lists are read again. While a [LiveStreams] is
+ * provided, each list change it reports reads the row lists again. A row read keeps the epics, details, contracts and
+ * host of the held answer, and its answer goes through the same move marks as a full read. A read that does not answer
+ * keeps what is drawn and waits for the next change or tick, and it does not show the server did not answer. The reads
+ * stop when the lifecycle drops below started, and start again when it is started again.
  */
 @Composable
 internal fun PaneListScreen(
@@ -204,6 +209,8 @@ internal fun PaneListScreen(
     val scope = rememberCoroutineScope()
     var data by remember(client) { mutableStateOf<TreeData?>(null) }
     var failed by remember(client) { mutableStateOf(false) }
+    // Whether this client's first answer has landed. A refresh the streams signal before it is that answer's read.
+    var answered by remember(client) { mutableStateOf(false) }
     var generation by remember(client) { mutableIntStateOf(0) }
     var picking by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<SheetRow?>(null) }
@@ -214,6 +221,7 @@ internal fun PaneListScreen(
     // The reads take turns, so an answer that began earlier never lands after one that began later.
     val reads = remember(client) { Mutex() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val live = LocalLiveStreams.current
 
     // Takes [read] as the answer the inbox draws: an answer that moved rows marks the moved rows, and shows no toast.
     val land: (TreeData) -> Unit = { read ->
@@ -231,10 +239,11 @@ internal fun PaneListScreen(
         data = read
         state.held = read
         failed = false
+        answered = true
     }
 
     LaunchedEffect(client, generation) {
-        val read = reads.withLock { readTree(client, state.held) }
+        val read = reads.withLock { readTree(client, state.held, live) }
         if (read == null) {
             failed = true
             delay(RETRY_DELAY_MILLIS)
@@ -244,14 +253,37 @@ internal fun PaneListScreen(
         }
     }
 
-    LaunchedEffect(client, lifecycle) {
+    LaunchedEffect(client, lifecycle, live) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                delay(TICK_MILLIS)
-                reads.withLock {
-                    // A tick keeps the held answer's epics, details, contracts and host, so it waits for the first answer.
-                    val held = state.held ?: return@withLock
-                    readRows(client, held)?.let(land)
+            coroutineScope {
+                // Changes that arrive while a read runs collapse into one read after it, so a burst is read once more, not once per change.
+                launch {
+                    live?.listChanges?.conflate()?.collect { change ->
+                        // A refresh signalled before this client's first answer is covered by that answer, which reads after the streams start.
+                        if (change == ListChange.Refresh && !answered) return@collect
+                        reads.withLock {
+                            state.held?.let { held -> readRows(client, held, live)?.let(land) }
+                        }
+                    }
+                }
+                while (true) {
+                    delay(TICK_MILLIS)
+                    reads.withLock {
+                        // A tick keeps the held answer's epics, details and contracts, so it waits for the first answer.
+                        val held = state.held ?: return@withLock
+                        // A Host.Status read that fails keeps the host and hosts drawn, and the next tick reads again.
+                        val status = try {
+                            withContext(Dispatchers.IO) { client.host() }
+                        } catch (error: IOException) {
+                            return@withLock
+                        }
+                        val drawn = held.withHost(status?.host.orEmpty(), status?.hosts.orEmpty())
+                        if (reachOf(drawn.hosts) != reachOf(held.hosts)) {
+                            readRows(client, drawn, live)?.let(land)
+                        } else if (drawn.host != held.host || drawn.hosts != held.hosts) {
+                            land(drawn)
+                        }
+                    }
                 }
             }
         }
@@ -397,9 +429,13 @@ internal fun PaneListScreen(
  * did not answer. A contracts read that fails keeps the contracts of [held], a host read that fails keeps the host and
  * the hosts of [held], and a designs read that fails keeps the designs of [held].
  */
-internal suspend fun readTree(client: OrreryClient, held: TreeData?): TreeData? = withContext(Dispatchers.IO) {
+internal suspend fun readTree(
+    client: OrreryClient,
+    held: TreeData?,
+    live: LiveStreams? = null,
+): TreeData? = withContext(Dispatchers.IO) {
     try {
-        val rows = readRowLists(client)
+        val rows = readRowLists(client, live)
         val epics = client.epics()
         val details = detailsOf(client, epics)
         val contracts = try {
@@ -443,9 +479,9 @@ internal suspend fun readTree(client: OrreryClient, held: TreeData?): TreeData? 
  * Reads only the three row lists, and keeps the epics, details, contracts, host, hosts and designs of [held]. A design
  * whose conversation's row changed has its record read again. Null when a list did not answer.
  */
-private suspend fun readRows(client: OrreryClient, held: TreeData): TreeData? = withContext(Dispatchers.IO) {
+private suspend fun readRows(client: OrreryClient, held: TreeData, live: LiveStreams?): TreeData? = withContext(Dispatchers.IO) {
     try {
-        val rows = readRowLists(client)
+        val rows = readRowLists(client, live)
         val records = readRecords(client, held.designs, rows.panes, held)
         TreeData(
             rows.panes,
@@ -542,10 +578,13 @@ private suspend fun readLefts(client: OrreryClient, contracts: List<ContractRow>
 private class RowLists(val panes: List<Pane>, val archived: Set<String>)
 
 /** Reads the panes, the headless sessions and the session marks. Throws [IOException] when one of them did not answer. */
-private fun readRowLists(client: OrreryClient): RowLists {
+private fun readRowLists(client: OrreryClient, live: LiveStreams?): RowLists {
     val tmux = client.panes()
     val headless = client.headless()
-    val marks = client.sessionMarks()
+    val list = client.sessionList()
+    // The seq this list reflects is the newest the streams resume their events from.
+    live?.sessionsListed(list.seq)
+    val marks = list.marks
     val byId = marks.associateBy { it.id }
     val panes = tmux.map { pane ->
         byId[pane.orreryId]?.let {
@@ -632,6 +671,25 @@ private fun TreeData.renamed(key: String, title: String): TreeData = TreeData(
     lefts = lefts,
     leftKeys = leftKeys,
 )
+
+/** The read with its [host] and [hosts] as given, the rest as it is: what a Host.Status tick draws. */
+private fun TreeData.withHost(host: String, hosts: List<HostEntry>): TreeData = TreeData(
+    panes = panes,
+    archived = archived,
+    epics = epics,
+    details = details,
+    contracts = contracts,
+    host = host,
+    designs = designs,
+    hosts = hosts,
+    records = records,
+    recordKeys = recordKeys,
+    lefts = lefts,
+    leftKeys = leftKeys,
+)
+
+/** Each host's reach by its name, which a tick compares to tell that a host's reach changed. */
+private fun reachOf(hosts: List<HostEntry>): Map<String, Boolean> = hosts.associate { it.name to it.reachable }
 
 /**
  * Whether a row drawn at [spot] is drawn on the screen now: a tree row in the inbox, a row behind an open ended line in

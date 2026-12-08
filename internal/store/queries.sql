@@ -554,14 +554,14 @@ SELECT member, since FROM holds WHERE host = '' ORDER BY member;
 DELETE FROM holds WHERE host = '';
 
 -- name: UpsertPendingNotice :exec
-INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step, alert_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session, state = excluded.state,
     time = excluded.time, phase = excluded.phase, due = excluded.due, delay_served = excluded.delay_served,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
     silent = excluded.silent, epic = excluded.epic, host = excluded.host,
     design = excluded.design, design_epic = excluded.design_epic, design_contract = excluded.design_contract,
-    design_question = excluded.design_question, design_step = excluded.design_step;
+    design_question = excluded.design_question, design_step = excluded.design_step, alert_id = excluded.alert_id;
 
 -- name: NameUnhostedPaneNotices :execrows
 UPDATE pending_notices SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -578,16 +578,6 @@ SELECT * FROM pending_notices ORDER BY id;
 -- name: GetNoticeIDFloor :one
 SELECT high FROM pending_notice_ids WHERE id = 1;
 
--- name: UpsertPushedNotice :exec
-INSERT INTO pushed_notices (host, pane, session, time) VALUES (?, ?, ?, ?)
-ON CONFLICT (host, pane, session) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedNotice :exec
-DELETE FROM pushed_notices WHERE host = ? AND pane = ? AND session = ?;
-
--- name: ListPushedNotices :many
-SELECT * FROM pushed_notices ORDER BY host, pane, session;
-
 -- name: DeleteUnhostedPaneDuplicatePushes :exec
 DELETE FROM pushed_notices WHERE host = '' AND pane <> ''
     AND EXISTS (SELECT 1 FROM pushed_notices AS named WHERE named.host = sqlc.arg(host)
@@ -595,49 +585,6 @@ DELETE FROM pushed_notices WHERE host = '' AND pane <> ''
 
 -- name: NameUnhostedPanePushes :execrows
 UPDATE pushed_notices SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
-
--- name: UpsertPushedEpicNotice :exec
-INSERT INTO pushed_epic_notices (epic, time) VALUES (?, ?)
-ON CONFLICT (epic) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedEpicNotice :exec
-DELETE FROM pushed_epic_notices WHERE epic = ?;
-
--- name: ListPushedEpicNotices :many
-SELECT * FROM pushed_epic_notices ORDER BY epic;
-
--- name: UpsertPushedAlertNotice :exec
-INSERT INTO pushed_alert_notices (alert, time) VALUES (?, ?)
-ON CONFLICT (alert) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedAlertNotice :exec
-DELETE FROM pushed_alert_notices WHERE alert = ?;
-
--- name: ListPushedAlertNotices :many
-SELECT * FROM pushed_alert_notices ORDER BY alert;
-
--- name: UpsertPushedAccountNotice :exec
-INSERT INTO pushed_account_notices (account_key, time) VALUES (?, ?)
-ON CONFLICT (account_key) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedAccountNotice :exec
-DELETE FROM pushed_account_notices WHERE account_key = ?;
-
--- name: ListPushedAccountNotices :many
-SELECT * FROM pushed_account_notices ORDER BY account_key;
-
--- name: UpsertPushedDesignNotice :exec
-INSERT INTO pushed_design_notices (design, design_epic, design_contract, design_question, design_step, time)
-VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (design, design_epic, design_contract, design_question, design_step) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedDesignNotice :exec
-DELETE FROM pushed_design_notices WHERE design = ? AND design_epic = ? AND design_contract = ?
-    AND design_question = ? AND design_step = ?;
-
--- name: ListPushedDesignNotices :many
-SELECT * FROM pushed_design_notices
-ORDER BY design, design_epic, design_contract, design_question, design_step;
 
 -- name: UpdateUnreadNoticeHistory :execrows
 UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
@@ -3297,6 +3244,60 @@ INSERT INTO device_inbox (device, kind, item, queued) VALUES (?, ?, ?, ?) RETURN
 -- name: ListUnsettledDeviceInbox :many
 SELECT * FROM device_inbox WHERE device = ? AND settled IS NULL ORDER BY id;
 
+-- name: InsertUserIfMissing :exec
+INSERT INTO users (login, created) VALUES (?, ?) ON CONFLICT (login) DO NOTHING;
+
+-- name: UpsertDevice :execrows
+INSERT INTO devices (id, user, kind, name, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (id)
+DO UPDATE SET kind = excluded.kind, name = excluded.name, last_seen = excluded.last_seen
+WHERE devices.user = excluded.user;
+
+-- name: TouchDevice :execrows
+UPDATE devices SET last_seen = ? WHERE id = ?;
+
+-- name: ListDevicesOf :many
+SELECT * FROM devices WHERE user = ? ORDER BY id;
+
+-- name: ListDeviceItemsAfter :many
+SELECT * FROM device_inbox WHERE device = ? AND settled IS NULL AND id > ? ORDER BY id LIMIT ?;
+
+-- name: SettleDeviceItem :execrows
+UPDATE device_inbox SET settled = sqlc.arg(settled)
+WHERE device = sqlc.arg(device) AND kind = sqlc.arg(kind) AND item = sqlc.arg(item) AND settled IS NULL;
+
+-- name: SettleDeviceItemsThrough :many
+UPDATE device_inbox SET settled = sqlc.arg(settled)
+WHERE device = sqlc.arg(device) AND id <= sqlc.arg(through) AND settled IS NULL
+RETURNING *;
+
+-- name: DeleteForgottenDeviceItems :execrows
+-- open is a JSON array of the device ids to keep. Pass [] for none: a JSON null matches no row, so nothing is deleted.
+DELETE FROM device_inbox WHERE id IN (
+    SELECT device_inbox.id FROM device_inbox
+    JOIN devices ON devices.id = device_inbox.device
+    WHERE devices.last_seen < sqlc.arg(cutoff)
+      AND devices.id NOT IN (SELECT value FROM json_each(sqlc.arg(open)))
+    LIMIT sqlc.arg(max_rows)
+);
+
+-- name: DeleteForgottenDevices :execrows
+-- open is a JSON array of the device ids to keep. Pass [] for none: a JSON null matches no row, so nothing is deleted.
+DELETE FROM devices WHERE id IN (
+    SELECT devices.id FROM devices
+    WHERE devices.last_seen < sqlc.arg(cutoff)
+      AND devices.id NOT IN (SELECT value FROM json_each(sqlc.arg(open)))
+      AND NOT EXISTS (SELECT 1 FROM device_inbox WHERE device_inbox.device = devices.id)
+    LIMIT sqlc.arg(max_rows)
+);
+
+-- name: DeleteAckedDeviceItems :execrows
+DELETE FROM device_inbox WHERE id IN (
+    SELECT device_inbox.id FROM device_inbox
+    WHERE device_inbox.settled IS NOT NULL AND device_inbox.settled < sqlc.arg(cutoff)
+    LIMIT sqlc.arg(max_rows)
+);
+
 -- name: InsertClientMessage :exec
 INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work,
     queued, told)
@@ -3383,3 +3384,52 @@ UPDATE pending_notices SET alert_id = sqlc.arg(alert_id) WHERE id = sqlc.arg(id)
 
 -- name: SetPaneSendMessage :exec
 UPDATE pane_sends SET message = sqlc.arg(message) WHERE id = sqlc.arg(id);
+
+-- name: InsertAlertNoticeHistory :exec
+INSERT INTO notice_history (host, pane, session, epic, alert, account, design, design_epic, design_contract, design_question, design_step, state, title, body, block, block_ref, time, message, alert_id, user, quiet)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetAlertNoticeHistory :one
+SELECT * FROM notice_history WHERE alert_id = ? AND alert_id <> '';
+
+-- name: ListOpenAlertNoticeHistory :many
+SELECT * FROM notice_history WHERE alert_id <> '' AND cleared = 0 ORDER BY time, id;
+
+-- name: MarkAlertNoticeHistoryRead :exec
+UPDATE notice_history SET read = 1 WHERE alert_id = ? AND cleared = 0;
+
+-- name: ClearAlertNoticeHistory :execrows
+UPDATE notice_history SET cleared = ?, cleared_reason = ? WHERE alert_id = ? AND cleared = 0;
+
+-- name: UpsertAlertAck :execrows
+INSERT INTO alert_acks (alert, device, delivered, seen) VALUES (sqlc.arg(alert), sqlc.arg(device), sqlc.narg(delivered), sqlc.narg(seen))
+ON CONFLICT (alert, device) DO UPDATE SET
+    delivered = CASE WHEN alert_acks.delivered IS NULL THEN excluded.delivered
+        WHEN excluded.delivered IS NULL THEN alert_acks.delivered
+        ELSE MIN(alert_acks.delivered, excluded.delivered) END,
+    seen = CASE WHEN alert_acks.seen IS NULL THEN excluded.seen
+        WHEN excluded.seen IS NULL THEN alert_acks.seen
+        ELSE MIN(alert_acks.seen, excluded.seen) END
+WHERE (excluded.delivered IS NOT NULL AND (alert_acks.delivered IS NULL OR excluded.delivered < alert_acks.delivered))
+    OR (excluded.seen IS NOT NULL AND (alert_acks.seen IS NULL OR excluded.seen < alert_acks.seen));
+
+-- name: ListAlertAcks :many
+SELECT alert, device, CAST(COALESCE(delivered, 0) AS INTEGER) AS delivered, CAST(COALESCE(seen, 0) AS INTEGER) AS seen
+FROM alert_acks WHERE alert = ? ORDER BY device;
+
+-- name: InsertAlertPushIfNew :execrows
+INSERT INTO alert_pushes (alert, device, endpoint, published, accepted) VALUES (?, ?, ?, ?, NULL)
+ON CONFLICT (alert, device, endpoint) DO NOTHING;
+
+-- name: SetAlertPushAccepted :exec
+UPDATE alert_pushes SET accepted = ? WHERE alert = ? AND device = ? AND endpoint = ? AND accepted IS NULL;
+
+-- name: ListAlertPushesByAlert :many
+SELECT alert, device, endpoint, published, CAST(COALESCE(accepted, 0) AS INTEGER) AS accepted
+FROM alert_pushes WHERE alert = ? ORDER BY device, endpoint;
+
+-- name: ListUnacceptedAlertPushes :many
+SELECT alert, device, endpoint, published FROM alert_pushes WHERE accepted IS NULL ORDER BY alert, device, endpoint;
+
+-- name: ListUsers :many
+SELECT login FROM users ORDER BY login;

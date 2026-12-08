@@ -243,13 +243,13 @@ func magnumPieces() []magnumPiece {
 	}
 }
 
-// openMagnumHeadStore returns a store at the newest version holding the rows seedMagnumRows writes at version 206, then
+// openMagnumHeadStore returns a store at the newest version holding the rows seedMagnumRows writes at version 207, then
 // migrated up, so each new column reads its default. Every design contract of the seed is given a state, as a stored
 // contract always has one, so the store's reads of the design succeed. The store is not closed, as the migration
 // tests' stores are not: its Close would check for writes made outside a store write, and the seed writes rows directly.
 func openMagnumHeadStore(ctx context.Context, t *testing.T) *Store {
 	t.Helper()
-	s, provider := openMagnumAt206(ctx, t)
+	s, provider := openMagnumAt207(ctx, t)
 	for _, m := range magnumMembersSeed() {
 		if m.design != magnumDesign {
 			continue

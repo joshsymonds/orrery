@@ -4,7 +4,11 @@
 # back, and a gate declared always on every run (see Batch integration in docs/contract.md); an epic whose Done gates
 # are the full `just check` and `just android-test` runs them when its choice says so.
 #
-#   scripts/check-changed.sh [BASE]
+#   scripts/check-changed.sh [--weight] [BASE]
+#
+# With --weight it runs nothing and prints one word, the weight of the run it would make: full when its Go selection
+# would be every package (a change to go.mod, go.sum, internal/store SQL, sqlc.yaml or proto/), light otherwise or when
+# nothing changed. scripts/gate-remote.sh asks it on the box, so such a run takes a full-check slot.
 #
 # check-changed diffs from its argument, else ORRERY_GATE_BASE (which orreryd sets to a step's start commit for a step's
 # gate), else the merge base with origin/main. An empty argument counts as none. An ORRERY_GATE_BASE that is not an
@@ -43,6 +47,16 @@
 #   - pin-check always (it is fast).
 set -euo pipefail
 
+weight=no
+if [ "${1:-}" = --weight ]; then
+    weight=yes
+    shift
+fi
+# say prints a line of the run's report, which a --weight run keeps to its one word.
+say() {
+    [ "$weight" = yes ] || echo "$@"
+}
+
 start=$(date +%s)
 if [ -n "${1:-}" ]; then
     base=$1
@@ -58,15 +72,16 @@ else
     base=$(git merge-base HEAD origin/main)
     base_from="merge base"
 fi
-echo "check-changed: base $(git rev-parse --short "$base") from $base_from"
+say "check-changed: base $(git rev-parse --short "$base") from $base_from"
 changed=$( { git diff --name-only "$base" -- . ; git ls-files --others --exclude-standard; } | sort -u )
 
 if [ -z "$changed" ]; then
-    echo "check-changed: nothing changed since $base"
+    say "check-changed: nothing changed since $base"
+    [ "$weight" = no ] || echo light
     exit 0
 fi
 
-echo "check-changed: $(printf '%s\n' "$changed" | wc -l) changed files"
+say "check-changed: $(printf '%s\n' "$changed" | wc -l) changed files"
 
 has() { printf '%s\n' "$changed" | grep -qE "$1"; }
 
@@ -78,13 +93,18 @@ budget_lines() {
     fi
 }
 
-just pin-check
-
-module=$(go list -m)
 all_go=no
 if has '^(go\.mod|go\.sum|sqlc\.yaml|proto/)' || has '^internal/store/.*\.sql$'; then
     all_go=yes
 fi
+if [ "$weight" = yes ]; then
+    if [ "$all_go" = yes ]; then echo full; else echo light; fi
+    exit 0
+fi
+
+just pin-check
+
+module=$(go list -m)
 
 pkgs=""
 if [ "$all_go" = yes ]; then

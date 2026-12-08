@@ -21,6 +21,7 @@ import (
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -342,7 +343,8 @@ func TestSendDedupesByIDThroughOrreryd(t *testing.T) {
 }
 
 // TestClientSendWired checks that a --sessions orreryd with no store answers Inbox.Send, and the conversation acks of
-// Inbox.Ack, as unimplemented: no store means no client sender, so no part is set for either call.
+// Inbox.Ack, on its session socket as unavailable: no store means no client sender and no client inbox handlers, so no
+// part is set for either call.
 func TestClientSendWired(t *testing.T) {
 	env := map[string]string{"XDG_STATE_HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()}
 	getenv := func(key string) string { return env[key] }
@@ -361,25 +363,29 @@ func TestClientSendWired(t *testing.T) {
 		}
 	})
 
-	handlers := host.clientHandlers.Sessions()
-	_, err = handlers.Send(t.Context(), connect.NewRequest(&enginev1.InboxSendRequest{
+	if host.clientSender != nil || host.clientHandlers != nil {
+		t.Fatalf("with no store, client sender = %v and client handlers = %v, want neither", host.clientSender,
+			host.clientHandlers)
+	}
+	_, inbox := inboxClients(t, protocol.SessionSocketPath(opts.socket))
+	_, err = inbox.Send(t.Context(), connect.NewRequest(&enginev1.InboxSendRequest{
 		Login: sendLogin, Device: sendDevice,
 		Request: &orreryv1.InboxSendRequest{Message: sayClientMessage("")},
 	}))
-	requireUnimplemented(t, "Inbox.Send", err)
-	_, err = handlers.Ack(t.Context(), connect.NewRequest(&enginev1.InboxAckRequest{
+	requireUnavailable(t, "Inbox.Send", err)
+	_, err = inbox.Ack(t.Context(), connect.NewRequest(&enginev1.InboxAckRequest{
 		Login: sendLogin, Device: sendDevice,
 		Request: &orreryv1.InboxAckRequest{Conversations: []*orreryv1.ConversationAck{
 			{Session: "send-session", Transcript: "send-transcript", Seq: 1},
 		}},
 	}))
-	requireUnimplemented(t, "Inbox.Ack conversations", err)
+	requireUnavailable(t, "Inbox.Ack conversations", err)
 }
 
-// requireUnimplemented checks that err is the unimplemented answer a call whose part is not set gives.
-func requireUnimplemented(t *testing.T, what string, err error) {
+// requireUnavailable checks that err is the unavailable answer a session socket with no client inbox gives.
+func requireUnavailable(t *testing.T, what string, err error) {
 	t.Helper()
-	if code := connect.CodeOf(err); code != connect.CodeUnimplemented {
-		t.Fatalf("%s answered %v, want unimplemented", what, err)
+	if code := connect.CodeOf(err); code != connect.CodeUnavailable {
+		t.Fatalf("%s answered %v, want unavailable", what, err)
 	}
 }

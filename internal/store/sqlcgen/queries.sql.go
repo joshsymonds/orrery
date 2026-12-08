@@ -299,6 +299,24 @@ func (q *Queries) CleanReplannedEpic(ctx context.Context, arg CleanReplannedEpic
 	return err
 }
 
+const clearAlertNoticeHistory = `-- name: ClearAlertNoticeHistory :execrows
+UPDATE notice_history SET cleared = ?, cleared_reason = ? WHERE alert_id = ? AND cleared = 0
+`
+
+type ClearAlertNoticeHistoryParams struct {
+	Cleared       int64
+	ClearedReason string
+	AlertID       string
+}
+
+func (q *Queries) ClearAlertNoticeHistory(ctx context.Context, arg ClearAlertNoticeHistoryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearAlertNoticeHistory, arg.Cleared, arg.ClearedReason, arg.AlertID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const clearEngineText = `-- name: ClearEngineText :exec
 DELETE FROM engine_text WHERE session_id = ?
 `
@@ -1047,6 +1065,27 @@ func (q *Queries) DeleteAccountPin(ctx context.Context, dir string) (int64, erro
 	return result.RowsAffected()
 }
 
+const deleteAckedDeviceItems = `-- name: DeleteAckedDeviceItems :execrows
+DELETE FROM device_inbox WHERE id IN (
+    SELECT device_inbox.id FROM device_inbox
+    WHERE device_inbox.settled IS NOT NULL AND device_inbox.settled < ?1
+    LIMIT ?2
+)
+`
+
+type DeleteAckedDeviceItemsParams struct {
+	Cutoff  interface{}
+	MaxRows int64
+}
+
+func (q *Queries) DeleteAckedDeviceItems(ctx context.Context, arg DeleteAckedDeviceItemsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAckedDeviceItems, arg.Cutoff, arg.MaxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteClearedInboxItem = `-- name: DeleteClearedInboxItem :execrows
 DELETE FROM host_inbox WHERE host = ?1 AND id = ?2 AND settled IS NULL
     AND kind IN (?3, ?4)
@@ -1248,6 +1287,56 @@ func (q *Queries) DeleteEvidenceGathererFailure(ctx context.Context, epic string
 	return err
 }
 
+const deleteForgottenDeviceItems = `-- name: DeleteForgottenDeviceItems :execrows
+DELETE FROM device_inbox WHERE id IN (
+    SELECT device_inbox.id FROM device_inbox
+    JOIN devices ON devices.id = device_inbox.device
+    WHERE devices.last_seen < ?1
+      AND devices.id NOT IN (SELECT value FROM json_each(?2))
+    LIMIT ?3
+)
+`
+
+type DeleteForgottenDeviceItemsParams struct {
+	Cutoff  int64
+	Open    interface{}
+	MaxRows int64
+}
+
+// open is a JSON array of the device ids to keep. Pass [] for none: a JSON null matches no row, so nothing is deleted.
+func (q *Queries) DeleteForgottenDeviceItems(ctx context.Context, arg DeleteForgottenDeviceItemsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteForgottenDeviceItems, arg.Cutoff, arg.Open, arg.MaxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteForgottenDevices = `-- name: DeleteForgottenDevices :execrows
+DELETE FROM devices WHERE id IN (
+    SELECT devices.id FROM devices
+    WHERE devices.last_seen < ?1
+      AND devices.id NOT IN (SELECT value FROM json_each(?2))
+      AND NOT EXISTS (SELECT 1 FROM device_inbox WHERE device_inbox.device = devices.id)
+    LIMIT ?3
+)
+`
+
+type DeleteForgottenDevicesParams struct {
+	Cutoff  int64
+	Open    interface{}
+	MaxRows int64
+}
+
+// open is a JSON array of the device ids to keep. Pass [] for none: a JSON null matches no row, so nothing is deleted.
+func (q *Queries) DeleteForgottenDevices(ctx context.Context, arg DeleteForgottenDevicesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteForgottenDevices, arg.Cutoff, arg.Open, arg.MaxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteGrant = `-- name: DeleteGrant :exec
 DELETE FROM grants WHERE id = ?
 `
@@ -1295,72 +1384,6 @@ DELETE FROM pending_notices WHERE id = ?
 
 func (q *Queries) DeletePendingNotice(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deletePendingNotice, id)
-	return err
-}
-
-const deletePushedAccountNotice = `-- name: DeletePushedAccountNotice :exec
-DELETE FROM pushed_account_notices WHERE account_key = ?
-`
-
-func (q *Queries) DeletePushedAccountNotice(ctx context.Context, accountKey string) error {
-	_, err := q.db.ExecContext(ctx, deletePushedAccountNotice, accountKey)
-	return err
-}
-
-const deletePushedAlertNotice = `-- name: DeletePushedAlertNotice :exec
-DELETE FROM pushed_alert_notices WHERE alert = ?
-`
-
-func (q *Queries) DeletePushedAlertNotice(ctx context.Context, alert string) error {
-	_, err := q.db.ExecContext(ctx, deletePushedAlertNotice, alert)
-	return err
-}
-
-const deletePushedDesignNotice = `-- name: DeletePushedDesignNotice :exec
-DELETE FROM pushed_design_notices WHERE design = ? AND design_epic = ? AND design_contract = ?
-    AND design_question = ? AND design_step = ?
-`
-
-type DeletePushedDesignNoticeParams struct {
-	Design         string
-	DesignEpic     string
-	DesignContract string
-	DesignQuestion string
-	DesignStep     string
-}
-
-func (q *Queries) DeletePushedDesignNotice(ctx context.Context, arg DeletePushedDesignNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, deletePushedDesignNotice,
-		arg.Design,
-		arg.DesignEpic,
-		arg.DesignContract,
-		arg.DesignQuestion,
-		arg.DesignStep,
-	)
-	return err
-}
-
-const deletePushedEpicNotice = `-- name: DeletePushedEpicNotice :exec
-DELETE FROM pushed_epic_notices WHERE epic = ?
-`
-
-func (q *Queries) DeletePushedEpicNotice(ctx context.Context, epic string) error {
-	_, err := q.db.ExecContext(ctx, deletePushedEpicNotice, epic)
-	return err
-}
-
-const deletePushedNotice = `-- name: DeletePushedNotice :exec
-DELETE FROM pushed_notices WHERE host = ? AND pane = ? AND session = ?
-`
-
-type DeletePushedNoticeParams struct {
-	Host    string
-	Pane    string
-	Session string
-}
-
-func (q *Queries) DeletePushedNotice(ctx context.Context, arg DeletePushedNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, deletePushedNotice, arg.Host, arg.Pane, arg.Session)
 	return err
 }
 
@@ -2191,6 +2214,43 @@ func (q *Queries) GetAlertAck(ctx context.Context, arg GetAlertAckParams) (Alert
 		&i.Device,
 		&i.Delivered,
 		&i.Seen,
+	)
+	return i, err
+}
+
+const getAlertNoticeHistory = `-- name: GetAlertNoticeHistory :one
+SELECT id, pane, session, epic, alert, state, title, body, block, block_ref, time, read, host, design, design_epic, design_contract, design_question, design_step, message, account, alert_id, user, quiet, cleared, cleared_reason FROM notice_history WHERE alert_id = ? AND alert_id <> ''
+`
+
+func (q *Queries) GetAlertNoticeHistory(ctx context.Context, alertID string) (NoticeHistory, error) {
+	row := q.db.QueryRowContext(ctx, getAlertNoticeHistory, alertID)
+	var i NoticeHistory
+	err := row.Scan(
+		&i.ID,
+		&i.Pane,
+		&i.Session,
+		&i.Epic,
+		&i.Alert,
+		&i.State,
+		&i.Title,
+		&i.Body,
+		&i.Block,
+		&i.BlockRef,
+		&i.Time,
+		&i.Read,
+		&i.Host,
+		&i.Design,
+		&i.DesignEpic,
+		&i.DesignContract,
+		&i.DesignQuestion,
+		&i.DesignStep,
+		&i.Message,
+		&i.Account,
+		&i.AlertID,
+		&i.User,
+		&i.Quiet,
+		&i.Cleared,
+		&i.ClearedReason,
 	)
 	return i, err
 }
@@ -4450,6 +4510,62 @@ func (q *Queries) InsertAlertAck(ctx context.Context, arg InsertAlertAckParams) 
 	return err
 }
 
+const insertAlertNoticeHistory = `-- name: InsertAlertNoticeHistory :exec
+INSERT INTO notice_history (host, pane, session, epic, alert, account, design, design_epic, design_contract, design_question, design_step, state, title, body, block, block_ref, time, message, alert_id, user, quiet)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertAlertNoticeHistoryParams struct {
+	Host           string
+	Pane           string
+	Session        string
+	Epic           string
+	Alert          string
+	Account        string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	State          string
+	Title          string
+	Body           string
+	Block          string
+	BlockRef       string
+	Time           int64
+	Message        int64
+	AlertID        string
+	User           string
+	Quiet          bool
+}
+
+func (q *Queries) InsertAlertNoticeHistory(ctx context.Context, arg InsertAlertNoticeHistoryParams) error {
+	_, err := q.db.ExecContext(ctx, insertAlertNoticeHistory,
+		arg.Host,
+		arg.Pane,
+		arg.Session,
+		arg.Epic,
+		arg.Alert,
+		arg.Account,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
+		arg.State,
+		arg.Title,
+		arg.Body,
+		arg.Block,
+		arg.BlockRef,
+		arg.Time,
+		arg.Message,
+		arg.AlertID,
+		arg.User,
+		arg.Quiet,
+	)
+	return err
+}
+
 const insertAlertPush = `-- name: InsertAlertPush :exec
 INSERT INTO alert_pushes (alert, device, endpoint, published, accepted) VALUES (?, ?, ?, ?, ?)
 `
@@ -4471,6 +4587,31 @@ func (q *Queries) InsertAlertPush(ctx context.Context, arg InsertAlertPushParams
 		arg.Accepted,
 	)
 	return err
+}
+
+const insertAlertPushIfNew = `-- name: InsertAlertPushIfNew :execrows
+INSERT INTO alert_pushes (alert, device, endpoint, published, accepted) VALUES (?, ?, ?, ?, NULL)
+ON CONFLICT (alert, device, endpoint) DO NOTHING
+`
+
+type InsertAlertPushIfNewParams struct {
+	Alert     string
+	Device    string
+	Endpoint  string
+	Published int64
+}
+
+func (q *Queries) InsertAlertPushIfNew(ctx context.Context, arg InsertAlertPushIfNewParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertAlertPushIfNew,
+		arg.Alert,
+		arg.Device,
+		arg.Endpoint,
+		arg.Published,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertCallerEvent = `-- name: InsertCallerEvent :exec
@@ -7996,6 +8137,20 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 	return err
 }
 
+const insertUserIfMissing = `-- name: InsertUserIfMissing :exec
+INSERT INTO users (login, created) VALUES (?, ?) ON CONFLICT (login) DO NOTHING
+`
+
+type InsertUserIfMissingParams struct {
+	Login   string
+	Created int64
+}
+
+func (q *Queries) InsertUserIfMissing(ctx context.Context, arg InsertUserIfMissingParams) error {
+	_, err := q.db.ExecContext(ctx, insertUserIfMissing, arg.Login, arg.Created)
+	return err
+}
+
 const joinFailureItem = `-- name: JoinFailureItem :exec
 UPDATE failure_items SET state = ?1, words = ?2, description = ?3,
     changed = ?4
@@ -8319,6 +8474,46 @@ func (q *Queries) ListAddressedEpicDecisions(ctx context.Context) ([]ListAddress
 	return items, nil
 }
 
+const listAlertAcks = `-- name: ListAlertAcks :many
+SELECT alert, device, CAST(COALESCE(delivered, 0) AS INTEGER) AS delivered, CAST(COALESCE(seen, 0) AS INTEGER) AS seen
+FROM alert_acks WHERE alert = ? ORDER BY device
+`
+
+type ListAlertAcksRow struct {
+	Alert     string
+	Device    string
+	Delivered int64
+	Seen      int64
+}
+
+func (q *Queries) ListAlertAcks(ctx context.Context, alert string) ([]ListAlertAcksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAlertAcks, alert)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAlertAcksRow
+	for rows.Next() {
+		var i ListAlertAcksRow
+		if err := rows.Scan(
+			&i.Alert,
+			&i.Device,
+			&i.Delivered,
+			&i.Seen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAlertPushes = `-- name: ListAlertPushes :many
 SELECT alert, device, endpoint, published, accepted FROM alert_pushes WHERE alert = ? AND device = ? ORDER BY endpoint
 `
@@ -8337,6 +8532,48 @@ func (q *Queries) ListAlertPushes(ctx context.Context, arg ListAlertPushesParams
 	var items []AlertPush
 	for rows.Next() {
 		var i AlertPush
+		if err := rows.Scan(
+			&i.Alert,
+			&i.Device,
+			&i.Endpoint,
+			&i.Published,
+			&i.Accepted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAlertPushesByAlert = `-- name: ListAlertPushesByAlert :many
+SELECT alert, device, endpoint, published, CAST(COALESCE(accepted, 0) AS INTEGER) AS accepted
+FROM alert_pushes WHERE alert = ? ORDER BY device, endpoint
+`
+
+type ListAlertPushesByAlertRow struct {
+	Alert     string
+	Device    string
+	Endpoint  string
+	Published int64
+	Accepted  int64
+}
+
+func (q *Queries) ListAlertPushesByAlert(ctx context.Context, alert string) ([]ListAlertPushesByAlertRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAlertPushesByAlert, alert)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAlertPushesByAlertRow
+	for rows.Next() {
+		var i ListAlertPushesByAlertRow
 		if err := rows.Scan(
 			&i.Alert,
 			&i.Device,
@@ -9859,6 +10096,80 @@ func (q *Queries) ListDesigns(ctx context.Context) ([]Design, error) {
 			&i.Sigil,
 			&i.AreaName,
 			&i.Place,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeviceItemsAfter = `-- name: ListDeviceItemsAfter :many
+SELECT id, device, kind, item, queued, settled FROM device_inbox WHERE device = ? AND settled IS NULL AND id > ? ORDER BY id LIMIT ?
+`
+
+type ListDeviceItemsAfterParams struct {
+	Device string
+	ID     int64
+	Limit  int64
+}
+
+func (q *Queries) ListDeviceItemsAfter(ctx context.Context, arg ListDeviceItemsAfterParams) ([]DeviceInbox, error) {
+	rows, err := q.db.QueryContext(ctx, listDeviceItemsAfter, arg.Device, arg.ID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeviceInbox
+	for rows.Next() {
+		var i DeviceInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Device,
+			&i.Kind,
+			&i.Item,
+			&i.Queued,
+			&i.Settled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDevicesOf = `-- name: ListDevicesOf :many
+SELECT id, user, kind, name, created, last_seen FROM devices WHERE user = ? ORDER BY id
+`
+
+func (q *Queries) ListDevicesOf(ctx context.Context, user string) ([]Device, error) {
+	rows, err := q.db.QueryContext(ctx, listDevicesOf, user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Device
+	for rows.Next() {
+		var i Device
+		if err := rows.Scan(
+			&i.ID,
+			&i.User,
+			&i.Kind,
+			&i.Name,
+			&i.Created,
+			&i.LastSeen,
 		); err != nil {
 			return nil, err
 		}
@@ -14529,6 +14840,59 @@ func (q *Queries) ListNoticeHistorySince(ctx context.Context, time int64) ([]Not
 	return items, nil
 }
 
+const listOpenAlertNoticeHistory = `-- name: ListOpenAlertNoticeHistory :many
+SELECT id, pane, session, epic, alert, state, title, body, block, block_ref, time, read, host, design, design_epic, design_contract, design_question, design_step, message, account, alert_id, user, quiet, cleared, cleared_reason FROM notice_history WHERE alert_id <> '' AND cleared = 0 ORDER BY time, id
+`
+
+func (q *Queries) ListOpenAlertNoticeHistory(ctx context.Context) ([]NoticeHistory, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenAlertNoticeHistory)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NoticeHistory
+	for rows.Next() {
+		var i NoticeHistory
+		if err := rows.Scan(
+			&i.ID,
+			&i.Pane,
+			&i.Session,
+			&i.Epic,
+			&i.Alert,
+			&i.State,
+			&i.Title,
+			&i.Body,
+			&i.Block,
+			&i.BlockRef,
+			&i.Time,
+			&i.Read,
+			&i.Host,
+			&i.Design,
+			&i.DesignEpic,
+			&i.DesignContract,
+			&i.DesignQuestion,
+			&i.DesignStep,
+			&i.Message,
+			&i.Account,
+			&i.AlertID,
+			&i.User,
+			&i.Quiet,
+			&i.Cleared,
+			&i.ClearedReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenBriefsOfCapture = `-- name: ListOpenBriefsOfCapture :many
 SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs
 WHERE id IN (SELECT b.run FROM evidence_capture_briefs b WHERE b.capture = ?) AND state IN ('waiting', 'gathering')
@@ -15953,154 +16317,6 @@ func (q *Queries) ListPromptsOfWrites(ctx context.Context, arg ListPromptsOfWrit
 	return items, nil
 }
 
-const listPushedAccountNotices = `-- name: ListPushedAccountNotices :many
-SELECT account_key, time FROM pushed_account_notices ORDER BY account_key
-`
-
-func (q *Queries) ListPushedAccountNotices(ctx context.Context) ([]PushedAccountNotice, error) {
-	rows, err := q.db.QueryContext(ctx, listPushedAccountNotices)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PushedAccountNotice
-	for rows.Next() {
-		var i PushedAccountNotice
-		if err := rows.Scan(&i.AccountKey, &i.Time); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPushedAlertNotices = `-- name: ListPushedAlertNotices :many
-SELECT alert, time FROM pushed_alert_notices ORDER BY alert
-`
-
-func (q *Queries) ListPushedAlertNotices(ctx context.Context) ([]PushedAlertNotice, error) {
-	rows, err := q.db.QueryContext(ctx, listPushedAlertNotices)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PushedAlertNotice
-	for rows.Next() {
-		var i PushedAlertNotice
-		if err := rows.Scan(&i.Alert, &i.Time); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPushedDesignNotices = `-- name: ListPushedDesignNotices :many
-SELECT design, design_epic, design_contract, design_question, design_step, time FROM pushed_design_notices
-ORDER BY design, design_epic, design_contract, design_question, design_step
-`
-
-func (q *Queries) ListPushedDesignNotices(ctx context.Context) ([]PushedDesignNotice, error) {
-	rows, err := q.db.QueryContext(ctx, listPushedDesignNotices)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PushedDesignNotice
-	for rows.Next() {
-		var i PushedDesignNotice
-		if err := rows.Scan(
-			&i.Design,
-			&i.DesignEpic,
-			&i.DesignContract,
-			&i.DesignQuestion,
-			&i.DesignStep,
-			&i.Time,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPushedEpicNotices = `-- name: ListPushedEpicNotices :many
-SELECT epic, time FROM pushed_epic_notices ORDER BY epic
-`
-
-func (q *Queries) ListPushedEpicNotices(ctx context.Context) ([]PushedEpicNotice, error) {
-	rows, err := q.db.QueryContext(ctx, listPushedEpicNotices)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PushedEpicNotice
-	for rows.Next() {
-		var i PushedEpicNotice
-		if err := rows.Scan(&i.Epic, &i.Time); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPushedNotices = `-- name: ListPushedNotices :many
-SELECT pane, session, time, host FROM pushed_notices ORDER BY host, pane, session
-`
-
-func (q *Queries) ListPushedNotices(ctx context.Context) ([]PushedNotice, error) {
-	rows, err := q.db.QueryContext(ctx, listPushedNotices)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PushedNotice
-	for rows.Next() {
-		var i PushedNotice
-		if err := rows.Scan(
-			&i.Pane,
-			&i.Session,
-			&i.Time,
-			&i.Host,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPutOffQuestions = `-- name: ListPutOffQuestions :many
 SELECT kind, session_id, question, put_off_at, host FROM put_off_questions ORDER BY kind, host, session_id, question
 `
@@ -17405,6 +17621,45 @@ func (q *Queries) ListStuckStepDueResumesWithoutEpic(ctx context.Context) ([]Due
 	return items, nil
 }
 
+const listUnacceptedAlertPushes = `-- name: ListUnacceptedAlertPushes :many
+SELECT alert, device, endpoint, published FROM alert_pushes WHERE accepted IS NULL ORDER BY alert, device, endpoint
+`
+
+type ListUnacceptedAlertPushesRow struct {
+	Alert     string
+	Device    string
+	Endpoint  string
+	Published int64
+}
+
+func (q *Queries) ListUnacceptedAlertPushes(ctx context.Context) ([]ListUnacceptedAlertPushesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnacceptedAlertPushes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnacceptedAlertPushesRow
+	for rows.Next() {
+		var i ListUnacceptedAlertPushesRow
+		if err := rows.Scan(
+			&i.Alert,
+			&i.Device,
+			&i.Endpoint,
+			&i.Published,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnansweredBriefsOfGatherer = `-- name: ListUnansweredBriefsOfGatherer :many
 SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
@@ -18275,6 +18530,33 @@ func (q *Queries) ListUntoldClientMessages(ctx context.Context) ([]ListUntoldCli
 	return items, nil
 }
 
+const listUsers = `-- name: ListUsers :many
+SELECT login FROM users ORDER BY login
+`
+
+func (q *Queries) ListUsers(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var login string
+		if err := rows.Scan(&login); err != nil {
+			return nil, err
+		}
+		items = append(items, login)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWaitingBriefsPastFailedStart = `-- name: ListWaitingBriefsPastFailedStart :many
 SELECT r.id, r.item, r.phase, r.revision, f.at AS failed_at, f.reason AS failure
 FROM evidence_runs r JOIN evidence_gatherer_failures f ON f.epic = r.epic
@@ -18320,6 +18602,15 @@ func (q *Queries) ListWaitingBriefsPastFailedStart(ctx context.Context, epic str
 		return nil, err
 	}
 	return items, nil
+}
+
+const markAlertNoticeHistoryRead = `-- name: MarkAlertNoticeHistoryRead :exec
+UPDATE notice_history SET read = 1 WHERE alert_id = ? AND cleared = 0
+`
+
+func (q *Queries) MarkAlertNoticeHistoryRead(ctx context.Context, alertID string) error {
+	_, err := q.db.ExecContext(ctx, markAlertNoticeHistoryRead, alertID)
+	return err
 }
 
 const markAllNoticeHistoryRead = `-- name: MarkAllNoticeHistoryRead :exec
@@ -20005,6 +20296,27 @@ func (q *Queries) SetAccountGroupPosition(ctx context.Context, arg SetAccountGro
 	return err
 }
 
+const setAlertPushAccepted = `-- name: SetAlertPushAccepted :exec
+UPDATE alert_pushes SET accepted = ? WHERE alert = ? AND device = ? AND endpoint = ? AND accepted IS NULL
+`
+
+type SetAlertPushAcceptedParams struct {
+	Accepted interface{}
+	Alert    string
+	Device   string
+	Endpoint string
+}
+
+func (q *Queries) SetAlertPushAccepted(ctx context.Context, arg SetAlertPushAcceptedParams) error {
+	_, err := q.db.ExecContext(ctx, setAlertPushAccepted,
+		arg.Accepted,
+		arg.Alert,
+		arg.Device,
+		arg.Endpoint,
+	)
+	return err
+}
+
 const setClientMessageBegun = `-- name: SetClientMessageBegun :exec
 UPDATE client_messages SET begun = ?1 WHERE id = ?2
 `
@@ -21178,6 +21490,73 @@ func (q *Queries) SetStepPurpose(ctx context.Context, arg SetStepPurposeParams) 
 	return err
 }
 
+const settleDeviceItem = `-- name: SettleDeviceItem :execrows
+UPDATE device_inbox SET settled = ?1
+WHERE device = ?2 AND kind = ?3 AND item = ?4 AND settled IS NULL
+`
+
+type SettleDeviceItemParams struct {
+	Settled interface{}
+	Device  string
+	Kind    string
+	Item    string
+}
+
+func (q *Queries) SettleDeviceItem(ctx context.Context, arg SettleDeviceItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleDeviceItem,
+		arg.Settled,
+		arg.Device,
+		arg.Kind,
+		arg.Item,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const settleDeviceItemsThrough = `-- name: SettleDeviceItemsThrough :many
+UPDATE device_inbox SET settled = ?1
+WHERE device = ?2 AND id <= ?3 AND settled IS NULL
+RETURNING id, device, kind, item, queued, settled
+`
+
+type SettleDeviceItemsThroughParams struct {
+	Settled interface{}
+	Device  string
+	Through int64
+}
+
+func (q *Queries) SettleDeviceItemsThrough(ctx context.Context, arg SettleDeviceItemsThroughParams) ([]DeviceInbox, error) {
+	rows, err := q.db.QueryContext(ctx, settleDeviceItemsThrough, arg.Settled, arg.Device, arg.Through)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeviceInbox
+	for rows.Next() {
+		var i DeviceInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Device,
+			&i.Kind,
+			&i.Item,
+			&i.Queued,
+			&i.Settled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const settleEpicTaskVersion = `-- name: SettleEpicTaskVersion :execrows
 UPDATE epic_task_versions SET state = ?, red_run = ?, refusal = ?, settled = ?
 WHERE epic = ? AND task = ? AND version = ? AND state = 'checking'
@@ -21348,6 +21727,23 @@ type TakeEvidenceBriefParams struct {
 
 func (q *Queries) TakeEvidenceBrief(ctx context.Context, arg TakeEvidenceBriefParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, takeEvidenceBrief, arg.Gatherer, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const touchDevice = `-- name: TouchDevice :execrows
+UPDATE devices SET last_seen = ? WHERE id = ?
+`
+
+type TouchDeviceParams struct {
+	LastSeen int64
+	ID       string
+}
+
+func (q *Queries) TouchDevice(ctx context.Context, arg TouchDeviceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, touchDevice, arg.LastSeen, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -21842,6 +22238,39 @@ func (q *Queries) UpsertAccountPin(ctx context.Context, arg UpsertAccountPinPara
 	return err
 }
 
+const upsertAlertAck = `-- name: UpsertAlertAck :execrows
+INSERT INTO alert_acks (alert, device, delivered, seen) VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT (alert, device) DO UPDATE SET
+    delivered = CASE WHEN alert_acks.delivered IS NULL THEN excluded.delivered
+        WHEN excluded.delivered IS NULL THEN alert_acks.delivered
+        ELSE MIN(alert_acks.delivered, excluded.delivered) END,
+    seen = CASE WHEN alert_acks.seen IS NULL THEN excluded.seen
+        WHEN excluded.seen IS NULL THEN alert_acks.seen
+        ELSE MIN(alert_acks.seen, excluded.seen) END
+WHERE (excluded.delivered IS NOT NULL AND (alert_acks.delivered IS NULL OR excluded.delivered < alert_acks.delivered))
+    OR (excluded.seen IS NOT NULL AND (alert_acks.seen IS NULL OR excluded.seen < alert_acks.seen))
+`
+
+type UpsertAlertAckParams struct {
+	Alert     string
+	Device    string
+	Delivered interface{}
+	Seen      interface{}
+}
+
+func (q *Queries) UpsertAlertAck(ctx context.Context, arg UpsertAlertAckParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertAlertAck,
+		arg.Alert,
+		arg.Device,
+		arg.Delivered,
+		arg.Seen,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const upsertArchivedRow = `-- name: UpsertArchivedRow :exec
 INSERT INTO archived_rows (kind, id, archived_at, unarchived_at) VALUES (?, ?, ?, 0)
 ON CONFLICT (kind, id) DO UPDATE SET archived_at = excluded.archived_at, unarchived_at = 0
@@ -21972,6 +22401,37 @@ func (q *Queries) UpsertConversationAck(ctx context.Context, arg UpsertConversat
 		arg.At,
 	)
 	return err
+}
+
+const upsertDevice = `-- name: UpsertDevice :execrows
+INSERT INTO devices (id, user, kind, name, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (id)
+DO UPDATE SET kind = excluded.kind, name = excluded.name, last_seen = excluded.last_seen
+WHERE devices.user = excluded.user
+`
+
+type UpsertDeviceParams struct {
+	ID       string
+	User     string
+	Kind     string
+	Name     string
+	Created  int64
+	LastSeen int64
+}
+
+func (q *Queries) UpsertDevice(ctx context.Context, arg UpsertDeviceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertDevice,
+		arg.ID,
+		arg.User,
+		arg.Kind,
+		arg.Name,
+		arg.Created,
+		arg.LastSeen,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertEngineRateLimit = `-- name: UpsertEngineRateLimit :exec
@@ -22116,14 +22576,14 @@ func (q *Queries) UpsertHostReport(ctx context.Context, arg UpsertHostReportPara
 }
 
 const upsertPendingNotice = `-- name: UpsertPendingNotice :exec
-INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step, alert_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session, state = excluded.state,
     time = excluded.time, phase = excluded.phase, due = excluded.due, delay_served = excluded.delay_served,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
     silent = excluded.silent, epic = excluded.epic, host = excluded.host,
     design = excluded.design, design_epic = excluded.design_epic, design_contract = excluded.design_contract,
-    design_question = excluded.design_question, design_step = excluded.design_step
+    design_question = excluded.design_question, design_step = excluded.design_step, alert_id = excluded.alert_id
 `
 
 type UpsertPendingNoticeParams struct {
@@ -22146,6 +22606,7 @@ type UpsertPendingNoticeParams struct {
 	DesignContract string
 	DesignQuestion string
 	DesignStep     string
+	AlertID        string
 }
 
 func (q *Queries) UpsertPendingNotice(ctx context.Context, arg UpsertPendingNoticeParams) error {
@@ -22169,100 +22630,7 @@ func (q *Queries) UpsertPendingNotice(ctx context.Context, arg UpsertPendingNoti
 		arg.DesignContract,
 		arg.DesignQuestion,
 		arg.DesignStep,
-	)
-	return err
-}
-
-const upsertPushedAccountNotice = `-- name: UpsertPushedAccountNotice :exec
-INSERT INTO pushed_account_notices (account_key, time) VALUES (?, ?)
-ON CONFLICT (account_key) DO UPDATE SET time = excluded.time
-`
-
-type UpsertPushedAccountNoticeParams struct {
-	AccountKey string
-	Time       int64
-}
-
-func (q *Queries) UpsertPushedAccountNotice(ctx context.Context, arg UpsertPushedAccountNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, upsertPushedAccountNotice, arg.AccountKey, arg.Time)
-	return err
-}
-
-const upsertPushedAlertNotice = `-- name: UpsertPushedAlertNotice :exec
-INSERT INTO pushed_alert_notices (alert, time) VALUES (?, ?)
-ON CONFLICT (alert) DO UPDATE SET time = excluded.time
-`
-
-type UpsertPushedAlertNoticeParams struct {
-	Alert string
-	Time  int64
-}
-
-func (q *Queries) UpsertPushedAlertNotice(ctx context.Context, arg UpsertPushedAlertNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, upsertPushedAlertNotice, arg.Alert, arg.Time)
-	return err
-}
-
-const upsertPushedDesignNotice = `-- name: UpsertPushedDesignNotice :exec
-INSERT INTO pushed_design_notices (design, design_epic, design_contract, design_question, design_step, time)
-VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (design, design_epic, design_contract, design_question, design_step) DO UPDATE SET time = excluded.time
-`
-
-type UpsertPushedDesignNoticeParams struct {
-	Design         string
-	DesignEpic     string
-	DesignContract string
-	DesignQuestion string
-	DesignStep     string
-	Time           int64
-}
-
-func (q *Queries) UpsertPushedDesignNotice(ctx context.Context, arg UpsertPushedDesignNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, upsertPushedDesignNotice,
-		arg.Design,
-		arg.DesignEpic,
-		arg.DesignContract,
-		arg.DesignQuestion,
-		arg.DesignStep,
-		arg.Time,
-	)
-	return err
-}
-
-const upsertPushedEpicNotice = `-- name: UpsertPushedEpicNotice :exec
-INSERT INTO pushed_epic_notices (epic, time) VALUES (?, ?)
-ON CONFLICT (epic) DO UPDATE SET time = excluded.time
-`
-
-type UpsertPushedEpicNoticeParams struct {
-	Epic string
-	Time int64
-}
-
-func (q *Queries) UpsertPushedEpicNotice(ctx context.Context, arg UpsertPushedEpicNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, upsertPushedEpicNotice, arg.Epic, arg.Time)
-	return err
-}
-
-const upsertPushedNotice = `-- name: UpsertPushedNotice :exec
-INSERT INTO pushed_notices (host, pane, session, time) VALUES (?, ?, ?, ?)
-ON CONFLICT (host, pane, session) DO UPDATE SET time = excluded.time
-`
-
-type UpsertPushedNoticeParams struct {
-	Host    string
-	Pane    string
-	Session string
-	Time    int64
-}
-
-func (q *Queries) UpsertPushedNotice(ctx context.Context, arg UpsertPushedNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, upsertPushedNotice,
-		arg.Host,
-		arg.Pane,
-		arg.Session,
-		arg.Time,
+		arg.AlertID,
 	)
 	return err
 }
