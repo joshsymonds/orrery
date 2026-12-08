@@ -38,10 +38,10 @@ func TestReadoptCheckRestoresPlanCheckOfRunningTurnStep(t *testing.T) {
 		t.Fatal("ReadoptCheck of the running turn's step = nil, want the plan check")
 	}
 	want := []string{`tasks[0] "Build it" requirements[0]: not a Requirement of the epic`}
-	if got := check(json.RawMessage(unknownRequirementPlan)); !reflect.DeepEqual(got, want) {
+	if got := check(t.Context(), json.RawMessage(unknownRequirementPlan)); !reflect.DeepEqual(got, want) {
 		t.Errorf("check of a plan naming R9 = %q, want %q", got, want)
 	}
-	if got := check(json.RawMessage(validPlan)); got != nil {
+	if got := check(t.Context(), json.RawMessage(validPlan)); got != nil {
 		t.Errorf("check of a valid plan = %q, want none", got)
 	}
 }
@@ -60,7 +60,7 @@ func TestReadoptCheckRefusesUnknownGate(t *testing.T) {
 		t.Fatal("ReadoptCheck of the running turn's step = nil, want the plan check")
 	}
 	want := []string{`tasks[0] "Build it" gate: resolve gate: unknown gate: "missing"`}
-	if got := check(json.RawMessage(unknownGatePlan)); !reflect.DeepEqual(got, want) {
+	if got := check(t.Context(), json.RawMessage(unknownGatePlan)); !reflect.DeepEqual(got, want) {
 		t.Errorf("check of a plan naming gate missing = %q, want %q", got, want)
 	}
 }

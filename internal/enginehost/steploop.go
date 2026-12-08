@@ -167,7 +167,7 @@ type stepRunConfig struct {
 	newTimer    func(time.Duration) (<-chan time.Time, func() bool)
 	agentGate   *gates.Gate
 	checks      stepTestRuns
-	returnCheck func(value json.RawMessage) []string
+	returnCheck func(ctx context.Context, value json.RawMessage) []string
 	unjudged    bool
 	judgeBar    func(ctx context.Context) ([]string, error)
 	// escalation is asked at each monitor call for the escalation the step's watch offers and the rulings it shows the
@@ -233,7 +233,7 @@ type stepRunConfig struct {
 // stepHostState is what a re-adopted step's run rebuilds from its host: its named gate's grant and its return check.
 type stepHostState struct {
 	grant       grants.Request
-	returnCheck func(value json.RawMessage) []string
+	returnCheck func(ctx context.Context, value json.RawMessage) []string
 }
 
 // stepRestore is the state a re-adopted step resumes from: its row as the store holds it, and the turn end its session
@@ -985,7 +985,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		}
 	}
 	if schemaErr == nil {
-		checks, verdict, value = r.valueChecks(round, value, checks)
+		checks, verdict, value = r.valueChecks(ctx, round, value, checks)
 	}
 	ret := store.StepReturn{ID: r.id, Result: string(value), Checks: checks, Lines: lines}
 	if err := r.commitReturn(ctx, round, ret); err != nil {
@@ -1085,7 +1085,7 @@ func stepLoopCheckoutFailure(checks []store.StepCheck) (store.StepCheck, bool) {
 // valueChecks appends the checks a schema-valid return of round runs on its value to checks: an agent gate step's
 // assertions, whose verdict it returns, and a step's return check. It returns the value the step keeps: an agent gate's
 // with each result's assertion and kind filled in from the gate (see assertionsCheck), and any other step's as given.
-func (r *stepRun) valueChecks(round int, value json.RawMessage,
+func (r *stepRun) valueChecks(ctx context.Context, round int, value json.RawMessage,
 	checks []store.StepCheck) ([]store.StepCheck, verdictReturn, json.RawMessage) {
 	var verdict verdictReturn
 	if r.agentGate != nil {
@@ -1094,7 +1094,7 @@ func (r *stepRun) valueChecks(round int, value json.RawMessage,
 		checks = append(checks, check)
 	}
 	if r.returnCheck != nil {
-		checks = append(checks, stepLoopReturnRecord(round, r.returnCheck(value)))
+		checks = append(checks, stepLoopReturnRecord(round, r.returnCheck(ctx, value)))
 	}
 	return checks, verdict, value
 }

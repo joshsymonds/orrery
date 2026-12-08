@@ -148,7 +148,7 @@ func checkVerifierStartFields(t *testing.T, start enginehost.StepStart, reposito
 	if start.ReturnCheck == nil {
 		t.Fatal("ReturnCheck = nil, want VerifierCheck")
 	}
-	if got := start.ReturnCheck(json.RawMessage(`{"status":"done","results":[]}`)); len(got) == 0 {
+	if got := start.ReturnCheck(t.Context(), json.RawMessage(`{"status":"done","results":[]}`)); len(got) == 0 {
 		t.Error("ReturnCheck on no results = none, want a failure line")
 	}
 }
@@ -193,8 +193,8 @@ func TestVerifierStartEpicSubjectNamesEpicAndEveryRequirement(t *testing.T) {
 func TestVerifierCheckAcceptsExactlyOneResult(t *testing.T) {
 	t.Parallel()
 	value := json.RawMessage(`{"status":"done","results":[{"id":"F7","evidence":"brief.go:42","result":"confirmed"}]}`)
-	if got := VerifierCheck(value); got != nil {
-		t.Fatalf("VerifierCheck(one result) = %q, want nil", got)
+	if got := VerifierCheck(t.Context(), value); got != nil {
+		t.Fatalf("VerifierCheck(t.Context(), one result) = %q, want nil", got)
 	}
 }
 
@@ -217,7 +217,7 @@ func TestVerifierCheckRefusesAnyCountOtherThanOne(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := VerifierCheck(json.RawMessage(tt.value))
+			got := VerifierCheck(t.Context(), json.RawMessage(tt.value))
 			if len(got) != 1 || got[0] != tt.want {
 				t.Fatalf("VerifierCheck = %q, want [%q]", got, tt.want)
 			}
@@ -227,9 +227,9 @@ func TestVerifierCheckRefusesAnyCountOtherThanOne(t *testing.T) {
 
 func TestVerifierCheckNamesAValueThatDoesNotParse(t *testing.T) {
 	t.Parallel()
-	got := VerifierCheck(json.RawMessage(`{"status":"done","results":[`))
+	got := VerifierCheck(t.Context(), json.RawMessage(`{"status":"done","results":[`))
 	if len(got) != 1 || !strings.Contains(got[0], "unexpected end of JSON input") {
-		t.Fatalf("VerifierCheck(unparsable) = %q, want one line naming the parse error", got)
+		t.Fatalf("VerifierCheck(t.Context(), unparsable) = %q, want one line naming the parse error", got)
 	}
 }
 

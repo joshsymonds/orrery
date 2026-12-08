@@ -144,7 +144,7 @@ type StepStart struct {
 	Arrived     string // the orrery name of the host the start call arrived as, or "" when it arrived as none
 	AgentGate   *gates.Gate
 	CommandGate *gates.Gate
-	ReturnCheck func(value json.RawMessage) []string
+	ReturnCheck func(ctx context.Context, value json.RawMessage) []string
 	Unjudged    bool
 	TriageGate  bool
 	Carry       []string
@@ -267,7 +267,7 @@ type StepsConfig struct {
 	NewTimer     func(time.Duration) (<-chan time.Time, func() bool)
 	GateStateDir string
 	GateScope    string
-	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
+	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error)
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	JudgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	Escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
@@ -319,7 +319,7 @@ type Steps struct {
 	newTimer     func(time.Duration) (<-chan time.Time, func() bool)
 	gateStateDir string
 	gateScope    string
-	readoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
+	readoptCheck func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error)
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)

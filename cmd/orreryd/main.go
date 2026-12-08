@@ -1631,11 +1631,11 @@ func readoptCheck(
 	resolve planner.Resolver,
 	hosts hostexec.Hosts,
 	getenv func(string) string,
-) func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 	plan := planner.ReadoptCheck(st, resolve)
 	integrate := interpret.ReadoptCheck(st, hosts, getenv)
 	verify := build.ReadoptCheck(st, hosts)
-	return func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		check, err := plan(ctx, row)
 		if err != nil || check != nil {
 			return check, err
