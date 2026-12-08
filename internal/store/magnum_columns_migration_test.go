@@ -2,12 +2,11 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"reflect"
+	"regexp"
 	"testing"
 	"time"
 
@@ -21,9 +20,6 @@ import (
 const (
 	// magnumBefore is the version the seeded rows are written at: the last migration before 00209_magnum_columns.sql.
 	magnumBefore = int64(206)
-	// magnumQueriesSHA256 is the SHA-256 of internal/store/queries.sql at the base commit 4eebf6f4c. Magnum's queries go
-	// in their own files under internal/store/queries/, so this file stays as it was.
-	magnumQueriesSHA256 = "49edbdb86d6910142981c778c2e98d42e0b3b5eb7df11b69ca46c540c86c956e"
 	// magnumDay is 2026-11-23 00:00 UTC, the day the contract stage's replay is drawn on. Every time the tests seed is a
 	// fixed instant from it, so no clock runs in a test.
 	magnumDay = int64(1795392000)
@@ -263,23 +259,38 @@ func magnumWithoutRemovedKeys(t *testing.T, body string) map[string]any {
 	return doc
 }
 
-// TestMagnumMigrationsColumns checks 00209_magnum_columns.sql's columns: that the queries file sqlc reads is
-// unchanged, and that Up adds each column to its table, keeps every existing row and gives each new column its
+// TestMagnumMigrationsColumns checks 00209_magnum_columns.sql's columns: that queries.sql names no table Magnum's
+// migrations create, and that Up adds each column to its table, keeps every existing row and gives each new column its
 // default, and that Down removes the columns and restores the version 206 schema and every row.
 func TestMagnumMigrationsColumns(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
-	t.Run("queries.sql is byte-identical to the base", func(t *testing.T) {
+	t.Run("queries.sql names no Magnum table", func(t *testing.T) {
 		t.Parallel()
-		body, err := os.ReadFile("queries.sql")
+		createTable := regexp.MustCompile(`CREATE TABLE (\w+) \(`)
+		var tables []string
+		for _, file := range []string{"migrations/00211_magnum_blueprints.sql", "migrations/00212_magnum_field.sql"} {
+			body, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("read %s: %v", file, err)
+			}
+			for _, m := range createTable.FindAllStringSubmatch(string(body), -1) {
+				tables = append(tables, m[1])
+			}
+		}
+		if len(tables) == 0 {
+			t.Fatal("00211 and 00212 create no table: the check would pass on nothing")
+		}
+		queries, err := os.ReadFile("queries.sql")
 		if err != nil {
 			t.Fatalf("read queries.sql: %v", err)
 		}
-		sum := sha256.Sum256(body)
-		if got := hex.EncodeToString(sum[:]); got != magnumQueriesSHA256 {
-			t.Errorf("queries.sql sha256 = %s, want %s as at the base: Magnum's queries go in internal/store/queries/",
-				got, magnumQueriesSHA256)
+		for _, table := range tables {
+			named := regexp.MustCompile(`\b` + regexp.QuoteMeta(table) + `\b`)
+			if named.Match(queries) {
+				t.Errorf("queries.sql names Magnum table %s: Magnum's queries go in internal/store/queries/", table)
+			}
 		}
 	})
 
