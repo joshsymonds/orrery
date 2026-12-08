@@ -6,16 +6,12 @@ package clock
 
 import (
 	"context"
-	"errors"
 	"time"
 )
 
 // Env is the environment variable that names the file of a driven clock. A process whose environment sets it to a
 // path reads that file's clock; a process whose environment leaves it unset or empty reads the wall clock.
 const Env = "ORRERY_CLOCK"
-
-// errNotImplemented is what the stub bodies of this package return until they are written.
-var errNotImplemented = errors.New("clock: not implemented")
 
 // Clock supplies the time and the timers a process measures and waits on. Now and After are the methods of
 // rpcretry.Clock, so a Clock satisfies it. AfterFunc has the signature of the AfterFunc seam of grants.Config, so a
@@ -54,15 +50,28 @@ func (System) AfterFunc(d time.Duration, f func()) (stop func() bool) {
 // OpenDriven, and an error from that open is returned as it is. No wait on the driven clock ends on the real clock.
 //
 //nolint:ireturn // the clock is a System or a *Driven, and a process reads time only through Clock
-func FromEnv(_ func(string) string) (Clock, error) {
-	return nil, errNotImplemented
+func FromEnv(getenv func(string) string) (Clock, error) {
+	path := getenv(Env)
+	if path == "" {
+		return System{}, nil
+	}
+	d, err := OpenDriven(path)
+	if err != nil {
+		return nil, err
+	}
+	return d, nil
 }
 
 // WithTimeout returns a context that ends once d has passed on c, or once ctx ends, whichever comes first, and the
 // cancel function that ends it at once. When d has passed, the context is canceled with context.DeadlineExceeded as
 // its cause. The cancel function ends the context at once and releases the wait on c.
-func WithTimeout(ctx context.Context, _ Clock, _ time.Duration) (context.Context, context.CancelFunc) {
+func WithTimeout(ctx context.Context, c Clock, d time.Duration) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	cancel(errNotImplemented)
-	return ctx, func() {}
+	stop := c.AfterFunc(d, func() { cancel(context.DeadlineExceeded) })
+	// A context that ends for any other reason, such as its parent's end, releases the wait too.
+	context.AfterFunc(ctx, func() { stop() })
+	return ctx, func() {
+		stop()
+		cancel(context.Canceled)
+	}
 }

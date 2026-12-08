@@ -2,77 +2,374 @@ package clock
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/joshsymonds/orrery/internal/inotify"
+)
+
+// The driven clock is a directory the Driver owns. In it, the file named clockName holds the clock's time in unix
+// nanoseconds. Each wait a process arms is a file named waitPrefix followed by a random id, which holds the wait's
+// length in nanoseconds, so a Driver sees every armed wait. Every file is written whole under a temporary name and
+// renamed into place, so a reader sees the old file or the new one, never a part of either, and each rename is an
+// event on the directory that a process watches with inotify.
+const (
+	clockName  = "clock"
+	waitPrefix = "wait-"
+	tempPrefix = "tmp-*"
 )
 
 // Driven is a process's view of a driven clock: the time in a file that a Driver holds and advances. A Driven is a
 // Clock. No wait on a driven clock ends on the real clock: time moves only when the Driver advances it, so After and
 // AfterFunc fire only once the Driver has advanced the clock past their delay, and Now reads the Driver's time.
-type Driven struct{}
+//
+// Each Driven watches the clock's directory, and a change to the clock file ends the waits it has armed whose
+// deadlines have passed, in deadline order. Two processes end their waits independently, so no order holds between
+// them. Now, After and AfterFunc panic when the clock file cannot be read, since a process whose clock has gone has
+// no time to report.
+type Driven struct {
+	path string
+	dir  string
+	ino  *inotify.Inotify
+
+	readerDone chan struct{}
+
+	mu     sync.Mutex
+	closed bool
+	waits  []*wait
+}
+
+// wait is one armed wait of a Driven: the clock time it ends at, what it does when it ends, and whether it has ended
+// or been stopped.
+type wait struct {
+	deadline int64
+	fire     func(now time.Time)
+	done     bool
+}
 
 // OpenDriven opens the driven clock in the file at path, which NewDriver made, so that the process reads and waits on
-// it. Close ends the process's hold on the clock.
-func OpenDriven(_ string) (*Driven, error) {
-	return nil, errNotImplemented
+// it. Close ends the process's hold on the clock. It fails when the file cannot be read.
+func OpenDriven(path string) (*Driven, error) {
+	if _, err := readClock(path); err != nil {
+		return nil, fmt.Errorf("open driven clock %s: %w", path, err)
+	}
+	dir := filepath.Dir(path)
+	ino, err := inotify.New()
+	if err != nil {
+		return nil, fmt.Errorf("open driven clock %s: %w", path, err)
+	}
+	if _, err := ino.Add(dir, unix.IN_MOVED_TO); err != nil {
+		return nil, errors.Join(fmt.Errorf("open driven clock %s: %w", path, err), ino.Close())
+	}
+	d := &Driven{path: path, dir: dir, ino: ino, readerDone: make(chan struct{})}
+	go d.run()
+	return d, nil
 }
 
 // Now returns the time the driven clock holds.
-func (*Driven) Now() time.Time {
-	return time.Time{}
+func (d *Driven) Now() time.Time {
+	return time.Unix(0, mustReadClock(d.path))
 }
 
 // After returns a channel that receives once the Driver has advanced the clock d past the time of the call. Arming
 // the wait is what Driver.AwaitWait sees.
-func (*Driven) After(time.Duration) <-chan time.Time {
-	return nil
+func (d *Driven) After(delay time.Duration) <-chan time.Time {
+	ch := make(chan time.Time, 1)
+	d.arm(delay, func(now time.Time) { ch <- now })
+	return ch
 }
 
 // AfterFunc arranges for f to run in its own goroutine once the Driver has advanced the clock d past the time of the
 // call. Arming the wait is what Driver.AwaitWait sees. stop ends the arming as Clock's AfterFunc says.
-func (*Driven) AfterFunc(time.Duration, func()) (stop func() bool) {
-	return func() bool { return false }
+func (d *Driven) AfterFunc(delay time.Duration, f func()) (stop func() bool) {
+	w := d.arm(delay, func(time.Time) { go f() })
+	return func() bool { return d.stop(w) }
 }
 
 // Close ends the process's hold on the driven clock. It does not remove the file, which the Driver's directory owns.
-func (*Driven) Close() error {
-	return errNotImplemented
+// A wait still armed when Close runs never ends in this process.
+func (d *Driven) Close() error {
+	d.mu.Lock()
+	d.closed = true
+	d.mu.Unlock()
+	err := d.ino.Close()
+	<-d.readerDone
+	if err != nil {
+		return fmt.Errorf("close driven clock %s: %w", d.path, err)
+	}
+	return nil
+}
+
+// run ends the waits whose deadlines have passed each time the directory changes, until Close ends the watch. Every
+// change is read the same way, including an overflow of the watch's queue, which says only that some change was lost.
+func (d *Driven) run() {
+	defer close(d.readerDone)
+	for {
+		if _, err := d.ino.Read(); err != nil {
+			d.mu.Lock()
+			closed := d.closed
+			d.mu.Unlock()
+			if closed {
+				return
+			}
+			panic(fmt.Sprintf("clock: watch %s: %v", d.dir, err))
+		}
+		d.mu.Lock()
+		d.fireLocked(mustReadClock(d.path))
+		d.mu.Unlock()
+	}
+}
+
+// arm records a wait of length delay where the Driver sees it, and adds it to the waits of this process. It ends at
+// once when its deadline has already passed.
+func (d *Driven) arm(delay time.Duration, fire func(time.Time)) *wait {
+	if err := publish(d.dir, waitPrefix+newID(), strconv.FormatInt(int64(delay), 10)+"\n"); err != nil {
+		panic(fmt.Sprintf("clock: record wait: %v", err))
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		panic("clock: wait armed on a closed driven clock")
+	}
+	now := mustReadClock(d.path)
+	w := &wait{deadline: now + int64(delay), fire: fire}
+	d.waits = append(d.waits, w)
+	d.fireLocked(now)
+	return w
+}
+
+// stop ends the arming of w. It reports true when w had not ended and is now stopped, and false when w has ended, or
+// when the clock has already reached its deadline, so that it ends whether or not its stop was asked for.
+func (d *Driven) stop(w *wait) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if w.done || mustReadClock(d.path) >= w.deadline {
+		return false
+	}
+	w.done = true
+	for i, other := range d.waits {
+		if other == w {
+			d.waits = append(d.waits[:i], d.waits[i+1:]...)
+			break
+		}
+	}
+	return true
+}
+
+// fireLocked ends each armed wait whose deadline is at or before now, in deadline order. The caller holds d.mu.
+func (d *Driven) fireLocked(now int64) {
+	sort.SliceStable(d.waits, func(i, j int) bool { return d.waits[i].deadline < d.waits[j].deadline })
+	var due []*wait
+	kept := d.waits[:0]
+	for _, w := range d.waits {
+		if w.deadline <= now {
+			due = append(due, w)
+		} else {
+			kept = append(kept, w)
+		}
+	}
+	d.waits = kept
+	for _, w := range due {
+		w.done = true
+		w.fire(time.Unix(0, now))
+	}
 }
 
 // Driver is the test's side of a driven clock. It holds the time that the processes reading the clock see, advances
 // it, and waits for processes to arm waits on it. Nothing on the clock ends on the real clock: time moves only through
 // Advance. Make a Driver with NewDriver, and set Env in the environment of each process that reads the clock.
-type Driver struct{}
+type Driver struct {
+	dir  string
+	path string
+
+	mu  sync.Mutex
+	now int64
+}
 
 // NewDriver makes a driven clock in a file in dir, with start as its time, and returns the Driver that holds it. The
 // caller owns dir and removes it when the test ends.
-func NewDriver(_ string, _ time.Time) (*Driver, error) {
-	return nil, errNotImplemented
+func NewDriver(dir string, start time.Time) (*Driver, error) {
+	d := &Driver{dir: dir, path: filepath.Join(dir, clockName), now: start.UnixNano()}
+	if err := publish(dir, clockName, formatClock(d.now)); err != nil {
+		return nil, fmt.Errorf("make driven clock: %w", err)
+	}
+	return d, nil
 }
 
 // Path returns the file that holds the driven clock. OpenDriven opens that file, and Env names it.
-func (*Driver) Path() string {
-	return ""
+func (d *Driver) Path() string {
+	return d.path
 }
 
 // Env returns the environment entry "ORRERY_CLOCK=<path>" that points a process at the driven clock.
-func (*Driver) Env() string {
-	return ""
+func (d *Driver) Env() string {
+	return Env + "=" + d.path
 }
 
 // Now returns the time the driven clock holds.
-func (*Driver) Now() time.Time {
-	return time.Time{}
+func (d *Driver) Now() time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return time.Unix(0, d.now)
 }
 
-// Advance moves the driven clock forward by d, and ends each wait on it whose delay has passed. It returns an error
-// when d is negative or the clock's file cannot be written.
-func (*Driver) Advance(time.Duration) error {
-	return errNotImplemented
+// Advance moves the driven clock forward by delta, and ends each wait on it whose delay has passed. It returns an error
+// when delta is negative or the clock's file cannot be written, and then the clock does not move.
+func (d *Driver) Advance(delta time.Duration) error {
+	if delta < 0 {
+		return fmt.Errorf("advance driven clock by %v: negative", delta)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := d.now + int64(delta)
+	if err := publish(d.dir, clockName, formatClock(next)); err != nil {
+		return fmt.Errorf("advance driven clock: %w", err)
+	}
+	d.now = next
+	return nil
 }
 
-// AwaitWait returns once some process waiting on the clock has armed a wait of at least atLeast, and returns that
-// wait's length. A wait armed before the call counts. It is the signal a test waits on instead of sleeping. It returns
-// ctx's error if ctx ends before such a wait is armed.
-func (*Driver) AwaitWait(context.Context, time.Duration) (time.Duration, error) {
-	return 0, errNotImplemented
+// AwaitWait returns once some process waiting on the clock has armed a wait of at least atLeast, and returns the length
+// of the shortest such wait. A wait armed before the call counts. It is the signal a test waits on instead of sleeping.
+// It returns ctx's error if ctx ends before such a wait is armed.
+func (d *Driver) AwaitWait(ctx context.Context, atLeast time.Duration) (length time.Duration, err error) {
+	ino, err := inotify.New()
+	if err != nil {
+		return 0, fmt.Errorf("await wait: %w", err)
+	}
+	defer func() {
+		if closeErr := ino.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
+	// The watch is added before the first scan, so no wait armed after the scan goes unseen.
+	if _, err := ino.Add(d.dir, unix.IN_MOVED_TO); err != nil {
+		return 0, fmt.Errorf("await wait: %w", err)
+	}
+	return d.awaitWait(ctx, ino, atLeast)
+}
+
+// awaitWait scans for the wait, then reads ino for the next change of the directory, until the wait is found or ctx
+// ends.
+func (d *Driver) awaitWait(ctx context.Context, ino *inotify.Inotify, atLeast time.Duration) (time.Duration, error) {
+	for {
+		length, found, err := d.shortestWait(atLeast)
+		if err != nil || found {
+			return length, err
+		}
+		changed := make(chan error, 1)
+		go func() {
+			_, err := ino.Read()
+			changed <- err
+		}()
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case err := <-changed:
+			if err != nil {
+				return 0, fmt.Errorf("await wait: %w", err)
+			}
+		}
+	}
+}
+
+// shortestWait returns the length of the shortest armed wait of at least atLeast, and whether there is one.
+func (d *Driver) shortestWait(atLeast time.Duration) (time.Duration, bool, error) {
+	entries, err := os.ReadDir(d.dir)
+	if err != nil {
+		return 0, false, fmt.Errorf("await wait: %w", err)
+	}
+	var shortest time.Duration
+	found := false
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), waitPrefix) {
+			continue
+		}
+		length, err := readWait(filepath.Join(d.dir, entry.Name()))
+		if err != nil {
+			return 0, false, err
+		}
+		if length >= atLeast && (!found || length < shortest) {
+			shortest = length
+			found = true
+		}
+	}
+	return shortest, found, nil
+}
+
+// readWait returns the length a wait record holds.
+func readWait(path string) (time.Duration, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, fmt.Errorf("await wait: %w", err)
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("await wait: wait record %s: %w", path, err)
+	}
+	return time.Duration(n), nil
+}
+
+// readClock returns the time the clock file at path holds, in unix nanoseconds.
+func readClock(path string) (int64, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, fmt.Errorf("read driven clock: %w", err)
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("read driven clock %s: %w", path, err)
+	}
+	return n, nil
+}
+
+// mustReadClock is readClock for the places that have no error to return: a clock that cannot be read has no time.
+func mustReadClock(path string) int64 {
+	n, err := readClock(path)
+	if err != nil {
+		panic(fmt.Sprintf("clock: %v", err))
+	}
+	return n
+}
+
+// formatClock is the content of a clock file that holds the unix nanosecond n.
+func formatClock(n int64) string {
+	return strconv.FormatInt(n, 10) + "\n"
+}
+
+// newID returns a random id that no other file in a driven clock's directory has.
+func newID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(fmt.Sprintf("clock: random id: %v", err))
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// publish writes content to a new file in dir and renames it to name, so that name appears whole or not at all.
+func publish(dir, name, content string) error {
+	f, err := os.CreateTemp(dir, tempPrefix)
+	if err != nil {
+		return fmt.Errorf("publish %s: %w", name, err)
+	}
+	_, writeErr := f.WriteString(content)
+	closeErr := f.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return errors.Join(fmt.Errorf("publish %s: %w", name, err), os.Remove(f.Name()))
+	}
+	if err := os.Rename(f.Name(), filepath.Join(dir, name)); err != nil {
+		return errors.Join(fmt.Errorf("publish %s: %w", name, err), os.Remove(f.Name()))
+	}
+	return nil
 }
