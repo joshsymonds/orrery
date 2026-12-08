@@ -103,7 +103,7 @@ func checkClientMessage(
 		return ClientMessage{}, false, ErrClientMessageTaken
 	}
 	if !errors.Is(seqErr, sql.ErrNoRows) {
-		return ClientMessage{}, false, fmt.Errorf("read sequence %d of %s: %w", message.DeviceSeq, message.Device, seqErr)
+		return ClientMessage{}, false, fmt.Errorf("read seq %d of %s: %w", message.DeviceSeq, message.Device, seqErr)
 	}
 	return ClientMessage{}, false, nil
 }
@@ -116,9 +116,20 @@ func insertClientMessageParams(message ClientMessage) sqlcgen.InsertClientMessag
 		work = message.Work
 	}
 	return sqlcgen.InsertClientMessageParams{
-		ID: message.ID, Device: message.Device, DeviceSeq: message.DeviceSeq, Kind: message.Kind, Target: message.Target,
-		Body: message.Body, Received: message.Received, State: message.State, StateAt: message.StateAt,
-		Code: message.Code, Reason: message.Reason, Work: work, Queued: boolInt(message.Queued), Told: boolInt(message.Told),
+		ID:        message.ID,
+		Device:    message.Device,
+		DeviceSeq: message.DeviceSeq,
+		Kind:      message.Kind,
+		Target:    message.Target,
+		Body:      message.Body,
+		Received:  message.Received,
+		State:     message.State,
+		StateAt:   message.StateAt,
+		Code:      message.Code,
+		Reason:    message.Reason,
+		Work:      work,
+		Queued:    boolInt(message.Queued),
+		Told:      boolInt(message.Told),
 	}
 }
 

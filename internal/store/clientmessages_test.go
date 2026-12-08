@@ -230,7 +230,7 @@ func TestClientMessageStore(t *testing.T) {
 		}
 	})
 
-	t.Run("a change of state is written with its told mark cleared, and telling the device sets it", func(t *testing.T) {
+	t.Run("a change of state clears told, and telling the device sets it", func(t *testing.T) {
 		t.Parallel()
 		s, raw := openClientMessageStore(ctx, t)
 		writes := countClientMessageWrites(t, raw)
