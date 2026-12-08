@@ -6,7 +6,14 @@
 
 import { create } from "@bufbuild/protobuf";
 
-import { type InAppNotice, InAppNoticeSchema, type ListedNotice, ListedNoticeSchema } from "../gen/orrery/v1/notice_pb";
+import { type Alert, AlertSchema } from "../gen/orrery/v1/inbox_pb";
+import {
+  type InAppNotice,
+  InAppNoticeSchema,
+  type ListedNotice,
+  ListedNoticeSchema,
+  type NoticeKey,
+} from "../gen/orrery/v1/notice_pb";
 import { at } from "./clock";
 
 // noticeHistory is the notice history Notices.List answers with, newest first. tidepool's conversation and rota-export
@@ -87,5 +94,38 @@ export const noticeStack: readonly InAppNotice[] = noticeHistory.slice(0, 5).map
     title: notice.title,
     body: notice.body,
     block: notice.block,
+  }),
+);
+
+// alertKey names a notice's key as internal/alertinbox names an alert's: 'session:<id>', 'epic:<id>' or 'alert:<name>'. A
+// key that names none of those is a notice the fixtures do not turn into alerts, so it fails.
+function alertKey(key: NoticeKey | undefined): string {
+  if (key?.session) {
+    return `session:${key.session}`;
+  }
+  if (key?.epic) {
+    return `epic:${key.epic}`;
+  }
+  if (key?.alert) {
+    return `alert:${key.alert}`;
+  }
+  throw new Error("fixtures: notice key is not a session, epic or alert key");
+}
+
+// inboxAlerts are the alerts the inbox serves, oldest first: one alert for each row of noticeHistory, made from the row. An
+// alert whose row is read is seen, so its seen time is the row's own time, the only time the history holds for it. Take
+// sends it cleared as seen, and List leaves it out, as an alert no device has seen is left open.
+export const inboxAlerts: readonly Alert[] = [...noticeHistory].reverse().map((notice, index) =>
+  create(AlertSchema, {
+    id: `n-fixture-${index + 1}`,
+    key: alertKey(notice.key),
+    state: notice.state,
+    title: notice.title,
+    body: notice.body,
+    block: notice.block?.kind ?? "",
+    message: notice.message,
+    time: notice.time,
+    quiet: false,
+    seen: notice.read ? notice.time : 0n,
   }),
 );

@@ -20,6 +20,7 @@ import {
   EpicsRetryResponseSchema,
   EpicsStopResponseSchema,
 } from "../gen/orrery/v1/epics_pb";
+import { InboxAckResponseSchema } from "../gen/orrery/v1/inbox_pb";
 import { NoticesReadAllResponseSchema, NoticesSeenResponseSchema, NoticesWatchResponseSchema } from "../gen/orrery/v1/notice_pb";
 import {
   AskResponseSchema,
@@ -632,6 +633,65 @@ test("FixtureTransport absorbs Notices.Seen and Notices.ReadAll: each answers an
   const readAll = await fixture.clients.notices.readAll({});
   assert.deepEqual(toJson(NoticesReadAllResponseSchema, readAll), {}, "ReadAll answers an empty message");
   assert.deepEqual([...fixture.unserved], [], "the writes are not recorded as unserved");
+});
+
+test("FixtureInbox: List answers the open alerts", async () => {
+  const fixture = createFixtureTransport();
+  const list = await fixture.clients.inbox.list({});
+  assert.deepEqual(
+    list.alerts.map((alert) => [alert.id, alert.key, alert.title, alert.block, alert.time, alert.seen]),
+    [
+      ["n-fixture-6", "epic:lighthouse/rota-export", "lighthouse/rota-export", "question", at("@14:39"), 0n],
+      ["n-fixture-7", "session:sess-beacon-12", "tidepool · session sess-bea", "", at("@14:41"), 0n],
+    ],
+    "the two notices the history leaves unread are the open alerts, oldest first",
+  );
+  assert.deepEqual([...fixture.unserved], [], "the list is not recorded as unserved");
+});
+
+test("FixtureInbox: Take sends the alerts and the clears in seq order and stays open", async () => {
+  const fixture = createFixtureTransport();
+  const stream = new AbortController();
+  const items = fixture.clients.inbox.take({ after: 4n }, { signal: stream.signal })[Symbol.asyncIterator]();
+  const sent: [bigint, string, string, string][] = [];
+  for (let index = 0; index < 12; index++) {
+    const next = await items.next();
+    assert.ok(!next.done, `item ${index + 1} is sent`);
+    const { seq, item } = next.value;
+    const id = item.case === "alert" || item.case === "cleared" ? item.value.id : "";
+    const reason = item.case === "cleared" ? item.value.reason : "";
+    sent.push([seq, item.case ?? "", id, reason]);
+  }
+  assert.deepEqual(
+    sent,
+    [
+      [5n, "alert", "n-fixture-1", ""],
+      [6n, "alert", "n-fixture-2", ""],
+      [7n, "alert", "n-fixture-3", ""],
+      [8n, "alert", "n-fixture-4", ""],
+      [9n, "alert", "n-fixture-5", ""],
+      [10n, "alert", "n-fixture-6", ""],
+      [11n, "alert", "n-fixture-7", ""],
+      [12n, "cleared", "n-fixture-1", "seen"],
+      [13n, "cleared", "n-fixture-2", "seen"],
+      [14n, "cleared", "n-fixture-3", "seen"],
+      [15n, "cleared", "n-fixture-4", "seen"],
+      [16n, "cleared", "n-fixture-5", "seen"],
+    ],
+    "the seven alerts come first, then the five read ones cleared as seen, numbered from the request's after",
+  );
+  const next = items.next();
+  assert.equal(await Promise.race([next.then(() => "sent"), turn().then(() => "held")]), "held", "the stream sends nothing more");
+  stream.abort();
+  assert.equal(await next.then(() => "ended", () => "aborted"), "aborted", "the abort ends the wait");
+  assert.deepEqual([...fixture.unserved], [], "the take is not recorded as unserved");
+});
+
+test("FixtureInbox: Ack is absorbed and records no refusal", async () => {
+  const fixture = createFixtureTransport();
+  const ack = await fixture.clients.inbox.ack({ through: 7n });
+  assert.deepEqual(toJson(InboxAckResponseSchema, ack), {}, "Ack answers an empty message");
+  assert.deepEqual([...fixture.unserved], [], "the ack is not recorded as unserved");
 });
 
 test("FixtureTransport: app/inbox draws the inbox rows, with the fixture's proposed contract on its epic", (t) => {
