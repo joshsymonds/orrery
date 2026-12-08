@@ -40,7 +40,13 @@ func (r *Runner) startAfterRelease(ctx context.Context, epic store.EpicRow, act 
 
 // failAfterRelease records the after-release check act names as failed at its attempt, with the reason its evidence run was
 // refused. The release stops on it at its next decision, as a check whose run did not hold does.
-func (r *Runner) failAfterRelease(ctx context.Context, epic store.EpicRow, act Action, at time.Time, cause error) error {
+func (r *Runner) failAfterRelease(
+	ctx context.Context,
+	epic store.EpicRow,
+	act Action,
+	at time.Time,
+	cause error,
+) error {
 	run, err := afterReleaseRun(act, at)
 	if err != nil {
 		return err

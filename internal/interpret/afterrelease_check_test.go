@@ -39,18 +39,23 @@ func newCheckWorld(t *testing.T, marked bool) replanWorld {
 	if err := w.s.StartNodes(t.Context(), runEpic, []store.NodeRun{plan}, nil, runClock()); err != nil {
 		t.Fatalf("StartNodes: %v", err)
 	}
-	if err := w.s.EndNodes(t.Context(), runEpic, []store.NodeEnd{{Path: "plan", Outcome: "complete"}}, runClock()); err != nil {
+	if err := w.s.EndNodes(
+		t.Context(),
+		runEpic,
+		[]store.NodeEnd{{Path: "plan", Outcome: "complete"}},
+		runClock(),
+	); err != nil {
 		t.Fatalf("EndNodes: %v", err)
 	}
 	return replanWorld{conflictWorld: conflictWorld{releaseWorld: w, tip: tip}, planner: plans}
 }
 
-// afterReleaseCheckID returns the id of the after-release check of requirement at the release run's current attempt, as
+// afterReleaseCheckID returns the id of the after-release check of R1 at the release run's current attempt, as
 // the executor derives it.
-func (w replanWorld) afterReleaseCheckID(requirement string) string {
+func (w replanWorld) afterReleaseCheckID() string {
 	w.t.Helper()
 	run := runAt(w.t, w.s, releaseNodePath)
-	return store.NodeWorkID(run.ID, run.Attempt, "after release "+requirement)
+	return store.NodeWorkID(run.ID, run.Attempt, "after release R1")
 }
 
 // judgeReleased ends the release judge as its step does, which holds the release and leaves nothing uncovered, and passes.
@@ -94,7 +99,7 @@ func TestAfterReleaseCheckHoldsEndsReleased(t *testing.T) {
 	w := newCheckWorld(t, true)
 	candidate := w.judgeReleasedWithCheck()
 
-	checkID := w.afterReleaseCheckID("R1")
+	checkID := w.afterReleaseCheckID()
 	flow := w.flowOf(runEpic)
 	if flow.Epic.Phase != store.PhaseReleasing {
 		t.Fatalf("epic phase = %q, want releasing while its check runs", flow.Epic.Phase)
@@ -133,7 +138,7 @@ func TestAfterReleaseCheckFailsStops(t *testing.T) {
 	w.judgeReleasedWithCheck()
 
 	const finding = "R1 is not in the tag"
-	w.endCheckRun(w.afterReleaseCheckID("R1"), store.EvidenceVerdict{
+	w.endCheckRun(w.afterReleaseCheckID(), store.EvidenceVerdict{
 		Verdict: evidence.VerdictFails, Reason: finding, Passed: false, At: runClock(),
 	})
 	w.pass()
@@ -154,7 +159,7 @@ func TestAfterReleaseCheckRunsAgainAfterFix(t *testing.T) {
 	t.Parallel()
 	w := newCheckWorld(t, true)
 	w.judgeReleasedWithCheck()
-	first := w.afterReleaseCheckID("R1")
+	first := w.afterReleaseCheckID()
 	w.endCheckRun(first, store.EvidenceVerdict{
 		Verdict: evidence.VerdictFails, Reason: "R1 is not in the tag", Passed: false, At: runClock(),
 	})
@@ -167,7 +172,7 @@ func TestAfterReleaseCheckRunsAgainAfterFix(t *testing.T) {
 	w.pass()
 	w.judgeReleased()
 
-	second := w.afterReleaseCheckID("R1")
+	second := w.afterReleaseCheckID()
 	if second == first {
 		t.Fatalf("check id after the fix = %s, want a new run of the check", second)
 	}

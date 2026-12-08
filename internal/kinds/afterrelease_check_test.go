@@ -8,18 +8,18 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// afterReleaseRequirement returns the Requirement id, whose item is checked after its epic's release.
-func afterReleaseRequirement(id string) store.EpicRequirement {
-	return store.EpicRequirement{ID: id, Text: "the release ships", Item: evidence.Item{
+// afterReleaseRequirement returns the Requirement R1, whose item is checked after its epic's release.
+func afterReleaseRequirement() store.EpicRequirement {
+	return store.EpicRequirement{ID: "R1", Text: "the release ships", Item: evidence.Item{
 		Capture: []string{"scripts/check"}, Limit: 60, Artifacts: []string{}, Supplied: []string{},
 		Conclusion: "the release ships", Judge: "a judge", AfterRelease: true,
 	}}
 }
 
-// afterReleaseRecord returns the after-release check record of R1 at attempt, which passed or not for reason.
-func afterReleaseRecord(attempt int64, passed bool, reason string) store.ReleaseRun {
+// afterReleaseRecord returns the after-release check record of R1 at attempt 1, which passed or not for reason.
+func afterReleaseRecord(passed bool, reason string) store.ReleaseRun {
 	return store.ReleaseRun{
-		Part: store.ReleasePartAfterRelease, Position: 1, Attempt: attempt, Step: "R1", Head: "cand-1",
+		Part: store.ReleasePartAfterRelease, Position: 1, Attempt: 1, Step: "R1", Head: "cand-1",
 		Passed: passed, Reason: reason,
 	}
 }
@@ -29,9 +29,9 @@ func afterReleaseItems(at string) []string {
 	return []string{store.ReleasePartAfterRelease, "R1", at, "1"}
 }
 
-// afterReleaseEvidence returns the evidence run of R1's check at attempt, in state.
-func afterReleaseEvidence(attempt int64, state string) store.EvidenceRun {
-	return store.EvidenceRun{ID: attemptWorkID(attempt, "after release R1"), Item: "R1", State: state}
+// afterReleaseEvidence returns the evidence run of R1's check at attempt 1, in state.
+func afterReleaseEvidence(state string) store.EvidenceRun {
+	return store.EvidenceRun{ID: attemptWorkID(1, "after release R1"), Item: "R1", State: state}
 }
 
 // passedStep returns the record of release step position of attempt 1 that passed at the candidate cand-1.
@@ -46,7 +46,7 @@ func passedStep(position int64) store.ReleaseRun {
 func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 	t.Parallel()
 	epic := releasingEpic(releaseStep("tag the release", "delete the tag"))
-	epic.Requirements = []store.EpicRequirement{afterReleaseRequirement("R1")}
+	epic.Requirements = []store.EpicRequirement{afterReleaseRequirement()}
 	judged := []store.ReleaseRun{candidateRun(1, "cand-1"), passedStep(1), judgeRun(true, "")}
 	started := attemptWorkID(1, "after release R1")
 	cases := []decideCase{
@@ -61,7 +61,7 @@ func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 			releaseNode(1, "", ""),
 			Rows{
 				Epic: epic, Releases: judged, Review: releaseFrozen(),
-				Evidence: []store.EvidenceRun{afterReleaseEvidence(1, store.RunJudging)},
+				Evidence: []store.EvidenceRun{afterReleaseEvidence(store.RunJudging)},
 			},
 			Action{Kind: ActNone},
 		},
@@ -70,7 +70,7 @@ func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 			releaseNode(1, "", ""),
 			Rows{
 				Epic: epic, Releases: judged, Review: releaseFrozen(),
-				Evidence: []store.EvidenceRun{afterReleaseEvidence(1, runEnded)},
+				Evidence: []store.EvidenceRun{afterReleaseEvidence(runEnded)},
 			},
 			Action{Kind: ActRecord, IDs: []string{started}, Items: afterReleaseItems("cand-1")},
 		},
@@ -79,7 +79,7 @@ func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 			releaseNode(1, "", ""),
 			Rows{
 				Epic: epic, Review: releaseFrozen(),
-				Releases: append(slices.Clone(judged), afterReleaseRecord(1, true, "")),
+				Releases: append(slices.Clone(judged), afterReleaseRecord(true, "")),
 			},
 			Action{Kind: ActEnding, Outcome: outcomeReleased, Output: EndingBody(phaseReleased, nil, nil)},
 		},
@@ -88,7 +88,7 @@ func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 			releaseNode(1, "", ""),
 			Rows{
 				Epic: epic, Review: releaseFrozen(),
-				Releases: append(slices.Clone(judged), afterReleaseRecord(1, false, "R1 does not hold")),
+				Releases: append(slices.Clone(judged), afterReleaseRecord(false, "R1 does not hold")),
 			},
 			Action{Kind: ActStop, Output: "R1 does not hold"},
 		},
@@ -99,7 +99,7 @@ func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 				Epic: epic, Review: releaseFrozen(),
 				Releases: []store.ReleaseRun{
 					candidateRun(1, "cand-1"), passedStep(1), judgeRun(true, ""),
-					afterReleaseRecord(1, false, "R1 does not hold"),
+					afterReleaseRecord(false, "R1 does not hold"),
 					{Part: store.ReleasePartJudge, Attempt: 2, Passed: true},
 				},
 			},
@@ -130,7 +130,7 @@ func TestAfterReleaseCheckAfterJudge(t *testing.T) {
 func TestAfterReleaseCheckAfterKindSteps(t *testing.T) {
 	t.Parallel()
 	coded := releasingEpic(kindStep("push-main", "push a revert"), kindStep("tag", "delete the tag"))
-	coded.Requirements = []store.EpicRequirement{afterReleaseRequirement("R1")}
+	coded.Requirements = []store.EpicRequirement{afterReleaseRequirement()}
 	stepped := []store.ReleaseRun{candidateRun(1, "cand-1"), passedStep(1), passedStep(2)}
 	cases := []decideCase{
 		{
@@ -147,7 +147,7 @@ func TestAfterReleaseCheckAfterKindSteps(t *testing.T) {
 			releaseNode(1, "", ""),
 			Rows{
 				Epic: coded, Review: releaseFrozen(),
-				Releases: append(slices.Clone(stepped), afterReleaseRecord(1, true, "")),
+				Releases: append(slices.Clone(stepped), afterReleaseRecord(true, "")),
 			},
 			Action{Kind: ActEnding, Outcome: outcomeReleased, Output: EndingBody(phaseReleased, nil, nil)},
 		},
@@ -156,7 +156,7 @@ func TestAfterReleaseCheckAfterKindSteps(t *testing.T) {
 			releaseNode(1, "", ""),
 			Rows{
 				Epic: coded, Review: releaseFrozen(),
-				Releases: append(slices.Clone(stepped), afterReleaseRecord(1, false, "R1 does not hold")),
+				Releases: append(slices.Clone(stepped), afterReleaseRecord(false, "R1 does not hold")),
 			},
 			Action{Kind: ActStop, Output: "R1 does not hold"},
 		},
@@ -171,7 +171,7 @@ func TestAfterReleaseCheckNoSteps(t *testing.T) {
 	t.Parallel()
 	clean := store.EpicRow{
 		ID: releaseEpicID, Phase: store.PhaseClean, StoredBase: "base-1",
-		Requirements: []store.EpicRequirement{afterReleaseRequirement("R1")},
+		Requirements: []store.EpicRequirement{afterReleaseRequirement()},
 	}
 	cases := []decideCase{
 		{
@@ -188,7 +188,7 @@ func TestAfterReleaseCheckNoSteps(t *testing.T) {
 			releaseNode(1, "", ""),
 			Rows{
 				Epic: clean, Review: releaseFrozen(),
-				Releases: []store.ReleaseRun{afterReleaseRecord(1, true, "")},
+				Releases: []store.ReleaseRun{afterReleaseRecord(true, "")},
 			},
 			Action{Kind: ActEnding, Outcome: outcomeDone, Output: EndingBody(outcomeDone, nil, nil)},
 		},
@@ -197,7 +197,7 @@ func TestAfterReleaseCheckNoSteps(t *testing.T) {
 			releaseNode(1, "", ""),
 			Rows{
 				Epic: clean, Review: releaseFrozen(),
-				Releases: []store.ReleaseRun{afterReleaseRecord(1, false, "R1 does not hold")},
+				Releases: []store.ReleaseRun{afterReleaseRecord(false, "R1 does not hold")},
 			},
 			Action{Kind: ActStop, Output: "R1 does not hold"},
 		},
