@@ -265,6 +265,9 @@ private val DESIGN_REFUSED = setOf(
     Code.NOT_FOUND,
 )
 
+/** The kind of a design question's thread line that the owner's words are logged as, as the stage logs them. */
+private const val SAID_LINE = "said"
+
 /** The provider every account added from the phone is with. */
 private const val LLM_PROVIDER = "anthropic"
 
@@ -1501,9 +1504,10 @@ class OrreryClient(
 
     /**
      * Answers question [question] of [design] with [answer], or with the question's recommendation when [accept] is set,
-     * given at [place]: "design", "contract" or "phone", or "" when the place is not said. A refused answer answers
-     * [DesignAnswerResult.Refused] with the server's reason. A landed one answers [DesignAnswerResult.Done] with the
-     * question as the design's stage holds it after the answer, read back with [design].
+     * given at [place]: "design", "contract" or "phone", or "" when the place is not said. The answer is sent as an inbox
+     * message and waits for its final receipt. A refused answer answers [DesignAnswerResult.Refused] with the receipt's
+     * reason. A landed one answers [DesignAnswerResult.Done] with the question as the design's stage holds it after the
+     * answer, read back with [design]. No answer throws [NoAnswerException].
      */
     fun answerDesignQuestion(design: String, question: Long, answer: String, accept: Boolean, place: String = ""): DesignAnswerResult {
         val request = DesignsAnswerRequest.newBuilder()
@@ -1514,7 +1518,7 @@ class OrreryClient(
             .setPlace(place)
             .build()
         try {
-            call(write = true) { standard.designs.answer(request, CLIENT_HEADERS) }
+            sendAwaitingFinal(ClientMessageProto.newBuilder().setDesignAnswer(request).build())
         } catch (e: OrreryCallException) {
             if (e.code in DESIGN_REFUSED) return DesignAnswerResult.Refused(e.message.orEmpty())
             throw e
@@ -1526,9 +1530,11 @@ class OrreryClient(
 
     /**
      * Says [words] in the thread of the open question [question] of [design], at [place] ("design", "contract" or
-     * "phone"), as Designs.Say does: the words are not an answer, so the question stays open, and the design's working
-     * conversation is told. A refused say, such as one on a settled question, answers [DesignSayResult.Refused] with the
-     * server's reason; a landed one answers [DesignSayResult.Done] with the thread's line as the server stored it.
+     * "phone"), as an inbox message that waits for its final receipt. The words are not an answer, so the question stays
+     * open, and the design's working conversation is told. A refused say, such as one on a settled question, answers
+     * [DesignSayResult.Refused] with the receipt's reason. A landed one answers [DesignSayResult.Done] with the thread's
+     * line as the server stored it, read back with [design]: the newest line of the design's log that is a said line
+     * naming the question, with the same words and place. No answer throws [NoAnswerException].
      */
     fun sayInDesignQuestion(design: String, question: Long, words: String, place: String): DesignSayResult {
         val request = DesignsSayRequest.newBuilder()
@@ -1537,13 +1543,25 @@ class OrreryClient(
             .setWords(words)
             .setPlace(place)
             .build()
-        val response = try {
-            call(write = true) { standard.designs.say(request, CLIENT_HEADERS) }
+        try {
+            sendAwaitingFinal(ClientMessageProto.newBuilder().setDesignSay(request).build())
         } catch (e: OrreryCallException) {
             if (e.code in DESIGN_REFUSED) return DesignSayResult.Refused(e.message.orEmpty())
             throw e
         }
-        return DesignSayResult.Done(response.line.toDesignLogRow())
+        val line = this.design(design)?.log
+            ?.lastOrNull { it.what == SAID_LINE && "Q$question" in it.ids && it.words == words && it.place == place }
+            ?: throw IOException("design $design holds no said line of Q$question after its say")
+        return DesignSayResult.Done(line)
+    }
+
+    /**
+     * Sends [message] through Inbox.Send and waits for its final receipt, as [Receipts.awaitFinal] does: a failed message
+     * throws the failure its receipt names, and a message with no answer throws [NoAnswerException].
+     */
+    private fun sendAwaitingFinal(message: ClientMessageProto) {
+        val sent = receipts.send(message)
+        runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
     }
 
     /**
