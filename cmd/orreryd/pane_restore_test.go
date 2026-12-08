@@ -51,14 +51,14 @@ const (
 	// The row ID every test notice gets: each test stores one notice in a fresh store.
 	paneRowID = 1
 	// The log reasons and row phases the tests expect, spelled as the router writes them.
-	reasonAtDesk    = "at the desk"
-	reasonWatching  = "watching"
-	reasonAway      = "away"
-	reasonEscalated = "unseen after 5 minutes"
-	phaseDeciding   = "deciding"
-	phaseHeld       = "held"
-	phaseDelayed    = "delayed"
-	phaseDesk       = "desk"
+	reasonAtDesk   = "at the desk"
+	reasonWatching = "watching"
+	reasonAway     = "away"
+	reasonRaised   = "raised"
+	phaseDeciding  = "deciding"
+	phaseHeld      = "held"
+	phaseDelayed   = "delayed"
+	phaseRaised    = "raised"
 )
 
 // paneSinks is the desk, phone and log of one orreryd process, and the clock its router reads. Its After timers are
@@ -410,6 +410,25 @@ func logged(row store.NoticeRow) store.NoticeRow {
 	return row
 }
 
+// keptAlert is row keeping alert id, as the row of a notice the router took keeps the id it minted for the notice.
+func keptAlert(row store.NoticeRow, id string) store.NoticeRow {
+	row.AlertID = id
+	return row
+}
+
+// alertIDOf returns the alert id the one row s holds keeps. It fails the test unless s holds exactly one row, with an id.
+func alertIDOf(t *testing.T, s *store.Store) string {
+	t.Helper()
+	rows, err := s.Notices(t.Context())
+	if err != nil {
+		t.Fatalf("list notices: %v", err)
+	}
+	if len(rows) != 1 || rows[0].AlertID == "" {
+		t.Fatalf("rows = %+v, want one row keeping an alert id", rows)
+	}
+	return rows[0].AlertID
+}
+
 // delayServed is row after its notice's judge delay was served. A notice that was never watched has no watching line.
 func delayServed(row store.NoticeRow) store.NoticeRow {
 	row.DelayServed = true
@@ -454,6 +473,20 @@ func expectedPush(state protocol.State) push.Notification {
 	}
 }
 
+// panePush is the push the inbox publishes for paneTestPane on the controller in state: the texts stored on the pane,
+// under the synthetic project, as expectedPush names them.
+func panePush(state protocol.State) noticeHostPush {
+	return noticeHostPush{
+		host:     paneHost,
+		pane:     paneTestPane,
+		project:  paneProject,
+		state:    state,
+		summary:  paneSummary,
+		label:    paneLabel,
+		question: paneQuestion,
+	}
+}
+
 // openPaneStore opens the store at path and closes it when the test ends.
 func openPaneStore(t *testing.T, path string) *store.Store {
 	t.Helper()
@@ -479,15 +512,11 @@ func reopenPaneStore(t *testing.T, s *store.Store, path string) *store.Store {
 	return openPaneStore(t, path)
 }
 
-// startProcess starts one orreryd process's relay over sinks and s, with home as its judge's home and caller as its
-// judge's caller, and viewed as the clock its viewing checks read (nil reads time.Now). The controller's node's snapshots
-// are panes, which each stored notice is checked against when it is restored, and the controller's files are the local
-// ones. Its router arms its waits and its store-call bounds on sinks' clock, and is attached to s; the caller decides
-// whether it is closed. before, when not nil, is called with the new relay before its router is attached to s, so a
-// test can set state the restore reads, such as a pane read the process already knows.
-func startProcess(
+// startInboxProcess is startProcess with the inbox: one orreryd process's relay over sinks and s, whose router has no
+// phone and raises each notice as an alert in inbox. Its other arguments are startProcess's.
+func startInboxProcess(
 	t *testing.T, sinks *paneSinks, s *store.Store, home string, caller *paneJudgeCaller, viewed func() time.Time,
-	panes remotePanes, before func(*relay),
+	panes remotePanes, inbox route.InboxSink, before func(*relay),
 ) *relay {
 	t.Helper()
 	hub := newRelay(route.Config{
@@ -496,10 +525,9 @@ func startProcess(
 		After:      sinks.After,
 		StoreAfter: sinks.After,
 		Desk:       sinks,
-		Phone:      sinks,
-		Subscribed: sinks.Subscribed,
 		Log:        sinks,
 		Logger:     slog.New(slog.DiscardHandler),
+		Inbox:      inbox,
 	}, &relay{
 		orrery: paneHost,
 		home:   home,
@@ -541,7 +569,7 @@ func controllerPanes(state protocol.State) remotePanes {
 
 // resumeDeciding restarts orreryd while a waiting notice is deciding. The row a crash mid-decision leaves is the row
 // the controller's node's transition writes, so the test writes that row directly. The restart then decides the notice
-// anew.
+// anew, and raises it in the inbox.
 func resumeDeciding(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
@@ -556,16 +584,17 @@ func resumeDeciding(t *testing.T) {
 
 	restartAt := paneClock + decidingRestartSecs
 	sinks := newPaneSinks(restartAt, false)
-	hub := startProcess(t, sinks, s, home, &paneJudgeCaller{}, nil,
-		controllerPanes(protocol.StateWaiting), nil)
+	f := subscribedInbox(t, s)
+	hub := startInboxProcess(t, sinks, s, home, &paneJudgeCaller{}, nil,
+		controllerPanes(protocol.StateWaiting), f.inbox, nil)
 	t.Cleanup(hub.router.Close)
 	hub.router.Wait()
 
 	sinks.check(t,
-		[]route.Line{expectedLine(restartAt, paneTestPane, protocol.StateWaiting, route.DeskPhone, reasonAway)},
+		[]route.Line{expectedLine(restartAt, paneTestPane, protocol.StateWaiting, route.Inbox, reasonRaised)},
 		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)},
-		[]push.Notification{expectedPush(protocol.StateWaiting)})
-	sinks.publish()
+		nil)
+	wantInboxPushes(t, f, panePush(protocol.StateWaiting))
 	checkRows(t, s)
 }
 
@@ -583,10 +612,12 @@ func resumeHeld(t *testing.T) {
 	panes := controllerPanes(protocol.StateWaiting)
 	key := notice.Key{Pane: paneTestPane, Host: paneHost}
 
+	// The read is noted before the router attaches, so the restored notice's first watch check sees it.
 	noteRead := func(r *relay) { r.reads.note(key, paneClock) }
 
 	first := newPaneSinks(paneClock, false)
-	hub := startProcess(t, first, s, home, caller, viewed, panes, noteRead)
+	firstInbox := subscribedInbox(t, s)
+	hub := startInboxProcess(t, first, s, home, caller, viewed, panes, firstInbox.inbox, noteRead)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
 	first.check(
@@ -595,19 +626,22 @@ func resumeHeld(t *testing.T) {
 		nil,
 		nil,
 	)
-	checkRows(t, s, logged(paneRow(protocol.StateWaiting, phaseHeld,
-		dueAt(paneClock, route.WatchRecheck), sourceOf(t, transition))))
+	id := alertIDOf(t, s)
+	checkRows(t, s, keptAlert(logged(paneRow(protocol.StateWaiting, phaseHeld,
+		dueAt(paneClock, route.WatchRecheck), sourceOf(t, transition))), id))
 
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + heldRestartSecs
 	second := newPaneSinks(restartAt, false)
-	hub2 := startProcess(t, second, s, home, caller, viewed, panes, noteRead)
+	secondInbox := subscribedInbox(t, s)
+	hub2 := startInboxProcess(t, second, s, home, caller, viewed, panes, secondInbox.inbox, noteRead)
 	t.Cleanup(hub2.router.Close)
 	hub2.router.Wait()
 
 	second.check(t, nil, nil, nil)
-	checkRows(t, s, logged(paneRow(protocol.StateWaiting, phaseHeld,
-		dueAt(restartAt, route.WatchRecheck), sourceOf(t, transition))))
+	wantInboxPushes(t, secondInbox)
+	checkRows(t, s, keptAlert(logged(paneRow(protocol.StateWaiting, phaseHeld,
+		dueAt(restartAt, route.WatchRecheck), sourceOf(t, transition))), id))
 	if n := second.activeTimers(route.WatchRecheck); n != 1 {
 		t.Errorf("watch rechecks armed = %d, want 1", n)
 	}
@@ -625,17 +659,20 @@ func resumeDelayed(t *testing.T) {
 	panes := controllerPanes(protocol.StateDone)
 
 	first := newPaneSinks(paneClock, false)
-	hub := startProcess(t, first, s, home, caller, nil, panes, nil)
+	firstInbox := subscribedInbox(t, s)
+	hub := startInboxProcess(t, first, s, home, caller, nil, panes, firstInbox.inbox, nil)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
 	first.check(t, nil, nil, nil)
-	checkRows(t, s, delayServed(paneRow(protocol.StateDone, phaseDelayed,
-		dueAt(paneClock, route.JudgeDelay), sourceOf(t, transition))))
+	id := alertIDOf(t, s)
+	checkRows(t, s, keptAlert(delayServed(paneRow(protocol.StateDone, phaseDelayed,
+		dueAt(paneClock, route.JudgeDelay), sourceOf(t, transition))), id))
 
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + delayedRestartSecs
 	second := newPaneSinks(restartAt, false)
-	hub2 := startProcess(t, second, s, home, caller, nil, panes, nil)
+	secondInbox := subscribedInbox(t, s)
+	hub2 := startInboxProcess(t, second, s, home, caller, nil, panes, secondInbox.inbox, nil)
 	t.Cleanup(hub2.router.Close)
 	hub2.router.Wait()
 
@@ -656,59 +693,59 @@ func resumeDelayed(t *testing.T) {
 	second.check(
 		t,
 		[]route.Line{
-			expectedLine(dueSecs, paneTestPane, protocol.StateDone, route.DeskPhone, reasonAway+"; needed: "+paneWhy),
+			expectedLine(dueSecs, paneTestPane, protocol.StateDone, route.Inbox, reasonRaised+"; needed: "+paneWhy),
 		},
 		[]deskstream.Notice{expectedPost(protocol.StateDone, paneSummary)},
-		[]push.Notification{expectedPush(protocol.StateDone)},
+		nil,
 	)
-	second.publish()
+	key := store.NoticeHistoryKey{Host: paneHost, Pane: paneTestPane}
+	if got := secondInbox.openAlertIDs(key); !slices.Equal(got, []string{id}) {
+		t.Errorf("open alerts after the restart = %v, want the notice's alert %q", got, id)
+	}
+	wantInboxPushes(t, secondInbox, panePush(protocol.StateDone))
 	checkRows(t, s)
 }
 
-// resumeDesk restarts orreryd while a waiting notice is at the desk. The restart neither posts the desk notice again
-// nor escalates it early. At its due the escalation pushes the phone once, with the push an unrestarted escalation
-// makes: the same texts from the same pane.
-func resumeDesk(t *testing.T) {
+// resumeRaised restarts orreryd while a waiting notice is raised in the inbox but not yet settled, as a crash after the
+// raise leaves it. The row is the one the raise writes, under the alert id it keeps, so the test writes that row
+// directly. The restart raises the notice again under that id: it posts nothing to the desk and writes no line, and
+// pushes the alert once.
+func resumeRaised(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	transition := controllerTransition(paneTestPane, protocol.StateWaiting, paneCwd(t, home), paneWaitingHook)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openPaneStore(t, path)
-	panes := controllerPanes(protocol.StateWaiting)
-
-	first := newPaneSinks(paneClock, true)
-	hub := startProcess(t, first, s, home, &paneJudgeCaller{}, nil, panes, nil)
-	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
-	hub.router.Wait()
-	first.check(t, []route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.Desk, reasonAtDesk)},
-		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)}, nil)
-	checkRows(t, s, paneRow(protocol.StateWaiting, phaseDesk,
-		dueAt(paneClock, route.Escalation), sourceOf(t, transition)))
-
+	const id = "n-synthetic-raised"
+	row := paneRow(protocol.StateWaiting, phaseRaised, 0, sourceOf(t, transition))
+	row.AlertID = id
+	if err := s.PutNotice(ctx, row); err != nil {
+		t.Fatalf("put raised row: %v", err)
+	}
 	s = reopenPaneStore(t, s, path)
-	restartAt := paneClock + deskRestartSecs
-	second := newPaneSinks(restartAt, true)
-	hub2 := startProcess(t, second, s, home, &paneJudgeCaller{}, nil, panes, nil)
-	t.Cleanup(hub2.router.Close)
-	hub2.router.Wait()
-	second.check(t, nil, nil, nil)
 
-	second.fire(t, route.Escalation-time.Duration(deskRestartSecs)*time.Second)
-	hub2.router.Wait()
-	escalatedSecs := paneClock + int64(route.Escalation/time.Second)
-	second.check(t,
-		[]route.Line{expectedLine(escalatedSecs, paneTestPane, protocol.StateWaiting, route.Phone, reasonEscalated)},
-		nil,
-		[]push.Notification{expectedPush(protocol.StateWaiting)})
-	second.publish()
+	restartAt := paneClock + deskRestartSecs
+	sinks := newPaneSinks(restartAt, false)
+	f := subscribedInbox(t, s)
+	hub := startInboxProcess(t, sinks, s, home, &paneJudgeCaller{}, nil,
+		controllerPanes(protocol.StateWaiting), f.inbox, nil)
+	t.Cleanup(hub.router.Close)
+	hub.router.Wait()
+
+	sinks.check(t, nil, nil, nil)
+	key := store.NoticeHistoryKey{Host: paneHost, Pane: paneTestPane}
+	if got := f.openAlertIDs(key); !slices.Equal(got, []string{id}) {
+		t.Errorf("open alerts after the restart = %v, want the raised alert %q", got, id)
+	}
+	wantInboxPushes(t, f, panePush(protocol.StateWaiting))
 	checkRows(t, s)
 }
 
 // TestPaneNoticeResumesEachPhase restarts orreryd while a pane notice is in each phase. The notice's row stores its
 // transition with the hook, and the restarted router resumes the notice from that transition in its phase.
 func TestPaneNoticeResumesEachPhase(t *testing.T) {
-	t.Run("a deciding notice is decided anew", resumeDeciding)
+	t.Run("a deciding notice is decided anew and raised in the inbox", resumeDeciding)
 	t.Run("a held notice checks the watch at once and writes no second watching line", resumeHeld)
 	t.Run("a delayed done is judged at its due with the stored hook and is not delayed again", resumeDelayed)
-	t.Run("a desk notice is not posted again and escalates once at its due", resumeDesk)
+	t.Run("a raised notice is raised again under its alert id, with no second post or line", resumeRaised)
 }
