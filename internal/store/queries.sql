@@ -263,6 +263,11 @@ UPDATE sessions
 SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = sqlc.arg(prompts_from)
 WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
+-- name: UpdateEngineUntrack :execrows
+UPDATE sessions
+SET consumed = NULL, replay_from = 0
+WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
+
 -- name: UpsertEngineText :exec
 INSERT INTO engine_text (session_id, message_id, block_index, parent_tool_use_id, kind, text)
 VALUES (?, ?, ?, ?, ?, ?)

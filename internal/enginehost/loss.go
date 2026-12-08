@@ -12,10 +12,14 @@ import (
 const stateLost = "lost"
 
 // lossClass is how a session whose holder ended with no exit record is recorded: its state, interrupted or lost, and
-// the reason the row and the owner are given.
+// the reason the row and the owner are given. A quiet class is a holder gone while its session was idle, with no turn and
+// no background task running: the session lost nothing, since the holder held only an idle claude that the next Say
+// resumes with --resume, as an idle stop leaves it. So its row keeps its state and reason, and no owner is told; it is
+// only untracked (see goneClass).
 type lossClass struct {
 	state  string
 	reason string
+	quiet  bool
 }
 
 // lostExit is the exit of a live session whose holder ended with no exit record. row is the session's row as it was
@@ -30,19 +34,34 @@ type lostExit struct {
 }
 
 // changes returns the state change a lost exit writes: its state and reason, and no question, as a restart's
-// interruption writes it.
+// interruption writes it. A quiet loss changes nothing.
 func (l lostExit) changes() store.EngineChanges {
+	if l.class.quiet {
+		return store.EngineChanges{}
+	}
 	question := ""
 	return store.EngineChanges{State: &l.class.state, Question: &question, Reason: &l.class.reason}
 }
 
 // settleLoss tells the owner of lost.row, the session of a lost exit that live ran, its state and reason in lost.class.
-// It is the one place a loss notice is sent, so a recovery that replaces the notice is made here. A step is told nothing
+// It is the one place a loss notice is sent, so a recovery that replaces the notice is made here. A quiet loss tells no
+// one, since nothing was lost (see lossClass). A step is told nothing
 // (see tellOwner). A session whose turn was working, and that resumableOf accepts, is recovered. A lost one is settled
 // by settleLost. An interrupted one is resumed once live's pump has ended, as a lost one is (see resumeAfterPump). Any
 // other is told now.
 func (m *Manager) settleLoss(ctx context.Context, live *liveSession, lost lostExit) {
 	row, class := lost.row, lost.class
+	if class.quiet {
+		m.logger.InfoContext(
+			ctx,
+			"holder of an idle session is gone; untracked it",
+			"session",
+			row.ID,
+			"host",
+			row.Host,
+		)
+		return
+	}
 	place, err := m.hostOf(row)
 	if err != nil || lost.unstopped || !m.resumableOf(ctx, row, class) {
 		m.notify(ctx, row.ID, row.Dir, class.state, class.reason)

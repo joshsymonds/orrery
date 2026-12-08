@@ -455,6 +455,12 @@ func (p *followProcess) Wait() error {
 	return p.err
 }
 
+// Settled returns a channel that closes once the follow has settled with the host's word, so that Wait returns at once. It
+// closes before the reads end (see finish), so a reader whose stdout ended without Detach finds it closed.
+func (p *followProcess) Settled() <-chan struct{} {
+	return p.settled
+}
+
 // Detach ends the feed and leaves the follow queued: its node keeps the child running and holds the follow's pushes until a
 // process takes the follow again. Detach is idempotent.
 func (p *followProcess) Detach() error {

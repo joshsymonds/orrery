@@ -58,6 +58,55 @@ func TestEngineLaunchTracksRowAtZero(t *testing.T) {
 	}
 }
 
+// TestEngineUntrackStopsTrackingUntilTheNextLaunch checks that EngineUntrack leaves a tracked row untracked, with consumed NULL
+// and replay_from 0, and its other columns and its state as they were, appending no event; and that a later EngineLaunch
+// tracks the row again from zero.
+func TestEngineUntrackStopsTrackingUntilTheNextLaunch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openSyncStore(t)
+	if err := s.ApplyEngine(ctx, []EngineOp{
+		EngineAdd{ID: "e1", Dir: "/a", State: "done"},
+		EngineLaunch{ID: "e1"},
+		EngineConsumed{ID: "e1", Consumed: 9, ReplayFrom: int64Of(4), Output: strOf("out")},
+	}, engineNowAt()); err != nil {
+		t.Fatalf("ApplyEngine: %v", err)
+	}
+	eventsBefore := len(eventsOf(t, s))
+
+	if err := s.ApplyEngine(ctx, []EngineOp{EngineUntrack{ID: "e1"}}, engineNowAt()); err != nil {
+		t.Fatalf("ApplyEngine untrack: %v", err)
+	}
+	row, err := s.EngineSession(ctx, "e1")
+	if err != nil {
+		t.Fatalf("EngineSession: %v", err)
+	}
+	want := EngineRow{ID: "e1", Dir: "/a", State: "done", Kind: KindEngine, TurnOutput: "out"}
+	if row != want {
+		t.Fatalf("untracked row: got %+v, want %+v", row, want)
+	}
+	if n := len(eventsOf(t, s)); n != eventsBefore {
+		t.Fatalf("events after untrack = %d, want %d: an untrack appends none", n, eventsBefore)
+	}
+
+	if err = s.ApplyEngine(ctx, []EngineOp{EngineLaunch{ID: "e1"}}, engineNowAt()); err != nil {
+		t.Fatalf("ApplyEngine launch: %v", err)
+	}
+	if row, err = s.EngineSession(ctx, "e1"); err != nil || !row.Tracked || row.Consumed != 0 {
+		t.Fatalf("relaunched row: got tracked %v consumed %d (%v), want tracked at 0", row.Tracked, row.Consumed, err)
+	}
+	if err = s.ApplyEngine(
+		ctx,
+		[]EngineOp{EngineUntrack{ID: "missing"}},
+		engineNowAt(),
+	); !errors.Is(
+		err,
+		ErrNoEngineSession,
+	) {
+		t.Fatalf("untrack of a missing row = %v, want ErrNoEngineSession", err)
+	}
+}
+
 func TestEngineConsumedMovesOnlySetColumns(t *testing.T) {
 	ctx := context.Background()
 	s := openSyncStore(t)

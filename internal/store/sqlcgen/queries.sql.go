@@ -21985,6 +21985,20 @@ func (q *Queries) UpdateEngineSession(ctx context.Context, arg UpdateEngineSessi
 	return result.RowsAffected()
 }
 
+const updateEngineUntrack = `-- name: UpdateEngineUntrack :execrows
+UPDATE sessions
+SET consumed = NULL, replay_from = 0
+WHERE id = ?1 AND kind IN ('engine', 'step')
+`
+
+func (q *Queries) UpdateEngineUntrack(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateEngineUntrack, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateEpicChanged = `-- name: UpdateEpicChanged :exec
 UPDATE epics SET changed = ? WHERE id = ?
 `

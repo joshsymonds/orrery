@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -93,12 +94,25 @@ func TestIdleStopsFinishedSessionAfterTenMinutes(t *testing.T) {
 	if got := lastState(t, after); got != string(protocol.StateDone) {
 		t.Fatalf("state after idle stop = %q, want %q", got, protocol.StateDone)
 	}
+	requireTracked(t, m, id, false)
 
 	if err := m.Say(t.Context(), SayRequest{ID: id, Text: "again"}); err != nil {
 		t.Fatalf("Say of an idle-stopped session: %v", err)
 	}
 	waitHistory(t, engineOf(m), path, id, "the resumed reply block", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake reply 2")
+	})
+	requireTracked(t, m, id, true)
+}
+
+// requireTracked waits until the row of session id is tracked as want says: a holder the manager stopped on purpose leaves its
+// row untracked, so no restart re-adopts it, and the launch that resumes the session tracks it again. The stop queues its
+// untrack without waiting for the store, so the row is read until the writer has stored it.
+func requireTracked(t *testing.T, m *Manager, id string, want bool) {
+	t.Helper()
+	waitUntil(t, engineOf(m), fmt.Sprintf("session %s tracked %t", id, want), func() bool {
+		row, err := m.store.EngineSession(t.Context(), id)
+		return err == nil && row.Tracked == want
 	})
 }
 

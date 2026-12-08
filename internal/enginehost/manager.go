@@ -2441,6 +2441,8 @@ func (m *Manager) stopIdle(ctx context.Context, id string, now time.Time) {
 	}
 	if err := m.waitPump(ctx, live); err != nil {
 		m.logger.WarnContext(ctx, "wait for idle session", "session", live.id, "err", err)
+	} else {
+		m.untrackStopped(ctx, live)
 	}
 	m.endStop(live)
 	if held {
@@ -2768,7 +2770,7 @@ func environValue(environ []string, name string) (string, bool) {
 // continues that turn. It is the only reader of the session's lines and the only user of its recorder. When it ends it
 // removes the session's live entry, only while that entry is its own, and wakes the caller events and, for a session that
 // is not a step, the cron hook. A retired step stays in the drained set, and a retired session leaves m.stopping when its
-// stop has returned (see stopRetired).
+// stop has returned (see stopRetired). A retired session's row is untracked once its lines close (see untrackStopped).
 func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, reply string) {
 	defer m.pumps.Done()
 	for line := range live.sess.Lines() {
@@ -2786,7 +2788,13 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 	if !live.step || !live.retired {
 		m.wakeEvent()
 	}
+	retired := live.retired
 	m.mu.Unlock()
+	if retired {
+		// The retired session's holder is being stopped, and its pump has stored the last line's offset, so the row is
+		// untracked now (see untrackStopped).
+		m.untrackStopped(ctx, live)
+	}
 	if live.holderEnd != nil {
 		m.drainEnded(ctx, live.id, followedEndOf(*live.holderEnd, live.process))
 		m.endStop(live)
@@ -3234,14 +3242,26 @@ func (m *Manager) retireLocked(live *liveSession) {
 
 // stopRetired stops the process of live, a session retireLocked retired, waits for its pump to end, then takes it out of
 // m.stopping and closes live.stopped. The pump ends once the stream does, which can be before the stop returns, since
-// the holder's directory is removed after its stream ends; the stop returns once that directory is gone. A failed stop
-// is logged.
+// the holder's directory is removed after its stream ends; the stop returns once that directory is gone. The pump untracks
+// the row as it ends (see pump). A failed stop is logged.
 func (m *Manager) stopRetired(live *liveSession) {
 	if err := live.sess.Stop(); err != nil {
 		m.logger.Warn("stop drained session", "session", live.id, "err", err)
 	}
 	<-live.done
 	m.endStop(live)
+}
+
+// untrackStopped untracks the row of live, whose holder this manager has stopped on purpose and whose pump has recorded its
+// last line, so a restart does not re-adopt a holder that is gone (see store.EngineUntrack). It runs once the pump's lines
+// have closed, since the pump records the consumed offset of each line up to the stream's end, which would track the row
+// again. The untrack is queued after those offsets and not waited for: a stop does not wait on the store, and an untrack
+// the store never takes leaves the row for a restart, which finds the holder gone and settles the row quietly (see
+// goneClass). The session's next launch tracks the row again. A failed queue is logged.
+func (m *Manager) untrackStopped(ctx context.Context, live *liveSession) {
+	if err := m.writer.Put(ctx, live.id, store.EngineUntrack{ID: live.id}); err != nil {
+		m.logger.WarnContext(ctx, "untrack stopped session", "session", live.id, "err", err)
+	}
 }
 
 // beginStopLocked registers live, which Release or stopIdle has just taken out of the live set, as stopping until endStop
@@ -3406,7 +3426,7 @@ func (m *Manager) recordStopped(ctx context.Context, live *liveSession) error {
 	}
 	stopped := stateStopped
 	ops := append(live.rec.stoppedTasks(), store.EngineTextClear{ID: live.id}, store.EnginePromptsDiscard{ID: live.id},
-		store.EngineSet{ID: live.id, Changes: store.EngineChanges{State: &stopped}})
+		store.EngineSet{ID: live.id, Changes: store.EngineChanges{State: &stopped}}, store.EngineUntrack{ID: live.id})
 	err := m.writer.Commit(ctx, live.id, ops...)
 	if err != nil {
 		return fmt.Errorf("record session %s stopped: %w", live.id, err)
@@ -3440,6 +3460,8 @@ func (m *Manager) recordClosed(ctx context.Context, live *liveSession) error {
 		ops = append(ops, store.EngineSet{ID: live.id,
 			Changes: store.EngineChanges{State: &interrupted, Reason: &reason}})
 	}
+	// Close stopped the holder, so the row is untracked as a stopped holder's is (see untrackStopped).
+	ops = append(ops, store.EngineUntrack{ID: live.id})
 	if err := m.writer.Commit(ctx, live.id, ops...); err != nil {
 		return fmt.Errorf("record session %s closed: %w", live.id, err)
 	}
