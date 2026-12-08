@@ -81,8 +81,9 @@ private const val INTERRUPT_FAILED = "could not interrupt"
  * control could not do is said in a note above the box, or on its row. A pane's interrupt the host queued says 'queued'
  * in that note until a later failed receipt for its Escape replaces it with 'could not interrupt'. [onSend] hears each
  * tap on Send, before the request goes out. [send] takes the whole draft and answers what the server made of it: the id
- * of the message and whether it was queued. A pane's dock names [paneHost], the host [paneId] runs on, in each call it
- * makes to the pane.
+ * of the message and whether it was queued. [sendWithId] takes it the same way, under the id it is given: the box gives
+ * it the id of the kept reply whose text the draft is, and [send] takes every other draft. A pane's dock names
+ * [paneHost], the host [paneId] runs on, in each call it makes to the pane.
  */
 @Composable
 fun Dock(
@@ -91,6 +92,7 @@ fun Dock(
     client: OrreryClient,
     draft: DockDraft,
     send: (String) -> SentMessage,
+    sendWithId: (String, String) -> SentMessage = { text, _ -> send(text) },
     modifier: Modifier = Modifier,
     sessionId: String? = null,
     paneId: String? = null,
@@ -269,6 +271,11 @@ fun Dock(
         waitsHidden = currentPending
         sent
     }
+    val sendWithIdAndHideWaits: (String, String) -> SentMessage = { text, id ->
+        val sent = sendWithId(text, id)
+        waitsHidden = currentPending
+        sent
+    }
 
     val shape = RoundedCornerShape(OrreryTokens.Radius.three)
     Column(
@@ -356,6 +363,7 @@ fun Dock(
                 status = (note ?: stepCalls?.outcome)?.let(::noteLine),
                 onSend = onSend,
                 send = sendAndHideWaits,
+                sendWithId = sendWithIdAndHideWaits,
             )
         }
     }

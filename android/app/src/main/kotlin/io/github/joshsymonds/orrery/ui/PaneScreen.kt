@@ -585,6 +585,30 @@ internal fun PaneScreen(
                         open = (sheet as? SheetSubject.Running)?.id,
                         onOpen = openActivity,
                     )
+                    // Sends the dock's text to the pane; [given] is a kept reply's id, or null for the client to name one.
+                    val sendDraft: (String, String?) -> SentMessage = { text, given ->
+                        val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
+                        val after = conversation?.items?.lastOrNull()
+                        // The id is named before the send, so the message is held by the prompt item that carries it.
+                        val id = given ?: client.paneTextId(paneId, paneHost, sent)
+                        val entry = SentText(sent, after, messageId = id)
+                        scope.launch { sentTexts = sentTexts + entry }
+                        val receipt = try {
+                            client.sendComposed(paneId, paneHost, sent, id)
+                        } catch (error: IOException) {
+                            // A refused send or one with no answer takes its entry back out; the dock keeps the draft.
+                            scope.launch { sentTexts = sentTexts.filterNot { it === entry } }
+                            throw error
+                        }
+                        if (about != null) onClearAbout()
+                        // A failed receipt that comes later takes the entry back out, as the dock puts its text back.
+                        val later = client.receipts.laterReceipts(receipt.id)
+                        scope.launch {
+                            val final = later.first { it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED }
+                            if (final.state == ReceiptState.FAILED) sentTexts = sentTexts.filterNot { it === entry }
+                        }
+                        SentMessage(id = receipt.id, queued = receipt.queued)
+                    }
                     Dock(
                         facts = dockFactsOf(
                             kind = if (current?.state.orEmpty().isEmpty()) DockKind.SHELL else DockKind.PANE,
@@ -595,29 +619,8 @@ internal fun PaneScreen(
                         nowSeconds = nowSeconds,
                         client = client,
                         draft = draft,
-                        send = { text ->
-                            val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
-                            val after = conversation?.items?.lastOrNull()
-                            // The id is named before the send, so the message is held by the prompt item that carries it.
-                            val id = client.paneTextId(paneId, paneHost, sent)
-                            val entry = SentText(sent, after, messageId = id)
-                            scope.launch { sentTexts = sentTexts + entry }
-                            val receipt = try {
-                                client.sendComposed(paneId, paneHost, sent, id)
-                            } catch (error: IOException) {
-                                // A refused send or one with no answer takes its entry back out; the dock keeps the draft.
-                                scope.launch { sentTexts = sentTexts.filterNot { it === entry } }
-                                throw error
-                            }
-                            if (about != null) onClearAbout()
-                            // A failed receipt that comes later takes the entry back out, as the dock puts its text back.
-                            val later = client.receipts.laterReceipts(receipt.id)
-                            scope.launch {
-                                val final = later.first { it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED }
-                                if (final.state == ReceiptState.FAILED) sentTexts = sentTexts.filterNot { it === entry }
-                            }
-                            SentMessage(id = receipt.id, queued = receipt.queued)
-                        },
+                        send = { text -> sendDraft(text, null) },
+                        sendWithId = { text, id -> sendDraft(text, id) },
                         paneId = paneId,
                         paneHost = paneHost,
                         about = about?.let { "${it.id} ${it.text}" },

@@ -42,8 +42,8 @@ private const val SESSION_KIND = "session"
 /** What the shade shows for an action that did not land: its title, after the directory, and its text. */
 private class Shown(val title: String, val text: String)
 
-/** A typed reply, with the host and the conversation it names. */
-private class TypedReply(val host: String, val kind: String, val conversation: String, val text: String)
+/** A typed reply, with the host and the conversation it names, and the id of the message it goes as. */
+private class TypedReply(val host: String, val kind: String, val conversation: String, val id: String, val text: String)
 
 /**
  * Handles one notification action per broadcast. The work runs on a plain
@@ -124,12 +124,15 @@ class ReplyReceiver : BroadcastReceiver() {
         val kind = if (!session.isNullOrEmpty()) SESSION_KIND else PANE_KIND
         val conversation = if (kind == SESSION_KIND) session else intent.getStringExtra(EXTRA_PANE)
         if (conversation.isNullOrEmpty()) return Shown(NOT_SENT, REPLY_NOT_REACHED)
-        val reply = TypedReply(intent.getStringExtra(EXTRA_HOST).orEmpty(), kind, conversation, text)
+        // The id is minted before the send: a reply that does not land is kept under it, so a dock send of the kept text
+        // goes as the same message.
+        val host = intent.getStringExtra(EXTRA_HOST).orEmpty()
+        val reply = TypedReply(host, kind, conversation, UUID.randomUUID().toString(), text)
         return try {
             if (kind == SESSION_KIND) {
-                client.say(conversation, text, UUID.randomUUID().toString())
+                client.say(conversation, text, reply.id)
             } else {
-                client.sendText(conversation, reply.host, text)
+                client.sendText(conversation, reply.host, text, reply.id)
             }
             null
         } catch (error: NoAnswerException) {
@@ -147,7 +150,7 @@ class ReplyReceiver : BroadcastReceiver() {
      */
     private fun unlanded(context: Context, reply: TypedReply, title: String, reason: String): Shown {
         if (reply.host.isEmpty()) return Shown(title, reason)
-        val kept = KeptReplies(context).keep(reply.host, reply.kind, reply.conversation, reply.text)
+        val kept = KeptReplies(context).keep(reply.host, reply.kind, reply.conversation, reply.text, reply.id)
         return Shown(title, if (kept) "$reason $KEPT_IN_APP" else reason)
     }
 
