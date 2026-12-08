@@ -307,7 +307,7 @@ func TestCloseKeepsRows(t *testing.T) {
 	f.check(t, []route.Line{
 		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 		lineOf(otherPane, clockStart, stateDone, route.None, "watching"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	}, []deskstream.Notice{deskPost(stateWaiting)})
 	inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 
 	r.Close()
@@ -316,7 +316,7 @@ func TestCloseKeepsRows(t *testing.T) {
 		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 		lineOf(otherPane, clockStart, stateDone, route.None, "watching"),
 		lineOf(otherPane, clockStart, stateDone, route.None, "shutdown"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	}, []deskstream.Notice{deskPost(stateWaiting)})
 	f.checkActiveTimers(t, 0)
 
 	if err := s.Close(); err != nil {
@@ -342,7 +342,7 @@ func TestRaisedRowKept(t *testing.T) {
 		inbox.settle()
 		checkRows(t, s)
 		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 	})
 
@@ -368,7 +368,7 @@ func TestRaisedRowKept(t *testing.T) {
 		inbox.settle()
 		checkRows(t, s)
 		f.check(t, []route.Line{lineOf(testPane, clockStart+judgeSeconds, stateDone, route.Inbox, "unneeded")},
-			[]deskstream.Notice{quietDonePost()}, nil)
+			[]deskstream.Notice{quietDonePost()})
 		inbox.checkRaised(t, quietAlert(testPane, stateDone))
 	})
 
@@ -414,7 +414,7 @@ func TestOlderSettleKeepsNewerRow(t *testing.T) {
 		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 		lineOf(testPane, clockStart, stateWaiting, route.None, "changed"),
 		lineOf(testPane, clockStart, stateDone, route.None, "watching"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	}, []deskstream.Notice{deskPost(stateWaiting)})
 	checkRows(t, s, newer)
 
 	inbox.settle()
@@ -525,7 +525,7 @@ func TestRowWriteFails(t *testing.T) {
 		r.Wait()
 
 		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		checkRows(t, s)
 		if !strings.Contains(logs.String(), errStore.Error()) {
@@ -610,7 +610,7 @@ func TestRowWriteFails(t *testing.T) {
 		s.set(faults{})
 		r.Close()
 		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
 	})
 
@@ -631,7 +631,7 @@ func TestRowWriteFails(t *testing.T) {
 		f.check(t, []route.Line{
 			lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 			lineOf(testPane, clockStart, stateWaiting, route.None, "shutdown"),
-		}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+		}, []deskstream.Notice{deskPost(stateWaiting)})
 		f.checkActiveTimers(t, 0)
 		checkRows(t, s)
 	})
@@ -671,7 +671,7 @@ func TestRowWriteFails(t *testing.T) {
 		})
 
 		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		if !strings.Contains(logs.String(), "deadline exceeded") {
 			t.Errorf("logs = %q, want the deadline error", logs.String())
@@ -758,6 +758,6 @@ func TestRaisedRowWhoseDeleteFailsIsDeletedByTheRetry(t *testing.T) {
 	again := newRestartRouter(t, restarted, restartedInbox, nil)
 	again.Attach(ctx, s)
 	again.Wait()
-	restarted.check(t, nil, nil, nil)
+	restarted.check(t, nil, nil)
 	restartedInbox.checkRaised(t)
 }

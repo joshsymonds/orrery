@@ -1,7 +1,6 @@
 // Package deskstream serves the desk's notice stream. Each accepted connection gets a hello line, then each notice posted
-// while it is open, as JSON lines. Whether the desk is at hand is decided by the web input Input records, not by an
-// open stream. Lines the desk sends back up the same connection are read and discarded. The hub never listens itself:
-// Serve takes a listener the daemon opened.
+// while it is open, as JSON lines. Lines the desk sends back up the same connection are read and discarded. The hub
+// never listens itself: Serve takes a listener the daemon opened.
 package deskstream
 
 import (
@@ -70,7 +69,7 @@ func SessionTitle(project, id string) string {
 	return fmt.Sprintf("%s · session %s", project, string(runes))
 }
 
-// Hub holds the open streams and the newest web input. It is safe for concurrent use.
+// Hub holds the open streams. It is safe for concurrent use.
 type Hub struct {
 	host   string
 	logger *slog.Logger
@@ -79,7 +78,6 @@ type Hub struct {
 	closed  bool
 	ln      net.Listener
 	streams map[*subscriber]struct{}
-	input   int64
 	handler sync.WaitGroup
 }
 
@@ -228,22 +226,6 @@ func (s *Subscription) Close() {
 	defer s.hub.mu.Unlock()
 	s.hub.dropLocked(s.sub)
 	delete(s.hub.streams, s.sub)
-}
-
-// Input records the web input at input, unix seconds. The hub keeps the newest input it has been given.
-func (h *Hub) Input(input int64) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if input > h.input {
-		h.input = input
-	}
-}
-
-// Desk returns the newest web input, unix seconds. Zero means none has been recorded.
-func (h *Hub) Desk() int64 {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.input
 }
 
 func (h *Hub) isClosed() bool {

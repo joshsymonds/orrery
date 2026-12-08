@@ -131,7 +131,7 @@ func TestRouterLatePutIsRetried(t *testing.T) {
 		t.Errorf("raised row puts = %d, want 2: the late put and its retry", got)
 	}
 	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+		[]deskstream.Notice{deskPost(stateWaiting)})
 	checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
 	f.checkActiveTimers(t, 0)
 }
@@ -160,7 +160,7 @@ func TestRouterPutUnderANeverFiringBoundIsNotLate(t *testing.T) {
 		t.Errorf("raised row puts = %d, want 1: a put no bound fired on is not retried", got)
 	}
 	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+		[]deskstream.Notice{deskPost(stateWaiting)})
 	checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
 	f.checkActiveTimers(t, 0)
 }

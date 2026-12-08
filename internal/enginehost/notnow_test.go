@@ -95,8 +95,6 @@ func (d *recordingDesk) Post(n deskstream.Notice) {
 	d.posts = append(d.posts, n)
 }
 
-func (d *recordingDesk) Desk() int64 { return 0 }
-
 // postCount returns how many notices the desk has been posted.
 func (d *recordingDesk) postCount() int {
 	d.mu.Lock()

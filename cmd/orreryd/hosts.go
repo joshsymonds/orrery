@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/alertinbox"
-	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleethost"
@@ -122,14 +121,10 @@ func (f *remoteFiles) host(name string) (hostexec.Host, error) {
 }
 
 // fleetReports is the sink of the Fleet service's ReportRead and ReportInput RPCs. A read a host reports keeps its read
-// time under the host's pane key, and an input a host reports notes the viewing tracker with that host. An input the
-// controller's own node reports is also the desk's input, which the router reads as the desk being in use, as the desk
-// hub reads the input of the controller's hooks.
+// time under the host's pane key, and an input a host reports notes the viewing tracker with that host.
 type fleetReports struct {
 	reads   *readTimes
 	viewing *viewTracker
-	desk    *deskstream.Hub
-	orrery  string // the controller's one name, whose node's inputs are the desk's
 }
 
 // Read keeps the read time of key, the pane of a host and the time it was read.
@@ -137,13 +132,9 @@ func (s fleetReports) Read(_ context.Context, key notice.Key, read int64) {
 	s.reads.note(key, read)
 }
 
-// Input notes the viewing report of host: the view key it names, and the unix seconds of the input. The controller's own
-// node's input is the desk's input too.
+// Input notes the viewing report of host: the view key it names, and the unix seconds of the input.
 func (s fleetReports) Input(_ context.Context, host string, input int64, view protocol.ViewKey) {
 	s.viewing.noteFrom(host, input, view)
-	if host == s.orrery {
-		s.desk.Input(input)
-	}
 }
 
 // ownedRelay hands the Results that settle a Work owned by a drive to the flow's SettleOwned, which startFlow sets. The
@@ -330,9 +321,9 @@ func controllerWakePane(opts options) func(ctx context.Context, server, pane, te
 
 // controllerPageNotices returns the PageNotices serve answers the Notices service with: it watches pages, reports each
 // seen notice to router at now's time, and lists and marks read the notice history. That history is the alert inbox's
-// when inbox is not nil, which serve sets with a store, and router's otherwise. A pane key that names no host is the
-// controller's own pane, named name, while the hosts file that getenv locates lists no other host, and is dropped once
-// it lists one. A hosts file that does not load is an error.
+// when inbox is not nil, which serve sets with a store; without one there is no history, and the Notices service answers
+// route.ErrNoHistory. A pane key that names no host is the controller's own pane, named name, while the hosts file that
+// getenv locates lists no other host, and is dropped once it lists one. A hosts file that does not load is an error.
 func controllerPageNotices(
 	pages *inapp.Hub,
 	router *route.Router,
@@ -345,7 +336,7 @@ func controllerPageNotices(
 	if err != nil {
 		return nil, err
 	}
-	var history enginehost.NoticeHistory = router
+	var history enginehost.NoticeHistory
 	if inbox != nil {
 		history = inbox
 	}

@@ -55,9 +55,6 @@ type discardLog struct{}
 
 func (discardLog) Write(route.Line) error { return nil }
 
-// Desk reports no web input, so the desk is away.
-func (f *fake) Desk() int64 { return 0 }
-
 func (f *fake) Post(n deskstream.Notice) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

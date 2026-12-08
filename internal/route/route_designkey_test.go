@@ -72,7 +72,7 @@ func TestDesignNoticeKeyIsRaisedWithItsDeskNotice(t *testing.T) {
 	r.Notify(t.Context(), n)
 	r.Wait()
 
-	f.check(t, []route.Line{designLine(route.Inbox, "raised")}, []deskstream.Notice{designPost(stateWaiting)}, nil)
+	f.check(t, []route.Line{designLine(route.Inbox, "raised")}, []deskstream.Notice{designPost(stateWaiting)})
 	inbox.checkRaised(t, raisedAlert{
 		ID: designEpicAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
 		Message: designMessage, Push: designPush(stateWaiting),
@@ -95,7 +95,7 @@ func TestDesignNoticeKeySeenEndsNoticeAndTellsTheInbox(t *testing.T) {
 	r.Seen(ctx, key, clockStart)
 
 	f.check(t, []route.Line{designLine(route.Inbox, "raised"), designLine(route.None, "seen")},
-		[]deskstream.Notice{designPost(stateWaiting)}, nil)
+		[]deskstream.Notice{designPost(stateWaiting)})
 	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart})
 	inbox.checkRaised(t, raisedAlert{
 		ID: designEpicAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
@@ -117,7 +117,7 @@ func TestDesignNoticeKeyChangedEndsNotice(t *testing.T) {
 	r.Changed(key)
 
 	f.check(t, []route.Line{designLine(route.Inbox, "raised"), designLine(route.None, "changed")},
-		[]deskstream.Notice{designPost(stateWaiting)}, nil)
+		[]deskstream.Notice{designPost(stateWaiting)})
 	inbox.checkSeenKeys(t)
 }
 
@@ -147,13 +147,13 @@ func TestDesignNoticeKeyLeavesEpicNoticeOfTheSameEpicAlone(t *testing.T) {
 	r.Seen(ctx, key, clockStart)
 
 	f.check(t, []route.Line{epicRaised, designLine(route.Inbox, "raised"), designLine(route.None, "seen")},
-		[]deskstream.Notice{deskPost(stateWaiting), designPost(stateWaiting)}, nil)
+		[]deskstream.Notice{deskPost(stateWaiting), designPost(stateWaiting)})
 	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart})
 
 	r.Seen(ctx, epicKey, clockStart)
 
 	f.check(t, []route.Line{epicRaised, designLine(route.Inbox, "raised"), designLine(route.None, "seen"), epicSeen},
-		[]deskstream.Notice{deskPost(stateWaiting), designPost(stateWaiting)}, nil)
+		[]deskstream.Notice{deskPost(stateWaiting), designPost(stateWaiting)})
 	inbox.checkSeenKeys(t, seenCall{key: key, seen: clockStart}, seenCall{key: epicKey, seen: clockStart})
 	inbox.checkRaised(t,
 		raisedAlert{
@@ -202,7 +202,7 @@ func TestDesignNoticeKeyKeepsEachDesignPartApart(t *testing.T) {
 		designLine(route.Inbox, "raised"),
 		{Time: clockStart, Host: testHost, State: stateDone, Route: route.Inbox, Reason: "raised"},
 		designLine(route.None, "seen"),
-	}, []deskstream.Notice{designPost(stateWaiting), designPost(stateDone)}, nil)
+	}, []deskstream.Notice{designPost(stateWaiting), designPost(stateDone)})
 	inbox.checkSeenKeys(t, seenCall{key: epicKey, seen: clockStart})
 }
 
@@ -229,7 +229,7 @@ func TestDesignNoticeKeyStoredRowRaisesAgainUnderItsKey(t *testing.T) {
 	r2.Wait()
 
 	// The restored notice is raised again under the id its row keeps. Nothing is written or posted, and no timer is armed.
-	restarted.check(t, nil, nil, nil)
+	restarted.check(t, nil, nil)
 	restarted.checkActiveTimers(t, 0)
 	inbox.checkRaised(t, raisedAlert{
 		ID: designEpicAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
@@ -276,7 +276,7 @@ func TestDesignNoticeKeyUnneededGoesQuietlyToInbox(t *testing.T) {
 
 	quiet := designPost(stateWaiting)
 	quiet.Quiet = true
-	f.check(t, []route.Line{designLine(route.Inbox, "unneeded")}, []deskstream.Notice{quiet}, nil)
+	f.check(t, []route.Line{designLine(route.Inbox, "unneeded")}, []deskstream.Notice{quiet})
 	inbox.checkRaised(t, raisedAlert{
 		ID: designEpicAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
 		Message: designMessage, Quiet: true,
@@ -289,8 +289,6 @@ func TestDesignNoticeKeyFailedDeskBuildReachesNoSink(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	f := newFake()
-	// The desk's input a second ago keeps the desk at hand, so the failed design notice says it was at the desk.
-	f.setDesk(clockStart - 1)
 	inbox := &fakeInbox{}
 	r := newInboxRouter(t, f, inbox, nil)
 
@@ -299,7 +297,7 @@ func TestDesignNoticeKeyFailedDeskBuildReachesNoSink(t *testing.T) {
 	r.Notify(ctx, n)
 	r.Wait()
 
-	f.check(t, []route.Line{designLine(route.None, "at the desk; desk notice failed")}, nil, nil)
+	f.check(t, []route.Line{designLine(route.None, "not raised; desk notice failed")}, nil)
 	f.checkActiveTimers(t, 0)
 	inbox.checkRaised(t)
 }

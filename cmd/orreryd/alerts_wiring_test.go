@@ -154,7 +154,7 @@ func newInboxFixture(t *testing.T, st *store.Store) *inboxFixture {
 // seconds.
 func newInboxFixtureAt(t *testing.T, st *store.Store, start int64) *inboxFixture {
 	t.Helper()
-	clock := newPaneSinks(start, false)
+	clock := newPaneSinks(start)
 	f := &inboxFixture{
 		t: t, store: st, clock: clock, registry: clientinboxtest.NewRegistry(), queue: clientinboxtest.NewQueue(),
 		users: &clientinboxtest.Users{}, relay: alertinboxtest.NewRelay(), pages: inapp.NewHub(),
@@ -192,8 +192,6 @@ func (f *inboxFixture) routeRelay(desk route.DeskSink, hub *relay) *relay {
 		After:      f.clock.After,
 		StoreAfter: f.clock.After,
 		Desk:       desk,
-		Pages:      f.pages,
-		Subscribed: f.clock.Subscribed,
 		Log:        f.clock,
 		Logger:     slog.New(slog.DiscardHandler),
 		Inbox:      f.inbox,

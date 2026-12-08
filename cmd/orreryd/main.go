@@ -199,8 +199,8 @@ type options struct {
 	// storeRetryAfter is a test seam: openStore waits on the channel it returns for a busy store open to be tried again,
 	// in place of time.After. Production leaves it nil.
 	storeRetryAfter func(time.Duration) <-chan time.Time
-	// tidyTicks is a test seam: the tidy runs its store prune and its notice retry at each value it delivers, in place of
-	// every tidyInterval. Production leaves it nil.
+	// tidyTicks is a test seam: the tidy runs its store prune at each value it delivers, in place of every tidyInterval.
+	// Production leaves it nil.
 	tidyTicks <-chan time.Time
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
@@ -717,9 +717,8 @@ func newClientInbox() clientInbox {
 }
 
 // routeSinks sets where the router's notices go in inputs. With a store the notices are raised as alerts in the alert
-// inbox, which it builds over st and the client inbox clients, and returns with no notice.Notices; the inbox is not
-// started. Without a store the notices are the phone path: the notice.Notices serve builds is set as inputs' phone, and
-// returned, with no inbox.
+// inbox, which it builds over st and the client inbox clients, and returns; the inbox is not started. Without a store
+// the router posts each notice to the desk alone, so no inbox is built and it returns nil.
 func routeSinks(
 	inputs *serveRouteInputs,
 	st *store.Store,
@@ -728,23 +727,21 @@ func routeSinks(
 	pages *inapp.Hub,
 	clients clientInbox,
 	logger *slog.Logger,
-) (*notice.Notices, *alertinbox.Inbox) {
-	if st != nil {
-		inbox := alertinbox.New(alertinbox.Config{
-			Host: host, Registry: clients.registry, Queue: clients.queue, Users: st, Store: st, Relay: pushes,
-			Pages: pages, Now: time.Now, After: func(d time.Duration, f func()) func() bool {
-				return time.AfterFunc(d, f).Stop
-			},
-			Logger: logger,
-		})
-		clients.handlers.SetList(inbox.List)
-		clients.handlers.SetAckAlerts(inbox.AckAlerts)
-		inputs.Inbox = inbox
-		return nil, inbox
+) *alertinbox.Inbox {
+	if st == nil {
+		return nil
 	}
-	notices := notice.New(host, pushes, time.Now, logger)
-	inputs.Phone = notices
-	return notices, nil
+	inbox := alertinbox.New(alertinbox.Config{
+		Host: host, Registry: clients.registry, Queue: clients.queue, Users: st, Store: st, Relay: pushes,
+		Pages: pages, Now: time.Now, After: func(d time.Duration, f func()) func() bool {
+			return time.AfterFunc(d, f).Stop
+		},
+		Logger: logger,
+	})
+	clients.handlers.SetList(inbox.List)
+	clients.handlers.SetAckAlerts(inbox.AckAlerts)
+	inputs.Inbox = inbox
+	return inbox
 }
 
 // serve opens the store before it builds the router, since a router with a store raises its notices as alerts in the
@@ -752,7 +749,7 @@ func routeSinks(
 // routing.
 // It binds sessions.sock and no hook or notices socket: the controller's machine reaches orreryd through its node, and
 // the desks reach the desk hub through the node's notices socket, through Fleet.WatchDesk. Once the store is open, the
-// tidy runs the store's retention prune and the notices' retry on its own timer, once the start has succeeded, and it
+// tidy runs the store's retention prune on its own timer, once the start has succeeded, and it
 // stops before the store closes. A failed sessions start stops serving and returns its error. Once the store is open,
 // serve returns only after the store is closed. serve sends systemd READY=1 once the sessions have started, or once the
 // store has opened when there are no sessions. With --metrics-listen, the ready time is recorded just before READY=1.
@@ -768,7 +765,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		return err
 	}
 	opts.orrery = host
-	storePath, store, pushes, err := openPushes(opts, getenv)
+	storePath, pushes, err := openPushes(opts, getenv)
 	if err != nil {
 		return err
 	}
@@ -799,12 +796,10 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Now:        time.Now,
 		JudgeDelay: routeJudgeDelay(opts.judgeDelay),
 		Desk:       desk,
-		Pages:      pages,
-		Subscribed: hasSubscription(store),
 		Log:        noticeLog,
 		Logger:     logger,
 	}
-	notices, inbox := routeSinks(&inputs, st, host, pushes, pages, clients, logger)
+	inbox := routeSinks(&inputs, st, host, pushes, pages, clients, logger)
 	hub := newRelay(routeConfig(inputs, viewing), serveRelay(opts, home, logger))
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
@@ -812,7 +807,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	opts.fleet, opts.owned, opts.hostFiles = &enginehost.Fleet{
 		Router: router,
 		Reports: fleetReports{
-			reads: hub.reads, viewing: viewing, desk: desk, orrery: host,
+			reads: hub.reads, viewing: viewing,
 		},
 		Sends: paneSendsReader(storePath),
 		Desk:  desk,
@@ -831,7 +826,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	if st != nil {
 		startErr = errors.Join(startErr, attachHostKeeper(ctx, opts, st, hub, logger, getenv))
 	}
-	attachStore(ctx, st, notices, router)
+	attachStore(ctx, st, router)
 	hub.attachVerdicts(st)
 	// The inbox starts once the store is attached, and before the sessions start.
 	if inbox != nil {
@@ -846,7 +841,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	// The tidy starts only once the start has succeeded. Its prune deletes the engine sessions that the liveness set does
 	// not name, and that set is empty until startSessions has reconciled, so an earlier prune would delete live sessions.
-	tidied := startTidy(ctx, st, notices, opts.tidyTicks, logger, startErr == nil)
+	tidied := startTidy(ctx, st, opts.tidyTicks, logger, startErr == nil)
 	publishCallerWake(&hub.callerWake, sessions)
 	if startErr != nil {
 		stop()
@@ -855,51 +850,42 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	<-ctx.Done()
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
-	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices, inbox, tidied)
+	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, inbox, tidied)
 	return errors.Join(startErr, sessionErr)
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
 // It returns the store's path too, which the notice log lies beside.
-func openPushes(opts options, getenv func(string) string) (string, *push.Store, *push.Publisher, error) {
+func openPushes(opts options, getenv func(string) string) (string, *push.Publisher, error) {
 	storePath, err := push.DefaultStorePath(getenv)
 	if err != nil {
-		return "", nil, nil, fmt.Errorf("push store: %w", err)
+		return "", nil, fmt.Errorf("push store: %w", err)
 	}
 	store, err := push.NewStore(storePath, opts.pushHosts)
 	if err != nil {
-		return "", nil, nil, fmt.Errorf("push store: %w", err)
+		return "", nil, fmt.Errorf("push store: %w", err)
 	}
 	pushes, err := push.NewPublisher(store, &http.Client{Timeout: notifyTimeout}, opts.metrics)
 	if err != nil {
-		return "", nil, nil, fmt.Errorf("push publisher: %w", err)
+		return "", nil, fmt.Errorf("push publisher: %w", err)
 	}
-	return storePath, store, pushes, nil
+	return storePath, pushes, nil
 }
 
-// tidyInterval is how often the tidy runs the store's retention prune and retries the notice rows the store refused,
-// once the store is open.
+// tidyInterval is how often the tidy runs the store's retention prune, once the store is open.
 const tidyInterval = 10 * time.Second
 
-// startTidy retries the notice rows the store refused, once at its start, and then on each tick of ticks runs the store's
-// retention prune and retries them again, until ctx ends. Nil ticks is a ticker every tidyInterval. A failed prune is
-// logged, and the tidy goes on. The tidy runs only when started is true, which serve sets once the start has succeeded;
-// otherwise, and with no store, nothing is pruned or retried. notices is nil with a store, which keeps no notice rows
-// of its own, so there is nothing to retry then. The returned channel closes once the tidy has returned, which is at
-// once when it does not run.
+// startTidy runs the store's retention prune on each tick of ticks, until ctx ends. Nil ticks is a ticker every
+// tidyInterval. A failed prune is logged, and the tidy goes on. The tidy runs only when started is true, which serve sets
+// once the start has succeeded; otherwise, and with no store, nothing is pruned. The returned channel closes once the
+// tidy has returned, which is at once when it does not run.
 func startTidy(
-	ctx context.Context, st *store.Store, notices *notice.Notices, ticks <-chan time.Time, logger *slog.Logger,
-	started bool,
+	ctx context.Context, st *store.Store, ticks <-chan time.Time, logger *slog.Logger, started bool,
 ) <-chan struct{} {
 	done := make(chan struct{})
 	if st == nil || !started {
 		close(done)
 		return done
-	}
-	retry := func() {
-		if notices != nil {
-			notices.Retry(ctx)
-		}
 	}
 	go func() {
 		defer close(done)
@@ -908,7 +894,6 @@ func startTidy(
 			defer ticker.Stop()
 			ticks = ticker.C
 		}
-		retry()
 		for {
 			select {
 			case <-ctx.Done():
@@ -918,7 +903,6 @@ func startTidy(
 			if err := st.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
 				logger.ErrorContext(ctx, "prune store", "error", err)
 			}
-			retry()
 		}
 	}()
 	return done
@@ -1011,9 +995,8 @@ func (opts options) stopMetricsListener() {
 
 // shutdownServe runs once serve's context has ended. It closes pages first, so the Watch streams open on it end before
 // the session socket stops serving. It waits for the pane closure checks and for the tidy, which must end before the
-// store closes, stops the sessions, then waits for the router and the notices, since the sessions can post to them,
-// closes the inbox, which is nil without a store, clears the store hooks, and closes the store. It returns the
-// sessions' stop error.
+// store closes, stops the sessions, then waits for the router, since the sessions can post to it, closes the inbox,
+// which is nil without a store, clears the store hooks, and closes the store. It returns the sessions' stop error.
 func shutdownServe(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -1022,7 +1005,6 @@ func shutdownServe(
 	hub *relay,
 	sessions *sessionHost,
 	router *route.Router,
-	notices *notice.Notices,
 	inbox *alertinbox.Inbox,
 	tidied <-chan struct{},
 ) error {
@@ -1033,13 +1015,9 @@ func shutdownServe(
 	if sessions != nil {
 		sessionErr = sessions.stop()
 	}
-	// Stopping the sessions can notify an interrupted turn, so the router and the notices are waited on after it. The
-	// notices and the inbox close before the store, so a row write the store refused gets its last try while the store is
-	// open.
+	// Stopping the sessions can notify an interrupted turn, so the router is waited on after it. The inbox closes before
+	// the store, so a row write the store refused gets its last try while the store is open.
 	shutdownPhase(logger, "router", func() { shutdownRouter(router) })
-	if notices != nil {
-		shutdownPhase(logger, "notices", func() { notices.Close(ctx) })
-	}
 	if inbox != nil {
 		shutdownPhase(logger, "inbox", inbox.Close)
 	}
@@ -3001,18 +2979,12 @@ func openStore(
 	}
 }
 
-// attachStore attaches st to notices, which keep each key's last push in it. When the store opened, it also attaches st
-// to the router, which stores the notices already pending and restores the ones a previous orreryd left. The router
-// comes second, so a push it resends at its Attach has its time stored. With no store, notices gets an untyped nil, so
-// it keeps no rows. With a store, serve builds no notices and passes nil, which is not attached. serve calls it before
-// the sessions start, so a reconciled session's notice is newer than any it restores.
-func attachStore(ctx context.Context, st *store.Store, notices *notice.Notices, router *route.Router) {
+// attachStore attaches st to the router, which stores the notices already pending and restores the ones a previous
+// orreryd left. Without a store there is nothing to attach. serve calls it before the sessions start, so a reconciled
+// session's notice is newer than any it restores.
+func attachStore(ctx context.Context, st *store.Store, router *route.Router) {
 	if st == nil {
-		notices.Attach(ctx, nil)
 		return
-	}
-	if notices != nil {
-		notices.Attach(ctx, st)
 	}
 	router.Attach(ctx, st)
 }
@@ -3050,24 +3022,13 @@ func tmuxClient(server tmuxctl.Server) (*tmuxctl.Client, error) {
 	return client, nil
 }
 
-// hasSubscription returns the router's Subscribed: whether the push store lists at least one subscription.
-func hasSubscription(store *push.Store) func() (bool, error) {
-	return func() (bool, error) {
-		subs, err := store.List()
-		if err != nil {
-			return false, fmt.Errorf("list push subscriptions: %w", err)
-		}
-		return len(subs) > 0, nil
-	}
-}
-
 // relay routes every host's pane notices. Each host's node reports its panes to the Keeper, which hands each transition
 // to observeRemote, the one path a pane's notice takes, whichever host the pane is on. The controller's own panes are
 // those of its node, under the controller's one name, so they take the same path as any other host's.
 type relay struct {
 	home    string
 	logger  *slog.Logger
-	router  *route.Router    // routes the waiting and done notices to the desk and the phone
+	router  *route.Router    // routes the waiting and done notices to the inbox, or to the desk alone without one
 	judge   *donejudge.Judge // decides whether a plain done needs the user before it routes
 	reads   *readTimes       // each pane's newest read report
 	webhook *alerts.Webhook  // the POST /alerts intake that routes to router; nil without --metrics-listen
@@ -3211,12 +3172,9 @@ type serveRouteInputs struct {
 	After      func(d time.Duration, f func()) (stop func() bool)
 	StoreAfter func(d time.Duration, f func()) (stop func() bool)
 	Desk       route.DeskSink
-	Phone      route.PhoneSink
-	Pages      route.PageSink
-	Subscribed func() (bool, error)
 	Log        route.Recorder
 	Logger     *slog.Logger
-	// Inbox raises the router's notices as alerts, in place of the phone. It is nil without a store.
+	// Inbox raises the router's notices as alerts. It is nil without a store, when the router posts to the desk alone.
 	Inbox route.InboxSink
 }
 
@@ -3230,10 +3188,7 @@ func routeConfig(in serveRouteInputs, viewing *viewTracker) route.Config {
 		StoreAfter: in.StoreAfter,
 		JudgeDelay: in.JudgeDelay,
 		Desk:       in.Desk,
-		Phone:      in.Phone,
-		Pages:      in.Pages,
 		Viewing:    viewing.viewed,
-		Subscribed: in.Subscribed,
 		Log:        in.Log,
 		Logger:     in.Logger,
 		Inbox:      in.Inbox,

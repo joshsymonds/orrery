@@ -65,8 +65,6 @@ type notesDesk struct{}
 
 func (notesDesk) Post(deskstream.Notice) {}
 
-func (notesDesk) Desk() int64 { return 0 }
-
 // notesLog is the Router's notice log. It keeps each line the Router writes.
 type notesLog struct {
 	mu    sync.Mutex

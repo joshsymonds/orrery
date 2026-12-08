@@ -89,7 +89,7 @@ func newOnceRig(t *testing.T, st *store.Store) *onceRig {
 	t.Helper()
 	clock := &onceClock{now: paneClock}
 	r := &onceRig{
-		t: t, st: st, clock: clock, sinks: newPaneSinks(paneClock, false),
+		t: t, st: st, clock: clock, sinks: newPaneSinks(paneClock),
 		registry: clientinboxtest.NewRegistry(), queue: clientinboxtest.NewQueue(), users: &clientinboxtest.Users{},
 		pushRelay: alertinboxtest.NewRelay(), pages: inapp.NewHub(), viewing: newViewTracker(clock.Now),
 		logger: slog.New(slog.DiscardHandler),
@@ -113,7 +113,7 @@ func (r *onceRig) boot() {
 	}
 	hub := newRelay(routeConfig(serveRouteInputs{
 		Host: epicOnceHost, Now: r.clock.Now, After: r.clock.After, StoreAfter: r.clock.After, Desk: r.sinks,
-		Pages: r.pages, Subscribed: r.sinks.Subscribed, Log: r.sinks, Logger: r.logger, Inbox: inbox,
+		Log: r.sinks, Logger: r.logger, Inbox: inbox,
 	}, r.viewing), &relay{})
 	hub.router.Attach(r.t.Context(), r.st)
 	r.srv = &onceServer{inbox: inbox, router: hub.router}
@@ -223,7 +223,7 @@ func TestEpicAlertedOnce(t *testing.T) {
 	rig.pass()
 	t.Logf("orreryd restarted on the same store, and the epic's attention ran again")
 
-	if got := historyRowsOf(t, rig.srv.router, epicKey()); got != 1 {
+	if got := historyRowsOf(t, rig.srv.inbox, epicKey()); got != 1 {
 		t.Errorf("notice history rows of the alert = %d, want one", got)
 	}
 	publishes := rig.pushRelay.Publishes()
@@ -280,10 +280,10 @@ func openAlertsOf(t *testing.T, st *store.Store) []store.AlertRow {
 	return open
 }
 
-// historyRowsOf returns how many notice history rows of router's history hold key.
-func historyRowsOf(t *testing.T, router *route.Router, key store.NoticeHistoryKey) int {
+// historyRowsOf returns how many notice history rows of inbox's history hold key.
+func historyRowsOf(t *testing.T, inbox *alertinbox.Inbox, key store.NoticeHistoryKey) int {
 	t.Helper()
-	rows, err := router.History(t.Context(), 0)
+	rows, err := inbox.History(t.Context(), 0)
 	if err != nil {
 		t.Fatalf("notice history: %v", err)
 	}

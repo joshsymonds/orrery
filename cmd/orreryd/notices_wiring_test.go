@@ -190,7 +190,7 @@ func TestShutdownEndsWatchBeforeSessionsStop(t *testing.T) {
 	close(tidied)
 	// The router routes nothing here, so there are no notices to close, and no inbox was built for shutdown to close.
 	err = shutdownServe(
-		t.Context(), logger, pages, st, &relay{}, host, router, nil, nil, tidied,
+		t.Context(), logger, pages, st, &relay{}, host, router, nil, tidied,
 	)
 	if err != nil {
 		t.Fatalf("shutdownServe: %v", err)

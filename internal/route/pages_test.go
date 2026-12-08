@@ -26,7 +26,7 @@ func TestShutdownKeepingStoredRowWritesNoLine(t *testing.T) {
 
 	// The stored row keeps the raised notice for the next start, so Close writes no shutdown line.
 	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+		[]deskstream.Notice{deskPost(stateWaiting)})
 	checkRaisedRow(t, s, testAlertID)
 	inbox.checkRaised(t, raisedAlert{
 		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateWaiting, Title: testTitle, Body: testBody,
@@ -43,14 +43,14 @@ func TestRouterWithoutPagesStillRoutes(t *testing.T) {
 	r.Notify(t.Context(), f.notice(testPane, stateWaiting, false))
 	r.Wait()
 	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+		[]deskstream.Notice{deskPost(stateWaiting)})
 
 	r.Seen(t.Context(), notice.Key{Pane: testPane}, clockStart)
 	r.Wait()
 	f.check(t, []route.Line{
 		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 		lineOf(testPane, clockStart, stateWaiting, route.None, "seen"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	}, []deskstream.Notice{deskPost(stateWaiting)})
 	inbox.checkSeenKeys(t, seenCall{key: notice.Key{Pane: testPane}, seen: clockStart})
 	f.checkActiveTimers(t, 0)
 }

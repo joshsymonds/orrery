@@ -57,11 +57,6 @@ func (d *postedDesk) Post(dn deskstream.Notice) {
 	d.posted = append(d.posted, dn)
 }
 
-// Desk reports no web input, so the desk is away.
-func (d *postedDesk) Desk() int64 {
-	return 0
-}
-
 // Raise records a and holds settled until settle runs it.
 func (d *postedDesk) Raise(_ context.Context, a alertinbox.Alert, settled func()) error {
 	d.mu.Lock()

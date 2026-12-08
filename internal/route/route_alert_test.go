@@ -51,7 +51,7 @@ func TestAlertNoticeIsRaisedInTheInbox(t *testing.T) {
 	r.Notify(t.Context(), n)
 	r.Wait()
 
-	f.check(t, []route.Line{alertLine(route.Inbox, "raised")}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	f.check(t, []route.Line{alertLine(route.Inbox, "raised")}, []deskstream.Notice{deskPost(stateWaiting)})
 	inbox.checkRaised(t, raisedAlert{
 		ID: testAlertID, Key: notice.Key{Alert: alertName}, State: stateWaiting, Title: testTitle, Body: testBody,
 		Push: alertPush(),

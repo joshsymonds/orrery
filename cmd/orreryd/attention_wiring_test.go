@@ -200,7 +200,7 @@ func TestRouterRestoresEpicNotice(t *testing.T) {
 		t.Fatalf("encode source: %v", err)
 	}
 	if err := s.PutNotice(ctx, store.NoticeRow{
-		ID: paneRowID, Epic: attentionWiringEpic, State: "waiting", Time: attentionWiringStamp, Phase: phaseSending,
+		ID: paneRowID, Epic: attentionWiringEpic, State: "waiting", Time: attentionWiringStamp, Phase: "sending",
 		SourceKind: planner.EpicSource, Source: source,
 	}); err != nil {
 		t.Fatalf("put sending row: %v", err)
@@ -208,7 +208,7 @@ func TestRouterRestoresEpicNotice(t *testing.T) {
 
 	f := subscribedInbox(t, s)
 	router := f.router(f.clock, nil)
-	attachStore(ctx, s, nil, router)
+	attachStore(ctx, s, router)
 	// Wait orders the raise before the reads below, and the inbox's publishes before the relay's are read.
 	router.Wait()
 	f.inbox.Wait()

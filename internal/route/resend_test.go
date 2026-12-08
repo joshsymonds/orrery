@@ -51,7 +51,7 @@ func TestRestartRaisesSending(t *testing.T) {
 		r := restoreAt(t, f, inbox, rebuilds, reopened)
 		r.Wait()
 
-		f.check(t, nil, nil, nil)
+		f.check(t, nil, nil)
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		checkRows(t, reopened, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
@@ -79,7 +79,7 @@ func TestRestartRaisesSending(t *testing.T) {
 		r := restoreAt(t, f, inbox, rebuilds, reopened)
 		r.Wait()
 
-		f.check(t, nil, nil, nil)
+		f.check(t, nil, nil)
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t, quietAlert(testPane, stateDone))
 		checkRows(t, reopened, withAlert(withSilent(rowFor(1, testPane, stateDone, clockStart, rowRaised, 0))))
@@ -117,7 +117,7 @@ func TestRestartRaisesSending(t *testing.T) {
 		r := restoreAt(t, f, inbox, map[string]route.Rebuild{testSourceKind: rebuild}, reopened)
 		r.Wait()
 
-		f.check(t, nil, nil, nil)
+		f.check(t, nil, nil)
 		f.checkActiveTimers(t, 0)
 		checkRaisedAnyOrder(t, inbox,
 			paneAlert(testPane, stateWaiting),
@@ -158,7 +158,7 @@ func TestRestartRaisesSending(t *testing.T) {
 		f.check(t, []route.Line{
 			lineOf(testPane, clockStart+30, stateWaiting, route.None, "synthetic silence"),
 			lineOf(testPane, clockStart+30, stateWaiting, route.None, "changed"),
-		}, nil, nil)
+		}, nil)
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t)
 		checkRows(t, reopened)

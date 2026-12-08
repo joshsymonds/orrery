@@ -129,7 +129,7 @@ func TestEpicNoticeSurvivesRestartUnderItsEpic(t *testing.T) {
 	r2.Wait()
 
 	// The restored notice is raised again under the id its row keeps, and nothing is written or posted.
-	restarted.check(t, nil, nil, nil)
+	restarted.check(t, nil, nil)
 	inbox.checkRaised(t, raisedAlert{
 		ID: testAlertID, Key: notice.Key{Epic: testEpic}, State: stateWaiting, Title: testTitle, Body: testBody,
 		Push: epicPush(),
