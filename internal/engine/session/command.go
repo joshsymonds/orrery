@@ -32,22 +32,29 @@ func ShellArgs(login bool, argv0, program string, args ...string) []string {
 // --settings argument or empty, HolderScope the absolute path of systemd-run that runs the session's
 // holder in its own user scope or empty to start the holder plainly, StateDir the state directory that
 // holds the session's holder or empty for a private directory per session, and Environ the daemon's
-// environment.
+// environment. Effort is the claude effort level the session runs at, or empty. AppendSystemPrompt is the text
+// claude appends to its system prompt, or empty. Tools is the set of tools the session may use: nil means unset,
+// which leaves every tool, and a non-nil list, even an empty one, means only those tools. DisallowedTools is the
+// tools the session may not use, or none.
 type Config struct {
-	Shell          string
-	Claude         string
-	Dir            string
-	PermissionMode string
-	Resume         string
-	Model          string
-	Agent          string
-	Agents         string
-	Schema         string
-	Settings       string
-	Name           string
-	HolderScope    string
-	StateDir       string
-	Environ        []string
+	Shell              string
+	Claude             string
+	Dir                string
+	PermissionMode     string
+	Resume             string
+	Model              string
+	Agent              string
+	Agents             string
+	Schema             string
+	Settings           string
+	Name               string
+	HolderScope        string
+	StateDir           string
+	Environ            []string
+	Effort             string
+	AppendSystemPrompt string
+	Tools              []string
+	DisallowedTools    []string
 }
 
 // Command returns the process that starts a headless session: the owner's login shell execs claude in

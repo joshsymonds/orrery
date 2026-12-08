@@ -72,14 +72,21 @@ var _ Gone = (*holder.Gone)(nil)
 // Spec describes one session's launch on a host. Session names the session, and the holder of the session is found by
 // that id. Dir is the session's working directory. Resume, when set, is the claude session the launch resumes. Model,
 // Agent, Agents and Schema are the claude options the launch takes, as session.Config has them, each empty when unset.
-// Step marks a step session.
+// Effort, AppendSystemPrompt, Tools and DisallowedTools are the Director's flags, as session.Config has them: the
+// claude effort level, the text appended to its system prompt, the tools it may use and the tools it may not. Tools
+// is nil when unset, so every tool is left, and a non-nil list, even an empty one, means only those tools. Step marks
+// a step session.
 type Spec struct {
-	Session string
-	Dir     string
-	Resume  string
-	Model   string
-	Agent   string
-	Agents  string
-	Schema  string
-	Step    bool
+	Session            string
+	Dir                string
+	Resume             string
+	Model              string
+	Agent              string
+	Agents             string
+	Schema             string
+	Effort             string
+	AppendSystemPrompt string
+	Tools              []string
+	DisallowedTools    []string
+	Step               bool
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/roles"
 )
 
 // agentPrefix starts the name of the inline agent a model reviewer runs under.
@@ -15,6 +16,12 @@ const agentPrefix = "orrery-reviewer-"
 // structuredOutputTool is the tool claude returns a --json-schema result through. A review step always carries its
 // gate's verdict schema, so an inline agent whose tools are listed needs it, or its step ends with no return value.
 const structuredOutputTool = "StructuredOutput"
+
+// Role is the inline role a model reviewer runs as: the role named for the reviewer, with its Model, Effort, Prompt and
+// Tools. Agents stays alongside it until the reviewers run as roles.
+func (r Reviewer) Role() roles.Role {
+	return roles.Role{}
+}
 
 // AgentName is the agent claude runs for the reviewer: the agent it names, or else the inline agent named from it.
 func (r Reviewer) AgentName() string {
