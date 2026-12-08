@@ -98,11 +98,15 @@ func reviewKillSeed(t *testing.T, r *buildRig) {
 	}
 }
 
-// reviewKillRoles writes the roles file of the rig's config directory, which names the verifier.
+// reviewKillRoles writes the roles file of the rig's config directory, which names the verifier. It also writes the
+// role-definitions file, which names the verifier's role and the reviewer's agent. newAgentNodesRig wrote that file
+// with the reviewer's agent alone, and this write replaces it with both.
 func reviewKillRoles(t *testing.T, r *buildRig) {
 	t.Helper()
 	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "roles.toml"),
 		fmt.Sprintf("%s = %q\n", reviewKillVerifierRole, reviewKillVerifierAgent))
+	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "role-definitions.toml"),
+		roleDefinitionsText(reviewKillVerifierRole, agentNodeAgent))
 }
 
 // reviewKillPass signals daemon to run its flow one pass at a time, each pass awaited in ack, until done reports true.

@@ -73,7 +73,10 @@ func newStepReadoptRig(t *testing.T) *stepReadoptRig {
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatalf("make home: %v", err)
 	}
-	f.env = append(f.env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	config := filepath.Join(f.root, "config")
+	f.env = append(f.env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "XDG_CONFIG_HOME="+config)
+	stepReadoptWrite(t, filepath.Join(config, "orrery", "role-definitions.toml"),
+		roleDefinitionsText(stepReadoptAgent))
 	host := testHost
 	gateRuns := filepath.Join(f.root, "gate.runs")
 	gateRelease := filepath.Join(f.root, "gate.release")

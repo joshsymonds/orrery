@@ -107,6 +107,8 @@ func TestWardenWiring(t *testing.T) {
 	createAttentionEpic(t, st, "")
 	writeRoutingFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "orrery", "roles.toml"),
 		"warden = \""+wardenWiringRole+"\"\n")
+	writeRoutingFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "orrery", "role-definitions.toml"),
+		roleDefinitionsText("warden"))
 
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()

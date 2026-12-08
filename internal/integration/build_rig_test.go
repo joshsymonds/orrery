@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +52,16 @@ const (
 	buildRigDecision    = "Use one implementer per task"
 )
 
+// roleDefinitionsText returns a role-definitions file that gives each of names the claude harness and nothing else: one
+// table per name, in the order given.
+func roleDefinitionsText(names ...string) string {
+	tables := make([]string, 0, len(names))
+	for _, name := range names {
+		tables = append(tables, fmt.Sprintf("[%q]\nharness = \"claude\"\n", name))
+	}
+	return strings.Join(tables, "\n")
+}
+
 // buildRig is a repository under HOME with one commit, and a store seeded with one planned task whose build is on
 // implement at that commit. stateDir is the directory orreryd keeps its task worktrees and holders under.
 type buildRig struct {
@@ -77,6 +88,8 @@ func newBuildRig(t *testing.T) *buildRig {
 	)
 	stepReadoptWrite(t, filepath.Join(config, "orrery", "roles.toml"),
 		fmt.Sprintf("%s = %q\n", buildRigRole, buildRigAgent))
+	stepReadoptWrite(t, filepath.Join(config, "orrery", "role-definitions.toml"),
+		roleDefinitionsText(buildRigRole, buildRigAgent))
 	stepReadoptWrite(t, filepath.Join(home, ".claude", "agents", buildRigAgent+".md"),
 		"---\nname: "+buildRigAgent+"\ndescription: Implements a task\n---\n")
 
