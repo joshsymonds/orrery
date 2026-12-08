@@ -26,6 +26,8 @@ public  final class EpicQuestion extends
     escalationReason_ = "";
     escalationBy_ = "";
     escalationSession_ = "";
+    difference_ = "";
+    need_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -829,6 +831,140 @@ public  final class EpicQuestion extends
   private void clearOffersOther() {
 
     offersOther_ = false;
+  }
+
+  public static final int DIFFERENCE_FIELD_NUMBER = 14;
+  private java.lang.String difference_;
+  /**
+   * <pre>
+   * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+   * </pre>
+   *
+   * <code>string difference = 14 [json_name = "difference"];</code>
+   * @return The difference.
+   */
+  @java.lang.Override
+  public java.lang.String getDifference() {
+    return difference_;
+  }
+  /**
+   * <pre>
+   * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+   * </pre>
+   *
+   * <code>string difference = 14 [json_name = "difference"];</code>
+   * @return The bytes for difference.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDifferenceBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(difference_);
+  }
+  /**
+   * <pre>
+   * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+   * </pre>
+   *
+   * <code>string difference = 14 [json_name = "difference"];</code>
+   * @param value The difference to set.
+   */
+  private void setDifference(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    difference_ = value;
+  }
+  /**
+   * <pre>
+   * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+   * </pre>
+   *
+   * <code>string difference = 14 [json_name = "difference"];</code>
+   */
+  private void clearDifference() {
+
+    difference_ = getDefaultInstance().getDifference();
+  }
+  /**
+   * <pre>
+   * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+   * </pre>
+   *
+   * <code>string difference = 14 [json_name = "difference"];</code>
+   * @param value The bytes for difference to set.
+   */
+  private void setDifferenceBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    difference_ = value.toStringUtf8();
+
+  }
+
+  public static final int NEED_FIELD_NUMBER = 15;
+  private java.lang.String need_;
+  /**
+   * <pre>
+   * The key of the need the question answers, in kebab-case. Empty when the question names none.
+   * </pre>
+   *
+   * <code>string need = 15 [json_name = "need"];</code>
+   * @return The need.
+   */
+  @java.lang.Override
+  public java.lang.String getNeed() {
+    return need_;
+  }
+  /**
+   * <pre>
+   * The key of the need the question answers, in kebab-case. Empty when the question names none.
+   * </pre>
+   *
+   * <code>string need = 15 [json_name = "need"];</code>
+   * @return The bytes for need.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getNeedBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(need_);
+  }
+  /**
+   * <pre>
+   * The key of the need the question answers, in kebab-case. Empty when the question names none.
+   * </pre>
+   *
+   * <code>string need = 15 [json_name = "need"];</code>
+   * @param value The need to set.
+   */
+  private void setNeed(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    need_ = value;
+  }
+  /**
+   * <pre>
+   * The key of the need the question answers, in kebab-case. Empty when the question names none.
+   * </pre>
+   *
+   * <code>string need = 15 [json_name = "need"];</code>
+   */
+  private void clearNeed() {
+
+    need_ = getDefaultInstance().getNeed();
+  }
+  /**
+   * <pre>
+   * The key of the need the question answers, in kebab-case. Empty when the question names none.
+   * </pre>
+   *
+   * <code>string need = 15 [json_name = "need"];</code>
+   * @param value The bytes for need to set.
+   */
+  private void setNeedBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    need_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion parseFrom(
@@ -1773,6 +1909,144 @@ public  final class EpicQuestion extends
       return this;
     }
 
+    /**
+     * <pre>
+     * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+     * </pre>
+     *
+     * <code>string difference = 14 [json_name = "difference"];</code>
+     * @return The difference.
+     */
+    @java.lang.Override
+    public java.lang.String getDifference() {
+      return instance.getDifference();
+    }
+    /**
+     * <pre>
+     * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+     * </pre>
+     *
+     * <code>string difference = 14 [json_name = "difference"];</code>
+     * @return The bytes for difference.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDifferenceBytes() {
+      return instance.getDifferenceBytes();
+    }
+    /**
+     * <pre>
+     * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+     * </pre>
+     *
+     * <code>string difference = 14 [json_name = "difference"];</code>
+     * @param value The difference to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDifference(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDifference(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+     * </pre>
+     *
+     * <code>string difference = 14 [json_name = "difference"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDifference() {
+      copyOnWrite();
+      instance.clearDifference();
+      return this;
+    }
+    /**
+     * <pre>
+     * What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+     * </pre>
+     *
+     * <code>string difference = 14 [json_name = "difference"];</code>
+     * @param value The bytes for difference to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDifferenceBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDifferenceBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The key of the need the question answers, in kebab-case. Empty when the question names none.
+     * </pre>
+     *
+     * <code>string need = 15 [json_name = "need"];</code>
+     * @return The need.
+     */
+    @java.lang.Override
+    public java.lang.String getNeed() {
+      return instance.getNeed();
+    }
+    /**
+     * <pre>
+     * The key of the need the question answers, in kebab-case. Empty when the question names none.
+     * </pre>
+     *
+     * <code>string need = 15 [json_name = "need"];</code>
+     * @return The bytes for need.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getNeedBytes() {
+      return instance.getNeedBytes();
+    }
+    /**
+     * <pre>
+     * The key of the need the question answers, in kebab-case. Empty when the question names none.
+     * </pre>
+     *
+     * <code>string need = 15 [json_name = "need"];</code>
+     * @param value The need to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNeed(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setNeed(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The key of the need the question answers, in kebab-case. Empty when the question names none.
+     * </pre>
+     *
+     * <code>string need = 15 [json_name = "need"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearNeed() {
+      copyOnWrite();
+      instance.clearNeed();
+      return this;
+    }
+    /**
+     * <pre>
+     * The key of the need the question answers, in kebab-case. Empty when the question names none.
+     * </pre>
+     *
+     * <code>string need = 15 [json_name = "need"];</code>
+     * @param value The bytes for need to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNeedBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setNeedBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EpicQuestion)
   }
   @java.lang.Override
@@ -1804,11 +2078,13 @@ public  final class EpicQuestion extends
             "escalationSession_",
             "steererHeld_",
             "offersOther_",
+            "difference_",
+            "need_",
           };
           java.lang.String info =
-              "\u0000\r\u0000\u0001\u0001\r\r\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003\u0002" +
-              "\u0004\u0002\u0005\u0208\u0006\u001b\u0007\u1009\u0000\b\u0002\t\u0208\n\u0208\u000b" +
-              "\u0208\f\u0007\r\u0007";
+              "\u0000\u000f\u0000\u0001\u0001\u000f\u000f\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0002\u0004\u0002\u0005\u0208\u0006\u001b\u0007\u1009\u0000\b\u0002\t\u0208" +
+              "\n\u0208\u000b\u0208\f\u0007\r\u0007\u000e\u0208\u000f\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
