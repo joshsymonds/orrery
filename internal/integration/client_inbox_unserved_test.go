@@ -162,9 +162,11 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 				if err := rows.Scan(&alertID, &user, &quiet, &cleared, &clearedReason); err != nil {
 					return err
 				}
-				if alertID != "" || user != "" || quiet || cleared != 0 || clearedReason != "" {
+				// The waiting notice is an alert of the inbox, so its row holds the alert's id; it is open, not quiet,
+				// and for no user, as the inbox raises it.
+				if alertID == "" || user != "" || quiet || cleared != 0 || clearedReason != "" {
 					t.Errorf("notice row holds alert_id %q user %q quiet %t cleared %d cleared_reason %q, "+
-						"want the defaults", alertID, user, quiet, cleared, clearedReason)
+						"want an open alert's id and the defaults", alertID, user, quiet, cleared, clearedReason)
 				}
 				return nil
 			})
