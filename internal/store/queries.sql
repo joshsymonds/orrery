@@ -3246,8 +3246,9 @@ INSERT INTO device_inbox (device, kind, item, queued) VALUES (?, ?, ?, ?) RETURN
 SELECT * FROM device_inbox WHERE device = ? AND settled IS NULL ORDER BY id;
 
 -- name: InsertClientMessage :exec
-INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, state_at, code, reason, work,
+    queued, told)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetClientMessage :one
 SELECT * FROM client_messages WHERE id = ?;
@@ -3257,6 +3258,42 @@ UPDATE client_messages SET work = sqlc.arg(work) WHERE id = sqlc.arg(id);
 
 -- name: GetClientMessageOfWork :one
 SELECT id FROM client_messages WHERE work = sqlc.arg(work);
+
+-- name: GetClientMessageOfDeviceSeq :one
+SELECT id FROM client_messages WHERE device = sqlc.arg(device) AND device_seq = sqlc.arg(device_seq);
+
+-- name: GetClientMessageWithResult :one
+SELECT sqlc.embed(client_messages), host_inbox.result
+FROM client_messages LEFT JOIN host_inbox ON host_inbox.id = client_messages.work AND host_inbox.settled IS NOT NULL
+WHERE client_messages.id = sqlc.arg(id);
+
+-- name: GetClientMessageWithResultOfWork :one
+SELECT sqlc.embed(client_messages), host_inbox.result
+FROM client_messages LEFT JOIN host_inbox ON host_inbox.id = client_messages.work AND host_inbox.settled IS NOT NULL
+WHERE client_messages.work = sqlc.arg(work);
+
+-- name: ListPendingClientMessages :many
+SELECT sqlc.embed(client_messages), host_inbox.result
+FROM client_messages LEFT JOIN host_inbox ON host_inbox.id = client_messages.work AND host_inbox.settled IS NOT NULL
+WHERE client_messages.state NOT IN ('delivered', 'failed')
+ORDER BY client_messages.rowid;
+
+-- name: ListUntoldClientMessages :many
+SELECT sqlc.embed(client_messages), host_inbox.result
+FROM client_messages LEFT JOIN host_inbox ON host_inbox.id = client_messages.work AND host_inbox.settled IS NOT NULL
+WHERE client_messages.told = 0
+ORDER BY client_messages.rowid;
+
+-- name: SetClientMessageBegun :exec
+UPDATE client_messages SET begun = sqlc.arg(begun) WHERE id = sqlc.arg(id);
+
+-- name: ChangeClientMessageState :execrows
+UPDATE client_messages SET state = sqlc.arg(state), code = sqlc.arg(code), reason = sqlc.arg(reason),
+    state_at = sqlc.arg(state_at), told = 0
+WHERE id = sqlc.arg(id);
+
+-- name: SetClientMessageTold :execrows
+UPDATE client_messages SET told = 1 WHERE id = sqlc.arg(id);
 
 -- name: InsertAlertAck :exec
 INSERT INTO alert_acks (alert, device, delivered, seen) VALUES (?, ?, ?, ?);
