@@ -92,8 +92,12 @@ type followPushes struct {
 	reply  func(n int, out *fleetv1.Output) *fleetv1.ReportResponse
 }
 
-// push records out, and returns the response that reply gives it.
+// push records out, and returns the response that reply gives it. An attach wait is a report, not a push of bytes, so it is not
+// recorded, and it is answered with nothing.
 func (p *followPushes) push(_ context.Context, out *fleetv1.Output) (*fleetv1.ReportResponse, error) {
+	if out.GetAttachWait() != nil {
+		return &fleetv1.ReportResponse{}, nil
+	}
 	p.mu.Lock()
 	n := len(p.pushes)
 	p.pushes = append(p.pushes, out)
