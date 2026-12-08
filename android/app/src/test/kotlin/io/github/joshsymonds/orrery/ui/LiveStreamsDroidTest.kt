@@ -1,0 +1,503 @@
+package io.github.joshsymonds.orrery.ui
+
+import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.test.core.app.ApplicationProvider
+import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ConversationAck
+import io.github.joshsymonds.orrery.api.DeviceIdentity
+import io.github.joshsymonds.orrery.api.FakeInbox
+import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.LiveStreams
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
+import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.Quiescence
+import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
+import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.SessionChanged
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
+import io.github.joshsymonds.orrery.mainThreadComposeRule
+import java.nio.ByteBuffer
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The phone's live streams in the inbox, on a fake server and a fake clock that stands still: each wait moves the clock
+ * only where a test says. The inbox's streams run while its lifecycle is started, as the activity runs them, and the
+ * inbox draws what they cause. A row list is read only when an event changes the list, the app comes to the front, or a
+ * stream is opened again, and Host.Status is read on each tick; a host's reach changing reads the row lists once more.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w400dp-h1200dp")
+class LiveStreamsDroidTest {
+    private companion object {
+        const val NOW = 1_700_000_000L
+        const val HOST = "example-host"
+        const val ALPHA = "/home/user/alpha"
+        const val ALPHA_TAG = "project:$HOST|$ALPHA"
+        const val PANE = "%1"
+        const val PANE_TAG = "convo:pane:$HOST:$PANE"
+        const val PANE_ID = "10000000000000000000000000000001"
+        const val SESSION_ID = "fedcba9876543210fedcba9876543210"
+        const val CURSOR_SEQ = 40L
+        const val ALERT_KEY = "%3"
+        const val ALERT_ID = "alert-synthetic"
+        const val DEVICE_PREFERENCES = "orrery-device"
+        const val QUIET_TICKS = 4
+        const val ACK_BATCH_MILLIS = 1_000L
+        const val SILENCE_MILLIS = 15_000L
+        const val PANES_LIST = "/orrery.v1.Panes/List"
+        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
+        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
+        const val EPICS_LIST = "/orrery.v1.Epics/List"
+        const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
+        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val NOTICES_LIST = "/orrery.v1.Notices/List"
+        const val TAKE_PATH = "/orrery.v1.Inbox/Take"
+        const val WATCH_PATH = "/orrery.v1.Events/Watch"
+        val ROW_LISTS = listOf(PANES_LIST, LIST_HEADLESS, SESSIONS_LIST)
+    }
+
+    @get:Rule
+    val composeRule = mainThreadComposeRule()
+
+    /** One phone in one test: its server's inbox, its device and client, its streams, and the lifecycle its activity has. */
+    private inner class Phone(val server: FakeOrreryServer) {
+        val inbox = FakeInbox(server)
+        val identity = freshIdentity()
+        val client = OrreryClient(server.baseUrl, device = identity)
+        val streams = LiveStreams(client, identity)
+        val owner = HandLifecycleOwner().also { it.lifecycle.currentState = Lifecycle.State.STARTED }
+    }
+
+    /**
+     * Shows the phone's inbox, its streams running while the phone's lifecycle is started, and waits until the first
+     * answer has drawn the pane and both streams are open. The streams' start asks for a read of the lists, which the
+     * first answer covers, so the lists are read once here.
+     */
+    private fun showInbox(phone: Phone) {
+        composeRule.mainClock.autoAdvance = false
+        serve(phone.server)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides phone.owner, LocalLiveStreams provides phone.streams) {
+                LaunchedEffect(phone.streams, phone.owner) {
+                    phone.owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { phone.streams.run() }
+                }
+                PaneListScreen(
+                    client = phone.client,
+                    onOpenPane = {},
+                    onStartedSession = {},
+                    onOpenSettings = {},
+                    now = { NOW },
+                )
+            }
+        }
+        awaitDrawn("the first answer draws the pane") {
+            countNodes(hasAnyAncestor(hasTestTag(ALPHA_TAG)) and hasTestTag(PANE_TAG)) == 1
+        }
+        composeRule.awaitUntil("both streams are open and the first answer has read the lists") {
+            phone.server.callsTo(TAKE_PATH) == 1 &&
+                phone.server.callsTo(WATCH_PATH) == 1 &&
+                phone.server.callsTo(SESSIONS_LIST) == 1
+        }
+        settle()
+    }
+
+    /** Stops the phone's lifecycle, so its streams close and the foreground is reported out, and waits for that report. */
+    private fun stop(phone: Phone) {
+        composeRule.runOnIdle { phone.owner.lifecycle.currentState = Lifecycle.State.CREATED }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.awaitUntil("the foreground is reported out") { phone.inbox.reported.any { !it.foreground } }
+        settle()
+    }
+
+    /**
+     * One tick: a keepalive first, so the quiet Inbox.Take is not silent for fifteen seconds, then the clock moves one tick
+     * and waits until [awaiting] has been called once more.
+     */
+    private fun passTick(phone: Phone, awaiting: String) {
+        val before = phone.server.callsTo(awaiting)
+        phone.inbox.pushKeepalive(0L)
+        composeRule.mainClock.advanceTimeBy(TICK_MILLIS, ignoreFrameDuration = true)
+        composeRule.awaitUntil("the tick calls $awaiting") { phone.server.callsTo(awaiting) > before }
+        settle()
+    }
+
+    private fun countNodes(matcher: SemanticsMatcher): Int =
+        composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    /** Lets the main thread and every request it started finish, so the screen has applied what it read. */
+    private fun settle() {
+        Quiescence.awaitUntil("the streams settle", step = { composeRule.waitForIdle() }) {
+            Quiescence.inFlight() == null
+        }
+    }
+
+    /** Applies what the screen has written, then draws one frame, so the composition shows it. */
+    private fun drawFrame() {
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+    }
+
+    /** Waits until [condition] holds on the drawn screen. The clock stands still, so each check draws a frame first. */
+    private fun awaitDrawn(description: String, condition: () -> Boolean) {
+        composeRule.awaitUntil(description) {
+            drawFrame()
+            condition()
+        }
+    }
+
+    private fun FakeOrreryServer.callsTo(path: String): Int = requests.count { it.rawPath == path }
+
+    /** Every call the server has received so far, by path. */
+    private fun FakeOrreryServer.calls(): Map<String, Int> = requests.groupingBy { it.rawPath }.eachCount()
+
+    /** The calls to [path] made since [before]. */
+    private fun FakeOrreryServer.callsSince(before: Map<String, Int>, path: String): Int =
+        callsTo(path) - before.getOrDefault(path, 0)
+
+    /** The calls to each row list made since [before]: all three are read together, so each is counted alike. */
+    private fun FakeOrreryServer.rowListCallsSince(before: Map<String, Int>): Map<String, Int> =
+        ROW_LISTS.associateWith { callsSince(before, it) }
+
+    /** The `after` of each Inbox.Take the server has received, in order. */
+    private fun FakeOrreryServer.takeAfters(): List<Long> = requests
+        .filter { it.rawPath == TAKE_PATH }
+        .map { InboxTakeRequest.parseFrom(streamMessage(it.body)).after }
+
+    /** The `after` of each Events.Watch the server has received, in order. */
+    private fun FakeOrreryServer.watchAfters(): List<Long> = requests
+        .filter { it.rawPath == WATCH_PATH }
+        .map { WatchRequest.parseFrom(streamMessage(it.body)).after }
+
+    /** The message of a stream request's one envelope: a zero flag byte, the big-endian length, then the message. */
+    private fun streamMessage(body: ByteArray): ByteArray {
+        assertEquals(0, body[0].toInt())
+        assertEquals(5 + ByteBuffer.wrap(body, 1, 4).int, body.size)
+        return body.copyOfRange(5, body.size)
+    }
+
+    /**
+     * The screen's reads, answered: a host that is reachable unless [reachable] says otherwise, one pane in alpha, and a
+     * session list at [CURSOR_SEQ], the seq the streams resume their events from.
+     */
+    private fun serve(server: FakeOrreryServer, reachable: Boolean = true) {
+        server.respond(HOST_STATUS, hostStatus(reachable))
+        server.respond(EPICS_LIST, EpicsListResponse.getDefaultInstance())
+        server.respond(CONTRACTS_LIST, ContractsListResponse.getDefaultInstance())
+        server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
+        server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(pane()).build())
+        server.respond(
+            SESSIONS_LIST,
+            ListResponse.newBuilder()
+                .addSessions(SessionProto.newBuilder().setId(PANE_ID))
+                .setSeq(CURSOR_SEQ)
+                .build(),
+        )
+    }
+
+    private fun hostStatus(reachable: Boolean): HostStatusResponse = HostStatusResponse.newBuilder()
+        .setHost(HOST)
+        .addHosts(HostEntryProto.newBuilder().setName(HOST).setReachable(reachable).build())
+        .build()
+
+    private fun pane(): PaneProto = PaneProto.newBuilder()
+        .setId(PANE)
+        .setHost(HOST)
+        .setSession("example-session")
+        .setWindow(1)
+        .setPane(0)
+        .setCwd(ALPHA)
+        .setCommand("claude")
+        .setState("working")
+        .setSummary("Synthetic summary.")
+        .setLabel("label-$PANE")
+        .setChanged(NOW - 60)
+        .setSeen(NOW - 60)
+        .setQuestion("")
+        .setQuestionHash("")
+        .setNewestReply(NOW - 60)
+        .setOrreryId(PANE_ID)
+        .setClaudeSession("synthetic-claude")
+        .build()
+
+    /** A device identity of its own, with its preferences cleared, so no test sees another's take cursor. */
+    private fun freshIdentity(): DeviceIdentity {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences(DEVICE_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+        return DeviceIdentity(context)
+    }
+
+    private fun alert(id: String): Alert = Alert.newBuilder()
+        .setId(id)
+        .setKey(ALERT_KEY)
+        .setState("waiting")
+        .setTitle("synthetic title")
+        .setBody("synthetic body")
+        .setBlock("")
+        .setMessage(0L)
+        .setTime(NOW)
+        .setQuiet(false)
+        .setSeen(0L)
+        .build()
+
+    private fun sessionChanged(seq: Long): WatchResponse = WatchResponse.newBuilder()
+        .setSeq(seq)
+        .setSessionId(SESSION_ID)
+        .setSessionChanged(SessionChanged.getDefaultInstance())
+        .build()
+
+    private fun conversation(pane: String, transcript: String, seq: Long): ConversationAck = ConversationAck(
+        pane = pane,
+        host = HOST,
+        session = "",
+        transcript = transcript,
+        seq = seq,
+    )
+
+    @Test
+    fun noRowListIsReadWhileTheStreamsAreOpenAndQuietAsTheClockPassesFiveSeconds() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            val before = server.calls()
+
+            repeat(QUIET_TICKS) { passTick(phone, awaiting = HOST_STATUS) }
+
+            assertEquals(
+                "no row list is read while the streams are open and quiet",
+                ROW_LISTS.associateWith { 0 },
+                server.rowListCallsSince(before),
+            )
+            assertEquals("one Host.Status is read each tick", QUIET_TICKS, server.callsSince(before, HOST_STATUS))
+            stop(phone)
+        }
+    }
+
+    @Test
+    fun anEventThatChangesTheListReadsTheRowListsOnce() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            val before = server.calls()
+
+            composeRule.mainClock.autoAdvance = true
+            phone.inbox.watch.push(sessionChanged(CURSOR_SEQ + 1))
+            composeRule.awaitUntil("the event reads the row lists") { server.callsSince(before, SESSIONS_LIST) > 0 }
+            settle()
+
+            assertEquals(ROW_LISTS.associateWith { 1 }, server.rowListCallsSince(before))
+            stop(phone)
+        }
+    }
+
+    @Test
+    fun theAppComingToTheFrontReadsTheRowListsOnce() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            composeRule.runOnIdle { phone.owner.lifecycle.currentState = Lifecycle.State.CREATED }
+            settle()
+            val before = server.calls()
+
+            composeRule.runOnIdle { phone.owner.lifecycle.currentState = Lifecycle.State.STARTED }
+            composeRule.awaitUntil("the row lists are read as the app comes to the front") {
+                server.callsSince(before, SESSIONS_LIST) > 0
+            }
+            settle()
+
+            assertEquals(ROW_LISTS.associateWith { 1 }, server.rowListCallsSince(before))
+            stop(phone)
+        }
+    }
+
+    @Test
+    fun aStreamOpenedAgainReadsTheRowListsOnce() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            val before = server.calls()
+
+            // The stream's pause before it is opened again is a second of the clock, so the clock moves for this wait.
+            phone.inbox.take.end()
+            composeRule.mainClock.autoAdvance = true
+            composeRule.awaitUntil("Inbox.Take is opened again and the row lists are read") {
+                server.callsSince(before, SESSIONS_LIST) > 0
+            }
+            settle()
+
+            assertEquals(1, server.callsSince(before, TAKE_PATH))
+            assertEquals(ROW_LISTS.associateWith { 1 }, server.rowListCallsSince(before))
+            stop(phone)
+        }
+    }
+
+    @Test
+    fun bothStreamsAreOpenedAgainFromTheirCursorsAfterADrop() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            composeRule.mainClock.autoAdvance = true
+            val notices = server.callsTo(NOTICES_LIST)
+            phone.inbox.pushAlert(7L, alert(ALERT_ID))
+            composeRule.awaitUntil("the alert is taken") { server.callsTo(NOTICES_LIST) > notices }
+            val sessions = server.callsTo(SESSIONS_LIST)
+            phone.inbox.watch.push(sessionChanged(41L))
+            composeRule.awaitUntil("the event is taken") { server.callsTo(SESSIONS_LIST) > sessions }
+            settle()
+
+            phone.inbox.take.fail(Code.UNAVAILABLE, "synthetic drop")
+            phone.inbox.watch.fail(Code.UNAVAILABLE, "synthetic drop")
+            composeRule.mainClock.autoAdvance = true
+            composeRule.awaitUntil("both streams are opened again") {
+                server.callsTo(TAKE_PATH) == 2 && server.callsTo(WATCH_PATH) == 2
+            }
+            settle()
+
+            assertEquals("Inbox.Take resumes after the alert it took", listOf(0L, 7L), server.takeAfters())
+            assertEquals("Events.Watch resumes after the event it took", listOf(CURSOR_SEQ, 41L), server.watchAfters())
+            stop(phone)
+        }
+    }
+
+    @Test
+    fun bothStreamsAreOpenedAgainFromTheirCursorsAfterAMissingKeepalive() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            composeRule.mainClock.autoAdvance = true
+            val notices = server.callsTo(NOTICES_LIST)
+            phone.inbox.pushAlert(7L, alert(ALERT_ID))
+            composeRule.awaitUntil("the alert is taken") { server.callsTo(NOTICES_LIST) > notices }
+            val sessions = server.callsTo(SESSIONS_LIST)
+            phone.inbox.watch.push(sessionChanged(41L))
+            composeRule.awaitUntil("the event is taken") { server.callsTo(SESSIONS_LIST) > sessions }
+            settle()
+
+            // No keepalive comes, so after fifteen seconds of silence both streams are opened again from their cursors.
+            composeRule.mainClock.autoAdvance = false
+            composeRule.mainClock.advanceTimeBy(SILENCE_MILLIS)
+            composeRule.awaitUntil("both streams are opened again after fifteen seconds of silence") {
+                server.callsTo(TAKE_PATH) == 2 && server.callsTo(WATCH_PATH) == 2
+            }
+            settle()
+
+            assertEquals("Inbox.Take resumes after the alert it took", listOf(0L, 7L), server.takeAfters())
+            assertEquals("Events.Watch resumes after the event it took", listOf(CURSOR_SEQ, 41L), server.watchAfters())
+            stop(phone)
+        }
+    }
+
+    @Test
+    fun aHostsReachChangeReadsThePaneListOnce() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            server.respond(HOST_STATUS, hostStatus(reachable = false))
+            val before = server.calls()
+
+            passTick(phone, awaiting = SESSIONS_LIST)
+
+            assertEquals(
+                "the tick reads Host.Status, and the change of reach reads the pane list once",
+                mapOf(HOST_STATUS to 1, PANES_LIST to 1, LIST_HEADLESS to 1, SESSIONS_LIST to 1),
+                (listOf(HOST_STATUS) + ROW_LISTS).associateWith { server.callsSince(before, it) },
+            )
+            stop(phone)
+        }
+    }
+
+    @Test
+    fun aTakenAlertReadsTheNoticesAtOnce() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            composeRule.mainClock.autoAdvance = true
+            val notices = server.callsTo(NOTICES_LIST)
+
+            phone.inbox.pushAlert(3L, alert(ALERT_ID))
+            composeRule.awaitUntil("the notices are read at once") { server.callsTo(NOTICES_LIST) > notices }
+            settle()
+
+            assertEquals("one alert taken reads the notices once", 1, server.callsTo(NOTICES_LIST) - notices)
+            stop(phone)
+        }
+    }
+
+    @Test
+    fun oneAckCarriesTheItemsTakenAndTheConversationPlacesHanded() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            val notices = server.callsTo(NOTICES_LIST)
+            phone.inbox.pushAlert(3L, alert("alert-a"))
+            phone.inbox.pushAlert(4L, alert("alert-b"))
+            composeRule.awaitUntil("both alerts are taken") { server.callsTo(NOTICES_LIST) == notices + 2 }
+
+            // A screen hands its conversation's place each time it moves: the Ack carries the newest place of each.
+            phone.streams.conversationRead(conversation(pane = "%3", transcript = "first", seq = 2L))
+            phone.streams.conversationRead(conversation(pane = "%3", transcript = "first", seq = 9L))
+            phone.streams.conversationRead(conversation(pane = "%4", transcript = "second", seq = 3L))
+            settle()
+
+            composeRule.mainClock.advanceTimeBy(ACK_BATCH_MILLIS, ignoreFrameDuration = true)
+            composeRule.awaitUntil("the Ack is sent") { phone.inbox.acked.isNotEmpty() }
+            settle()
+
+            assertEquals(1, phone.inbox.acked.size)
+            val ack = phone.inbox.acked.single()
+            assertEquals(4L, ack.through)
+            assertEquals(
+                listOf(Triple("%3", "first", 9L), Triple("%4", "second", 3L)),
+                ack.conversationsList.map { Triple(it.pane, it.transcript, it.seq) },
+            )
+            stop(phone)
+        }
+    }
+
+    @Test
+    fun theForegroundIsReportedOnStartEveryThirtySecondsInFrontAndOnStop() {
+        FakeOrreryServer().use { server ->
+            val phone = Phone(server)
+            showInbox(phone)
+            composeRule.awaitUntil("the start is reported") { phone.inbox.reported.size == 1 }
+            settle()
+            assertEquals(true, phone.inbox.reported[0].foreground)
+
+            // Five ticks are twenty-five seconds, with no report; the sixth tick is the thirtieth second, which reports.
+            repeat(5) { passTick(phone, awaiting = HOST_STATUS) }
+            assertEquals("nothing is reported before thirty seconds", 1, phone.inbox.reported.size)
+
+            passTick(phone, awaiting = HOST_STATUS)
+            assertEquals("the foreground is reported at thirty seconds", 2, phone.inbox.reported.size)
+            assertEquals(true, phone.inbox.reported[1].foreground)
+
+            stop(phone)
+            assertEquals(listOf(true, true, false), phone.inbox.reported.map { it.foreground })
+        }
+    }
+}

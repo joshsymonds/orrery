@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.NoticeRow
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
@@ -47,8 +48,11 @@ import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** How long the notice history waits between reads while the screen is started, in milliseconds. */
@@ -74,8 +78,11 @@ internal class NoticeRowsState(private val client: OrreryClient) {
 
     val unread: Int get() = rows.orEmpty().count { !it.read }
 
+    // The reads take turns, so a read that began earlier never lands after one that began later.
+    private val reads = Mutex()
+
     /** Reads the history again off the main thread. */
-    suspend fun relist() {
+    suspend fun relist() = reads.withLock {
         try {
             rows = withContext(Dispatchers.IO) { client.notices() }
             failed = false
@@ -87,17 +94,21 @@ internal class NoticeRowsState(private val client: OrreryClient) {
 
 /**
  * The notice history of [client], read when the composition's lifecycle starts and every [LIST_EVERY_MILLIS] while it is
- * started. Nothing is read while it is stopped.
+ * started, and again at once for each alert the live streams take while it is started. Nothing is read while it is stopped.
  */
 @Composable
 internal fun rememberNoticeRows(client: OrreryClient): NoticeRowsState {
     val state = remember(client) { NoticeRowsState(client) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(state, lifecycle) {
+    val live = LocalLiveStreams.current
+    LaunchedEffect(state, lifecycle, live) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                state.relist()
-                delay(LIST_EVERY_MILLIS)
+            coroutineScope {
+                launch { live?.alerts?.collect { state.relist() } }
+                while (true) {
+                    state.relist()
+                    delay(LIST_EVERY_MILLIS)
+                }
             }
         }
     }
