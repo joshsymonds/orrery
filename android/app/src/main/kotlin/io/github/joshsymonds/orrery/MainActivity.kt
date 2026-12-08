@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.DesignKey
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
@@ -139,7 +140,7 @@ class MainActivity : ComponentActivity() {
                     var hasServer by remember { mutableStateOf(settings.hasServer) }
                     // The phone's live streams, one holder per client. They run while the activity is started, once a server
                     // is set, and the screens reach them through LocalLiveStreams.
-                    val live = remember(client) { LiveStreams(client, settings.device) }
+                    val live = remember(client) { LiveStreams(client, settings.device, AlertBook(this), PushNotifier(this)) }
                     val lifecycle = LocalLifecycleOwner.current.lifecycle
                     LaunchedEffect(live, lifecycle, hasServer) {
                         if (!hasServer) return@LaunchedEffect
