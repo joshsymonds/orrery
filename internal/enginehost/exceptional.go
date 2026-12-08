@@ -114,7 +114,7 @@ func orNone(s string) string {
 }
 
 // exceptionalRun builds the ExceptionalRun of run on host, read from in: its purpose, its command's history, the newest
-// line and key lines it has printed, and the load of host.
+// line and key lines it has printed, the attach wait of its gate's holder, and the load of host.
 func (w *Warden) exceptionalRun(
 	ctx context.Context, host string, in WardenPromptInput, run grants.BoardRun,
 ) ExceptionalRun {
@@ -125,6 +125,7 @@ func (w *Warden) exceptionalRun(
 	ex.History, ex.HistoryErr = w.history(ctx, run)
 	live := w.liveRun(ctx, run.Grant)
 	ex.Newest, ex.KeyLines = live.Newest, live.KeyLines
+	ex.AttachWait = live.AttachWait
 	return ex
 }
 

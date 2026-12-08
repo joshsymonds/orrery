@@ -667,6 +667,7 @@ func gateHeld(
 		}
 		return gateExitResult(held, plan, exit), nil, nil
 	}
+	run.watchAttach(held.ID, process)
 	if run.launched != nil {
 		run.launched()
 	}
@@ -804,6 +805,7 @@ func readoptServed(
 	process hostexec.Held,
 	grantID string,
 ) (gateResult, error) {
+	course.run.watchAttach(grantID, process)
 	req := course.req
 	req.GrantID = grantID
 	req.Holder = plan.dir
@@ -976,8 +978,9 @@ func gateRedactLines(lines []string) []string {
 // stop, the grant's end or any other end of ctx ends is stopped, its leftovers are killed and its holder directory is
 // cleared. A holder that ends on its own keeps its directory and exit record for the caller. A ctx that ends with
 // errGateDetach leaves the holder running, with its directory, and so does the broker's close of a scoped gate's grant.
-// waited receives the holder's Wait error once the holder has ended. The gate's holder is on host. A stop returns the
-// ruling it was made with, nil for an owner hold's stop, and every other outcome returns nil.
+// A stop of a gate whose holder withholds its re-attach ends the holder by killing it (see gateEndRuled). waited receives
+// the holder's Wait error once the holder has ended. The gate's holder is on host. A stop returns the ruling it was made
+// with, nil for an owner hold's stop, and every other outcome returns nil.
 func gateWatch(
 	ctx context.Context,
 	host hostexec.Host,
@@ -994,7 +997,7 @@ func gateWatch(
 		}
 		return gateExited, exit, nil, gateKillLeftovers(host, dir)
 	case ruling := <-call.stop:
-		return gateStopped, hostexec.Exit{}, ruling, gateEnd(ctx, host, dir)
+		return gateStopped, hostexec.Exit{}, ruling, gateEndRuled(ctx, host, process, dir)
 	case <-call.ended:
 		if call.closedDetach() {
 			return gateDetached, hostexec.Exit{}, nil, gateLeftRunning(process)
@@ -1024,6 +1027,42 @@ func gateEnd(ctx context.Context, host hostexec.Host, dir string) error {
 	stopErr := gateStopHolder(ctx, host, dir)
 	killErr := gateKillLeftovers(host, dir)
 	return errors.Join(stopErr, killErr, gateClear(ctx, host, dir))
+}
+
+// gateEndRuled ends a gate that a ruling stopped. A stop waits on the gate's holder for its answer with no deadline, so a
+// holder that withholds its answer to its re-attach would never end by one. When host is a hostexec.Killer and process
+// reports that its holder holds its lock and has not answered its re-attach, the holder is killed instead, bounded as
+// gateStopHolder bounds a stop, and then its leftovers are killed and its directory cleared as gateEnd does. Every other
+// gate ends as gateEnd ends it.
+func gateEndRuled(ctx context.Context, host hostexec.Host, process hostexec.Held, dir string) error {
+	killer, ok := host.(hostexec.Killer)
+	if !ok || !gateAttachWaiting(process) {
+		return gateEnd(ctx, host, dir)
+	}
+	killErr := gateKillHolder(ctx, killer, dir)
+	return errors.Join(killErr, gateKillLeftovers(host, dir), gateClear(ctx, host, dir))
+}
+
+// gateAttachWaiting reports whether process is a hostexec.AttachWaiter whose attach wait reads Waiting: its holder holds
+// its lock and has not answered its re-attach. A process that reports no attach wait is not waiting.
+func gateAttachWaiting(process hostexec.Held) bool {
+	waiter, ok := process.(hostexec.AttachWaiter)
+	if !ok {
+		return false
+	}
+	wait, _ := waiter.AttachWait()
+	return wait.Waiting
+}
+
+// gateKillHolder ends the holder serving dir without asking it, through killer, and waits no longer than clearTimeout. It
+// runs whatever state ctx is in, as gateStopHolder does.
+func gateKillHolder(ctx context.Context, killer hostexec.Killer, dir string) error {
+	killCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	defer cancel()
+	if err := killer.Kill(killCtx, dir); err != nil {
+		return fmt.Errorf("enginehost: kill gate holder: %w", err)
+	}
+	return nil
 }
 
 // gateStopHolder stops the holder serving dir on host, if one does. It runs whatever state ctx is in, and waits no longer
