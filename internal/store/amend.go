@@ -389,8 +389,8 @@ func applyUnchanged(
 	case claimChanged(amendment.Prior, amendment.Item):
 		return amendment, nil
 	}
-	if err := applyAmendment(ctx, queries, amendment, proof, at); err != nil {
-		return EvidenceAmendment{}, err
+	if applyErr := applyAmendment(ctx, queries, amendment, proof, at); applyErr != nil {
+		return EvidenceAmendment{}, applyErr
 	}
 	return readAmendment(ctx, queries, amendment.Epic, amendment.Seq)
 }
