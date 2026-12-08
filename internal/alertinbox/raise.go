@@ -285,7 +285,7 @@ func (in *Inbox) clearPushes(ctx context.Context, id string) {
 }
 
 // pushHost is the host a push or clear of key names: the key's host when key is a pane's and names one, else the
-// inbox's own host, as notice.Notices names it.
+// inbox's own host.
 func (in *Inbox) pushHost(key store.NoticeHistoryKey) string {
 	if key.Pane != "" && key.Host != "" {
 		return key.Host

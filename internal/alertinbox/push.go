@@ -306,7 +306,7 @@ func alertNotification(state, title, body, block, blockRef string) push.Notifica
 }
 
 // stamp sets what every push of an alert carries: its id, whether it is silent, its time, and the host and key fields
-// that notice.Notices sets.
+// a push names.
 func (in *Inbox) stamp(
 	note push.Notification,
 	id string,

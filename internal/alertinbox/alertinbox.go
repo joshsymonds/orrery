@@ -93,8 +93,8 @@ type Pages interface {
 	End(key notice.Key)
 }
 
-// Config is what an Inbox is built from. Host is orreryd's orrery name, which a push names for a key without a host, as
-// notice.Notices does. Registry, Queue and Users are the client inbox's devices, queue and users. Store, Relay and Pages
+// Config is what an Inbox is built from. Host is orreryd's orrery name, which a push names for a key without a host.
+// Registry, Queue and Users are the client inbox's devices, queue and users. Store, Relay and Pages
 // are where the alerts are kept, the pushes are sent and the alerts are shown. Now and After are the clock and the
 // timers, and Logger logs what the inbox does.
 type Config struct {
