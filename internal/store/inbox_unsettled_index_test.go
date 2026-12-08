@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// unsettledIndexName is the partial index migration 00202 builds on host_inbox, over the unsettled items of each host.
+// unsettledIndexName is the partial index migration 00205 builds on host_inbox, over the unsettled items of each host.
 const unsettledIndexName = "host_inbox_unsettled"
 
 // TestInboxUnsettledIndexInQueryPlan checks that ListUnsettledInbox, the query that reads a host's unsettled items,
