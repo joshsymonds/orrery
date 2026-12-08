@@ -31,7 +31,9 @@ type pushFunc = func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse,
 // pushed, restarts the pushes at that replay_from. When the child ends, the tender pushes the rest of the spool and settles ok
 // with the exit record. A follow of a holder that has already ended pushes its spool from replay_from and settles the same
 // way. A gate's follow pushes no output and settles with the gate's exit record. A holder the host does not have settles
-// GONE, and a live holder of another wire version settles UNATTACHABLE, without attaching. A live holder that holds its lock
+// GONE, and a live holder of another wire version settles UNATTACHABLE, without attaching. A holder that refuses the attach,
+// since its child has ended or the follow's offset lies outside the output it retains, settles OUT_OF_RANGE at once, with no
+// attach wait, so the controller queues the follow again at the offset it needs. A live holder that holds its lock
 // but does not answer the attach, whether its socket is not served yet, refuses the connection, or cuts it off, is attached
 // again on the agent's clock, until it answers, its lock is free, or it speaks another wire version. No attempt is stopped
 // and no holder is sent a stop for it. When the follow's first attempt fails so, the follow pushes an attach wait that starts
@@ -343,6 +345,13 @@ func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 			return streamEnd{}, fmt.Errorf("node: await the end of follow %s's holder: %w", t.id, endErr)
 		}
 		return t.spooled(ctx, from)
+	case refused(err):
+		// The holder answered that it will not serve this offset, so the follow settles with that answer, and the controller,
+		// which knows the offset it needs, queues the follow again there.
+		return streamEnd{}, codedError{
+			code: fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE,
+			err:  fmt.Errorf("node: follow %s attached at %d: %w", t.id, from, err),
+		}
 	case err != nil:
 		return streamEnd{}, err
 	}
@@ -363,7 +372,8 @@ func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 
 // attachAwaiting attaches the holder at from. An attempt that fails while the holder holds its lock is made again, after
 // AttachTimeout on the agent's clock, until the holder answers, its lock is free, or it speaks another wire version. A holder
-// that has ended or is exiting, and a failed attach of another wire, are returned as they fail, for follow to settle. The
+// that has ended or is exiting, a failed attach of another wire, and an attach the holder refuses, are returned as they fail,
+// for follow to settle. The
 // first attempt of the follow, when it fails so, is reported as the start of an attach wait before the wait begins (see
 // reportWait), and the attach that ends the wait is reported by follow (see reportAttached).
 func (t *tender) attachAwaiting(ctx context.Context, from int64) (*holder.Conn, holder.Frame, error) {
@@ -416,10 +426,18 @@ func (t *tender) reportAttachWait(ctx context.Context, wait *fleetv1.AttachWait)
 }
 
 // retries reports whether an attach that failed with err is made again. It is, when the holder holds its lock and is not
-// exiting, and when the failure is not another wire version.
+// exiting, and when the failure is neither another wire version nor the holder's refusal of the attach.
 func (t *tender) retries(err error) bool {
 	var versionErr *holder.VersionError
-	return errors.Is(err, holder.ErrUnattachable) && !errors.As(err, &versionErr) && !t.ended() && !t.exiting()
+	return errors.Is(err, holder.ErrUnattachable) && !errors.As(err, &versionErr) && !refused(err) && !t.ended() &&
+		!t.exiting()
+}
+
+// refused reports whether err is the holder's refusal of an attach (see holder.RefusedError): the holder answered, so it is
+// not attached again at the same offset.
+func refused(err error) bool {
+	var refusal *holder.RefusedError
+	return errors.As(err, &refusal)
 }
 
 // awaitRetry waits before the next attempt at a holder that holds its lock. It returns nil once AttachTimeout has passed on the

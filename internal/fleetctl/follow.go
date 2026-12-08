@@ -150,7 +150,8 @@ func (f *followFeed) shut() {
 // Follow stores work, a follow Work, as a host-work item of host's inbox, owned by the Owner that ctx carries, and returns the id of
 // the item. The item is sent by each Take of host until a Result settles it, which only its Result or a cancel does, so it is not
 // cancelled at start. When host's inbox already holds an unsettled follow of the same session, or of the same holder_dir, that
-// follow's id is returned, and nothing is queued. Follow queues whether or not host holds an open Take, and it does not wait for the
+// follow's id is returned, and nothing is queued: its replay_from is raised to work's when work's is higher, so a Take that sends
+// it again attaches the holder where the caller needs, not at an offset the holder may have trimmed since. Follow queues whether or not host holds an open Take, and it does not wait for the
 // host.
 func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (string, error) {
 	kind, body, err := encodeWork(work)
@@ -175,7 +176,11 @@ func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (s
 			return "", workErr
 		}
 		if sameHolder(held.GetFollow(), work.GetFollow()) {
-			return strconv.FormatInt(item.ID, 10), nil
+			id := strconv.FormatInt(item.ID, 10)
+			if err = k.cfg.Store.RaiseFollowReplayFrom(ctx, host, id, work.GetFollow().GetReplayFrom()); err != nil {
+				return "", fmt.Errorf("follow on %s: %w", host, err)
+			}
+			return id, nil
 		}
 	}
 	owner, _ := OwnerOf(ctx)
@@ -363,9 +368,11 @@ func (k *Keeper) unregisterFeed(feed *followFeed) {
 // Cursor stores the cursor of the follow named follow on host: consumed is the stdout offset the controller has consumed, and
 // replayFrom the offset that the follow's pushes start at from this cursor on. The cursor is one item of host's inbox, queued
 // whether or not host holds an open Take. It replaces in place the cursor of the same follow that no Take has sent, so the newest
-// cursor is the one a Take sends. The write is made under cursorMu, not mu, so it waits for no Take pass, claim or settle, and
-// mu is taken only to signal host's Take. A claim reads each item inside its own write, so a cursor a claim takes is sent with
-// the body that claim returns, and a cursor put after the claim is a new item, which the Take that this signals sends.
+// cursor is the one a Take sends. The same write raises the follow's own item to replayFrom, so a Take that sends the follow
+// again after its node restarts sends it at this cursor (see store.Store.PutCursor). The write is made under cursorMu, not mu,
+// so it waits for no Take pass, claim or settle, and mu is taken only to signal host's Take. A claim reads each item inside its
+// own write, so a cursor a claim takes is sent with the body that claim returns, and a cursor put after the claim is a new item,
+// which the Take that this signals sends.
 func (k *Keeper) Cursor(ctx context.Context, host, follow string, consumed, replayFrom int64) error {
 	body, err := proto.Marshal(&fleetv1.Work{Kind: &fleetv1.Work_Cursor{Cursor: &fleetv1.Cursor{
 		Follow: follow, Consumed: consumed, ReplayFrom: replayFrom,
@@ -374,7 +381,7 @@ func (k *Keeper) Cursor(ctx context.Context, host, follow string, consumed, repl
 		return fmt.Errorf("marshal the cursor of %s on %s: %w", follow, host, err)
 	}
 	k.cursorMu.Lock()
-	err = k.cfg.Store.PutCursor(ctx, host, follow, body, k.cfg.Now())
+	err = k.cfg.Store.PutCursor(ctx, host, follow, body, replayFrom, k.cfg.Now())
 	k.cursorMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("cursor on %s: %w", host, err)

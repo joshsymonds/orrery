@@ -229,7 +229,11 @@ type awaitHolder struct {
 	listener *net.UnixListener
 	latest   net.Conn
 	// cuts is how many attaches the holder reads and then cuts off without answering, before it answers.
-	cuts     int
+	cuts int
+	// floor, when above 0, is the start of the output the holder retains: an attach below it is refused with an error frame, as a
+	// holder whose spool was trimmed refuses it.
+	floor    int64
+	refusals int
 	hellos   int
 	answered []int64
 	types    []string
@@ -378,6 +382,19 @@ func (h *awaitHolder) handle(conn net.Conn) {
 	if h.takeCut() {
 		return
 	}
+	if attach.ReplayFrom < h.floor {
+		h.change(func() { h.refusals++ })
+		refusal := fmt.Sprintf(
+			"holder: attach at offset %d: retained output is [%d, %d)",
+			attach.ReplayFrom,
+			h.floor,
+			awaitEnd,
+		)
+		if err := holder.WriteFrame(conn, holder.Frame{Type: holder.TypeError, Message: refusal}); err != nil {
+			h.fail(err)
+		}
+		return
+	}
 	h.change(func() { h.answered = append(h.answered, attach.ReplayFrom) })
 	h.answer(conn, frames, attach.ReplayFrom)
 }
@@ -520,6 +537,13 @@ func (h *awaitHolder) awaitHellos(n int, stop <-chan struct{}) bool {
 			return false
 		}
 	}
+}
+
+// refusalCount returns how many attaches the holder has refused.
+func (h *awaitHolder) refusalCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.refusals
 }
 
 // helloCount returns how many hellos the holder has read.
@@ -731,4 +755,36 @@ func TestFollowEndsWhenLockFrees(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestFollowSettlesRefusedAttach follows a holder that refuses the follow's offset, since its spool was trimmed past it, as a holder
+// does for a follow its inbox stored before the trim. The refusal is the holder's answer, so the follow is not attached again and
+// reports no attach wait: it settles OUT_OF_RANGE after its one attempt, carrying the holder's message, and arms no wait for a retry.
+// The controller, which knows the offset it needs, queues the follow again there.
+func TestFollowSettlesRefusedAttach(t *testing.T) {
+	local, stateDir := nodeLocal(t)
+	agent, clock := awaitAgent(t, local, stateDir)
+	h := newAwaitHolder(t, stateDir, strconv.Itoa(holder.WireVersion))
+	h.floor = awaitFrom
+	h.listen(t)
+	pushes := &followPushes{}
+	res := startFollow(t, agent, followWork(awaitSession, 0), pushes).await()
+	wantCode(t, res, fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE)
+	want := fmt.Sprintf("retained output is [%d, %d)", awaitFrom, awaitEnd)
+	if !strings.Contains(res.GetDetail(), want) {
+		t.Fatalf("detail = %q, want the holder's refusal naming %q", res.GetDetail(), want)
+	}
+	if n := h.refusalCount(); n != 1 {
+		t.Fatalf("the holder refused %d attaches, want one: a refusal is not attached again", n)
+	}
+	if n := clock.armedCount(); n != 1 {
+		t.Fatalf("the follow armed %d timers, want one, its attempt's bound, and no wait for a retry", n)
+	}
+	if n := pushes.waitCount(); n != 0 {
+		t.Fatalf("the follow reported %d attach waits, want none: the holder answered", n)
+	}
+	if n := pushes.count(); n != 0 {
+		t.Fatalf("the refused follow pushed %d times, want none", n)
+	}
+	h.check(t)
 }

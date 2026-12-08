@@ -89,13 +89,17 @@ func cursorWork(consumed, replayFrom int64) *fleetv1.Work {
 type followPushes struct {
 	mu     sync.Mutex
 	pushes []*fleetv1.Output
+	waits  int
 	reply  func(n int, out *fleetv1.Output) *fleetv1.ReportResponse
 }
 
-// push records out, and returns the response that reply gives it. An attach wait is a report, not a push of bytes, so it is not
-// recorded, and it is answered with nothing.
+// push records out, and returns the response that reply gives it. An attach wait is a report, not a push of bytes, so it is only
+// counted, and it is answered with nothing.
 func (p *followPushes) push(_ context.Context, out *fleetv1.Output) (*fleetv1.ReportResponse, error) {
 	if out.GetAttachWait() != nil {
+		p.mu.Lock()
+		p.waits++
+		p.mu.Unlock()
 		return &fleetv1.ReportResponse{}, nil
 	}
 	p.mu.Lock()
@@ -113,6 +117,13 @@ func (p *followPushes) count() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.pushes)
+}
+
+// waitCount returns how many attach-wait reports the follow has made.
+func (p *followPushes) waitCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.waits
 }
 
 // all returns the pushes the follow has made, in order.

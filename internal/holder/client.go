@@ -25,6 +25,21 @@ func (e *VersionError) Error() string {
 		e.Session, e.Holder, e.Controller, e.Controller-1)
 }
 
+// RefusedError means a holder answered an attach with an error frame: it heard the attach and will not serve it, because the
+// attach's offset lies outside the output it retains or its child has ended. It is the holder's answer, so attaching again at
+// the same offset gets the same answer.
+type RefusedError struct {
+	// Session names the holder's session.
+	Session string
+	// Message is the holder's message, which the holder has already prefixed.
+	Message string
+}
+
+// Error returns the holder's message.
+func (e *RefusedError) Error() string {
+	return e.Message
+}
+
 // Conn is a controller's connection to one holder.
 type Conn struct {
 	conn      net.Conn
@@ -93,7 +108,7 @@ func (c *Conn) Stop() error {
 // Attach asks the holder to stream its stdout from replayFrom and returns the attached frame. A holder whose version is
 // neither this controller's nor one less is refused with a *VersionError before anything is sent, and so is a holder of
 // the JSON wire, legacyWireVersion or older, which no frame of this build is sent to. The connection then closes, and
-// the holder keeps running. An error frame from the holder becomes an error carrying its message, and the
+// the holder keeps running. An error frame from the holder becomes a *RefusedError carrying its message, and the
 // connection closes.
 func (c *Conn) Attach(replayFrom int64) (Frame, error) {
 	holderVersion := c.Version()
@@ -111,6 +126,9 @@ func (c *Conn) Attach(replayFrom int64) (Frame, error) {
 	answer, err := c.frames.Read()
 	if err != nil {
 		return Frame{}, c.closeAfter(fmt.Errorf("holder: await attached: %w", err))
+	}
+	if answer.Type == TypeError {
+		return Frame{}, c.closeAfter(&RefusedError{Session: c.Session(), Message: answer.Message})
 	}
 	if answer.Type != TypeAttached {
 		return Frame{}, c.closeAfter(frameError(answer, TypeAttached))

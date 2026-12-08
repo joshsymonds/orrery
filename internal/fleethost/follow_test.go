@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -287,22 +286,66 @@ func TestSessionOutputPushedCursor(t *testing.T) {
 	// test stores them the same way.
 	const segment = 4 << 20
 	storeConsumed(t, process, bigLine+1, segment)
+	awaitTrimmed(t, filepath.Join(fleet.StateDirs["b"], "holders", id))
+}
 
-	dir := filepath.Join(fleet.StateDirs["b"], "holders", id)
-	for {
-		gone, err := holder.OpenGone(dir, 0)
-		switch {
-		case errors.Is(err, holder.ErrTrimmed):
-			return
-		case errors.Is(err, fs.ErrNotExist):
-			// The holder is removing the segment it trimmed while the spool is listed, so the listing is read again.
-			continue
-		case err != nil:
-			t.Fatalf("open the holder's spool: %v", err)
+// TestSessionOutputPushedRestartAfterTrim checks that a session whose holder has trimmed its spool past the offset its follow was
+// first queued at is read again after its host's agent and the controller both restart. The node takes the follow again from the
+// host's inbox, and the controller reattaches at the replay-from the store holds, which the holder retains, so the rest of the
+// output is read from there and the reattach does not wait on a holder that refuses the follow's first offset.
+func TestSessionOutputPushedRestartAfterTrim(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatalf("find sh: %v", err)
+	}
+	claude := filepath.Join(t.TempDir(), "claude")
+	exectest.WriteFile(t, claude, []byte(bigChildScript), 0o700)
+	fleet := fleettest.StartWith(t, fleettest.Options{
+		Shell:   sh,
+		Claude:  claude,
+		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
+	}, "b")
+	const id = "trimmed"
+	sess := launchFollowed(t, fleet, id)
+	prompt(t, sess, 1)
+	if err = sess.Detach(); err != nil {
+		t.Fatalf("Detach: %v", err)
+	}
+	process, _, err := fleet.Holders["b"].Reattach(t.Context(), id, 0, holder.WireVersion)
+	if err != nil {
+		t.Fatalf("Reattach at 0: %v", err)
+	}
+	got := make([]byte, bigLine+1)
+	if _, err = io.ReadFull(process.Stdout(), got); err != nil {
+		t.Fatalf("read the big line: %v", err)
+	}
+	const segment = 4 << 20
+	storeConsumed(t, process, bigLine+1, segment)
+	awaitTrimmed(t, filepath.Join(fleet.StateDirs["b"], "holders", id))
+	if err = process.Detach(); err != nil {
+		t.Fatalf("Detach the reading process: %v", err)
+	}
+
+	fleet.StopAgent(t, "b")
+	fleet.RestartController(t)
+	fleet.RestartAgent(t, "b")
+	again, _, err := fleet.Holders["b"].Reattach(t.Context(), id, segment, holder.WireVersion)
+	if err != nil {
+		t.Fatalf("Reattach at %d after the restarts: %v", segment, err)
+	}
+	t.Cleanup(func() {
+		if err := again.Detach(); err != nil {
+			t.Errorf("Detach the reattached process: %v", err)
 		}
-		if err = gone.Stdout().Close(); err != nil {
-			t.Fatalf("close the spool: %v", err)
-		}
+	})
+	want := append(bytes.Repeat([]byte("x"), bigLine-segment), '\n')
+	rest := make([]byte, len(want))
+	if _, err = io.ReadFull(again.Stdout(), rest); err != nil {
+		t.Fatalf("read the stdout from %d after the restarts: %v", segment, err)
+	}
+	if !bytes.Equal(rest, want) {
+		t.Fatalf("stdout from %d after the restarts is not the rest of the big line", segment)
 	}
 }
 

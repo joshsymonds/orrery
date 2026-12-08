@@ -3046,6 +3046,9 @@ INSERT INTO host_inbox (host, kind, work, queued, follow) VALUES (?, ?, ?, ?, ?)
 -- name: ReplaceUntakenCursor :one
 UPDATE host_inbox SET work = ? WHERE host = ? AND kind = ? AND follow = ? AND taken IS NULL AND settled IS NULL RETURNING id;
 
+-- name: ReplaceUnsettledInboxWork :execrows
+UPDATE host_inbox SET work = ? WHERE host = ? AND id = ? AND settled IS NULL;
+
 -- name: InboxStats :many
 SELECT host, CAST(COUNT(*) AS INTEGER) AS untaken, CAST(MIN(queued) AS INTEGER) AS oldest
 FROM host_inbox WHERE taken IS NULL GROUP BY host ORDER BY host;

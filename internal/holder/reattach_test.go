@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -456,8 +455,13 @@ func TestReattachAHolderThatRefusesTheAttachIsUnattachable(t *testing.T) {
 	}
 	server.send(Frame{Type: TypeError, Message: refusal})
 	err := awaitResult(t, "Reattach", result)
-	if !errors.Is(err, ErrUnattachable) || !strings.Contains(err.Error(), refusal) {
-		t.Fatalf("Reattach refused by the holder = %v, want ErrUnattachable carrying %q", err, refusal)
+	var refused *RefusedError
+	if !errors.Is(err, ErrUnattachable) || !errors.As(err, &refused) || refused.Message != refusal {
+		t.Fatalf(
+			"Reattach refused by the holder = %v, want ErrUnattachable carrying a *RefusedError of %q",
+			err,
+			refusal,
+		)
 	}
 }
 

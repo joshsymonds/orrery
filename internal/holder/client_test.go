@@ -358,6 +358,10 @@ func TestClientAttachBelowTheRetainedStartReturnsTheHoldersError(t *testing.T) {
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("error = %q, want the holder's message naming %q", err.Error(), want)
 	}
+	var refusal *RefusedError
+	if !errors.As(err, &refusal) || refusal.Session != testSession {
+		t.Errorf("error = %v, want a *RefusedError of session %s", err, testSession)
+	}
 	var versionErr *VersionError
 	if errors.As(err, &versionErr) {
 		t.Errorf("error = %v, want the holder's refusal, not a version error", err)
