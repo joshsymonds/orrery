@@ -34,8 +34,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import java.util.concurrent.atomic.AtomicInteger
@@ -78,7 +76,6 @@ class HostsDroidOfflineDockTest {
         const val PANE_STREAM = "/orrery.v1.Panes/WatchConversation"
         const val PANE_CONVERSATION = "/orrery.v1.Panes/Conversation"
         const val PANE_SEEN = "/orrery.v1.Panes/MarkSeen"
-        const val SEND_TEXT = "/orrery.v1.Panes/SendText"
         const val SESSION_STREAM = "/orrery.v1.Sessions/WatchConversation"
         const val SAY = "/orrery.v1.Control/Say"
         const val PANE_ID = "%9"
@@ -100,6 +97,14 @@ class HostsDroidOfflineDockTest {
 
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
+
+    /** The device the pane's sends name. Each of these tests sends at most one message, so every send takes device_seq 1. */
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+
+        override fun nextDeviceSeq(): Long = 1L
+    }
 
     /** The labels of a pane's quick keys, which post keys to the pane. */
     private val quickKeyLabels = listOf("Esc", "Ctrl-C", "Enter", "←", "↑", "↓", "→")
@@ -282,7 +287,14 @@ class HostsDroidOfflineDockTest {
     fun aComposedSendTheHostQueuedShowsQueuedAndLandsTheDraft() {
         FakeOrreryServer().use { server ->
             servePane(server)
-            server.respond(SEND_TEXT, SendTextResponse.newBuilder().setQueued(true).build())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message ->
+                MessageReceiptProto.newBuilder()
+                    .setId(message.id)
+                    .setState(ReceiptStateProto.RECEIPT_STATE_SENT)
+                    .setQueued(true)
+                    .build()
+            }
             setPane(server)
 
             composeRule.awaitExactlyOne(hasTestTag("composer"))
@@ -292,8 +304,7 @@ class HostsDroidOfflineDockTest {
             composeRule.awaitExactlyOne(hasTestTag("send-queued"))
             composeRule.onNodeWithTag("send-queued").assertTextEquals(QUEUED)
             composeRule.awaitUntil { editField().text.isEmpty() }
-            val sent = server.requests.filter { it.rawPath == SEND_TEXT }.single()
-            assertEquals(DRAFT, SendTextRequest.parseFrom(sent.body).text)
+            assertEquals(DRAFT, inbox.sent.single().sendText.text)
         }
     }
 

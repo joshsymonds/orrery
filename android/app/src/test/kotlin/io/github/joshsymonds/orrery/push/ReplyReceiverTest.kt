@@ -26,7 +26,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
@@ -84,7 +83,6 @@ class ReplyReceiverTest {
         questionHash = questionHash,
     )
     private val inboxSendPath = "/orrery.v1.Inbox/Send"
-    private val textPath = "/orrery.v1.Panes/SendText"
     private val sayPath = "/orrery.v1.Control/Say"
     private val seenPath = "/orrery.v1.Notices/Seen"
 
@@ -101,6 +99,8 @@ class ReplyReceiverTest {
     @Before
     fun setUp() {
         ServerSettings(context).saveServerUrl(server.baseUrl)
+        // A reply goes as an inbox message, which the fake answers as sent unless a test says otherwise.
+        FakeInbox(server)
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         PushNotifier(context).show(paneEvent)
     }
@@ -191,18 +191,17 @@ class ReplyReceiverTest {
 
     @Test
     fun replyPostsTypedTextOnceThenMarksPaneSeenAndCancels() {
-        server.respond(textPath, SendTextResponse.getDefaultInstance())
         server.respond(seenPath, NoticesSeenResponse.getDefaultInstance())
 
         deliverPaneReply("synthetic reply")
         awaitDelivered { paths().contains(seenPath) && !isShowing() }
 
-        assertEquals(listOf(textPath, seenPath), paths())
-        val request = requestTo(textPath)
+        assertEquals(listOf(inboxSendPath, seenPath), paths())
+        val request = requestTo(inboxSendPath)
         assertEquals("POST", request.method)
         assertEquals(
             SendTextRequest.newBuilder().setPane(pane).setHost(host).setText("synthetic reply").build(),
-            SendTextRequest.parseFrom(request.body),
+            InboxSendRequest.parseFrom(request.body).message.sendText,
         )
         assertEquals(
             NoticesSeenRequest.newBuilder().setKey(NoticeKey.newBuilder().setPane(pane)).build(),
@@ -214,12 +213,12 @@ class ReplyReceiverTest {
 
     @Test
     fun replyRefusedShowsNotSentAndKeepsNotification() {
-        server.fail(textPath, Code.INTERNAL_ERROR, "boom")
+        server.fail(inboxSendPath, Code.INTERNAL_ERROR, "boom")
 
         deliverPaneReply("synthetic reply")
         awaitDelivered { shownTitle() == "$dir: not sent" }
 
-        assertEquals(listOf(textPath), paths())
+        assertEquals(listOf(inboxSendPath), paths())
         assertEquals(refusedReplyText, shownText())
         assertEquals(listOf("synthetic reply"), keptTexts(PANE, pane))
         assertOpensThisNotice()
@@ -227,12 +226,12 @@ class ReplyReceiverTest {
 
     @Test
     fun replyWithNoAnswerShowsNotConfirmedAndKeepsReply() {
-        server.drop(textPath)
+        server.drop(inboxSendPath)
 
         deliverPaneReply("synthetic reply")
         awaitDelivered { shownTitle() == "$dir: not confirmed" }
 
-        assertEquals(listOf(textPath), paths())
+        assertEquals(listOf(inboxSendPath), paths())
         assertEquals(replyNoAnswerText, shownText())
         assertEquals(listOf("synthetic reply"), keptTexts(PANE, pane))
         assertOpensThisNotice()
@@ -273,12 +272,12 @@ class ReplyReceiverTest {
 
     @Test
     fun failedReplyWithoutHostSendsKeepsNothingAndShowsNotSentWithoutKeptSuffix() {
-        server.fail(textPath, Code.INTERNAL_ERROR, "boom")
+        server.fail(inboxSendPath, Code.INTERNAL_ERROR, "boom")
 
         deliverReply("synthetic reply", Intent(ACTION_REPLY).putExtra(EXTRA_PANE, pane))
         awaitDelivered { shownTitle() == "$dir: not sent" }
 
-        assertEquals(listOf(textPath), paths())
+        assertEquals(listOf(inboxSendPath), paths())
         assertEquals(unkeptRefusedReplyText, shownText())
         assertEquals(emptyList<String>(), KeptReplies(context).kept("", PANE, pane).map { it.text })
         assertEquals(emptyList<String>(), keptTexts(PANE, pane))

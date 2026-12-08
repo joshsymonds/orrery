@@ -89,6 +89,16 @@ class Receipts internal constructor(private val client: OrreryClient) {
     }
 
     /**
+     * The id a send of [message] goes as when none is given: the id of the last send of the same body that got no answer,
+     * which the next send of the body reuses, else a minted id. Asking keeps nothing, so a caller can hold a send by the id
+     * before it is made, and the send then reuses the id [send] keeps for the body.
+     */
+    fun idFor(message: ClientMessageProto): String {
+        val body = message.toBuilder().clearId().clearDeviceSeq().clearComposed().build()
+        return synchronized(keptByBody) { keptByBody[body]?.id } ?: UUID.randomUUID().toString()
+    }
+
+    /**
      * The final receipt of message [id], delivered or failed. A send's own receipt that is final counts, else the wait
      * takes the receipt a live Take hands over, or while no live Take is open, one a Take of its own takes from the stored
      * cursor. A failed message throws [OrreryCallException] with the Connect code it names and its reason as the message.

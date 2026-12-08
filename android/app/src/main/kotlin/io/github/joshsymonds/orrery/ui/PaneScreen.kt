@@ -47,6 +47,7 @@ import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
+import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
@@ -58,6 +59,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -583,11 +585,25 @@ internal fun PaneScreen(
                         send = { text ->
                             val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
                             val after = conversation?.items?.lastOrNull()
-                            val queued = client.sendComposed(paneId, paneHost, sent)
-                            scope.launch { sentTexts = sentTexts + SentText(sent, after) }
+                            // The id is named before the send, so the message is held by the prompt item that carries it.
+                            val id = client.paneTextId(paneId, paneHost, sent)
+                            val entry = SentText(sent, after, messageId = id)
+                            scope.launch { sentTexts = sentTexts + entry }
+                            val receipt = try {
+                                client.sendComposed(paneId, paneHost, sent, id)
+                            } catch (error: IOException) {
+                                // A refused send or one with no answer takes its entry back out; the dock keeps the draft.
+                                scope.launch { sentTexts = sentTexts.filterNot { it === entry } }
+                                throw error
+                            }
                             if (about != null) onClearAbout()
-                            // The send names no message id yet, so the dock watches no receipts for it.
-                            SentMessage(id = "", queued = queued)
+                            // A failed receipt that comes later takes the entry back out, as the dock puts its text back.
+                            val later = client.receipts.laterReceipts(receipt.id)
+                            scope.launch {
+                                val final = later.first { it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED }
+                                if (final.state == ReceiptState.FAILED) sentTexts = sentTexts.filterNot { it === entry }
+                            }
+                            SentMessage(id = receipt.id, queued = receipt.queued)
                         },
                         paneId = paneId,
                         paneHost = paneHost,

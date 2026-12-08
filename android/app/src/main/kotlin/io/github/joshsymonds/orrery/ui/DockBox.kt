@@ -228,8 +228,8 @@ fun JoinKeptReplies(draft: DockDraft, host: String, kind: String, id: String) {
  * line. [hint] shows in the empty field. [onDraftPresent] hears whether the draft has any text,
  * each time that changes. [onSend] hears each tap on Send, before the request goes out. [send]
  * takes the whole draft off the main thread and answers what the server made of it: the id of the message and whether
- * it was queued. It defaults to posting the draft to [paneId] on [paneHost], which names no id. A landed send also lets
- * go of the kept shade replies the draft held when Send was tapped, and one that was queued says 'queued' under the
+ * it was queued. It defaults to sending the draft to [paneId] on [paneHost] as an inbox message, and answers its
+ * receipt. A landed send also lets go of the kept shade replies the draft held when Send was tapped, and one that was queued says 'queued' under the
  * field. While the field is on screen, a send with an id watches the receipts that message gets after it: a later
  * failed receipt puts the sent text back in the draft after any text typed since, clears 'queued' and says 'Not sent'
  * as a refused send does; a delivered receipt changes nothing. A throw of [IOException] keeps the draft and shows the
@@ -250,7 +250,8 @@ fun DockBox(
     status: (@Composable () -> Unit)? = null,
     onSend: () -> Unit = {},
     send: (String) -> SentMessage = { text ->
-        SentMessage(id = "", queued = client.sendComposed(paneId, paneHost, text))
+        val receipt = client.sendComposed(paneId, paneHost, text)
+        SentMessage(id = receipt.id, queued = receipt.queued)
     },
 ) {
     key(paneId) {

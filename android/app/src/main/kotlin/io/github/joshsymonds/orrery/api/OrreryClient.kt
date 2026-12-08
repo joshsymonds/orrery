@@ -2003,22 +2003,34 @@ class OrreryClient(
         }
     }
 
-    /** Sends [text] to the pane. True when the answer says it was queued in the host's inbox to land, not sent now. */
-    fun sendText(paneId: String, host: String, text: String): Boolean {
-        val request = textRequest(paneId, host, text)
-        return call(write = true) { standard.panes.sendText(request, CLIENT_HEADERS) }.queued
-    }
+    /**
+     * Sends [text] to the pane as a send_text message through Inbox.Send, under [id] when one is given, as
+     * [Receipts.send] names it otherwise. Answers the Send's receipt: its id, and whether it is queued in the host's
+     * inbox to land. A failed receipt throws the [OrreryCallException] it names, and no answer throws [NoAnswerException].
+     */
+    fun sendText(paneId: String, host: String, text: String, id: String? = null): MessageReceipt =
+        sendPaneText(paneId, host, text, id)
+
+    /** Sends the same message as [sendText], and answers its receipt and fails as [sendText] does. */
+    fun sendComposed(paneId: String, host: String, text: String, id: String? = null): MessageReceipt =
+        sendPaneText(paneId, host, text, id)
+
+    /** The id a text sent to the pane now goes as ([Receipts.idFor]), named before the send so it can be held by it. */
+    fun paneTextId(paneId: String, host: String, text: String): String =
+        receipts.idFor(paneTextMessage(paneId, host, text))
 
     /**
-     * Sends the same request as [sendText], but waits up to [composeReadTimeoutMillis] for the answer.
-     * Throws [OrreryCallException] for an error answer, [NoAnswerException] when the request was
-     * written and no answer came, and the transport's [IOException] when it never reached the server.
-     * Returns the answer's queued flag, as [sendText] does.
+     * Sends a pane text through the receipts. A failed receipt throws the failure it names; no answer throws
+     * [NoAnswerException].
      */
-    fun sendComposed(paneId: String, host: String, text: String): Boolean {
-        val request = textRequest(paneId, host, text)
-        return call(write = true) { compose.panes.sendText(request, CLIENT_HEADERS) }.queued
+    private fun sendPaneText(paneId: String, host: String, text: String, id: String?): MessageReceipt {
+        val receipt = receipts.send(paneTextMessage(paneId, host, text), id)
+        if (receipt.state == ReceiptState.FAILED) throw failure(receipt)
+        return receipt
     }
+
+    private fun paneTextMessage(paneId: String, host: String, text: String): ClientMessageProto =
+        ClientMessageProto.newBuilder().setSendText(textRequest(paneId, host, text)).build()
 
     /**
      * Sends [keys] to the pane as a send_keys inbox message. [KeysResult.Queued] with the message's id when the send's

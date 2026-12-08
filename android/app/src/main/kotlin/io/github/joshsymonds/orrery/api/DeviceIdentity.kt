@@ -57,7 +57,8 @@ class DeviceIdentity(context: Context) : ClientDevice {
     /** The device_seq the next message takes; the stored value advances by one with each call. */
     override fun nextDeviceSeq(): Long = synchronized(SEQ_LOCK) {
         val next = preferences.getLong(SEQ_KEY, FIRST_DEVICE_SEQ)
-        preferences.edit { putLong(SEQ_KEY, next + 1L) }
+        // Written before the seq is used, so a restart never takes it again.
+        preferences.edit(commit = true) { putLong(SEQ_KEY, next + 1L) }
         next
     }
 
