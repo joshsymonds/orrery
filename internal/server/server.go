@@ -220,14 +220,14 @@ type Config struct {
 	// EpicStore is orreryd's Epics client, which List and Get answer the epics of and Contracts.Get reads each accepted
 	// contract's work from, or nil for no epics.
 	EpicStore EpicStoreClient
-	// EpicCommands is orreryd's Epics client, which Pause, Resume, Stop and Retry forward the owner's commands
+	// EpicCommands is orreryd's Epics client, which Pause, Resume, Stop, Retry and Answer forward the owner's commands
 	// to, or nil, which answers unavailable.
 	EpicCommands enginev1connect.EpicsClient
 	// ContractCommands is orreryd's Contracts client, which Accept, SetAside and Reopen forward the owner's commands
 	// to, or nil, which answers unavailable.
 	ContractCommands enginev1connect.ContractsClient
-	// StageCommands is orreryd's Stage client, which Designs.Continue, Contracts.Keep, Strike and Shown forward to, or
-	// nil, which answers unavailable.
+	// StageCommands is orreryd's Stage client, which Designs.Answer and Designs.Continue forward to and Contracts.Keep,
+	// Strike and Shown forward to, or nil, which answers unavailable.
 	StageCommands enginev1connect.StageClient
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
