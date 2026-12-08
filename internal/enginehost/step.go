@@ -238,6 +238,11 @@ type StepEscalation struct {
 // engine holds that show the step's work is not done, which the judge's reason then names (see stepRun.judgeReturn). It
 // is asked for every judged return, of a started step and of a re-adopted one alike, so it reads what it needs from the
 // store. No lines leave the verdict to the judge, and a nil JudgeBar bars nothing.
+// JudgeNotes returns, for a step by its id and task label, the lines its judge is told of the captures the step waits
+// on, which go into the judge's input as a part of their own (see stepRun.judgeCall). It is asked for every judged
+// return, of a started step and of a re-adopted one alike, so it reads what it needs from the store. The lines never
+// bar a verdict, and a read that fails ends the step as a failed judge call does. A nil JudgeNotes tells the judge
+// nothing.
 // Escalation returns, for a step by its id, its epic, task label and id, the escalation the step's watch offers its
 // monitor and the rulings it tells it (see StepEscalation). It is asked for every started step and every re-adopted one
 // alike, so it reads what it needs from the store. A nil Escalation offers nothing and gives no rulings.
@@ -270,6 +275,7 @@ type StepsConfig struct {
 	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	JudgeBar     func(ctx context.Context, step, task string) ([]string, error)
+	JudgeNotes   func(ctx context.Context, step, task string) ([]string, error)
 	Escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
 	Stored       func()
 	EpicWake     func(epic string)
@@ -322,6 +328,7 @@ type Steps struct {
 	readoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
+	judgeNotes   func(ctx context.Context, step, task string) ([]string, error)
 	escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
 	stored       func()
 	epicWake     func(epic string)
@@ -388,6 +395,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		readoptCheck: cfg.ReadoptCheck,
 		readoptGate:  cfg.ReadoptGate,
 		judgeBar:     cfg.JudgeBar,
+		judgeNotes:   cfg.JudgeNotes,
 		escalation:   cfg.Escalation,
 		stored:       cfg.Stored,
 		epicWake:     cfg.EpicWake,
@@ -422,6 +430,17 @@ func (s *Steps) judgeBarOf(id, task string) func(ctx context.Context) ([]string,
 	}
 	return func(ctx context.Context) ([]string, error) {
 		return s.judgeBar(ctx, id, task)
+	}
+}
+
+// judgeNotesOf returns the judge notes of the step with id and task label: the Steps' JudgeNotes asked for that step,
+// or nil when the Steps has none.
+func (s *Steps) judgeNotesOf(id, task string) func(ctx context.Context) ([]string, error) {
+	if s.judgeNotes == nil {
+		return nil
+	}
+	return func(ctx context.Context) ([]string, error) {
+		return s.judgeNotes(ctx, id, task)
 	}
 }
 
@@ -505,6 +524,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		checks:   s.checks,
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
 		judgeBar:   s.judgeBarOf(id, start.Task),
+		judgeNotes: s.judgeNotesOf(id, start.Task),
 		escalation: s.escalationOf(id, start.Epic, start.Task),
 		publish:    s.publish,
 		wake:       s.stored,
