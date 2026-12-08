@@ -10,9 +10,6 @@ import (
 	"testing"
 )
 
-// start is a sample web input time, in unix seconds.
-const start = int64(1700000000)
-
 // startHub listens on the notices socket beside a daemon socket and serves hub on it. It returns the socket path and
 // the channel Serve's error arrives on. The hub is closed at cleanup.
 func startHub(t *testing.T, hub *Hub) (string, <-chan error) {
@@ -253,57 +250,18 @@ func TestCloseWithStalledStreamReturnsAndEndsIt(t *testing.T) {
 	stalled.drainToClose("stalled stream after Close")
 }
 
-// TestDeskIsWebInputOnly checks that Desk reports the recorded input and nothing about streams: an open stream is not
-// input, and input survives the stream closing.
-func TestDeskIsWebInputOnly(t *testing.T) {
-	hub := NewHub("synthetic-host", nil)
-	if input := hub.Desk(); input != 0 {
-		t.Fatalf("Desk on a fresh hub = %d, want 0", input)
-	}
-
-	path, _ := startHub(t, hub)
-	c := dial(t, path)
-	c.readLine()
-	if input := hub.Desk(); input != 0 {
-		t.Fatalf("Desk with an open stream and no input = %d, want 0", input)
-	}
-
-	hub.Input(start)
-	c.closeWrite()
-	c.expectEOF()
-	if input := hub.Desk(); input != start {
-		t.Fatalf("Desk after the stream closed = %d, want %d", input, start)
-	}
-}
-
-func TestInputKeepsNewest(t *testing.T) {
-	hub := NewHub("synthetic-host", nil)
-	hub.Input(start + 30)
-	hub.Input(start)
-	if input := hub.Desk(); input != start+30 {
-		t.Fatalf("Desk input after %d then %d = %d, want %d", start+30, start, input, start+30)
-	}
-	hub.Input(start + 60)
-	if input := hub.Desk(); input != start+60 {
-		t.Fatalf("Desk input after %d = %d, want %d", start+60, input, start+60)
-	}
-}
-
 func TestDeskLinesAreDiscarded(t *testing.T) {
 	hub := NewHub("synthetic-host", nil)
 	path, _ := startHub(t, hub)
 	c := dial(t, path)
 	c.readLine()
 
-	// The desk's lines are read and discarded: none sets the hub's input. Closing the write side ends the stream only
-	// after the reader has consumed every line, so the stream ending is the sync point.
+	// The desk's lines are read and discarded. Closing the write side ends the stream only after the hub has read every
+	// line, so the stream ending is the sync point.
 	c.write(`{"input":1700000000}` + "\n" +
 		"not json\n" +
 		`{"kind":"notice","title":"T"}` + "\n" +
 		`{"input":-5}` + "\n")
 	c.closeWrite()
 	c.expectEOF()
-	if input := hub.Desk(); input != 0 {
-		t.Fatalf("Desk input after the desk's lines = %d, want 0", input)
-	}
 }

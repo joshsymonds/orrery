@@ -130,7 +130,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r.Wait()
 
 		f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		inbox.settle()
@@ -147,7 +147,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r1.Attach(ctx, s)
 		r1.Notify(ctx, alerted(first.notice(testPane, stateWaiting, true)))
 		r1.Wait()
-		first.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.None, "watching")}, nil, nil)
+		first.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.None, "watching")}, nil)
 		reopened := reopenStore(t, s, path)
 
 		f := newFake()
@@ -157,7 +157,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r := restoreAt(t, f, inbox, rebuilds, reopened)
 		r.Wait()
 
-		f.check(t, nil, nil, nil)
+		f.check(t, nil, nil)
 		f.checkActiveTimers(t, 1)
 		checkRows(t, reopened, withAlert(withWatchLogged(rowFor(1, testPane, stateWaiting, clockStart, rowHeld,
 			(clockStart+watchSeconds)*1000))))
@@ -166,7 +166,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		f.fire(t, route.WatchRecheck)
 		r.Wait()
 		f.check(t, []route.Line{lineOf(testPane, clockStart+watchSeconds, stateWaiting, route.Inbox, "raised")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		inbox.settle()
 		checkRows(t, reopened)
@@ -184,7 +184,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r1.Wait()
 		first.fire(t, route.WatchRecheck)
 		r1.Wait()
-		first.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.None, "watching")}, nil, nil)
+		first.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.None, "watching")}, nil)
 		checkRows(t, s, withAlert(withWatchLogged(rowFor(1, testPane, stateWaiting, clockStart, rowHeld,
 			(clockStart+2*watchSeconds)*1000))))
 		reopened := reopenStore(t, s, path)
@@ -197,7 +197,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r.Wait()
 
 		f.check(t, []route.Line{lineOf(testPane, clockStart+2*watchSeconds, stateWaiting, route.Inbox, "raised")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		inbox.settle()
@@ -222,7 +222,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r1.Wait()
 		c.checkCalls(t, 0)
 		first.check(t, []route.Line{lineOf(testPane, clockStart+judgeSeconds, stateWaiting, route.None, "watching")},
-			nil, nil)
+			nil)
 		checkRows(t, s, withAlert(withDelayServed(rowFor(1, testPane, stateWaiting, clockStart, rowHeld,
 			(clockStart+judgeSeconds+watchSeconds)*1000))))
 		reopened := reopenStore(t, s, path)
@@ -241,7 +241,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 			t.Errorf("judge delay timers after restart = %d, want 0", got)
 		}
 		f.check(t, []route.Line{lineOf(testPane, restart, stateWaiting, route.Inbox, "raised; needed")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		inbox.settle()
@@ -261,7 +261,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r1.Notify(ctx, alerted(n))
 		r1.Wait()
 		c.checkCalls(t, 0)
-		first.check(t, nil, nil, nil)
+		first.check(t, nil, nil)
 		wantRow := withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowDelayed, (clockStart+judgeSeconds)*1000))
 		wantRow.DelayServed = true
 		checkRows(t, s, wantRow)
@@ -285,9 +285,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		f.check(
 			t,
 			[]route.Line{lineOf(testPane, clockStart+judgeSeconds, stateWaiting, route.Inbox, "raised; needed")},
-			[]deskstream.Notice{deskPost(stateWaiting)},
-			nil,
-		)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		inbox.settle()
@@ -321,7 +319,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 			t.Errorf("judge delay timers after restart = %d, want 0", got)
 		}
 		f.check(t, []route.Line{lineOf(testPane, clockStart+60, stateWaiting, route.Inbox, "raised; needed")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		inbox.settle()
@@ -344,7 +342,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r := restoreAt(t, f, inbox, rebuilds, reopened)
 		r.Wait()
 
-		f.check(t, nil, nil, nil)
+		f.check(t, nil, nil)
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		checkRows(t, reopened, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
@@ -363,7 +361,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r1.Attach(ctx, s)
 		r1.Wait()
 		first.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-			[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+			[]deskstream.Notice{deskPost(stateWaiting)})
 		checkRows(t, s, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowRaised, 0)))
 		reopened := reopenStore(t, s, path)
 
@@ -373,7 +371,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 		r := restoreAt(t, f, inbox, rebuilds, reopened)
 		r.Wait()
 
-		f.check(t, nil, nil, nil)
+		f.check(t, nil, nil)
 		f.checkActiveTimers(t, 0)
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 		inbox.settle()
@@ -407,7 +405,7 @@ func TestNewerBeatsRestored(t *testing.T) {
 		f.check(t, []route.Line{
 			lineOf(testPane, clockStart+30, stateDone, route.None, "watching"),
 			lineOf(testPane, clockStart+30, stateWaiting, route.None, "changed"),
-		}, nil, nil)
+		}, nil)
 		inbox.checkRaised(t)
 		checkRows(t, reopened, withAlert(withWatchLogged(rowFor(2, testPane, stateDone, clockStart+30, rowHeld,
 			(clockStart+30+watchSeconds)*1000))))
@@ -430,7 +428,7 @@ func TestNewerBeatsRestored(t *testing.T) {
 		rebuilds := map[string]route.Rebuild{testSourceKind: rebuildAs(f.notice(testPane, stateWaiting, false))}
 		r := restoreAt(t, f, inbox, rebuilds, reopened)
 		r.Wait()
-		f.check(t, nil, nil, nil)
+		f.check(t, nil, nil)
 		inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 
 		r.Notify(ctx, alerted(f.notice(testPane, stateDone, true)))
@@ -439,7 +437,7 @@ func TestNewerBeatsRestored(t *testing.T) {
 		f.check(t, []route.Line{
 			lineOf(testPane, clockStart+30, stateWaiting, route.None, "changed"),
 			lineOf(testPane, clockStart+30, stateDone, route.None, "watching"),
-		}, nil, nil)
+		}, nil)
 		checkRows(t, reopened, withAlert(withWatchLogged(rowFor(2, testPane, stateDone, clockStart+30, rowHeld,
 			(clockStart+30+watchSeconds)*1000))))
 	})
@@ -462,7 +460,7 @@ func TestNewerBeatsRestored(t *testing.T) {
 		r := restoreAt(t, f, inbox, rebuilds, reopened)
 		r.Wait()
 
-		f.check(t, []route.Line{lineOf(testPane, clockStart+30, stateWaiting, route.None, "changed")}, nil, nil)
+		f.check(t, []route.Line{lineOf(testPane, clockStart+30, stateWaiting, route.None, "changed")}, nil)
 		inbox.checkRaised(t, paneAlert(testPane, stateDone))
 		checkRows(t, reopened, withAlert(rowFor(2, testPane, stateDone, clockStart, rowRaised, 0)))
 		inbox.settle()
@@ -504,7 +502,7 @@ func TestNotRestoredLine(t *testing.T) {
 		),
 		lineOf(otherPane, clockStart, stateWaiting, route.None, "not restored: synthetic rebuild failure"),
 		lineOf(thirdPane, clockStart, stateWaiting, route.None, `not restored: unknown phase "bogus"`),
-	}, nil, nil)
+	}, nil)
 	f.checkActiveTimers(t, 0)
 	inbox.checkRaised(t)
 	checkRows(t, reopened)
@@ -544,7 +542,7 @@ func TestRebuildEndsRestoredNotice(t *testing.T) {
 			if gotAt != clockStart {
 				t.Errorf("Rebuild at = %d, want the row's recorded time %d", gotAt, clockStart)
 			}
-			f.check(t, []route.Line{lineOf(testPane, clockStart+30, stateWaiting, route.None, end.reason)}, nil, nil)
+			f.check(t, []route.Line{lineOf(testPane, clockStart+30, stateWaiting, route.None, end.reason)}, nil)
 			f.checkActiveTimers(t, 0)
 			inbox.checkRaised(t)
 			checkRows(t, reopened)
@@ -571,7 +569,7 @@ func TestFailedNoticesReadRestoresNothing(t *testing.T) {
 	r.Attach(ctx, unlistable{reopened})
 	r.Wait()
 
-	f.check(t, nil, nil, nil)
+	f.check(t, nil, nil)
 	f.checkActiveTimers(t, 0)
 	inbox.checkRaised(t)
 	checkRows(t, reopened, rowFor(1, testPane, stateWaiting, clockStart, rowDesk, 0))

@@ -444,8 +444,6 @@ type absentDesk struct{}
 
 func (absentDesk) Post(deskstream.Notice) {}
 
-func (absentDesk) Desk() int64 { return 0 }
-
 // fakeRouteLog records the lines the Router writes. Write runs on the Router's goroutines, so it locks.
 type fakeRouteLog struct {
 	mu    sync.Mutex

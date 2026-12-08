@@ -134,14 +134,14 @@ func TestViewingNoticeIsHeldWhileCheckAnswersTrue(t *testing.T) {
 
 			r.Notify(t.Context(), keyedNotice(tc.key, stateWaiting))
 			r.Wait()
-			f.check(t, []route.Line{keyedLine(tc.key, clockStart, route.None, "watching")}, nil, nil)
+			f.check(t, []route.Line{keyedLine(tc.key, clockStart, route.None, "watching")}, nil)
 			inbox.checkRaised(t)
 			check.checkAsked(t, tc.key)
 			f.checkActiveTimers(t, 1)
 
 			f.fire(t, route.WatchRecheck)
 			r.Wait()
-			f.check(t, []route.Line{keyedLine(tc.key, clockStart, route.None, "watching")}, nil, nil)
+			f.check(t, []route.Line{keyedLine(tc.key, clockStart, route.None, "watching")}, nil)
 			inbox.checkRaised(t)
 			check.checkAsked(t, tc.key, tc.key)
 			f.checkActiveTimers(t, 1)
@@ -173,9 +173,7 @@ func TestViewingNoticeRoutesAtNextRecheckOnceCheckAnswersFalse(t *testing.T) {
 					keyedLine(tc.key, clockStart, route.None, "watching"),
 					keyedLine(tc.key, clockStart+5, route.Inbox, "raised"),
 				},
-				[]deskstream.Notice{deskPost(stateWaiting)},
-				nil,
-			)
+				[]deskstream.Notice{deskPost(stateWaiting)})
 			inbox.checkRaised(t, raisedAlert{
 				ID: testAlertID, Key: tc.key, State: stateWaiting, Title: testTitle, Body: testBody,
 				Push: keyedPush(tc.key, stateWaiting),
@@ -200,9 +198,7 @@ func TestViewingNoticeRoutesAtOnceWhenCheckAnswersFalse(t *testing.T) {
 	r.Wait()
 	f.check(t,
 		[]route.Line{keyedLine(key, clockStart, route.Inbox, "raised")},
-		[]deskstream.Notice{deskPost(stateWaiting)},
-		nil,
-	)
+		[]deskstream.Notice{deskPost(stateWaiting)})
 	inbox.checkRaised(t, raisedAlert{
 		ID: testAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
 		Push: keyedPush(key, stateWaiting),

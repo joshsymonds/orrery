@@ -51,9 +51,7 @@ const (
 	// The row ID every test notice gets: each test stores one notice in a fresh store.
 	paneRowID = 1
 	// The log reasons and row phases the tests expect, spelled as the router writes them.
-	reasonAtDesk   = "at the desk"
 	reasonWatching = "watching"
-	reasonAway     = "away"
 	reasonRaised   = "raised"
 	phaseDeciding  = "deciding"
 	phaseHeld      = "held"
@@ -61,19 +59,15 @@ const (
 	phaseRaised    = "raised"
 )
 
-// paneSinks is the desk, phone and log of one orreryd process, and the clock its router reads. Its After timers are
-// the waits its router started, and the bound on each of its store calls, and fire runs one of them. A store-call bound
-// on this clock fires only when a test fires it, so no store write reads as late however long it takes.
+// paneSinks is the desk and log of one orreryd process, and the clock its router reads. Its After timers are the waits
+// its router started, and the bound on each of its store calls, and fire runs one of them. A store-call bound on this
+// clock fires only when a test fires it, so no store write reads as late however long it takes.
 type paneSinks struct {
-	mu       sync.Mutex
-	now      int64
-	webInput bool
-	timers   []*paneTimer
-	posts    []deskstream.Notice
-	pushes   []push.Notification
-	lines    []route.Line
-	errs     []error
-	sents    []func()
+	mu     sync.Mutex
+	now    int64
+	timers []*paneTimer
+	posts  []deskstream.Notice
+	lines  []route.Line
 }
 
 // paneTimer is one wait. It is active until it is stopped or fired.
@@ -83,9 +77,9 @@ type paneTimer struct {
 	done bool
 }
 
-// newPaneSinks returns sinks whose clock reads now, in unix seconds, with a web page that has input at now or not.
-func newPaneSinks(now int64, webInput bool) *paneSinks {
-	return &paneSinks{now: now, webInput: webInput}
+// newPaneSinks returns sinks whose clock reads now, in unix seconds.
+func newPaneSinks(now int64) *paneSinks {
+	return &paneSinks{now: now}
 }
 
 // Now reads the fake clock.
@@ -112,46 +106,11 @@ func (s *paneSinks) After(d time.Duration, f func()) func() bool {
 	}
 }
 
-// Desk reports the clock's time as the web input when a web page has input, and no input otherwise.
-func (s *paneSinks) Desk() int64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.webInput {
-		return 0
-	}
-	return s.now
-}
-
 // Post records a desk notice.
 func (s *paneSinks) Post(n deskstream.Notice) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.posts = append(s.posts, n)
-}
-
-// Notify records the push and its sent callback. The Router calls Notify holding its lock and sent takes that lock,
-// so Notify does not run sent; no test that routes to this phone runs it.
-func (s *paneSinks) Notify(
-	ctx context.Context, _ notice.Key, build func(context.Context) (push.Notification, error), sent func(),
-) {
-	note, err := build(ctx)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err != nil {
-		s.errs = append(s.errs, err)
-	}
-	s.pushes = append(s.pushes, note)
-	if sent != nil {
-		s.sents = append(s.sents, sent)
-	}
-}
-
-// Seen does nothing: no test marks a notice seen through the phone.
-func (s *paneSinks) Seen(context.Context, notice.Key, int64) {}
-
-// Subscribed reports that a push subscription exists.
-func (s *paneSinks) Subscribed() (bool, error) {
-	return true, nil
 }
 
 // Write records one log line.
@@ -197,23 +156,16 @@ func (s *paneSinks) waiting(d time.Duration) []*paneTimer {
 	return due
 }
 
-// check asserts the lines and desk posts the sinks recorded, in order, and that no phone push was built or recorded:
-// the routers the tests build raise their notices in the inbox and have no phone.
+// check asserts the lines and desk posts the sinks recorded, in order.
 func (s *paneSinks) check(t *testing.T, lines []route.Line, posts []deskstream.Notice) {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.errs) > 0 {
-		t.Errorf("phone push build errors = %v", s.errs)
-	}
 	if !slices.Equal(s.lines, lines) {
 		t.Errorf("lines = %+v, want %+v", s.lines, lines)
 	}
 	if !slices.Equal(s.posts, posts) {
 		t.Errorf("desk posts = %+v, want %+v", s.posts, posts)
-	}
-	if len(s.pushes) > 0 {
-		t.Errorf("phone pushes = %+v, want none", s.pushes)
 	}
 }
 
@@ -572,7 +524,7 @@ func resumeDeciding(t *testing.T) {
 	s = reopenPaneStore(t, s, path)
 
 	restartAt := paneClock + decidingRestartSecs
-	sinks := newPaneSinks(restartAt, false)
+	sinks := newPaneSinks(restartAt)
 	f := subscribedInbox(t, s)
 	hub := startInboxProcess(t, sinks, s, home, &paneJudgeCaller{}, nil,
 		controllerPanes(protocol.StateWaiting), f.inbox, nil)
@@ -603,7 +555,7 @@ func resumeHeld(t *testing.T) {
 	// The read is noted before the router attaches, so the restored notice's first watch check sees it.
 	noteRead := func(r *relay) { r.reads.note(key, paneClock) }
 
-	first := newPaneSinks(paneClock, false)
+	first := newPaneSinks(paneClock)
 	firstInbox := subscribedInbox(t, s)
 	hub := startInboxProcess(t, first, s, home, caller, viewed, panes, firstInbox.inbox, noteRead)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
@@ -619,7 +571,7 @@ func resumeHeld(t *testing.T) {
 
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + heldRestartSecs
-	second := newPaneSinks(restartAt, false)
+	second := newPaneSinks(restartAt)
 	secondInbox := subscribedInbox(t, s)
 	hub2 := startInboxProcess(t, second, s, home, caller, viewed, panes, secondInbox.inbox, noteRead)
 	t.Cleanup(hub2.router.Close)
@@ -645,7 +597,7 @@ func resumeDelayed(t *testing.T) {
 	caller := &paneJudgeCaller{}
 	panes := controllerPanes(protocol.StateDone)
 
-	first := newPaneSinks(paneClock, false)
+	first := newPaneSinks(paneClock)
 	firstInbox := subscribedInbox(t, s)
 	hub := startInboxProcess(t, first, s, home, caller, nil, panes, firstInbox.inbox, nil)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
@@ -657,7 +609,7 @@ func resumeDelayed(t *testing.T) {
 
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + delayedRestartSecs
-	second := newPaneSinks(restartAt, false)
+	second := newPaneSinks(restartAt)
 	secondInbox := subscribedInbox(t, s)
 	hub2 := startInboxProcess(t, second, s, home, caller, nil, panes, secondInbox.inbox, nil)
 	t.Cleanup(hub2.router.Close)
@@ -711,7 +663,7 @@ func resumeRaised(t *testing.T) {
 	s = reopenPaneStore(t, s, path)
 
 	restartAt := paneClock + deskRestartSecs
-	sinks := newPaneSinks(restartAt, false)
+	sinks := newPaneSinks(restartAt)
 	f := subscribedInbox(t, s)
 	hub := startInboxProcess(t, sinks, s, home, &paneJudgeCaller{}, nil,
 		controllerPanes(protocol.StateWaiting), f.inbox, nil)

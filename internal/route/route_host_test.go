@@ -31,15 +31,15 @@ func TestRouteHostKeys(t *testing.T) {
 	r.Wait()
 	r.Notify(t.Context(), hostedNotice(f, hostB))
 	r.Wait()
-	f.check(t, []route.Line{watching, watching}, nil, nil)
+	f.check(t, []route.Line{watching, watching}, nil)
 
 	// The Changed of host-a ends host-a's notice alone: host-b's still ends with its own Seen.
 	r.Changed(hostA)
 	r.Wait()
-	f.check(t, []route.Line{watching, watching, changed}, nil, nil)
+	f.check(t, []route.Line{watching, watching, changed}, nil)
 	r.Seen(t.Context(), hostB, clockStart)
 	r.Wait()
-	f.check(t, []route.Line{watching, watching, changed, seen}, nil, nil)
+	f.check(t, []route.Line{watching, watching, changed, seen}, nil)
 	inbox.checkSeenKeys(t, seenCall{key: hostB, seen: clockStart})
 
 	// The Seen of host-c ends host-c's notice alone: host-d's still ends with its own Changed.
@@ -56,6 +56,6 @@ func TestRouteHostKeys(t *testing.T) {
 	f.check(t, []route.Line{
 		watching, watching, changed, seen,
 		watching, watching, seen, changed,
-	}, nil, nil)
+	}, nil)
 	inbox.checkSeenKeys(t, seenCall{key: hostB, seen: clockStart}, seenCall{key: hostC, seen: clockStart})
 }

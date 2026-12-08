@@ -124,8 +124,6 @@ func newInboxRouter(t *testing.T, f *fake, inbox *fakeInbox, rebuilds map[string
 		Now:        f.Now,
 		After:      f.After,
 		Desk:       f,
-		Phone:      f,
-		Subscribed: f.Subscribed,
 		Log:        f,
 		Rebuild:    rebuilds,
 		Inbox:      inbox,
@@ -166,7 +164,7 @@ func TestRouterInboxRoutedNoticeRaisesOneAlert(t *testing.T) {
 	r.Wait()
 
 	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+		[]deskstream.Notice{deskPost(stateWaiting)})
 	inbox.checkRaised(t, raisedAlert{
 		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateWaiting, Title: testTitle, Body: testBody,
 		Push: phonePush(testPane, stateWaiting),
@@ -185,7 +183,7 @@ func TestRouterInboxWatchedNoticeRaisesNothingUntilUnwatched(t *testing.T) {
 
 	r.Notify(t.Context(), n)
 	r.Wait()
-	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.None, "watching")}, nil, nil)
+	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.None, "watching")}, nil)
 	inbox.checkRaised(t)
 	f.checkActiveTimers(t, 1)
 
@@ -195,7 +193,7 @@ func TestRouterInboxWatchedNoticeRaisesNothingUntilUnwatched(t *testing.T) {
 	f.check(t, []route.Line{
 		lineOf(testPane, clockStart, stateWaiting, route.None, "watching"),
 		lineOf(testPane, clockStart+watchSeconds, stateWaiting, route.Inbox, "raised"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	}, []deskstream.Notice{deskPost(stateWaiting)})
 	inbox.checkRaised(t, raisedAlert{
 		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateWaiting, Title: testTitle, Body: testBody,
 		Push: phonePush(testPane, stateWaiting),
@@ -220,7 +218,7 @@ func TestRouterInboxUnneededNoticeRaisesAQuietAlert(t *testing.T) {
 	quiet := deskPost(stateDone)
 	quiet.Quiet = true
 	f.check(t, []route.Line{lineOf(testPane, clockStart+judgeSeconds, stateDone, route.Inbox, "unneeded: "+testWhy)},
-		[]deskstream.Notice{quiet}, nil)
+		[]deskstream.Notice{quiet})
 	inbox.checkRaised(t, raisedAlert{
 		ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
 		Quiet: true, Push: silentPush(testPane, stateDone),
@@ -275,7 +273,7 @@ func TestRouterInboxQuietDeskNoticeRaisesAQuietAlert(t *testing.T) {
 			dn := deskPost(stateDone)
 			dn.Quiet = tc.quiet
 			f.check(t, []route.Line{lineOf(testPane, at, stateDone, route.Inbox, reason)},
-				[]deskstream.Notice{dn}, nil)
+				[]deskstream.Notice{dn})
 			inbox.checkRaised(t, raisedAlert{
 				ID: testAlertID, Key: notice.Key{Pane: testPane}, State: stateDone, Title: testTitle, Body: testBody,
 				Quiet: tc.quiet, Push: wantPush,
@@ -315,7 +313,7 @@ func TestRouterInboxMintedIDIsStoredAndReusedAfterARestart(t *testing.T) {
 	f.check(t, []route.Line{
 		lineOf(testPane, clockStart, stateWaiting, route.None, "watching"),
 		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	}, []deskstream.Notice{deskPost(stateWaiting)})
 	inbox.checkRaised(t, raisedAlert{
 		ID: id, Key: notice.Key{Pane: testPane}, State: stateWaiting, Title: testTitle, Body: testBody,
 		Push: phonePush(testPane, stateWaiting),
@@ -391,7 +389,7 @@ func TestRouterInboxRaisedRowIsRaisedAgainWithItsIDAfterAttach(t *testing.T) {
 	restarted.Wait()
 
 	f.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+		[]deskstream.Notice{deskPost(stateWaiting)})
 	inbox.checkRaised(t, raisedAlert{
 		ID: id, Key: notice.Key{Pane: testPane}, State: stateWaiting, Title: testTitle, Body: testBody,
 		Push: phonePush(testPane, stateWaiting),
@@ -427,7 +425,7 @@ func TestRouterInboxOldDeskRowIsRaisedWithAMintedID(t *testing.T) {
 		ID: rows[0].AlertID, Key: notice.Key{Pane: testPane}, State: stateWaiting, Title: testTitle, Body: testBody,
 		Push: phonePush(testPane, stateWaiting),
 	})
-	f.check(t, nil, nil, nil)
+	f.check(t, nil, nil)
 	f.checkActiveTimers(t, 0)
 }
 
@@ -444,9 +442,8 @@ func TestRouterInboxSeenCallsSeenKey(t *testing.T) {
 	f.check(t, []route.Line{
 		lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised"),
 		lineOf(testPane, clockStart, stateWaiting, route.None, "seen"),
-	}, []deskstream.Notice{deskPost(stateWaiting)}, nil)
+	}, []deskstream.Notice{deskPost(stateWaiting)})
 	inbox.checkSeenKeys(t, seenCall{key: notice.Key{Pane: testPane}, seen: clockStart})
-	f.checkSeen(t)
 }
 
 func TestRouterInboxSilentNoticeRaisesNothing(t *testing.T) {
@@ -458,7 +455,7 @@ func TestRouterInboxSilentNoticeRaisesNothing(t *testing.T) {
 	r.Notify(t.Context(), route.Notice{Key: notice.Key{Pane: testPane}, State: stateDone, Silent: quietReason})
 	r.Wait()
 
-	f.check(t, []route.Line{lineOf(testPane, clockStart, stateDone, route.None, quietReason)}, nil, nil)
+	f.check(t, []route.Line{lineOf(testPane, clockStart, stateDone, route.None, quietReason)}, nil)
 	inbox.checkRaised(t)
 	f.checkActiveTimers(t, 0)
 }
@@ -466,7 +463,6 @@ func TestRouterInboxSilentNoticeRaisesNothing(t *testing.T) {
 func TestRouterInboxDesignNoticeWithNoDeskNoticeEndsAsItDoesToday(t *testing.T) {
 	t.Parallel()
 	f := newFake()
-	f.setDesk(clockStart)
 	inbox := &fakeInbox{}
 	r := newInboxRouter(t, f, inbox, nil)
 	n := designNotice(designEpicKey(), stateWaiting)
@@ -477,6 +473,6 @@ func TestRouterInboxDesignNoticeWithNoDeskNoticeEndsAsItDoesToday(t *testing.T) 
 	r.Notify(t.Context(), n)
 	r.Wait()
 
-	f.check(t, []route.Line{designLine(route.None, "at the desk; desk notice failed")}, nil, nil)
+	f.check(t, []route.Line{designLine(route.None, "not raised; desk notice failed")}, nil)
 	inbox.checkRaised(t)
 }

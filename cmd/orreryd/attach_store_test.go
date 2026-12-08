@@ -20,8 +20,6 @@ const (
 	attachSession = "synthetic-session"
 	// attachNow is the fake clock's time, in unix seconds, which a seen mark of the session's notice is given.
 	attachNow = int64(1_700_000_600)
-	// phaseSending is the phase of a row whose push was handed to the phone, spelled as the router writes it.
-	phaseSending = "sending"
 )
 
 // recordInbox is the fake Inbox the no-store test gives its router. It records each alert raised and each key seen.
@@ -51,7 +49,7 @@ func (i *recordInbox) SeenKey(_ context.Context, key notice.Key, _ int64) {
 // keeps no rows, so the lines and the desk post are all it writes.
 func TestRouterWithoutStoreRaisesToInbox(t *testing.T) {
 	ctx := t.Context()
-	sinks := newPaneSinks(attachNow, false)
+	sinks := newPaneSinks(attachNow)
 	inbox := &recordInbox{}
 	hub := newRelay(route.Config{
 		Host:       attachHost,

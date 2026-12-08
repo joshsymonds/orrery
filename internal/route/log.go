@@ -1,4 +1,4 @@
-// Package route decides where each waiting and done notice goes (the desk, open web pages, the phone, or nowhere), logs
+// Package route decides where each waiting and done notice goes (the desk, the owner's alert inbox, or nowhere), logs
 // each ping and silence, and restores the pending notices from their stored rows after a restart.
 package route
 
@@ -13,11 +13,9 @@ import (
 // Routes name where a notice went. None is a silence: nothing was sent. Inbox is a notice raised as an alert in the
 // owner's alert inbox.
 const (
-	None      = "none"
-	Desk      = "desk"
-	Phone     = "phone"
-	DeskPhone = "desk+phone"
-	Inbox     = "inbox"
+	None  = "none"
+	Desk  = "desk"
+	Inbox = "inbox"
 )
 
 const (

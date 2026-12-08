@@ -252,8 +252,6 @@ func (d *sessionDesk) Post(n deskstream.Notice) {
 	d.posts = append(d.posts, n)
 }
 
-func (d *sessionDesk) Desk() int64 { return 0 }
-
 // got returns a copy of the notices posted so far.
 func (d *sessionDesk) got() []deskstream.Notice {
 	d.mu.Lock()

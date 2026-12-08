@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
 	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -588,29 +588,24 @@ func (g crashGit) RemoveWorktrees(ctx context.Context, host hostexec.Host, repo,
 	})
 }
 
-// crashPhone is the push sink. A push handed to it is an effect, and its publish report runs once the router is idle.
-type crashPhone struct{ w *crashWorld }
+// crashInbox is the alert inbox. A raise is an effect, and its settle runs once the router is idle, as the inbox's own
+// settle does once it has recorded the alert.
+type crashInbox struct{ w *crashWorld }
 
-func (p crashPhone) Notify(
-	_ context.Context, _ notice.Key, _ func(context.Context) (push.Notification, error), sent func(),
-) {
-	p.w.effect("phone notify", func() { p.w.queue(sent) })
+func (i crashInbox) Raise(_ context.Context, _ alertinbox.Alert, settled func()) error {
+	i.w.effect("inbox raise", func() { i.w.queue(settled) })
+	return nil
 }
 
-func (p crashPhone) Seen(_ context.Context, _ notice.Key, _ int64) {
-	p.w.effect("phone seen", func() {})
+func (i crashInbox) SeenKey(_ context.Context, _ notice.Key, _ int64) {
+	i.w.effect("inbox seen", func() {})
 }
 
-// crashDesk is the desk sink. The desk is never present in these runs, so a notice is posted quietly and goes to the
-// phone.
+// crashDesk is the desk sink. Each notice the desk is posted is an effect.
 type crashDesk struct{ w *crashWorld }
 
 func (d crashDesk) Post(deskstream.Notice) {
 	d.w.effect("desk post", func() {})
-}
-
-func (d crashDesk) Desk() int64 {
-	return 0
 }
 
 // crashLog is the notice log. Each line is one action.

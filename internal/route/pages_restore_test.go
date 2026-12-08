@@ -27,7 +27,7 @@ func raisedRowStored(t *testing.T) *store.Store {
 	r1.Notify(ctx, alerted(first.notice(testPane, stateWaiting, false)))
 	r1.Wait()
 	first.check(t, []route.Line{lineOf(testPane, clockStart, stateWaiting, route.Inbox, "raised")},
-		[]deskstream.Notice{deskPost(stateWaiting)}, nil)
+		[]deskstream.Notice{deskPost(stateWaiting)})
 	return reopenStore(t, s, path)
 }
 
@@ -60,6 +60,6 @@ func TestRestoredDeskBuildRunsOffTheLock(t *testing.T) {
 	releaseOnce()
 	r.Wait()
 
-	f.check(t, nil, nil, nil)
+	f.check(t, nil, nil)
 	inbox.checkRaised(t, paneAlert(testPane, stateWaiting))
 }
