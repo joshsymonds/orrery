@@ -54,6 +54,12 @@ const session = "sess-tide";
 const ringEpic = "orrery-1a2b3c4/planner-runner";
 const contractId = "harbour/ferry-notices";
 const flushTurns = 10;
+// The old calls the page's four kinds of answer and words were made by before they went through Inbox.Send.
+const epicAnswerPath = "/orrery.v1.Epics/Answer";
+const designAnswerPath = "/orrery.v1.Designs/Answer";
+const designSayPath = "/orrery.v1.Designs/Say";
+const contractAnswerPath = "/orrery.v1.Contracts/Answer";
+const oldPaths = [epicAnswerPath, designAnswerPath, designSayPath, contractAnswerPath];
 
 // tideRow is the working session sess-tide, which the design tide works.
 const tideRow: Row = {
@@ -212,6 +218,8 @@ class Stage {
   readonly inbox: FakeInbox;
   readonly clients: ReturnType<FakeInbox["clients"]>;
   readonly reads = { design: 0, contract: 0, epic: 0 };
+  // paths is the path of every call the page's fetch receives, in order.
+  readonly paths: string[] = [];
   private designSettled = false;
   private contractSettled = false;
   private epicSettled = false;
@@ -247,6 +255,7 @@ class Stage {
   // fetch answers the reads the page makes, and holds each conversation stream open with no message.
   private readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = new URL(new Request(input, init).url).pathname;
+    this.paths.push(path);
     if (path.endsWith("/WatchConversation")) {
       return new Response(new ReadableStream<Uint8Array>({ start() {} }), {
         status: 200,
@@ -452,6 +461,11 @@ test("InboxSendWeb: an epic's answer, a design's answer, a design's words and a 
     sent.every((message, index) => index === 0 || message.deviceSeq > sent[index - 1].deviceSeq),
     "the device_seq does not rise from one message to the next",
   );
+  assert.deepEqual(
+    stage.paths.filter((path) => oldPaths.includes(path)),
+    [],
+    "no old call is made",
+  );
 });
 
 test("ReceiptResolvesAnswerWeb: an epic's answer resolves nothing on the sent answer, and the Ask stays open until the receipt", (t) => {
@@ -463,6 +477,7 @@ test("ReceiptResolvesAnswerWeb: an epic's answer resolves nothing on the sent an
     assert.equal(stage.reads.epic, 1, "the sent answer read the epic again");
     assert.ok(container.querySelector(".ask") !== null, "the sent answer settled the question");
     assert.equal(alertIn(container), "", "the sent answer drew a refusal");
+    assert.deepEqual(stage.paths.filter((path) => path === epicAnswerPath), [], "no old call is made");
   });
 });
 
@@ -474,6 +489,7 @@ test("ReceiptResolvesAnswerWeb: an epic's answer on the delivered receipt reads 
     stage.inbox.deliver(idOf(stage));
     await settle(t, () => container.querySelector(".settled") !== null, "the reread settles the question");
     assert.equal(stage.reads.epic, 2, "the delivered answer did not read the epic once more");
+    assert.deepEqual(stage.paths.filter((path) => path === epicAnswerPath), [], "no old call is made");
   });
 });
 
@@ -486,6 +502,7 @@ test("ReceiptResolvesAnswerWeb: an epic's answer on the failed receipt draws the
     await settle(t, () => alertIn(container) !== "", "the refusal is drawn");
     assert.equal(alertIn(container), "no answer was sent", "the Ask does not draw the refusal the page draws today");
     assert.equal(stage.reads.epic, 1, "a failed answer read the epic");
+    assert.deepEqual(stage.paths.filter((path) => path === epicAnswerPath), [], "no old call is made");
   });
 });
 
@@ -497,6 +514,7 @@ test("ReceiptResolvesAnswerWeb: a design's answer resolves nothing on the sent a
     await flush();
     assert.equal(stage.reads.design, 1, "the sent answer read the design again");
     assert.ok(thread(container)?.classList.contains("qthread"), "the sent answer settled Q1");
+    assert.deepEqual(stage.paths.filter((path) => path === designAnswerPath), [], "no old call is made");
   });
 });
 
@@ -508,6 +526,7 @@ test("ReceiptResolvesAnswerWeb: a design's answer on the delivered receipt reads
     stage.inbox.deliver(idOf(stage));
     await settle(t, () => thread(container)?.classList.contains("settled") === true, "Q1 is drawn settled");
     assert.equal(stage.reads.design, 2, "the delivered answer did not read the design again");
+    assert.deepEqual(stage.paths.filter((path) => path === designAnswerPath), [], "no old call is made");
   });
 });
 
@@ -520,6 +539,7 @@ test("ReceiptResolvesAnswerWeb: a design's answer on the failed receipt draws th
     await settle(t, () => alertIn(required(container, 'section[aria-label="question Q1"]')) !== "", "the refusal is drawn in Q1's thread");
     assert.equal(alertIn(required(container, 'section[aria-label="question Q1"]')), "[failed_precondition] the question is no longer open");
     assert.equal(stage.reads.design, 1, "a failed answer read the design");
+    assert.deepEqual(stage.paths.filter((path) => path === designAnswerPath), [], "no old call is made");
   });
 });
 
@@ -532,6 +552,7 @@ test("ReceiptResolvesAnswerWeb: a design question's words resolve nothing on the
     await flush();
     assert.equal(stage.reads.design, 1, "the sent words read the design again");
     assert.equal(answerBox(container).value, "Allow the bump.", "the sent words left the box");
+    assert.deepEqual(stage.paths.filter((path) => path === designSayPath), [], "no old call is made");
   });
 });
 
@@ -544,6 +565,7 @@ test("ReceiptResolvesAnswerWeb: a design question's words on the delivered recei
     stage.inbox.deliver(idOf(stage));
     await settle(t, () => answerBox(container).value === "", "the delivered words leave the box");
     assert.equal(stage.reads.design, 2, "the delivered words did not read the design again");
+    assert.deepEqual(stage.paths.filter((path) => path === designSayPath), [], "no old call is made");
   });
 });
 
@@ -558,6 +580,7 @@ test("ReceiptResolvesAnswerWeb: a design question's words on the failed receipt 
     assert.equal(alertIn(required(container, 'section[aria-label="question Q1"]')), "[failed_precondition] the question is no longer open");
     assert.equal(answerBox(container).value, "Allow the bump.", "the refused words left the box");
     assert.equal(stage.reads.design, 1, "a failed say read the design");
+    assert.deepEqual(stage.paths.filter((path) => path === designSayPath), [], "no old call is made");
   });
 });
 
@@ -569,6 +592,7 @@ test("ReceiptResolvesAnswerWeb: a contract's answer resolves nothing on the sent
     await flush();
     assert.equal(stage.reads.contract, 1, "the sent answer read the contract again");
     assert.equal(decision(container)?.classList.contains("settled"), false, "the sent answer settled the decision");
+    assert.deepEqual(stage.paths.filter((path) => path === contractAnswerPath), [], "no old call is made");
   });
 });
 
@@ -580,6 +604,7 @@ test("ReceiptResolvesAnswerWeb: a contract's answer on the delivered receipt rea
     stage.inbox.deliver(idOf(stage));
     await settle(t, () => decision(container)?.classList.contains("settled") === true, "the decision is drawn settled");
     assert.equal(stage.reads.contract, 2, "the delivered answer did not read the contract again");
+    assert.deepEqual(stage.paths.filter((path) => path === contractAnswerPath), [], "no old call is made");
   });
 });
 
@@ -592,5 +617,6 @@ test("ReceiptResolvesAnswerWeb: a contract's answer on the failed receipt draws 
     await settle(t, () => alertIn(required(container, 'section[aria-label="decision D1"]')) !== "", "the refusal is drawn in the decision's thread");
     assert.equal(alertIn(required(container, 'section[aria-label="decision D1"]')), "Not answered: the decision is not open. Nothing changed.");
     assert.equal(stage.reads.contract, 1, "a failed answer read the contract");
+    assert.deepEqual(stage.paths.filter((path) => path === contractAnswerPath), [], "no old call is made");
   });
 });
