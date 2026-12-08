@@ -1,18 +1,16 @@
 package enginehost
 
 import (
-	"log/slog"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/alertinbox"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/inapp"
-	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -32,54 +30,62 @@ func openHistoryStore(t *testing.T, path string) *store.Store {
 	return st
 }
 
-// historyRouter returns a router whose clock is noticeNow and that is not yet attached to a store. It routes no notice,
-// so its phone and log are never written to. Its store-call bound never fires, so each history read and write lands
-// however long it takes. The caller closes it.
-func historyRouter() *route.Router {
-	return route.New(route.Config{
+// historyRouter returns a router that raises each notice in an alert inbox on st, and the inbox, which is the notice
+// history the Notices service lists. Its clock is noticeNow, and its timers and store-call bounds never fire, so each
+// read and write lands however long it takes. The router routes no notice here, so only its Seen reaches the inbox. The
+// caller closes it.
+func historyRouter(t *testing.T, st *store.Store) (*route.Router, *alertinbox.Inbox) {
+	t.Helper()
+	inbox := newNotifyInbox(t, st, noticeNow).inbox
+	router := route.New(route.Config{
 		Now:        noticeNow,
-		Phone:      notice.New(sessionTestHost, &fakeSender{}, noticeNow, slog.New(slog.DiscardHandler)),
+		After:      storeBoundNeverFires,
+		StoreAfter: storeBoundNeverFires,
+		Desk:       absentDesk{},
 		Log:        &fakeRouteLog{},
-		StoreAfter: func(time.Duration, func()) func() bool { return func() bool { return true } },
+		Inbox:      inbox,
 	})
+	t.Cleanup(router.Close)
+	return router, inbox
 }
 
-// seedNoticeHistory records the notice history the tests list into st, before any router is attached. Its times are set
-// from noticeNow: one row 15 days before it, outside the 14-day window, and four rows within the window under keys of
-// each kind, one of which opens a block. The rows are recorded out of time order.
+// seedNoticeHistory records the notice history the tests list into st, as the alerts an inbox raised, before any
+// router is attached. Its times are set from noticeNow: one alert 15 days before it, outside the 14-day window, and
+// four alerts within the window under keys of each kind, one of which opens a block. The alerts are recorded out of
+// time order.
 func seedNoticeHistory(t *testing.T, st *store.Store) {
 	t.Helper()
 	now := noticeNow().Unix()
-	rows := []store.NoticeHistoryRow{
+	rows := []store.AlertRow{
 		{
-			Key:   store.NoticeHistoryKey{Pane: "%1"},
+			ID: "n-synthetic-old", Key: store.NoticeHistoryKey{Pane: "%1"},
 			State: "done", Title: "synthetic old title", Body: "synthetic old body",
 			Time: now - 15*secondsPerDay,
 		},
 		{
-			Key:   store.NoticeHistoryKey{Epic: "synthetic-epic"},
+			ID: "n-synthetic-epic", Key: store.NoticeHistoryKey{Epic: "synthetic-epic"},
 			State: "waiting", Title: "synthetic epic title", Body: "synthetic epic body",
 			Block: "release_step", BlockRef: "2", Time: now - secondsPerDay,
 		},
 		{
-			Key:   store.NoticeHistoryKey{Pane: "%3"},
+			ID: "n-synthetic-pane", Key: store.NoticeHistoryKey{Pane: "%3"},
 			State: "waiting", Title: "synthetic pane title", Body: "synthetic pane body",
 			Block: "question", BlockRef: "Q3", Time: now - 3600,
 		},
 		{
-			Key:   store.NoticeHistoryKey{Alert: "synthetic-alert"},
+			ID: "n-synthetic-keyed", Key: store.NoticeHistoryKey{Alert: "synthetic-alert"},
 			State: "waiting", Title: "synthetic alert title", Body: "synthetic alert body",
 			Time: now - 13*secondsPerDay,
 		},
 		{
-			Key:   store.NoticeHistoryKey{Session: "0123456789abcdef0123456789abcdef"},
+			ID: "n-synthetic-session", Key: store.NoticeHistoryKey{Session: "0123456789abcdef0123456789abcdef"},
 			State: "done", Title: "synthetic session title", Body: "synthetic session body",
 			Time: now - 7200,
 		},
 	}
 	for _, row := range rows {
-		if err := st.RecordNoticeHistory(t.Context(), row); err != nil {
-			t.Fatalf("RecordNoticeHistory of %+v: %v", row.Key, err)
+		if _, err := st.RecordAlert(t.Context(), row); err != nil {
+			t.Fatalf("RecordAlert of %+v: %v", row.Key, err)
 		}
 	}
 }
@@ -139,7 +145,6 @@ func listNotices(t *testing.T, client enginev1connect.NoticesClient) *v1.Notices
 
 func TestNoticeHistoryListReturnsWindowNewestFirst(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	st := openHistoryStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	t.Cleanup(func() {
 		if err := st.Close(); err != nil {
@@ -147,10 +152,8 @@ func TestNoticeHistoryListReturnsWindowNewestFirst(t *testing.T) {
 		}
 	})
 	seedNoticeHistory(t, st)
-	router := historyRouter()
-	t.Cleanup(router.Close)
-	router.Attach(ctx, st)
-	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, router, noticeNow))
+	router, inbox := historyRouter(t, st)
+	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, inbox, noticeNow))
 
 	got := listNotices(t, client)
 	want := &v1.NoticesListResponse{Notices: wantHistoryWindow(noRowRead)}
@@ -169,10 +172,8 @@ func TestNoticeHistorySeenMarksKeyRead(t *testing.T) {
 		}
 	})
 	seedNoticeHistory(t, st)
-	router := historyRouter()
-	t.Cleanup(router.Close)
-	router.Attach(ctx, st)
-	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, router, noticeNow))
+	router, inbox := historyRouter(t, st)
+	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, inbox, noticeNow))
 
 	paneKey := &v1.NoticeKey{Pane: "%3"}
 	if _, err := client.Seen(ctx, connect.NewRequest(&v1.NoticesSeenRequest{Key: paneKey})); err != nil {
@@ -196,10 +197,8 @@ func TestNoticeHistoryReadAllMarksEveryRowRead(t *testing.T) {
 		}
 	})
 	seedNoticeHistory(t, st)
-	router := historyRouter()
-	t.Cleanup(router.Close)
-	router.Attach(ctx, st)
-	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, router, noticeNow))
+	router, inbox := historyRouter(t, st)
+	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, inbox, noticeNow))
 
 	if _, err := client.ReadAll(ctx, connect.NewRequest(&v1.NoticesReadAllRequest{})); err != nil {
 		t.Fatalf("ReadAll: %v", err)
@@ -218,9 +217,8 @@ func TestNoticeHistorySurvivesRouterRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	first := openHistoryStore(t, path)
 	seedNoticeHistory(t, first)
-	router := historyRouter()
-	router.Attach(ctx, first)
-	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, router, noticeNow))
+	router, inbox := historyRouter(t, first)
+	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, inbox, noticeNow))
 	paneKey := &v1.NoticeKey{Pane: "%3"}
 	if _, err := client.Seen(ctx, connect.NewRequest(&v1.NoticesSeenRequest{Key: paneKey})); err != nil {
 		t.Fatalf("Seen: %v", err)
@@ -239,10 +237,8 @@ func TestNoticeHistorySurvivesRouterRestart(t *testing.T) {
 			t.Errorf("close reopened store: %v", err)
 		}
 	})
-	restarted := historyRouter()
-	t.Cleanup(restarted.Close)
-	restarted.Attach(ctx, second)
-	restartedClient := startNoticesServer(t, NewPageNotices(inapp.NewHub(), restarted, restarted, noticeNow))
+	restarted, restartedInbox := historyRouter(t, second)
+	restartedClient := startNoticesServer(t, NewPageNotices(inapp.NewHub(), restarted, restartedInbox, noticeNow))
 
 	got := listNotices(t, restartedClient)
 	want := &v1.NoticesListResponse{Notices: wantHistoryWindow(onlyRowsOf(paneKey))}
@@ -257,9 +253,8 @@ func TestNoticeHistoryReadAllSurvivesRouterRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	first := openHistoryStore(t, path)
 	seedNoticeHistory(t, first)
-	router := historyRouter()
-	router.Attach(ctx, first)
-	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, router, noticeNow))
+	router, inbox := historyRouter(t, first)
+	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), router, inbox, noticeNow))
 	if _, err := client.ReadAll(ctx, connect.NewRequest(&v1.NoticesReadAllRequest{})); err != nil {
 		t.Fatalf("ReadAll: %v", err)
 	}
@@ -277,10 +272,8 @@ func TestNoticeHistoryReadAllSurvivesRouterRestart(t *testing.T) {
 			t.Errorf("close reopened store: %v", err)
 		}
 	})
-	restarted := historyRouter()
-	t.Cleanup(restarted.Close)
-	restarted.Attach(ctx, second)
-	restartedClient := startNoticesServer(t, NewPageNotices(inapp.NewHub(), restarted, restarted, noticeNow))
+	restarted, restartedInbox := historyRouter(t, second)
+	restartedClient := startNoticesServer(t, NewPageNotices(inapp.NewHub(), restarted, restartedInbox, noticeNow))
 
 	got := listNotices(t, restartedClient)
 	want := &v1.NoticesListResponse{Notices: wantHistoryWindow(allRowsRead)}
@@ -291,29 +284,15 @@ func TestNoticeHistoryReadAllSurvivesRouterRestart(t *testing.T) {
 
 func TestNoticeHistoryUnavailableWithoutHistory(t *testing.T) {
 	t.Parallel()
-	unattached := historyRouter()
-	t.Cleanup(unattached.Close)
-	tests := []struct {
-		name    string
-		history NoticeHistory
-	}{
-		{name: "nil history", history: nil},
-		{name: "router never attached", history: unattached},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), &fakeRouter{}, tc.history, noticeNow))
+	client := startNoticesServer(t, NewPageNotices(inapp.NewHub(), &fakeRouter{}, nil, noticeNow))
 
-			ctx := t.Context()
-			_, err := client.List(ctx, connect.NewRequest(&v1.NoticesListRequest{}))
-			if code := connect.CodeOf(err); code != connect.CodeUnavailable {
-				t.Fatalf("List code = %v (err %v), want unavailable", code, err)
-			}
-			_, err = client.ReadAll(ctx, connect.NewRequest(&v1.NoticesReadAllRequest{}))
-			if code := connect.CodeOf(err); code != connect.CodeUnavailable {
-				t.Fatalf("ReadAll code = %v (err %v), want unavailable", code, err)
-			}
-		})
+	ctx := t.Context()
+	_, err := client.List(ctx, connect.NewRequest(&v1.NoticesListRequest{}))
+	if code := connect.CodeOf(err); code != connect.CodeUnavailable {
+		t.Fatalf("List code = %v (err %v), want unavailable", code, err)
+	}
+	_, err = client.ReadAll(ctx, connect.NewRequest(&v1.NoticesReadAllRequest{}))
+	if code := connect.CodeOf(err); code != connect.CodeUnavailable {
+		t.Fatalf("ReadAll code = %v (err %v), want unavailable", code, err)
 	}
 }

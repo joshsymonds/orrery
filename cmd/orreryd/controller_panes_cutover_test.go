@@ -129,13 +129,11 @@ func TestControllerPanesThroughNodeNoLocalTmux(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+	f.subscribe()
+	hub := noticeHostRelay(f)
 	noHosts := func(string) string { return "" }
-	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts)
+	keeper, err := newHostKeeper(ctx, f.store, hub, f.clock.Now, slog.New(slog.DiscardHandler), noHosts)
 	if err != nil {
 		t.Fatalf("newHostKeeper: %v", err)
 	}
@@ -144,10 +142,16 @@ func TestControllerPanesThroughNodeNoLocalTmux(t *testing.T) {
 		t.Fatalf("Report of the controller's node: %v", err)
 	}
 	hub.router.Wait()
-	wantDesk(t, sinks, waitingDesk(noticeHostController))
-	if got := sinks.activeTimers(route.Escalation); got != 1 {
-		t.Errorf("escalations waiting = %d, want 1: the controller's pane notice is held", got)
+	key := notice.Key{Pane: noticeHostPane, Host: noticeHostController}
+	f.clock.check(t,
+		[]route.Line{viewLine(key, noticeHostStart, route.Inbox, reasonRaised)},
+		[]deskstream.Notice{waitingDesk(noticeHostController)})
+	ids := f.openAlertIDs(store.NoticeHistoryKey(key))
+	if len(ids) != 1 {
+		t.Fatalf("open alerts of the controller's pane = %v, want one", ids)
 	}
+	f.wantQueuedOnce(ids[0])
+	wantPublished(t, f, waitingPush(noticeHostController))
 }
 
 // TestPaneNoticesEveryHostOnePath checks that a pane transition to done, reported by the controller's node and by another
@@ -156,10 +160,9 @@ func TestControllerPanesThroughNodeNoLocalTmux(t *testing.T) {
 func TestPaneNoticesEveryHostOnePath(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	sinks := newPaneSinks(noticeHostStart, true)
-	sender := &recordSender{}
-	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
-	hub := newNoticeHostRelay(t, sinks, notices)
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+	f.subscribe()
+	hub := noticeHostRelay(f)
 	caller := &closureCaller{reply: json.RawMessage(closureReply)}
 	writer := &closureWriter{}
 	var verdicts verdictStore = writer
@@ -199,14 +202,15 @@ func TestPaneNoticesEveryHostOnePath(t *testing.T) {
 			t.Errorf("closure verdicts stored under %s's pane = %d, want 1", host, n)
 		}
 	}
-	wantDesk(t, sinks)
-	if got := sinks.activeTimers(route.WatchRecheck); got != len(hosts) {
+	wantDesk(t, f.clock)
+	f.wantPublishes()
+	if got := f.clock.activeTimers(route.WatchRecheck); got != len(hosts) {
 		t.Fatalf("watch rechecks waiting = %d, want %d: each host's done is held by its view", got, len(hosts))
 	}
 
-	hub.router.Seen(ctx, notice.Key{Pane: noticeHostPane, Host: noticeHostController}, sinks.Now().Unix())
+	hub.router.Seen(ctx, notice.Key{Pane: noticeHostPane, Host: noticeHostController}, f.clock.Now().Unix())
 	hub.router.Wait()
-	if got := sinks.activeTimers(route.WatchRecheck); got != 1 {
+	if got := f.clock.activeTimers(route.WatchRecheck); got != 1 {
 		t.Errorf("watch rechecks waiting after the controller's seen = %d, want 1: %s's done alone", got, noticeHostA)
 	}
 }

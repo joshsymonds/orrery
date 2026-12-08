@@ -4,9 +4,9 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestionChoice
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicRecommendation
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -69,9 +69,15 @@ class AskAnswerClientTest {
     @Test
     fun answerEpicSendsTheGivenChoiceIdAndItsText() {
         FakeOrreryServer().use { server ->
-            server.respond(EPICS_ANSWER, EpicsAnswerResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message ->
+                MessageReceiptProto.newBuilder()
+                    .setId(message.id)
+                    .setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED)
+                    .build()
+            }
 
-            val result = OrreryClient(server.baseUrl).answerEpic(
+            val result = OrreryClient(server.baseUrl, device = device).answerEpic(
                 epicId = "example-repo/example-epic",
                 questionId = "Q1",
                 text = "Use lane B.",
@@ -79,13 +85,18 @@ class AskAnswerClientTest {
             )
 
             assertEquals(StepCallResult.Landed, result)
-            val request = server.requests.single()
-            assertEquals(EPICS_ANSWER, request.rawPath)
-            val sent = EpicsAnswerRequest.parseFrom(request.body)
+            val sent = inbox.sent.single().epicAnswer
             assertEquals("Q1", sent.question)
             assertEquals("lane-b", sent.choice)
             assertEquals("Use lane B.", sent.text)
         }
+    }
+
+    private val device = object : ClientDevice {
+        private var seq = 0L
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = ++seq
     }
 
     private val epicProto = Epic.newBuilder()
@@ -98,6 +109,5 @@ class AskAnswerClientTest {
 
     private companion object {
         const val EPICS_GET = "/orrery.v1.Epics/Get"
-        const val EPICS_ANSWER = "/orrery.v1.Epics/Answer"
     }
 }

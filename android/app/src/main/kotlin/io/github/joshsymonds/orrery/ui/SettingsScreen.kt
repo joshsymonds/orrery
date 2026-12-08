@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import io.github.joshsymonds.orrery.BuildConfig
 import io.github.joshsymonds.orrery.R
 import io.github.joshsymonds.orrery.ServerSettings
+import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.push.PushNotifier
 import io.github.joshsymonds.orrery.push.PushPreferences
@@ -74,12 +75,12 @@ internal sealed interface AddressCheck {
 
 /**
  * Asks [address] for its host. A not_found answer counts as an answer, named by the address's first host label, as
- * the host has no name of its own to give. Any failure to get an answer is [AddressCheck.NoAnswer]. Blocking: callers
- * run it on Dispatchers.IO.
+ * the host has no name of its own to give. Any failure to get an answer is [AddressCheck.NoAnswer]. The question is asked
+ * as [device]. Blocking: callers run it on Dispatchers.IO.
  */
-internal fun checkAddress(address: String): AddressCheck =
+internal fun checkAddress(address: String, device: ClientDevice): AddressCheck =
     try {
-        val host = OrreryClient(address).host()?.host.orEmpty()
+        val host = OrreryClient(address, device = device).host()?.host.orEmpty()
         AddressCheck.Answered(host.ifEmpty { address.toHttpUrl().host.substringBefore('.') })
     } catch (error: IOException) {
         AddressCheck.NoAnswer
@@ -155,7 +156,7 @@ fun SettingsScreen(
                     onClick = {
                         val typed = address.trim()
                         scope.launch {
-                            val check = withContext(Dispatchers.IO) { checkAddress(typed) }
+                            val check = withContext(Dispatchers.IO) { checkAddress(typed, settings.device) }
                             lastCheck = check
                             if (check is AddressCheck.Answered) {
                                 settings.saveServerUrl(typed)

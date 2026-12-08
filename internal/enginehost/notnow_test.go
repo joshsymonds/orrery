@@ -16,7 +16,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
@@ -83,50 +82,9 @@ func (f *fakePanes) seenCalls() []paneSeen {
 	return slices.Clone(f.seens)
 }
 
-// phoneSeen is one Seen call a fakePhone received.
-type phoneSeen struct {
-	key  notice.Key
-	seen int64
-}
-
-// fakePhone is the phone a Router sends to. It records the pushes and the seen reports it receives. The Router calls it
-// on its goroutines, so it locks.
-type fakePhone struct {
-	mu       sync.Mutex
-	notifies int
-	seens    []phoneSeen
-}
-
-func (f *fakePhone) Notify(context.Context, notice.Key, func(context.Context) (push.Notification, error), func()) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.notifies++
-}
-
-func (f *fakePhone) Seen(_ context.Context, key notice.Key, seen int64) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.seens = append(f.seens, phoneSeen{key: key, seen: seen})
-}
-
-// notifyCount returns how many pushes the phone has received.
-func (f *fakePhone) notifyCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.notifies
-}
-
-// seenCalls returns a copy of the seen reports the phone has received.
-func (f *fakePhone) seenCalls() []phoneSeen {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.seens)
-}
-
-// recordingDesk is the desk the owner is at. It takes posts, and reports its newest input as input. The Router posts on
-// its goroutines, so it locks.
+// recordingDesk is the desk the owner is away from. It takes posts and reports no input. The Router posts on its
+// goroutines, so it locks.
 type recordingDesk struct {
-	input int64
 	mu    sync.Mutex
 	posts []deskstream.Notice
 }
@@ -136,8 +94,6 @@ func (d *recordingDesk) Post(n deskstream.Notice) {
 	defer d.mu.Unlock()
 	d.posts = append(d.posts, n)
 }
-
-func (d *recordingDesk) Desk() int64 { return d.input }
 
 // postCount returns how many notices the desk has been posted.
 func (d *recordingDesk) postCount() int {
@@ -153,11 +109,19 @@ func newPutOffManager(
 	t *testing.T, claude string, notifier NoticeSink, panes PaneQuestions,
 ) (*Manager, *store.Store, string) {
 	t.Helper()
+	s, path := openStore(t)
+	return newPutOffManagerOn(t, s, claude, notifier, panes), s, path
+}
+
+// newPutOffManagerOn returns the manager newPutOffManager returns, which keeps its put-off marks on s.
+func newPutOffManagerOn(
+	t *testing.T, s *store.Store, claude string, notifier NoticeSink, panes PaneQuestions,
+) *Manager {
+	t.Helper()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
 	}
-	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
 	m := newHostedManager(t, Config{
@@ -172,7 +136,7 @@ func newPutOffManager(
 		Panes:    panes,
 	})
 	t.Cleanup(m.Close)
-	return m, s, path
+	return m
 }
 
 // readMarks returns the put-off marks in the store at path.
@@ -527,69 +491,68 @@ func TestNotNowServiceRefusalCodes(t *testing.T) {
 	wantCode(t, "no put-off store: BringBack", err, connect.CodeUnavailable, ErrPutOffUnavailable.Error())
 }
 
-// notNowRig is what one NotNow subtest runs against: a Router with the phone and desk it sends to, the log it writes
-// lines to and the timers it arms, the panes a pane question is read from, and the manager that puts questions off.
+// notNowRig is what one NotNow subtest runs against: a Router that raises each notice in an alert inbox and writes the
+// lines it writes to a log, the desk it posts to, the panes a pane question is read from, and the manager that puts
+// questions off.
 type notNowRig struct {
-	phone  *fakePhone
 	desk   *recordingDesk
-	after  *fakeAfter
 	log    *fakeRouteLog
+	inbox  notifyInbox
 	router *route.Router
 	panes  *fakePanes
 	m      *Manager
 	path   string
 }
 
-// newNotNowRig returns a notNowRig whose desk the owner is at and whose phone is subscribed, with pane %4 waiting on
-// the question h-ask. The Router closes when the test ends.
+// newNotNowRig returns a notNowRig whose desk the owner is away from, with pane %4 waiting on the question h-ask. The
+// Router closes when the test ends.
 func newNotNowRig(t *testing.T) notNowRig {
 	t.Helper()
+	s, path := openStore(t)
 	rig := notNowRig{
-		phone: &fakePhone{},
-		desk:  &recordingDesk{input: fixedClock().Unix()},
-		after: &fakeAfter{},
+		desk:  &recordingDesk{},
 		log:   &fakeRouteLog{},
+		inbox: newNotifyInbox(t, s, fixedClock),
+		path:  path,
 	}
 	rig.router = route.New(route.Config{
 		Host:       sessionTestHost,
 		Now:        fixedClock,
-		After:      rig.after.After,
+		After:      storeBoundNeverFires,
+		StoreAfter: storeBoundNeverFires,
 		Desk:       rig.desk,
-		Phone:      rig.phone,
-		Subscribed: func() (bool, error) { return true, nil },
 		Log:        rig.log,
+		Inbox:      rig.inbox.inbox,
 	})
 	t.Cleanup(rig.router.Close)
 	rig.panes = &fakePanes{
 		host:  testHostName,
 		panes: map[string]PaneQuestion{"%4": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100}},
 	}
-	rig.m, _, rig.path = newPutOffManager(
-		t, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: rig.router}), rig.panes,
-	)
+	rig.m = newPutOffManagerOn(t, s, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: rig.router}), rig.panes)
 	return rig
 }
 
 // TestNotNowEndsPendingNoticeBringBackRaisesNone checks that NotNow ends a question's pending notice and that BringBack
-// then raises nothing. For a headless session, the notice ends through the Router's seen path: the desk gets the line
-// that ends it and the phone gets its seen report, and BringBack adds no line, post, push or seen report. For a pane,
+// then raises nothing. For a headless session, the notice ends through the Router's seen path: the log gets the line
+// that ends it and the inbox clears the alert it raised, and BringBack adds no line, post, push or clear. For a pane,
 // NotNow reports the pane seen once through PaneSeen, and BringBack reports nothing. Each case is a subtest.
 func TestNotNowEndsPendingNoticeBringBackRaisesNone(t *testing.T) {
 	t.Parallel()
 	t.Run(
-		"headless NotNow ends the pending notice on the desk and the phone through Router.Seen and BringBack raises none",
+		"headless NotNow ends the pending notice through Router.Seen and BringBack raises none",
 		func(t *testing.T) {
 			t.Parallel()
 			rig := newNotNowRig(t)
-			phone, desk, after, log := rig.phone, rig.desk, rig.after, rig.log
+			desk, log, inbox := rig.desk, rig.log, rig.inbox
 			router, m, path := rig.router, rig.m, rig.path
 			id, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "ASK"})
 			if err != nil {
 				t.Fatalf("Start: %v", err)
 			}
-			waittest.Until(t, nil, "the waiting notice at the desk", func() bool {
-				return len(log.got()) == 1 && after.armed() == 1
-			})
+			waittest.Until(t, nil, "the waiting notice's push", func() bool { return len(inbox.pushes()) == 1 })
+			inbox.inbox.Wait()
+			pushed := inbox.pushes()[0]
 			waiting := waitHistory(t, engineOf(m), path, id, "the waiting state", func(h store.EngineHistory) bool {
 				return h.State == "waiting"
 			})
@@ -598,18 +561,18 @@ func TestNotNowEndsPendingNoticeBringBackRaisesNone(t *testing.T) {
 			if err := m.NotNow(t.Context(), headless); err != nil {
 				t.Fatalf("NotNow: %v", err)
 			}
-			atDesk := route.Line{
+			raised := route.Line{
 				Time: fixedClock().Unix(), Host: sessionTestHost, Session: id,
-				State: string(protocol.StateWaiting), Route: route.Desk, Reason: "at the desk",
+				State: string(protocol.StateWaiting), Route: route.Inbox, Reason: "raised",
 			}
-			ended := atDesk
+			ended := raised
 			ended.Route, ended.Reason = route.None, "seen"
-			if got := log.got(); len(got) != 2 || got[0] != atDesk || got[1] != ended {
-				t.Fatalf("lines after NotNow = %+v, want [%+v] then [%+v]", got, atDesk, ended)
+			if got := log.got(); len(got) != 2 || got[0] != raised || got[1] != ended {
+				t.Fatalf("lines after NotNow = %+v, want [%+v] then [%+v]", got, raised, ended)
 			}
-			wantSeen := []phoneSeen{{key: notice.Key{Session: id}, seen: fixedClock().Unix()}}
-			if got := phone.seenCalls(); !slices.Equal(got, wantSeen) {
-				t.Fatalf("phone seen reports after NotNow = %+v, want %+v", got, wantSeen)
+			wantClears := []push.Clear{{Host: sessionTestHost, Session: id, Seen: fixedClock().Unix(), ID: pushed.ID}}
+			if got := inbox.clears(); !slices.Equal(got, wantClears) {
+				t.Fatalf("clears after NotNow = %+v, want %+v", got, wantClears)
 			}
 
 			if err := m.BringBack(t.Context(), headless); err != nil {
@@ -622,11 +585,11 @@ func TestNotNowEndsPendingNoticeBringBackRaisesNone(t *testing.T) {
 			if got := desk.postCount(); got != 1 {
 				t.Fatalf("desk posts after BringBack = %d, want the one from the waiting notice", got)
 			}
-			if got := phone.notifyCount(); got != 0 {
-				t.Fatalf("phone pushes after BringBack = %d, want none", got)
+			if got := inbox.pushes(); len(got) != 1 {
+				t.Fatalf("pushes after BringBack = %+v, want only the one from the waiting notice", got)
 			}
-			if got := phone.seenCalls(); !slices.Equal(got, wantSeen) {
-				t.Fatalf("phone seen reports after BringBack = %+v, want %+v", got, wantSeen)
+			if got := inbox.clears(); !slices.Equal(got, wantClears) {
+				t.Fatalf("clears after BringBack = %+v, want %+v", got, wantClears)
 			}
 		},
 	)

@@ -390,7 +390,6 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       stop: epicCommand("stop"),
       retry: epicCommand("retry"),
       kick: refuse,
-      answer: absorb,
       seen: absorb,
       archive: refuse,
       unarchive: refuse,

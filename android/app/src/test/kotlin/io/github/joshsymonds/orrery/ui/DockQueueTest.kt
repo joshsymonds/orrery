@@ -9,18 +9,22 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.QueuedItem
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.WaitingItem
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState
 import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
@@ -46,7 +50,7 @@ private const val PULLED_TEXT = "pulled text"
 private const val WAITING_TEXT = "waiting text"
 private const val WITHDRAW_PATH = "/orrery.v1.Control/Withdraw"
 private const val INTERRUPT_PATH = "/orrery.v1.Control/Interrupt"
-private const val SAY_PATH = "/orrery.v1.Control/Say"
+private const val INBOX_SEND_PATH = "/orrery.v1.Inbox/Send"
 private const val PULL_PATH = "/orrery.v1.Panes/PullQueued"
 private const val REFUSAL_REASON = "synthetic refusal"
 private const val TAKE_BACK_TAG = "dock-take-back"
@@ -66,7 +70,13 @@ class DockQueueTest {
     val composeRule = mainThreadComposeRule()
 
     private val server = FakeOrreryServer()
+    private val inbox = FakeInbox(server)
     private val interruptReply = CountDownLatch(1)
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
 
     @After
     fun tearDown() {
@@ -174,16 +184,16 @@ class DockQueueTest {
     @Test
     fun sendNowCallsInterruptThenSaysEachTextInOrder() {
         server.respond(INTERRUPT_PATH, InterruptResponse.newBuilder().addAllTexts(LIST_OF_THREE).build())
-        server.respond(SAY_PATH, SayResponse.getDefaultInstance())
         setDock(facts = workingSession(), queued = listOf(queued(PROMPT_ID, LIVE_TEXT)))
 
         composeRule.onNodeWithTag(SEND_NOW_TAG).performClick()
         composeRule.awaitUntil("all three texts are said again") { server.requests.size == 4 }
 
         val requests = server.requests
-        assertEquals(listOf(INTERRUPT_PATH, SAY_PATH, SAY_PATH, SAY_PATH), requests.map { it.rawPath })
+        val paths = listOf(INTERRUPT_PATH, INBOX_SEND_PATH, INBOX_SEND_PATH, INBOX_SEND_PATH)
+        assertEquals(paths, requests.map { it.rawPath })
         assertEquals(SESSION_ID, InterruptRequest.parseFrom(requests[0].body).id)
-        val said = requests.drop(1).map { SayRequest.parseFrom(it.body).text }
+        val said = inbox.sent.map { it.say.text }
         assertEquals(LIST_OF_THREE, said)
     }
 
@@ -193,7 +203,6 @@ class DockQueueTest {
             interruptReply.await()
             Reply.Message(InterruptResponse.newBuilder().addAllTexts(LIST_OF_THREE).build(), 0L)
         }
-        server.respond(SAY_PATH, SayResponse.getDefaultInstance())
         setDock(facts = workingSession(), queued = listOf(queued(PROMPT_ID, LIVE_TEXT)))
 
         composeRule.onNodeWithTag(SEND_NOW_TAG).performClick()
@@ -207,18 +216,19 @@ class DockQueueTest {
             composeRule.onAllNodesWithTag(SEND_NOW_TAG).fetchSemanticsNodes().isNotEmpty()
         }
 
-        assertEquals(listOf(INTERRUPT_PATH, SAY_PATH, SAY_PATH, SAY_PATH), server.requests.map { it.rawPath })
-        assertEquals(LIST_OF_THREE, server.requests.drop(1).map { SayRequest.parseFrom(it.body).text })
+        val paths = listOf(INTERRUPT_PATH, INBOX_SEND_PATH, INBOX_SEND_PATH, INBOX_SEND_PATH)
+        assertEquals(paths, server.requests.map { it.rawPath })
+        assertEquals(LIST_OF_THREE, inbox.sent.map { it.say.text })
     }
 
     @Test
     fun refusedSecondSayLeavesTheSecondAndThirdInTheBoxInOrder() {
         server.respond(INTERRUPT_PATH, InterruptResponse.newBuilder().addAllTexts(LIST_OF_THREE).build())
-        server.route(SAY_PATH) { request ->
-            if (SayRequest.parseFrom(request.body).text == "second") {
+        inbox.replySends { message ->
+            if (message.say.text == "second") {
                 Reply.Failure(Code.FAILED_PRECONDITION, REFUSAL_REASON, 0L)
             } else {
-                Reply.Message(SayResponse.getDefaultInstance(), 0L)
+                sentReply(message)
             }
         }
         val draft = DockDraft()
@@ -228,19 +238,19 @@ class DockQueueTest {
         composeRule.awaitUntil("the held texts are in the box") { draft.text == "second\n\nthird" }
         composeRule.waitForIdle()
 
-        assertEquals(listOf(INTERRUPT_PATH, SAY_PATH, SAY_PATH), server.requests.map { it.rawPath })
-        assertEquals(listOf("first", "second"), server.requests.drop(1).map { SayRequest.parseFrom(it.body).text })
+        assertEquals(listOf(INTERRUPT_PATH, INBOX_SEND_PATH, INBOX_SEND_PATH), server.requests.map { it.rawPath })
+        assertEquals(listOf("first", "second"), inbox.sent.map { it.say.text })
         composeRule.onNodeWithText(DockLines.sendNowHeld(2)).assertIsDisplayed()
     }
 
     @Test
     fun refusedSecondSayAfterATypedDraftLeavesTheSecondAndThirdAfterIt() {
         server.respond(INTERRUPT_PATH, InterruptResponse.newBuilder().addAllTexts(LIST_OF_THREE).build())
-        server.route(SAY_PATH) { request ->
-            if (SayRequest.parseFrom(request.body).text == "second") {
+        inbox.replySends { message ->
+            if (message.say.text == "second") {
                 Reply.Failure(Code.FAILED_PRECONDITION, REFUSAL_REASON, 0L)
             } else {
-                Reply.Message(SayResponse.getDefaultInstance(), 0L)
+                sentReply(message)
             }
         }
         val draft = typedDraft()
@@ -250,20 +260,16 @@ class DockQueueTest {
         composeRule.awaitUntil("the held texts are after the draft") { draft.text == "$TYPED\n\nsecond\n\nthird" }
         composeRule.waitForIdle()
 
-        assertEquals(listOf(INTERRUPT_PATH, SAY_PATH, SAY_PATH), server.requests.map { it.rawPath })
-        assertEquals(listOf("first", "second"), server.requests.drop(1).map { SayRequest.parseFrom(it.body).text })
+        assertEquals(listOf(INTERRUPT_PATH, INBOX_SEND_PATH, INBOX_SEND_PATH), server.requests.map { it.rawPath })
+        assertEquals(listOf("first", "second"), inbox.sent.map { it.say.text })
         composeRule.onNodeWithText(DockLines.sendNowHeld(2)).assertIsDisplayed()
     }
 
     @Test
     fun unansweredSecondSayAfterATypedDraftLeavesTheSecondAndThirdAfterIt() {
         server.respond(INTERRUPT_PATH, InterruptResponse.newBuilder().addAllTexts(LIST_OF_THREE).build())
-        server.route(SAY_PATH) { request ->
-            if (SayRequest.parseFrom(request.body).text == "second") {
-                Reply.Drop
-            } else {
-                Reply.Message(SayResponse.getDefaultInstance(), 0L)
-            }
+        inbox.replySends { message ->
+            if (message.say.text == "second") Reply.Drop else sentReply(message)
         }
         val draft = typedDraft()
         setDock(draft = draft, facts = workingSession(), queued = listOf(queued(PROMPT_ID, LIVE_TEXT)))
@@ -272,8 +278,8 @@ class DockQueueTest {
         composeRule.awaitUntil("the held texts are after the draft") { draft.text == "$TYPED\n\nsecond\n\nthird" }
         composeRule.waitForIdle()
 
-        assertEquals(listOf(INTERRUPT_PATH, SAY_PATH, SAY_PATH), server.requests.map { it.rawPath })
-        assertEquals(listOf("first", "second"), server.requests.drop(1).map { SayRequest.parseFrom(it.body).text })
+        assertEquals(listOf(INTERRUPT_PATH, INBOX_SEND_PATH, INBOX_SEND_PATH), server.requests.map { it.rawPath })
+        assertEquals(listOf("first", "second"), inbox.sent.map { it.say.text })
         composeRule.onNodeWithText(DockLines.sendNowHeld(2)).assertIsDisplayed()
     }
 
@@ -330,6 +336,12 @@ class DockQueueTest {
 
     private fun paneFacts() = DockFacts(kind = DockKind.PANE, name = PANE_NAME, state = "working")
 
+    /** The answer of a send that landed: its receipt names the message, as sent. */
+    private fun sentReply(message: ClientMessage): Reply {
+        val receipt = MessageReceiptProto.newBuilder().setId(message.id).setState(ReceiptState.RECEIPT_STATE_SENT).build()
+        return Reply.Message(InboxSendResponse.newBuilder().setReceipt(receipt).build(), 0L)
+    }
+
     private fun setDock(
         draft: DockDraft = DockDraft(),
         facts: DockFacts = workingSession(),
@@ -343,9 +355,9 @@ class DockQueueTest {
                 Dock(
                     facts = facts,
                     nowSeconds = NOW,
-                    client = OrreryClient(server.baseUrl),
+                    client = OrreryClient(server.baseUrl, device = device),
                     draft = draft,
-                    send = { false },
+                    send = { SentMessage(id = "", queued = false) },
                     sessionId = sessionId,
                     paneId = paneId,
                     queued = queued,

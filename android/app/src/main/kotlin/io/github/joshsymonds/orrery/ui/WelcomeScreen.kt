@@ -69,7 +69,7 @@ fun WelcomeScreen(
                 onClick = {
                     val typed = address.trim()
                     scope.launch {
-                        val check = withContext(Dispatchers.IO) { checkAddress(typed) }
+                        val check = withContext(Dispatchers.IO) { checkAddress(typed, settings.device) }
                         lastCheck = check
                         if (check is AddressCheck.Answered) {
                             settings.saveServerUrl(typed)

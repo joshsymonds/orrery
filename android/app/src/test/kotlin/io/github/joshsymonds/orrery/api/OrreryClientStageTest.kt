@@ -1,6 +1,7 @@
 package io.github.joshsymonds.orrery.api
 
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractDecision
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractLeft
@@ -32,14 +33,14 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLogLine
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStage
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStep
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicContract
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicRequirement
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceRun
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RecordMaker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -61,6 +62,13 @@ class OrreryClientStageTest {
         .setKind("owner_conversation")
         .setQuote("Example quote.")
         .build()
+
+    /** The device the design answers are sent from: an answer is an inbox message, and a message names its device. */
+    private val device: ClientDevice = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
 
     private val designProto: Design = Design.newBuilder()
         .setId("example-design-1")
@@ -648,7 +656,8 @@ class OrreryClientStageTest {
     @Test
     fun acceptedAnswerToADesignQuestionSendsItsFieldsAndAnswersDoneWithTheQuestionReadBack() {
         FakeOrreryServer().use { server ->
-            server.respond(DESIGNS_ANSWER, DesignsAnswerResponse.newBuilder().setAnswer("Option A").build())
+            val inbox = FakeInbox(server)
+            inbox.answerSendsDelivered()
             server.respond(
                 DESIGNS_GET,
                 DesignsGetResponse.newBuilder()
@@ -657,7 +666,7 @@ class OrreryClientStageTest {
                     .build(),
             )
 
-            val result = OrreryClient(server.baseUrl).answerDesignQuestion(
+            val result = OrreryClient(server.baseUrl, device = device).answerDesignQuestion(
                 "example-design-1",
                 1L,
                 "",
@@ -665,10 +674,12 @@ class OrreryClientStageTest {
             )
 
             assertEquals(DesignAnswerResult.Done(answeredQuestionRow), result)
-            assertEquals(listOf(DESIGNS_ANSWER, DESIGNS_GET), server.requests.map { it.rawPath })
+            assertEquals(listOf(INBOX_SEND, DESIGNS_GET), server.requests.map { it.rawPath })
             val answerRequest = server.requests.first()
-            assertConnectRequest(DESIGNS_ANSWER, answerRequest)
-            val sent = DesignsAnswerRequest.parseFrom(answerRequest.body)
+            assertConnectRequest(INBOX_SEND, answerRequest)
+            val message = inbox.sent.single()
+            assertEquals(ClientMessage.BodyCase.DESIGN_ANSWER, message.bodyCase)
+            val sent = message.designAnswer
             assertEquals("example-design-1", sent.design)
             assertEquals(1L, sent.question)
             assertEquals("", sent.answer)
@@ -680,7 +691,7 @@ class OrreryClientStageTest {
     @Test
     fun answerDesignQuestionReadsTheQuestionBackAsTheStageHoldsItAfterTheAnswer() {
         FakeOrreryServer().use { server ->
-            server.respond(DESIGNS_ANSWER, DesignsAnswerResponse.newBuilder().setAnswer("Example typed answer.").build())
+            FakeInbox(server).answerSendsDelivered()
             server.respond(
                 DESIGNS_GET,
                 DesignsGetResponse.newBuilder()
@@ -689,7 +700,7 @@ class OrreryClientStageTest {
                     .build(),
             )
 
-            val result = OrreryClient(server.baseUrl).answerDesignQuestion(
+            val result = OrreryClient(server.baseUrl, device = device).answerDesignQuestion(
                 "example-design-1",
                 1L,
                 "Example typed answer.",
@@ -728,9 +739,10 @@ class OrreryClientStageTest {
         for (code in refusals) {
             FakeOrreryServer().use { server ->
                 val message = "example refusal ${code.name}"
-                server.fail(DESIGNS_ANSWER, code, message)
+                val inbox = FakeInbox(server)
+                inbox.answerSendsFailed(code, message)
 
-                val result = OrreryClient(server.baseUrl).answerDesignQuestion(
+                val result = OrreryClient(server.baseUrl, device = device).answerDesignQuestion(
                     "example-design-1",
                     2L,
                     "Example typed answer.",
@@ -738,7 +750,7 @@ class OrreryClientStageTest {
                 )
 
                 assertEquals(DesignAnswerResult.Refused(message), result)
-                val sent = DesignsAnswerRequest.parseFrom(server.requests.single().body)
+                val sent = inbox.sent.single().designAnswer
                 assertEquals("example-design-1", sent.design)
                 assertEquals(2L, sent.question)
                 assertEquals("Example typed answer.", sent.answer)
@@ -750,10 +762,10 @@ class OrreryClientStageTest {
     @Test
     fun unavailableOnAnswerThrowsItsCallException() {
         FakeOrreryServer().use { server ->
-            server.fail(DESIGNS_ANSWER, Code.UNAVAILABLE, "unavailable")
+            FakeInbox(server).answerSendsFailed(Code.UNAVAILABLE, "unavailable")
 
             val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).answerDesignQuestion("example-design-1", 1L, "", accept = true)
+                OrreryClient(server.baseUrl, device = device).answerDesignQuestion("example-design-1", 1L, "", accept = true)
             }
 
             assertEquals(Code.UNAVAILABLE, error.code)
@@ -763,11 +775,11 @@ class OrreryClientStageTest {
     @Test
     fun answeredDesignWhoseStageHoldsNoSuchQuestionThrows() {
         FakeOrreryServer().use { server ->
-            server.respond(DESIGNS_ANSWER, DesignsAnswerResponse.newBuilder().setAnswer("Option A").build())
+            FakeInbox(server).answerSendsDelivered()
             server.respond(DESIGNS_GET, DesignsGetResponse.newBuilder().setDesign(designProto).build())
 
             assertThrows(IOException::class.java) {
-                OrreryClient(server.baseUrl).answerDesignQuestion("example-design-1", 1L, "", accept = true)
+                OrreryClient(server.baseUrl, device = device).answerDesignQuestion("example-design-1", 1L, "", accept = true)
             }
         }
     }
@@ -1064,9 +1076,28 @@ class OrreryClientStageTest {
         assertEquals("orrery-android", request.headers["x-orrery-client"])
     }
 
+    /** Answers each Inbox.Send as delivered, so a design's answer has its final receipt when the send returns. */
+    private fun FakeInbox.answerSendsDelivered() {
+        answerSends { message ->
+            MessageReceiptProto.newBuilder().setId(message.id).setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED).build()
+        }
+    }
+
+    /** Answers each Inbox.Send as failed with [code] and [reason], as a failed message's receipt names them. */
+    private fun FakeInbox.answerSendsFailed(code: Code, reason: String) {
+        answerSends { message ->
+            MessageReceiptProto.newBuilder()
+                .setId(message.id)
+                .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
+                .setCode(code.codeName)
+                .setReason(reason)
+                .build()
+        }
+    }
+
     private companion object {
         const val DESIGNS_GET = "/orrery.v1.Designs/Get"
-        const val DESIGNS_ANSWER = "/orrery.v1.Designs/Answer"
+        const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val CONTRACTS_GET = "/orrery.v1.Contracts/Get"
         const val CONTRACTS_KEEP = "/orrery.v1.Contracts/Keep"
         const val CONTRACTS_STRIKE = "/orrery.v1.Contracts/Strike"

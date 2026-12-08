@@ -152,6 +152,19 @@ type Queue interface {
 	Listen(listener func(Acked)) (stop func())
 }
 
+// Users knows the logins the client inbox knows.
+type Users interface {
+	// Users returns the logins the client inbox knows.
+	Users(ctx context.Context) ([]string, error)
+}
+
+// Items turns an item of the device inbox into the response a Take sends for it.
+type Items interface {
+	// Item returns the response for item of kind, an alert or an alert cleared, with its seq left 0 for the take loop to
+	// set.
+	Item(ctx context.Context, kind ItemKind, item string) (*orreryv1.InboxTakeResponse, error)
+}
+
 // Receipts knows the current receipt of each client message a device sent, so a Take can render a receipt item, whose
 // Item names the message's id.
 type Receipts interface {

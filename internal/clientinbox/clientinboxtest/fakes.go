@@ -1,5 +1,5 @@
-// Package clientinboxtest holds fakes of the client inbox's Registry, Queue and Clock, and a store wrapper that counts
-// its writes, for the tests of the packages that use them.
+// Package clientinboxtest holds fakes of the client inbox's Registry, Queue, Users and Clock, and a store wrapper that
+// counts its writes, for the tests of the packages that use them.
 package clientinboxtest
 
 import (
@@ -239,6 +239,29 @@ func (q *Queue) Listen(listener func(clientinbox.Acked)) func() {
 		defer q.mu.Unlock()
 		delete(q.listeners, id)
 	}
+}
+
+// Users is a fake clientinbox.Users. A test sets the logins it knows with SetUsers. It is safe for concurrent use, and
+// its zero value knows no login.
+type Users struct {
+	mu    sync.Mutex
+	users []string
+}
+
+var _ clientinbox.Users = (*Users)(nil)
+
+// SetUsers sets the logins Users returns.
+func (u *Users) SetUsers(users []string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.users = append([]string(nil), users...)
+}
+
+// Users returns the logins SetUsers set.
+func (u *Users) Users(context.Context) ([]string, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return append([]string(nil), u.users...), nil
 }
 
 // Clock is a fake clientinbox.Clock. Now returns its time, which only Advance moves, and each timer it arms fires only

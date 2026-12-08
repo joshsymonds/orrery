@@ -51,18 +51,16 @@ func (c *viewCheck) checkAsked(t *testing.T, want ...notice.Key) {
 	}
 }
 
-// newViewedRouter returns a Router wired to f, to pages and to check as its Config.Viewing, closed when the test ends.
-func newViewedRouter(t *testing.T, f *fake, pages *pageSink, check *viewCheck) *route.Router {
+// newViewedRouter returns a Router wired to f, to inbox and to check as its Config.Viewing, closed when the test ends.
+func newViewedRouter(t *testing.T, f *fake, inbox *fakeInbox, check *viewCheck) *route.Router {
 	t.Helper()
 	r := route.New(route.Config{
 		Host:       testHost,
 		Now:        f.Now,
 		After:      f.After,
 		Desk:       f,
-		Phone:      f,
-		Pages:      pages,
+		Inbox:      inbox,
 		Viewing:    check.viewed,
-		Subscribed: f.Subscribed,
 		Log:        f,
 		StoreAfter: storeBoundNever,
 	})
@@ -124,27 +122,27 @@ func viewedKeyCases() []struct {
 	}
 }
 
-func TestViewingNoticeIsHeldOnEverySurfaceWhileCheckAnswersTrue(t *testing.T) {
+func TestViewingNoticeIsHeldWhileCheckAnswersTrue(t *testing.T) {
 	t.Parallel()
 	for _, tc := range viewedKeyCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFake()
-			pages := &pageSink{}
+			inbox := &fakeInbox{}
 			check := &viewCheck{answer: true}
-			r := newViewedRouter(t, f, pages, check)
+			r := newViewedRouter(t, f, inbox, check)
 
 			r.Notify(t.Context(), keyedNotice(tc.key, stateWaiting))
 			r.Wait()
-			f.check(t, []route.Line{keyedLine(tc.key, clockStart, route.None, "watching")}, nil, nil)
-			pages.check(t)
+			f.check(t, []route.Line{keyedLine(tc.key, clockStart, route.None, "watching")}, nil)
+			inbox.checkRaised(t)
 			check.checkAsked(t, tc.key)
 			f.checkActiveTimers(t, 1)
 
 			f.fire(t, route.WatchRecheck)
 			r.Wait()
-			f.check(t, []route.Line{keyedLine(tc.key, clockStart, route.None, "watching")}, nil, nil)
-			pages.check(t)
+			f.check(t, []route.Line{keyedLine(tc.key, clockStart, route.None, "watching")}, nil)
+			inbox.checkRaised(t)
 			check.checkAsked(t, tc.key, tc.key)
 			f.checkActiveTimers(t, 1)
 		})
@@ -157,26 +155,29 @@ func TestViewingNoticeRoutesAtNextRecheckOnceCheckAnswersFalse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFake()
-			pages := &pageSink{}
+			inbox := &fakeInbox{}
 			check := &viewCheck{answer: true}
-			r := newViewedRouter(t, f, pages, check)
+			r := newViewedRouter(t, f, inbox, check)
+			n := keyedNotice(tc.key, stateWaiting)
+			n.AlertID = testAlertID
 
-			r.Notify(t.Context(), keyedNotice(tc.key, stateWaiting))
+			r.Notify(t.Context(), n)
 			r.Wait()
 			check.set(false)
 			f.fire(t, route.WatchRecheck)
 			r.Wait()
 
-			// The desk is away, so the notice goes to the desk post and the phone, and no page shows it.
+			// The notice is raised in the inbox once the check lets it go, and its desk notice is posted.
 			f.check(t,
 				[]route.Line{
 					keyedLine(tc.key, clockStart, route.None, "watching"),
-					keyedLine(tc.key, clockStart+5, route.DeskPhone, "away"),
+					keyedLine(tc.key, clockStart+5, route.Inbox, "raised"),
 				},
-				[]deskstream.Notice{deskPost(stateWaiting)},
-				[]push.Notification{keyedPush(tc.key, stateWaiting)},
-			)
-			pages.check(t)
+				[]deskstream.Notice{deskPost(stateWaiting)})
+			inbox.checkRaised(t, raisedAlert{
+				ID: testAlertID, Key: tc.key, State: stateWaiting, Title: testTitle, Body: testBody,
+				Push: keyedPush(tc.key, stateWaiting),
+			})
 			check.checkAsked(t, tc.key, tc.key)
 			f.checkActiveTimers(t, 0)
 		})
@@ -186,18 +187,22 @@ func TestViewingNoticeRoutesAtNextRecheckOnceCheckAnswersFalse(t *testing.T) {
 func TestViewingNoticeRoutesAtOnceWhenCheckAnswersFalse(t *testing.T) {
 	t.Parallel()
 	f := newFake()
-	pages := &pageSink{}
+	inbox := &fakeInbox{}
 	check := &viewCheck{answer: false}
-	r := newViewedRouter(t, f, pages, check)
+	r := newViewedRouter(t, f, inbox, check)
+	key := notice.Key{Session: viewedSession}
+	n := keyedNotice(key, stateWaiting)
+	n.AlertID = testAlertID
 
-	r.Notify(t.Context(), keyedNotice(notice.Key{Session: viewedSession}, stateWaiting))
+	r.Notify(t.Context(), n)
 	r.Wait()
 	f.check(t,
-		[]route.Line{keyedLine(notice.Key{Session: viewedSession}, clockStart, route.DeskPhone, "away")},
-		[]deskstream.Notice{deskPost(stateWaiting)},
-		[]push.Notification{keyedPush(notice.Key{Session: viewedSession}, stateWaiting)},
-	)
-	pages.check(t)
-	check.checkAsked(t, notice.Key{Session: viewedSession})
+		[]route.Line{keyedLine(key, clockStart, route.Inbox, "raised")},
+		[]deskstream.Notice{deskPost(stateWaiting)})
+	inbox.checkRaised(t, raisedAlert{
+		ID: testAlertID, Key: key, State: stateWaiting, Title: testTitle, Body: testBody,
+		Push: keyedPush(key, stateWaiting),
+	})
+	check.checkAsked(t, key)
 	f.checkActiveTimers(t, 0)
 }

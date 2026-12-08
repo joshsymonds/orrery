@@ -55,3 +55,13 @@ func (EmptyQueue) Ack(context.Context, string, int64) error {
 func (EmptyQueue) Listen(func(Acked)) func() {
 	return func() {}
 }
+
+// EmptyUsers is the Users of an orreryd with no client inbox. It knows no user.
+type EmptyUsers struct{}
+
+var _ Users = EmptyUsers{}
+
+// Users returns no login, since no user is known.
+func (EmptyUsers) Users(context.Context) ([]string, error) {
+	return nil, nil
+}

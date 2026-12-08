@@ -19,8 +19,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStepCheck
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicTell
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicTrigger
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicTurn
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsHistoryRequest
@@ -38,6 +36,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsStopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsStopResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceArtifact
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceRun
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsHoldRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsHoldResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsNudgeRequest
@@ -51,6 +51,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OrreryClientEpicsTest {
+    private val device = object : ClientDevice {
+        private var seq = 0L
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = ++seq
+    }
+
     private val runningStepProto = EpicStep.newBuilder()
         .setId("example-step-1")
         .setTask("example-task")
@@ -1153,8 +1160,14 @@ class OrreryClientEpicsTest {
     @Test
     fun answerPostsTheEpicQuestionAndTextUnderAFreshDecisionIdAndLands() {
         FakeOrreryServer().use { server ->
-            server.respond(EPICS_ANSWER, EpicsAnswerResponse.getDefaultInstance())
-            val client = OrreryClient(server.baseUrl)
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message ->
+                MessageReceiptProto.newBuilder()
+                    .setId(message.id)
+                    .setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED)
+                    .build()
+            }
+            val client = OrreryClient(server.baseUrl, device = device)
 
             assertEquals(
                 StepCallResult.Landed,
@@ -1165,16 +1178,17 @@ class OrreryClientEpicsTest {
                 client.answerEpic("example-repo/example-epic", "", "example note"),
             )
 
-            val requests = server.requests.filter { it.rawPath == EPICS_ANSWER }
+            assertEquals(0, server.requests.count { it.rawPath == EPICS_ANSWER })
+            val requests = server.requests.filter { it.rawPath == INBOX_SEND }
             assertEquals(2, requests.size)
-            requests.forEach { assertConnectRequest(EPICS_ANSWER, it) }
-            val answer = EpicsAnswerRequest.parseFrom(requests[0].body)
+            requests.forEach { assertConnectRequest(INBOX_SEND, it) }
+            val answer = inbox.sent[0].epicAnswer
             assertEquals("example-repo/example-epic", answer.epicId)
             assertEquals("Q1", answer.question)
             assertEquals("other", answer.choice)
             assertEquals("example answer", answer.text)
             assertTrue(answer.id.isNotEmpty())
-            val note = EpicsAnswerRequest.parseFrom(requests[1].body)
+            val note = inbox.sent[1].epicAnswer
             assertEquals("example-repo/example-epic", note.epicId)
             assertEquals("", note.question)
             assertEquals("", note.choice)
@@ -1190,9 +1204,16 @@ class OrreryClientEpicsTest {
             server.fail(EPICS_RESUME, Code.FAILED_PRECONDITION, "example resume refusal")
             server.fail(EPICS_STOP, Code.FAILED_PRECONDITION, "example stop refusal")
             server.fail(EPICS_RETRY, Code.FAILED_PRECONDITION, "example retry refusal")
-            server.fail(EPICS_ANSWER, Code.FAILED_PRECONDITION, "question: Q1 is closed")
             server.fail(EPICS_SEEN, Code.FAILED_PRECONDITION, "example seen refusal")
-            val client = OrreryClient(server.baseUrl)
+            FakeInbox(server).answerSends { message ->
+                MessageReceiptProto.newBuilder()
+                    .setId(message.id)
+                    .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
+                    .setCode(Code.FAILED_PRECONDITION.codeName)
+                    .setReason("question: Q1 is closed")
+                    .build()
+            }
+            val client = OrreryClient(server.baseUrl, device = device)
 
             assertEquals(StepCallResult.Refused("example pause refusal"), client.pauseEpic("example-repo/example-epic"))
             assertEquals(
@@ -1301,6 +1322,7 @@ class OrreryClientEpicsTest {
         const val EPICS_RETRY = "/orrery.v1.Epics/Retry"
         const val EPICS_ANSWER = "/orrery.v1.Epics/Answer"
         const val EPICS_SEEN = "/orrery.v1.Epics/Seen"
+        const val INBOX_SEND = "/orrery.v1.Inbox/Send"
         const val STEPS_HOLD = "/orrery.v1.Steps/Hold"
         const val STEPS_NUDGE = "/orrery.v1.Steps/Nudge"
         const val STEPS_STOP = "/orrery.v1.Steps/Stop"

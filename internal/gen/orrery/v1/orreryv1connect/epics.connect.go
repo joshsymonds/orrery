@@ -53,8 +53,6 @@ const (
 	EpicsRetryProcedure = "/orrery.v1.Epics/Retry"
 	// EpicsKickProcedure is the fully-qualified name of the Epics's Kick RPC.
 	EpicsKickProcedure = "/orrery.v1.Epics/Kick"
-	// EpicsAnswerProcedure is the fully-qualified name of the Epics's Answer RPC.
-	EpicsAnswerProcedure = "/orrery.v1.Epics/Answer"
 	// EpicsSeenProcedure is the fully-qualified name of the Epics's Seen RPC.
 	EpicsSeenProcedure = "/orrery.v1.Epics/Seen"
 	// EpicsArchiveProcedure is the fully-qualified name of the Epics's Archive RPC.
@@ -100,8 +98,6 @@ type EpicsClient interface {
 	// Kick records the owner's text on the named orreryd epic as a decision and wakes its planner with it at the epic's
 	// next plan run.
 	Kick(context.Context, *connect.Request[v1.EpicsKickRequest]) (*connect.Response[v1.EpicsKickResponse], error)
-	// Answer records the owner's answer on the named orreryd epic, tied to the question it names or as a note.
-	Answer(context.Context, *connect.Request[v1.EpicsAnswerRequest]) (*connect.Response[v1.EpicsAnswerResponse], error)
 	// Seen records that the owner saw the named orreryd epic, so its seen mark is the time of this call.
 	Seen(context.Context, *connect.Request[v1.EpicsSeenRequest]) (*connect.Response[v1.EpicsSeenResponse], error)
 	// Archive archives the named list row, so the lists hide it. kind is epic, session or headless.
@@ -180,12 +176,6 @@ func NewEpicsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(epicsMethods.ByName("Kick")),
 			connect.WithClientOptions(opts...),
 		),
-		answer: connect.NewClient[v1.EpicsAnswerRequest, v1.EpicsAnswerResponse](
-			httpClient,
-			baseURL+EpicsAnswerProcedure,
-			connect.WithSchema(epicsMethods.ByName("Answer")),
-			connect.WithClientOptions(opts...),
-		),
 		seen: connect.NewClient[v1.EpicsSeenRequest, v1.EpicsSeenResponse](
 			httpClient,
 			baseURL+EpicsSeenProcedure,
@@ -241,7 +231,6 @@ type epicsClient struct {
 	stop      *connect.Client[v1.EpicsStopRequest, v1.EpicsStopResponse]
 	retry     *connect.Client[v1.EpicsRetryRequest, v1.EpicsRetryResponse]
 	kick      *connect.Client[v1.EpicsKickRequest, v1.EpicsKickResponse]
-	answer    *connect.Client[v1.EpicsAnswerRequest, v1.EpicsAnswerResponse]
 	seen      *connect.Client[v1.EpicsSeenRequest, v1.EpicsSeenResponse]
 	archive   *connect.Client[v1.EpicsArchiveRequest, v1.EpicsArchiveResponse]
 	unarchive *connect.Client[v1.EpicsUnarchiveRequest, v1.EpicsUnarchiveResponse]
@@ -289,11 +278,6 @@ func (c *epicsClient) Retry(ctx context.Context, req *connect.Request[v1.EpicsRe
 // Kick calls orrery.v1.Epics.Kick.
 func (c *epicsClient) Kick(ctx context.Context, req *connect.Request[v1.EpicsKickRequest]) (*connect.Response[v1.EpicsKickResponse], error) {
 	return c.kick.CallUnary(ctx, req)
-}
-
-// Answer calls orrery.v1.Epics.Answer.
-func (c *epicsClient) Answer(ctx context.Context, req *connect.Request[v1.EpicsAnswerRequest]) (*connect.Response[v1.EpicsAnswerResponse], error) {
-	return c.answer.CallUnary(ctx, req)
 }
 
 // Seen calls orrery.v1.Epics.Seen.
@@ -350,8 +334,6 @@ type EpicsHandler interface {
 	// Kick records the owner's text on the named orreryd epic as a decision and wakes its planner with it at the epic's
 	// next plan run.
 	Kick(context.Context, *connect.Request[v1.EpicsKickRequest]) (*connect.Response[v1.EpicsKickResponse], error)
-	// Answer records the owner's answer on the named orreryd epic, tied to the question it names or as a note.
-	Answer(context.Context, *connect.Request[v1.EpicsAnswerRequest]) (*connect.Response[v1.EpicsAnswerResponse], error)
 	// Seen records that the owner saw the named orreryd epic, so its seen mark is the time of this call.
 	Seen(context.Context, *connect.Request[v1.EpicsSeenRequest]) (*connect.Response[v1.EpicsSeenResponse], error)
 	// Archive archives the named list row, so the lists hide it. kind is epic, session or headless.
@@ -426,12 +408,6 @@ func NewEpicsHandler(svc EpicsHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(epicsMethods.ByName("Kick")),
 		connect.WithHandlerOptions(opts...),
 	)
-	epicsAnswerHandler := connect.NewUnaryHandler(
-		EpicsAnswerProcedure,
-		svc.Answer,
-		connect.WithSchema(epicsMethods.ByName("Answer")),
-		connect.WithHandlerOptions(opts...),
-	)
 	epicsSeenHandler := connect.NewUnaryHandler(
 		EpicsSeenProcedure,
 		svc.Seen,
@@ -492,8 +468,6 @@ func NewEpicsHandler(svc EpicsHandler, opts ...connect.HandlerOption) (string, h
 			epicsRetryHandler.ServeHTTP(w, r)
 		case EpicsKickProcedure:
 			epicsKickHandler.ServeHTTP(w, r)
-		case EpicsAnswerProcedure:
-			epicsAnswerHandler.ServeHTTP(w, r)
 		case EpicsSeenProcedure:
 			epicsSeenHandler.ServeHTTP(w, r)
 		case EpicsArchiveProcedure:
@@ -547,10 +521,6 @@ func (UnimplementedEpicsHandler) Retry(context.Context, *connect.Request[v1.Epic
 
 func (UnimplementedEpicsHandler) Kick(context.Context, *connect.Request[v1.EpicsKickRequest]) (*connect.Response[v1.EpicsKickResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Epics.Kick is not implemented"))
-}
-
-func (UnimplementedEpicsHandler) Answer(context.Context, *connect.Request[v1.EpicsAnswerRequest]) (*connect.Response[v1.EpicsAnswerResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Epics.Answer is not implemented"))
 }
 
 func (UnimplementedEpicsHandler) Seen(context.Context, *connect.Request[v1.EpicsSeenRequest]) (*connect.Response[v1.EpicsSeenResponse], error) {

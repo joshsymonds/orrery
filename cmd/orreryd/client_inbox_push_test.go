@@ -16,7 +16,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
-	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -70,11 +69,10 @@ func TestDeviceForgottenKeepsSubscription(t *testing.T) {
 	clock.Advance(store.EventRetention + time.Minute)
 	logger := slog.New(slog.DiscardHandler)
 	registry := clientinbox.NewRegistry(st, clock)
-	notices := notice.New(inboxHost, nil, clock.Now, logger)
 
 	tidyCtx, stop := context.WithCancel(ctx)
 	ticks := make(chan time.Time)
-	tidied := startTidy(tidyCtx, st, notices, registry, ticks, logger, true)
+	tidied := startTidy(tidyCtx, st, registry, ticks, logger, true)
 	ticks <- clock.Now()
 	// The tidy takes this second send only once the first tick's prune and tidy have returned, so the wait is on the
 	// tidy's own progress and not on a delay.
