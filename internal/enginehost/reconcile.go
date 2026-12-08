@@ -938,11 +938,12 @@ func (m *Manager) attached(ctx context.Context, ado *adoption, process holderhos
 }
 
 // watchWait holds ado once waiter reports an attach wait (see holdAdoption), and records the wait as its session's reason, since the wait's
-// start (see recordWait). When the holder answers, the wait ends and its reason is cleared (see clearWait). It also arms or ends the owner's
-// notice of that wait (see watchUnanswered). It watches until ado has settled and no live session runs its process. A re-adoption that
-// registers its session live settles while the holder may still withhold its answer, so the wait goes on being watched while that session's
-// pump runs, and ends with the pump (see liveDone). The notice ends with the watch. A process that reports no wait is only waited for until
-// the watch ends. Its writes keep ctx's values, not its cancellation, since a held re-adoption outlives the call that starts it.
+// start (see recordWait). When the holder answers, its reason is cleared as the attach ends (see answerWait), and the watch clears it once
+// more when it sees the wait end (see clearWait). It also arms or ends the owner's notice of that wait (see watchUnanswered). It watches
+// until ado has settled and no live session runs its process. A re-adoption that registers its session live settles while the holder may
+// still withhold its answer, so the wait goes on being watched while that session's pump runs, and ends with the pump (see liveDone). The
+// notice ends with the watch. A process that reports no wait is only waited for until the watch ends. Its writes keep ctx's values, not its
+// cancellation, since a held re-adoption outlives the call that starts it.
 func (m *Manager) watchWait(ctx context.Context, ado *adoption, waiter hostexec.AttachWaiter) {
 	ctx = context.WithoutCancel(ctx)
 	defer ado.cancelNotice()
@@ -955,7 +956,7 @@ func (m *Manager) watchWait(ctx context.Context, ado *adoption, waiter hostexec.
 		case wait.Waiting && !waiting:
 			waiting = true
 			if m.holdAdoption(ado) {
-				m.recordWait(ctx, ado, wait.Since)
+				m.recordWait(ctx, ado)
 			}
 		case !wait.Waiting && waiting:
 			waiting = false
@@ -1004,17 +1005,31 @@ func (m *Manager) holdAdoption(ado *adoption) bool {
 	return true
 }
 
-// recordWait stores the reason of ado's session, that its re-adoption waits for its holder's answer since since (see AwaitingHolderReason).
-// Only the reason is written, so the session keeps its state. It is written under ado's handoff, and only while the re-adoption has not
-// begun to settle its session or Stop has not begun on it, so the write lands before adopt clears the reason (see clearWait) and never
-// after it.
-func (m *Manager) recordWait(ctx context.Context, ado *adoption, since time.Time) {
+// recordWait stores the reason of ado's session, that its re-adoption waits for its holder's answer since the start of the wait its
+// process reports now (see AwaitingHolderReason). Only the reason is written, so the session keeps its state. It is written under ado's
+// handoff, and only while the re-adoption has not begun to settle its session, Stop has not begun on it, and the holder has not answered
+// the wait since watchWait read it. The check of the wait is made here, under the handoff, so a write never lands after the answer's
+// clear (see answerWait).
+func (m *Manager) recordWait(ctx context.Context, ado *adoption) {
 	ado.handoff.Lock()
 	defer ado.handoff.Unlock()
 	if ado.settling || ado.stopped {
 		return
 	}
-	m.setReason(ctx, ado.id, AwaitingHolderReason(since))
+	wait, _ := ado.attachWait()
+	if !wait.Waiting {
+		return
+	}
+	m.setReason(ctx, ado.id, AwaitingHolderReason(wait.Since))
+}
+
+// answerWait clears the reason of ado's session once its holder has answered its attach, so that the session is not registered live
+// with the reason of the wait still on its row (see awaitAttached). It runs under ado's handoff, so a recordWait that read the wait
+// before the answer has either stored its reason before this clear, or finds the answer and stores nothing.
+func (m *Manager) answerWait(ctx context.Context, ado *adoption) {
+	ado.handoff.Lock()
+	defer ado.handoff.Unlock()
+	m.clearWait(context.WithoutCancel(ctx), ado.id)
 }
 
 // clearWait clears the reason that recordWait stored for session id, once its wait has ended. A reason that is not a wait's is left as it
@@ -1453,8 +1468,8 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 		process: process, ado: ado,
 	}
 	// A session whose holder has not answered its attach is not registered until it answers: the wait is held (see watchWait), so the
-	// session is left as it is meanwhile, however little the replay needed of its holder.
-	if err = awaitAttached(ctx, process); err != nil {
+	// session is left as it is meanwhile, however little the replay needed of its holder. Its wait's reason is cleared as it answers.
+	if err = m.awaitAttached(ctx, ado, process); err != nil {
 		return errors.Join(err, sess.Detach())
 	}
 	if _, err = m.register(ctx, sess, row.ID, row.Dir, sp, rec, re); err != nil {
@@ -1474,13 +1489,16 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 	return nil
 }
 
-// awaitAttached waits until process, a followed holder, has answered its attach, if it reports an attach wait (see hostexec.AttachWaiter).
-// A session is registered only once its holder answers, since its writes go to the holder. The wait is not bounded here: the re-adoption it
-// is part of is held while it lasts (see watchWait), so the caller is not held up by it. It returns an error wrapping ctx's when ctx ends first.
-func awaitAttached(ctx context.Context, process holderhost.Process) error {
+// awaitAttached waits until process, the followed holder of ado, has answered its attach, if it reports an attach wait (see
+// hostexec.AttachWaiter). A session is registered only once its holder answers, since its writes go to the holder, and the wait's reason
+// is cleared (see answerWait) before it is registered, so a live session never shows the reason of a wait its holder has answered. The
+// wait is not bounded here: the re-adoption it is part of is held while it lasts (see watchWait), so the caller is not held up by it. It
+// returns an error wrapping ctx's when ctx ends first.
+func (m *Manager) awaitAttached(ctx context.Context, ado *adoption, process holderhost.Process) error {
 	for {
 		wait, changed := processWait(process)
 		if !wait.Waiting {
+			m.answerWait(ctx, ado)
 			return nil
 		}
 		select {
