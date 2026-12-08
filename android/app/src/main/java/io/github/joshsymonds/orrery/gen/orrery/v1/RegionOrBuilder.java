@@ -178,4 +178,181 @@ public interface RegionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getEpicsBytes(int index);
+
+  /**
+   * <pre>
+   * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+   * </pre>
+   *
+   * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+   * @return The goesTo.
+   */
+  java.lang.String getGoesTo();
+  /**
+   * <pre>
+   * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+   * </pre>
+   *
+   * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+   * @return The bytes for goesTo.
+   */
+  com.google.protobuf.ByteString
+      getGoesToBytes();
+
+  /**
+   * <pre>
+   * The words a placed region shows, the page's own words.
+   * </pre>
+   *
+   * <code>string words = 10 [json_name = "words"];</code>
+   * @return The words.
+   */
+  java.lang.String getWords();
+  /**
+   * <pre>
+   * The words a placed region shows, the page's own words.
+   * </pre>
+   *
+   * <code>string words = 10 [json_name = "words"];</code>
+   * @return The bytes for words.
+   */
+  com.google.protobuf.ByteString
+      getWordsBytes();
+
+  /**
+   * <pre>
+   * Who speaks a turn in a conversation.
+   * </pre>
+   *
+   * <code>string speaker = 11 [json_name = "speaker"];</code>
+   * @return The speaker.
+   */
+  java.lang.String getSpeaker();
+  /**
+   * <pre>
+   * Who speaks a turn in a conversation.
+   * </pre>
+   *
+   * <code>string speaker = 11 [json_name = "speaker"];</code>
+   * @return The bytes for speaker.
+   */
+  com.google.protobuf.ByteString
+      getSpeakerBytes();
+
+  /**
+   * <pre>
+   * The lane a call starts in, for a who-calls-whom sheet.
+   * </pre>
+   *
+   * <code>int32 from_lane = 12 [json_name = "fromLane"];</code>
+   * @return The fromLane.
+   */
+  int getFromLane();
+
+  /**
+   * <pre>
+   * The lane a call ends in, for a who-calls-whom sheet.
+   * </pre>
+   *
+   * <code>int32 to_lane = 13 [json_name = "toLane"];</code>
+   * @return The toLane.
+   */
+  int getToLane();
+
+  /**
+   * <pre>
+   * The lane a fault beat is in.
+   * </pre>
+   *
+   * <code>int32 lane = 14 [json_name = "lane"];</code>
+   * @return The lane.
+   */
+  int getLane();
+
+  /**
+   * <pre>
+   * The first step a fault beat is at.
+   * </pre>
+   *
+   * <code>int32 step = 15 [json_name = "step"];</code>
+   * @return The step.
+   */
+  int getStep();
+
+  /**
+   * <pre>
+   * The number of steps a fault beat spans.
+   * </pre>
+   *
+   * <code>int32 span = 16 [json_name = "span"];</code>
+   * @return The span.
+   */
+  int getSpan();
+
+  /**
+   * <pre>
+   * The shape of a world's region.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+   * @return Whether the shape field is set.
+   */
+  boolean hasShape();
+  /**
+   * <pre>
+   * The shape of a world's region.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+   * @return The shape.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape getShape();
+
+  /**
+   * <pre>
+   * The path a scenario's region follows.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+   * @return Whether the path field is set.
+   */
+  boolean hasPath();
+  /**
+   * <pre>
+   * The path a scenario's region follows.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+   * @return The path.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath getPath();
+
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   * @return A list containing the at.
+   */
+  java.util.List<java.lang.Integer> getAtList();
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   * @return The count of at.
+   */
+  int getAtCount();
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   * @param index The index of the element to return.
+   * @return The at at the given index.
+   */
+  int getAt(int index);
 }
