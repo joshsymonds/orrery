@@ -2239,16 +2239,6 @@ class OrreryClient(
         call(write = true) { standard.control.seen(request, CLIENT_HEADERS) }
     }
 
-    /** Records that the owner opened the notice on the pane [paneId], so the shade marks it seen. */
-    fun paneNoticeSeen(paneId: String) {
-        noticeSeen(NoticeKey.newBuilder().setPane(paneId).build())
-    }
-
-    /** Records that the owner opened the notice on the headless session [sessionId], so the shade marks it seen. */
-    fun sessionNoticeSeen(sessionId: String) {
-        noticeSeen(NoticeKey.newBuilder().setSession(sessionId).build())
-    }
-
     private fun noticeSeen(key: NoticeKey) {
         val request = NoticesSeenRequest.newBuilder().setKey(key).build()
         call(write = true) { standard.notices.seen(request, CLIENT_HEADERS) }
