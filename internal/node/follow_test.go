@@ -582,19 +582,53 @@ func takeLaterLock(t *testing.T, dir string) {
 	}
 }
 
+// awaitTenderAttached blocks until the follow of followID that run runs has attached its holder, which is when its tender has
+// a connection. It fails the test if the follow settles first. The follow's tender is registered before its first attach
+// attempt, and that attempt arms its bound on the agent's clock, so the caller waits for that timer before it looks for the
+// tender.
+func awaitTenderAttached(t *testing.T, agent *Agent, run *followRun) {
+	t.Helper()
+	follower := agent.tenderOf(followID)
+	if follower == nil {
+		t.Fatalf("follow %s has no live tender after its first attempt began", followID)
+	}
+	for {
+		follower.mu.Lock()
+		if follower.conn != nil {
+			follower.mu.Unlock()
+			return
+		}
+		changed := follower.changed
+		follower.mu.Unlock()
+		select {
+		case <-changed:
+		case <-run.settled:
+			t.Fatalf("the follow settled before it attached its holder: %v", run.await())
+		}
+	}
+}
+
 // TestHolderEndFollowSettlesUnderLaterLock follows a gate whose holder's directory is taken over by a later holder: the
-// holder's lock file is replaced by one a later holder holds, so the holder stops its child and ends. The follow settles
-// with the holder's exit record while that later lock is held, rather than waiting on it to be released.
+// holder's lock file is replaced by one a later holder holds, so the holder stops its child and ends. The follow is attached
+// when that later lock is taken, so the holder's exit record reaches it on its connection, and the follow settles with that
+// record while the later lock is held, rather than waiting on it to be released.
 func TestHolderEndFollowSettlesUnderLaterLock(t *testing.T) {
 	agent, dirs := startV2Agent(t)
+	// The agent times its attach attempts on a fake clock, which the test does not move, so the first attempt's bound
+	// shows that the follow has begun its attach.
+	clock := newFollowClock()
+	agent.cfg.Clock = clock
 	g := newV2Gate(t)
 	const session = "taken-over"
 	v2Launch(t, agent, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
 	g.awaitStarted(t)
 
 	dir := v2HolderDir(dirs.state, session)
+	run := startFollow(t, agent, gateFollowWork(dir), &followPushes{})
+	run.awaitTimers(t, clock, 1)
+	awaitTenderAttached(t, agent, run)
 	takeLaterLock(t, dir)
-	res := <-runFollow(t, agent, gateFollowWork(dir), &followPushes{})
+	res := run.await()
 	if !res.GetOk() || !res.GetFollow().GetWritten() {
 		t.Fatalf("follow under a later holder's lock = %v, want ok with the holder's exit record", res)
 	}
