@@ -74,6 +74,8 @@ interface NoticeStackProps {
   onBringBack: (row: Row) => Promise<string>;
   onRead: (notice: InAppNotice) => void;
   onMore: () => void;
+  // onDrawn receives the rows the stack draws, after each commit: the first three that are still on it.
+  onDrawn?: (notices: InAppNotice[]) => void;
 }
 
 // NoticeStack shows the notices as a stack of two-line rows under the page's title row: the first three that are still on
@@ -83,7 +85,7 @@ interface NoticeStackProps {
 // once. A row
 // also leaves the stack noticeLifetimeMillis after it first shows, and nothing is told of that. Each row's clock starts
 // when it is drawn, and a row that leaves the stack is forgotten, so a notice that is shown again under its key shows
-// again. The stack makes no sound.
+// again. After each commit, onDrawn receives the rows drawn. The stack makes no sound.
 export function NoticeStack({
   notices,
   head,
@@ -94,6 +96,7 @@ export function NoticeStack({
   onBringBack,
   onRead,
   onMore,
+  onDrawn,
 }: NoticeStackProps): JSX.Element {
   // gone holds the keys of the notices this page has taken off the stack, by a Dismiss or by the lifetime.
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
@@ -145,6 +148,7 @@ export function NoticeStack({
     if ([...refusals.keys()].some((key) => !shownKeys.has(key))) {
       setRefusals((before) => new Map([...before].filter(([key]) => shownKeys.has(key))));
     }
+    onDrawn?.(rows);
   });
 
   useLayoutEffect(
