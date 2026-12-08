@@ -1033,7 +1033,9 @@ func (m *Manager) answerWait(ctx context.Context, ado *adoption) {
 }
 
 // clearWait clears the reason that recordWait stored for session id, once its wait has ended. A reason that is not a wait's is left as it
-// is, since a settle of the session may have stored one.
+// is, since a settle of the session may have stored one. The reason is read first, and the clear is then stored only while the reason is
+// still a wait's: the store checks the reason again in the same step that clears it (see store.EngineClearReason), so a settle's reason
+// that is stored between the read and the clear is never cleared.
 func (m *Manager) clearWait(ctx context.Context, id string) {
 	if m.closing() {
 		return
@@ -1045,8 +1047,17 @@ func (m *Manager) clearWait(ctx context.Context, id string) {
 		}
 		return
 	}
-	if IsAwaitingHolderReason(row.Reason) {
-		m.setReason(ctx, id, "")
+	if !IsAwaitingHolderReason(row.Reason) {
+		return
+	}
+	wrote := func() {}
+	if m.clearHeld != nil {
+		wrote = m.clearHeld(id)
+	}
+	err = m.writer.Commit(ctx, id, store.EngineClearReason{ID: id, Prefix: awaitingReasonPrefix})
+	wrote()
+	if err != nil && !errors.Is(err, store.ErrNoEngineSession) {
+		m.logger.WarnContext(ctx, "clear session reason", "session", id, "err", err)
 	}
 }
 

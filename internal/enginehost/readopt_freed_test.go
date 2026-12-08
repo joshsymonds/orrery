@@ -5,12 +5,14 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"slices"
+	"sync"
 	"syscall"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
@@ -40,24 +42,91 @@ func endHolder(t *testing.T, pid int) {
 	}
 }
 
-// awaitFreedSettle waits until the engine row of id has left working and the holder directory of id on b is gone, which is how the
-// settle of a holder that ended is seen. No clock moves, so the wait is only for the work that settles the session.
-func awaitFreedSettle(t *testing.T, rig unreachableRig, id string) store.EngineRow {
-	t.Helper()
-	waittest.Until(t, nil, "the settle of session "+id+" on b", func() bool {
-		row := engineRowsOf(t, rig.s, id)[id]
-		_, err := os.Lstat(holderDir(t, rig.fleet.StateDirs["b"], id))
-		return row.State != "working" && errors.Is(err, fs.ErrNotExist)
-	})
-	return engineRowsOf(t, rig.s, id)[id]
+// resumeHold holds the resume of the loss of session id at Config.ResumeHook: the resume is not made until free is called, and reached
+// closes once the resume is held. A test checks the settle of the loss while the resume is held, so the session has not launched.
+type resumeHold struct {
+	id      string
+	reached chan struct{}
+	release chan struct{}
+	free    func()
+	reach   sync.Once
 }
 
-// requireFreedEngine checks the settle of the engine session id whose holder ended with no exit record: its row is recorded lost with
-// freedEngineReason, its holder directory is gone, it is not live on m, and no stop, kill or clear was handed to b, as endings, which
-// was read before the holder ended, still shows.
-func requireFreedEngine(t *testing.T, rig unreachableRig, m *Manager, id string, endings map[string]int) {
+// newResumeHold returns a hold of the resume of the loss of session id.
+func newResumeHold(id string) *resumeHold {
+	h := &resumeHold{id: id, reached: make(chan struct{}), release: make(chan struct{})}
+	h.free = sync.OnceFunc(func() { close(h.release) })
+	return h
+}
+
+// hook is the ResumeHook of a manager whose resume of h's session is held: it closes reached, and holds the resume until free.
+func (h *resumeHold) hook(id string) {
+	if id != h.id {
+		return
+	}
+	h.reach.Do(func() { close(h.reached) })
+	<-h.release
+}
+
+// holdingManager returns a controller manager over the rig, as rig.manager returns one, whose ResumeHook holds the resume of the loss of
+// hold's session until hold is freed. Close waits for the resume, so hold is freed first at the end of the test.
+func (r unreachableRig) holdingManager(t *testing.T, hold *resumeHold) *Manager {
 	t.Helper()
-	row := awaitFreedSettle(t, rig, id)
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatalf("find sh: %v", err)
+	}
+	m := newHostedManager(t, Config{
+		Shell:      sh,
+		Claude:     fakeClaudePath(t),
+		Environ:    []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
+		StateDir:   r.stateA,
+		HostName:   "a",
+		Hosts:      map[string]holderhost.Host{"b": r.fleet.Holders["b"]},
+		Writer:     r.writer,
+		Now:        fixedClock,
+		Store:      r.s,
+		ResumeHook: hold.hook,
+	})
+	t.Cleanup(m.Close)
+	t.Cleanup(hold.free)
+	return m
+}
+
+// awaitSettled waits until the engine row of id has left working, which the settle of its holder that ended always stores. The wait ends
+// on that write whatever it stored, so the caller checks the state and reason it stored.
+func awaitSettled(t *testing.T, rig unreachableRig, id string) {
+	t.Helper()
+	waittest.Until(t, nil, "the settle of session "+id+" on b", func() bool {
+		return engineRowsOf(t, rig.s, id)[id].State != "working"
+	})
+}
+
+// awaitHolderReplaced waits until the holder directory of id on b no longer names the holder pid, or is gone: the resume's launch has
+// cleared the ended holder's directory and replaced it.
+func awaitHolderReplaced(t *testing.T, rig unreachableRig, id string, pid int) {
+	t.Helper()
+	dir := holderDir(t, rig.fleet.StateDirs["b"], id)
+	waittest.Until(t, nil, "the launch that replaces the holder directory of session "+id, func() bool {
+		if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+		pids, err := holder.ReadPids(dir)
+		return err == nil && pids.Holder != pid
+	})
+}
+
+// requireFreedEngine checks the settle of the engine session id whose holder pid ended with no exit record. While the session's lost
+// resume is held, its row is recorded lost with freedEngineReason, it is not live on m, and no stop, kill or clear was handed to b, as
+// endings, which was read before the holder ended, still shows. Then the resume is released, and its launch replaces the ended holder's
+// directory.
+func requireFreedEngine(
+	t *testing.T, rig unreachableRig, m *Manager, hold *resumeHold, id string, pid int, endings map[string]int,
+) {
+	t.Helper()
+	awaitSettled(t, rig, id)
+	<-hold.reached
+	row := engineRowsOf(t, rig.s, id)[id]
 	if row.State != stateLost || row.Reason != freedEngineReason {
 		t.Fatalf("row of session %s = state %q reason %q, want lost with %q",
 			id, row.State, row.Reason, freedEngineReason)
@@ -68,6 +137,8 @@ func requireFreedEngine(t *testing.T, rig unreachableRig, m *Manager, id string,
 	if got := endingDeliveries(t, rig); !maps.Equal(endings, got) {
 		t.Fatalf("stop, kill or clear handed to b = %v, want the %v read before the holder ended", got, endings)
 	}
+	hold.free()
+	awaitHolderReplaced(t, rig, id, pid)
 }
 
 // checkFreedEngineWaiting checks an engine session whose lock frees while its re-attach waits. The holder is ended while it waits, and
@@ -77,13 +148,14 @@ func checkFreedEngineWaiting(t *testing.T) {
 	rig := newUnreachableRig(t)
 	id, dir := stallSession(t, rig, rig.manager(t, nil))
 	pid := withholdOnRestart(t, rig, id)
-	second := rig.manager(t, nil)
+	hold := newResumeHold(id)
+	second := rig.holdingManager(t, hold)
 	reconcileUntilWait(t, rig, second)
 	requireWaiting(t, second, id, false)
 
 	endings := endingDeliveries(t, rig)
 	endHolder(t, pid)
-	requireFreedEngine(t, rig, second, id, endings)
+	requireFreedEngine(t, rig, second, hold, id, pid, endings)
 	sayAgain(t, rig, second, absenceSession{id: id, dir: dir})
 }
 
@@ -97,13 +169,15 @@ func checkFreedEngineAtReconcile(t *testing.T) {
 	rig.fleet.StopAgent(t, "b")
 	rig.fleet.WaitReach(t, "b", false)
 	endings := endingDeliveries(t, rig)
-	endHolder(t, holderPids(t, holderDir(t, rig.fleet.StateDirs["b"], id)).Holder)
+	pid := holderPids(t, holderDir(t, rig.fleet.StateDirs["b"], id)).Holder
+	endHolder(t, pid)
 	rig.fleet.RestartAgent(t, "b")
-	second := rig.manager(t, nil)
+	hold := newResumeHold(id)
+	second := rig.holdingManager(t, hold)
 	if err := second.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the session whose holder ended: %v", err)
 	}
-	requireFreedEngine(t, rig, second, id, endings)
+	requireFreedEngine(t, rig, second, hold, id, pid, endings)
 	sayAgain(t, rig, second, absenceSession{id: id, dir: dir})
 }
 

@@ -199,6 +199,10 @@ type Config struct {
 
 	LossJudge LossJudge
 	HostLoad  func(ctx context.Context, host string) (node.Load, error)
+
+	// ResumeHook, when not nil, is called with a session's id once its loss is due to be resumed, before the resume is made (see
+	// resumeAfterPump). It is a seam for tests, which hold the resume; production leaves it nil.
+	ResumeHook func(id string)
 }
 
 // liveSession is one running session: its directory, its process, the done channel closed when its pump has finished,
@@ -396,6 +400,12 @@ type Manager struct {
 	// lossJudge is Config.LossJudge, and hostLoad is Config.HostLoad (see settleLost and readLoad).
 	lossJudge LossJudge
 	hostLoad  func(ctx context.Context, host string) (node.Load, error)
+
+	// resumeHook is Config.ResumeHook (see resumeAfterPump). clearHeld is a test seam, nil in production: when set, clearWait calls it
+	// between its read of a waiting reason and its clear, and the function it returns runs once the clear has been stored (see
+	// TestReadoptFreedLockSettleOrder).
+	resumeHook func(id string)
+	clearHeld  func(id string) (wrote func())
 }
 
 // NewManager returns a Manager for cfg.
@@ -414,6 +424,7 @@ func NewManager(cfg Config) *Manager {
 		afterFunc:     cfg.AfterFunc,
 		lossJudge:     cfg.LossJudge,
 		hostLoad:      cfg.HostLoad,
+		resumeHook:    cfg.ResumeHook,
 		notifier:      cfg.Notifier,
 		store:         cfg.Store,
 		logger:        cfg.Logger,
