@@ -1760,6 +1760,16 @@ CREATE TABLE field_reorganize_moves (
     cell_row INTEGER NOT NULL,
     PRIMARY KEY (dir, suggestion, piece)
 );
+CREATE TABLE pending_work (
+    session TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    work TEXT NOT NULL,
+    event TEXT NOT NULL,
+    started INTEGER NOT NULL,
+    ended INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind, work)
+);
+CREATE INDEX pending_work_session ON pending_work (session);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1874,6 +1884,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (199,21
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (200,213,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (201,214,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);

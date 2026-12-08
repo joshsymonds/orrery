@@ -1910,6 +1910,33 @@ ON CONFLICT (event, session) DO NOTHING;
 -- name: CountCallerEvent :one
 SELECT COUNT(*) FROM caller_events WHERE event = ? AND session = ?;
 
+-- name: InsertPendingWork :exec
+INSERT INTO pending_work (session, kind, work, event, started, ended)
+VALUES (sqlc.arg(session), sqlc.arg(kind), sqlc.arg(work), sqlc.arg(event), sqlc.arg(started), 0);
+
+-- name: EndPendingWork :exec
+UPDATE pending_work SET ended = sqlc.arg(ended)
+WHERE kind = sqlc.arg(kind) AND work = sqlc.arg(work) AND ended = 0;
+
+-- name: ListOpenPendingWork :many
+SELECT * FROM pending_work
+WHERE pending_work.session = sqlc.arg(session) AND (pending_work.ended = 0 OR NOT EXISTS (
+    SELECT 1 FROM caller_events
+    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
+))
+ORDER BY started, kind, work;
+
+-- name: ListOwedPendingWork :many
+SELECT sqlc.embed(pending_work), sessions.id AS caller_id, sessions.kind AS caller_kind,
+       sessions.server AS caller_server, sessions.pane AS caller_pane, sessions.state AS caller_state
+FROM pending_work
+JOIN sessions ON sessions.id = pending_work.session
+WHERE pending_work.ended <> 0 AND NOT EXISTS (
+    SELECT 1 FROM caller_events
+    WHERE caller_events.event = pending_work.event AND caller_events.session = pending_work.session
+)
+ORDER BY pending_work.ended, pending_work.kind, pending_work.work;
+
 -- name: UpsertEpicSeen :exec
 INSERT INTO epic_seen (epic, at) VALUES (?, ?)
 ON CONFLICT (epic) DO UPDATE SET at = excluded.at;

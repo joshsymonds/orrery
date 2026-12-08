@@ -1685,6 +1685,15 @@ type PendingNoticeID struct {
 	High int64
 }
 
+type PendingWork struct {
+	Session string
+	Kind    string
+	Work    string
+	Event   string
+	Started int64
+	Ended   int64
+}
+
 type PlannerAction struct {
 	Epic        string
 	Turn        int64
