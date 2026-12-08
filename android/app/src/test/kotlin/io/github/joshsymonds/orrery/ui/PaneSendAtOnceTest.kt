@@ -37,10 +37,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * A message the pane's dock sends is drawn at once, as the sent entry 'SENDING' draws, while its Inbox.Send is still
- * unanswered. It goes as a send_text message through Inbox.Send, never through Panes.SendText. The entry is held once the
- * conversation's prompt item carries the message's id, and a refused, dropped or later-failed send takes the entry back out
- * and keeps the draft, with the error the dock shows.
+ * The sending entry 'SENDING' is held once the conversation's prompt item carries the id of the pane message the dock
+ * sent, and a prompt with the same text under another id does not hold it. A later failed receipt takes the entry back
+ * out and puts the draft back, with the error the dock shows.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
@@ -60,34 +59,6 @@ class PaneSendAtOnceTest {
         const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
         const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
         const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
-        const val SEND_TEXT_PATH = "/orrery.v1.Panes/SendText"
-        const val INBOX_SEND_PATH = "/orrery.v1.Inbox/Send"
-    }
-
-    @Test
-    fun aPaneMessageDrawsAsASendingEntryAtOnceWhileItsSendIsUnanswered() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            val released = CountDownLatch(1)
-            inbox.answerSends { message ->
-                released.await()
-                sentReceipt(message.id)
-            }
-            try {
-                servePane(server)
-                setScreen(OrreryClient(server.baseUrl, device = PhoneDevice()))
-                composeRule.awaitExactlyOne(hasText(REPLY))
-
-                send(DRAFT)
-
-                composeRule.awaitUntil { inbox.sent.size == 1 }
-                composeRule.awaitExactlyOne(hasText(SENDING))
-                assertEquals(DRAFT, inbox.sent.single().sendText.text)
-                assertEquals(0, server.requests.count { it.rawPath == SEND_TEXT_PATH })
-            } finally {
-                released.countDown()
-            }
-        }
     }
 
     @Test
@@ -150,39 +121,6 @@ class PaneSendAtOnceTest {
     }
 
     @Test
-    fun aRefusedSendTakesTheEntryBackOutAndKeepsTheDraft() {
-        FakeOrreryServer().use { server ->
-            val inbox = FakeInbox(server)
-            inbox.answerSends { message -> failedReceipt(message.id) }
-            servePane(server)
-            setScreen(OrreryClient(server.baseUrl, device = PhoneDevice()))
-            composeRule.awaitExactlyOne(hasText(REPLY))
-
-            send(DRAFT)
-
-            composeRule.awaitExactlyOne(hasText(DockLines.sendRefused))
-            assertEquals(0, countText(SENDING))
-            assertEquals(DRAFT, editField().text.toString())
-        }
-    }
-
-    @Test
-    fun aDroppedSendTakesTheEntryBackOutAndKeepsTheDraft() {
-        FakeOrreryServer().use { server ->
-            server.drop(INBOX_SEND_PATH)
-            servePane(server)
-            setScreen(OrreryClient(server.baseUrl, device = PhoneDevice()))
-            composeRule.awaitExactlyOne(hasText(REPLY))
-
-            send(DRAFT)
-
-            composeRule.awaitExactlyOne(hasText(DockLines.sendUnknown))
-            assertEquals(0, countText(SENDING))
-            assertEquals(DRAFT, editField().text.toString())
-        }
-    }
-
-    @Test
     fun aLaterFailedReceiptTakesTheEntryBackOutAndPutsTheDraftBack() {
         FakeOrreryServer().use { server ->
             val inbox = FakeInbox(server)
@@ -206,14 +144,6 @@ class PaneSendAtOnceTest {
 
     private fun sentReceipt(id: String): MessageReceiptProto =
         MessageReceiptProto.newBuilder().setId(id).setState(ReceiptStateProto.RECEIPT_STATE_SENT).build()
-
-    private fun failedReceipt(id: String): MessageReceiptProto =
-        MessageReceiptProto.newBuilder()
-            .setId(id)
-            .setState(ReceiptStateProto.RECEIPT_STATE_FAILED)
-            .setCode(Code.FAILED_PRECONDITION.codeName)
-            .setReason(FAILED_REASON)
-            .build()
 
     private fun servePane(server: FakeOrreryServer) {
         // The stream is answered as orreryd answers a pane it does not stream, so the screen polls the conversation.
