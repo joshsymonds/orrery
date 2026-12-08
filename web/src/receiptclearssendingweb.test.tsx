@@ -21,6 +21,7 @@ import { turn, until as waitUntil } from "./testwait";
 const now = 1000;
 const origin = "https://orrery.test";
 const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
+const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
 const sentText = "keep going";
 
 type Clients = ReturnType<typeof createClients>;
@@ -242,9 +243,9 @@ function statusText(container: HTMLElement): string {
   return container.querySelector('.send p.inote[role="status"]')?.textContent ?? "";
 }
 
-// heldItems is the session's stream delta that resets the conversation to items, with no queued message.
+// heldItems is a stream delta that resets the conversation to items.
 function heldItems(items: object[]): object {
-  return { transcript: "t1", seq: "1", reset: true, items, queued: [] };
+  return { transcript: "t1", seq: "1", reset: true, items };
 }
 
 // echo is a prompt item of text that the transcript holds with no message id, as the transcript echoes a sent message.
@@ -253,9 +254,9 @@ function echo(text: string): object {
 }
 
 // promptWithId is a prompt item of text whose message is id: the conversation's own prompt for the message sent under
-// id.
+// id. It carries no prompt id, so only its message can match the row.
 function promptWithId(text: string, id: string): object {
-  return { kind: "prompt", text, time: "100", message: id, promptId: id };
+  return { kind: "prompt", text, time: "100", message: id };
 }
 
 // vocabulary lists each element of a row, the row included, as its tag and classes: the elements and classes the page
@@ -265,16 +266,20 @@ function vocabulary(row: Element): string[] {
 }
 
 test("ReceiptClearsSendingWeb: the row stays marked SENDING after the sent answer, and after the transcript echoes its text with no receipt", (t) =>
-  mounted(t, [paneRow, sessionRow], async (container, fake) => {
-    const id = await sendKeepGoing(t.signal, container, fake);
-    await sentAndCleared(t.signal, container, fake, id);
+  mounted(t, [paneRow], async (container, fake) => {
+    await press("i");
+    await typeInto(composer(container), sentText);
+    await pressIn(composer(container), "Enter");
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the message's Send");
+    await sentAndCleared(t.signal, container, fake, fake.inbox.messages[0].id);
     assert.deepEqual(
       sendingRows(container).map(labelOf),
       ["SENDING"],
       "the row is marked SENDING after the sent answer",
     );
 
-    fake.emit(sessionWatchPath, heldItems([echo(sentText)]));
+    await until(t.signal, () => fake.streams.some((stream) => stream.path === paneWatchPath), "the pane stream");
+    fake.emit(paneWatchPath, heldItems([echo(sentText)]));
     await until(t.signal, () => storedRows(container).length === 1, "the echo drawn as a row of its own");
     assert.deepEqual(
       sendingRows(container).map(labelOf),
