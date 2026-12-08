@@ -421,12 +421,12 @@ func dueAt(from int64, d time.Duration) int64 {
 	return time.Unix(from, 0).Add(d).UnixMilli()
 }
 
-// expectedLine is the log line a notice in pane and state writes at at.
-func expectedLine(at int64, pane string, state protocol.State, routed, reason string) route.Line {
+// expectedLine is the log line a notice in paneTestPane and state writes at at.
+func expectedLine(at int64, state protocol.State, routed, reason string) route.Line {
 	return route.Line{
 		Time:  at,
 		Host:  paneHost,
-		Pane:  pane,
+		Pane:  paneTestPane,
 		State: string(state),
 		Route: routed,
 		// Reason is the words a router writes for the route.
@@ -562,7 +562,7 @@ func resumeDeciding(t *testing.T) {
 	hub.router.Wait()
 
 	sinks.check(t,
-		[]route.Line{expectedLine(restartAt, paneTestPane, protocol.StateWaiting, route.DeskPhone, reasonAway)},
+		[]route.Line{expectedLine(restartAt, protocol.StateWaiting, route.DeskPhone, reasonAway)},
 		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)},
 		[]push.Notification{expectedPush(protocol.StateWaiting)})
 	sinks.publish()
@@ -591,7 +591,7 @@ func resumeHeld(t *testing.T) {
 	hub.router.Wait()
 	first.check(
 		t,
-		[]route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.None, reasonWatching)},
+		[]route.Line{expectedLine(paneClock, protocol.StateWaiting, route.None, reasonWatching)},
 		nil,
 		nil,
 	)
@@ -656,7 +656,7 @@ func resumeDelayed(t *testing.T) {
 	second.check(
 		t,
 		[]route.Line{
-			expectedLine(dueSecs, paneTestPane, protocol.StateDone, route.DeskPhone, reasonAway+"; needed: "+paneWhy),
+			expectedLine(dueSecs, protocol.StateDone, route.DeskPhone, reasonAway+"; needed: "+paneWhy),
 		},
 		[]deskstream.Notice{expectedPost(protocol.StateDone, paneSummary)},
 		[]push.Notification{expectedPush(protocol.StateDone)},
@@ -680,7 +680,7 @@ func resumeDesk(t *testing.T) {
 	hub := startProcess(t, first, s, home, &paneJudgeCaller{}, nil, panes, nil)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
-	first.check(t, []route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.Desk, reasonAtDesk)},
+	first.check(t, []route.Line{expectedLine(paneClock, protocol.StateWaiting, route.Desk, reasonAtDesk)},
 		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)}, nil)
 	checkRows(t, s, paneRow(protocol.StateWaiting, phaseDesk,
 		dueAt(paneClock, route.Escalation), sourceOf(t, transition)))
@@ -697,7 +697,7 @@ func resumeDesk(t *testing.T) {
 	hub2.router.Wait()
 	escalatedSecs := paneClock + int64(route.Escalation/time.Second)
 	second.check(t,
-		[]route.Line{expectedLine(escalatedSecs, paneTestPane, protocol.StateWaiting, route.Phone, reasonEscalated)},
+		[]route.Line{expectedLine(escalatedSecs, protocol.StateWaiting, route.Phone, reasonEscalated)},
 		nil,
 		[]push.Notification{expectedPush(protocol.StateWaiting)})
 	second.publish()
