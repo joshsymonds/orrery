@@ -23,6 +23,9 @@ service Designs {
   // Dispose stores the owner's disposition of a ledger item of a design, and returns the item. serve forwards each call
   // to orreryd.
   rpc Dispose(DesignsDisposeRequest) returns (DesignsDisposeResponse);
+
+  // Begin starts every part of a proposed design in one call, or none.
+  rpc Begin(DesignsBeginRequest) returns (DesignsBeginResponse);
 }
 
 // DesignsListRequest asks for every design.
@@ -744,4 +747,16 @@ message DesignsDisposeRequest {
 message DesignsDisposeResponse {
   // The ledger item, with its disposition.
   DesignLedgerItem item = 1;
+}
+
+// DesignsBeginRequest asks for a proposed design to be begun.
+message DesignsBeginRequest {
+  // The design's id, as List gave it.
+  string id = 1;
+}
+
+// DesignsBeginResponse names the epics Begin started.
+message DesignsBeginResponse {
+  // The ids of the epics Begin started, in start order.
+  repeated string epics = 1;
 }

@@ -114,6 +114,14 @@ func (d designsServer) Say(
 	}), nil
 }
 
+// Begin answers unimplemented until magnum-contract-stage fills it in.
+func (d designsServer) Begin(
+	_ context.Context,
+	_ *connect.Request[orreryv1.DesignsBeginRequest],
+) (*connect.Response[orreryv1.DesignsBeginResponse], error) {
+	return nil, magnumUnfilled("Designs.Begin", magnumContractStageEpic)
+}
+
 // designThreadLineMessage converts a line of a question's thread that orreryd logged to its DesignLogLine, with its
 // maker, session, words and place.
 func designThreadLineMessage(line *enginev1.StageLogLine) *orreryv1.DesignLogLine {
