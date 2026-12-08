@@ -108,12 +108,17 @@ export interface Toast {
 }
 
 // Reversal is how a kept change is undone. A field reversal is the undo token a Field call returned, which Field.Undo
-// reverses. A route reversal is the route the window stood at before a pane switch, which the window goes back to.
-export type Reversal = { kind: "field"; token: string } | { kind: "route"; route: MagnumRoute };
+// reverses. A route reversal is the route the window stood at before a pane switch, which the window goes back to. A
+// title reversal is a rename: a title is not reversed by Field.Undo, so the caller writes previous back with Rename
+// when owned is true, the owner wrote that title, and hands the piece's title back with HandBackTitle when it is not.
+export type Reversal =
+  | { kind: "field"; token: string }
+  | { kind: "route"; route: MagnumRoute }
+  | { kind: "title"; piece: string; previous: string; owned: boolean };
 
-// Change is one thing he did. An arrangement change (a move, a tie, a cluster change, a pane switch) is kept, so undo
-// can reverse it. An engine action (a message to the planner, an answer, an accepted contract) is never kept: undo
-// applies to arrangement only.
+// Change is one thing he did. An arrangement change (a move, a tie, a cluster change, a pane switch, a rename) is kept,
+// so undo can reverse it. An engine action (a message to the planner, an answer, an accepted contract) is never kept:
+// undo applies to arrangement only.
 export type Change = { kind: "arrangement"; reversal: Reversal } | { kind: "engine"; action: string };
 
 // LineagePiece is a piece of the field, as its lineage reads it: a conversation, a design with the conversation that

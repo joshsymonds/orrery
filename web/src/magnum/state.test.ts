@@ -253,3 +253,41 @@ test("MagnumShell state: the undo stack refuses an engine action with a reason a
   const alone = commit(startShell, "Answered.", { kind: "engine", action: "Answering a question" });
   assert.equal(undo(alone.shell), null, "with only an engine action done, undo has nothing to take back");
 });
+
+test("MagnumShell state: a rename is kept for undo, and undoing it gives back its previous title or a hand-back", () => {
+  const previous = "Hosts push their state to Orrery";
+
+  const renamed = commit(startShell, "Renamed.", {
+    kind: "arrangement",
+    reversal: { kind: "title", piece: "hosts-push", previous, owned: true },
+  });
+  assert.equal(renamed.refused, null, "a rename is kept, so nothing is refused");
+  assert.deepEqual(renamed.shell.toast, { text: "Renamed.", undo: true }, "its toast offers Undo");
+
+  const written = undone(renamed.shell);
+  assert.deepEqual(
+    written.reversal,
+    { kind: "title", piece: "hosts-push", previous, owned: true },
+    "undo gives the previous title, which Rename writes back",
+  );
+  assert.equal(undo(written.shell), null, "the rename is popped once undone");
+
+  const handed = commit(startShell, "Renamed.", {
+    kind: "arrangement",
+    reversal: { kind: "title", piece: "hosts-push", previous, owned: false },
+  });
+  assert.deepEqual(
+    undone(handed.shell).reversal,
+    { kind: "title", piece: "hosts-push", previous, owned: false },
+    "a title the model wrote is handed back, not written back",
+  );
+
+  const stacked = commit(
+    commit(startShell, "Moved.", { kind: "arrangement", reversal: { kind: "field", token: "t-1" } }).shell,
+    "Renamed.",
+    { kind: "arrangement", reversal: { kind: "title", piece: "hosts-push", previous, owned: true } },
+  ).shell;
+  const last = undone(stacked);
+  assert.equal(last.reversal.kind, "title", "the rename, done last, is undone first");
+  assert.deepEqual(undone(last.shell).reversal, { kind: "field", token: "t-1" }, "then the move's token is popped");
+});
