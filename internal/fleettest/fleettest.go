@@ -772,6 +772,17 @@ func (f *Fleet) AttachClockNow(tb testing.TB, name string) time.Time {
 	return f.rig(tb, name).attach.Now()
 }
 
+// AwaitAttachWaits waits until the agent named name has set at least n timers of duration d on the clock its attach
+// waits run on, in all. A timer is set before the attach attempt or the retry it bounds begins, so a test that waits
+// for it knows the agent is in that wait. It fails tb at once when ended closes first, as waittest.Until does, so a
+// wait for a producer that has ended does not hang.
+func (f *Fleet) AwaitAttachWaits(tb testing.TB, name string, d time.Duration, n int, ended <-chan struct{}) {
+	tb.Helper()
+	if !f.rig(tb, name).attach.awaitWaits(d, n, ended) {
+		tb.Fatalf("agent %s never set %d attach timers of %v: what would set them ended first", name, n, d)
+	}
+}
+
 // AwaitUndelivered waits until the Keeper has passed a send to its Undelivered: a send that landed with a failed Result when no
 // caller waited for it. It returns the host the send was queued for, and the send and its Result.
 func (f *Fleet) AwaitUndelivered() (host string, work *fleetv1.Work, result *fleetv1.Result) {
@@ -1446,7 +1457,9 @@ type fakeClock struct {
 	mu     sync.Mutex
 	now    time.Time
 	timers []fakeTimer
-	// armed receives a signal, without blocking, at each After, so awaitTimer looks again.
+	// waits counts the timers After has set, by their duration.
+	waits map[time.Duration]int
+	// armed receives a signal, without blocking, at each After, so awaitTimer and awaitWaits look again.
 	armed chan struct{}
 }
 
@@ -1458,7 +1471,7 @@ type fakeTimer struct {
 
 // newFakeClock returns a fakeClock at now with no timers set.
 func newFakeClock(now time.Time) *fakeClock {
-	return &fakeClock{now: now, armed: make(chan struct{}, 1)}
+	return &fakeClock{now: now, waits: make(map[time.Duration]int), armed: make(chan struct{}, 1)}
 }
 
 // Now returns the clock's time.
@@ -1473,6 +1486,7 @@ func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 	fired := make(chan time.Time, 1)
 	c.mu.Lock()
 	c.timers = append(c.timers, fakeTimer{at: c.now.Add(d), fired: fired})
+	c.waits[d]++
 	c.mu.Unlock()
 	select {
 	case c.armed <- struct{}{}:
@@ -1520,4 +1534,26 @@ func (c *fakeClock) awaitTimer() {
 		}
 		<-c.armed
 	}
+}
+
+// awaitWaits waits until After has set at least n timers of duration dur, in all, and reports whether it has. It stops
+// waiting once ended closes, and then reports whether the timers were set by then. A nil ended never closes.
+func (c *fakeClock) awaitWaits(dur time.Duration, n int, ended <-chan struct{}) bool {
+	for {
+		if c.waitsAtLeast(dur, n) {
+			return true
+		}
+		select {
+		case <-c.armed:
+		case <-ended:
+			return c.waitsAtLeast(dur, n)
+		}
+	}
+}
+
+// waitsAtLeast reports whether After has set at least n timers of duration dur.
+func (c *fakeClock) waitsAtLeast(dur time.Duration, n int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.waits[dur] >= n
 }
