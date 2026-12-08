@@ -1,7 +1,7 @@
 import { equals, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import type { createClients } from "./client";
+import type { ConversationPlace, createClients } from "./client";
 import { applyDelta, type Conversation, prependOlder } from "./conversation";
 import {
   ConversationStateSchema,
@@ -38,6 +38,12 @@ const timerSchedule: Schedule = (run, ms) => {
 };
 
 type Delta = WatchConversationResponse | SessionsWatchConversationResponse;
+
+// placeOf is the place a follow of row has read to, as held: a pane's by its pane and host, a session's by its id.
+function placeOf(row: Followed, held: Conversation): ConversationPlace {
+  const read = { transcript: held.transcript, seq: held.seq };
+  return row.kind === "pane" ? { pane: row.id, host: row.host, ...read } : { session: row.id, ...read };
+}
 
 // changesDrawn is whether a delta, folded from previous into next, changes what a reader draws: it resets the held
 // conversation, adds items, or changes the state, the unfinished set or the queued set. A delta that changes none of them
@@ -89,6 +95,8 @@ export interface FollowOptions {
 // after retryMs, waited through schedule, resuming from the held transcript and seq, so the server answers with only
 // what came after. A stream the server refuses as invalid_argument is not retried: onRefused is told why, and follow
 // streams nothing more until it is called again. The returned stop aborts the stream and any pending retry, and nothing reaches onChange after it.
+// After each delta it folds, follow notes the place the held transcript and seq show to clients.places, which the inbox
+// acknowledges.
 // The returned older asks for the page before the oldest item held, and prepends it when it answers. Only one page is
 // asked for at a time, and none is asked for once the held conversation has no older items. A page that answers after
 // stop, or after a reset changed the held transcript or oldest, is dropped. A failed_precondition answer means the
@@ -137,6 +145,11 @@ export function follow(
           const keepsItems = previous !== null && !delta.reset && delta.items.length === 0;
           const next: Conversation = keepsItems ? { ...folded, items: previous.items } : folded;
           held = next;
+          // A conversation with no transcript yet has no place to have read to. The server refuses an Ack that names
+          // one, and with it every Ack the page sends, so none is noted.
+          if (next.transcript !== "") {
+            clients.places.note(placeOf(row, next));
+          }
           if (changesDrawn(previous, delta, next)) {
             onChange(next);
           }

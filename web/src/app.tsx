@@ -1,4 +1,4 @@
-import { toJsonString } from "@bufbuild/protobuf";
+import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -42,8 +42,19 @@ import { type EpicItem, type EpicsView, epicsView, noEpics, type StepItem } from
 import { findMatches } from "./find";
 import { type Followed, follow } from "./follow";
 import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
-import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
-import type { Epic, EpicHistoryEntry, EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
+import {
+  type Design,
+  DesignSchema,
+  DesignsAnswerRequestSchema,
+  DesignsSayRequestSchema,
+} from "./gen/orrery/v1/designs_pb";
+import {
+  type Epic,
+  type EpicHistoryEntry,
+  EpicsAnswerRequestSchema,
+  type EpicsGetResponse,
+  type EpicStep,
+} from "./gen/orrery/v1/epics_pb";
 import type { InAppNotice, NoticeKey } from "./gen/orrery/v1/notice_pb";
 import type { HostStat, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
@@ -93,7 +104,7 @@ import { flyoutOf, type FlyoutRow, railTiles } from "./railtiles";
 import { type Address, type Entry, formatAddress, type PageView, type View } from "./router";
 import type { Row } from "./rows";
 import { realClock, type SeenClock, type SeenWindow, watchPresence, watchSeen } from "./seen";
-import { type SendKind, type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
+import { type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
 import {
   type AskCalls,
   type AskNote,
@@ -1391,7 +1402,12 @@ export function App({
     const conversation = stream !== null && stream.key === row.key ? stream.conversation : null;
     setAskState(started);
     void actions
-      .answer(clients, row, conversation, choice)
+      .answer(clients, row, conversation, choice, () =>
+        // A queued answer whose receipt fails later draws the refusal, if the Ask still shows its question as sent.
+        setAskState((previous) =>
+          previous.phase === "sent" && previous.key === key ? { ...previous, phase: "error" } : previous,
+        ),
+      )
       .catch(() => false)
       .then((sent) =>
         setAskState((previous) => {
@@ -1514,24 +1530,33 @@ export function App({
   const pinnedCurrent = pinnedFinding === null ? -1 : findCurrent(pinnedFinding.current, pinnedMatches.length);
   // The messages each reader shows as sending: its row's entries the conversation it holds has not sent yet.
   const cursorSending =
-    middleRow === null ? [] : unsentEntries(sendingByRow.get(middleRow.key) ?? [], cursorConversation, middleRow.kind);
-  const pinnedSending =
-    pinned === null ? [] : unsentEntries(sendingByRow.get(pinned.key) ?? [], pinnedConversation, pinned.kind);
+    middleRow === null ? [] : unsentEntries(sendingByRow.get(middleRow.key) ?? [], cursorConversation);
+  const pinnedSending = pinned === null ? [] : unsentEntries(sendingByRow.get(pinned.key) ?? [], pinnedConversation);
   // A stored prompt that a reader's stream holds ends its entry, so the entry leaves the page.
   useEffect(() => {
     setSendingByRow((previous) =>
       pruneSent(previous, [
-        { key: middleKey, kind: middleRow?.kind ?? "session", conversation: cursorConversation },
-        { key: pinnedKey, kind: pinned?.kind ?? "session", conversation: pinnedConversation },
+        { key: middleKey, conversation: cursorConversation },
+        { key: pinnedKey, conversation: pinnedConversation },
       ]),
     );
   }, [cursorConversation, pinnedConversation, middleKey, pinnedKey]);
-  // addSending records a message a row's composer sent as it starts. held is the conversation on screen for that row,
-  // which anchors a pane's match, or null when the row's stream is not held.
-  const addSending = (rowKey: string, sent: SentText, held: Conversation | null) =>
-    setSendingByRow((previous) =>
-      new Map(previous).set(rowKey, [...(previous.get(rowKey) ?? []), sendingEntry(sent, held)]),
-    );
+  // addSending records a message a row's composer sent as it starts.
+  const addSending = (rowKey: string, sent: SentText) =>
+    setSendingByRow((previous) => new Map(previous).set(rowKey, [...(previous.get(rowKey) ?? []), sendingEntry(sent)]));
+  // deliverSending marks a message delivered: its row draws as the owner's own, no longer as sending, until its prompt
+  // arrives.
+  const deliverSending = (rowKey: string, promptId: string) =>
+    setSendingByRow((previous) => {
+      const entries = previous.get(rowKey);
+      if (entries === undefined || !entries.some((entry) => entry.promptId === promptId && !entry.delivered)) {
+        return previous;
+      }
+      return new Map(previous).set(
+        rowKey,
+        entries.map((entry) => (entry.promptId === promptId ? { ...entry, delivered: true } : entry)),
+      );
+    });
   // retractSending drops a message whose send failed.
   const retractSending = (rowKey: string, promptId: string) =>
     setSendingByRow((previous) => {
@@ -1590,7 +1615,12 @@ export function App({
     if (interrupting) {
       let cancelled: string[] = [];
       try {
-        cancelled = await actions.interrupt(clients, row);
+        // A queued Escape whose receipt fails later draws the interrupt's line, as a failed Escape draws it.
+        cancelled = await actions.interrupt(clients, row, () =>
+          setEscapeErrors((previous) =>
+            previous.includes(interruptFailedText) ? previous : [...previous, interruptFailedText],
+          ),
+        );
       } catch {
         failures.push(interruptFailedText);
         if (marked) {
@@ -2968,9 +2998,15 @@ export function App({
   const answerDesign = useCallback(
     async (designId: string, question: bigint, answer: QuestionAnswer, place = ""): Promise<void> => {
       if ("words" in answer) {
-        await clients.designs.say({ design: designId, question, words: answer.words, place });
+        await clients.outbox.deliver({
+          case: "designSay",
+          value: create(DesignsSayRequestSchema, { design: designId, question, words: answer.words, place }),
+        });
       } else {
-        await clients.designs.answer({ design: designId, question, accept: true, place });
+        await clients.outbox.deliver({
+          case: "designAnswer",
+          value: create(DesignsAnswerRequestSchema, { design: designId, question, accept: true, place }),
+        });
       }
       await refetchDesign(designId);
     },
@@ -3869,6 +3905,7 @@ export function App({
       about={about}
       onClearAbout={() => setAbout(null)}
       addSending={addSending}
+      deliverSending={deliverSending}
       retractSending={retractSending}
       open={open}
       onToggleOpen={toggleOpen}
@@ -4114,6 +4151,7 @@ export function App({
             sending={pinnedSending}
             epicCalls={epicCalls}
             addSending={addSending}
+            deliverSending={deliverSending}
             retractSending={retractSending}
             open={false}
             interrupt={interruptRow}
@@ -4565,15 +4603,15 @@ function withoutTakenOver(
 // pruneSent drops the sent entries of each row whose conversation is held, and returns previous itself when none is sent.
 function pruneSent(
   previous: Map<string, Sending[]>,
-  held: { key: string; kind: SendKind; conversation: Conversation | null }[],
+  held: { key: string; conversation: Conversation | null }[],
 ): Map<string, Sending[]> {
   let next = previous;
-  for (const { key, kind, conversation } of held) {
+  for (const { key, conversation } of held) {
     const entries = previous.get(key);
     if (entries === undefined) {
       continue;
     }
-    const kept = unsentEntries(entries, conversation, kind);
+    const kept = unsentEntries(entries, conversation);
     if (kept === entries) {
       continue;
     }
@@ -4843,11 +4881,22 @@ export function epicCommands(
     resume: () => send("Resume", clients.epics.resume({ id: epicId })),
     stop: () => send("Stop", clients.epics.stop({ id: epicId })),
     retry: () => send("Retry", clients.epics.retry({ id: epicId })),
-    answer: (question, choice, text) =>
-      clients.epics.answer({ epicId, id: crypto.randomUUID(), text, question, choice }).then(
-        () => "",
-        (error: unknown) => (error instanceof Error && error.message !== "" ? error.message : answerFailedText),
-      ),
+    answer: (question, choice, text) => {
+      // The decision's id is the message's id: the server records the decision under it.
+      const id = crypto.randomUUID();
+      return clients.outbox
+        .deliver(
+          {
+            case: "epicAnswer",
+            value: create(EpicsAnswerRequestSchema, { epicId, id, text, question, choice }),
+          },
+          { id },
+        )
+        .then(
+          () => "",
+          (error: unknown) => (error instanceof Error && error.message !== "" ? error.message : answerFailedText),
+        );
+    },
     release: () => sendOnce(() => clients.epics.release({ id: epicId })),
     close: (kind, by) => sendOnce(() => clients.epics.close({ id: epicId, kind, by })),
     reread,

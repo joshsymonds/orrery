@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -349,6 +350,33 @@ func stopAfterExit(ctx context.Context, dir string, stopper scopeStopper) error 
 // holder holds the session in dir. A live holder that speaks another wire version wraps ErrUnattachable with its
 // VersionError, and nothing is sent to it. Any other failure to attach is what AttachError gives it.
 func AttachLive(ctx context.Context, dir string, replayFrom int64) (*Conn, Frame, error) {
+	return attachLive(ctx, dir, func(ctx context.Context, sock string) (*Conn, Frame, error) {
+		return attachBounded(ctx, sock, replayFrom, WireVersion, AttachTimeout)
+	})
+}
+
+// AttachLiveWithin is AttachLive with its attach bounded by bound on clock, in place of AttachTimeout on the wall clock. The
+// dial, the hello and the attach give up once bound has passed on clock, and an attach that gives up is ErrNoAnswer, as
+// AttachLive reports it. A caller that retries on the same clock waits for each attempt and each wait on one clock. Its
+// errors and its checks are AttachLive's.
+func AttachLiveWithin(
+	ctx context.Context,
+	dir string,
+	replayFrom int64,
+	clock Clock,
+	bound time.Duration,
+) (*Conn, Frame, error) {
+	return attachLive(ctx, dir, func(ctx context.Context, sock string) (*Conn, Frame, error) {
+		return attachOn(ctx, sock, replayFrom, WireVersion, clock, bound)
+	})
+}
+
+// attachFunc makes one attempt to attach the holder on its socket sock.
+type attachFunc func(ctx context.Context, sock string) (*Conn, Frame, error)
+
+// attachLive is the attach of AttachLive. It checks that the holder in dir is live and speaks this wire version, and then makes
+// attempt on the holder's socket. A failed attempt is what attachEndedError gives it.
+func attachLive(ctx context.Context, dir string, attempt attachFunc) (*Conn, Frame, error) {
 	live, err := Live(dir)
 	switch {
 	case err != nil:
@@ -368,11 +396,56 @@ func AttachLive(ctx context.Context, dir string, replayFrom int64) (*Conn, Frame
 	if err != nil {
 		return nil, Frame{}, err
 	}
-	conn, attached, err := attachBounded(ctx, sock, replayFrom, WireVersion, AttachTimeout)
+	conn, attached, err := attempt(ctx, sock)
 	if err != nil {
 		return nil, Frame{}, attachEndedError(dir, err)
 	}
 	return conn, attached, nil
+}
+
+// attachOn is attachBounded with its bound on clock. It arms one timer on clock for the attempt, and when the timer fires the
+// attempt's dial, hello and attach are cancelled, which closes the connection, so the holder sees the attempt end. The attempt
+// is also cancelled when ctx ends.
+func attachOn(
+	ctx context.Context,
+	sock string,
+	replayFrom int64,
+	version int,
+	clock Clock,
+	bound time.Duration,
+) (*Conn, Frame, error) {
+	attempt, cancel := context.WithCancel(ctx)
+	defer cancel()
+	expired := make(chan struct{})
+	timer := clock.After(bound)
+	go func() {
+		select {
+		case <-timer:
+			close(expired)
+			cancel()
+		case <-attempt.Done():
+		}
+	}()
+	raw, err := new(net.Dialer).DialContext(attempt, "unix", sock)
+	if err != nil {
+		return nil, Frame{}, attemptError(expired, bound, fmt.Errorf("holder: dial %s: %w", sock, err))
+	}
+	conn, attached, err := exchangeBounded(attempt, raw, sock, replayFrom, version, time.Time{})
+	if err != nil {
+		return nil, Frame{}, attemptError(expired, bound, err)
+	}
+	return conn, attached, nil
+}
+
+// attemptError returns cause as the error of an attempt. It wraps ErrNoAnswer when the attempt's bound passed, which is when
+// expired is closed.
+func attemptError(expired <-chan struct{}, bound time.Duration, cause error) error {
+	select {
+	case <-expired:
+		return fmt.Errorf("%w: no answer within %v: %w", ErrNoAnswer, bound, cause)
+	default:
+		return cause
+	}
 }
 
 // attachEndedError returns the error of an attach to the live holder in dir that failed with cause. A holder that has recorded its

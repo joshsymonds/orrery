@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 
 import {
   answer,
@@ -17,9 +18,15 @@ import {
   start,
   withdraw,
 } from "./actions";
-import { createClients, createTransport } from "./client";
+import { createTransport } from "./client";
 import type { Conversation } from "./conversation";
-import { ConversationStateSchema, OpenRequestSchema } from "./gen/orrery/v1/orrery_pb";
+import { accepting, carried, clientsOver, FakeInbox, outboxThrough } from "./fakeinbox";
+import {
+  ConversationStateSchema,
+  OpenRequestSchema,
+  SayRequestSchema,
+  SendTextRequestSchema,
+} from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 
 // Synthetic fixtures only: a pane and a headless session with made-up ids and text.
@@ -96,7 +103,8 @@ function okJSON(body: unknown): Response {
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 }
 
-// fakeClients records every call that reaches it and answers with reply, so a test sees each request's path and body.
+// fakeClients records every call that reaches it and answers with reply, so a test sees each request's path and body. The
+// page's Inbox.Send calls go to inbox instead, which takes each one and answers it with accepting.
 function fakeClients(reply: (path: string) => Response = (path) => okJSON(path === pullPath ? { text: "queued" } : {})) {
   const calls: Call[] = [];
   const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -111,7 +119,8 @@ function fakeClients(reply: (path: string) => Response = (path) => okJSON(path =
     return reply(path);
   };
   const transport = createTransport({ baseUrl: "https://orrery.test", fetch: fakeFetch });
-  return { clients: createClients(transport), calls };
+  const inbox = new FakeInbox(accepting);
+  return { clients: clientsOver(transport, inbox), calls, inbox };
 }
 
 test("markSeen on a pane calls Panes.MarkSeen with the pane id, its host and no read-up-to", async () => {
@@ -131,55 +140,53 @@ test("markSeen on a session calls Control.Seen with the session id", async () =>
   assert.deepEqual(calls[0].body, { id: "s1" });
 });
 
-test("answer on a waiting pane sends the digit as its one key, expecting the row's question hash", async () => {
-  const { clients, calls } = fakeClients();
+test("answer on a waiting pane sends the digit as its one key through Inbox.Send, expecting the row's question hash", async () => {
+  const { clients, calls, inbox } = fakeClients();
   const sent = await answer(clients, paneRow, null, 2);
   assert.equal(sent, true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Panes/SendKeys");
-  assert.deepEqual(calls[0].body, { pane: "%3", host: "box", keys: ["2"], expectQuestion: "qh-1" });
+  assert.equal(calls.length, 0, "no call reaches the fetch: the key is sent by Inbox.Send");
+  assert.deepEqual(carried(inbox.messages, "sendKeys"), [{ pane: "%3", host: "box", keys: ["2"], expectQuestion: "qh-1" }]);
 });
 
-test("answer on a session names the open request and the option at the digit's position", async () => {
-  const { clients, calls } = fakeClients();
+test("answer on a session names the open request and the option at the digit's position through Inbox.Send", async () => {
+  const { clients, calls, inbox } = fakeClients();
   const sent = await answer(clients, sessionRow, openConversation, 3);
   assert.equal(sent, true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/Answer");
-  assert.deepEqual(calls[0].body, { id: "s1", requestId: "req-7", answer: "Maybe" });
+  assert.equal(calls.length, 0, "no call reaches the fetch: the answer is sent by Inbox.Send");
+  assert.deepEqual(carried(inbox.messages, "answer"), [{ id: "s1", requestId: "req-7", answer: "Maybe" }]);
 });
 
 test("answer on a pane that is not waiting sends nothing and resolves false", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   const sent = await answer(clients, { ...paneRow, state: "working" }, null, 1);
   assert.equal(sent, false);
-  assert.equal(calls.length, 0);
+  assert.equal(inbox.messages.length, 0);
 });
 
 test("answer on a waiting pane with an empty question hash sends nothing and resolves false", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   const sent = await answer(clients, { ...paneRow, questionHash: "" }, null, 1);
   assert.equal(sent, false);
-  assert.equal(calls.length, 0);
+  assert.equal(inbox.messages.length, 0);
 });
 
 test("answer on a session with no conversation sends nothing and resolves false", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   const sent = await answer(clients, sessionRow, null, 1);
   assert.equal(sent, false);
-  assert.equal(calls.length, 0);
+  assert.equal(inbox.messages.length, 0);
 });
 
 test("answer on a session with no open request sends nothing and resolves false", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   const noRequest: Conversation = { ...openConversation, state: create(ConversationStateSchema, {}) };
   const sent = await answer(clients, sessionRow, noRequest, 1);
   assert.equal(sent, false);
-  assert.equal(calls.length, 0);
+  assert.equal(inbox.messages.length, 0);
 });
 
 test("answer on a session whose request has no option at the digit's position sends nothing and resolves false", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   const twoOptions: Conversation = {
     ...openConversation,
     state: create(ConversationStateSchema, {
@@ -188,23 +195,31 @@ test("answer on a session whose request has no option at the digit's position se
   };
   const sent = await answer(clients, sessionRow, twoOptions, 3);
   assert.equal(sent, false);
-  assert.equal(calls.length, 0);
+  assert.equal(inbox.messages.length, 0);
 });
 
-test("send to a pane calls Panes.SendText with the pane id and the text", async () => {
-  const { clients, calls } = fakeClients();
-  await send(clients, paneRow, "keep going", "unused-for-panes");
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Panes/SendText");
-  assert.deepEqual(calls[0].body, { pane: "%3", host: "box", text: "keep going" });
+test("send to a pane sends a send_text message through Inbox.Send, under the prompt id, with the pane id and the text", async () => {
+  const fake = new FakeInbox({ panes: { sendText: () => ({}) } });
+  const clients = { ...fakeClients().clients, outbox: outboxThrough(fake) };
+  const outcome = await send(clients, paneRow, "keep going", "prompt-2");
+  assert.deepEqual(outcome, { queued: false, id: "prompt-2" });
+  assert.equal(fake.messages.length, 1);
+  assert.equal(fake.messages[0].id, "prompt-2");
+  const body = fake.messages[0].body;
+  assert.ok(body.case === "sendText", "the message is a send_text");
+  assert.deepEqual(toJson(SendTextRequestSchema, body.value), { pane: "%3", host: "box", text: "keep going" });
 });
 
-test("send to a session calls Control.Say with the given prompt id", async () => {
-  const { clients, calls } = fakeClients();
-  await send(clients, sessionRow, "keep going", "prompt-1");
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/Say");
-  assert.deepEqual(calls[0].body, { id: "s1", text: "keep going", promptId: "prompt-1" });
+test("send to a session sends a say through Inbox.Send, under the given prompt id, with the session id, the text and the prompt id", async () => {
+  const fake = new FakeInbox({ control: { say: () => ({}) } });
+  const clients = { ...fakeClients().clients, outbox: outboxThrough(fake) };
+  const outcome = await send(clients, sessionRow, "keep going", "prompt-1");
+  assert.deepEqual(outcome, { queued: false, id: "prompt-1" });
+  assert.equal(fake.messages.length, 1);
+  assert.equal(fake.messages[0].id, "prompt-1");
+  const body = fake.messages[0].body;
+  assert.ok(body.case === "say", "the message is a say");
+  assert.deepEqual(toJson(SayRequestSchema, body.value), { id: "s1", text: "keep going", promptId: "prompt-1" });
 });
 
 test("pullQueued on a pane returns the text Panes.PullQueued took back", async () => {
@@ -252,23 +267,18 @@ test("interrupt on a session calls Control.Interrupt with the session id", async
   assert.deepEqual(calls[0].body, { id: "s1" });
 });
 
-test("interrupt on a pane sends the Escape key to it, and no question is expected", async () => {
-  const { clients, calls } = fakeClients();
-  await interrupt(clients, paneRow);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Panes/SendKeys");
-  assert.deepEqual(calls[0].body, { pane: "%3", host: "box", keys: ["Escape"] });
+test("interrupt on a pane sends the Escape key to it through Inbox.Send, and no question is expected", async () => {
+  const { clients, calls, inbox } = fakeClients();
+  assert.deepEqual(await interrupt(clients, paneRow), [], "the Escape key cancels no texts");
+  assert.equal(calls.length, 0, "no call reaches the fetch: the key is sent by Inbox.Send");
+  assert.deepEqual(carried(inbox.messages, "sendKeys"), [{ pane: "%3", host: "box", keys: ["Escape"] }]);
 });
 
 test("a failed call rejects and is not repeated", async () => {
-  const { clients, calls } = fakeClients(
-    () => new Response(JSON.stringify({ code: "internal", message: "boom" }), {
-      status: 500,
-      headers: { "content-type": "application/json" },
-    }),
-  );
+  const { clients, inbox } = fakeClients();
+  inbox.refuseNext(new ConnectError("boom", Code.Internal));
   await assert.rejects(send(clients, paneRow, "keep going", "unused-for-panes"));
-  assert.equal(calls.length, 1);
+  assert.equal(inbox.messages.length, 1, "the failed Inbox.Send was made once");
 });
 
 test("newPromptId returns a fresh UUID each time", () => {
@@ -313,25 +323,25 @@ const ninePane: Row = {
 };
 
 test("AskAnswer: each digit 1-9 on a waiting pane sends its own key with the row's question hash", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
   for (const digit of digits) {
     assert.equal(await answer(clients, ninePane, null, digit), true, `digit ${digit} is sent`);
   }
   assert.deepEqual(
-    calls.map((call) => call.body),
+    carried(inbox.messages, "sendKeys"),
     digits.map((digit) => ({ pane: "%3", host: "box", keys: [String(digit)], expectQuestion: "qh-1" })),
   );
 });
 
 test("AskAnswer: each digit 1-9 on a headless session sends the option at its position with the request id", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
   for (const digit of digits) {
     assert.equal(await answer(clients, sessionRow, nineOptions, digit), true, `digit ${digit} is sent`);
   }
   assert.deepEqual(
-    calls.map((call) => call.body),
+    carried(inbox.messages, "answer"),
     ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"].map((option) => ({
       id: "s1",
       requestId: "req-7",
@@ -341,27 +351,27 @@ test("AskAnswer: each digit 1-9 on a headless session sends the option at its po
 });
 
 test("AskAnswer: a digit past nine sends nothing to a waiting pane and resolves false", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   assert.equal(await answer(clients, paneRow, null, 10), false);
-  assert.equal(calls.length, 0);
+  assert.equal(inbox.messages.length, 0);
 });
 
 test("AskAnswer: a digit past a pane's last option sends nothing and resolves false", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   assert.equal(await answer(clients, paneRow, null, 4), false, "Proceed? offers three answers");
-  assert.equal(calls.length, 0);
+  assert.equal(inbox.messages.length, 0);
 });
 
 test("AskAnswer: a digit past a session's last option sends nothing and resolves false", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   assert.equal(await answer(clients, sessionRow, openConversation, 9), false);
-  assert.equal(calls.length, 0);
+  assert.equal(inbox.messages.length, 0);
 });
 
 test("AskAnswer: a digit past nine sends nothing to a headless session and resolves false", async () => {
-  const { clients, calls } = fakeClients();
+  const { clients, inbox } = fakeClients();
   assert.equal(await answer(clients, sessionRow, nineOptions, 10), false);
-  assert.equal(calls.length, 0);
+  assert.equal(inbox.messages.length, 0);
 });
 
 test("NotNow: notNow on a pane sends Control.NotNow with its kind, id, host, question hash and changed, and resolves empty", async () => {

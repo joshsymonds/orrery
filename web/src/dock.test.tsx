@@ -9,6 +9,7 @@ import { act } from "preact/test-utils";
 import { type DockHandle, Dock } from "./dock";
 import type { DockFacts } from "./dockwords";
 import { flashMillis } from "./flash";
+import { MessageReceiptSchema, type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
 import {
   ConversationItemSchema,
   PendingEventSchema,
@@ -1448,7 +1449,7 @@ test("ContractMine: a send with an About records the About-led message it sends,
         trayRows(container).map((row) => row.text),
         [message],
       );
-      await rerender({ items: [promptItem(message)] });
+      await rerender({ items: [promptItem(message, "", "prompt-1")] });
       assert.deepEqual(trayRows(container), [], "the echo clears once the pane holds the prompt");
     },
   );
@@ -1491,8 +1492,8 @@ test("a held message draws one queued row, and the local entry the held set carr
 });
 
 // promptItem is a conversation's prompt item with text, under promptId when one is given, as a pane's carries none.
-function promptItem(text: string, promptId = "") {
-  return create(ConversationItemSchema, { kind: "prompt", text, promptId });
+function promptItem(text: string, promptId = "", message = promptId) {
+  return create(ConversationItemSchema, { kind: "prompt", text, promptId, message });
 }
 
 test("a message sent to a working session leaves the queue once the conversation's items hold its prompt, while it stays working", async () => {
@@ -1526,7 +1527,7 @@ test("a message sent to a working session leaves the queue once it leaves the he
   );
 });
 
-test("a message sent to a working pane leaves the queue once a prompt with its text comes after the items it was sent after", async () => {
+test("a message sent to a working pane leaves the queue once the prompt with its message id is held, while the state stays working", async () => {
   const before = [promptItem("hello")];
   await withRerenderableDock(
     { facts: dockFacts({ state: "working" }), pull: async () => "", send: async () => {}, items: before },
@@ -1534,9 +1535,38 @@ test("a message sent to a working pane leaves the queue once a prompt with its t
       await type(box, "hello");
       await press(box, "Enter");
       await settleSends();
-      assert.equal(trayRows(container).length, 1, "a prompt with its text before the send is not this one");
-      await rerender({ items: [...before, promptItem("hello")] });
-      assert.deepEqual(trayRows(container), [], "the prompt after the send ends it while the state stays working");
+      assert.equal(trayRows(container).length, 1, "a prompt with its text and no message id is not this one");
+      await rerender({ items: [...before, promptItem("hello", "", "prompt-1")] });
+      assert.deepEqual(trayRows(container), [], "the prompt with the message id ends it while the state stays working");
+    },
+  );
+});
+
+test("a sent message whose receipt fails after its dock is gone takes nothing away, and calls no unsent", async () => {
+  let landReceipt: (receipt: MessageReceipt) => void = () => {};
+  const receipt = new Promise<MessageReceipt>((resolve) => {
+    landReceipt = resolve;
+  });
+  const unsent: string[] = [];
+  await withDock(
+    { send: async () => {}, newPromptId: () => "p1", settled: () => receipt, onUnsent: (id) => unsent.push(id) },
+    async (box, container) => {
+      await type(box, "hello");
+      await press(box, "Enter");
+      await settleSends();
+      await act(() => {
+        render(null, container);
+      });
+      landReceipt(
+        create(MessageReceiptSchema, {
+          id: "p1",
+          state: ReceiptState.FAILED,
+          code: "failed_precondition",
+          reason: "gone",
+        }),
+      );
+      await settleSends();
+      assert.deepEqual(unsent, [], "the failed receipt takes nothing away once its dock is gone");
     },
   );
 });

@@ -321,6 +321,12 @@ func (e *Exec) Stop(ctx context.Context, dir string) error {
 	return e.host.stopGate(ctx, dir)
 }
 
+// Kill ends the holder that serves dir on the host without asking it, and leaves dir in place. A dir with no holder is not
+// an error.
+func (e *Exec) Kill(ctx context.Context, dir string) error {
+	return e.host.killGate(ctx, dir)
+}
+
 // Clear stops the holder that serves dir on the host, if one does, and removes dir with everything in it.
 func (e *Exec) Clear(ctx context.Context, dir string) error {
 	return e.host.clearGate(ctx, dir)
@@ -496,8 +502,19 @@ func (e fileEntry) Info() (fs.FileInfo, error) { return e.info, nil }
 
 // stopGate ends the gate holder that serves dir on the host, and leaves dir in place.
 func (h *Host) stopGate(ctx context.Context, dir string) error {
-	work := &fleetv1.Work{Kind: &fleetv1.Work_GateStop{GateStop: &fleetv1.GateStop{HolderDir: dir}}}
-	_, err := h.call(ctx, "gate stop", work)
+	return h.gateStop(ctx, "gate stop", dir, false)
+}
+
+// killGate ends the gate holder that serves dir on the host without asking it, and leaves dir in place.
+func (h *Host) killGate(ctx context.Context, dir string) error {
+	return h.gateStop(ctx, "gate kill", dir, true)
+}
+
+// gateStop sends the host a gate_stop Work for dir, which asks the holder to stop, or ends it without asking when kill is
+// set, as op names it.
+func (h *Host) gateStop(ctx context.Context, op, dir string, kill bool) error {
+	work := &fleetv1.Work{Kind: &fleetv1.Work_GateStop{GateStop: &fleetv1.GateStop{HolderDir: dir, Kill: kill}}}
+	_, err := h.call(ctx, op, work)
 	return err
 }
 

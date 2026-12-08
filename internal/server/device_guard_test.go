@@ -100,13 +100,13 @@ type deviceCall struct {
 	call func(ctx context.Context, hc *http.Client, base, device string) error
 }
 
-// guardedCalls returns the calls the device guard checks: Panes.SendText, Control.Say, Pools.Status, Push.Register and
+// guardedCalls returns the calls the device guard checks: Panes.Rename, Control.Say, Pools.Status, Push.Register and
 // Events.Watch.
 func guardedCalls() []deviceCall {
 	return []deviceCall{
-		{name: "Panes.SendText", call: func(ctx context.Context, hc *http.Client, base, device string) error {
-			_, err := orreryv1connect.NewPanesClient(hc, base).SendText(ctx,
-				withDevice(&orreryv1.SendTextRequest{Pane: "%1", Text: "guard"}, device))
+		{name: "Panes.Rename", call: func(ctx context.Context, hc *http.Client, base, device string) error {
+			_, err := orreryv1connect.NewPanesClient(hc, base).Rename(ctx,
+				withDevice(&orreryv1.PanesRenameRequest{Pane: "%1", Title: "guard"}, device))
 			return err
 		}},
 		{name: "Control.Say", call: func(ctx context.Context, hc *http.Client, base, device string) error {

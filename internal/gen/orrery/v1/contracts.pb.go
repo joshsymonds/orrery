@@ -2216,52 +2216,6 @@ func (x *ContractsAnswerRequest) GetAccept() bool {
 	return false
 }
 
-// ContractsAnswerResponse carries the contract as it stands after the answer.
-type ContractsAnswerResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The contract.
-	Contract      *Contract `protobuf:"bytes,1,opt,name=contract,proto3" json:"contract,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ContractsAnswerResponse) Reset() {
-	*x = ContractsAnswerResponse{}
-	mi := &file_orrery_v1_contracts_proto_msgTypes[30]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ContractsAnswerResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ContractsAnswerResponse) ProtoMessage() {}
-
-func (x *ContractsAnswerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_contracts_proto_msgTypes[30]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ContractsAnswerResponse.ProtoReflect.Descriptor instead.
-func (*ContractsAnswerResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_contracts_proto_rawDescGZIP(), []int{30}
-}
-
-func (x *ContractsAnswerResponse) GetContract() *Contract {
-	if x != nil {
-		return x.Contract
-	}
-	return nil
-}
-
 var File_orrery_v1_contracts_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_contracts_proto_rawDesc = "" +
@@ -2421,9 +2375,7 @@ const file_orrery_v1_contracts_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bdecision\x18\x02 \x01(\tR\bdecision\x12\x16\n" +
 	"\x06answer\x18\x03 \x01(\tR\x06answer\x12\x16\n" +
-	"\x06accept\x18\x04 \x01(\bR\x06accept\"J\n" +
-	"\x17ContractsAnswerResponse\x12/\n" +
-	"\bcontract\x18\x01 \x01(\v2\x13.orrery.v1.ContractR\bcontract2\xd2\x05\n" +
+	"\x06accept\x18\x04 \x01(\bR\x06accept2\x81\x05\n" +
 	"\tContracts\x12I\n" +
 	"\x04List\x12\x1f.orrery.v1.ContractsListRequest\x1a .orrery.v1.ContractsListResponse\x12F\n" +
 	"\x03Get\x12\x1e.orrery.v1.ContractsGetRequest\x1a\x1f.orrery.v1.ContractsGetResponse\x12O\n" +
@@ -2432,8 +2384,7 @@ const file_orrery_v1_contracts_proto_rawDesc = "" +
 	"\x06Reopen\x12!.orrery.v1.ContractsReopenRequest\x1a\".orrery.v1.ContractsReopenResponse\x12I\n" +
 	"\x04Keep\x12\x1f.orrery.v1.ContractsKeepRequest\x1a .orrery.v1.ContractsKeepResponse\x12O\n" +
 	"\x06Strike\x12!.orrery.v1.ContractsStrikeRequest\x1a\".orrery.v1.ContractsStrikeResponse\x12L\n" +
-	"\x05Shown\x12 .orrery.v1.ContractsShownRequest\x1a!.orrery.v1.ContractsShownResponse\x12O\n" +
-	"\x06Answer\x12!.orrery.v1.ContractsAnswerRequest\x1a\".orrery.v1.ContractsAnswerResponseB\xa3\x01\n" +
+	"\x05Shown\x12 .orrery.v1.ContractsShownRequest\x1a!.orrery.v1.ContractsShownResponseB\xa3\x01\n" +
 	"\rcom.orrery.v1B\x0eContractsProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
@@ -2449,7 +2400,7 @@ func file_orrery_v1_contracts_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_contracts_proto_rawDescData
 }
 
-var file_orrery_v1_contracts_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_orrery_v1_contracts_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_orrery_v1_contracts_proto_goTypes = []any{
 	(*Contract)(nil),                  // 0: orrery.v1.Contract
 	(*ContractDecision)(nil),          // 1: orrery.v1.ContractDecision
@@ -2481,17 +2432,16 @@ var file_orrery_v1_contracts_proto_goTypes = []any{
 	(*ContractsShownRequest)(nil),     // 27: orrery.v1.ContractsShownRequest
 	(*ContractsShownResponse)(nil),    // 28: orrery.v1.ContractsShownResponse
 	(*ContractsAnswerRequest)(nil),    // 29: orrery.v1.ContractsAnswerRequest
-	(*ContractsAnswerResponse)(nil),   // 30: orrery.v1.ContractsAnswerResponse
-	(*EpicContract)(nil),              // 31: orrery.v1.EpicContract
-	(*EpicRequirement)(nil),           // 32: orrery.v1.EpicRequirement
-	(*RecordMaker)(nil),               // 33: orrery.v1.RecordMaker
-	(*EvidenceRun)(nil),               // 34: orrery.v1.EvidenceRun
+	(*EpicContract)(nil),              // 30: orrery.v1.EpicContract
+	(*EpicRequirement)(nil),           // 31: orrery.v1.EpicRequirement
+	(*RecordMaker)(nil),               // 32: orrery.v1.RecordMaker
+	(*EvidenceRun)(nil),               // 33: orrery.v1.EvidenceRun
 }
 var file_orrery_v1_contracts_proto_depIdxs = []int32{
-	31, // 0: orrery.v1.ContractVersion.contract:type_name -> orrery.v1.EpicContract
-	32, // 1: orrery.v1.ContractVersion.requirements:type_name -> orrery.v1.EpicRequirement
+	30, // 0: orrery.v1.ContractVersion.contract:type_name -> orrery.v1.EpicContract
+	31, // 1: orrery.v1.ContractVersion.requirements:type_name -> orrery.v1.EpicRequirement
 	1,  // 2: orrery.v1.ContractVersion.decisions:type_name -> orrery.v1.ContractDecision
-	33, // 3: orrery.v1.ContractStateChange.maker:type_name -> orrery.v1.RecordMaker
+	32, // 3: orrery.v1.ContractStateChange.maker:type_name -> orrery.v1.RecordMaker
 	0,  // 4: orrery.v1.ContractsListResponse.contracts:type_name -> orrery.v1.Contract
 	0,  // 5: orrery.v1.ContractsGetResponse.contract:type_name -> orrery.v1.Contract
 	2,  // 6: orrery.v1.ContractsGetResponse.versions:type_name -> orrery.v1.ContractVersion
@@ -2504,42 +2454,39 @@ var file_orrery_v1_contracts_proto_depIdxs = []int32{
 	14, // 13: orrery.v1.ContractsGetResponse.shown:type_name -> orrery.v1.ContractShown
 	9,  // 14: orrery.v1.ContractsGetResponse.length:type_name -> orrery.v1.ContractLength
 	8,  // 15: orrery.v1.ContractsGetResponse.rated:type_name -> orrery.v1.ContractFailureRated
-	33, // 16: orrery.v1.ContractFailureRated.maker:type_name -> orrery.v1.RecordMaker
-	31, // 17: orrery.v1.ContractWorking.contract:type_name -> orrery.v1.EpicContract
-	32, // 18: orrery.v1.ContractWorking.requirements:type_name -> orrery.v1.EpicRequirement
+	32, // 16: orrery.v1.ContractFailureRated.maker:type_name -> orrery.v1.RecordMaker
+	30, // 17: orrery.v1.ContractWorking.contract:type_name -> orrery.v1.EpicContract
+	31, // 18: orrery.v1.ContractWorking.requirements:type_name -> orrery.v1.EpicRequirement
 	1,  // 19: orrery.v1.ContractWorking.decisions:type_name -> orrery.v1.ContractDecision
-	33, // 20: orrery.v1.ContractRowWrite.maker:type_name -> orrery.v1.RecordMaker
+	32, // 20: orrery.v1.ContractRowWrite.maker:type_name -> orrery.v1.RecordMaker
 	16, // 21: orrery.v1.ContractRequirementWork.tasks:type_name -> orrery.v1.ContractRequirementTask
-	34, // 22: orrery.v1.ContractRequirementWork.proof:type_name -> orrery.v1.EvidenceRun
+	33, // 22: orrery.v1.ContractRequirementWork.proof:type_name -> orrery.v1.EvidenceRun
 	0,  // 23: orrery.v1.ContractsAcceptResponse.contract:type_name -> orrery.v1.Contract
 	0,  // 24: orrery.v1.ContractsSetAsideResponse.contract:type_name -> orrery.v1.Contract
 	0,  // 25: orrery.v1.ContractsReopenResponse.contract:type_name -> orrery.v1.Contract
 	0,  // 26: orrery.v1.ContractsKeepResponse.contract:type_name -> orrery.v1.Contract
 	0,  // 27: orrery.v1.ContractsStrikeResponse.contract:type_name -> orrery.v1.Contract
-	0,  // 28: orrery.v1.ContractsAnswerResponse.contract:type_name -> orrery.v1.Contract
-	4,  // 29: orrery.v1.Contracts.List:input_type -> orrery.v1.ContractsListRequest
-	6,  // 30: orrery.v1.Contracts.Get:input_type -> orrery.v1.ContractsGetRequest
-	17, // 31: orrery.v1.Contracts.Accept:input_type -> orrery.v1.ContractsAcceptRequest
-	19, // 32: orrery.v1.Contracts.SetAside:input_type -> orrery.v1.ContractsSetAsideRequest
-	21, // 33: orrery.v1.Contracts.Reopen:input_type -> orrery.v1.ContractsReopenRequest
-	23, // 34: orrery.v1.Contracts.Keep:input_type -> orrery.v1.ContractsKeepRequest
-	25, // 35: orrery.v1.Contracts.Strike:input_type -> orrery.v1.ContractsStrikeRequest
-	27, // 36: orrery.v1.Contracts.Shown:input_type -> orrery.v1.ContractsShownRequest
-	29, // 37: orrery.v1.Contracts.Answer:input_type -> orrery.v1.ContractsAnswerRequest
-	5,  // 38: orrery.v1.Contracts.List:output_type -> orrery.v1.ContractsListResponse
-	7,  // 39: orrery.v1.Contracts.Get:output_type -> orrery.v1.ContractsGetResponse
-	18, // 40: orrery.v1.Contracts.Accept:output_type -> orrery.v1.ContractsAcceptResponse
-	20, // 41: orrery.v1.Contracts.SetAside:output_type -> orrery.v1.ContractsSetAsideResponse
-	22, // 42: orrery.v1.Contracts.Reopen:output_type -> orrery.v1.ContractsReopenResponse
-	24, // 43: orrery.v1.Contracts.Keep:output_type -> orrery.v1.ContractsKeepResponse
-	26, // 44: orrery.v1.Contracts.Strike:output_type -> orrery.v1.ContractsStrikeResponse
-	28, // 45: orrery.v1.Contracts.Shown:output_type -> orrery.v1.ContractsShownResponse
-	30, // 46: orrery.v1.Contracts.Answer:output_type -> orrery.v1.ContractsAnswerResponse
-	38, // [38:47] is the sub-list for method output_type
-	29, // [29:38] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	4,  // 28: orrery.v1.Contracts.List:input_type -> orrery.v1.ContractsListRequest
+	6,  // 29: orrery.v1.Contracts.Get:input_type -> orrery.v1.ContractsGetRequest
+	17, // 30: orrery.v1.Contracts.Accept:input_type -> orrery.v1.ContractsAcceptRequest
+	19, // 31: orrery.v1.Contracts.SetAside:input_type -> orrery.v1.ContractsSetAsideRequest
+	21, // 32: orrery.v1.Contracts.Reopen:input_type -> orrery.v1.ContractsReopenRequest
+	23, // 33: orrery.v1.Contracts.Keep:input_type -> orrery.v1.ContractsKeepRequest
+	25, // 34: orrery.v1.Contracts.Strike:input_type -> orrery.v1.ContractsStrikeRequest
+	27, // 35: orrery.v1.Contracts.Shown:input_type -> orrery.v1.ContractsShownRequest
+	5,  // 36: orrery.v1.Contracts.List:output_type -> orrery.v1.ContractsListResponse
+	7,  // 37: orrery.v1.Contracts.Get:output_type -> orrery.v1.ContractsGetResponse
+	18, // 38: orrery.v1.Contracts.Accept:output_type -> orrery.v1.ContractsAcceptResponse
+	20, // 39: orrery.v1.Contracts.SetAside:output_type -> orrery.v1.ContractsSetAsideResponse
+	22, // 40: orrery.v1.Contracts.Reopen:output_type -> orrery.v1.ContractsReopenResponse
+	24, // 41: orrery.v1.Contracts.Keep:output_type -> orrery.v1.ContractsKeepResponse
+	26, // 42: orrery.v1.Contracts.Strike:output_type -> orrery.v1.ContractsStrikeResponse
+	28, // 43: orrery.v1.Contracts.Shown:output_type -> orrery.v1.ContractsShownResponse
+	36, // [36:44] is the sub-list for method output_type
+	28, // [28:36] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_contracts_proto_init() }
@@ -2555,7 +2502,7 @@ func file_orrery_v1_contracts_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_contracts_proto_rawDesc), len(file_orrery_v1_contracts_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
