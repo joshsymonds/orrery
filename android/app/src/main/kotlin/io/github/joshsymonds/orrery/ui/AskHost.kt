@@ -11,11 +11,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.joshsymonds.orrery.api.KeysResult
+import io.github.joshsymonds.orrery.api.MessageReceipt
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.ReceiptState
 import io.github.joshsymonds.orrery.api.StepCallResult
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -64,16 +68,32 @@ internal class AskLife(private val scope: CoroutineScope) {
         answer = pending
         note = null
         scope.launch {
-            val taken = try {
+            val call = try {
                 withContext(Dispatchers.IO) { answerCall(client, target, n) }
             } catch (e: IOException) {
-                false
+                AnswerCall.Refused
             }
-            if (taken) {
-                answer = pending.copy(phase = AnswerPhase.TAKEN)
+            if (call is AnswerCall.Taken) {
+                val taken = pending.copy(phase = AnswerPhase.TAKEN)
+                answer = taken
+                call.later?.let { later -> watchQueued(later, taken, questionKey) }
                 onRefresh()
             } else {
                 answer = pending.copy(phase = AnswerPhase.REFUSED)
+                note = AskNote(questionKey, ANSWER_REFUSED)
+            }
+        }
+    }
+
+    /**
+     * Waits for the final receipt of a pane answer the host queued. A failed one shows the refusal a refused answer
+     * shows, if [taken] is still the answer shown; a delivered one changes nothing.
+     */
+    private fun watchQueued(later: Flow<MessageReceipt>, taken: PendingAnswer, questionKey: String) {
+        scope.launch {
+            val final = later.first { it.state == ReceiptState.DELIVERED || it.state == ReceiptState.FAILED }
+            if (final.state == ReceiptState.FAILED && answer === taken) {
+                answer = taken.copy(phase = AnswerPhase.REFUSED)
                 note = AskNote(questionKey, ANSWER_REFUSED)
             }
         }
@@ -120,7 +140,7 @@ internal fun rememberAskLife(key: Any): AskLife {
  * Bring it back, Decline and Archive this session make their calls and show a refusal's reason. [onRefresh] runs after
  * each call the server took. An archive the server took also calls [onArchived] with the kind and id Epics.Unarchive
  * names the row by, before [onRefresh]. An epic's or park's Ask is drawn without a call: the epic screen sends those
- * answers.
+ * answers. A pane answer the host queued reads as sending until a later failed receipt for it makes the refusal show.
  */
 @Composable
 internal fun AskHost(
@@ -192,15 +212,27 @@ private fun keyOf(target: AskTarget): String = when (target) {
     is HeadlessTarget -> "headless:${target.id}:${target.requestId}"
 }
 
-/** Sends the answer: a pane's digit with its question hash, a session's option by its label. True when the server took it. */
-private fun answerCall(client: OrreryClient, target: AskTarget, n: Int): Boolean = when (target) {
-    is PaneTarget -> when (client.sendKeys(target.id, target.host, listOf("$n"), target.questionHash)) {
-        KeysResult.Sent, is KeysResult.Queued -> true
-        KeysResult.PromptChanged -> false
+/** What the server made of an answer: taken, or refused. */
+private sealed interface AnswerCall {
+    /** [later] is the receipts a queued pane answer gets after the send; null when the answer was not queued. */
+    data class Taken(val later: Flow<MessageReceipt>?) : AnswerCall
+
+    data object Refused : AnswerCall
+}
+
+/**
+ * Sends the answer: a pane's digit with its question hash, a session's option by its label. A queued pane answer takes
+ * the receipts its message gets after the send, here on the IO dispatcher so none is missed.
+ */
+private fun answerCall(client: OrreryClient, target: AskTarget, n: Int): AnswerCall = when (target) {
+    is PaneTarget -> when (val result = client.sendKeys(target.id, target.host, listOf("$n"), target.questionHash)) {
+        KeysResult.Sent -> AnswerCall.Taken(later = null)
+        is KeysResult.Queued -> AnswerCall.Taken(client.receipts.laterReceipts(result.messageId))
+        KeysResult.PromptChanged -> AnswerCall.Refused
     }
     is HeadlessTarget -> {
         client.answer(target.id, target.requestId, target.options[n - 1])
-        true
+        AnswerCall.Taken(later = null)
     }
 }
 
