@@ -2001,7 +2001,12 @@ class OrreryClient(
         return call(write = true) { compose.panes.sendText(request, CLIENT_HEADERS) }.queued
     }
 
-    /** [KeysResult.Queued] when the answer says the keys were queued in the host's inbox, else [KeysResult.Sent]. */
+    /**
+     * Sends [keys] to the pane as a send_keys inbox message. [KeysResult.Queued] with the message's id when the send's
+     * receipt says the host queued it. Otherwise it waits for the final receipt: [KeysResult.Sent] when it is delivered,
+     * [KeysResult.PromptChanged] when it failed as aborted, and the failed receipt's [OrreryCallException] otherwise.
+     * Throws [NoAnswerException] when no answer or no final receipt comes.
+     */
     fun sendKeys(paneId: String, host: String, keys: List<String>, expectQuestion: String?): KeysResult {
         val request = SendKeysRequest.newBuilder()
             .setPane(paneId)
@@ -2009,10 +2014,11 @@ class OrreryClient(
             .addAllKeys(keys)
             .also { builder -> if (expectQuestion != null) builder.setExpectQuestion(expectQuestion) }
             .build()
+        val sent = receipts.send(ClientMessageProto.newBuilder().setSendKeys(request).build())
+        if (sent.queued) return KeysResult.Queued(messageId = sent.id)
         return try {
-            val answer = call(write = true) { standard.panes.sendKeys(request, CLIENT_HEADERS) }
-            // The keys go straight to the pane, so the answer names no inbox message.
-            if (answer.queued) KeysResult.Queued(messageId = "") else KeysResult.Sent
+            runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
+            KeysResult.Sent
         } catch (e: OrreryCallException) {
             if (e.code == Code.ABORTED) KeysResult.PromptChanged else throw e
         }
@@ -2052,10 +2058,15 @@ class OrreryClient(
         return call(write = true) { compose.control.start(request, CLIENT_HEADERS) }.id
     }
 
-    /** Answers the open request [requestId] of a headless session with [answer]. */
+    /**
+     * Answers the open request [requestId] of a headless session with [answer], as an answer inbox message. Returns when
+     * the answer is delivered. Throws the failed receipt's [OrreryCallException] when it failed, and [NoAnswerException]
+     * when no answer or no final receipt comes.
+     */
     fun answer(sessionId: String, requestId: String, answer: String) {
         val request = AnswerRequest.newBuilder().setId(sessionId).setRequestId(requestId).setAnswer(answer).build()
-        call(write = true) { standard.control.answer(request, CLIENT_HEADERS) }
+        val sent = receipts.send(ClientMessageProto.newBuilder().setAnswer(request).build())
+        runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
     }
 
     /**

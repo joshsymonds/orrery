@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
@@ -18,14 +20,14 @@ import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,6 +37,19 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+/** The device the client names, so its keys and answers go as inbox messages. */
+private val device = object : ClientDevice {
+    override val id = "example-device"
+    override val name = "example phone"
+    override fun nextDeviceSeq(): Long = 1L
+}
+
+/** The receipt the server answers [message] with, as delivered. */
+private fun deliveredReceipt(message: ClientMessage): MessageReceiptProto = MessageReceiptProto.newBuilder()
+    .setId(message.id)
+    .setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED)
+    .build()
 
 // A waiting pane's and a headless session's screens draw the Ask in place of the old cards: who, age, question and
 // options, a tap answers through AskHost, and a put-off question draws Bring it back. The screens run on the injected
@@ -49,10 +64,8 @@ class AskStatesScreenTest {
         const val SESSION_ID = "00000000000000000000000000000005"
         const val REQUEST_ID = "synthetic-request"
         const val PANES_PATH = "/orrery.v1.Panes/List"
-        const val KEYS_PATH = "/orrery.v1.Panes/SendKeys"
         const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
         const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-        const val ANSWER_PATH = "/orrery.v1.Control/Answer"
         const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo synthetic"}}"""
         const val SESSION_QUESTION = "Pick a synthetic option?"
         const val OPTION_ONE = "Synthetic one"
@@ -92,7 +105,7 @@ class AskStatesScreenTest {
         server.route(STREAM_PATH) {
             Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
         }
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { NOW }) }
         }
@@ -124,7 +137,7 @@ class AskStatesScreenTest {
             if (streams.getAndIncrement() == 0) Reply.Stream(listOf(delta), StreamEnd.Open)
             else Reply.Stream(emptyList(), StreamEnd.Open)
         }
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme { SessionScreen(SESSION_ID, client, clock = { NOW }) }
         }
@@ -159,14 +172,15 @@ class AskStatesScreenTest {
     @Test
     fun paneAskTapPostsItsDigitWithTheQuestionHash() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends(::deliveredReceipt)
             setPaneScreen(server)
             composeRule.awaitExactlyOne(hasTestTag("ask-option:2"))
 
             composeRule.onNodeWithTag("ask-option:2").performClick()
-            composeRule.awaitUntil { server.requests.any { it.rawPath == KEYS_PATH } }
+            composeRule.awaitUntil { inbox.sent.isNotEmpty() }
 
-            val sent = SendKeysRequest.parseFrom(server.requests.single { it.rawPath == KEYS_PATH }.body)
+            val sent = inbox.sent.single().sendKeys
             assertEquals(PANE_ID, sent.pane)
             assertEquals(listOf("2"), sent.keysList.toList())
             assertEquals("abc123", sent.expectQuestion)
@@ -176,16 +190,17 @@ class AskStatesScreenTest {
     @Test
     fun paneOptionEndingRecommendedDrawsItsWordsWithNoChipAndTapSendsItsDigit() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends(::deliveredReceipt)
             setPaneScreen(server, question = RECOMMENDED_QUESTION)
             composeRule.awaitExactlyOne(hasTestTag("ask-option:2"))
 
             composeRule.onNodeWithTag("ask-option:1").assertTextEquals(RECOMMENDED_OPTION)
             composeRule.onAllNodesWithTag("ask-recommended:1").assertCountEquals(0)
             composeRule.onNodeWithTag("ask-option:1").performClick()
-            composeRule.awaitUntil { server.requests.any { it.rawPath == KEYS_PATH } }
+            composeRule.awaitUntil { inbox.sent.isNotEmpty() }
 
-            val sent = SendKeysRequest.parseFrom(server.requests.single { it.rawPath == KEYS_PATH }.body)
+            val sent = inbox.sent.single().sendKeys
             assertEquals(listOf("1"), sent.keysList.toList())
             assertEquals("abc123", sent.expectQuestion)
         }
@@ -220,14 +235,15 @@ class AskStatesScreenTest {
     @Test
     fun headlessSessionAskTapPostsItsLabelWithTheRequestId() {
         FakeOrreryServer().use { server ->
-            server.respond(ANSWER_PATH, AnswerResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends(::deliveredReceipt)
             setSessionScreen(server, sessionRequest())
             composeRule.awaitExactlyOne(hasTestTag("ask-option:2"))
 
             composeRule.onNodeWithTag("ask-option:2").performClick()
-            composeRule.awaitUntil { server.requests.any { it.rawPath == ANSWER_PATH } }
+            composeRule.awaitUntil { inbox.sent.isNotEmpty() }
 
-            val sent = AnswerRequest.parseFrom(server.requests.single { it.rawPath == ANSWER_PATH }.body)
+            val sent = inbox.sent.single().answer
             assertEquals(
                 AnswerRequest.newBuilder()
                     .setId(SESSION_ID)
@@ -242,16 +258,17 @@ class AskStatesScreenTest {
     @Test
     fun sessionOptionEndingRecommendedDrawsItsWordsWithNoChipAndTapSendsTheFullLabel() {
         FakeOrreryServer().use { server ->
-            server.respond(ANSWER_PATH, AnswerResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends(::deliveredReceipt)
             setSessionScreen(server, sessionRequest(options = listOf(RECOMMENDED_OPTION, OPTION_TWO)))
             composeRule.awaitExactlyOne(hasTestTag("ask-option:2"))
 
             composeRule.onNodeWithTag("ask-option:1").assertTextEquals(RECOMMENDED_OPTION)
             composeRule.onAllNodesWithTag("ask-recommended:1").assertCountEquals(0)
             composeRule.onNodeWithTag("ask-option:1").performClick()
-            composeRule.awaitUntil { server.requests.any { it.rawPath == ANSWER_PATH } }
+            composeRule.awaitUntil { inbox.sent.isNotEmpty() }
 
-            val sent = AnswerRequest.parseFrom(server.requests.single { it.rawPath == ANSWER_PATH }.body)
+            val sent = inbox.sent.single().answer
             assertEquals(RECOMMENDED_OPTION, sent.answer)
         }
     }

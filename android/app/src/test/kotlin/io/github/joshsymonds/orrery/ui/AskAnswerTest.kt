@@ -13,16 +13,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
-import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.SessionRequest
 import io.github.joshsymonds.orrery.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -34,6 +34,26 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+/** The device the client names, so its keys and answers go as inbox messages. */
+private val device = object : ClientDevice {
+    override val id = "example-device"
+    override val name = "example phone"
+    override fun nextDeviceSeq(): Long = 1L
+}
+
+/** The receipt the server answers [message] with, in [state]; a failed one carries [code] and [reason]. */
+private fun receiptFor(
+    message: ClientMessage,
+    state: ReceiptStateProto,
+    code: String = "",
+    reason: String = "",
+): MessageReceiptProto = MessageReceiptProto.newBuilder()
+    .setId(message.id)
+    .setState(state)
+    .setCode(code)
+    .setReason(reason)
+    .build()
+
 // A tap on the Ask answers once: a pane's digit goes with its question hash, a headless session's label with its request
 // id. The answered line folds in only once the model it answered is gone. Checked through the fake server's requests and
 // the node tree; the in-flight test holds the server's reply on signals, never on the clock.
@@ -44,8 +64,6 @@ class AskAnswerTest {
         const val NOW = 1_700_000_000L
         const val PANE_ID = "%3"
         const val SESSION_ID = "00000000000000000000000000000005"
-        const val KEYS = "/orrery.v1.Panes/SendKeys"
-        const val CONTROL_ANSWER = "/orrery.v1.Control/Answer"
         const val HANG_GUARD_SECONDS = 30L
         const val REFUSED_NOTE =
             "Not answered: the question changed before your answer arrived. This is what it asks now."
@@ -86,7 +104,7 @@ class AskAnswerTest {
     }
 
     private fun setHost(server: FakeOrreryServer, onRefresh: () -> Unit) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme {
                 AskHost(model = model.value, client = client, now = NOW, onRefresh = onRefresh)
@@ -97,7 +115,8 @@ class AskAnswerTest {
     @Test
     fun paneOptionTapSendsItsDigitWithTheQuestionHash() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS, SendKeysResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
             var refreshes = 0
             model.value = paneAsk(pane())
             setHost(server) { refreshes++ }
@@ -105,7 +124,7 @@ class AskAnswerTest {
             composeRule.onNodeWithTag("ask-option:2").performClick()
             composeRule.awaitUntil { refreshes == 1 }
 
-            val sent = SendKeysRequest.parseFrom(server.requests.single().body)
+            val sent = inbox.sent.single().sendKeys
             assertEquals(PANE_ID, sent.pane)
             assertEquals(listOf("2"), sent.keysList.toList())
             assertEquals("abc123", sent.expectQuestion)
@@ -115,7 +134,8 @@ class AskAnswerTest {
     @Test
     fun sessionOptionTapSendsItsLabelWithTheRequestId() {
         FakeOrreryServer().use { server ->
-            server.respond(CONTROL_ANSWER, AnswerResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
             var refreshes = 0
             model.value = sessionAskModel()
             setHost(server) { refreshes++ }
@@ -123,7 +143,7 @@ class AskAnswerTest {
             composeRule.onNodeWithTag("ask-option:2").performClick()
             composeRule.awaitUntil { refreshes == 1 }
 
-            val sent = AnswerRequest.parseFrom(server.requests.single().body)
+            val sent = inbox.sent.single().answer
             assertEquals(SESSION_ID, sent.id)
             assertEquals("req-1", sent.requestId)
             assertEquals("Beta", sent.answer)
@@ -135,10 +155,10 @@ class AskAnswerTest {
         FakeOrreryServer().use { server ->
             val arrived = CountDownLatch(1)
             val release = CountDownLatch(1)
-            server.route(KEYS) {
+            FakeInbox(server).answerSends { message ->
                 arrived.countDown()
                 check(release.await(HANG_GUARD_SECONDS, TimeUnit.SECONDS)) { "the test never released the answer" }
-                Reply.Message(SendKeysResponse.getDefaultInstance(), 0L)
+                receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
             }
             var refreshes = 0
             model.value = paneAsk(pane())
@@ -158,7 +178,9 @@ class AskAnswerTest {
     @Test
     fun refusedPaneAnswerLeavesTheAskWithItsNote() {
         FakeOrreryServer().use { server ->
-            server.fail(KEYS, Code.ABORTED, "question refused")
+            FakeInbox(server).answerSends { message ->
+                receiptFor(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.ABORTED.codeName, "question refused")
+            }
             var refreshes = 0
             model.value = paneAsk(pane())
             setHost(server) { refreshes++ }
@@ -178,7 +200,9 @@ class AskAnswerTest {
     @Test
     fun failedSessionAnswerLeavesTheAskWithItsNote() {
         FakeOrreryServer().use { server ->
-            server.fail(CONTROL_ANSWER, Code.INTERNAL_ERROR, "boom")
+            FakeInbox(server).answerSends { message ->
+                receiptFor(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.INTERNAL_ERROR.codeName, "boom")
+            }
             var refreshes = 0
             model.value = sessionAskModel()
             setHost(server) { refreshes++ }
@@ -197,7 +221,7 @@ class AskAnswerTest {
     @Test
     fun theAnsweredLineShowsOnlyOnceTheModelIsGone() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends { message -> receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED) }
             var refreshes = 0
             model.value = paneAsk(pane())
             setHost(server) { refreshes++ }
@@ -222,10 +246,10 @@ class AskAnswerTest {
         FakeOrreryServer().use { server ->
             val arrived = CountDownLatch(1)
             val release = CountDownLatch(1)
-            server.route(KEYS) {
+            FakeInbox(server).answerSends { message ->
                 arrived.countDown()
                 check(release.await(HANG_GUARD_SECONDS, TimeUnit.SECONDS)) { "the test never released the answer" }
-                Reply.Message(SendKeysResponse.getDefaultInstance(), 0L)
+                receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
             }
             var refreshes = 0
             model.value = paneAsk(pane())
@@ -247,10 +271,10 @@ class AskAnswerTest {
         FakeOrreryServer().use { server ->
             val arrived = CountDownLatch(1)
             val release = CountDownLatch(1)
-            server.route(CONTROL_ANSWER) {
+            FakeInbox(server).answerSends { message ->
                 arrived.countDown()
                 check(release.await(HANG_GUARD_SECONDS, TimeUnit.SECONDS)) { "the test never released the answer" }
-                Reply.Message(AnswerResponse.getDefaultInstance(), 0L)
+                receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
             }
             var refreshes = 0
             model.value = sessionAskModel()
@@ -272,14 +296,14 @@ class AskAnswerTest {
         FakeOrreryServer().use { server ->
             val arrived = CountDownLatch(1)
             val release = CountDownLatch(1)
-            server.route(KEYS) {
+            FakeInbox(server).answerSends { message ->
                 arrived.countDown()
                 check(release.await(HANG_GUARD_SECONDS, TimeUnit.SECONDS)) { "the test never released the answer" }
-                Reply.Message(SendKeysResponse.getDefaultInstance(), 0L)
+                receiptFor(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
             }
             var refreshes = 0
             val drawn = mutableStateOf(true)
-            val client = OrreryClient(server.baseUrl)
+            val client = OrreryClient(server.baseUrl, device = device)
             model.value = paneAsk(pane())
             composeRule.setContent {
                 MaterialTheme {

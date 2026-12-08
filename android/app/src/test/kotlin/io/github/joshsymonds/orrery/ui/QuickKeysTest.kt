@@ -21,18 +21,21 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
-import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitNone
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.awaitUntilAfterIdle
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
@@ -49,7 +52,7 @@ import org.robolectric.annotation.Config
 
 private const val PANE_ID = "%3"
 private const val PANE_HOST = "example-host"
-private const val KEYS_PATH = "/orrery.v1.Panes/SendKeys"
+private const val INBOX_SEND_PATH = "/orrery.v1.Inbox/Send"
 private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val FLASH_MILLIS = 300L
 private const val WINDOW_MILLIS = 5_000L
@@ -124,7 +127,7 @@ class QuickKeysTest {
     @Test
     fun eachButtonPostsItsKeyWithoutExpectQuestion() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
 
             labelToKey.forEachIndexed { index, (label, key) ->
@@ -133,8 +136,8 @@ class QuickKeysTest {
 
                 val request = server.requests[index]
                 assertEquals("POST", request.method)
-                assertEquals(KEYS_PATH, request.rawPath)
-                val decoded = SendKeysRequest.parseFrom(request.body)
+                assertEquals(INBOX_SEND_PATH, request.rawPath)
+                val decoded = InboxSendRequest.parseFrom(request.body).message.sendKeys
                 assertEquals("keys for $label", listOf(key), decoded.keysList)
                 assertEquals("host for $label", PANE_HOST, decoded.host)
                 assertFalse("expect_question for $label", decoded.hasExpectQuestion())
@@ -145,7 +148,7 @@ class QuickKeysTest {
     @Test
     fun refusedKeyShowsItsNoteInErrorToneWithNoOkNote() {
         FakeOrreryServer().use { server ->
-            server.fail(KEYS_PATH, Code.INTERNAL_ERROR, "boom")
+            server.failSends(Code.INTERNAL_ERROR, "boom")
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Enter").performScrollTo().performClick()
@@ -157,7 +160,7 @@ class QuickKeysTest {
     @Test
     fun promptChangedShowsItsKeyRefusedNote() {
         FakeOrreryServer().use { server ->
-            server.fail(KEYS_PATH, Code.ABORTED, "question refused")
+            server.failSends(Code.ABORTED, "question refused")
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Esc").performClick()
@@ -168,7 +171,7 @@ class QuickKeysTest {
     @Test
     fun unansweredKeyShowsDidNotAnswerNote() {
         FakeOrreryServer().use { server ->
-            server.drop(KEYS_PATH)
+            server.drop(INBOX_SEND_PATH)
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Ctrl-C").performClick()
@@ -180,7 +183,7 @@ class QuickKeysTest {
     @Test
     fun unavailableAnswerSaysDidNotAnswer() {
         FakeOrreryServer().use { server ->
-            server.fail(KEYS_PATH, Code.UNAVAILABLE, "orreryd is not taking keys")
+            server.failSends(Code.UNAVAILABLE, "orreryd is not taking keys")
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Ctrl-C").performClick()
@@ -191,7 +194,7 @@ class QuickKeysTest {
     @Test
     fun laterRefusedSendReplacesTheErrorNote() {
         FakeOrreryServer().use { server ->
-            server.fail(KEYS_PATH, Code.INTERNAL_ERROR, "boom")
+            server.failSends(Code.INTERNAL_ERROR, "boom")
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Esc").performClick()
@@ -206,12 +209,12 @@ class QuickKeysTest {
         FakeOrreryServer().use { server ->
             // The Enter send is held until the test releases it, so the note is judged while that send is in flight.
             val release = CountDownLatch(1)
-            server.route(KEYS_PATH) { request ->
-                if (SendKeysRequest.parseFrom(request.body).keysList == listOf("Escape")) {
-                    Reply.Failure(Code.INTERNAL_ERROR, "boom", 0L)
+            FakeInbox(server).answerSends { message ->
+                if (message.sendKeys.keysList == listOf("Escape")) {
+                    receipt(message, ReceiptStateProto.RECEIPT_STATE_FAILED, Code.INTERNAL_ERROR.codeName, "boom")
                 } else {
                     release.await()
-                    Reply.Message(SendKeysResponse.getDefaultInstance(), 0L)
+                    deliveredReceipt(message)
                 }
             }
             try {
@@ -238,7 +241,7 @@ class QuickKeysTest {
     @Test
     fun tapRecordsOneLongPressHaptic() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Esc").performClick()
@@ -251,7 +254,7 @@ class QuickKeysTest {
     @Test
     fun twoTapsRecordTwoHaptics() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
 
             composeRule.onNodeWithText("Esc").performClick()
@@ -266,7 +269,7 @@ class QuickKeysTest {
     @Test
     fun tappedKeyFlashesForThreeHundredMillisecondsAndNoOtherKey() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
             composeRule.mainClock.autoAdvance = false
 
@@ -287,7 +290,7 @@ class QuickKeysTest {
     @Test
     fun secondTapRestartsTheFlash() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             setQuickKeys(server)
             composeRule.mainClock.autoAdvance = false
 
@@ -307,7 +310,7 @@ class QuickKeysTest {
     @Test
     fun failedSendStillRecordsHapticAndFlashes() {
         FakeOrreryServer().use { server ->
-            server.fail(KEYS_PATH, Code.INTERNAL_ERROR, "boom")
+            server.failSends(Code.INTERNAL_ERROR, "boom")
             setQuickKeys(server)
             composeRule.mainClock.autoAdvance = false
 
@@ -326,7 +329,7 @@ class QuickKeysTest {
     @Test
     fun escSentThenStateMovingToDoneReadsSentAndThePaneNow() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
             setQuickKeys(server, shown)
@@ -344,7 +347,7 @@ class QuickKeysTest {
     @Test
     fun aChangedTimeInsideTheWindowReadsThePaneWorking() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
             setQuickKeys(server, shown)
@@ -361,7 +364,7 @@ class QuickKeysTest {
     @Test
     fun emptyStateInsideTheWindowReadsThePaneEnded() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
             setQuickKeys(server, shown)
@@ -378,7 +381,7 @@ class QuickKeysTest {
     @Test
     fun refusedSendShowsItsNoteAndOpensNoWindow() {
         FakeOrreryServer().use { server ->
-            server.fail(KEYS_PATH, Code.INTERNAL_ERROR, "boom")
+            server.failSends(Code.INTERNAL_ERROR, "boom")
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
             setQuickKeys(server, shown)
@@ -400,7 +403,7 @@ class QuickKeysTest {
     @Test
     fun ctrlCWithNoChangeReadsNothingChangedOnlyAfterFiveSeconds() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
 
@@ -424,7 +427,7 @@ class QuickKeysTest {
     @Test
     fun unchangedReadAfterWindowWithoutInsideChangeReadsNothingChanged() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
 
@@ -442,7 +445,7 @@ class QuickKeysTest {
     @Test
     fun readFindingTheStateMovedReadsItsNowText() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "done", changed = CHANGED_AT)
             setQuickKeys(server)
 
@@ -461,7 +464,7 @@ class QuickKeysTest {
     @Test
     fun failedPaneReadShowsNothing() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             server.fail(PANES_PATH, Code.INTERNAL_ERROR, "boom")
             setQuickKeys(server)
 
@@ -482,7 +485,7 @@ class QuickKeysTest {
     @Test
     fun secondEscAtThreeSecondsRestartsTheWindow() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
 
@@ -512,7 +515,7 @@ class QuickKeysTest {
     @Test
     fun aTapClearsAShownResult() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
 
@@ -533,7 +536,7 @@ class QuickKeysTest {
     @Test
     fun aTapCancelsAnOpenWindow() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             setQuickKeys(server)
 
@@ -558,7 +561,7 @@ class QuickKeysTest {
     @Test
     fun otherKeysNeverShowAResult() {
         FakeOrreryServer().use { server ->
-            server.respond(KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            FakeInbox(server).answerSends(::deliveredReceipt)
             servePane(server, state = "working", changed = CHANGED_AT)
             val shown = ShownPane()
             setQuickKeys(server, shown)
@@ -605,7 +608,7 @@ class QuickKeysTest {
     }
 
     private fun keyRequests(server: FakeOrreryServer): Int =
-        server.requests.count { it.method == "POST" && it.rawPath == KEYS_PATH }
+        server.requests.count { it.method == "POST" && it.rawPath == INBOX_SEND_PATH }
 
     private fun panesRequests(server: FakeOrreryServer): Int =
         server.requests.count { it.method == "POST" && it.rawPath == PANES_PATH }
@@ -645,7 +648,7 @@ class QuickKeysTest {
             .config.getOrElse(Flashing) { false }
 
     private fun setQuickKeys(server: FakeOrreryServer, shown: ShownPane = ShownPane()) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             CompositionLocalProvider(LocalHapticFeedback provides haptic) {
                 QuickKeys(
@@ -681,3 +684,34 @@ private fun sentNote(label: String, words: String): String = "$label sent. $word
 
 /** The note a key the server did not land shows: its label, then why. */
 private fun notSentNote(label: String, why: String): String = "$label was not sent: $why"
+
+/** The device the client names, so its keys go as inbox messages. */
+private val device = object : ClientDevice {
+    override val id = "example-device"
+    override val name = "example phone"
+    override fun nextDeviceSeq(): Long = 1L
+}
+
+/** The receipt the server answers [message] with, in [state]; a failed one carries [code] and [reason]. */
+private fun receipt(
+    message: ClientMessage,
+    state: ReceiptStateProto,
+    code: String = "",
+    reason: String = "",
+): MessageReceiptProto = MessageReceiptProto.newBuilder()
+    .setId(message.id)
+    .setState(state)
+    .setCode(code)
+    .setReason(reason)
+    .build()
+
+/** The receipt the server answers [message] with, as delivered: the key landed. */
+private fun deliveredReceipt(message: ClientMessage): MessageReceiptProto =
+    receipt(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
+
+/** Answers each Inbox.Send with a failed receipt of [code] and [reason], as a key the server refused is answered. */
+private fun FakeOrreryServer.failSends(code: Code, reason: String) {
+    FakeInbox(this).answerSends { message ->
+        receipt(message, ReceiptStateProto.RECEIPT_STATE_FAILED, code.codeName, reason)
+    }
+}

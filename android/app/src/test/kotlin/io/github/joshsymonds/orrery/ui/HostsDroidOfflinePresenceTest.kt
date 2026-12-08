@@ -1,12 +1,16 @@
 package io.github.joshsymonds.orrery.ui
 
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.KeysResult
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,7 +18,21 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** The receipt the server answers a send with when the host queued it: the send is not yet delivered. */
+private fun queuedReceipt(message: ClientMessage): MessageReceiptProto = MessageReceiptProto.newBuilder()
+    .setId(message.id)
+    .setState(ReceiptStateProto.RECEIPT_STATE_SENT)
+    .setQueued(true)
+    .build()
+
 class HostsDroidOfflinePresenceTest {
+    /** The device the client names, so its keys go as an inbox message. */
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
+
     @Test
     fun `host() maps heard, inboxQueued, inboxOldestAge and waiting as served`() {
         FakeOrreryServer().use { server ->
@@ -82,11 +100,12 @@ class HostsDroidOfflinePresenceTest {
     @Test
     fun `sendKeys answered queued returns Queued`() {
         FakeOrreryServer().use { server ->
-            server.respond(SEND_KEYS, SendKeysResponse.newBuilder().setQueued(true).build())
+            val inbox = FakeInbox(server)
+            inbox.answerSends(::queuedReceipt)
 
-            val result = OrreryClient(server.baseUrl).sendKeys("%3", HOST, listOf("1"), null)
+            val result = OrreryClient(server.baseUrl, device = device).sendKeys("%3", HOST, listOf("1"), null)
 
-            assertEquals(KeysResult.Queued(""), result)
+            assertEquals(KeysResult.Queued(inbox.sent.single().id), result)
         }
     }
 
@@ -205,6 +224,5 @@ class HostsDroidOfflinePresenceTest {
         const val HOST = "example-remote"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
         const val SEND_TEXT = "/orrery.v1.Panes/SendText"
-        const val SEND_KEYS = "/orrery.v1.Panes/SendKeys"
     }
 }

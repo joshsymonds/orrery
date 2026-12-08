@@ -20,12 +20,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import com.google.protobuf.MessageLite
+import io.github.joshsymonds.orrery.api.ClientDevice
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
@@ -33,12 +36,13 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsHoldRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsHoldResponse
@@ -76,13 +80,25 @@ private const val PANE_STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
 private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val PANE_CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
 private const val PANE_SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
-private const val PANE_KEYS_PATH = "/orrery.v1.Panes/SendKeys"
 private const val DOCK_STATE = "dock-state"
 private const val DOCK_WORD = "dock-word"
 private const val DOCK_INTERRUPT = "dock-interrupt"
 private const val DOCK_RESUME = "dock-resume"
 private const val DOCK_MORE = "dock-more"
 private const val DOCK_STOP_CONFIRM = "dock-stop-confirm"
+
+/** The device the client names, so its keys go as an inbox message. */
+private val device = object : ClientDevice {
+    override val id = "example-device"
+    override val name = "example phone"
+    override fun nextDeviceSeq(): Long = 1L
+}
+
+/** The receipt the server answers [message] with, as delivered. */
+private fun deliveredReceipt(message: ClientMessage): MessageReceiptProto = MessageReceiptProto.newBuilder()
+    .setId(message.id)
+    .setState(ReceiptStateProto.RECEIPT_STATE_DELIVERED)
+    .build()
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -456,11 +472,12 @@ class DockStateTest {
                     .build(),
             )
             server.respond(PANE_SEEN_PATH, MarkSeenResponse.getDefaultInstance())
-            server.respond(PANE_KEYS_PATH, SendKeysResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
+            inbox.answerSends(::deliveredReceipt)
             server.route(PANE_STREAM_PATH) {
                 Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
             }
-            val client = OrreryClient(server.baseUrl)
+            val client = OrreryClient(server.baseUrl, device = device)
             composeRule.setContent {
                 MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
             }
@@ -471,7 +488,7 @@ class DockStateTest {
             composeRule.onAllNodesWithText("working").assertCountEquals(1)
             dockState(hasAnyDescendant(hasText("working"))).assertIsDisplayed()
             composeRule.onNodeWithTag(DOCK_INTERRUPT).performClick()
-            composeRule.awaitUntil { countPosts(server, PANE_KEYS_PATH) == 1 }
+            composeRule.awaitUntil { inbox.sent.size == 1 }
         }
     }
 

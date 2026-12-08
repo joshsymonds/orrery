@@ -18,6 +18,7 @@ import com.connectrpc.Code
 import com.google.protobuf.MessageLite
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
@@ -25,6 +26,7 @@ import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsHoldRequest
@@ -56,9 +58,9 @@ private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
 private const val INTERRUPT_PATH = "/orrery.v1.Control/Interrupt"
 private const val SAY_PATH = "/orrery.v1.Control/Say"
-private const val ANSWER_PATH = "/orrery.v1.Control/Answer"
+private const val INBOX_SEND_PATH = "/orrery.v1.Inbox/Send"
 private const val CONTROL_STOP_PATH = "/orrery.v1.Control/Stop"
-private val SESSION_CONTROL_PATHS = listOf(INTERRUPT_PATH, SAY_PATH, ANSWER_PATH, CONTROL_STOP_PATH)
+private val SESSION_CONTROL_PATHS = listOf(INTERRUPT_PATH, SAY_PATH, CONTROL_STOP_PATH)
 private const val HOLD_PATH = "/orrery.v1.Steps/Hold"
 private const val NUDGE_PATH = "/orrery.v1.Steps/Nudge"
 private const val STEPS_STOP_PATH = "/orrery.v1.Steps/Stop"
@@ -180,11 +182,17 @@ class SessionScreenStepTest {
     private fun countPosts(server: FakeOrreryServer, path: String): Int =
         server.requests.count { it.method == "POST" && it.rawPath == path }
 
-    /** Session control calls the step screen must never make: Say, Answer, Interrupt and Stop on the session. */
+    /**
+     * Session control calls the step screen must never make: Say, Answer, Interrupt and Stop on the session. An Answer
+     * goes as an Inbox.Send that carries one, so such a send counts too.
+     */
     private fun sessionControlPosts(server: FakeOrreryServer): List<String> =
         server.requests
-            .filter { it.method == "POST" && it.rawPath in SESSION_CONTROL_PATHS }
+            .filter { it.method == "POST" && (it.rawPath in SESSION_CONTROL_PATHS || sendsAnswer(it)) }
             .map { it.rawPath }
+
+    private fun sendsAnswer(request: RecordedRequest): Boolean =
+        request.rawPath == INBOX_SEND_PATH && InboxSendRequest.parseFrom(request.body).message.hasAnswer()
 
     private fun setDraft(text: String) {
         composeRule.runOnUiThread { editField().setText(text) }

@@ -11,17 +11,20 @@ import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.ServerSettings
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
@@ -80,9 +83,8 @@ class ReplyReceiverTest {
         question = "Run tests?",
         questionHash = questionHash,
     )
-    private val keysPath = "/orrery.v1.Panes/SendKeys"
+    private val inboxSendPath = "/orrery.v1.Inbox/Send"
     private val textPath = "/orrery.v1.Panes/SendText"
-    private val answerPath = "/orrery.v1.Control/Answer"
     private val sayPath = "/orrery.v1.Control/Say"
     private val seenPath = "/orrery.v1.Notices/Seen"
 
@@ -110,18 +112,18 @@ class ReplyReceiverTest {
 
     @Test
     fun keyActionPostsOneKeysRequestThenMarksPaneSeenAndCancels() {
-        server.respond(keysPath, SendKeysResponse.getDefaultInstance())
+        FakeInbox(server).answerSends(::deliveredReceipt)
         server.respond(seenPath, NoticesSeenResponse.getDefaultInstance())
 
         deliverKey("2")
         awaitDelivered { paths().contains(seenPath) && !isShowing() }
 
-        assertEquals(listOf(keysPath, seenPath), paths())
-        val request = requestTo(keysPath)
+        assertEquals(listOf(inboxSendPath, seenPath), paths())
+        val request = requestTo(inboxSendPath)
         assertEquals("POST", request.method)
         assertEquals(
             SendKeysRequest.newBuilder().setPane(pane).setHost(host).addKeys("2").setExpectQuestion(questionHash).build(),
-            SendKeysRequest.parseFrom(request.body),
+            InboxSendRequest.parseFrom(request.body).message.sendKeys,
         )
         assertEquals(
             NoticesSeenRequest.newBuilder().setKey(NoticeKey.newBuilder().setPane(pane)).build(),
@@ -132,12 +134,12 @@ class ReplyReceiverTest {
 
     @Test
     fun keyActionOnPromptChangedShowsNotAnsweredAndKeepsNotification() {
-        server.fail(keysPath, Code.ABORTED, "question refused")
+        server.failSends(Code.ABORTED, "question refused")
 
         deliverKey("2")
         awaitDelivered { shownTitle() == "$dir: not answered" }
 
-        assertEquals(listOf(keysPath), paths())
+        assertEquals(listOf(inboxSendPath), paths())
         assertEquals("$dir: not answered", shownTitle())
         assertEquals(promptChangedText, shownText())
         assertOpensThisNotice()
@@ -145,12 +147,12 @@ class ReplyReceiverTest {
 
     @Test
     fun keyActionWithNoAnswerShowsNotConfirmedAndKeepsNotification() {
-        server.drop(keysPath)
+        server.drop(inboxSendPath)
 
         deliverKey("2")
         awaitDelivered { shownTitle() == "$dir: not confirmed" }
 
-        assertEquals(listOf(keysPath), paths())
+        assertEquals(listOf(inboxSendPath), paths())
         assertEquals(noAnswerText, shownText())
         assertOpensThisNotice()
     }
@@ -177,13 +179,13 @@ class ReplyReceiverTest {
 
     @Test
     fun failedSeenAfterLandedAnswerShowsNothing() {
-        server.respond(keysPath, SendKeysResponse.getDefaultInstance())
+        FakeInbox(server).answerSends(::deliveredReceipt)
         server.fail(seenPath, Code.INTERNAL_ERROR, "boom")
 
         deliverKey("2")
         awaitDelivered { paths().contains(seenPath) && !isShowing() }
 
-        assertEquals(listOf(keysPath, seenPath), paths())
+        assertEquals(listOf(inboxSendPath, seenPath), paths())
         assertNull(shown())
     }
 
@@ -284,16 +286,16 @@ class ReplyReceiverTest {
 
     @Test
     fun sessionOptionAnswersItsRequestWithItsLabelThenMarksSessionSeen() {
-        server.respond(answerPath, AnswerResponse.getDefaultInstance())
+        FakeInbox(server).answerSends(::deliveredReceipt)
         server.respond(seenPath, NoticesSeenResponse.getDefaultInstance())
 
         deliverSessionOption(label = "Yes")
         awaitDelivered { paths().contains(seenPath) && !isShowing() }
 
-        assertEquals(listOf(answerPath, seenPath), paths())
+        assertEquals(listOf(inboxSendPath, seenPath), paths())
         assertEquals(
             AnswerRequest.newBuilder().setId(session).setRequestId(requestId).setAnswer("Yes").build(),
-            AnswerRequest.parseFrom(requestTo(answerPath).body),
+            InboxSendRequest.parseFrom(requestTo(inboxSendPath).body).message.answer,
         )
         assertEquals(
             NoticesSeenRequest.newBuilder().setKey(NoticeKey.newBuilder().setSession(session)).build(),
@@ -304,31 +306,31 @@ class ReplyReceiverTest {
 
     @Test
     fun sessionOptionForAGoneRequestShowsNotAnsweredAndKeepsNotification() {
-        server.fail(answerPath, Code.NOT_FOUND, "")
+        server.failSends(Code.NOT_FOUND, "")
 
         deliverSessionOption(label = "Yes")
         awaitDelivered { shownTitle() == "$dir: not answered" }
 
-        assertEquals(listOf(answerPath), paths())
+        assertEquals(listOf(inboxSendPath), paths())
         assertEquals(promptChangedText, shownText())
         assertOpensThisNotice()
     }
 
     @Test
     fun sessionOptionRefusedShowsNotAnsweredAndKeepsNotification() {
-        server.fail(answerPath, Code.FAILED_PRECONDITION, "not waiting")
+        server.failSends(Code.FAILED_PRECONDITION, "not waiting")
 
         deliverSessionOption(label = "Yes")
         awaitDelivered { shownTitle() == "$dir: not answered" }
 
-        assertEquals(listOf(answerPath), paths())
+        assertEquals(listOf(inboxSendPath), paths())
         assertEquals(refusedAnswerText, shownText())
         assertOpensThisNotice()
     }
 
     @Test
     fun sessionOptionWithNoAnswerShowsNotConfirmed() {
-        server.drop(answerPath)
+        server.drop(inboxSendPath)
 
         deliverSessionOption(label = "Yes")
         awaitDelivered { shownTitle() == "$dir: not confirmed" }
@@ -489,4 +491,29 @@ class ReplyReceiverTest {
             condition = { delivered() && Quiescence.inFlight() == null },
         )
     }
+}
+
+/** The receipt the server answers [message] with, as delivered. */
+private fun deliveredReceipt(message: ClientMessage): MessageReceiptProto =
+    receipt(message, ReceiptStateProto.RECEIPT_STATE_DELIVERED)
+
+/** The receipt the server answers [message] with, failed with [code] and [reason]. */
+private fun failedReceipt(message: ClientMessage, code: String, reason: String): MessageReceiptProto =
+    receipt(message, ReceiptStateProto.RECEIPT_STATE_FAILED, code, reason)
+
+private fun receipt(
+    message: ClientMessage,
+    state: ReceiptStateProto,
+    code: String = "",
+    reason: String = "",
+): MessageReceiptProto = MessageReceiptProto.newBuilder()
+    .setId(message.id)
+    .setState(state)
+    .setCode(code)
+    .setReason(reason)
+    .build()
+
+/** Answers each Inbox.Send with a failed receipt of [code] and [reason], as a send the server refuses is answered. */
+private fun FakeOrreryServer.failSends(code: Code, reason: String) {
+    FakeInbox(this).answerSends { message -> failedReceipt(message, code.codeName, reason) }
 }
