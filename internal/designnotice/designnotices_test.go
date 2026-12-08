@@ -564,17 +564,18 @@ func TestDesignNoticesEachEventRaisesOneNoticeInItsState(t *testing.T) {
 		}
 	}
 	f.requireShown(notesQuestionKey(1), notesStepKey(notesDiscovery), notesContractKey(notesProposed),
-		notesEpicKey(notesReleased), notesEpicKey(notesHeld))
-	if released := f.openAlert(notesEpicKey(notesReleased)); released.State != "done" {
-		t.Fatalf("release alert = %+v, want done", released)
+		notesEpicKey(notesHeld))
+	if released := f.openAlert(notesEpicKey(notesReleased)); !released.Quiet || released.State != "done" {
+		t.Fatalf("release alert = %+v, want done and quiet", released)
 	}
 	if waiting := f.openAlert(notesQuestionKey(1)); waiting.Quiet {
 		t.Fatalf("question alert = %+v, want not quiet", waiting)
 	}
 }
 
-// TestDesignNoticesTwoQuestionsAndReleaseShowTogether checks that two open questions and a release on one design show
-// together, and that answering one question clears its notice and leaves the other question's and the release's.
+// TestDesignNoticesTwoQuestionsAndReleaseShowTogether checks that two open questions on one design show together, and
+// that the release on it is an open quiet alert, which the pages do not show. Answering one question clears its notice
+// and leaves the other question's notice and the release's alert open.
 func TestDesignNoticesTwoQuestionsAndReleaseShowTogether(t *testing.T) {
 	t.Parallel()
 	f := newNotesFixture(t)
@@ -583,11 +584,17 @@ func TestDesignNoticesTwoQuestionsAndReleaseShowTogether(t *testing.T) {
 	f.releasedContract(notesReleased)
 
 	f.once()
-	f.requireShown(notesQuestionKey(first), notesQuestionKey(second), notesEpicKey(notesReleased))
+	f.requireShown(notesQuestionKey(first), notesQuestionKey(second))
+	if released := f.openAlert(notesEpicKey(notesReleased)); !released.Quiet {
+		t.Fatalf("release alert = %+v, want quiet", released)
+	}
 
 	f.answer(first)
 	f.once()
-	f.requireShown(notesQuestionKey(second), notesEpicKey(notesReleased))
+	f.requireShown(notesQuestionKey(second))
+	if released := f.openAlert(notesEpicKey(notesReleased)); !released.Quiet {
+		t.Fatalf("release alert after the answer = %+v, want quiet", released)
+	}
 }
 
 // TestDesignNoticesSteelmanClearsWhenNoFindingIsOpen checks that the steelman notice of a discovery return and of a
