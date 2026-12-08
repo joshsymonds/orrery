@@ -1,4 +1,4 @@
-import { toJsonString } from "@bufbuild/protobuf";
+import { create, toJsonString } from "@bufbuild/protobuf";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 
@@ -6,7 +6,7 @@ import type { Clients } from "./actions";
 import { Block } from "./blocks";
 import { EpicMark } from "./epicmark";
 import type { EpicsView } from "./epics";
-import { EpicSchema, type EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
+import { EpicSchema, EpicsAnswerRequestSchema, type EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 import { Icon } from "./glyphs";
 
 // EpicCalls are the epic calls the reader's epic card makes. get reads an epic, and answer sends the owner's choice to its
@@ -43,11 +43,22 @@ export function epicCallsOf(
 ): EpicCalls {
   return {
     get: (id) => clients.epics.get({ id }),
-    answer: (id, question, choice, text) =>
-      clients.epics.answer({ epicId: id, id: crypto.randomUUID(), text, question, choice }).then(
-        () => "",
-        () => answerFailedText,
-      ),
+    answer: (id, question, choice, text) => {
+      // The decision's id is the message's id: the server records the decision under it.
+      const decision = crypto.randomUUID();
+      return clients.outbox
+        .deliver(
+          {
+            case: "epicAnswer",
+            value: create(EpicsAnswerRequestSchema, { epicId: id, id: decision, text, question, choice }),
+          },
+          { id: decision },
+        )
+        .then(
+          () => "",
+          () => answerFailedText,
+        );
+    },
     openEpic,
     openStep,
     stepResult: (id) => clients.steps.result({ id }).then((reply) => reply.result),

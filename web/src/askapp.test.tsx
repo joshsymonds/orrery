@@ -5,7 +5,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
-import { createClients, createTransport } from "./client";
+import { createTransport } from "./client";
+import { FakeInbox } from "./fakeinbox";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -20,7 +21,6 @@ const bringBackPath = "/orrery.v1.Control/BringBack";
 const declinePath = "/orrery.v1.Control/Decline";
 const archivePath = "/orrery.v1.Epics/Archive";
 const epicGetPath = "/orrery.v1.Epics/Get";
-const epicAnswerPath = "/orrery.v1.Epics/Answer";
 const sendKeysPath = "/orrery.v1.Panes/SendKeys";
 const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
 const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
@@ -80,7 +80,9 @@ class FakeServer {
     return new Response(JSON.stringify(reply), { status: 200, headers: { "content-type": "application/json" } });
   };
 
-  readonly clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  // inbox takes the page's Inbox.Send messages. No test here sends an answer through it, so it carries none to a handler.
+  readonly inbox = new FakeInbox();
+  readonly clients = this.inbox.clients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -550,7 +552,11 @@ test("AskAnswer: with an epic question's Ask in the transcript, key 7 answers th
       [{ id: "s1", requestId: "req-7", answer: "Option 7" }],
       "the conversation's question was answered with option 7",
     );
-    assert.deepEqual(fake.callsTo(epicAnswerPath), [], "no epic answer was sent");
+    assert.deepEqual(
+      fake.inbox.messages.filter((message) => message.body.case === "epicAnswer"),
+      [],
+      "no epic answer was sent",
+    );
     assertNone(container.querySelector(".now-block .opt.picked"), "the epic's Ask picked nothing");
   }));
 
