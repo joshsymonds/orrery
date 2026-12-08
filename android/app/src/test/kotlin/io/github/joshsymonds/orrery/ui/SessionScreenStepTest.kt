@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
 import com.google.protobuf.MessageLite
+import io.github.joshsymonds.orrery.api.ClientDevice
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.RecordedRequest
@@ -35,6 +36,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicBuildTask
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStep
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsNudgeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsNudgeResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.StepsStopRequest
@@ -87,8 +89,14 @@ class SessionScreenStepTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
+    private val device = object : ClientDevice {
+        override val id = "example-device"
+        override val name = "example phone"
+        override fun nextDeviceSeq(): Long = 1L
+    }
+
     private fun setStepScreen(server: FakeOrreryServer, held: Boolean = false) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         server.respond(EPICS_GET_PATH, stepDetail(held))
         composeRule.setContent {
             MaterialTheme {
@@ -183,16 +191,22 @@ class SessionScreenStepTest {
         server.requests.count { it.method == "POST" && it.rawPath == path }
 
     /**
-     * Session control calls the step screen must never make: Say, Answer, Interrupt and Stop on the session. An Answer
-     * goes as an Inbox.Send that carries one, so such a send counts too.
+     * Session control calls the step screen must never make: Say, as Control.Say or as a say inbox message, and Answer,
+     * Interrupt and Stop on the session. An Answer goes as an Inbox.Send that carries one, so such a send counts too.
      */
     private fun sessionControlPosts(server: FakeOrreryServer): List<String> =
         server.requests
-            .filter { it.method == "POST" && (it.rawPath in SESSION_CONTROL_PATHS || sendsAnswer(it)) }
+            .filter {
+                it.method == "POST" && (it.rawPath in SESSION_CONTROL_PATHS || sendsAnswer(it) || isSayInboxSend(it))
+            }
             .map { it.rawPath }
 
     private fun sendsAnswer(request: RecordedRequest): Boolean =
         request.rawPath == INBOX_SEND_PATH && InboxSendRequest.parseFrom(request.body).message.hasAnswer()
+
+    private fun isSayInboxSend(request: RecordedRequest): Boolean =
+        request.rawPath == INBOX_SEND_PATH &&
+            InboxSendRequest.parseFrom(request.body).message.bodyCase == ClientMessage.BodyCase.SAY
 
     private fun setDraft(text: String) {
         composeRule.runOnUiThread { editField().setText(text) }

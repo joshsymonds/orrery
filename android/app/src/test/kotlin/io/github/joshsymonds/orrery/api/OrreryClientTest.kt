@@ -2,6 +2,7 @@ package io.github.joshsymonds.orrery.api
 
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
@@ -24,7 +25,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
@@ -544,25 +544,35 @@ class OrreryClientTest {
     @Test
     fun sayPostsExactMessageWithBothHeaders() {
         FakeOrreryServer().use { server ->
-            server.respond(CONTROL_SAY, SayResponse.getDefaultInstance())
+            val inbox = FakeInbox(server)
 
-            OrreryClient(server.baseUrl).say("session-1", "echo hi", "prompt-1")
+            OrreryClient(server.baseUrl, device = device).say("session-1", "echo hi", "prompt-1")
 
             val request = server.requests.single()
-            assertConnectRequest(CONTROL_SAY, request)
+            assertConnectRequest(INBOX_SEND, request)
+            val message = inbox.sent.single()
+            assertEquals("prompt-1", message.id)
             assertEquals(
                 SayRequest.newBuilder().setId("session-1").setText("echo hi").setPromptId("prompt-1").build(),
-                SayRequest.parseFrom(request.body),
+                message.say,
             )
         }
     }
 
     @Test
-    fun sayOutlastsTheStandardTimeout() {
+    fun sayAnswerThatOutlastsTheStandardTimeoutIsNoAnswerAsAnyInboxSendIs() {
         FakeOrreryServer().use { server ->
-            server.respond(CONTROL_SAY, SayResponse.getDefaultInstance(), delayMillis = TIER_ANSWER_MILLIS)
+            FakeInbox(server).replySends { message ->
+                val receipt = MessageReceiptProto.newBuilder()
+                    .setId(message.id)
+                    .setState(ReceiptStateProto.RECEIPT_STATE_SENT)
+                    .build()
+                Reply.Message(InboxSendResponse.newBuilder().setReceipt(receipt).build(), TIER_ANSWER_MILLIS)
+            }
 
-            tieredClient(server).say("session-1", "echo hi", "prompt-1")
+            assertThrows(NoAnswerException::class.java) {
+                tieredClient(server).say("session-1", "echo hi", "prompt-1")
+            }
 
             assertEquals(1, server.requests.size)
         }
@@ -571,10 +581,10 @@ class OrreryClientTest {
     @Test
     fun sayResourceExhaustedSurfacesCallExceptionCarryingCode() {
         FakeOrreryServer().use { server ->
-            server.fail(CONTROL_SAY, Code.RESOURCE_EXHAUSTED, "request body over 1 MiB")
+            FakeInbox(server).replySends { Reply.Failure(Code.RESOURCE_EXHAUSTED, "request body over 1 MiB", 0L) }
 
             val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).say("session-1", "echo hi", "prompt-1")
+                OrreryClient(server.baseUrl, device = device).say("session-1", "echo hi", "prompt-1")
             }
 
             assertEquals(Code.RESOURCE_EXHAUSTED, error.code)
@@ -712,7 +722,7 @@ class OrreryClientTest {
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsSay() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(CONTROL_SAY) { it.say("session-1", "echo hi", "prompt-1") }
+        assertDroppedWriteIsNoAnswerAndSentOnce(INBOX_SEND, device) { it.say("session-1", "echo hi", "prompt-1") }
     }
 
     @Test
@@ -1218,7 +1228,6 @@ class OrreryClientTest {
         const val PUSH_UNREGISTER = "/orrery.v1.Push/Unregister"
         const val PICKER_PROPOSE = "/orrery.v1.Picker/Propose"
         const val CONTROL_START = "/orrery.v1.Control/Start"
-        const val CONTROL_SAY = "/orrery.v1.Control/Say"
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
         const val ANSWERED_ID = "fedcba9876543210fedcba9876543210"
         const val CONTROL_INTERRUPT = "/orrery.v1.Control/Interrupt"

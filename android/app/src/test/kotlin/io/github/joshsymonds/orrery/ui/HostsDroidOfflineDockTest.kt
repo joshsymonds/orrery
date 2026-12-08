@@ -77,7 +77,6 @@ class HostsDroidOfflineDockTest {
         const val PANE_CONVERSATION = "/orrery.v1.Panes/Conversation"
         const val PANE_SEEN = "/orrery.v1.Panes/MarkSeen"
         const val SESSION_STREAM = "/orrery.v1.Sessions/WatchConversation"
-        const val SAY = "/orrery.v1.Control/Say"
         const val PANE_ID = "%9"
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
         const val GOAL = "synthetic goal text"
@@ -230,7 +229,7 @@ class HostsDroidOfflineDockTest {
     }
 
     private fun setSession(server: FakeOrreryServer) {
-        val client = OrreryClient(server.baseUrl)
+        val client = OrreryClient(server.baseUrl, device = device)
         composeRule.setContent {
             MaterialTheme {
                 SessionScreen(SESSION_ID, client, clock = { NOW })
@@ -326,7 +325,7 @@ class HostsDroidOfflineDockTest {
     fun aHeadlessSendRefusedUnavailableShowsItsRefusalAndKeepsTheDraft() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            server.fail(SAY, Code.UNAVAILABLE, UNAVAILABLE_MESSAGE)
+            FakeInbox(server).replySends { Reply.Failure(Code.UNAVAILABLE, UNAVAILABLE_MESSAGE, 0L) }
             setSession(server)
 
             composeRule.awaitExactlyOne(hasTestTag("composer"))

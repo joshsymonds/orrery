@@ -14,6 +14,7 @@ import io.github.joshsymonds.orrery.ServerSettings
 import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.Quiescence
+import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
@@ -23,7 +24,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
@@ -83,7 +83,6 @@ class ReplyReceiverTest {
         questionHash = questionHash,
     )
     private val inboxSendPath = "/orrery.v1.Inbox/Send"
-    private val sayPath = "/orrery.v1.Control/Say"
     private val seenPath = "/orrery.v1.Notices/Seen"
 
     private val promptChangedText = "The question changed before your answer arrived. Open it to see what it asks now."
@@ -351,7 +350,7 @@ class ReplyReceiverTest {
 
     @Test
     fun replyToSessionSaysWithFreshPromptIdThenMarksSessionSeen() {
-        server.respond(sayPath, SayResponse.getDefaultInstance())
+        val inbox = FakeInbox(server)
         server.respond(seenPath, NoticesSeenResponse.getDefaultInstance())
 
         val notice = postSessionNotice()
@@ -359,8 +358,8 @@ class ReplyReceiverTest {
         deliverSessionReply("synthetic reply", notice)
         awaitDelivered { paths().contains(seenPath) && !isShowing(notice) }
 
-        assertEquals(listOf(sayPath, seenPath), paths())
-        val say = SayRequest.parseFrom(requestTo(sayPath).body)
+        assertEquals(listOf(inboxSendPath, seenPath), paths())
+        val say = inbox.sent.single().say
         assertTrue(say.promptId.isNotEmpty())
         assertEquals(
             SayRequest.newBuilder().setId(session).setText("synthetic reply").setPromptId(say.promptId).build(),
@@ -376,13 +375,13 @@ class ReplyReceiverTest {
 
     @Test
     fun sessionReplyRefusedShowsNotSentAndKeepsReply() {
-        server.fail(sayPath, Code.INTERNAL_ERROR, "boom")
+        FakeInbox(server).replySends { Reply.Failure(Code.INTERNAL_ERROR, "boom", 0L) }
         val notice = postSessionNotice()
 
         deliverSessionReply("synthetic reply", notice)
         awaitDelivered { shownTitle(notice) == "$dir: not sent" }
 
-        assertEquals(listOf(sayPath), paths())
+        assertEquals(listOf(inboxSendPath), paths())
         assertEquals(refusedReplyText, shownText(notice))
         assertEquals(listOf("synthetic reply"), keptTexts(SESSION, session))
         assertEquals(emptyList<String>(), keptTexts(PANE, pane))
