@@ -40,7 +40,7 @@ func TestEveryServiceRecordsConnectMetrics(t *testing.T) {
 		orreryv1connect.PushRegisterProcedure,
 		orreryv1connect.PickerAskProcedure,
 		orreryv1connect.PresenceReportProcedure,
-		orreryv1connect.NoticesSeenProcedure,
+		orreryv1connect.DevicesRegisterProcedure,
 	}
 
 	provider, err := telemetry.New()
@@ -99,8 +99,8 @@ func callEveryService(t *testing.T, handler http.Handler) {
 		ctx, connect.NewRequest(&orreryv1.AskRequest{}))
 	_, _ = orreryv1connect.NewPresenceClient(httpClient, srv.URL).Report(
 		ctx, connect.NewRequest(&orreryv1.PresenceReportRequest{}))
-	_, _ = orreryv1connect.NewNoticesClient(httpClient, srv.URL).Seen(
-		ctx, connect.NewRequest(&orreryv1.NoticesSeenRequest{}))
+	_, _ = orreryv1connect.NewDevicesClient(httpClient, srv.URL).Register(
+		ctx, connect.NewRequest(&orreryv1.DevicesRegisterRequest{}))
 
 	// Events.Watch streams. Its one receive waits for the stream to end, so its metric is recorded before the scrape.
 	stream, err := orreryv1connect.NewEventsClient(httpClient, srv.URL).Watch(

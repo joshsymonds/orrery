@@ -191,28 +191,26 @@ type Config struct {
 	// timer that sends on its channel once, after a duration, and returns the timer's stop, or is nil for
 	// time.NewTimer.
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
-	// EventSendTimeout bounds each Events.Watch, Notices.Watch, Panes.WatchConversation and Sessions.WatchConversation
-	// send, or is zero for the default. A send that does not complete in time ends its stream, and no other.
+	// EventSendTimeout bounds each Events.Watch, Panes.WatchConversation and Sessions.WatchConversation send, or is zero
+	// for the default. A send that does not complete in time ends its stream, and no other.
 	EventSendTimeout time.Duration
 	// ConversationKeepalive is the time without a message after which Panes.WatchConversation and
 	// Sessions.WatchConversation send a keepalive, or zero for the default.
 	ConversationKeepalive time.Duration
-	// Shutdown ends every open Events.Watch, Notices.Watch, Panes.WatchConversation and Sessions.WatchConversation stream
-	// when it closes, or is nil to leave streams open.
+	// Shutdown ends every open Events.Watch, Panes.WatchConversation and Sessions.WatchConversation stream when it
+	// closes, or is nil to leave streams open.
 	Shutdown <-chan struct{}
 	// Engine forwards the Control API to orreryd's engine socket, or is nil, which answers unavailable.
 	Engine enginev1connect.EngineClient
 	// Pools forwards the Pools API to orreryd's engine Pools service, or is nil, which answers unavailable.
 	Pools enginev1connect.PoolsClient
-	// Notices forwards the Notices API to orreryd's engine Notices service, or is nil, which answers unavailable.
-	Notices enginev1connect.NoticesClient
 	// PaneSends is orreryd's PaneSends client, which records each text a Panes.SendText sends a pane before the text is
 	// typed, or is nil, which records nothing.
 	PaneSends enginev1connect.PaneSendsClient
 	// PaneSendErrs receives the line each failed record of a pane send writes, or is nil for os.Stderr. A failed record
 	// never stops the send.
 	PaneSendErrs io.Writer
-	// ControlTimeout bounds each forward to Engine, Pools and Notices, or is zero for the default.
+	// ControlTimeout bounds each forward to Engine and Pools, or is zero for the default.
 	ControlTimeout time.Duration
 	// Steps is orreryd's Steps client, which Control asks before it forwards a session command, or is nil, which
 	// forwards every session command as before.
@@ -303,7 +301,6 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle(stepsPath, stepsService)
 	poolsPath, pools := newPoolsHandler(cfg.Pools, cfg.ControlTimeout, cfg.HandlerOptions...)
 	mux.Handle(poolsPath, pools)
-	noticesPath := registerNotices(mux, cfg, sendTimeout)
 	paneSendErrs := cfg.PaneSendErrs
 	if paneSendErrs == nil {
 		paneSendErrs = os.Stderr
@@ -327,7 +324,7 @@ func New(cfg Config) (http.Handler, error) {
 		mux.Handle("/", newPageHandler(cfg.Web))
 	}
 	connectPaths := []string{
-		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, noticesPath, panesPath,
+		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
 		routesPath, devicesPath, inboxPath,
 	}
@@ -402,16 +399,6 @@ func registerAccountServices(mux *http.ServeMux, cfg Config, hostName string) (s
 	usagePath, usageService := newUsageHandler(cfg.Ledger, cfg.Sessions, cfg.HandlerOptions...)
 	mux.Handle(usagePath, usageService)
 	return accountsPath, pinsPath, routesPath, usagePath
-}
-
-// registerNotices mounts the Notices service on mux, forwarding to cfg.Notices with each Watch send bounded by
-// sendTimeout, and returns the path it routes.
-func registerNotices(mux *http.ServeMux, cfg Config, sendTimeout time.Duration) string {
-	path, handler := newNoticesHandler(
-		cfg.Notices, cfg.ControlTimeout, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
-	)
-	mux.Handle(path, handler)
-	return path
 }
 
 // newPageHandler returns the handler that answers GET and HEAD of a file of web, with "/" answering index.html.

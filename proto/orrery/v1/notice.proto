@@ -3,7 +3,8 @@ syntax = "proto3";
 package orrery.v1;
 
 // Notices streams the notices open web pages show in-app, takes the page's word that the owner opened one, lists the
-// notice history and marks it read. serve forwards every call to orreryd.
+// notice history and marks it read. serve no longer serves these calls: each answers as a path serve never served
+// does. They stay declared here, because the phone app's client still calls them.
 service Notices {
   // Watch streams the in-app notices: first one shown message for each notice showing now, then a shown message for
   // each notice shown later and an ended message for each one that ends. A notice shown again under the same key
