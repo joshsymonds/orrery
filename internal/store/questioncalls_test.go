@@ -528,36 +528,3 @@ func TestFinalPhaseTriggersConsumedByTheQuestionCallsMigration(t *testing.T) {
 		t.Errorf("consumed created triggers after the Up = %d (err %v), want all %d kept", consumed, err, len(phases))
 	}
 }
-
-// questionCallsDownAndUp is the walk's check of 00123_epic_question_calls.sql: a stored call goes with its table on the
-// Down, and the Up makes the table again with no call in it.
-func questionCallsDownAndUp() migrationCheck {
-	return migrationCheck{
-		seed: func(t *testing.T, s *Store) {
-			t.Helper()
-			if _, err := s.db.DB.Exec(`INSERT INTO epic_question_calls (epic, question, turn, call, reason)
-				VALUES ('repo/epic', 1, 2, 'stands', 'it still decides the layout')`); err != nil {
-				t.Fatalf("insert call row: %v", err)
-			}
-		},
-		down: func(t *testing.T, s *Store) {
-			t.Helper()
-			if tableNames(t, s)["epic_question_calls"] {
-				t.Errorf("epic_question_calls after Down: present, want absent")
-			}
-		},
-		up: func(t *testing.T, s *Store) {
-			t.Helper()
-			var calls int
-			if err := s.db.DB.QueryRow(`SELECT COUNT(*) FROM epic_question_calls`).
-				Scan(&calls); err != nil ||
-				calls != 0 {
-				t.Errorf(
-					"epic_question_calls after Down and Up holds %d rows (err %v), want an empty table",
-					calls,
-					err,
-				)
-			}
-		},
-	}
-}

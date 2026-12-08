@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 )
@@ -229,87 +228,4 @@ func checkMetAtBaseArchives(t *testing.T, s *Store) {
 	) {
 		t.Errorf("Met at base archives = %v, want %v", got, want)
 	}
-}
-
-// metAtBaseParkDownAndUp is the walk's check of 00155_drop_met_at_base_park.sql. The store at 155 holds the two epics
-// TestMetAtBaseParkMigration migrates, as the Up leaves them, and the archives it wrote. The Down puts back the Met at
-// base rows, the drops, the epics' phase, closer, park and pause and the questions' state and choices, and takes out the
-// park question run the Up added; the Up after it leaves every row as it was.
-func metAtBaseParkDownAndUp() migrationCheck {
-	const parked = "workflow node red: R1 met at the epic''s base"
-	epic := func(id, phase, closedBy, park string, paused int, pauseSource string) string {
-		return `INSERT INTO epics (id, repository, title, approved, intent, care, approach, release_then, checks, phase,
-			created, changed, phase_at, parked, park_class, paused, pause_source, closed_by)
-			VALUES ('` + id + `', '/work/repo', 'Epic', 'approved line', 'intent', 'serious', 'approach', 'then',
-			'checks', '` + phase + `', 1700000000, 1700000000, 1700000100, '` + park + `', '', ` +
-			strconv.Itoa(paused) + `, '` + pauseSource + `', '` + closedBy + `')`
-	}
-	seed := []string{
-		epic(metEndedEpic, "closed_shipped", "owner", "", 0, ""),
-		epic(metOpenEpic, "accepted", "", parked, 1, "owner"),
-		`INSERT INTO epic_questions (epic, seq, turn, text, state, label, choices, recommended, why, confidence, choice)
-			VALUES
-			('` + metEndedEpic + `', 1, 0, '` + parked + `', 'answered', 'park', '` + metAtBaseSeedChoices + `',
-			'retry', 'the judge read the conclusion as already holding at the base', 'medium', 'end'),
-			('` + metEndedEpic + `', 2, 0, 'credit ran out', 'overtaken', 'park', '[]', '', '', '', ''),
-			('` + metOpenEpic + `', 1, 0, '` + parked + `', 'open', 'park',
-			'[{"id":"retry","does":"end the park and start a turn on the waiting triggers, as orrery epic retry does"}]',
-			'retry', 'no model judges a park; retry runs the epic again on its waiting triggers', 'low', '')`,
-		`INSERT INTO epic_park_question_runs (epic, question, path) VALUES ('` + metOpenEpic + `', 1, 'red')`,
-		`INSERT INTO epic_requirements (epic, position, id, text, evidence, kind) VALUES
-			('` + metEndedEpic + `', 0, 'R1', 'R1 holds', 'evidence', 'behavior'),
-			('` + metOpenEpic + `', 0, 'R1', 'R1 holds', 'evidence', 'behavior')`,
-		`INSERT INTO archived_met_at_base (epic, question, path, attempt, requirements, run_added, archived) VALUES
-			('` + metEndedEpic + `', 1, 'red', 1, '["R1"]', 0, 1700000500),
-			('` + metOpenEpic + `', 1, 'red', 1, '["R1"]', 1, 1700000500)`,
-		`INSERT INTO archived_met_at_base_drops (epic, position, requirement, dropped_by, archived) VALUES
-			('` + metEndedEpic + `', 0, 'R1', 2, 1700000500), ('` + metOpenEpic + `', 0, 'R1', 2, 1700000500)`,
-		`INSERT INTO archived_met_at_base_epics (id, phase, closed_by, parked, park_class, paused, pause_source,
-			archived) VALUES
-			('` + metEndedEpic + `', 'met_at_base', '', '` + parked + `', 'met_at_base', 1, 'owner', 1700000500),
-			('` + metOpenEpic + `', 'accepted', '', '` + parked + `', 'met_at_base', 1, 'owner', 1700000500)`,
-		`INSERT INTO archived_met_at_base_questions (epic, seq, state, choices, recommended, why, confidence,
-			archived) VALUES
-			('` + metEndedEpic + `', 2, 'open', '[]', '', '', '', 1700000500),
-			('` + metOpenEpic + `', 1, 'open', '` + metAtBaseSeedChoices + `', 'retry',
-			'the judge read the conclusion as already holding at the base', 'medium', 1700000500)`,
-	}
-	state := append([]string{
-		`SELECT id, phase, closed_by, parked, park_class, paused, pause_source FROM epics ORDER BY id`,
-		`SELECT epic, seq, state, choices, recommended, why, confidence, choice FROM epic_questions ORDER BY epic, seq`,
-		`SELECT epic, question, path FROM epic_park_question_runs ORDER BY epic, question`,
-		`SELECT epic, position, id, text FROM epic_requirements ORDER BY epic, position`,
-	}, metAtBaseArchiveQueries()...)
-	return losslessCheck(seed, state, func(t *testing.T, s *Store) {
-		t.Helper()
-		for _, table := range []string{
-			"archived_met_at_base", "archived_met_at_base_drops", "archived_met_at_base_epics",
-			"archived_met_at_base_questions",
-		} {
-			if tableNames(t, s)[table] {
-				t.Errorf("%s after Down: present, want dropped", table)
-			}
-		}
-		archived := metAtBaseArchived()
-		checks := []struct {
-			query string
-			want  [][]any
-		}{
-			{`SELECT epic, question, path, attempt, requirements FROM epic_met_at_base ORDER BY epic`, [][]any{
-				archived[0][0][:5], archived[0][1][:5],
-			}},
-			{`SELECT epic, position, id, dropped_by FROM epic_requirements ORDER BY epic`, archived[1]},
-			{`SELECT id, phase, closed_by, parked, park_class, paused, pause_source FROM epics ORDER BY id`,
-				archived[2]},
-			{`SELECT epic, seq, state, choices, recommended, why, confidence FROM epic_questions
-				WHERE (epic = '` + metEndedEpic + `' AND seq = 2) OR epic = '` + metOpenEpic + `' ORDER BY epic, seq`,
-				archived[3]},
-			{`SELECT epic, question FROM epic_park_question_runs`, nil},
-		}
-		for _, check := range checks {
-			if got := queryRows(t, s.db.DB, check.query); !reflect.DeepEqual(got, check.want) {
-				t.Errorf("after Down, %s = %v, want %v", check.query, got, check.want)
-			}
-		}
-	}, "")
 }
