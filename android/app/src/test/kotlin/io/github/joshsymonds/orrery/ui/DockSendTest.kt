@@ -91,7 +91,7 @@ class DockSendTest {
                     draft = draft,
                     send = {
                         sent += it
-                        false
+                        SentMessage(id = "", queued = false)
                     },
                     sessionId = sessionId,
                     paneId = paneId,

@@ -627,7 +627,8 @@ internal fun SessionScreen(
                                 }
                                 scope.launch { sentTexts = sentTexts + SentText(sent, after, promptId) }
                                 if (about != null) onClearAbout()
-                                false
+                                // The send names no message id yet, so the dock watches no receipts for it.
+                                SentMessage(id = "", queued = false)
                             },
                             sessionId = sessionId,
                             queued = held?.queued.orEmpty(),
