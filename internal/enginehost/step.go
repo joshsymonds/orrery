@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/pools"
+	"github.com/joshsymonds/orrery/internal/promptsize"
 	"github.com/joshsymonds/orrery/internal/stamp"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -120,6 +121,9 @@ const stepDefaultModelLimit = 60 * time.Minute
 // Carry names files on this controller that the step's prompt names by their absolute paths. A step that runs on
 // another host has each copied to the same path there before its session starts, so it reads what the prompt names; a
 // file that cannot be copied refuses the start, and nothing is stored. A step on the controller reads them in place.
+//
+// Role is the stable name of the builder that wrote Prompt, stored with the step; a step started from a session has
+// none, so its Role is "". The row also stores the prompt's bytes and its largest sections (see Steps.Start).
 type StepStart struct {
 	ID          string
 	Agent       string
@@ -139,6 +143,7 @@ type StepStart struct {
 	Epic        string
 	Task        string
 	Purpose     string
+	Role        string
 	Caller      store.EpicCaller
 	Host        string
 	Arrived     string // the orrery name of the host the start call arrived as, or "" when it arrived as none
@@ -447,7 +452,8 @@ func (s *Steps) escalationOf(id, epic, task string) func(ctx context.Context) (S
 // cannot be read refuses the start the same way. The step's monitor and judge calls carry the env of the stamp in
 // effect for its folder. Any other StartStep error, after the row is written, ends the step failed with the start fault
 // and returns its id with the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
-// the start does not wait for; a failed call or write is only logged.
+// the start does not wait for; a failed call or write is only logged. The row stores start.Role, the bytes of the
+// prompt the session is started with, and its largest sections (see promptSectionsOf).
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
 	if err := s.checkStart(ctx, start); err != nil {
@@ -487,13 +493,15 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if modelLimit == 0 {
 		modelLimit = stepDefaultModelLimit
 	}
+	size := promptsize.Measure(start.Prompt)
 	add := store.StepAdd{
 		ID: id, Agent: start.Agent, Agents: start.Agents, Prompt: start.Prompt, Schema: start.Schema,
 		Workspace: start.Workspace, Revision: commit, DoneValue: doneValue, ReadOnly: start.ReadOnly,
 		Owned: start.Owned, Unowned: start.Unowned, Gate: gate.argv, GateName: gate.name, GateSource: gate.source,
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
 		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
-		TriageGate: start.TriageGate,
+		TriageGate: start.TriageGate, Role: start.Role, PromptBytes: size.Bytes,
+		PromptSections: promptSectionsOf(size),
 	}
 	cfg := stepRunConfig{
 		id: id, schema: start.Schema, doneValue: doneValue, sessions: s.sessions, store: s.store, writer: s.writer,
@@ -551,6 +559,18 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	s.askStepPurpose(ctx, id, start, cfg.haiku)
 	s.runLoop(ctx, id, run)
 	return id, nil
+}
+
+// promptSectionCount is how many of a step's prompt's largest sections its row stores.
+const promptSectionCount = 12
+
+// promptSectionsOf returns the promptSectionCount largest sections of size, by bytes, as a step row stores them.
+func promptSectionsOf(size promptsize.Size) []store.PromptSection {
+	var out []store.PromptSection
+	for _, sec := range size.Largest(promptSectionCount) {
+		out = append(out, store.PromptSection{Name: sec.Name, Bytes: sec.Bytes})
+	}
+	return out
 }
 
 // addReadOnlyStep adds the detached worktree of the read-only step id on host at commit, under the worktrees directory.
