@@ -160,13 +160,13 @@ func TestNodeForwardSocketIsOwnerOnly(t *testing.T) {
 	}
 }
 
-// TestNodeForwardStepArrivesAsHostB checks that `orrery step status` run on agent b reaches the controller's relay
-// through sessions.sock, and arrives as host b.
+// TestNodeForwardStepArrivesAsHostB checks that step_status run through `orrery tool` on agent b reaches the
+// controller's relay through sessions.sock, and arrives as host b.
 func TestNodeForwardStepArrivesAsHostB(t *testing.T) {
 	t.Parallel()
 	relayAddr, calls := startNodeForwardController(t)
 	daemonSocket := startNodeForwardAgent(t, relayAddr)
-	code, stdout, stderr := runNodeCLI(t, forwardGetenv(daemonSocket), "step", "status", nodeStepID)
+	code, stdout, stderr := runNodeStepStatus(t, forwardGetenv(daemonSocket), nodeStepID)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
 	}
@@ -240,7 +240,7 @@ func TestNodeForwardReplacesAStaleSocket(t *testing.T) {
 	if err := startNodeForward(t, relayAddr, daemonSocket); err != nil {
 		t.Fatalf("orrery node over a stale socket: %v", err)
 	}
-	code, _, stderr := runNodeCLI(t, forwardGetenv(daemonSocket), "step", "status", nodeStepID)
+	code, _, stderr := runNodeStepStatus(t, forwardGetenv(daemonSocket), nodeStepID)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
 	}

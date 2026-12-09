@@ -71,6 +71,17 @@ func TestUsageTextListsTheToolCommand(t *testing.T) {
 	}
 }
 
+// TestUsageTextDropsTheStepForms checks that the usage text lists no `orrery step` form: the step tools that replace
+// them are listed by `orrery tool --help`.
+func TestUsageTextDropsTheStepForms(t *testing.T) {
+	t.Parallel()
+	for _, form := range []string{"\n  step resume ID", "\n  step status ID", "\n  step check ID"} {
+		if strings.Contains(usageText, form) {
+			t.Errorf("usage text lists %q, want no step form:\n%s", form, usageText)
+		}
+	}
+}
+
 // TestHelpFlagAtToolIsLeftToTheToolCommand checks that `orrery tool --help` is not the usage text: the tool command
 // answers its own help flag with the tools it lists, and exits 0 without reading stdin or dialing the daemon.
 func TestHelpFlagAtToolIsLeftToTheToolCommand(t *testing.T) {
