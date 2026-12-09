@@ -35,6 +35,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/clientsend"
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/designnotice"
@@ -262,6 +263,9 @@ type options struct {
 	// relayWhoIs is a test seam: the WhoIs the relay of --relay-listen admits its connections by, in place of
 	// node.Tailnet(). Production leaves it nil.
 	relayWhoIs node.WhoIs
+	// intervals is the clock orreryd reads its intervals from, which run builds with clock.FromEnv: the wall clock unless
+	// ORRERY_CLOCK names a driven clock. startSessions hands it to the sessionHost, and the grants broker reads it there.
+	intervals clock.Clock
 	// hostWrap is a test seam: it wraps each host that startSessions puts in its hostexec.Map, the controller's Local and
 	// each hosts.toml host's Exec, by the host's name, in place of the host itself (see wrapHost). Production leaves
 	// it nil.
@@ -340,6 +344,14 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	// The clock is the one value orreryd reads its intervals from: the wall clock, unless ORRERY_CLOCK names a driven
+	// clock. A clock that cannot be opened fails the start, and a driven clock is closed as run returns.
+	clk, err := clock.FromEnv(getenv)
+	if err != nil {
+		return report(stdout, stderr, fmt.Errorf("start clock: %w", err))
+	}
+	opts.intervals = clk
+	defer closeClock(clk, logger)
 	// The recorder starts whether or not --metrics-listen is set, and stops when run returns.
 	opts.flight = startFlight(ctx, getenv, flightThreshold, logger)
 	defer opts.flight.Stop()
@@ -349,6 +361,18 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return report(stdout, stderr, err)
 	}
 	return report(stdout, stderr, serve(ctx, opts, logger, getenv))
+}
+
+// closeClock closes clk when it is a driven clock, which holds a watch of its directory, and logs a close that fails. The
+// wall clock holds nothing and is left as it is.
+func closeClock(clk clock.Clock, logger *slog.Logger) {
+	closer, ok := clk.(io.Closer)
+	if !ok {
+		return
+	}
+	if err := closer.Close(); err != nil {
+		logger.Error("close driven clock", "error", err)
+	}
 }
 
 // inboxStoreReader returns a reader of the store that the host inbox gauge reads at each scrape. A store path that
@@ -1081,6 +1105,8 @@ func shutdownServe(
 // the store, the steps and the pools, and nil without a store. checks is the node checks runner over the store and the
 // pools, and nil without a store.
 type sessionHost struct {
+	// intervals is the clock the grants broker reads its intervals from (see startBroker), nil for the wall clock.
+	intervals  clock.Clock
 	manager    *enginehost.Manager
 	steps      *enginehost.Steps
 	epics      enginehost.EpicCommands
@@ -1279,6 +1305,7 @@ func startSessions(
 ) (*sessionHost, error) {
 	host := newSessionHost(logger)
 	host.epicWrites = opts.epicWrites
+	host.intervals = opts.intervals
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
@@ -1712,6 +1739,7 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		Store:   st,
 		Environ: os.Environ(),
 		Logger:  logger,
+		Clock:   h.intervals,
 		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
 			remote, ok := h.fleetHosts[host]
 			if !ok {
