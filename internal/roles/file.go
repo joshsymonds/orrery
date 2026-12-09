@@ -160,9 +160,9 @@ func decodeFile(path string, data []byte) (File, error) {
 	names := slices.Sorted(maps.Keys(tables))
 	roles := make(map[string]Role, len(names))
 	for _, name := range names {
-		role, err := roleFrom(path, name, tables[name], md.IsDefined(name, "harness"))
-		if err != nil {
-			return File{}, err
+		role, roleErr := roleFrom(path, name, tables[name], md.IsDefined(name, "harness"))
+		if roleErr != nil {
+			return File{}, roleErr
 		}
 		roles[name] = role
 	}

@@ -199,13 +199,13 @@ func TestRoleFileBadTOMLNamesPath(t *testing.T) {
 func TestRoleFileUnknownKeyNamesPathAndKey(t *testing.T) {
 	t.Parallel()
 	xdg := t.TempDir()
-	path := writeRoleDefinitions(t, xdg, "[implementer]\nharness = \"claude\"\nmodle = \"opus\"\n")
+	path := writeRoleDefinitions(t, xdg, "[implementer]\nharness = \"claude\"\ntemperature = \"low\"\n")
 
 	_, err := Get(roleFileGetenv(xdg), "implementer")
 	if err == nil {
 		t.Fatal("Get with an unknown key returned no error")
 	}
-	for _, want := range []string{path, "implementer.modle"} {
+	for _, want := range []string{path, "implementer.temperature"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error = %q, want it to contain %q", err, want)
 		}
