@@ -135,8 +135,8 @@ type WardenConfig struct {
 // wardenTaskPrefix heads the Task each warden step is labeled with: the prefix and the host the step is for.
 const wardenTaskPrefix = "warden:"
 
-// wardenAgentRole is the role a warden step runs under, and wardenAgentFallback is the role it runs under when that one
-// names no agent.
+// wardenAgentRole is the role a warden step runs under, and wardenAgentFallback is the role it runs under when the role
+// file has no table for wardenAgentRole.
 const (
 	wardenAgentRole     = "warden"
 	wardenAgentFallback = "planner"
@@ -394,15 +394,15 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 	if err != nil {
 		return "", fmt.Errorf("home of the warden on %s: %w", w.cfg.Controller, err)
 	}
-	agent, err := roles.AgentOr(w.cfg.Getenv, wardenAgentRole, wardenAgentFallback)
+	role, err := roles.GetOr(w.cfg.Getenv, wardenAgentRole, wardenAgentFallback)
 	if err != nil {
-		return "", fmt.Errorf("agent of the warden: %w", err)
+		return "", fmt.Errorf("role of the warden: %w", err)
 	}
 	in.Wake = wake
 	in.Last = last
 	in.Exceptional = w.ruledExceptional(ctx, host, in)
 	step, err := w.cfg.Steps.Start(ctx, StepStart{
-		Agent:       agent,
+		Agent:       role.Name,
 		Prompt:      WardenPrompt(in),
 		Schema:      wardenSchema,
 		Workspace:   home,

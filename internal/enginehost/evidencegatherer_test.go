@@ -3,7 +3,6 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,6 +11,8 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -19,11 +20,16 @@ import (
 // gathererTestEpic is the epic the gatherer tests gather for.
 const gathererTestEpic = "gatherer-epic"
 
-// gathererTestRoles is a role file whose evidence key names the evidence role's agent, and planner the planner's.
-const gathererTestRoles = "evidence = \"evidence-agent\"\nplanner = \"planner-agent\"\n"
+// gathererTestRoles is a role file with an evidence table and a planner table.
+var gathererTestRoles = []roles.Role{gathererTestRole("evidence"), gathererTestRole("planner")}
 
-// gathererTestPlannerRoles is a role file with no evidence key, so the evidence role falls back to the planner's agent.
-const gathererTestPlannerRoles = "planner = \"planner-agent\"\n"
+// gathererTestPlannerRoles is a role file with no evidence table, so the evidence role falls back to the planner's.
+var gathererTestPlannerRoles = []roles.Role{gathererTestRole("planner")}
+
+// gathererTestRole returns the role name, as a role file's table for it writes it: claude's harness and no other field.
+func gathererTestRole(name string) roles.Role {
+	return roles.Role{Name: name, Harness: roles.HarnessClaude}
+}
 
 // gathererTestIDPattern is the form a gatherer's step id takes.
 var gathererTestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -66,11 +72,11 @@ func (s *gathererTestSteps) subscriptions() int {
 	return s.subs
 }
 
-// gathererTestGetenv writes roles as the role file of a fresh XDG_CONFIG_HOME, and returns the getenv that names it.
-func gathererTestGetenv(t *testing.T, roles string) func(string) string {
+// gathererTestGetenv writes rs as the role file of a fresh XDG_CONFIG_HOME, and returns the getenv that names it.
+func gathererTestGetenv(t *testing.T, rs []roles.Role) func(string) string {
 	t.Helper()
 	home := t.TempDir()
-	stepGateWriteFile(t, filepath.Join(home, "orrery", "roles.toml"), roles)
+	rolestest.Write(t, home, rs...)
 	return func(key string) string {
 		if key == "XDG_CONFIG_HOME" {
 			return home
@@ -80,13 +86,13 @@ func gathererTestGetenv(t *testing.T, roles string) func(string) string {
 }
 
 // gathererTestRunner returns a Gatherers of a test over st and steps, delivering through deliveries and reading the
-// agents of roles. Close ends it at cleanup, so it is registered after st's own cleanup.
+// roles of rs. Close ends it at cleanup, so it is registered after st's own cleanup.
 func gathererTestRunner(
-	t *testing.T, st GathererStore, steps EvidenceSteps, deliveries *captureTestDeliveries, roles string,
+	t *testing.T, st GathererStore, steps EvidenceSteps, deliveries *captureTestDeliveries, rs []roles.Role,
 ) *Gatherers {
 	t.Helper()
 	g := NewGatherers(GatherersConfig{
-		Store: st, Steps: steps, Deliver: deliveries.deliver, Getenv: gathererTestGetenv(t, roles),
+		Store: st, Steps: steps, Deliver: deliveries.deliver, Getenv: gathererTestGetenv(t, rs),
 	})
 	t.Cleanup(g.Close)
 	return g
@@ -127,16 +133,16 @@ func gathererTestAddBrief(t *testing.T, st *store.Store, id, commit string, argv
 	}
 }
 
-// gathererTestStarted wakes the epic over a store with one waiting brief, under a role file roles, and returns the
+// gathererTestStarted wakes the epic over a store with one waiting brief, under a role file of rs, and returns the
 // first gatherer step it starts, once that step is recorded and watched.
-func gathererTestStarted(t *testing.T, roles string) StepStart {
+func gathererTestStarted(t *testing.T, rs []roles.Role) StepStart {
 	t.Helper()
 	repo, base := captureTestRepo(t)
 	st := epicTestStore(t)
 	gathererTestEpicIn(t, st, repo, base)
 	gathererTestAddBrief(t, st, "brief-1", base, []string{"/bin/sh", "-c", "cat marker"})
 	steps := &gathererTestSteps{}
-	g := gathererTestRunner(t, st, steps, &captureTestDeliveries{}, roles)
+	g := gathererTestRunner(t, st, steps, &captureTestDeliveries{}, rs)
 	g.Wake(t.Context(), gathererTestEpic)
 	waittest.UntilIdle(t, g.idle, "the gatherer's step starts", func() bool { return len(steps.startedSteps()) == 1 })
 	waittest.UntilIdle(t, g.idle, "the gatherer watches its step", func() bool { return steps.subscriptions() == 1 })
@@ -163,9 +169,9 @@ func TestGathererStartsOneReadOnlyStepUnderTheEvidenceRole(t *testing.T) {
 	if !gathererTestIDPattern.MatchString(start.ID) {
 		t.Errorf("step id = %q, want 32 lowercase hex digits", start.ID)
 	}
-	if !start.ReadOnly || start.Agent != "evidence-agent" || start.Workspace != repo || start.Revision != base ||
+	if !start.ReadOnly || start.Agent != "evidence" || start.Workspace != repo || start.Revision != base ||
 		start.Epic != gathererTestEpic || start.Task != gathererTask {
-		t.Fatalf("start = %+v, want a read-only gatherer of %s under evidence-agent at %s in %s",
+		t.Fatalf("start = %+v, want a read-only gatherer of %s under the evidence role at %s in %s",
 			start, gathererTestEpic, base, repo)
 	}
 	var schema struct {
@@ -190,13 +196,13 @@ func TestGathererStartsOneReadOnlyStepUnderTheEvidenceRole(t *testing.T) {
 	}
 }
 
-// TestGathererFallsBackToThePlannersAgent gives the role file no evidence key, and checks the gatherer's step runs
-// under the planner's agent.
-func TestGathererFallsBackToThePlannersAgent(t *testing.T) {
+// TestGathererFallsBackToThePlannersRole gives the role file no evidence table, and checks the gatherer's step runs
+// under the planner role.
+func TestGathererFallsBackToThePlannersRole(t *testing.T) {
 	t.Parallel()
 	start := gathererTestStarted(t, gathererTestPlannerRoles)
-	if start.Agent != "planner-agent" {
-		t.Fatalf("agent = %q, want the planner's planner-agent", start.Agent)
+	if start.Agent != "planner" {
+		t.Fatalf("agent = %q, want the planner role", start.Agent)
 	}
 }
 
