@@ -23,6 +23,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
@@ -320,6 +321,9 @@ type Manager struct {
 	// putOffs and panes are Config.PutOffs and Config.Panes, which NotNow and BringBack use.
 	putOffs PutOffStore
 	panes   PaneQuestions
+	// directorCause is the cause of the last notice the owner was given about the director role (see tellDirectorCause),
+	// guarded by mu.
+	directorCause string
 
 	pumps sync.WaitGroup
 	// calls counts the calls under way that can start or end work (see callsInFlight).
@@ -683,6 +687,8 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	if err := m.checkOpen(); err != nil {
 		return "", err
 	}
+	sp := m.directorSpawn(ctx, id, req.Dir, req.Model)
+	sp.host = place.host
 	// The lock of the host is held from the row to the registered process, so a reconcile of the host (see
 	// reconcileSessionOnReach) never reads the new holder before its session is live.
 	lock := m.hostLock(place.name)
@@ -692,7 +698,7 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		lock.Unlock()
 		return "", fmt.Errorf("record session %s: %w", id, err)
 	}
-	live, err := m.spawnLive(ctx, id, req.Dir, spawnSpec{model: req.Model, host: place.host})
+	live, err := m.spawnLive(ctx, id, req.Dir, sp)
 	lock.Unlock()
 	if err != nil {
 		return id, m.recordFailed(ctx, id, req.Dir, err)
@@ -2016,7 +2022,10 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	if err := checkAbsDir(row.Dir); err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
 	}
-	live, err := m.spawnLive(ctx, row.ID, row.Dir, spawnSpec{claudeSession: row.ClaudeSession, host: place.host})
+	sp := m.directorSpawn(ctx, row.ID, row.Dir, "")
+	sp.claudeSession = row.ClaudeSession
+	sp.host = place.host
+	live, err := m.spawnLive(ctx, row.ID, row.Dir, sp)
 	if err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
 	}
@@ -2720,18 +2729,68 @@ func newWriteID() (string, error) {
 	return id, nil
 }
 
+// directorRole is the role a session that is not a step runs under, read from the role file (see directorSpawn).
+const directorRole = "director"
+
 // spawnSpec describes the process a spawn starts: the claude session it resumes, the model it runs, and for a step the
 // agent, the JSON object of inline agents and the schema it runs with, and the observer of its hand-offs. step marks a
-// step session. host is the host the process starts on.
+// step session. effort, appendSystemPrompt, tools and disallowedTools are the director role's flags for a session that
+// is not a step (see directorSpawn), and nil or empty for a step. host is the host the process starts on.
 type spawnSpec struct {
-	claudeSession string
-	model         string
-	agent         string
-	agents        string
-	schema        string
-	step          bool
-	observer      StepObserver
-	host          holderhost.Host
+	claudeSession      string
+	model              string
+	agent              string
+	agents             string
+	schema             string
+	step               bool
+	observer           StepObserver
+	effort             string
+	appendSystemPrompt string
+	tools              []string
+	disallowedTools    []string
+	host               holderhost.Host
+}
+
+// directorSpawn returns the spawn options of a session id in dir that is not a step, from the director role the role file
+// defines. The role is read through the manager's environment on each call. startModel is the model a start names, which
+// replaces the role's model when it is set; a resume passes "" and takes the role's. When the role cannot be read, the
+// spawn keeps startModel and takes no role option, and the owner is told why (see tellDirectorCause).
+func (m *Manager) directorSpawn(ctx context.Context, id, dir, startModel string) spawnSpec {
+	role, err := roles.Get(m.getenv, directorRole)
+	if err != nil {
+		m.tellDirectorCause(ctx, id, dir, err)
+		return spawnSpec{model: startModel}
+	}
+	cfg := session.DirectorConfig(session.Config{}, role, startModel)
+	return spawnSpec{
+		model:              cfg.Model,
+		effort:             cfg.Effort,
+		appendSystemPrompt: cfg.AppendSystemPrompt,
+		tools:              cfg.Tools,
+		disallowedTools:    cfg.DisallowedTools,
+	}
+}
+
+// tellDirectorCause tells the owner, with a notice of session id in dir, that the director role does not apply and why:
+// cause names the role file and what is missing from it, or the file's error. The owner is told each cause once per
+// manager, so the same cause is not repeated, and a different one is.
+func (m *Manager) tellDirectorCause(ctx context.Context, id, dir string, cause error) {
+	text := cause.Error()
+	m.mu.Lock()
+	told := m.directorCause == text
+	m.directorCause = text
+	m.mu.Unlock()
+	if told {
+		return
+	}
+	m.notify(ctx, id, dir, string(protocol.StateWaiting), fmt.Sprintf(
+		"The director role does not apply, so this session runs with no role flags: %v", cause))
+}
+
+// getenv returns the value of name in the environment sessions start with (see Config.Environ), or "" when it has none.
+func (m *Manager) getenv(name string) string {
+	value, _ := environValue(m.environ, name)
+	return value
 }
 
 // spawn starts the session process for id in dir as sp describes, ctx bounding its launch. The prompt is not sent here.
@@ -2743,14 +2802,18 @@ func (m *Manager) spawn(ctx context.Context, id, dir string, sp spawnSpec) (*ses
 		return nil, fmt.Errorf("launch session %s: %w", id, err)
 	}
 	sess, err := sp.host.Launch(ctx, holderhost.Spec{
-		Session: id,
-		Dir:     dir,
-		Resume:  sp.claudeSession,
-		Model:   sp.model,
-		Agent:   sp.agent,
-		Agents:  sp.agents,
-		Schema:  sp.schema,
-		Step:    sp.step,
+		Session:            id,
+		Dir:                dir,
+		Resume:             sp.claudeSession,
+		Model:              sp.model,
+		Effort:             sp.effort,
+		AppendSystemPrompt: sp.appendSystemPrompt,
+		Tools:              sp.tools,
+		DisallowedTools:    sp.disallowedTools,
+		Agent:              sp.agent,
+		Agents:             sp.agents,
+		Schema:             sp.schema,
+		Step:               sp.step,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("spawn session %s: %w", id, err)
