@@ -168,7 +168,7 @@ for id in "${idList[@]}"; do
 	waitSeconds=""
 	hang=-
 	if [[ $haveOutput == yes ]]; then
-		waitSeconds=$(sed -n -E 's/^.* took (full|light) slot [0-9]+ of [0-9]+ on .* after ([0-9]+)s$/\2/p' "$output" | tail -n 1)
+		waitSeconds=$(sed -n -E 's/^.* took (full-check|light-check) slot [0-9]+ of [0-9]+ on .* after ([0-9]+)s$/\2/p' "$output" | tail -n 1)
 		if [[ $exitCode == - ]]; then
 			exitCode=$(sed -n -E 's/^.* exited (-?[0-9]+) after [0-9]+s.*$/\1/p' "$output" | tail -n 1)
 			[[ -n $exitCode ]] || exitCode=-

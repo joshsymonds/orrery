@@ -149,15 +149,15 @@ longest=$(printf '%s\n' \
 	"10s pass ./internal/f TestSixth" \
 	"1s pass ./internal/g TestSeventh")
 printf '%s\n' \
-	"gate-remote: took full slot 2 of 3 on orrery-gate-abc after 65s" \
+	"gate-remote: took full-check slot 2 of 3 on orrery-gate-abc after 65s" \
 	"gate-remote: just check exited 0 after 605s on orrery-gate-abc" >"$data/out-1"
 printf '%s\n' \
-	"gate-remote: took light slot 1 of 2 on orrery-gate-abc after 0s" \
+	"gate-remote: took light-check slot 1 of 2 on orrery-gate-abc after 0s" \
 	"gate-remote: scripts/gate-remote.sh just check-changed exited 1 after 240s on orrery-gate-abc" >"$data/out-2"
 printf '%s\n' \
 	"gate-remote: just check exited 0 after 120s on orrery-gate-abc" >"$data/out-3"
 printf '%s\n' \
-	"gate-remote: took light slot 2 of 2 on orrery-gate-xyz after 30s" \
+	"gate-remote: took light-check slot 2 of 2 on orrery-gate-xyz after 30s" \
 	"nix develop .#android -c gradle -p android assembleDebug lintDebug test" \
 	"gate-remote: scripts/gate-remote.sh just check-changed exited 0 after 900s on orrery-gate-xyz" >"$data/out-4"
 printf '%s\n' \
