@@ -1840,7 +1840,7 @@ func (m *Manager) resumeHeld(id string) bool {
 // process leaves the row interrupted, and the interruption's notice stands. A resume whose spawn or send fails records the
 // session failed and notifies that failure itself, so no interruption notice follows it.
 func (m *Manager) resumeInterrupted(ctx context.Context, row store.EngineRow) {
-	err := m.Say(ctx, SayRequest{ID: row.ID, Text: resumePrompt})
+	err := m.sayAs(ctx, SayRequest{ID: row.ID, Text: resumePrompt}, store.PromptSenderEngine)
 	if err == nil {
 		m.notify(ctx, row.ID, row.Dir, stateInterrupted, resumedBody)
 		return
