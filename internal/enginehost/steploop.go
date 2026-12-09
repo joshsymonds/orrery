@@ -946,6 +946,21 @@ func joinNudges(first, second string) string {
 	return first + "\n" + second
 }
 
+// firstCheck is the check a round stores first: the turn check when the turn ended in error with no structured return,
+// and otherwise the schema check, whose result for the return is schemaErr.
+func firstCheck(round int, ended session.TurnEnded, schemaErr error) store.StepCheck {
+	if ended.IsError && len(ended.StructuredOutput) == 0 {
+		return store.StepCheck{
+			Round: round, Name: stepLoopTurnName, Detail: ended.TerminalReason + ": " + ended.Result,
+		}
+	}
+	check := store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: schemaErr == nil}
+	if schemaErr != nil {
+		check.Detail = schemaErr.Error()
+	}
+	return check
+}
+
 // judge checks the return of round and stores it with its checks and the loop state, in one commit. The upkeep findings
 // the return carries are taken out of it first, and recorded (see recordUpkeep), so it is checked and stored without
 // them. A turn that ended in error with no structured return fails the turn check in place of the schema check, with
@@ -964,16 +979,7 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 	}
 	value := r.recordUpkeep(ctx, ended.StructuredOutput)
 	schemaErr := validateReturn(r.schema, value)
-	first := store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: schemaErr == nil}
-	if schemaErr != nil {
-		first.Detail = schemaErr.Error()
-	}
-	if ended.IsError && len(ended.StructuredOutput) == 0 {
-		first = store.StepCheck{
-			Round: round, Name: stepLoopTurnName, Detail: ended.TerminalReason + ": " + ended.Result,
-		}
-	}
-	checks := []store.StepCheck{first}
+	checks := []store.StepCheck{firstCheck(round, ended, schemaErr)}
 	if check, moved := r.checkoutMove(ctx, round); moved {
 		checks = append(checks, check)
 	}
