@@ -88,8 +88,11 @@ const (
 // The names of the checks a step loop stores with each return. stepLoopGateName is the gate a writing step's done
 // return runs after its commit checks pass. stepLoopAssertionsName is the check an agent gate step's schema-valid
 // return passes against the gate's assertions. stepLoopReturnName is the check a step's return check stores.
+// stepLoopTurnName is the check a round whose turn ended in error with no structured return fails in place of the
+// schema check (see judge).
 const (
 	stepLoopSchemaName     = "schema"
+	stepLoopTurnName       = "turn"
 	stepLoopGateName       = "gate"
 	stepLoopAssertionsName = "assertions"
 	stepLoopReturnName     = "return"
@@ -648,7 +651,10 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	if row.GateHolder != "" {
 		r.resumeGate = store.StepGate{ID: r.id, Grant: row.GateGrant, Holder: row.GateHolder, Round: row.GateRound}
 	}
-	ended := session.TurnEnded{IsError: restore.Turn.IsError, StructuredOutput: json.RawMessage(restore.Turn.Output)}
+	ended := session.TurnEnded{
+		IsError: restore.Turn.IsError, TerminalReason: restore.Turn.TerminalReason, Result: restore.Turn.Result,
+		StructuredOutput: json.RawMessage(restore.Turn.Output),
+	}
 	switch {
 	case row.LoopLimited:
 		r.limited = true
@@ -722,7 +728,8 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 // held step's turn end is no round and continues nothing, unless an owner nudge is pending, which resumes the step with
 // it. An owner nudge pending continues the step with it, error or not. A pending watchdog nudge is sent back with an
 // error turn end. A return that is not done while a step the run started runs is left open, with no round (see
-// awaitingChildren). Any other turn end is the next round, which judge checks. It reports whether the run goes on.
+// awaitingChildren). Any other turn end is the next round, which judge checks, and a turn that ended in error with no
+// structured return fails its turn check there. It reports whether the run goes on.
 func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	if limited, goOn := r.limitTurn(ctx); limited {
 		return goOn
@@ -753,7 +760,7 @@ func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	if r.awaitingChildren(ctx, ended.StructuredOutput) {
 		return true
 	}
-	return r.judge(ctx, r.round+1, ended.StructuredOutput)
+	return r.judge(ctx, r.round+1, ended)
 }
 
 // limitTurn checks whether the turn that has just ended ended on a usage limit: the rate limit the store holds for the
@@ -939,27 +946,40 @@ func joinNudges(first, second string) string {
 	return first + "\n" + second
 }
 
+// firstCheck is the check a round stores first: the turn check when the turn ended in error with no structured return,
+// and otherwise the schema check, whose result for the return is schemaErr.
+func firstCheck(round int, ended session.TurnEnded, schemaErr error) store.StepCheck {
+	if ended.IsError && len(ended.StructuredOutput) == 0 {
+		return store.StepCheck{
+			Round: round, Name: stepLoopTurnName, Detail: ended.TerminalReason + ": " + ended.Result,
+		}
+	}
+	check := store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: schemaErr == nil}
+	if schemaErr != nil {
+		check.Detail = schemaErr.Error()
+	}
+	return check
+}
+
 // judge checks the return of round and stores it with its checks and the loop state, in one commit. The upkeep findings
 // the return carries are taken out of it first, and recorded (see recordUpkeep), so it is checked and stored without
-// them. A read-only step whose checkout moved has its failed checkout check among the round's checks, so the round is
-// sent back to restore it and is never judged. An agent gate step's schema-valid return is also checked against the
-// gate's assertions, and once it passes, the test runs it asks for run and their output is sent back, or it ends done
-// or gate_failed, without a judge call (gateReturned). A schema-valid return of a step with a return check is checked
-// by it. A done return whose checks all passed is judged, unless the step has a return check, which ends it done
+// them. A turn that ended in error with no structured return fails the turn check in place of the schema check, with
+// its terminal reason and result text as the detail, whatever the reason is; a turn that ended in error with a return
+// is checked as any other. A read-only step whose checkout moved has its failed checkout check among the round's checks,
+// so the round is sent back to restore it and is never judged. An agent gate step's schema-valid return is also checked
+// against the gate's assertions, and once it passes, the test runs it asks for run and their output is sent back, or it
+// ends done or gate_failed, without a judge call (gateReturned). A schema-valid return of a step with a return check is
+// checked by it. A done return whose checks all passed is judged, unless the step has a return check, which ends it done
 // without a judge call. Any other return ends the step, or its failed checks are sent back (see retry). Owner words
 // queued while the round's gate ran take the place of all that once the return is stored (see continueOwner). It
 // reports whether the run goes on.
-func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) bool {
+func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded) bool {
 	if !r.enterChecks(ctx) {
 		return false
 	}
-	value = r.recordUpkeep(ctx, value)
+	value := r.recordUpkeep(ctx, ended.StructuredOutput)
 	schemaErr := validateReturn(r.schema, value)
-	schema := store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: schemaErr == nil}
-	if schemaErr != nil {
-		schema.Detail = schemaErr.Error()
-	}
-	checks := []store.StepCheck{schema}
+	checks := []store.StepCheck{firstCheck(round, ended, schemaErr)}
 	if check, moved := r.checkoutMove(ctx, round); moved {
 		checks = append(checks, check)
 	}
