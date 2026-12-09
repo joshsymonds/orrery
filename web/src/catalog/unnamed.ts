@@ -164,6 +164,9 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // World draws a world sheet: each region's shape on a figure, an outline until a part makes it, with its name and a line on a
   // leader (round 11, INTERACTIONS 14.4). Round 6 draws no figure, and Sheet stands nearest, for a panel of a drawn thing.
   world: { replacement: "Sheet", epic: "F4" },
+  // Measure draws a number to measure: one axis from low to high, with a histogram, a band and a step for each part that moved
+  // it (round 11, INTERACTIONS 14.4). Round 6 draws no axis, and Gauge stands nearest, for a number and its state.
+  measure: { replacement: "Gauge", epic: "F4" },
 
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 

@@ -409,3 +409,44 @@
 .bp-node .bp-said-chalk { color: var(--o-blueprint-goal); }
 .bp-node .bp-said-unchecked, .bp-node .bp-said-varies { color: var(--o-blueprint-ghost); }
 .bp-node .bp-said-wont { color: #ffb0b0; }
+
+/* A number to measure: one axis from low to high with its ticks and unit. The start is the histogram over a stone line at the
+   base; the goal is a chalk dashed band at the low end, where less is better. Each part is a step in its colour over its number
+   and title, with a whisker for its spread. Within noise it is dashed grey; away from the band it is verdigris and hatched; a part
+   still to come is an outline in its colour reaching the band. */
+.bp-measure { overflow: visible; font: 400 11px/14px var(--o-font-inter); color: var(--o-ink-2); }
+.bp-measure-axis { fill: none; stroke: var(--o-blueprint-edge); stroke-width: 1; }
+.bp-measure-unit { fill: var(--o-blueprint-ghost); font: 500 11px/14px var(--o-font-mono); text-anchor: end; }
+.bp-measure-tick path { fill: none; stroke: color-mix(in srgb, var(--o-blueprint-ghost) 14%, transparent); }
+.bp-measure-tick text { fill: var(--o-blueprint-ghost); font: 400 10.5px/13px var(--o-font-mono); text-anchor: end; }
+.bp-measure-today .bp-measure-bin { fill: color-mix(in srgb, var(--o-blueprint-today) 45%, transparent); }
+.bp-measure-today .bp-measure-base { fill: none; stroke: var(--o-blueprint-today); stroke-width: 1.5; }
+.bp-measure-today text { fill: var(--o-blueprint-today); font: italic 400 12px/15px var(--o-font-inter); text-anchor: end; }
+.bp-measure-band rect {
+  fill: color-mix(in srgb, var(--o-blueprint-goal) 6%, transparent);
+  stroke: var(--o-blueprint-goal); stroke-width: 1.5; stroke-dasharray: 7 5;
+}
+.bp-measure-band text { fill: var(--o-blueprint-goal); font: 700 13px/16px var(--o-font-inter); }
+.bp-measure-now path { fill: none; stroke: var(--o-blueprint-goal); stroke-width: 1.5; }
+.bp-measure-now text { fill: var(--o-blueprint-goal); font: 700 13px/16px var(--o-font-inter); text-anchor: end; }
+.bp-measure-join { fill: none; stroke: color-mix(in srgb, var(--o-blueprint-ghost) 60%, transparent); stroke-dasharray: 2 3; }
+.bp-measure-bar { fill: color-mix(in srgb, var(--t) 26%, var(--o-blueprint-ground)); stroke: var(--t); stroke-width: 1.5; }
+.bp-measure-landed .bp-measure-bar { fill: var(--t); }
+.bp-measure-whisker { fill: none; stroke: var(--o-blueprint-goal); stroke-width: 1.5; }
+.bp-measure-value { fill: var(--o-blueprint-goal); font: 700 13px/16px var(--o-font-inter); text-anchor: middle; }
+.bp-measure-note { fill: var(--o-blueprint-ghost); font: italic 400 11px/14px var(--o-font-inter); text-anchor: middle; }
+.bp-measure-within-noise .bp-measure-bar { fill: none; stroke: var(--o-blueprint-ghost); stroke-dasharray: 3 3; }
+.bp-measure-within-noise .bp-measure-value { fill: var(--o-blueprint-ghost); font-weight: 500; font-style: italic; }
+.bp-measure-step-back .bp-measure-bar { fill: #58bfa4; stroke: #58bfa4; stroke-width: 2; }
+.bp-measure-step-back .bp-measure-value, .bp-measure-step-back .bp-measure-note { fill: #58bfa4; }
+.bp-measure-tarn { fill: url(#bp-measure-hatch); stroke: none; }
+.bp-measure-hatch rect { fill: var(--o-blueprint-dark); }
+.bp-measure-still-to-come .bp-measure-bar {
+  fill: color-mix(in srgb, var(--t) 14%, transparent); stroke: var(--t); stroke-width: 2; stroke-dasharray: 6 4;
+}
+.bp-measure-still-to-come .bp-measure-value { fill: color-mix(in srgb, var(--t) 62%, #fff); font-weight: 500; }
+.bp-measure-tab rect { fill: var(--t); }
+.bp-measure-tab text { fill: var(--o-blueprint-dark); font: 700 9.5px/12px var(--o-font-mono); text-anchor: middle; }
+.bp-measure-tab-plan rect { fill: var(--o-blueprint-ground); stroke: var(--t); stroke-width: 1.5; }
+.bp-measure-tab-plan text { fill: var(--t); }
+.bp-measure-title { fill: var(--o-ink-2); font: 500 11px/14px var(--o-font-inter); text-anchor: middle; }
