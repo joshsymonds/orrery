@@ -57,6 +57,9 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // Regions draws a sheet of a contract's blueprints at a moment: its regions in their states, pins and title block. Round 6
   // draws a contract as a block in the transcript, and the contract block stands nearest, as it does for DesignBlock.
   regions: { replacement: "ContractBlock", epic: "F3" },
+  // Scenario draws a scenario to run at a moment: its zones and nodes, and each path from its node with its barrier (round 11,
+  // INTERACTIONS 14.4). Round 6 draws no scenario sheet, and the contract block stands nearest, as it does for Regions.
+  scenario: { replacement: "ContractBlock", epic: "F3" },
   // ActivityLines draws what runs under a conversation as lines above its composer, with a count past three. Round 6
   // draws each running thing as a task line in the transcript, and no line above the composer.
   "activity-lines": { replacement: "TaskLine", epic: "F3" },
