@@ -244,9 +244,13 @@ func TestRestoreAsksNoHost(t *testing.T) {
 			if len(armed) != watches {
 				t.Fatalf("%d polls armed by Restore, want %d", len(armed), watches)
 			}
+			// The polls are fired under the broker's lock, so no decision can end a grant until every poll has been fired.
+			// Each poll then makes its ask, which keeps the count below exact.
+			b.mu.Lock()
 			for _, arm := range armed {
 				arm.fire()
 			}
+			b.mu.Unlock()
 			// The host is asked 15 times in all. Each of the two grants whose client is gone makes 4 calls: its client poll, its
 			// holder poll, and the decision under the broker's lock, which asks its client and then its holder. Each of the
 			// seven grants whose clients live makes one, its client poll. Once all 15 have begun, every decision has made its
