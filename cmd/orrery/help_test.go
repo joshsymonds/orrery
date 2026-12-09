@@ -63,6 +63,32 @@ func TestHelpFlagAsTextIsLeftToTheCommand(t *testing.T) {
 	}
 }
 
+// TestUsageTextListsTheToolCommand checks that the usage text lists `orrery tool NAME`, the command that runs a tool.
+func TestUsageTextListsTheToolCommand(t *testing.T) {
+	t.Parallel()
+	if !strings.Contains(usageText, "\n  tool NAME ") {
+		t.Fatalf("usage text does not list `orrery tool NAME`: %q", usageText)
+	}
+}
+
+// TestHelpFlagAtToolIsLeftToTheToolCommand checks that `orrery tool --help` is not the usage text: the tool command
+// answers its own help flag with the tools it lists, and exits 0 without reading stdin or dialing the daemon.
+func TestHelpFlagAtToolIsLeftToTheToolCommand(t *testing.T) {
+	t.Parallel()
+	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--socket", daemon, "tool", "--help"}, nil, &stdout, &stderr, envFrom(nil))
+	if code != exitOK {
+		t.Fatalf("exit = %d, want %d\nstderr:\n%s", code, exitOK, stderr.String())
+	}
+	if stdout.String() == usageText {
+		t.Errorf("stdout is the usage text, want the tools the command lists")
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want nothing", stderr.String())
+	}
+}
+
 // TestRoutesImportRefusesAFlagAsItsFile checks that `orrery routes import` refuses a flag in place of FILE as a usage
 // error naming the flag, rather than reading a file of that name, and dials nothing.
 func TestRoutesImportRefusesAFlagAsItsFile(t *testing.T) {
