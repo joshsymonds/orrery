@@ -245,11 +245,12 @@ func (e statusError) Error() string {
 	return fmt.Sprintf("exit status %d", e.code)
 }
 
-// routesName, stepName and toolName are the names of the routes, step and tool subcommands.
+// evidenceName, routesName, stepName and toolName are the names of the evidence, routes, step and tool subcommands.
 const (
-	routesName = "routes"
-	stepName   = "step"
-	toolName   = "tool"
+	evidenceName = "evidence"
+	routesName   = "routes"
+	stepName     = "step"
+	toolName     = "tool"
 )
 
 // globals holds the flags that come before the subcommand.
@@ -356,7 +357,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract", cronVerb:
 		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName, runsName, toolName:
+	case "run", "gate", evidenceName, routesName, "gateway", "node", "pools", failuresName, runsName, toolName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
@@ -396,7 +397,7 @@ func dispatchLocal(
 // lists the tools and its NAME --help describes one, and evidence, whose forms are gone, answers every argument with
 // the usage error that names the tools.
 func asksHelp(rest []string) bool {
-	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName || rest[0] == "evidence" {
+	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName || rest[0] == evidenceName {
 		return false
 	}
 	return isHelpFlag(rest[1]) || len(rest) > 2 && takesVerb(rest[0]) && isHelpFlag(rest[2])
@@ -533,7 +534,7 @@ func orreryCommand(
 	switch name {
 	case "run":
 		return runCommand(ctx, opts, args, stdin, stdout, stderr, getenv)
-	case "evidence":
+	case evidenceName:
 		return evidenceGone()
 	case toolName:
 		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
