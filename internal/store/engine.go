@@ -107,6 +107,13 @@ type EngineLaunch struct {
 	ID string
 }
 
+// EngineUntrack stops tracking an engine session's consumed offset, once its holder is gone: it sets consumed to NULL and
+// replay_from to 0, so the row is no longer one a restart re-adopts a holder for (see EngineRow.Tracked). The session's
+// next launch tracks it again (see EngineLaunch). It appends no event.
+type EngineUntrack struct {
+	ID string
+}
+
 // EngineConsumed sets the consumed offset of an engine session. ReplayFrom, Output, Background and Awaited are each
 // stored only when non-nil, and the other columns are left as they are. Background is whether the session's last
 // background-task report lists a task, and Awaited whether it lists one that runs a model. It appends no event.
@@ -414,6 +421,40 @@ func (op EngineSet) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 	return appendEnginePayload(ctx, queries, op.ID, EventEngineChanged, engineChangedPayload{Fields: fields}, now)
 }
 
+// EngineClearReason clears the reason of the engine session ID, but only while the reason starts with Prefix. The reason is read and
+// cleared in one step of the store's transaction, so a reason that a write stored after a caller read the reason is never cleared. It
+// appends engine_changed naming the reason, as an EngineSet that clears it does, and writes nothing when the reason is empty or does not
+// start with Prefix.
+type EngineClearReason struct {
+	ID     string
+	Prefix string
+}
+
+func (op EngineClearReason) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
+	row, err := queries.GetEngineSession(ctx, op.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("engine session %s: %w", op.ID, ErrNoEngineSession)
+	}
+	if err != nil {
+		return fmt.Errorf("read engine session %s: %w", op.ID, err)
+	}
+	if row.Reason == "" || !strings.HasPrefix(row.Reason, op.Prefix) {
+		return nil
+	}
+	affected, err := queries.UpdateEngineSession(ctx, sqlcgen.UpdateEngineSessionParams{
+		State: row.State, Changed: row.Changed, Seen: row.Seen, Question: row.Question,
+		ClaudeSession: row.ClaudeSession, Reason: "", Held: row.Held, ID: op.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("update engine session %s: %w", op.ID, err)
+	}
+	if affected != 1 {
+		return fmt.Errorf("update engine session %s: %d rows affected, want 1", op.ID, affected)
+	}
+	return appendEnginePayload(ctx, queries, op.ID, EventEngineChanged,
+		engineChangedPayload{Fields: map[string]string{"reason": ""}}, now)
+}
+
 // isEngineSession reports whether session is an engine session, a row of kind engine. A session with no row is not one.
 func isEngineSession(ctx context.Context, queries *sqlcgen.Queries, session string) (bool, error) {
 	row, err := queries.GetSession(ctx, session)
@@ -483,6 +524,14 @@ func (op EngineLaunch) applyEngine(ctx context.Context, queries *sqlcgen.Queries
 	})
 	if err != nil {
 		return fmt.Errorf("launch engine session %s: %w", op.ID, err)
+	}
+	return engineRowAffected(op.ID, affected)
+}
+
+func (op EngineUntrack) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
+	affected, err := queries.UpdateEngineUntrack(ctx, op.ID)
+	if err != nil {
+		return fmt.Errorf("untrack engine session %s: %w", op.ID, err)
 	}
 	return engineRowAffected(op.ID, affected)
 }

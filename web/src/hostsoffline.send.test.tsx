@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
+import { FakeInbox, outboxThrough } from "./fakeinbox";
 import { liveEpoch } from "./fixtures/clock";
 import {
   HeadlessSessionSchema,
@@ -21,9 +23,9 @@ import { type Row, rowsFrom } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
 
-// HostsOffline send: a send's answer shows on the dock. A SendText answered queued shows the queued note under the box, and
-// one answered not queued shows none. A Say to a headless session on a host the page judges offline, refused by the
-// server, names the host and when it was last heard, and keeps the draft. Each test's name carries the token
+// HostsOffline send: a send's answer shows on the dock. A pane's message answered queued shows the queued note under the
+// box, and one answered not queued shows none. A message to a headless session on a host the page judges offline, refused
+// by the server, names the host and when it was last heard, and keeps the draft. Each test's name carries the token
 // HostsOffline send.
 
 // now is the clock the app reads its times against, in unix seconds: the fixtures' live instant, so no test reads the wall
@@ -36,8 +38,6 @@ const serving = "halyard";
 const den = "den";
 const heardSecondsAgo = 180;
 
-const sendTextPath = "/orrery.v1.Panes/SendText";
-const sayPath = "/orrery.v1.Control/Say";
 const sentText = "keep going";
 const serverMessage = "the engine refused the say";
 
@@ -81,61 +81,47 @@ function session(id: string): HeadlessSession {
   });
 }
 
-// Call is one request the app made: its path, and its body as JSON.
-interface Call {
-  path: string;
-  body: Record<string, unknown>;
-}
-
-// Failure is the Connect error a unary path answers with: its HTTP status, code and message.
-interface Failure {
-  status: number;
-  code: string;
-  message: string;
-}
-
-// Answers are what each unary path answers with: its reply, or else its failure. A path with neither answers {}.
+// Answers are how the page's messages are answered: a pane's message queued or not, as its receipt says, and a refusal
+// that fails the Send of each message, when the test gives one.
 interface Answers {
-  replies: Record<string, object>;
-  failures: Record<string, Failure>;
+  queued: boolean;
+  refusal?: ConnectError;
 }
 
-// Recording is the transport the app talks through, with every call it made in order. A stream it opens stays open
-// with no message, as a conversation whose host does not answer gives.
+// Recording is the transport the app talks through, and the inbox its messages are sent through. A stream it opens stays
+// open with no message, as a conversation whose host does not answer gives.
 interface Recording {
-  calls: Call[];
+  inbox: FakeInbox;
   clients: ReturnType<typeof createClients>;
-  callsTo(path: string): Call[];
 }
 
 function recording(answers: Answers): Recording {
-  const calls: Call[] = [];
+  const inbox = new FakeInbox({
+    control: { say: () => ({}) },
+    panes: { sendText: () => ({ queued: answers.queued }) },
+  });
+  if (answers.refusal !== undefined) {
+    inbox.refuseNext(answers.refusal);
+  }
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
     if (path.endsWith("/WatchConversation")) {
-      calls.push({ path, body: {} });
       return new Response(new ReadableStream<Uint8Array>(), {
         status: 200,
         headers: { "content-type": "application/connect+json" },
       });
     }
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    calls.push({ path, body: bytes.byteLength === 0 ? {} : JSON.parse(new TextDecoder().decode(bytes)) });
-    const failure = answers.failures[path];
-    if (failure !== undefined) {
-      return new Response(JSON.stringify({ code: failure.code, message: failure.message }), {
-        status: failure.status,
-        headers: { "content-type": "application/json" },
-      });
-    }
-    return new Response(JSON.stringify(answers.replies[path] ?? {}), {
+    return new Response(JSON.stringify({}), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
   };
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
-  return { calls, clients, callsTo: (path) => calls.filter((call) => call.path === path) };
+  const clients = {
+    ...createClients(createTransport({ baseUrl: "https://orrery.test", fetch })),
+    outbox: outboxThrough(inbox),
+  };
+  return { inbox, clients };
 }
 
 // until waits as escape.test.tsx's does: each round steps by turn inside act, so the renders it lets through apply.
@@ -206,13 +192,8 @@ function errorOf(container: HTMLElement): string {
   return reader(container).querySelector('.send p.inote[role="alert"]')?.textContent ?? "";
 }
 
-// sendFromDock types text into the cursor's dock and presses its Send, then waits for the call that sends it.
-async function sendFromDock(
-  signal: AbortSignal,
-  container: HTMLElement,
-  recorded: Recording,
-  path: string,
-): Promise<void> {
+// sendFromDock types text into the cursor's dock and presses its Send, then waits for the message that sends it.
+async function sendFromDock(signal: AbortSignal, container: HTMLElement, recorded: Recording): Promise<void> {
   const dock = dockOf(container);
   const box = dock.querySelector("textarea");
   const send = dock.querySelector<HTMLButtonElement>('button[aria-label="send"]');
@@ -224,46 +205,43 @@ async function sendFromDock(
   await act(() => {
     send.click();
   });
-  await until(signal, () => recorded.callsTo(path).length === 1, `the call to ${path}`);
+  await until(signal, () => recorded.inbox.messages.length === 1, "the message sent through Inbox.Send");
 }
 
-test("HostsOffline send: a SendText answered queued shows the queued note under the box, naming the host", (t) =>
+test("HostsOffline send: a pane's message whose receipt is queued shows the queued note under the box, naming the host", (t) =>
   withApp(
     t.signal,
     rowsFrom([pane("%5")], []),
     status(),
-    { replies: { [sendTextPath]: { queued: true } }, failures: {} },
+    { queued: true },
     async (container, recorded) => {
-      await sendFromDock(t.signal, container, recorded, sendTextPath);
+      await sendFromDock(t.signal, container, recorded);
       await until(t.signal, () => draftOf(container) === "", "the send to land and clear the box");
       assert.equal(noteOf(container), "Queued: it lands when den takes it.");
     },
   ));
 
-test("HostsOffline send: a SendText answered not queued shows no queued note", (t) =>
+test("HostsOffline send: a pane's message whose receipt is not queued shows no queued note", (t) =>
   withApp(
     t.signal,
     rowsFrom([pane("%5")], []),
     status(),
-    { replies: { [sendTextPath]: { queued: false } }, failures: {} },
+    { queued: false },
     async (container, recorded) => {
-      await sendFromDock(t.signal, container, recorded, sendTextPath);
+      await sendFromDock(t.signal, container, recorded);
       await until(t.signal, () => draftOf(container) === "", "the send to land and clear the box");
       assert.equal(noteOf(container), "", "no queued note is drawn");
     },
   ));
 
-test("HostsOffline send: a Say refused as unavailable to a headless session on a host heard 3 min ago names the host and when it was last heard, and keeps the draft", (t) =>
+test("HostsOffline send: a message to a headless session refused as unavailable, on a host heard 3 min ago, names the host and when it was last heard, and keeps the draft", (t) =>
   withApp(
     t.signal,
     rowsFrom([], [], [session("s-1")]),
     status(),
-    {
-      replies: {},
-      failures: { [sayPath]: { status: 503, code: "unavailable", message: serverMessage } },
-    },
+    { queued: false, refusal: new ConnectError(serverMessage, Code.Unavailable) },
     async (container, recorded) => {
-      await sendFromDock(t.signal, container, recorded, sayPath);
+      await sendFromDock(t.signal, container, recorded);
       await until(t.signal, () => errorOf(container) !== "", "the refusal line");
       assert.equal(
         errorOf(container),

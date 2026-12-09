@@ -3,12 +3,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
+import { accepting, carried, FakeInbox } from "./fakeinbox";
 import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import {
   type Epic,
@@ -20,6 +22,7 @@ import {
   type EpicsGetResponse,
   EpicsGetResponseSchema,
 } from "./gen/orrery/v1/epics_pb";
+import type { ClientMessage } from "./gen/orrery/v1/inbox_pb";
 import { type HostStatusResponse, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
 import type { Viewing } from "./presence";
 import type { Row } from "./rows";
@@ -43,10 +46,18 @@ const seenEpicPath = "/orrery.v1.Epics/Seen";
 const archivePath = "/orrery.v1.Epics/Archive";
 const unarchivePath = "/orrery.v1.Epics/Unarchive";
 const seenFailedText = "could not mark seen";
-const sendKeysPath = "/orrery.v1.Panes/SendKeys";
-const answerPath = "/orrery.v1.Control/Answer";
 // askRefusedText is the Ask's note for an answer the server refused or failed.
 const askRefusedText = "Not answered: the question changed before your answer arrived. This is what it asks now.";
+
+// answersSent are the answers the page sent through Inbox.Send, in order, as the requests they carried.
+function answersSent(fake: FakeServer) {
+  return carried(fake.inbox.messages, "answer");
+}
+
+// keysSent are the keys the page sent through Inbox.Send, in order, as the requests they carried.
+function keysSent(fake: FakeServer) {
+  return carried(fake.inbox.messages, "sendKeys");
+}
 const nudgePath = "/orrery.v1.Steps/Nudge";
 const holdPath = "/orrery.v1.Steps/Hold";
 const stopStepPath = "/orrery.v1.Steps/Stop";
@@ -93,6 +104,14 @@ interface Call {
 // the test feeds through emit. Every call is recorded, and closeStreams ends the ones still open.
 class FakeServer {
   readonly calls: Call[] = [];
+  // inbox takes the page's Inbox.Send messages. An epic answer is carried to epicAnswer, which refuses it as refuseNext
+  // queues for its path. A say is carried to Control.Say and a send-text to Panes.SendText, and each answers at once,
+  // unless the test holds its path. A session's answer and keys are taken and answered at once.
+  readonly inbox = new FakeInbox({
+    epics: { answer: () => this.epicAnswer() },
+    control: { ...accepting.control, say: () => this.carry(sayPath) },
+    panes: { ...accepting.panes, sendText: () => this.carry(sendTextPath) },
+  });
   // failNext holds the unary paths whose next call the server refuses with a Connect error, once each.
   readonly failNext = new Set<string>();
   // refuseNext maps a unary path to the message its next call is refused with as failed_precondition, once each.
@@ -100,7 +119,8 @@ class FakeServer {
   // replies queues the bodies a unary path answers with, one per call in order. A path with none queued answers as
   // it did.
   readonly replies = new Map<string, object[]>();
-  // holds maps a unary path to the gate its next call waits on, once: the call answers only after the gate opens.
+  // holds maps a path to the gate its next call waits on, once: the call answers only after the gate opens. A say or a
+  // send-text the inbox carries waits on the gate of its path the same way.
   readonly holds = new Map<string, Promise<void>>();
   // seen is the page the seen watch reads: the test emits its input, sets its focus, and advances its clock.
   readonly seen = fakeSeen();
@@ -148,7 +168,28 @@ class FakeServer {
     return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
   };
 
-  readonly clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+  readonly clients: Clients = this.inbox.clients(createTransport({ baseUrl: "https://orrery.test", fetch: this.fetch }));
+
+  // epicAnswer answers an Epics.Answer the inbox carries: refused as failed_precondition once when refuseNext queues it,
+  // and answered empty otherwise.
+  private epicAnswer(): object {
+    const refusal = this.refuseNext.get(answerEpicPath);
+    if (refusal !== undefined) {
+      this.refuseNext.delete(answerEpicPath);
+      throw new ConnectError(refusal, Code.FailedPrecondition);
+    }
+    return {};
+  }
+
+  // carry answers a message the inbox carries to the old call at path, once the gate the test holds for path opens.
+  private async carry(path: string): Promise<object> {
+    const gate = this.holds.get(path);
+    if (gate !== undefined) {
+      this.holds.delete(path);
+      await gate;
+    }
+    return {};
+  }
 
   callsTo(path: string): Call[] {
     return this.calls.filter((call) => call.path === path);
@@ -183,6 +224,11 @@ class FakeServer {
       }
     }
   }
+}
+
+// epicAnswers are the Epics.Answer requests the page sent, in the order the fake inbox took them.
+function epicAnswers(fake: FakeServer) {
+  return fake.inbox.messages.flatMap((message) => (message.body.case === "epicAnswer" ? [message.body.value] : []));
 }
 
 // A clock whose timers fire only when the test advances time.
@@ -409,6 +455,20 @@ function until(signal: AbortSignal, check: () => boolean, what: string): Promise
 }
 
 // untilTurn waits as until does, but each round steps by turn inside act, so the wait reads no clock and arms no timer.
+// sentTextIn is the pane, host and text of the send-text a message carries, which the test asserts it is.
+function sentTextIn(message: ClientMessage): { pane: string; host: string; text: string } {
+  assert.ok(message.body.case === "sendText", "the message is a send_text");
+  const { pane, host, text } = message.body.value;
+  return { pane, host, text };
+}
+
+// sayIn is the id, text and prompt id of the say a message carries, which the test asserts it is.
+function sayIn(message: ClientMessage): { id: string; text: string; promptId: string } {
+  assert.ok(message.body.case === "say", "the message is a say");
+  const { id, text, promptId } = message.body.value;
+  return { id, text, promptId };
+}
+
 function untilTurn(signal: AbortSignal, check: () => boolean, what: string): Promise<void> {
   return waitUntil(signal, check, what, { step: () => act(turn) });
 }
@@ -1171,19 +1231,19 @@ test("leaving the page stops the cursor's stream", (t) =>
     assert.equal(stream.signal.aborted, true, "the stream was aborted on unmount");
   }));
 
-test("Enter in the composer sends the text to the pane with Panes.SendText", (t) =>
+test("Enter in the composer sends the text to the pane as a send_text through Inbox.Send", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await press("i");
     const box = composer(container);
     assert.equal(document.activeElement === box, true);
     await typeInto(box, "keep going");
     await pressIn(box, "Enter");
-    await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the send");
+    assert.deepEqual(sentTextIn(fake.inbox.messages[0]), { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => box.value === "", "the sent draft cleared");
   }));
 
-test("a click on the send button sends the cursor's text once with Panes.SendText", (t) =>
+test("a click on the send button sends the cursor's text once as a send_text through Inbox.Send", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await press("i");
     const box = composer(container);
@@ -1191,10 +1251,10 @@ test("a click on the send button sends the cursor's text once with Panes.SendTex
     await act(() => {
       composerSendButton(container).dispatchEvent(clickEvent());
     });
-    await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the send");
     await settle();
-    assert.equal(fake.callsTo(sendTextPath).length, 1, "the click sent once");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
+    assert.equal(fake.inbox.messages.length, 1, "the click sent once");
+    assert.deepEqual(sentTextIn(fake.inbox.messages[0]), { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => box.value === "", "the sent draft cleared");
   }));
 
@@ -1337,17 +1397,17 @@ test("a row's queued messages draw in no other foot: the pin keeps its own, and 
     assert.equal(container.querySelector(".reply[hidden] .tray") === null, true, "a's hidden composer draws no tray");
   }));
 
-test("Enter in a session's composer sends the text with Control.Say and a prompt id", (t) =>
+test("Enter in a session's composer sends the text as a say through Inbox.Send, with a prompt id", (t) =>
   withApp(t.signal, { rows: [sessionRow] }, async (container, fake) => {
     await press("i");
     const box = composer(container);
     await typeInto(box, "keep going");
     await pressIn(box, "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 1, "the say");
-    const [say] = fake.callsTo(sayPath);
-    assert.equal(say.body.id, "s1");
-    assert.equal(say.body.text, "keep going");
-    assert.match(String(say.body.promptId), /^[0-9a-f-]{36}$/);
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the say");
+    const [say] = fake.inbox.messages.map(sayIn);
+    assert.equal(say.id, "s1");
+    assert.equal(say.text, "keep going");
+    assert.match(say.promptId, /^[0-9a-f-]{36}$/);
   }));
 
 const sendUnknownNote = "No answer from the server. It may have been sent: check the conversation before sending again.";
@@ -1361,8 +1421,8 @@ test("a message sent to a headless session draws at once as a sending row, and i
     await press("i");
     await typeInto(composer(container), "keep going");
     await pressIn(composer(container), "Enter");
-    await untilTurn(t.signal, () => fake.callsTo(sayPath).length === 1, "the say");
-    const [say] = fake.callsTo(sayPath);
+    await untilTurn(t.signal, () => fake.inbox.messages.length === 1, "the say");
+    const [say] = fake.inbox.messages.map(sayIn);
     assert.equal(sendingRows(container).length, 1, "the row draws while the say is pending");
     assert.equal(sendingRows(container)[0].textContent?.includes("keep going"), true, "the row holds the text");
     assert.equal(sendingMark(sendingRows(container)[0]), "SENDING", "the row is marked sending");
@@ -1375,7 +1435,7 @@ test("a message sent to a headless session draws at once as a sending row, and i
       transcript: "t1",
       seq: "2",
       reset: false,
-      items: [{ kind: "prompt", text: "keep going", promptId: String(say.body.promptId) }],
+      items: [{ kind: "prompt", text: "keep going", promptId: say.promptId, message: say.promptId }],
     });
     await untilTurn(t.signal, () => sendingRows(container).length === 0, "the sending row leaves");
     assert.equal(ordinaryPromptRows(container).length, 1, "the stored prompt is the one ordinary prompt row");
@@ -1394,12 +1454,16 @@ test("a message sent to a pane draws as a sending row until the pane's stream de
     await press("i");
     await typeInto(composer(container), "keep going");
     await pressIn(composer(container), "Enter");
-    await untilTurn(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
+    await untilTurn(t.signal, () => fake.inbox.messages.length === 1, "the send");
     await untilTurn(t.signal, () => composer(container).value === "", "the sent draft cleared");
     assert.equal(sendingRows(container).length, 1, "the row draws while the stream has not shown the prompt");
     assert.equal(sendingMark(sendingRows(container)[0]), "SENDING");
 
-    fake.emit(stream, { transcript: "t1", seq: "2", items: [{ kind: "prompt", text: "keep going" }] });
+    fake.emit(stream, {
+      transcript: "t1",
+      seq: "2",
+      items: [{ kind: "prompt", text: "keep going", message: fake.inbox.messages[0].id }],
+    });
     await untilTurn(t.signal, () => sendingRows(container).length === 0, "the sending row leaves");
     assert.equal(ordinaryPromptRows(container).length, 1, "the stored prompt is the one ordinary prompt row");
 
@@ -1423,24 +1487,31 @@ test("a message sent from the pinned composer draws as a sending row in the pinn
       pinnedComposer(container).focus();
     });
     await pressIn(pinnedComposer(container), "Enter");
-    await untilTurn(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
+    await untilTurn(t.signal, () => fake.inbox.messages.length === 1, "the send");
+    assert.deepEqual(sentTextIn(fake.inbox.messages[0]), { pane: "a", host: "box", text: "keep going" });
     assert.equal(sendingRows(container, "pinned reader").length, 1, "the pinned reader draws the sending row");
     assert.equal(sendingRows(container).length, 0, "the cursor's reader on d draws none");
 
-    fake.emit(pinnedStream, { transcript: "t1", seq: "2", items: [{ kind: "prompt", text: "keep going" }] });
+    fake.emit(pinnedStream, {
+      transcript: "t1",
+      seq: "2",
+      items: [{ kind: "prompt", text: "keep going", message: fake.inbox.messages[0].id }],
+    });
     await untilTurn(t.signal, () => sendingRows(container, "pinned reader").length === 0, "the pinned sending row leaves");
     assert.equal(ordinaryPromptRows(container, "pinned reader").length, 1, "the stored prompt is the one pinned prompt row");
   }));
 
 test("a failed send to a session leaves no sending row, and keeps the draft and its error line", (t) =>
   withApp(t.signal, { rows: [{ ...sessionRow, state: "done" }] }, async (container, fake) => {
-    const releaseSay = fake.holdNext(sayPath);
-    fake.failNext.add(sayPath);
+    let releaseSay: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      releaseSay = resolve;
+    });
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable), () => held);
     await press("i");
     await typeInto(composer(container), "keep going");
     await pressIn(composer(container), "Enter");
-    await untilTurn(t.signal, () => fake.callsTo(sayPath).length === 1, "the say");
+    await untilTurn(t.signal, () => fake.inbox.messages.length === 1, "the say");
     assert.equal(sendingRows(container).length, 1, "the row draws while the say is pending");
     releaseSay();
     await untilTurn(t.signal, () => container.querySelector('.dock .inote') !== null, "the failed send's line");
@@ -1506,7 +1577,7 @@ test("a draft survives moving the cursor away and back", (t) =>
 
 test("a failed send keeps its prompt id when the cursor moves away and back", (t) =>
   withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container, fake) => {
-    fake.failNext.add(sayPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("j");
     assert.equal(cursorKey(container), "s1");
     await press("i");
@@ -1523,15 +1594,15 @@ test("a failed send keeps its prompt id when the cursor moves away and back", (t
     assert.equal(cursorKey(container), "s1");
     assert.equal(composer(container).value, "keep going", "the draft survived");
     await pressIn(composer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 2, "the second say");
-    const [first, second] = fake.callsTo(sayPath);
-    assert.equal(second.body.text, "keep going");
-    assert.equal(second.body.promptId, first.body.promptId, "the retry reused the prompt id");
+    await until(t.signal, () => fake.inbox.messages.length === 2, "the second say");
+    const [first, second] = fake.inbox.messages.map(sayIn);
+    assert.equal(second.text, "keep going");
+    assert.equal(second.promptId, first.promptId, "the retry reused the prompt id");
   }));
 
 test("a failed send keeps its draft and prompt id through a poll that lists no sessions", (t) =>
   withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container, fake) => {
-    fake.failNext.add(sayPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("j");
     assert.equal(cursorKey(container), "s1");
     await press("i");
@@ -1550,9 +1621,9 @@ test("a failed send keeps its draft and prompt id through a poll that lists no s
     assert.equal(cursorKey(container), "s1");
     assert.equal(composer(container).value, "keep going", "the draft survived the poll");
     await pressIn(composer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 2, "the second say");
-    const [first, second] = fake.callsTo(sayPath);
-    assert.equal(second.body.promptId, first.body.promptId, "the retry reused the prompt id");
+    await until(t.signal, () => fake.inbox.messages.length === 2, "the second say");
+    const [first, second] = fake.inbox.messages.map(sayIn);
+    assert.equal(second.promptId, first.promptId, "the retry reused the prompt id");
   }));
 
 test("keys typed in the composer never act as list keys, and Escape leaves it", (t) =>
@@ -1731,7 +1802,7 @@ test("ComposerFocus: | focuses the pinned row's reply box, and Shift+Tab leaves 
     assertSame(document.activeElement, rowElement(container, "c"), "the cursor's row has focus");
     await letTurnsRun();
     assert.equal(fake.callsTo(pullPath).length, 0, "nothing is pulled back");
-    assert.equal(fake.callsTo(sendKeysPath).length, 0, "no Escape key is sent");
+    assert.equal(keysSent(fake).length, 0, "no Escape key is sent");
     await press("k");
     assert.equal(cursorKey(container), "d", "the list's keys work again");
   }));
@@ -1878,7 +1949,7 @@ test("Enter in a composer sends its text and writes no seen, even for keys typed
     await pressIn(box, "x");
     await pressIn(box, "e");
     await pressIn(box, "Enter");
-    await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the send");
     await settle();
     assert.equal(fake.callsTo(markPanePath).length, 0);
     assert.equal(fake.callsTo(markSessionPath).length, 0);
@@ -2009,8 +2080,8 @@ const otherSessionRow = row({
 test("2 on a waiting pane row sends its digit with the row's question hash", (t) =>
   withApp(t.signal, { rows: [answerableRow] }, async (container, fake) => {
     await press("2");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
+    assert.deepEqual(keysSent(fake)[0], { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
     assert.deepEqual(alertTexts(container), [], "no line shows for a sent answer");
   }));
 
@@ -2026,8 +2097,8 @@ test("1 on a session row answers the request its stream holds with the first opt
     });
     await until(t.signal, () => readerText(container).includes("the streamed question"), "the streamed question");
     await press("1");
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "Yes" });
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "Yes" });
   }));
 
 test("a stream held for another row never answers the cursor's row", (t) =>
@@ -2045,7 +2116,7 @@ test("a stream held for another row never answers the cursor's row", (t) =>
     assert.equal(cursorKey(container), "s2");
     await press("1");
     await settle();
-    assert.equal(fake.callsTo(answerPath).length, 0, "the other row's request was not answered");
+    assert.equal(answersSent(fake).length, 0, "the other row's request was not answered");
     assert.deepEqual(alertTexts(container), [], "a digit with no question of its own shows no line");
   }));
 
@@ -2053,8 +2124,8 @@ test("3 on a row with no answerable question sends nothing and shows no line", (
   withApp(t.signal, {}, async (container, fake) => {
     await press("3");
     await settle();
-    assert.equal(fake.callsTo(sendKeysPath).length, 0);
-    assert.equal(fake.callsTo(answerPath).length, 0);
+    assert.equal(keysSent(fake).length, 0);
+    assert.equal(answersSent(fake).length, 0);
     assert.deepEqual(alertTexts(container), [], "no line names the digit");
   }));
 
@@ -2062,11 +2133,11 @@ test("a rejected answer shows the Ask's refusal words, never the server's text, 
   withApp(t.signal, { rows: [answerableRow] }, async (container, fake) => {
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
     fake.emit(fake.callsTo(paneWatchPath)[0], { transcript: "t1", seq: "1", reset: true, items: [] });
-    fake.failNext.add(sendKeysPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("2");
     await until(t.signal, () => askNote(container) === askRefusedText, "the Ask's refusal");
     await settle();
-    assert.equal(fake.callsTo(sendKeysPath).length, 1, "the answer was not retried");
+    assert.equal(keysSent(fake).length, 1, "the answer was not retried");
     assert.equal(container.textContent?.includes("queue unreachable"), false, "the server's text is not shown");
   }));
 
@@ -2075,12 +2146,12 @@ test("1 2 and 3 do nothing while the filter or a composer has focus", (t) =>
     await press("/");
     await press("2");
     await settle();
-    assert.equal(fake.callsTo(sendKeysPath).length, 0, "a digit in the filter answers nothing");
+    assert.equal(keysSent(fake).length, 0, "a digit in the filter answers nothing");
     await press("Escape");
     await press("i");
     await pressIn(composer(container), "2");
     await settle();
-    assert.equal(fake.callsTo(sendKeysPath).length, 0, "a digit in the reply box answers nothing");
+    assert.equal(keysSent(fake).length, 0, "a digit in the reply box answers nothing");
   }));
 
 test("1 on the list answers the cursor's session row and selects no epic option", (t) =>
@@ -2102,9 +2173,9 @@ test("1 on the list answers the cursor's session row and selects no epic option"
     });
     await until(t.signal, () => readerText(container).includes("the streamed question"), "the streamed question");
     await press("1");
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "Yes" });
-    assert.equal(fake.callsTo(answerEpicPath).length, 0, "no epic answer is sent");
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "Yes" });
+    assert.equal(epicAnswers(fake).length, 0, "no epic answer is sent");
     assert.equal(optionCards(container).length, 0, "no epic option is drawn to select");
   }));
 
@@ -2193,8 +2264,8 @@ test("a waiting pane row draws no option chips, and 2 still sends keys [\"2\"] t
   withApp(t.signal, { rows: [fourOptionRow] }, async (container, fake) => {
     assert.deepEqual(chipTexts(container, "f"), [], "the row draws no option chips");
     await press("2");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "f", host: "box", keys: ["2"], expectQuestion: "qh-f" });
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
+    assert.deepEqual(keysSent(fake)[0], { pane: "f", host: "box", keys: ["2"], expectQuestion: "qh-f" });
   }));
 
 test("a pane permission question draws no option chips on its row", (t) =>
@@ -2205,7 +2276,7 @@ test("a pane permission question draws no option chips on its row", (t) =>
 test("a landed pane answer leaves no line on its row, since the conversation holds the answer", (t) =>
   withApp(t.signal, { rows: [fourOptionRow] }, async (container, fake) => {
     await press("2");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
     await settle();
     assert.equal(answerLine(container, "f"), null, "no line names the choice");
     assert.deepEqual(chipTexts(container, "f"), [], "the row draws no chips");
@@ -2215,7 +2286,7 @@ test("a failed answer shows the Ask's refusal words and leaves the row with no c
   withApp(t.signal, { rows: [fourOptionRow] }, async (container, fake) => {
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
     fake.emit(fake.callsTo(paneWatchPath)[0], { transcript: "t1", seq: "1", reset: true, items: [] });
-    fake.failNext.add(sendKeysPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("2");
     await until(t.signal, () => askNote(container) === askRefusedText, "the Ask's refusal");
     await settle();
@@ -2227,8 +2298,8 @@ test("a waiting session row's held permission request answers deny by its reques
   withApp(t.signal, { rows: [waitingSession] }, async (container, fake) => {
     await openPermissionRequest(t.signal, container, fake);
     await press("2");
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "deny" });
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "deny" });
     await settle();
     assert.deepEqual(chipTexts(container, "s1"), [], "the row draws no chips");
     assert.equal(answerLine(container, "s1"), null, "the row draws no answer line");
@@ -2238,7 +2309,7 @@ test("a session row that turns working after an answer draws no chips and no ans
   withApp(t.signal, { rows: [waitingSession] }, async (container, fake) => {
     await openPermissionRequest(t.signal, container, fake);
     await press("2");
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
     await mount(container, { rows: [workingSession], now, clients: fake.clients, seen: fake.seen });
     assert.equal(answerLine(container, "s1"), null, "no answer line");
     assert.deepEqual(chipTexts(container, "s1"), [], "a working row shows no chips");
@@ -2247,7 +2318,7 @@ test("a session row that turns working after an answer draws no chips and no ans
 test("a row that waits on another question after an answer draws no chips for it and no answer line", (t) =>
   withApp(t.signal, { rows: [fourOptionRow] }, async (container, fake) => {
     await press("2");
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
     const nextQuestion = JSON.stringify({
       questions: [{ question: "Next?", options: [{ label: "Yes", description: "" }] }],
     });
@@ -2466,8 +2537,8 @@ test("the pinned column's draft survives the cursor's moves, and Enter sends it 
       pinnedComposer(container).focus();
     });
     await pressIn(pinnedComposer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the send");
+    assert.deepEqual(sentTextIn(fake.inbox.messages[0]), { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => pinnedComposer(container).value === "", "the sent draft cleared");
     assert.equal(fake.callsTo(markPanePath).length, 0, "the send writes no seen for the cursor's row");
   }));
@@ -2538,7 +2609,7 @@ test("a failed send in the pinned column keeps its prompt id through a close and
   withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container, fake) => {
     await press("j");
     assert.equal(cursorKey(container), "s1");
-    fake.failNext.add(sayPath);
+    fake.inbox.refuseNext(new ConnectError("queue unreachable", Code.Unavailable));
     await press("|");
     assert.ok(pinnedColumn(container), "the pinned column is shown");
     await act(() => {
@@ -2546,7 +2617,7 @@ test("a failed send in the pinned column keeps its prompt id through a close and
     });
     await typeInto(pinnedComposer(container), "keep going");
     await pressIn(pinnedComposer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 1, "the failed say");
+    await until(t.signal, () => fake.inbox.messages.length === 1, "the failed say");
     await until(t.signal, () => pinnedColumn(container)?.querySelector('.dock .inote') !== null, "the failed send's line");
     await act(() => {
       pinnedComposer(container).blur();
@@ -2555,10 +2626,10 @@ test("a failed send in the pinned column keeps its prompt id through a close and
     await press("|");
     assert.equal(pinnedComposer(container).value, "keep going", "the draft survived the close");
     await pressIn(pinnedComposer(container), "Enter");
-    await until(t.signal, () => fake.callsTo(sayPath).length === 2, "the second say");
-    const [first, second] = fake.callsTo(sayPath);
-    assert.equal(second.body.text, "keep going");
-    assert.equal(second.body.promptId, first.body.promptId, "the retry reused the prompt id");
+    await until(t.signal, () => fake.inbox.messages.length === 2, "the second say");
+    const [first, second] = fake.inbox.messages.map(sayIn);
+    assert.equal(second.text, "keep going");
+    assert.equal(second.promptId, first.promptId, "the retry reused the prompt id");
   }));
 
 const askRow = row({
@@ -2600,8 +2671,8 @@ test("a waiting pane row shows its question's text, never its raw JSON, and a bu
     await act(() => {
       options[1].click();
     });
-    await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-2" });
+    await until(t.signal, () => keysSent(fake).length === 1, "the answer");
+    assert.deepEqual(keysSent(fake)[0], { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-2" });
   }));
 
 test("a session row's reader draws the question its stream holds, and a button click answers by request id", (t) =>
@@ -2621,8 +2692,8 @@ test("a session row's reader draws the question its stream holds, and a button c
     await act(() => {
       options[0].click();
     });
-    await until(t.signal, () => fake.callsTo(answerPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(answerPath)[0].body, { id: "s1", requestId: "req-7", answer: "Yes" });
+    await until(t.signal, () => answersSent(fake).length === 1, "the answer");
+    assert.deepEqual(answersSent(fake)[0], { id: "s1", requestId: "req-7", answer: "Yes" });
   }));
 
 test("a click on the compaction rule shows its summary, and a second click hides it, as o does", (t) =>
@@ -4537,8 +4608,8 @@ test("Confirm sends Epics.Answer with the epic, a fresh decision id, the questio
     await press("j");
     await clickCard(container, 0);
     await clickConfirm(container);
-    await until(t.signal, () => fake.callsTo(answerEpicPath).length === 1, "the Answer call");
-    const body = fake.callsTo(answerEpicPath)[0].body;
+    await until(t.signal, () => epicAnswers(fake).length === 1, "the Answer call");
+    const body = epicAnswers(fake)[0];
     assert.equal(body.epicId, widgetsFirst);
     assert.equal(body.question, "Q1");
     assert.equal(body.choice, "postgres");
@@ -4555,8 +4626,8 @@ test("Something else sends Epics.Answer with the choice other and the typed text
     assert.ok(box, "Something else shows its text box");
     await typeInto(box, "  use a file  ");
     await clickConfirm(container);
-    await until(t.signal, () => fake.callsTo(answerEpicPath).length === 1, "the Answer call");
-    const body = fake.callsTo(answerEpicPath)[0].body;
+    await until(t.signal, () => epicAnswers(fake).length === 1, "the Answer call");
+    const body = epicAnswers(fake)[0];
     assert.equal(body.question, "Q1");
     assert.equal(body.choice, "other");
     assert.equal(body.text, "use a file", "the typed text is sent trimmed");
@@ -4569,9 +4640,9 @@ test("a number key on the epic page selects its card, and confirm sends that cho
     await press("1");
     assert.equal(selectedCard(container), 0);
     await clickConfirm(container);
-    await until(t.signal, () => fake.callsTo(answerEpicPath).length === 1, "the Answer call");
-    assert.equal(fake.callsTo(answerEpicPath)[0].body.choice, "postgres");
-    assert.equal(fake.callsTo(answerEpicPath)[0].body.text, "Use PostgreSQL for the store.");
+    await until(t.signal, () => epicAnswers(fake).length === 1, "the Answer call");
+    assert.equal(epicAnswers(fake)[0].choice, "postgres");
+    assert.equal(epicAnswers(fake)[0].text, "Use PostgreSQL for the store.");
   }));
 
 test("a refused answer shows the server's message under the question's cards", (t) =>

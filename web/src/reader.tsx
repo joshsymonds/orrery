@@ -145,8 +145,9 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // A background task the conversation's state holds draws no row: while it runs it is a line above the composer, and once it
 // ends it is the line the conversation holds where it ended (round 8, D1, section 4). A caller event the conversation holds
 // pending is not drawn: it draws as its card once its prompt arrives. After the items and live text the sending entries
-// draw, each as a YOU block marked sending in a row of its own. They are not
-// items: they keep no key and no place in the scroll place, and a reader at its bottom keeps it as a new row arrives.
+// draw, each in a row of its own: a YOU block marked sending until its delivered receipt arrives, then a YOU block as
+// any row of the owner's. They are not items: they keep no key and no place in the scroll place, and a reader at its
+// bottom keeps it as a new row arrives.
 // A reader with nothing to draw says that nothing has been said yet, and then asks for something below, or says its
 // hint in place of that, in place of its rows.
 export function Reader({
@@ -351,10 +352,10 @@ export function Reader({
     return () => window.removeEventListener("scroll", followWindow);
   }, [onNewest]);
   const sendingRows = sending.map((entry) => (
-    <div key={entry.promptId} class="t owner-turn sending-row">
+    <div key={entry.promptId} class={entry.delivered ? "t owner-turn" : "t owner-turn sending-row"}>
       <span class="gut" />
       <div class="body">
-        <YouBlock text={entry.text} sending />
+        <YouBlock text={entry.text} sending={!entry.delivered} />
       </div>
     </div>
   ));

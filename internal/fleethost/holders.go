@@ -198,6 +198,8 @@ func holderErr(host *Host, op string, res *fleetv1.Result) error {
 		return opErr(host, op, fmt.Errorf("%s: %w", detail, holder.ErrUnattachable))
 	case fleetv1.ResultCode_RESULT_CODE_NO_ANSWER:
 		return opErr(host, op, fmt.Errorf("%s: %w: %w", detail, holder.ErrUnattachable, holder.ErrNoAnswer))
+	case fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE:
+		return opErr(host, op, fmt.Errorf("%s: %w", detail, holder.ErrUnattachable))
 	case fleetv1.ResultCode_RESULT_CODE_UNSPECIFIED, fleetv1.ResultCode_RESULT_CODE_FAILED,
 		fleetv1.ResultCode_RESULT_CODE_INTERRUPTED, fleetv1.ResultCode_RESULT_CODE_CANCELED:
 		return opErr(host, op, errors.New(detail))

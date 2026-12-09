@@ -3,7 +3,6 @@ package server
 import (
 	"testing"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -44,27 +43,5 @@ func TestEpicsHistoryDecisionByCarriesBySession(t *testing.T) {
 		if !proto.Equal(decisions[i], want[i]) {
 			t.Errorf("decision entry %d = %v, want %v", i, decisions[i], want[i])
 		}
-	}
-}
-
-func TestEpicsAnswerDecisionByCarriesEngineReply(t *testing.T) {
-	t.Parallel()
-	fake := &epicCommandsFake{decision: &enginev1.EpicDecision{
-		Seq: 4, Id: "A1", Text: "Ship it.", Time: 1_700_000_000, Question: "Q1",
-		By: "conversation", Session: "synthetic-session",
-	}}
-	client := epicCommandServe(t, fake)
-	reply, err := client.Answer(t.Context(), connect.NewRequest(&orreryv1.EpicsAnswerRequest{
-		EpicId: syntheticEpicID, Id: "A1", Text: "Ship it.", Question: "Q1",
-	}))
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	want := &orreryv1.EpicDecision{
-		Seq: 4, Id: "A1", Text: "Ship it.", Time: 1_700_000_000, Question: "Q1",
-		By: "conversation", Session: "synthetic-session",
-	}
-	if !proto.Equal(reply.Msg.GetDecision(), want) {
-		t.Fatalf("Answer decision = %v, want %v", reply.Msg.GetDecision(), want)
 	}
 }

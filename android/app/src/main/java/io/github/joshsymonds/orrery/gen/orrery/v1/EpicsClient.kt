@@ -138,21 +138,6 @@ public class EpicsClient(
 
 
   /**
-   *  Answer records the owner's answer on the named orreryd epic, tied to the question it names or as a note.
-   */
-  override suspend fun answer(request: EpicsAnswerRequest, headers: Headers): ResponseMessage<EpicsAnswerResponse> = client.unary(
-    request,
-    headers,
-    MethodSpec(
-    "orrery.v1.Epics/Answer",
-      io.github.joshsymonds.orrery.gen.orrery.v1.EpicsAnswerRequest::class,
-      io.github.joshsymonds.orrery.gen.orrery.v1.EpicsAnswerResponse::class,
-      StreamType.UNARY,
-    ),
-  )
-
-
-  /**
    *  Seen records that the owner saw the named orreryd epic, so its seen mark is the time of this call.
    */
   override suspend fun seen(request: EpicsSeenRequest, headers: Headers): ResponseMessage<EpicsSeenResponse> = client.unary(

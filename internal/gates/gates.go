@@ -78,6 +78,9 @@ const (
 	// sectionRunCost is the top-level table of a project file, which sets the run-cost floors, that internal/enginehost
 	// reads.
 	sectionRunCost = "run_cost"
+	// sectionBlueprints is the top-level table of a project file, which declares each artifact kind's capture command.
+	// Its keys are checked here, and ParseBlueprints reads it.
+	sectionBlueprints = "blueprints"
 	// keyAgent is the gate key that names the agent an agent gate runs.
 	keyAgent = "agent"
 	// keyNeeds is the gate key that names the pool members a gate takes.
@@ -129,7 +132,8 @@ func ParseFile(path string, data []byte) ([]Gate, error) {
 // ParseProject reads a project file. path names the file in errors; data is its contents. The [gates] table may be
 // absent. The pools table and every key under it are left to internal/pools, the release and migrations tables and
 // every key under them to internal/enginehost, which reads them, the reports tables to internal/testreport, and the
-// run_cost table and every key under it to internal/enginehost too. The gates come back sorted by name.
+// run_cost table and every key under it to internal/enginehost too, and the blueprints table to ParseBlueprints, whose
+// keys are checked here. The gates come back sorted by name.
 func ParseProject(path string, data []byte) ([]Gate, error) {
 	md, doc, err := decode(path, data, true)
 	if err != nil {
@@ -139,23 +143,36 @@ func ParseProject(path string, data []byte) ([]Gate, error) {
 }
 
 // decode reads the file and refuses any key it does not define. project admits the pools, reviewers, release,
-// migrations, reports and run_cost tables of a project file.
+// migrations, reports, run_cost and blueprints tables of a project file.
 func decode(path string, data []byte, project bool) (toml.MetaData, gateDocument, error) {
 	var doc gateDocument
 	md, err := toml.Decode(string(data), &doc)
 	if err != nil {
 		return toml.MetaData{}, gateDocument{}, fmt.Errorf("%s: %w", path, err)
 	}
-	if err = checkKeys(md, project); err != nil {
+	if err = checkFile(md, project); err != nil {
 		return toml.MetaData{}, gateDocument{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return md, doc, nil
 }
 
+// checkFile refuses a file's keys the format does not define (checkKeys) and, in project mode, a kind or key under the
+// blueprints table that it does not define (checkBlueprintKeys).
+func checkFile(md toml.MetaData, project bool) error {
+	if err := checkKeys(md, project); err != nil {
+		return err
+	}
+	if !project {
+		return nil
+	}
+	return checkBlueprintKeys(md)
+}
+
 // checkKeys refuses any key the format does not define. Keys match exactly, so ARGV is refused rather than read as
 // argv. The keys of a needs table are pool names, checked with the needs. In project mode the pools, reviewers,
-// release, migrations, reports and run_cost tables and every key under them pass here, since internal/pools,
-// internal/reviewers, internal/enginehost and internal/testreport read them; a gates file refuses them.
+// release, migrations, reports, run_cost and blueprints tables and every key under them pass here, since
+// internal/pools, internal/reviewers, internal/enginehost, internal/testreport and ParseBlueprints read them; a gates
+// file refuses them. The kinds and keys under blueprints are checked by checkBlueprintKeys.
 func checkKeys(md toml.MetaData, project bool) error {
 	for _, key := range md.Keys() {
 		switch {
@@ -167,7 +184,10 @@ func checkKeys(md toml.MetaData, project bool) error {
 		case len(key) == 3 && key[0] == sectionGates && slices.Contains(definedKeys(), key[2]):
 		case len(key) == 4 && key[0] == sectionGates && key[2] == keyNeeds:
 		case project && slices.Contains(
-			[]string{sectionPools, sectionReviewers, sectionRelease, sectionMigrations, sectionReports, sectionRunCost},
+			[]string{
+				sectionPools, sectionReviewers, sectionRelease, sectionMigrations, sectionReports, sectionRunCost,
+				sectionBlueprints,
+			},
 			key[0],
 		):
 		default:

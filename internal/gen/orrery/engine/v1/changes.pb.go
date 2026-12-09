@@ -7,6 +7,7 @@
 package enginev1
 
 import (
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -67,7 +68,11 @@ type ChangesWatchResponse struct {
 	Seq int64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	// The sessions whose events, unfinished text or owed state changed (caller events, put-off marks, prompt states,
 	// called steps and created epics), sorted and distinct. Empty in the opened message.
-	Sessions      []string `protobuf:"bytes,3,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	Sessions []string `protobuf:"bytes,3,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	// The epics whose field events changed, one entry for each epic, sorted by epic. Empty in the opened message.
+	EpicChanges []*EpicChange `protobuf:"bytes,4,rep,name=epic_changes,json=epicChanges,proto3" json:"epic_changes,omitempty"`
+	// The designs whose field events changed, one entry for each design, sorted by design. Empty in the opened message.
+	DesignChanges []*DesignChange `protobuf:"bytes,5,rep,name=design_changes,json=designChanges,proto3" json:"design_changes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -123,16 +128,149 @@ func (x *ChangesWatchResponse) GetSessions() []string {
 	return nil
 }
 
+func (x *ChangesWatchResponse) GetEpicChanges() []*EpicChange {
+	if x != nil {
+		return x.EpicChanges
+	}
+	return nil
+}
+
+func (x *ChangesWatchResponse) GetDesignChanges() []*DesignChange {
+	if x != nil {
+		return x.DesignChanges
+	}
+	return nil
+}
+
+// EpicChange carries the field events of one epic that changed since the last message the subscriber took.
+type EpicChange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The epic whose field events changed, by id.
+	Epic string `protobuf:"bytes,1,opt,name=epic,proto3" json:"epic,omitempty"`
+	// The field events of the epic, in the order the field saw them.
+	Events        []*v1.FieldEvent `protobuf:"bytes,2,rep,name=events,proto3" json:"events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EpicChange) Reset() {
+	*x = EpicChange{}
+	mi := &file_orrery_engine_v1_changes_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EpicChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EpicChange) ProtoMessage() {}
+
+func (x *EpicChange) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_changes_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EpicChange.ProtoReflect.Descriptor instead.
+func (*EpicChange) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_changes_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *EpicChange) GetEpic() string {
+	if x != nil {
+		return x.Epic
+	}
+	return ""
+}
+
+func (x *EpicChange) GetEvents() []*v1.FieldEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+// DesignChange carries the field events of one design that changed since the last message the subscriber took.
+type DesignChange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The design whose field events changed, by id.
+	Design string `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
+	// The field events of the design, in the order the field saw them.
+	Events        []*v1.FieldEvent `protobuf:"bytes,2,rep,name=events,proto3" json:"events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignChange) Reset() {
+	*x = DesignChange{}
+	mi := &file_orrery_engine_v1_changes_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignChange) ProtoMessage() {}
+
+func (x *DesignChange) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_changes_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignChange.ProtoReflect.Descriptor instead.
+func (*DesignChange) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_changes_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DesignChange) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *DesignChange) GetEvents() []*v1.FieldEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
 var File_orrery_engine_v1_changes_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_changes_proto_rawDesc = "" +
 	"\n" +
-	"\x1eorrery/engine/v1/changes.proto\x12\x10orrery.engine.v1\"\x15\n" +
-	"\x13ChangesWatchRequest\"\\\n" +
+	"\x1eorrery/engine/v1/changes.proto\x12\x10orrery.engine.v1\x1a\x1aorrery/v1/fieldevent.proto\"\x15\n" +
+	"\x13ChangesWatchRequest\"\xe4\x01\n" +
 	"\x14ChangesWatchResponse\x12\x16\n" +
 	"\x06opened\x18\x01 \x01(\bR\x06opened\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x03R\x03seq\x12\x1a\n" +
-	"\bsessions\x18\x03 \x03(\tR\bsessions2c\n" +
+	"\bsessions\x18\x03 \x03(\tR\bsessions\x12?\n" +
+	"\fepic_changes\x18\x04 \x03(\v2\x1c.orrery.engine.v1.EpicChangeR\vepicChanges\x12E\n" +
+	"\x0edesign_changes\x18\x05 \x03(\v2\x1e.orrery.engine.v1.DesignChangeR\rdesignChanges\"O\n" +
+	"\n" +
+	"EpicChange\x12\x12\n" +
+	"\x04epic\x18\x01 \x01(\tR\x04epic\x12-\n" +
+	"\x06events\x18\x02 \x03(\v2\x15.orrery.v1.FieldEventR\x06events\"U\n" +
+	"\fDesignChange\x12\x16\n" +
+	"\x06design\x18\x01 \x01(\tR\x06design\x12-\n" +
+	"\x06events\x18\x02 \x03(\v2\x15.orrery.v1.FieldEventR\x06events2c\n" +
 	"\aChanges\x12X\n" +
 	"\x05Watch\x12%.orrery.engine.v1.ChangesWatchRequest\x1a&.orrery.engine.v1.ChangesWatchResponse0\x01B\xcc\x01\n" +
 	"\x14com.orrery.engine.v1B\fChangesProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
@@ -149,19 +287,26 @@ func file_orrery_engine_v1_changes_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_changes_proto_rawDescData
 }
 
-var file_orrery_engine_v1_changes_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_orrery_engine_v1_changes_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_orrery_engine_v1_changes_proto_goTypes = []any{
 	(*ChangesWatchRequest)(nil),  // 0: orrery.engine.v1.ChangesWatchRequest
 	(*ChangesWatchResponse)(nil), // 1: orrery.engine.v1.ChangesWatchResponse
+	(*EpicChange)(nil),           // 2: orrery.engine.v1.EpicChange
+	(*DesignChange)(nil),         // 3: orrery.engine.v1.DesignChange
+	(*v1.FieldEvent)(nil),        // 4: orrery.v1.FieldEvent
 }
 var file_orrery_engine_v1_changes_proto_depIdxs = []int32{
-	0, // 0: orrery.engine.v1.Changes.Watch:input_type -> orrery.engine.v1.ChangesWatchRequest
-	1, // 1: orrery.engine.v1.Changes.Watch:output_type -> orrery.engine.v1.ChangesWatchResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	2, // 0: orrery.engine.v1.ChangesWatchResponse.epic_changes:type_name -> orrery.engine.v1.EpicChange
+	3, // 1: orrery.engine.v1.ChangesWatchResponse.design_changes:type_name -> orrery.engine.v1.DesignChange
+	4, // 2: orrery.engine.v1.EpicChange.events:type_name -> orrery.v1.FieldEvent
+	4, // 3: orrery.engine.v1.DesignChange.events:type_name -> orrery.v1.FieldEvent
+	0, // 4: orrery.engine.v1.Changes.Watch:input_type -> orrery.engine.v1.ChangesWatchRequest
+	1, // 5: orrery.engine.v1.Changes.Watch:output_type -> orrery.engine.v1.ChangesWatchResponse
+	5, // [5:6] is the sub-list for method output_type
+	4, // [4:5] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_changes_proto_init() }
@@ -175,7 +320,7 @@ func file_orrery_engine_v1_changes_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_changes_proto_rawDesc), len(file_orrery_engine_v1_changes_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

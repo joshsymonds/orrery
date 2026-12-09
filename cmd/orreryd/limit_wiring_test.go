@@ -115,8 +115,7 @@ func startLimitHost(
 	}
 	opts.fleet = controllerNodeFleet(t, st, limitWiringHost, opts, getenv)
 	host, err := startSessions(
-		t.Context(), opts, limitWiringHost, st, router, nil, slog.New(slog.DiscardHandler), getenv,
-	)
+		t.Context(), opts, limitWiringHost, st, router, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

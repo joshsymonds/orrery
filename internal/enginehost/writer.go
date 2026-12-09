@@ -1,5 +1,5 @@
 // Package enginehost runs headless engine sessions for orreryd. Manager starts, resumes, answers and stops them, and
-// Serve answers the engine, steps, epics, pools, evidence and notices RPCs that drive them. Writer is the one goroutine
+// Serve answers the engine, steps, epics, pools and evidence RPCs that drive them. Writer is the one goroutine
 // that stores the engine ops every session queues on it.
 package enginehost
 
@@ -378,8 +378,9 @@ func (w *Writer) coalesceLocked(id string, text store.EngineText) (*outcome, boo
 
 // coalesceConsumedLocked merges consumed into the queued EngineConsumed of the same session, and reports whether it
 // did. The merged op takes the later offset, and each optional field takes consumed's value when set. The search stops
-// at a queued EngineAdd or EngineLaunch of the session: EngineAdd creates the row the offset is written to, and
-// EngineLaunch resets the offset, so moving consumed back past either one would change what the store keeps.
+// at a queued EngineAdd, EngineLaunch or EngineUntrack of the session: EngineAdd creates the row the offset is written
+// to, and EngineLaunch and EngineUntrack reset the offset, so moving consumed back past any one of them would change what
+// the store keeps.
 func (w *Writer) coalesceConsumedLocked(id string, consumed store.EngineConsumed) (*outcome, bool) {
 	for i := len(w.queue) - 1; i >= 0; i-- {
 		queued := &w.queue[i]
@@ -387,7 +388,7 @@ func (w *Writer) coalesceConsumedLocked(id string, consumed store.EngineConsumed
 			continue
 		}
 		switch prev := queued.op.(type) {
-		case store.EngineAdd, store.EngineLaunch:
+		case store.EngineAdd, store.EngineLaunch, store.EngineUntrack:
 			return nil, false
 		case store.EngineConsumed:
 			prev.Consumed = consumed.Consumed
@@ -587,11 +588,11 @@ func opsOf(batch []entry) []store.EngineOp {
 	return ops
 }
 
-// countsAgainstLimit reports whether op counts against a session's limit. The unfinished-text ops and the consumed
-// offset do not.
+// countsAgainstLimit reports whether op counts against a session's limit. The unfinished-text ops, the consumed offset and
+// its untrack do not.
 func countsAgainstLimit(op store.EngineOp) bool {
 	switch op.(type) {
-	case store.EngineText, store.EngineTextDone, store.EngineTextClear, store.EngineConsumed:
+	case store.EngineText, store.EngineTextDone, store.EngineTextClear, store.EngineConsumed, store.EngineUntrack:
 		return false
 	default:
 		return true

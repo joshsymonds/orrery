@@ -342,6 +342,21 @@ message EvidenceItem {
 
   // The repository-relative test files a test item runs beside its capture; empty for an item that is not a test.
   repeated string tests = 8;
+
+  // The repository-relative paths the item reads at a pinned commit; empty for an item that names none.
+  repeated EvidenceSource sources = 9;
+
+  // Whether the item is read after the epic is released: only a test or capture item may be; false for every other.
+  bool after_release = 10;
+}
+
+// EvidenceSource is one repository-relative path an evidence item reads at a pinned commit.
+message EvidenceSource {
+  // The repository-relative path the evidence item reads.
+  string path = 1;
+
+  // The commit the path is read at.
+  string commit = 2;
 }
 
 // EvidenceArtifact is one file an evidence run kept, with the state it was kept in.
@@ -1206,6 +1221,10 @@ message StoredEpic {
   // The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
   // a step passed.
   string release_tag = 36;
+
+  // When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+  // closed as shipped when it had no landing. 0 until it has landed.
+  int64 landing = 37;
 }
 
 // EpicAction is one action taken on an epic's steering or controls, such as a move.

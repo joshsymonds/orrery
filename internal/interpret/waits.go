@@ -17,10 +17,10 @@ const (
 )
 
 // waitHolds reports whether an epic condition of a standing wait holds once the epic it names is in phase: the epic is
-// released, done, ended_with_gaps, or closed.
+// released, done, ended_with_gaps, verifying (its release has landed, so it counts as released), or closed.
 func waitHolds(phase string) bool {
 	switch phase {
-	case phaseReleased, phaseDone, phaseEndedWithGaps:
+	case phaseReleased, phaseDone, phaseEndedWithGaps, store.PhaseVerifying:
 		return true
 	}
 	return store.IsClosedPhase(phase)

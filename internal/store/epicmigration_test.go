@@ -37,6 +37,8 @@ func epicTableColumns() map[string][]string {
 			"host",
 			// release_tag, the tag the epic's release tag step names, is 00161_epics_notices_activity.sql.
 			"release_tag",
+			// number, colour_index, short_title, description, sigil and landing are 00209_magnum_columns.sql.
+			"number", "colour_index", "short_title", "description", "sigil", "landing",
 		},
 		// Each epic's revision, which 00072_epic_revisions_table.sql moves out of epics.
 		"epic_revisions": {"epic", "revision"},
@@ -165,6 +167,8 @@ func epicTableColumns() map[string][]string {
 			"escalated", "escalation_reason", "escalation_maker", "escalation_session", "escalation_told",
 			// Whether the question offers other, from 00167_epic_waits.sql.
 			"offers_other",
+			// difference, need_key and reversibility are 00209_magnum_columns.sql.
+			"difference", "need_key", "reversibility",
 		},
 		// The call each planner turn made on an open question a planner turn asked, from 00123_epic_question_calls.sql.
 		"epic_question_calls": {"epic", "question", "turn", "call", "reason"},
@@ -1294,6 +1298,13 @@ func TestPlannerControlsDefaultOnRowsStoredAtVersion16(t *testing.T) {
 			"",
 			"",
 			"",
+			// The backfill of 00209_magnum_columns.sql: the epic is 1 of its design of one, colour 0, and not shipped.
+			int64(1),
+			int64(0),
+			"",
+			"",
+			"",
+			int64(0),
 		},
 		"epic_turns":      {int64(0), int64(0), int64(0)},
 		"epic_decisions":  {int64(0), "", "", ""},

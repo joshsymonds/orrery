@@ -1,0 +1,237 @@
+import { create, toJson } from "@bufbuild/protobuf";
+import { Code, ConnectError, type Client } from "@connectrpc/connect";
+
+import type { DeviceStorage } from "./device";
+import {
+  ClientMessageSchema,
+  type ClientMessage,
+  Inbox,
+  type InboxSendResponse,
+  type InboxTakeResponse,
+  type MessageReceipt,
+  ReceiptState,
+} from "./gen/orrery/v1/inbox_pb";
+import type { SeenClock } from "./seen";
+
+// The local storage key the last device_seq the device took is kept under, beside its device id.
+export const seqStorageKey = "orrery.device.seq";
+
+// The bodies a client message carries: the oneof's cases that are set.
+export type OutboxBody = Exclude<ClientMessage["body"], { case: undefined }>;
+
+// The part of the inbox client the outbox uses.
+export type OutboxInbox = Pick<Client<typeof Inbox>, "send">;
+
+// The clock the outbox composes messages on: its now is in milliseconds, as Date.now's is.
+export type OutboxClock = Pick<SeenClock, "now">;
+
+// SendResult is what send resolves: the id the message was sent under, and the receipt Send answered.
+export interface SendResult {
+  id: string;
+  receipt: MessageReceipt;
+}
+
+// DeliverOptions names what deliver calls when its message is queued and then fails later, and the id the message is
+// sent under when the body carries one of its own, such as an epic answer's decision id.
+export interface DeliverOptions {
+  later?: (failure: ConnectError) => void;
+  id?: string;
+}
+
+// Outbox sends the page's messages through Inbox.Send and follows their receipts.
+export interface Outbox {
+  // send sends one message with body, under id when given. It resolves the id and the receipt Send answered.
+  send(body: OutboxBody, id?: string): Promise<SendResult>;
+  // settled resolves the first delivered or failed receipt of id.
+  settled(id: string): Promise<MessageReceipt>;
+  // deliver sends body and resolves on its delivered receipt, or rejects with the failure of its failed one.
+  deliver(body: OutboxBody, options?: DeliverOptions): Promise<MessageReceipt>;
+  // take settles the id of a receipt item the inbox takes, and tells each listener of the receipt.
+  take(item: InboxTakeResponse): void;
+  // listen calls listener with each receipt taken, until the returned stop is called.
+  listen(listener: (receipt: MessageReceipt) => void): () => void;
+}
+
+// sent is what the outbox keeps of an id it has sent.
+interface Sent {
+  // The device_seq the id was first sent with.
+  deviceSeq: bigint;
+  // The body the id was first sent with, as bodyKey names it.
+  body: string;
+  // Whether the id's Send call failed with no receipt, and no answer has come since.
+  unanswered: boolean;
+}
+
+// snakeCase names a Connect code as the server's receipts do: DeadlineExceeded is deadline_exceeded.
+function snakeCase(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+}
+
+// codeName is the name a receipt's code string gives code: its Connect name in snake case, such as failed_precondition.
+export function codeName(code: Code): string {
+  return snakeCase(Code[code]);
+}
+
+// codeNamed is the Code a receipt's code string names, or Unknown for a string that names none.
+export function codeNamed(name: string): Code {
+  for (const code of Object.values(Code)) {
+    if (typeof code === "number" && codeName(code) === name) {
+      return code;
+    }
+  }
+  return Code.Unknown;
+}
+
+// failureOf is the error a failed receipt rejects with: the receipt's reason as its raw message, and the Code its code
+// string names.
+export function failureOf(receipt: MessageReceipt): ConnectError {
+  return new ConnectError(receipt.reason, codeNamed(receipt.code));
+}
+
+// bodyKey names body by its JSON, so two bodies are equal when their keys are.
+function bodyKey(body: OutboxBody): string {
+  return JSON.stringify(toJson(ClientMessageSchema, create(ClientMessageSchema, { body })));
+}
+
+// createOutbox makes the outbox that sends through inbox. It keeps its device_seq in storage, which may be null where
+// the browser gives none, and composes its messages on clock.
+export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, clock: OutboxClock): Outbox {
+  // lastSeq is the last device_seq this outbox took. It keeps the counter rising when storage refuses a write or is
+  // absent.
+  let lastSeq = 0n;
+  const sent = new Map<string, Sent>();
+  // finals is the first delivered or failed receipt of each id taken or answered.
+  const finals = new Map<string, MessageReceipt>();
+  const waiting = new Map<string, ((receipt: MessageReceipt) => void)[]>();
+  const listeners = new Set<(receipt: MessageReceipt) => void>();
+
+  // counter is the last device_seq the device took: the one storage keeps, or the one this outbox took when that is
+  // later.
+  function counter(): bigint {
+    const kept = storage?.getItem(seqStorageKey) ?? "";
+    const stored = /^\d+$/.test(kept) ? BigInt(kept) : 0n;
+    return stored > lastSeq ? stored : lastSeq;
+  }
+
+  // takeSeq takes the seq after the counter, keeps it as the counter, and returns it.
+  function takeSeq(): bigint {
+    const next = counter() + 1n;
+    lastSeq = next;
+    try {
+      storage?.setItem(seqStorageKey, next.toString());
+    } catch {
+      // The browser refused the write, so the seq is kept for this load only, in lastSeq.
+    }
+    return next;
+  }
+
+  // settle keeps receipt as the final receipt of its id when it is delivered or failed, and the first one is kept, then
+  // resolves each waiter of the id.
+  function settle(receipt: MessageReceipt): void {
+    if (receipt.state !== ReceiptState.DELIVERED && receipt.state !== ReceiptState.FAILED) {
+      return;
+    }
+    if (finals.has(receipt.id)) {
+      return;
+    }
+    finals.set(receipt.id, receipt);
+    const resolvers = waiting.get(receipt.id) ?? [];
+    waiting.delete(receipt.id);
+    for (const resolve of resolvers) {
+      resolve(receipt);
+    }
+  }
+
+  // send sends body under id when given, and under the id of an unanswered earlier send of an equal body when there is
+  // one, and under a fresh id otherwise. A Send refused already_exists after the counter moved takes the next seq and
+  // sends again under the same id.
+  async function send(body: OutboxBody, id?: string): Promise<SendResult> {
+    const key = bodyKey(body);
+    let messageId: string | undefined = id;
+    if (messageId === undefined) {
+      const repeat = [...sent].find(([, record]) => record.unanswered && record.body === key);
+      messageId = repeat?.[0] ?? crypto.randomUUID();
+    }
+    let record = sent.get(messageId);
+    if (record === undefined) {
+      record = { deviceSeq: takeSeq(), body: key, unanswered: false };
+      sent.set(messageId, record);
+    }
+    let carried = record.deviceSeq;
+    for (;;) {
+      const composed = BigInt(Math.floor(clock.now() / 1000));
+      let answer: InboxSendResponse;
+      try {
+        answer = await inbox.send({
+          message: create(ClientMessageSchema, { id: messageId, deviceSeq: carried, composed, body }),
+        });
+      } catch (error) {
+        if (ConnectError.from(error).code === Code.AlreadyExists && counter() !== carried) {
+          carried = takeSeq();
+          continue;
+        }
+        record.unanswered = true;
+        throw error;
+      }
+      record.unanswered = false;
+      if (answer.receipt === undefined) {
+        throw new ConnectError("the Send answer carries no receipt", Code.Internal);
+      }
+      settle(answer.receipt);
+      return { id: messageId, receipt: answer.receipt };
+    }
+  }
+
+  function settled(id: string): Promise<MessageReceipt> {
+    const final = finals.get(id);
+    if (final !== undefined) {
+      return Promise.resolve(final);
+    }
+    return new Promise((resolve) => {
+      waiting.set(id, [...(waiting.get(id) ?? []), resolve]);
+    });
+  }
+
+  async function deliver(body: OutboxBody, options: DeliverOptions = {}): Promise<MessageReceipt> {
+    const { id, receipt } = await send(body, options.id);
+    if (receipt.state === ReceiptState.FAILED) {
+      throw failureOf(receipt);
+    }
+    if (receipt.state === ReceiptState.DELIVERED) {
+      return receipt;
+    }
+    if (receipt.queued) {
+      void settled(id).then((final) => {
+        if (final.state === ReceiptState.FAILED) {
+          options.later?.(failureOf(final));
+        }
+      });
+      return receipt;
+    }
+    const final = await settled(id);
+    if (final.state === ReceiptState.FAILED) {
+      throw failureOf(final);
+    }
+    return final;
+  }
+
+  function take(item: InboxTakeResponse): void {
+    if (item.item.case !== "receipt") {
+      return;
+    }
+    const receipt = item.item.value;
+    settle(receipt);
+    for (const listener of [...listeners]) {
+      listener(receipt);
+    }
+  }
+
+  function listen(listener: (receipt: MessageReceipt) => void): () => void {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+
+  return { send, settled, deliver, take, listen };
+}

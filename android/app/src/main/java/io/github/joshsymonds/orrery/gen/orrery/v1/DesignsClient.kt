@@ -47,37 +47,6 @@ public class DesignsClient(
 
 
   /**
-   *  Answer gives the owner's answer to a question of a design's stage. serve forwards each call to orreryd.
-   */
-  override suspend fun answer(request: DesignsAnswerRequest, headers: Headers): ResponseMessage<DesignsAnswerResponse> = client.unary(
-    request,
-    headers,
-    MethodSpec(
-    "orrery.v1.Designs/Answer",
-      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerRequest::class,
-      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerResponse::class,
-      StreamType.UNARY,
-    ),
-  )
-
-
-  /**
-   *  Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
-   *  and reaches the working conversation. serve forwards each call to orreryd.
-   */
-  override suspend fun say(request: DesignsSayRequest, headers: Headers): ResponseMessage<DesignsSayResponse> = client.unary(
-    request,
-    headers,
-    MethodSpec(
-    "orrery.v1.Designs/Say",
-      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayRequest::class,
-      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayResponse::class,
-      StreamType.UNARY,
-    ),
-  )
-
-
-  /**
    *  Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
    */
   override suspend fun `continue`(request: DesignsContinueRequest, headers: Headers): ResponseMessage<DesignsContinueResponse> = client.unary(
@@ -103,6 +72,21 @@ public class DesignsClient(
     "orrery.v1.Designs/Dispose",
       io.github.joshsymonds.orrery.gen.orrery.v1.DesignsDisposeRequest::class,
       io.github.joshsymonds.orrery.gen.orrery.v1.DesignsDisposeResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  Begin starts every part of a proposed design in one call, or none.
+   */
+  override suspend fun begin(request: DesignsBeginRequest, headers: Headers): ResponseMessage<DesignsBeginResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Designs/Begin",
+      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsBeginRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsBeginResponse::class,
       StreamType.UNARY,
     ),
   )

@@ -41,6 +41,10 @@ const (
 	UsageDirectoryTotalsProcedure = "/orrery.v1.Usage/DirectoryTotals"
 	// UsageEpicTotalsProcedure is the fully-qualified name of the Usage's EpicTotals RPC.
 	UsageEpicTotalsProcedure = "/orrery.v1.Usage/EpicTotals"
+	// UsageFieldTotalsProcedure is the fully-qualified name of the Usage's FieldTotals RPC.
+	UsageFieldTotalsProcedure = "/orrery.v1.Usage/FieldTotals"
+	// UsageModelTotalsProcedure is the fully-qualified name of the Usage's ModelTotals RPC.
+	UsageModelTotalsProcedure = "/orrery.v1.Usage/ModelTotals"
 	// UsageReadingsProcedure is the fully-qualified name of the Usage's Readings RPC.
 	UsageReadingsProcedure = "/orrery.v1.Usage/Readings"
 	// UsageSessionTotalsProcedure is the fully-qualified name of the Usage's SessionTotals RPC.
@@ -63,6 +67,12 @@ type UsageClient interface {
 	// EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
 	// marked shared.
 	EpicTotals(context.Context, *connect.Request[v1.UsageEpicTotalsRequest]) (*connect.Response[v1.UsageEpicTotalsResponse], error)
+	// FieldTotals returns, in one call, what each piece of a project has cost: each conversation, each epic and each
+	// design.
+	FieldTotals(context.Context, *connect.Request[v1.UsageFieldTotalsRequest]) (*connect.Response[v1.UsageFieldTotalsResponse], error)
+	// ModelTotals returns, for each model, session kind and step role of the finalized requests that started in the
+	// half-open span [from, to), the requests' count, tokens and costs.
+	ModelTotals(context.Context, *connect.Request[v1.UsageModelTotalsRequest]) (*connect.Response[v1.UsageModelTotalsResponse], error)
 	// Readings returns the usage limit readings, one for each account and claim.
 	Readings(context.Context, *connect.Request[v1.UsageReadingsRequest]) (*connect.Response[v1.UsageReadingsResponse], error)
 	// SessionTotals returns the requests and tokens one session made, totalled for each model and agent type.
@@ -106,6 +116,18 @@ func NewUsageClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(usageMethods.ByName("EpicTotals")),
 			connect.WithClientOptions(opts...),
 		),
+		fieldTotals: connect.NewClient[v1.UsageFieldTotalsRequest, v1.UsageFieldTotalsResponse](
+			httpClient,
+			baseURL+UsageFieldTotalsProcedure,
+			connect.WithSchema(usageMethods.ByName("FieldTotals")),
+			connect.WithClientOptions(opts...),
+		),
+		modelTotals: connect.NewClient[v1.UsageModelTotalsRequest, v1.UsageModelTotalsResponse](
+			httpClient,
+			baseURL+UsageModelTotalsProcedure,
+			connect.WithSchema(usageMethods.ByName("ModelTotals")),
+			connect.WithClientOptions(opts...),
+		),
 		readings: connect.NewClient[v1.UsageReadingsRequest, v1.UsageReadingsResponse](
 			httpClient,
 			baseURL+UsageReadingsProcedure,
@@ -133,6 +155,8 @@ type usageClient struct {
 	accountUse      *connect.Client[v1.UsageAccountUseRequest, v1.UsageAccountUseResponse]
 	directoryTotals *connect.Client[v1.UsageDirectoryTotalsRequest, v1.UsageDirectoryTotalsResponse]
 	epicTotals      *connect.Client[v1.UsageEpicTotalsRequest, v1.UsageEpicTotalsResponse]
+	fieldTotals     *connect.Client[v1.UsageFieldTotalsRequest, v1.UsageFieldTotalsResponse]
+	modelTotals     *connect.Client[v1.UsageModelTotalsRequest, v1.UsageModelTotalsResponse]
 	readings        *connect.Client[v1.UsageReadingsRequest, v1.UsageReadingsResponse]
 	sessionTotals   *connect.Client[v1.UsageSessionTotalsRequest, v1.UsageSessionTotalsResponse]
 	spend           *connect.Client[v1.UsageSpendRequest, v1.UsageSpendResponse]
@@ -156,6 +180,16 @@ func (c *usageClient) DirectoryTotals(ctx context.Context, req *connect.Request[
 // EpicTotals calls orrery.v1.Usage.EpicTotals.
 func (c *usageClient) EpicTotals(ctx context.Context, req *connect.Request[v1.UsageEpicTotalsRequest]) (*connect.Response[v1.UsageEpicTotalsResponse], error) {
 	return c.epicTotals.CallUnary(ctx, req)
+}
+
+// FieldTotals calls orrery.v1.Usage.FieldTotals.
+func (c *usageClient) FieldTotals(ctx context.Context, req *connect.Request[v1.UsageFieldTotalsRequest]) (*connect.Response[v1.UsageFieldTotalsResponse], error) {
+	return c.fieldTotals.CallUnary(ctx, req)
+}
+
+// ModelTotals calls orrery.v1.Usage.ModelTotals.
+func (c *usageClient) ModelTotals(ctx context.Context, req *connect.Request[v1.UsageModelTotalsRequest]) (*connect.Response[v1.UsageModelTotalsResponse], error) {
+	return c.modelTotals.CallUnary(ctx, req)
 }
 
 // Readings calls orrery.v1.Usage.Readings.
@@ -187,6 +221,12 @@ type UsageHandler interface {
 	// EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
 	// marked shared.
 	EpicTotals(context.Context, *connect.Request[v1.UsageEpicTotalsRequest]) (*connect.Response[v1.UsageEpicTotalsResponse], error)
+	// FieldTotals returns, in one call, what each piece of a project has cost: each conversation, each epic and each
+	// design.
+	FieldTotals(context.Context, *connect.Request[v1.UsageFieldTotalsRequest]) (*connect.Response[v1.UsageFieldTotalsResponse], error)
+	// ModelTotals returns, for each model, session kind and step role of the finalized requests that started in the
+	// half-open span [from, to), the requests' count, tokens and costs.
+	ModelTotals(context.Context, *connect.Request[v1.UsageModelTotalsRequest]) (*connect.Response[v1.UsageModelTotalsResponse], error)
 	// Readings returns the usage limit readings, one for each account and claim.
 	Readings(context.Context, *connect.Request[v1.UsageReadingsRequest]) (*connect.Response[v1.UsageReadingsResponse], error)
 	// SessionTotals returns the requests and tokens one session made, totalled for each model and agent type.
@@ -226,6 +266,18 @@ func NewUsageHandler(svc UsageHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(usageMethods.ByName("EpicTotals")),
 		connect.WithHandlerOptions(opts...),
 	)
+	usageFieldTotalsHandler := connect.NewUnaryHandler(
+		UsageFieldTotalsProcedure,
+		svc.FieldTotals,
+		connect.WithSchema(usageMethods.ByName("FieldTotals")),
+		connect.WithHandlerOptions(opts...),
+	)
+	usageModelTotalsHandler := connect.NewUnaryHandler(
+		UsageModelTotalsProcedure,
+		svc.ModelTotals,
+		connect.WithSchema(usageMethods.ByName("ModelTotals")),
+		connect.WithHandlerOptions(opts...),
+	)
 	usageReadingsHandler := connect.NewUnaryHandler(
 		UsageReadingsProcedure,
 		svc.Readings,
@@ -254,6 +306,10 @@ func NewUsageHandler(svc UsageHandler, opts ...connect.HandlerOption) (string, h
 			usageDirectoryTotalsHandler.ServeHTTP(w, r)
 		case UsageEpicTotalsProcedure:
 			usageEpicTotalsHandler.ServeHTTP(w, r)
+		case UsageFieldTotalsProcedure:
+			usageFieldTotalsHandler.ServeHTTP(w, r)
+		case UsageModelTotalsProcedure:
+			usageModelTotalsHandler.ServeHTTP(w, r)
 		case UsageReadingsProcedure:
 			usageReadingsHandler.ServeHTTP(w, r)
 		case UsageSessionTotalsProcedure:
@@ -283,6 +339,14 @@ func (UnimplementedUsageHandler) DirectoryTotals(context.Context, *connect.Reque
 
 func (UnimplementedUsageHandler) EpicTotals(context.Context, *connect.Request[v1.UsageEpicTotalsRequest]) (*connect.Response[v1.UsageEpicTotalsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Usage.EpicTotals is not implemented"))
+}
+
+func (UnimplementedUsageHandler) FieldTotals(context.Context, *connect.Request[v1.UsageFieldTotalsRequest]) (*connect.Response[v1.UsageFieldTotalsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Usage.FieldTotals is not implemented"))
+}
+
+func (UnimplementedUsageHandler) ModelTotals(context.Context, *connect.Request[v1.UsageModelTotalsRequest]) (*connect.Response[v1.UsageModelTotalsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Usage.ModelTotals is not implemented"))
 }
 
 func (UnimplementedUsageHandler) Readings(context.Context, *connect.Request[v1.UsageReadingsRequest]) (*connect.Response[v1.UsageReadingsResponse], error) {

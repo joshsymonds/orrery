@@ -191,28 +191,20 @@ type Config struct {
 	// timer that sends on its channel once, after a duration, and returns the timer's stop, or is nil for
 	// time.NewTimer.
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
-	// EventSendTimeout bounds each Events.Watch, Notices.Watch, Panes.WatchConversation and Sessions.WatchConversation
-	// send, or is zero for the default. A send that does not complete in time ends its stream, and no other.
+	// EventSendTimeout bounds each Events.Watch, Panes.WatchConversation and Sessions.WatchConversation send, or is zero
+	// for the default. A send that does not complete in time ends its stream, and no other.
 	EventSendTimeout time.Duration
 	// ConversationKeepalive is the time without a message after which Panes.WatchConversation and
 	// Sessions.WatchConversation send a keepalive, or zero for the default.
 	ConversationKeepalive time.Duration
-	// Shutdown ends every open Events.Watch, Notices.Watch, Panes.WatchConversation and Sessions.WatchConversation stream
-	// when it closes, or is nil to leave streams open.
+	// Shutdown ends every open Events.Watch, Panes.WatchConversation and Sessions.WatchConversation stream when it
+	// closes, or is nil to leave streams open.
 	Shutdown <-chan struct{}
 	// Engine forwards the Control API to orreryd's engine socket, or is nil, which answers unavailable.
 	Engine enginev1connect.EngineClient
 	// Pools forwards the Pools API to orreryd's engine Pools service, or is nil, which answers unavailable.
 	Pools enginev1connect.PoolsClient
-	// Notices forwards the Notices API to orreryd's engine Notices service, or is nil, which answers unavailable.
-	Notices enginev1connect.NoticesClient
-	// PaneSends is orreryd's PaneSends client, which records each text a Panes.SendText sends a pane before the text is
-	// typed, or is nil, which records nothing.
-	PaneSends enginev1connect.PaneSendsClient
-	// PaneSendErrs receives the line each failed record of a pane send writes, or is nil for os.Stderr. A failed record
-	// never stops the send.
-	PaneSendErrs io.Writer
-	// ControlTimeout bounds each forward to Engine, Pools and Notices, or is zero for the default.
+	// ControlTimeout bounds each forward to Engine and Pools, or is zero for the default.
 	ControlTimeout time.Duration
 	// Steps is orreryd's Steps client, which Control asks before it forwards a session command, or is nil, which
 	// forwards every session command as before.
@@ -220,13 +212,13 @@ type Config struct {
 	// EpicStore is orreryd's Epics client, which List and Get answer the epics of and Contracts.Get reads each accepted
 	// contract's work from, or nil for no epics.
 	EpicStore EpicStoreClient
-	// EpicCommands is orreryd's Epics client, which Pause, Resume, Stop, Retry and Answer forward the owner's commands
+	// EpicCommands is orreryd's Epics client, which Pause, Resume, Stop and Retry forward the owner's commands
 	// to, or nil, which answers unavailable.
 	EpicCommands enginev1connect.EpicsClient
 	// ContractCommands is orreryd's Contracts client, which Accept, SetAside and Reopen forward the owner's commands
 	// to, or nil, which answers unavailable.
 	ContractCommands enginev1connect.ContractsClient
-	// StageCommands is orreryd's Stage client, which Designs.Answer and Designs.Continue forward to and Contracts.Keep,
+	// StageCommands is orreryd's Stage client, which Designs.Continue forward to and Contracts.Keep,
 	// Strike and Shown forward to, or nil, which answers unavailable.
 	StageCommands enginev1connect.StageClient
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
@@ -303,14 +295,8 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle(stepsPath, stepsService)
 	poolsPath, pools := newPoolsHandler(cfg.Pools, cfg.ControlTimeout, cfg.HandlerOptions...)
 	mux.Handle(poolsPath, pools)
-	noticesPath := registerNotices(mux, cfg, sendTimeout)
-	paneSendErrs := cfg.PaneSendErrs
-	if paneSendErrs == nil {
-		paneSendErrs = os.Stderr
-	}
 	panesPath, panesService := newPanesRouter(
-		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, cfg.PaneSends, paneSendErrs, sendTimeout, cfg.Shutdown,
-		cfg.HandlerOptions...,
+		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
 	)
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(cfg.Web, hostName, cfg.Sessions, now, cfg.Hosts, cfg.HandlerOptions...)
@@ -323,13 +309,15 @@ func New(cfg Config) (http.Handler, error) {
 		cfg.Picker, tokens, cfg.Tmux, cfg.Fleet, cfg.Sessions, now, hostName, cfg.Hosts, cfg.HandlerOptions...,
 	)
 	mux.Handle(pickerPath, pickerService)
+	blueprintsPath := registerBlueprintsStubs(mux, cfg.HandlerOptions...)
+	projectsPath, fieldPath := registerMagnumStubs(mux, cfg.HandlerOptions...)
 	if cfg.Web != nil {
 		mux.Handle("/", newPageHandler(cfg.Web))
 	}
 	connectPaths := []string{
-		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, noticesPath, panesPath,
+		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, devicesPath, inboxPath,
+		routesPath, blueprintsPath, projectsPath, fieldPath, devicesPath, inboxPath,
 	}
 	guard := deviceGuard{devices: cfg.Devices, logger: deviceLogger(cfg.Logger)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -402,16 +390,6 @@ func registerAccountServices(mux *http.ServeMux, cfg Config, hostName string) (s
 	usagePath, usageService := newUsageHandler(cfg.Ledger, cfg.Sessions, cfg.HandlerOptions...)
 	mux.Handle(usagePath, usageService)
 	return accountsPath, pinsPath, routesPath, usagePath
-}
-
-// registerNotices mounts the Notices service on mux, forwarding to cfg.Notices with each Watch send bounded by
-// sendTimeout, and returns the path it routes.
-func registerNotices(mux *http.ServeMux, cfg Config, sendTimeout time.Duration) string {
-	path, handler := newNoticesHandler(
-		cfg.Notices, cfg.ControlTimeout, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
-	)
-	mux.Handle(path, handler)
-	return path
 }
 
 // newPageHandler returns the handler that answers GET and HEAD of a file of web, with "/" answering index.html.
@@ -1062,7 +1040,7 @@ func guardAdmits(r *http.Request, connectPaths []string) bool {
 }
 
 // cliClient is the HeaderClient value the orrery CLI sends with its calls to serve (internal/cli/events.go). A call
-// the CLI makes names no device, so the device check admits it on the Sessions, Events and Control services.
+// the CLI makes names no device, so the device check admits it on the Sessions, Events, Control and Usage services.
 const cliClient = "orrery events"
 
 // Messages of the device refusals. A client reads them to learn what to do: update the app, or register the device.
@@ -1123,7 +1101,9 @@ func deviceAdmitted(r *http.Request) bool {
 		return false
 	}
 	// The prefixes are the services a CLI call with cliClient may reach without a device.
-	for _, prefix := range []string{"/orrery.v1.Sessions/", "/orrery.v1.Events/", "/orrery.v1.Control/"} {
+	for _, prefix := range []string{
+		"/orrery.v1.Sessions/", "/orrery.v1.Events/", "/orrery.v1.Control/", "/orrery.v1.Usage/",
+	} {
 		if strings.HasPrefix(r.URL.Path, prefix) {
 			return true
 		}

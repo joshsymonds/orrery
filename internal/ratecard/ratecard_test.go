@@ -194,7 +194,9 @@ func TestGatewayListPriceCardLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadCard(claude.json): %v", err)
 	}
-	for _, model := range []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"} {
+	for _, model := range []string{
+		"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2", "claude-haiku-5-5",
+	} {
 		if _, ok := rates[model]; !ok {
 			t.Errorf("claude.json does not name %s", model)
 		}
@@ -205,5 +207,55 @@ func TestGatewayListPriceCardLoads(t *testing.T) {
 	twice := []byte(`[{"model":"claude-invented-1-1"},{"model":"claude-invented-1-1"}]`)
 	if _, err := loadCard(twice); err == nil {
 		t.Error("loadCard of a card naming one model twice: want an error, got nil")
+	}
+	unbounded := []byte(`[{"model":"claude-invented-1-1","longPrompt":{"overTokens":0}}]`)
+	if _, err := loadCard(unbounded); err == nil {
+		t.Error("loadCard of a long-prompt tier over 0 tokens: want an error, got nil")
+	}
+}
+
+// haikuUsage is a Claude Haiku 5.5 request whose prompt is input more than 90,000 tokens: 80,000 cache reads, and
+// 5,000 cache writes at each time to live. With input 10,000 its prompt is exactly 100,000 tokens.
+func haikuUsage(input int64) Usage {
+	return Usage{Input: input, Output: 2_000, CacheRead: 80_000, CacheWrite5m: 5_000, CacheWrite1h: 5_000}
+}
+
+// TestGatewayListPriceLongPromptTier prices Claude Haiku 5.5 on each side of its 100,000-token prompt threshold. The
+// rates are the published ones: up to 100,000 prompt tokens, $0.10 input, $0.50 output, $0.01 cache read, $0.125
+// 5-minute and $0.20 1-hour cache write; over it, $0.50, $2.50, $0.05, $0.625 and $1. The prompt counts cache reads and
+// writes, and a request over the threshold pays the long prices for every kind, its output too. The expected costs are
+// worked by hand from those rates.
+func TestGatewayListPriceLongPromptTier(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		usage  Usage
+		prompt int64
+		want   Cost
+	}{
+		{
+			// Input 10,000 at $0.10 is $0.001, output 2,000 at $0.50 is $0.001, cache read 80,000 at $0.01 is
+			// $0.0008, and cache writes 5,000 at $0.125 and 5,000 at $0.20 are $0.001625.
+			name: "a prompt of exactly 100,000 tokens", usage: haikuUsage(10_000), prompt: 100_000,
+			want: Cost{Input: 1_000_000, Output: 1_000_000, CacheRead: 800_000, CacheWrite: 1_625_000},
+		},
+		{
+			// Input 10,001 at $0.50 is $0.0050005, output 2,000 at $2.50 is $0.005, cache read 80,000 at $0.05 is
+			// $0.004, and cache writes 5,000 at $0.625 and 5,000 at $1 are $0.008125.
+			name: "a prompt of 100,001 tokens", usage: haikuUsage(10_001), prompt: 100_001,
+			want: Cost{Input: 5_000_500, Output: 5_000_000, CacheRead: 4_000_000, CacheWrite: 8_125_000},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.usage.Prompt(); got != c.prompt {
+				t.Errorf("Prompt() = %d, want %d", got, c.prompt)
+			}
+			cost, ok := Price("claude-haiku-5-5", c.usage)
+			if !ok {
+				t.Fatal("Price(claude-haiku-5-5): unknown, but the card names it")
+			}
+			if cost != c.want {
+				t.Errorf("Price(claude-haiku-5-5) = %+v, want %+v", cost, c.want)
+			}
+		})
 	}
 }

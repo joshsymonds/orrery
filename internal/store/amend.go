@@ -69,7 +69,7 @@ type Amendment struct {
 // EvidenceAmendment is one stored amendment of a Requirement's evidence item: the epic and its seq there, the Requirement,
 // its amender, the turn and 1-based position of the planner action that asked for it (0 for both otherwise), the item the
 // Requirement held when it was asked for and the item it asks for, the reason, the epic's base, and its state. RedRun is
-// the id of the red run of New at Base at RedAttempt, which an amendment that keeps the conclusion and kind never runs.
+// the id of the red run of New at Base at RedAttempt, which an amendment applied in its write never runs.
 // StoredBase is the stored base the green run GreenRun, and for a test item the reproduction check ReproCheck, run at,
 // at GreenAttempt; all three are empty while the amendment is checking, and for an amendment applied with no green run.
 // Refusal is why a refused amendment was refused. Settled is when it left checking, and zero while it is checking.
@@ -123,7 +123,8 @@ func AmendmentJudgeID(amendment EvidenceAmendment, judge int64) string {
 // returns it. Its amender is maker's, the owner, a conversation or orreryd (see makerAmender); a maker with any other By,
 // or none, is a RefusalError and writes nothing. An amend_evidence action makes the same write by the planner (see
 // CarryOutAction). An amendment that keeps the Requirement's conclusion and kind, changing only how it is shown, applies
-// in that write (see applyUnchanged). Any other amendment starts checking: the item does not change until the red run of
+// in that write, and so does one whose new item is marked read after release on an epic that has not landed (see
+// applyUnchanged). Any other amendment starts checking: the item does not change until the red run of
 // the new item at the epic's base is judged not to hold (see SettleAmendment). The write appends one amend action made by
 // maker at at. An unknown epic is ErrNoEpic. An amendment the store refuses is a RefusalError and writes nothing;
 // startAmendment gives the refusals.
@@ -226,9 +227,9 @@ func makerAmender(maker Maker) (string, error) {
 
 // startAmendment stores start as the next amendment of epic in the caller's write, checking, with the item the
 // Requirement holds as its old item, the epic's base as its base, and its red run named for attempt 0, and returns it. The
-// caller applies it when it changes neither the conclusion nor the kind (see applyUnchanged). A refusal is a RefusalError
-// and writes nothing: an epic in an ended phase, an epic with no base, a Requirement the epic does not hold, and the
-// refusals amendmentRefusal gives.
+// caller applies it when it changes neither the conclusion nor the kind, or its new item is read after release on an
+// epic that has not landed (see applyUnchanged). A refusal is a RefusalError and writes nothing: an epic in an ended
+// phase, an epic with no base, a Requirement the epic does not hold, and the refusals amendmentRefusal gives.
 func startAmendment(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, start amendStart, at time.Time,
 ) (EvidenceAmendment, error) {
@@ -247,7 +248,7 @@ func startAmendment(
 	if err != nil {
 		return EvidenceAmendment{}, err
 	}
-	refusal, err := amendmentRefusal(ctx, queries, epic, requirement, start)
+	refusal, err := amendmentRefusal(ctx, queries, epic, requirement, start, head)
 	if err != nil {
 		return EvidenceAmendment{}, err
 	}
@@ -292,15 +293,18 @@ func epicRequirement(ctx context.Context, queries *sqlcgen.Queries, epic, id str
 	return EpicRequirement{}, RefusalError(fmt.Sprintf("epic %s has no Requirement %q", epic, id))
 }
 
-// amendmentRefusal returns why start may not amend requirement of epic, or "" when it may: an item evidence.Check refuses, with each of its lines, an item the Requirement already holds,
-// whatever empty lists it gives as null or [], unless start is orreryd's recapture of it, an amendment by the planner or orreryd that changes the conclusion or the
-// kind, which only the owner and the conversation that steers the epic may change, a Requirement with an amendment that is
-// checking or capturing, and an amendment that keeps the conclusion and kind while evidence work of the epic is under way.
-// A planner or orreryd amendment that changed the kind could drop what the kind checks, such as the reproduction of a test
-// item. An amendment that keeps them applies in the write that stores it, so it is refused rather than deferred while that
-// work runs: its new item would leave the stored runs of the work stale.
+// amendmentRefusal returns why start may not amend requirement of epic, or "" when it may: an item evidence.Check
+// refuses, with each of its lines, an item the Requirement already holds, whatever empty lists it gives as null or [],
+// unless start is orreryd's recapture of it, an amendment by the planner or orreryd that changes the conclusion or the
+// kind, which only the owner and the conversation that steers the epic may change, a Requirement with an amendment that
+// is checking or capturing, and an amendment that keeps the conclusion and kind, or is read after release on an epic
+// that has not landed (afterReleaseUnlanded), while evidence work of the epic is under way. A planner or orreryd
+// amendment that changed the kind could drop what the kind checks, such as the reproduction of a test item. An
+// amendment that applies in the write that stores it is refused rather than deferred while that work runs: its new
+// item would leave the stored runs of the work stale.
 func amendmentRefusal(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, requirement EpicRequirement, start amendStart,
+	head sqlcgen.Epic,
 ) (string, error) {
 	id := requirement.ID
 	if lines := evidence.Check(start.Item); len(lines) > 0 {
@@ -327,7 +331,7 @@ func amendmentRefusal(
 	if open > 0 {
 		return fmt.Sprintf("%s has an amendment that is not settled yet", id), nil
 	}
-	if claimChanged(requirement.Item, start.Item) {
+	if claimChanged(requirement.Item, start.Item) && !afterReleaseUnlanded(start.Item, head) {
 		return "", nil
 	}
 	working, err := queries.CountWorkingEvidenceNodeRuns(ctx, epic)
@@ -335,8 +339,12 @@ func amendmentRefusal(
 		return "", fmt.Errorf("count working evidence runs of epic %s: %w", epic, err)
 	}
 	if working > 0 {
-		return fmt.Sprintf("%s keeps its conclusion and kind, so it applies at once, which waits for the evidence, "+
-			"integrate or sync run under way to end", id), nil
+		why := "keeps its conclusion and kind"
+		if claimChanged(requirement.Item, start.Item) {
+			why = "is read after release on an epic that has not landed"
+		}
+		return fmt.Sprintf("%s %s, so it applies at once, which waits for the evidence, "+
+			"integrate or sync run under way to end", id, why), nil
 	}
 	return "", nil
 }
@@ -355,17 +363,34 @@ func claimChanged(prior, item evidence.Item) bool {
 	return item.Conclusion != prior.Conclusion || item.Kind != prior.Kind
 }
 
-// applyUnchanged applies amendment, stored in the caller's write, when it keeps the conclusion and kind of the Requirement,
-// since such an amendment needs no red run at the base, and returns it as it then stands. An amendment that changes either
-// is returned checking, for its red run to settle it (see SettleAmendment).
+// afterReleaseUnlanded reports whether item, the new item of an amendment of an epic at head, is marked read after
+// release while the epic has not landed. Nothing reads such an item before release, so its amendment applies in the
+// write that stores it whatever it changes (see applyUnchanged): no red run at the base and no green run at the stored
+// base checks it.
+func afterReleaseUnlanded(item evidence.Item, head sqlcgen.Epic) bool {
+	return item.AfterRelease && head.Landing == 0
+}
+
+// applyUnchanged applies amendment, stored in the caller's write, when its new item is read after release on an epic
+// that has not landed (see afterReleaseUnlanded), or it keeps the conclusion and kind of the Requirement, since such an
+// amendment needs no red run at the base, and returns it as it then stands. An amendment that changes either and is not
+// read after release is returned checking, for its red run to settle it (see SettleAmendment).
 func applyUnchanged(
 	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, at time.Time,
 ) (EvidenceAmendment, error) {
-	if claimChanged(amendment.Prior, amendment.Item) {
+	head, err := epicHead(ctx, queries, amendment.Epic)
+	if err != nil {
+		return EvidenceAmendment{}, err
+	}
+	proof := unchangedProof
+	switch {
+	case afterReleaseUnlanded(amendment.Item, head):
+		proof = afterReleaseProof
+	case claimChanged(amendment.Prior, amendment.Item):
 		return amendment, nil
 	}
-	if err := applyAmendment(ctx, queries, amendment, unchangedProof, at); err != nil {
-		return EvidenceAmendment{}, err
+	if applyErr := applyAmendment(ctx, queries, amendment, proof, at); applyErr != nil {
+		return EvidenceAmendment{}, applyErr
 	}
 	return readAmendment(ctx, queries, amendment.Epic, amendment.Seq)
 }
@@ -373,6 +398,12 @@ func applyUnchanged(
 // unchangedProof is the account a decision gives of why an amendment that keeps the conclusion and kind applies with no
 // red run.
 const unchangedProof = " It keeps the conclusion and kind, so it needs no red run at the epic's base."
+
+// afterReleaseProof is the account a decision gives of why an amendment whose new item is read after release, on an
+// epic that has not landed, applies with no red run and no capture before release: the after-release check reads the
+// item.
+const afterReleaseProof = " It is read after release and its epic has not landed, so it needs no red run at the " +
+	"epic's base and no capture before release; the after-release check reads the new item."
 
 // startPlannedAmendment starts the amendment action asks for, an amend_evidence action, in one write, as AmendEvidence
 // starts one, by the planner, keeping the action's turn and position on it. The same write links the action to the park
@@ -676,13 +707,15 @@ func redRefusal(amendment EvidenceAmendment, run EvidenceRun) string {
 }
 
 // applyAmendment applies amendment in the caller's write, whose proof is the account its decision gives of why it may
-// apply: its red run passed, or it keeps the conclusion and kind (see applyUnchanged). It returns ErrAmendmentDeferred,
-// having written nothing, while an evidence, integrate or sync node run of the epic has a revision and is running (see
-// CountWorkingEvidenceNodeRuns). A release run captures nothing, so it holds nothing back, the one whose replan's plan
-// waits on the amendment among them. Otherwise the Requirement takes the new item, a decision records the amendment,
-// and a planner action that asked for it is marked taken. When the epic's stored base has moved past its base, the
-// amendment moves to capturing, with its green run and, for a test item, its reproduction named at the stored base.
-// Otherwise it is applied at once, and the next integrate captures the new item at its candidate.
+// apply: its red run passed, or it keeps the conclusion and kind, or it is read after release (see applyUnchanged). It
+// returns ErrAmendmentDeferred, having written nothing, while an evidence, integrate or sync node run of the epic has a
+// revision and is running (see CountWorkingEvidenceNodeRuns). A release run captures nothing, so it holds nothing back,
+// the one whose replan's plan waits on the amendment among them. Otherwise the Requirement takes the new item, a
+// decision records the amendment, and a planner action that asked for it is marked taken. When the epic's stored base
+// has moved past its base, the amendment moves to capturing, with its green run and, for a test item, its reproduction
+// named at the stored base. Otherwise it is applied at once, and the next integrate captures the new item at its
+// candidate. An item read after release on an epic that has not landed is applied at once whatever the stored base: no
+// integrate captures it before release, and the after-release check reads it.
 func applyAmendment(
 	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, proof string, at time.Time,
 ) error {
@@ -697,6 +730,7 @@ func applyAmendment(
 	if err != nil {
 		return err
 	}
+	afterRelease := afterReleaseUnlanded(amendment.Item, head)
 	amendedItem, err := encodeItem(amendment.Item)
 	if err != nil {
 		return fmt.Errorf("new item of amendment %d of epic %s: %w", amendment.Seq, amendment.Epic, err)
@@ -737,13 +771,17 @@ func applyAmendment(
 	if takeErr := takeAmendmentAction(ctx, queries, amendment, at); takeErr != nil {
 		return takeErr
 	}
-	if storedBase == amendment.Base {
+	if afterRelease || storedBase == amendment.Base {
+		outcome := "the next integrate captures the new item at its candidate"
+		if afterRelease {
+			outcome = "the after-release check reads the new item at the release"
+		}
 		if _, err = queries.ApplyEpicAmendment(ctx, sqlcgen.ApplyEpicAmendmentParams{
 			Settled: at.Unix(), Epic: amendment.Epic, Seq: amendment.Seq,
 		}); err != nil {
 			return fmt.Errorf("apply amendment %d of epic %s: %w", amendment.Seq, amendment.Epic, err)
 		}
-		return finishAmendment(ctx, queries, amendment, "the next integrate captures the new item at its candidate", at)
+		return finishAmendment(ctx, queries, amendment, outcome, at)
 	}
 	green, repro := amendmentGreenIDs(amendment, 0)
 	if _, err = queries.CaptureEpicAmendment(ctx, sqlcgen.CaptureEpicAmendmentParams{

@@ -9,6 +9,7 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
+import { accepting, clientsOver, FakeInbox, inboxSendPath } from "./fakeinbox";
 import {
   type Epic,
   EpicSchema,
@@ -198,8 +199,15 @@ async function withRail(
   const container = document.createElement("div");
   document.body.append(container);
   const probe: Probe = { followed: [], calls: [], waiting: [], reported: [] };
-  const clients = createClients(
+  // Each Inbox.Send the page makes is recorded among the probe's calls, as the path it is sent by.
+  const inbox = new FakeInbox(accepting, {
+    onSend: () => {
+      probe.calls.push(inboxSendPath);
+    },
+  });
+  const clients = clientsOver(
     createTransport({ baseUrl: "https://orrery.test", fetch: (input, init) => fakeFetch(probe, input, init) }),
+    inbox,
   );
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
@@ -450,7 +458,9 @@ test("SidePanel: a digit with an epic's question open in the panel answers nothi
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }));
     });
     assert.deepEqual(
-      probe.calls.filter((path) => path.endsWith("/SendKeys") || path.endsWith("/Answer")),
+      probe.calls.filter(
+        (path) => path === inboxSendPath || path.endsWith("/SendKeys") || path.endsWith("/Answer"),
+      ),
       [],
       "the steerer's waiting question is not answered by the panel's digit",
     );

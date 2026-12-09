@@ -3,12 +3,9 @@ package server_test
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,7 +13,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/conversation"
 	"github.com/joshsymonds/orrery/internal/enginehost"
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
@@ -26,8 +22,10 @@ import (
 )
 
 const (
-	// echoSendAt is the unix second the echo tests' phone sends are recorded at, which their fake clock holds.
+	// echoSendAt is the unix second the echo tests' phone sends are recorded at.
 	echoSendAt = 1_800_000_000
+	// sendClient is the client of the phone's sends in the echo tests, which orrery-android sends as its client header.
+	sendClient = "orrery-android"
 	// echoPhoneText is the text the phone sends in the echo tests, and the text a desk prompt repeats.
 	echoPhoneText = "synthetic phone prompt"
 	// echoWebClient is the X-Orrery-Client of the orrery web sends of the echo tests, which is no phone client.
@@ -42,50 +40,17 @@ const (
 	echoReplyTwo  = "synthetic reply two"
 )
 
-// echoClock is the fake clock of the echo tests: the unix second that a send is recorded at, which the test sets.
-type echoClock struct {
-	at atomic.Int64
-}
-
-// set sets the second the clock holds.
-func (c *echoClock) set(at int64) {
-	c.at.Store(at)
-}
-
-// echoPaneSends is the PaneSends client of the echo tests. Its Record stores each send in the store the way orreryd's
-// PaneSends service does, stamped with the clock's time.
-type echoPaneSends struct {
-	writer *store.Store
-	clock  *echoClock
-}
-
-// Record stores the text the request's client sent the request's pane of the request's host, at the clock's time.
-func (p echoPaneSends) Record(
-	ctx context.Context,
-	req *connect.Request[enginev1.PaneSendsRecordRequest],
-) (*connect.Response[enginev1.PaneSendsRecordResponse], error) {
-	at := time.Unix(p.clock.at.Load(), 0)
-	err := p.writer.RecordPaneSend(
-		ctx, req.Msg.GetHost(), req.Msg.GetPane(), req.Msg.GetText(), req.Msg.GetClient(), at,
-	)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	return connect.NewResponse(&enginev1.PaneSendsRecordResponse{}), nil
-}
-
 // echoNoTimer is the timer of the echo tests. It never fires, so no keepalive is sent and no change feed retry runs.
 func echoNoTimer(time.Duration) (<-chan time.Time, func() bool) {
 	return make(chan time.Time), func() bool { return true }
 }
 
-// echoEnv is the setup an echo test shares: its tmux server, the store its sends are recorded in, the fake clock those
-// sends are stamped with, and the change feed its watch streams wake on.
+// echoEnv is the setup an echo test shares: its tmux server, the store its sends are recorded in, and the change feed
+// its watch streams wake on.
 type echoEnv struct {
 	tmux    *tmuxctl.Client
 	path    string
 	writer  *store.Store
-	clock   *echoClock
 	feed    *enginehost.ChangeFeed
 	changes enginev1connect.ChangesClient
 }
@@ -99,32 +64,9 @@ func newEchoEnv(t *testing.T) echoEnv {
 		tmux:    newTmuxServer(t),
 		path:    path,
 		writer:  openEventStore(t, path),
-		clock:   &echoClock{},
 		feed:    feed,
 		changes: changes,
 	}
-}
-
-// serve serves the Panes API of the controller, which records each send in the env's store and routes it to echoHost
-// through a Hosts client that queues each Work. It returns the URL of the server.
-func (e echoEnv) serve(t *testing.T) string {
-	t.Helper()
-	handler, err := server.New(server.Config{
-		Logins:    []string{allowedLogin},
-		Tmux:      e.tmux,
-		Push:      newPushStore(t),
-		HostName:  routingController,
-		Hosts:     []string{echoHost},
-		Fleet:     hostsFleet(t, &hostsRecorder{}),
-		NewTimer:  echoNoTimer,
-		PaneSends: echoPaneSends{writer: e.writer, clock: e.clock},
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	srv := httptest.NewServer(handler)
-	t.Cleanup(srv.Close)
-	return srv.URL
 }
 
 // node returns the Panes client of echoHost's node over the env's tmux. The node's echo marks read the sends that
@@ -168,18 +110,12 @@ func (e echoEnv) pane(t *testing.T, path string) string {
 	return pane
 }
 
-// echoPanes returns a Panes client of the server at base whose requests carry client as their X-Orrery-Client header.
-func echoPanes(base, client string) orreryv1connect.PanesClient {
-	httpClient := &http.Client{Transport: promptClientTransport{base: http.DefaultTransport, client: client}}
-	return orreryv1connect.NewPanesClient(httpClient, base)
-}
-
-// echoSend sends text to pane on echoHost through client's SendText, and fails the test when the send fails.
-func echoSend(t *testing.T, client orreryv1connect.PanesClient, pane, text string) {
+// echoSend records a send of text to pane on echoHost by client at the unix second at, in writer's store, as orreryd's
+// PaneSends service records it. serve refuses a send, so the echo tests record each send in the store directly.
+func echoSend(t *testing.T, writer *store.Store, pane, client, text string, at int64) {
 	t.Helper()
-	req := connect.NewRequest(&orreryv1.SendTextRequest{Pane: pane, Text: text, Host: echoHost})
-	if _, err := client.SendText(t.Context(), req); err != nil {
-		t.Fatalf("Panes.SendText %q: %v", text, err)
+	if err := writer.RecordPaneSend(t.Context(), echoHost, pane, text, client, time.Unix(at, 0)); err != nil {
+		t.Fatalf("record the send %q: %v", text, err)
 	}
 }
 
@@ -247,10 +183,8 @@ func TestPromptClientPhoneSendMarksItsEchoOnEachRead(t *testing.T) {
 		echoReply(echoReplyTwo, echoSendAt+7),
 	)
 	pane := env.pane(t, path)
-	phone := echoPanes(env.serve(t), sendClient)
 	node := env.node(t, store.NewReader(env.path))
-	env.clock.set(echoSendAt)
-	echoSend(t, phone, pane, echoPhoneText)
+	echoSend(t, env.writer, pane, sendClient, echoPhoneText, echoSendAt)
 	want := []echoWant{
 		{echoPhoneText, sendClient},
 		{echoReplyOne, ""},
@@ -299,10 +233,8 @@ func TestPromptClientWatchDeltaMarksEchoOncePerSend(t *testing.T) {
 	env := newEchoEnv(t)
 	path, _ := echoTranscript(t, echoReply(echoReplyZero, echoSendAt-30))
 	pane := env.pane(t, path)
-	phone := echoPanes(env.serve(t), sendClient)
 	node := env.node(t, store.NewReader(env.path))
-	env.clock.set(echoSendAt)
-	echoSend(t, phone, pane, echoPhoneText)
+	echoSend(t, env.writer, pane, sendClient, echoPhoneText, echoSendAt)
 
 	stream := openConversation(t, node, &orreryv1.WatchConversationRequest{Pane: pane})
 	assertEchoItems(t, stream.next(t).GetItems(), echoWant{echoReplyZero, ""})
@@ -332,10 +264,8 @@ func TestPromptClientQueuedSendEchoedLaterIsMarked(t *testing.T) {
 		echoReply(echoReplyOne, echoSendAt+1000),
 	)
 	pane := env.pane(t, path)
-	phone := echoPanes(env.serve(t), sendClient)
 	node := env.node(t, store.NewReader(env.path))
-	env.clock.set(echoSendAt)
-	echoSend(t, phone, pane, echoPhoneText)
+	echoSend(t, env.writer, pane, sendClient, echoPhoneText, echoSendAt)
 
 	conv, err := node.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
 	if err != nil {
@@ -359,12 +289,9 @@ func TestPromptClientDeskTextOutsideBoundAndWebSendAreNotPhone(t *testing.T) {
 		echoPrompt(echoWebText, echoSendAt+12),
 	)
 	pane := env.pane(t, path)
-	base := env.serve(t)
 	node := env.node(t, store.NewReader(env.path))
-	env.clock.set(echoSendAt)
-	echoSend(t, echoPanes(base, sendClient), pane, echoPhoneText)
-	env.clock.set(echoSendAt + 10)
-	echoSend(t, echoPanes(base, echoWebClient), pane, echoWebText)
+	echoSend(t, env.writer, pane, sendClient, echoPhoneText, echoSendAt)
+	echoSend(t, env.writer, pane, echoWebClient, echoWebText, echoSendAt+10)
 
 	conv, err := node.Conversation(
 		t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}),

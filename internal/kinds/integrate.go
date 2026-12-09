@@ -639,14 +639,15 @@ func checkPassed(check store.NodeCheck) bool {
 	return check.NotRun == "" && !check.TimedOut && check.Exit == 0
 }
 
-// batchRequirements returns the Requirements that name an evidence item, in contract order, that a task the integrate
-// run composed claims or contributes to, or that a task of a failed batch its base holds does (failedBelow): the
-// Requirements its candidate changed since the stored base. Those are captured at its candidate whatever its
-// verification chooses, which may add others (chosenRequirements); every other keeps the green it had at the base the
-// batch composed on. A result whose composed tasks do not decode, or whose base failedBelow cannot account for, returns
-// every Requirement that names an item, since a change nothing is known of could have changed any of them.
+// batchRequirements returns the Requirements that name an evidence item and are not marked read after release, in
+// contract order, that a task the integrate run composed claims or contributes to, or that a task of a failed batch its
+// base holds does (failedBelow): the Requirements its candidate changed since the stored base. Those are captured at its
+// candidate whatever its verification chooses, which may add others (chosenRequirements); every other keeps the green
+// it had at the base the batch composed on. A result whose composed tasks do not decode, or whose base failedBelow
+// cannot account for, returns every Requirement that names an item and is not marked read after release, since a change
+// nothing is known of could have changed any of them.
 func batchRequirements(run store.NodeRun, rows Rows) []store.EpicRequirement {
-	items := itemRequirements(rows.Epic.Requirements)
+	items := preReleaseItems(rows.Epic.Requirements)
 	seqs, err := composedSeqs(run.Result)
 	if err != nil {
 		return items
@@ -1116,13 +1117,14 @@ func amendedGreen(rows Rows, id, revision string) bool {
 // there is one (see failedAt and judged). Only a Requirement not green at the stored base holds the plan. A missing red
 // at the epic's base, and a reproduction that is missing or that its judge ruled contradicts red (Disagreement), hold
 // nothing, so neither is named. A Requirement that a task whose status is taskGap claims is not named at all: that task
-// ended its ladder as a gap, and TaskGaps names it instead. It returns nil when every Requirement is green at the stored
-// base or is held by a gap.
+// ended its ladder as a gap, and TaskGaps names it instead. A Requirement whose item is marked read after release is not
+// named either, since it is left out of what must be green before release. It returns nil when every Requirement is
+// green at the stored base, is held by a gap, or is marked read after release.
 func Unbuilt(rows Rows) []string {
 	green := GreenAt(rows, rows.Epic.StoredBase)
 	var lines []string
 	for _, requirement := range rows.Epic.Requirements {
-		if gapHeld(rows.Epic.Tasks, requirement.ID) || green[requirement.ID] {
+		if requirement.Item.AfterRelease || gapHeld(rows.Epic.Tasks, requirement.ID) || green[requirement.ID] {
 			continue
 		}
 		if !hasItem(requirement) {
@@ -1139,8 +1141,8 @@ func Unbuilt(rows Rows) []string {
 
 // Recapture returns, in contract order, the Requirements whose items the epic captures once more at its stored base
 // before its plan parks it as not built. Those are the ones Unbuilt names as not green at the stored base that no
-// recapture has captured there yet: a Requirement that names an item, is not held by a gap, and has no recapture at the
-// stored base (store.Recaptured) that is capturing or applied. A plan keeps
+// recapture has captured there yet: a Requirement that names an item, is not held by a gap, is not marked read after
+// release, and has no recapture at the stored base (store.Recaptured) that is capturing or applied. A plan keeps
 // running while a recapture is capturing, as it does for any amendment under way (amending), so the plan that ends
 // reads each recapture applied. It returns none while the stored base is the epic's base, where no batch has passed
 // and a recapture would capture nothing (the next integrate captures there).
@@ -1152,7 +1154,7 @@ func Recapture(rows Rows) []string {
 	green := GreenAt(rows, stored)
 	var ids []string
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		skip := green[requirement.ID] || gapHeld(rows.Epic.Tasks, requirement.ID)
+		skip := green[requirement.ID] || gapHeld(rows.Epic.Tasks, requirement.ID) || requirement.Item.AfterRelease
 		if skip || recapturedAt(rows, requirement.ID, stored) {
 			continue
 		}
@@ -1225,10 +1227,10 @@ func baseReproductions(rows Rows, id string) []store.NodeCheck {
 // MetAtBase returns the Requirements that an evidence node at base found met at the epic's base: each whose red run at
 // the attempt of the node run was judged holding, in contract order. The node's other red runs must have passed, so a
 // node that failed for any other reason returns none. That red run is the one the rerun chain decides on, as
-// Evidence.Decide reads it.
+// Evidence.Decide reads it. A Requirement marked read after release has no red run at base, so it is not read.
 func MetAtBase(node Node, rows Rows) []string {
 	var met []string
-	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
+	for _, requirement := range preReleaseItems(rows.Epic.Requirements) {
 		red, end := evidenceChain(node.Run, rows.Evidence, requirement.ID)
 		if end.outcome != chainEnded || red.Phase != evidence.PhaseRed {
 			return nil

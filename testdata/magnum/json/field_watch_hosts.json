@@ -1,0 +1,54 @@
+[
+  {
+    "event": {
+      "seq": "1",
+      "time": "1796040000",
+      "hostReading": {
+        "host": "ultraviolet",
+        "cpu": 13,
+        "memory": 27,
+        "disk": 34,
+        "netMbPerSecond": 2.1,
+        "time": "1796040000"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "2",
+      "time": "1796040000",
+      "hostReading": {
+        "host": "vermissian",
+        "cpu": 96,
+        "memory": 48,
+        "disk": 71,
+        "netMbPerSecond": 9.4,
+        "time": "1796040000"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "3",
+      "time": "1796040000",
+      "hostReading": {
+        "host": "gnomon",
+        "cpu": 3,
+        "memory": 43,
+        "disk": 18,
+        "netMbPerSecond": 0.3,
+        "time": "1796040000"
+      }
+    }
+  },
+  {
+    "event": {
+      "seq": "4",
+      "time": "1796140800",
+      "conversationState": {
+        "conversation": "712d8a34",
+        "state": "could not start"
+      }
+    }
+  }
+]

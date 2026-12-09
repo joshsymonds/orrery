@@ -199,6 +199,10 @@ type Config struct {
 
 	LossJudge LossJudge
 	HostLoad  func(ctx context.Context, host string) (node.Load, error)
+
+	// ResumeHook, when not nil, is called with a session's id once its loss is due to be resumed, before the resume is made (see
+	// resumeAfterPump). It is a seam for tests, which hold the resume; production leaves it nil.
+	ResumeHook func(id string)
 }
 
 // liveSession is one running session: its directory, its process, the done channel closed when its pump has finished,
@@ -338,6 +342,10 @@ type Manager struct {
 	// are not re-adopted yet (see holdUnlisted). Each is held live for its loop (see StepLive) until its host reads
 	// reachable, when reconcileSessionOnReach settles it and releases it (see releaseUnlisted). It is guarded by mu.
 	unlisted map[string]bool
+	// attachWaits holds the re-adoptions whose process reports an attach wait, by session id: each holder holds its lock and
+	// has not answered its attach, so its session is left as it is until the holder answers or its follow settles (see
+	// readoptHolder). It is guarded by mu.
+	attachWaits map[string]*adoption
 	// quiet holds the ids of the sessions the owner's Interrupt left quiet, until the owner's next Say to each clears it.
 	// While an id is in it, no caller event starts a turn in that session or resumes it (see claimFree and admitEvent),
 	// and Reconcile does not resume it (see resumable). It is kept apart from the live session, so a session the idle
@@ -392,6 +400,12 @@ type Manager struct {
 	// lossJudge is Config.LossJudge, and hostLoad is Config.HostLoad (see settleLost and readLoad).
 	lossJudge LossJudge
 	hostLoad  func(ctx context.Context, host string) (node.Load, error)
+
+	// resumeHook is Config.ResumeHook (see resumeAfterPump). clearHeld is a test seam, nil in production: when set, clearWait calls it
+	// between its read of a waiting reason and its clear, and the function it returns runs once the clear has been stored (see
+	// TestReadoptFreedLockSettleOrder).
+	resumeHook func(id string)
+	clearHeld  func(id string) (wrote func())
 }
 
 // NewManager returns a Manager for cfg.
@@ -410,6 +424,7 @@ func NewManager(cfg Config) *Manager {
 		afterFunc:     cfg.AfterFunc,
 		lossJudge:     cfg.LossJudge,
 		hostLoad:      cfg.HostLoad,
+		resumeHook:    cfg.ResumeHook,
 		notifier:      cfg.Notifier,
 		store:         cfg.Store,
 		logger:        cfg.Logger,
@@ -423,6 +438,7 @@ func NewManager(cfg Config) *Manager {
 		stepObservers: map[string]StepObserver{},
 		kept:          map[string]*liveSession{},
 		unlisted:      map[string]bool{},
+		attachWaits:   map[string]*adoption{},
 		quiet:         map[string]struct{}{},
 		lostResumed:   map[string]bool{},
 		lossWaits:     map[string]*lossWait{},
@@ -704,7 +720,8 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 // is neither. Unless id is a step, which keeps its own cron, Stop first deletes the cron jobs of id, so none fires into
 // the stopped session, whether id is live or idle-stopped. A deletion error is joined into the error Stop returns, and
 // the stop goes on. The lock of id's host is held (see lockOf), as resumeSession holds it, and as Release holds resumeMu for
-// a step, so a respawn cannot take the drained step between the lookup and the stop.
+// a step, so a respawn cannot take the drained step between the lookup and the stop. A session whose re-adoption waits for its holder's
+// answer is stopped too: its holder is killed and the session is recorded stopped (see stopWaiting).
 func (m *Manager) Stop(ctx context.Context, id string) error {
 	defer m.calls.enter()()
 	lock := m.lockOf(ctx, id)
@@ -713,6 +730,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	m.mu.Lock()
 	live := m.sessions[id]
 	drained := m.kept[id]
+	waiting := m.attachWaits[id]
 	m.mu.Unlock()
 	var cronErr error
 	if drained == nil && (live == nil || !live.step) {
@@ -722,19 +740,27 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	}
 	switch {
 	case live != nil:
-		stopErr := live.sess.Stop()
-		if stopErr == nil {
-			m.clearStopped(ctx, live)
-		}
-		recordErr := m.recordStopped(ctx, live)
-		if stopErr == nil && recordErr == nil {
-			return cronErr
-		}
-		return errors.Join(cronErr, fmt.Errorf("stop session %s: %w", id, errors.Join(stopErr, recordErr)))
+		return errors.Join(cronErr, m.stopLive(ctx, live))
 	case drained != nil:
 		return m.stopDrained(ctx, drained)
+	case waiting != nil:
+		return errors.Join(cronErr, m.stopWaiting(ctx, id, waiting, lock))
 	}
 	return errors.Join(cronErr, fmt.Errorf("stop session %s: %w", id, ErrNoSession))
+}
+
+// stopLive stops live, the running session, and records it stopped once its pump has stored its last ops. It returns the error of the
+// stop, of the clear or of the record, wrapped with the session's id, or nil.
+func (m *Manager) stopLive(ctx context.Context, live *liveSession) error {
+	stopErr := live.sess.Stop()
+	if stopErr == nil {
+		m.clearStopped(ctx, live)
+	}
+	recordErr := m.recordStopped(ctx, live)
+	if stopErr == nil && recordErr == nil {
+		return nil
+	}
+	return fmt.Errorf("stop session %s: %w", live.id, errors.Join(stopErr, recordErr))
 }
 
 // stopDrained records the drained step stopped once its pump has ended, then drops it from the drained set. The caller
@@ -861,20 +887,31 @@ func (m *Manager) promptRecorded(ctx context.Context, id, promptID string) (bool
 }
 
 // say delivers the message of req as Say does, without the check of its prompt id. A session that is not live is resumed
-// first. A live one whose host reads unreachable is delivered to all the same: the delivery's host work waits in the host's
+// first, unless its re-adoption waits for its holder's answer: the message is then stored, and sent once the holder answers (see
+// resumeOrQueue). A live one whose host reads unreachable is delivered to all the same: the delivery's host work waits in the host's
 // inbox until the host answers. A session that ends between the lookup and the delivery is resumed once more, then the
 // delivery fails.
 func (m *Manager) say(ctx context.Context, req SayRequest) error {
 	live, err := m.live(req.ID)
 	if errors.Is(err, ErrNoSession) {
-		live, err = m.resumeSession(ctx, req.ID, nil)
+		message := store.EnginePrompt{
+			ID: req.ID, Text: req.Text, PromptID: req.PromptID, Sender: store.PromptSenderOwner, Client: req.Client,
+		}
+		var queued bool
+		live, queued, err = m.resumeOrQueue(ctx, req.ID, &message, nil)
+		if queued {
+			if err != nil {
+				return fmt.Errorf("say to session %s: %w", req.ID, err)
+			}
+			return nil
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("say to session %s: %w", req.ID, err)
 	}
 	err = m.deliver(ctx, live, req)
 	if errors.Is(err, errSessionEnded) {
-		if live, err = m.resumeSession(ctx, req.ID, nil); err == nil {
+		if live, _, err = m.resumeOrQueue(ctx, req.ID, nil, nil); err == nil {
 			err = m.deliver(ctx, live, req)
 		}
 	}
@@ -1009,7 +1046,8 @@ type DeliverRequest struct {
 
 // Deliver sends req.Text to the headless session req.ID as its next prompt at once, stored with the sender event and
 // req.PromptID. Whatever the session is doing takes it: a turn running, whoever started it, a background task listed,
-// or an idle session. Unlike Say, it never answers, denies or declines a request the session has open. A live session
+// or an idle session. A session whose re-adoption waits for its holder's answer stores the text, which is sent once the holder answers,
+// and starts no process (see resumeOrQueue). Unlike Say, it never answers, denies or declines a request the session has open. A live session
 // that has a request open returns ErrSessionBusy and stores and sends nothing, so the caller delivers the text once the
 // request is answered. A live session that the owner interrupted and has said nothing to since returns ErrCallerQuiet
 // and stores and sends nothing, so the caller delivers the text once the owner has spoken. A session that is not live is
@@ -1031,7 +1069,8 @@ func (m *Manager) Deliver(ctx context.Context, req DeliverRequest) error {
 // does not hold it: a session that is busy returns ErrSessionBusy and stores and sends nothing. A live session that the
 // owner interrupted and has said nothing to since returns ErrCallerQuiet. A session that is not live is resumed from its
 // row, unless its row is stopped, which returns ErrCallerStopped, failed, which returns ErrCallerFailed, or the owner
-// interrupted it and has said nothing to it since, which returns ErrCallerQuiet; each of those starts no process. A step
+// interrupted it and has said nothing to it since, which returns ErrCallerQuiet; each of those starts no process. A session whose
+// re-adoption waits for its holder's answer stores the text, which is sent once the holder answers, and starts no process. A step
 // session returns an error naming it.
 func (m *Manager) DeliverCron(ctx context.Context, req DeliverRequest) error {
 	defer m.calls.enter()()
@@ -1097,7 +1136,15 @@ func (m *Manager) deliverTo(
 	message := store.EnginePrompt{ID: req.ID, Text: req.Text, PromptID: req.PromptID, Sender: sender}
 	send, err := claim(ctx, req.ID, message)
 	if errors.Is(err, ErrNoSession) {
-		if _, err = m.resumeSession(ctx, req.ID, admit); err == nil {
+		var queued bool
+		_, queued, err = m.resumeOrQueue(ctx, req.ID, &message, admit)
+		if queued {
+			if err != nil {
+				return fmt.Errorf("deliver to session %s: %w", req.ID, err)
+			}
+			return nil
+		}
+		if err == nil {
 			send, err = claim(ctx, req.ID, message)
 		}
 	}
@@ -1105,6 +1152,109 @@ func (m *Manager) deliverTo(
 		return fmt.Errorf("deliver to session %s: %w", req.ID, err)
 	}
 	return send()
+}
+
+// errAwaitingAttach is the refusal of a resume of a session whose re-adoption waits for its holder's answer. The re-adoption is the
+// session's only process, so resumeSession starts none (see resumeOrQueue).
+var errAwaitingAttach = errors.New("session waits for its holder's answer")
+
+// errStoppedWait is the refusal of a re-adoption that Stop has begun ending, whose prompts are then not sent (see sealPrompts).
+var errStoppedWait = errors.New("session is being stopped")
+
+// attachWaitOf returns the re-adoption of session id that is held for its holder's answer, or nil when none is. A held re-adoption that
+// settles its session is still returned, until it ends (see leaveAttachWait).
+func (m *Manager) attachWaitOf(id string) *adoption {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.attachWaits[id]
+}
+
+// waitingAttach reports whether the re-adoption of session id waits for its holder's answer: it is held, and has not begun to settle its
+// session. A resume of such a session starts no process, since the re-adoption's holder is its process.
+func (m *Manager) waitingAttach(id string) bool {
+	ado := m.attachWaitOf(id)
+	return ado != nil && !ado.isSettling()
+}
+
+// resumeOrQueue returns the live session id, as resumeSession does, unless its re-adoption waits for its holder's answer. Then no process
+// starts: a non-nil message is stored to be sent once the holder answers, in the order it is stored (see queueWaiting), and queued reports
+// that. A message that cannot be stored, since the session's prompts are already sent or Stop has begun, waits for the re-adoption to end,
+// and the session is then resumed or found live as usual. admit, when not nil, refuses the prompt as it refuses a resume.
+func (m *Manager) resumeOrQueue(
+	ctx context.Context, id string, message *store.EnginePrompt, admit func(store.EngineRow) error,
+) (live *liveSession, queued bool, err error) {
+	for {
+		ado := m.attachWaitOf(id)
+		// A re-adoption that settles its session is not waited for: its settle may resume the session, and waits on nothing of it.
+		if ado == nil || ado.isSettling() {
+			live, err = m.resumeSession(ctx, id, admit)
+			if errors.Is(err, errAwaitingAttach) {
+				continue
+			}
+			return live, false, err
+		}
+		if message != nil {
+			if stored, storeErr := m.queueWaiting(ctx, ado, *message, admit); stored {
+				return nil, true, storeErr
+			}
+		}
+		if waitErr := awaitEnded(ctx, ado); waitErr != nil {
+			return nil, false, waitErr
+		}
+	}
+}
+
+// queueWaiting stores message, a prompt for the session of ado, which waits for its holder's answer, so that the holder is sent it once it
+// answers, in the order of its queueing (see sealPrompts). It applies admit to the session's row first, as a resume would. It reports whether
+// it stored the prompt: it stores nothing once ado has sealed its prompts or Stop has begun on it, and the caller then waits for ado to end.
+// A session that is a step takes no prompt this way, and is refused as resumeSession refuses it.
+func (m *Manager) queueWaiting(
+	ctx context.Context, ado *adoption, message store.EnginePrompt, admit func(store.EngineRow) error,
+) (bool, error) {
+	row, err := m.engineRow(ctx, ado.id)
+	if err != nil {
+		return true, err
+	}
+	if row.Kind == store.KindStep {
+		return true, fmt.Errorf("%w: %s is a step session", ErrNoSession, ado.id)
+	}
+	if admit != nil {
+		if admitErr := admit(row); admitErr != nil {
+			return true, admitErr
+		}
+	}
+	writeID, err := newWriteID()
+	if err != nil {
+		return true, fmt.Errorf("queue prompt of session %s: %w", ado.id, err)
+	}
+	message.WriteID = writeID
+	ops := []store.EngineOp{message}
+	if message.Sender == store.PromptSenderOwner {
+		ops = append(ops, store.EnginePromptState{ID: ado.id, WriteID: writeID, State: store.PromptQueued})
+	}
+	ado.handoff.Lock()
+	if ado.sealed || ado.stopped || ado.settling {
+		ado.handoff.Unlock()
+		return false, nil
+	}
+	err = m.writer.Commit(ctx, ado.id, ops...)
+	ado.handoff.Unlock()
+	if err != nil {
+		return true, fmt.Errorf("queue prompt of session %s: %w", ado.id, err)
+	}
+	m.changed(ctx, ado.id)
+	return true, nil
+}
+
+// awaitEnded waits until ado has ended its wait for its holder's answer (see leaveAttachWait), so that its session is settled, live or
+// held by no re-adoption. It returns an error wrapping ctx's error when ctx ends first.
+func awaitEnded(ctx context.Context, ado *adoption) error {
+	select {
+	case <-ado.left:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait for session %s to answer its holder: %w", ado.id, ctx.Err())
+	}
 }
 
 // admitEvent returns ErrCallerStopped for a row the owner's Stop recorded stopped, and whatever admitQuiet returns
@@ -1750,7 +1900,8 @@ func (m *Manager) Live() []string {
 // resumeSession returns the live session id, starting it from its engine row when it is not live. The process starts in
 // the row's directory and resumes the row's claude session, when it has one. It waits for a retired session with id to
 // end (see awaitStopping), then checks that the manager is open before it reads the directory, so a closed manager refuses
-// the resume before anything is recorded. A directory that is missing or not a directory records the session failed and
+// the resume before anything is recorded. A session whose re-adoption waits for its holder's answer is refused with errAwaitingAttach,
+// since its holder is its process. A directory that is missing or not a directory records the session failed and
 // returns an error wrapping ErrBadDir. The lock of id's host (see lockOf) makes concurrent calls for one id start a single
 // process: each call after the first finds the session live. A remote host's lock is held across that host's I/O, and no
 // other host's call waits on it. A non-nil admit sees the row under the lock before the process starts, and an error it
@@ -1763,6 +1914,10 @@ func (m *Manager) resumeSession(
 	defer lock.Unlock()
 	if live, err := m.live(id); err == nil {
 		return live, nil
+	}
+	// A session whose re-adoption waits for its holder's answer has a process: its holder. Starting another would be a second holder.
+	if m.waitingAttach(id) {
+		return nil, errAwaitingAttach
 	}
 	if err := m.awaitStopping(ctx, id); err != nil {
 		return nil, err
@@ -1903,6 +2058,8 @@ type readoption struct {
 	draining bool
 	followed bool
 	process  holderhost.Process
+	// ado is the re-adoption that registers the session, whose prompts are sealed as it primes the session (see sealPrompts).
+	ado *adoption
 }
 
 // errStepRunning is the refusal of a re-adopted holder of a step whose live process is already registered. The live process
@@ -1919,7 +2076,7 @@ func (m *Manager) stepRunning(id string) bool {
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
 // live session takes the step and observer of sp. A re-adopted session, re non-nil, is primed from its replay before its
 // pump starts, and its pump starts from the reply prime returns. A draining session with no turn running is retired at
-// once. A process that starts after the manager closed is stopped, and the error reports the close. An error that returns
+// once. A process that starts after the manager closed is ended (see endClosed), and the error reports the close. An error that returns
 // here leaves nothing registered; a re-adopted session whose prime fails is left running, for the caller to end.
 func (m *Manager) register(
 	ctx context.Context, sess *session.Session, id, dir string, sp spawnSpec, rec *recorder, re *readoption,
@@ -1960,11 +2117,27 @@ func (m *Manager) register(
 	m.mu.Unlock()
 	if closed {
 		cancel()
-		return nil, errors.Join(errManagerClosed, sess.Stop())
+		return nil, errors.Join(errManagerClosed, m.endClosed(live, re != nil, sess))
 	}
 	go m.pump(pumpCtx, live, rec, reply)
 	m.wakeEvent()
 	return live, nil
+}
+
+// endClosed ends the process of live, a session that started after the manager closed, and returns the error of ending it. A re-adopted
+// holder that Close detaches from is detached, so a re-adoption that answers as the close begins leaves its holder running, as Close
+// does. Any other process is stopped.
+func (m *Manager) endClosed(live *liveSession, readopted bool, sess *session.Session) error {
+	var err error
+	if readopted && m.detaches(live) {
+		err = sess.Detach()
+	} else {
+		err = sess.Stop()
+	}
+	if err != nil {
+		return fmt.Errorf("end session %s started after close: %w", live.id, err)
+	}
+	return nil
 }
 
 // prime builds the state of live, a re-adopted session not yet registered, from re. Its turn runs when its row is
@@ -1989,10 +2162,41 @@ func (m *Manager) prime(ctx context.Context, live *liveSession, rec *recorder, r
 	if err := m.markWorking(ctx, live, row); err != nil {
 		return "", err
 	}
-	if err := m.sendUnwritten(ctx, live, re.written); err != nil {
+	prompts, err := m.sealPrompts(ctx, re)
+	if err != nil {
+		return "", err
+	}
+	err = m.sendUnwritten(live, prompts)
+	if err != nil {
 		return "", err
 	}
 	return reply, nil
+}
+
+// sealPrompts returns the prompts the store holds for the session of re that its holder has not written, in order, and seals the
+// re-adoption, so that no prompt is queued for the session from now on (see queueWaiting). A prompt queued before the seal is in the
+// prompts returned, and one queued after it waits for the session to go live. A re-adoption that Stop has begun seals nothing, and
+// returns an error, since its holder is being ended.
+func (m *Manager) sealPrompts(ctx context.Context, re *readoption) ([]store.HolderPrompt, error) {
+	id := re.row.ID
+	if re.ado == nil {
+		prompts, err := m.store.HolderPrompts(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("read prompts of session %s: %w", id, err)
+		}
+		return unwrittenPrompts(prompts, re.written), nil
+	}
+	re.ado.handoff.Lock()
+	defer re.ado.handoff.Unlock()
+	if re.ado.stopped {
+		return nil, fmt.Errorf("session %s was stopped while its holder answered: %w", id, errStoppedWait)
+	}
+	re.ado.sealed = true
+	prompts, err := m.store.HolderPrompts(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read prompts of session %s: %w", id, err)
+	}
+	return unwrittenPrompts(prompts, re.written), nil
 }
 
 // replay runs the replayed lines through noteEvent and rec, with rec's ops discarded, and returns the reply the lines
@@ -2037,17 +2241,13 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 	return nil
 }
 
-// sendUnwritten sends each prompt the store has for live's session, in order, whose write id is not in written, the write
-// ids its holder has applied. A prompt the holder applied is never sent again, since the holder forgets a write once it is
-// settled, so it would apply it twice. Each send marks the turn running.
-func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, written []string) error {
-	prompts, err := m.store.HolderPrompts(ctx, live.id)
-	if err != nil {
-		return fmt.Errorf("read prompts of session %s: %w", live.id, err)
-	}
-	for _, prompt := range unwrittenPrompts(prompts, written) {
+// sendUnwritten sends each of prompts to live's session, in order: the prompts its holder has not written (see sealPrompts). A prompt
+// the holder applied is never sent again, since the holder forgets a write once it is settled, so it would apply it twice. Each send
+// marks the turn running.
+func (m *Manager) sendUnwritten(live *liveSession, prompts []store.HolderPrompt) error {
+	for _, prompt := range prompts {
 		m.setTurning(live, true)
-		if err = live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
+		if err := live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
 			return fmt.Errorf("send prompt of session %s: %w", live.id, err)
 		}
 	}
@@ -2072,8 +2272,9 @@ func unwrittenPrompts(prompts []store.HolderPrompt, written []string) []store.Ho
 // re-adopt where its stored offsets say. Without a holder scope, a session on a host that keeps its holders' spools
 // here (see spoolHost) whose turn was running is recorded interrupted, and every such session loses its unfinished
 // text. It then cancels any write a pump still has blocked and waits for the pumps to return, and for the stops of the
-// sessions retired before the close, whose holder directories are gone once those stops return. Start refuses from the
-// moment Close begins, and later calls to Close return at once.
+// sessions retired before the close, whose holder directories are gone once those stops return. A re-adoption waiting for
+// its holder's answer ends with nothing recorded, and its holder keeps running. Start refuses from the moment Close begins,
+// and later calls to Close return at once.
 func (m *Manager) Close() {
 	defer m.calls.enter()()
 	m.mu.Lock()
@@ -2091,7 +2292,13 @@ func (m *Manager) Close() {
 		live.closing = true
 		running = append(running, live)
 	}
+	// A re-adoption waiting for its holder's answer is cancelled, so it ends with nothing recorded and its holder running (see
+	// adopt). Close waits for each such re-adoption to end below.
+	waiting := m.attachWaitsLocked()
 	m.mu.Unlock()
+	for _, a := range waiting {
+		a.cancel()
+	}
 
 	for _, live := range running {
 		var err error
@@ -2121,6 +2328,10 @@ func (m *Manager) Close() {
 	m.pumps.Wait()
 	// Each host watcher ends at once, since Close cancelled it (see watchHostAdopting), and none starts after the close.
 	m.watchers.Wait()
+	// Each waiting re-adoption ends once its cancel has ended its readopt, since the close is already begun (see adopt).
+	for _, a := range waiting {
+		<-a.doneCh
+	}
 	// Each resume that waits for a pump ends with the pump, or with the close (see resumeAfterPump).
 	m.resumes.Wait()
 	// A session retired before the close, or released or idle-stopped (see beginStopLocked), is still being stopped, and its
@@ -2171,7 +2382,8 @@ func (m *Manager) idleDeadline() {
 // nothing, so the session's row and events stay as they were, except for a session still held working, which is
 // recorded done (see settleIdleHeld). The session is taken out of the live set under the lock before it is stopped, and
 // the lock of its host is held through the stop (see stopIdle), so a Say that finds no live session waits, then resumes
-// it from its row. A session whose deadline timer fires before it is due, or fires after it turned busy, is not stopped.
+// it from its row. A session whose deadline timer fires before it is due, or fires after it turned busy, is not stopped,
+// and neither is a session whose holder waits for its answer (see keepWaiting).
 func (m *Manager) checkIdle(ctx context.Context) {
 	defer m.calls.enter()()
 	now := m.now()
@@ -2192,14 +2404,26 @@ func (m *Manager) checkIdle(ctx context.Context) {
 // stopIdle stops session id if it is still due at now, as checkIdle found it. The lock of id's host is held through the
 // stop (see lockOf), so a Say that finds no live session waits for it, then resumes the session from its row. The session is
 // taken out of the live set under the lock before it is stopped, and the stop records nothing, except that a session still
-// held working is recorded done (see settleIdleHeld).
+// held working is recorded done (see settleIdleHeld). A session whose holder waits for its answer is not stopped (see
+// keepWaiting).
 func (m *Manager) stopIdle(ctx context.Context, id string, now time.Time) {
 	lock := m.lockOf(ctx, id)
 	lock.Lock()
 	defer lock.Unlock()
 	m.mu.Lock()
 	live := m.sessions[id]
-	if live == nil || live.closing || live.busy() || now.Sub(live.idleSince) < defaultIdleAfter {
+	if !m.idleDueLocked(live, now) {
+		m.mu.Unlock()
+		return
+	}
+	process := live.process
+	m.mu.Unlock()
+	if waiting, _ := processWait(process); waiting.Waiting {
+		m.keepWaiting(live, now)
+		return
+	}
+	m.mu.Lock()
+	if !m.idleDueLocked(live, now) {
 		m.mu.Unlock()
 		return
 	}
@@ -2217,11 +2441,37 @@ func (m *Manager) stopIdle(ctx context.Context, id string, now time.Time) {
 	}
 	if err := m.waitPump(ctx, live); err != nil {
 		m.logger.WarnContext(ctx, "wait for idle session", "session", live.id, "err", err)
+	} else {
+		m.untrackStopped(ctx, live)
 	}
 	m.endStop(live)
 	if held {
 		m.settleIdleHeld(ctx, live)
 	}
+}
+
+// idleDueLocked reports whether live is still the live session of its id, not closing, not busy, and idle for the idle
+// timeout at now, so an idle stop may take it. The caller holds m.mu.
+func (m *Manager) idleDueLocked(live *liveSession, now time.Time) bool {
+	if live == nil || m.sessions[live.id] != live {
+		return false
+	}
+	return !live.closing && !live.busy() && now.Sub(live.idleSince) >= defaultIdleAfter
+}
+
+// keepWaiting leaves live in the live set while its holder waits for its answer. A waiting session gets no Stop, Kill or
+// Clear while it waits, and a Stop to a holder that does not answer hangs on its node, so the idle check neither stops
+// it, takes it out of the live set nor clears it. Its idle stamp is reset to now, so the idle check finds it again one
+// idle timeout later. The caller holds no lock of m, since keepWaiting takes m.mu itself.
+func (m *Manager) keepWaiting(live *liveSession, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sessions[live.id] != live || live.closing || live.busy() {
+		return
+	}
+	live.idleSince = now
+	m.disarmIdleLocked(live)
+	m.armIdleLocked(live)
 }
 
 // settleIdleHeld records live done, a session the idle check stopped while it was still held working: the task that held
@@ -2520,7 +2770,7 @@ func environValue(environ []string, name string) (string, bool) {
 // continues that turn. It is the only reader of the session's lines and the only user of its recorder. When it ends it
 // removes the session's live entry, only while that entry is its own, and wakes the caller events and, for a session that
 // is not a step, the cron hook. A retired step stays in the drained set, and a retired session leaves m.stopping when its
-// stop has returned (see stopRetired).
+// stop has returned (see stopRetired). A retired session's row is untracked once its lines close (see untrackStopped).
 func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, reply string) {
 	defer m.pumps.Done()
 	for line := range live.sess.Lines() {
@@ -2538,7 +2788,13 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 	if !live.step || !live.retired {
 		m.wakeEvent()
 	}
+	retired := live.retired
 	m.mu.Unlock()
+	if retired {
+		// The retired session's holder is being stopped, and its pump has stored the last line's offset, so the row is
+		// untracked now (see untrackStopped).
+		m.untrackStopped(ctx, live)
+	}
 	if live.holderEnd != nil {
 		m.drainEnded(ctx, live.id, followedEndOf(*live.holderEnd, live.process))
 		m.endStop(live)
@@ -2986,14 +3242,26 @@ func (m *Manager) retireLocked(live *liveSession) {
 
 // stopRetired stops the process of live, a session retireLocked retired, waits for its pump to end, then takes it out of
 // m.stopping and closes live.stopped. The pump ends once the stream does, which can be before the stop returns, since
-// the holder's directory is removed after its stream ends; the stop returns once that directory is gone. A failed stop
-// is logged.
+// the holder's directory is removed after its stream ends; the stop returns once that directory is gone. The pump untracks
+// the row as it ends (see pump). A failed stop is logged.
 func (m *Manager) stopRetired(live *liveSession) {
 	if err := live.sess.Stop(); err != nil {
 		m.logger.Warn("stop drained session", "session", live.id, "err", err)
 	}
 	<-live.done
 	m.endStop(live)
+}
+
+// untrackStopped untracks the row of live, whose holder this manager has stopped on purpose and whose pump has recorded its
+// last line, so a restart does not re-adopt a holder that is gone (see store.EngineUntrack). It runs once the pump's lines
+// have closed, since the pump records the consumed offset of each line up to the stream's end, which would track the row
+// again. The untrack is queued after those offsets and not waited for: a stop does not wait on the store, and an untrack
+// the store never takes leaves the row for a restart, which finds the holder gone and settles the row quietly (see
+// goneClass). The session's next launch tracks the row again. A failed queue is logged.
+func (m *Manager) untrackStopped(ctx context.Context, live *liveSession) {
+	if err := m.writer.Put(ctx, live.id, store.EngineUntrack{ID: live.id}); err != nil {
+		m.logger.WarnContext(ctx, "untrack stopped session", "session", live.id, "err", err)
+	}
 }
 
 // beginStopLocked registers live, which Release or stopIdle has just taken out of the live set, as stopping until endStop
@@ -3158,7 +3426,7 @@ func (m *Manager) recordStopped(ctx context.Context, live *liveSession) error {
 	}
 	stopped := stateStopped
 	ops := append(live.rec.stoppedTasks(), store.EngineTextClear{ID: live.id}, store.EnginePromptsDiscard{ID: live.id},
-		store.EngineSet{ID: live.id, Changes: store.EngineChanges{State: &stopped}})
+		store.EngineSet{ID: live.id, Changes: store.EngineChanges{State: &stopped}}, store.EngineUntrack{ID: live.id})
 	err := m.writer.Commit(ctx, live.id, ops...)
 	if err != nil {
 		return fmt.Errorf("record session %s stopped: %w", live.id, err)
@@ -3192,6 +3460,8 @@ func (m *Manager) recordClosed(ctx context.Context, live *liveSession) error {
 		ops = append(ops, store.EngineSet{ID: live.id,
 			Changes: store.EngineChanges{State: &interrupted, Reason: &reason}})
 	}
+	// Close stopped the holder, so the row is untracked as a stopped holder's is (see untrackStopped).
+	ops = append(ops, store.EngineUntrack{ID: live.id})
 	if err := m.writer.Commit(ctx, live.id, ops...); err != nil {
 		return fmt.Errorf("record session %s closed: %w", live.id, err)
 	}

@@ -31,9 +31,6 @@ service Epics {
   // next plan run.
   rpc Kick(EpicsKickRequest) returns (EpicsKickResponse);
 
-  // Answer records the owner's answer on the named orreryd epic, tied to the question it names or as a note.
-  rpc Answer(EpicsAnswerRequest) returns (EpicsAnswerResponse);
-
   // Seen records that the owner saw the named orreryd epic, so its seen mark is the time of this call.
   rpc Seen(EpicsSeenRequest) returns (EpicsSeenResponse);
 
@@ -245,6 +242,12 @@ message EpicQuestion {
 
   // Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
   bool offers_other = 13;
+
+  // What the choices turn on: the one line that tells the owner what separates them. Empty when the question states none.
+  string difference = 14;
+
+  // The key of the need the question answers, in kebab-case. Empty when the question names none.
+  string need = 15;
 }
 
 // EpicQuestionChoice is one choice a planner question declares.
@@ -254,6 +257,9 @@ message EpicQuestionChoice {
 
   // What the choice does.
   string does = 2;
+
+  // Whether the choice can be undone once it is taken.
+  bool reversible = 3;
 }
 
 // EpicRecommendation is the choice a planner question recommends, why, and how sure the planner is of it.
@@ -661,15 +667,6 @@ message EpicsAnswerRequest {
   string choice = 5;
 }
 
-// EpicsAnswerResponse carries the recorded decision.
-message EpicsAnswerResponse {
-  // The decision recorded, or the decision first recorded under the same id.
-  EpicDecision decision = 1;
-
-  // A warning set when a note is recorded while questions are open; empty otherwise.
-  string warning = 2;
-}
-
 // EpicsSeenRequest names the epic the owner saw.
 message EpicsSeenRequest {
   // The epic's id, the same text List gave it.
@@ -815,6 +812,25 @@ message Epic {
   // Field 27 is reserved, so its number and name are never reused.
   reserved 27;
   reserved "upkeep";
+
+  // The epic's fixed number. Once given it is kept, so it names the epic for as long as the epic exists.
+  int64 number = 28;
+
+  // The epic's colour, as its index among the drawing's hues. Given with its number and kept with it.
+  int32 colour_index = 29;
+
+  // The epic's short title: a few words that name it in a list.
+  string short_title = 30;
+
+  // The epic's description: one sentence on what the epic does.
+  string description = 31;
+
+  // The epic's sigil: the drawn parts it is composed from, each as a part name, its centre and its size.
+  string sigil = 32;
+
+  // When the epic landed, in unix seconds: the time it reached a shipped phase, released or done, or the time it was
+  // closed as shipped when it had no landing. 0 until it has landed.
+  int64 landing = 33;
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.
@@ -1212,6 +1228,10 @@ message EpicRequirement {
 
   // The test files the requirement's evidence item names.
   repeated string tests = 9;
+
+  // Whether the requirement's evidence item is read after the epic is released, so it is left out of what must be green
+  // before release; false for a requirement whose item is not marked.
+  bool after_release = 10;
 }
 
 // EpicNodeCheck is the check a gate or command node run ran: its state, how it ended, and its output.

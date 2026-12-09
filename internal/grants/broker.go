@@ -867,6 +867,7 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 		if kept, ok := b.detached[req.GrantID]; ok && reclaims(req, kept.req) {
 			delete(b.detached, req.GrantID)
 			b.unwatchLocked(kept)
+			b.adoptLocked(storeCtx, kept, req)
 			b.attached[req.GrantID] = kept
 			b.mu.Unlock()
 			return b.hold(ctx, storeCtx, kept, send)
@@ -892,6 +893,23 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 		}
 		b.mu.Unlock()
 		return fmt.Errorf("grant %s: %w", req.GrantID, ErrNoGrant)
+	}
+}
+
+// adoptLocked gives the restored grant held, which a reclaim req names, the labels req names: what it runs for, its unit,
+// its task and repository, the directory it runs in and its limit. A store row keeps none of them, so a restored grant
+// has none until a reclaim names them. A grant that now has a Kind reads its normal run time, as a grant granted with a
+// Kind does (see grantLocked), since its board and its exceptional points need it. The caller holds the lock.
+func (b *Broker) adoptLocked(ctx context.Context, held *waiter, req Request) {
+	held.req.Kind = req.Kind
+	held.req.Epic = req.Epic
+	held.req.Ref = req.Ref
+	held.req.Task = req.Task
+	held.req.Repository = req.Repository
+	held.req.Workspace = req.Workspace
+	held.req.Limit = req.Limit
+	if b.normal != nil && held.req.Kind != "" {
+		b.readNormalLocked(ctx, held)
 	}
 }
 
@@ -1629,7 +1647,9 @@ func (b *Broker) hostViewsLocked() []HostView {
 
 // settlingLocked returns the granted runs with a Kind that are settling, as Plan reads them, in grant id order. A run
 // with no Kind for admission is not judged. A measured run settles until its scope's memory reaches its expected peak,
-// and an unmeasured run until it ends, so each unmeasured run with a Kind is settling while it is granted.
+// and an unmeasured run until it ends, so each unmeasured run with a Kind is settling while it is granted. A run that
+// reported it runs on another machine than its host, such as a gate box, does not settle on the host: what it uses there
+// is its scope's memory, which the host's available memory already counts.
 func (b *Broker) settlingLocked() []Settling {
 	var settling []Settling
 	for _, id := range slices.Sorted(maps.Keys(b.attached)) {
@@ -1638,6 +1658,9 @@ func (b *Broker) settlingLocked() []Settling {
 			continue
 		}
 		host := b.hostOr(run.req.Host)
+		if runsElsewhere(run.watch.machine, host) {
+			continue
+		}
 		current, seen := b.scopeMemoryLocked(host, run.req.Holder)
 		if run.expected.Measured && seen && bytesOf(current) >= run.expected.PeakBytes {
 			continue
@@ -1647,6 +1670,16 @@ func (b *Broker) settlingLocked() []Settling {
 		})
 	}
 	return settling
+}
+
+// runsElsewhere reports whether machine, the machine a run reported as name/cpus (see gate-remote.sh's run info), names
+// another machine than host. A run that reported no machine runs on its host.
+func runsElsewhere(machine, host string) bool {
+	if machine == "" {
+		return false
+	}
+	name, _, _ := strings.Cut(machine, "/")
+	return name != host
 }
 
 // scopeMemoryLocked returns the memory.current of the scope of the run whose holder directory is holder, on host, as the

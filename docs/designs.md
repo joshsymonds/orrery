@@ -194,3 +194,68 @@ This design's own epics are started by hand by the Director, so they are not hel
 - `design_edges`: `contract` and `after`, the primary key. Each row joins two contracts of one design. The write that adds it checks membership and the cycle rule of section 3 in the same transaction.
 - A held epic is an `epics` row with phase `held` and no base. Its held question is an epic question with label `held`.
 - Each write that adds a design, a member or an edge is one transaction.
+
+## 9. Magnum
+
+The owner unfroze this record for Magnum (his call 1 of 2026-12-07). Sections 1 to 8 stand until stage 3 (`orrery-0668c87/magnum-retire`) rewrites this record as built. This section says what Magnum changes for designs, names each Magnum part with the stage 2 epic that fills it in and the path it owns, and says what stage 3 deletes. The contract record, [docs/contract.md](contract.md) section 14, names the same parts with their tables, fields and calls in full.
+
+### 9.1 What Magnum changes for designs
+
+- **Every contract has a design.** Until `magnum-cutover` (stage 2, its R4) runs, a contract proposed with no design reads as a design of one and is not stored (section 2). That migration stores a design for each such contract, under the contract's id, and the store stops making a design of one.
+- **A design has words, a mark and a place.** Migration `00209_magnum_columns.sql` adds `description`, `sigil` (the drawn mark), `area_name` (the short name of the design's area) and `place` (where it stands on the field) to `designs`. A design's `conversation` may be empty. Stage 2: `magnum-server` gives each design its words, mark and area name, and moves its place.
+- **A design's contract is blueprints.** A design's contract is a set of blueprints, `orrery.v1.BlueprintRecord`: its sheets, with their revisions and regions, its pins, captures, diffs, verdicts, landing sentences and strays. The contract is written as the slim record `orrery.engine.v1.SlimContract`, which stands beside today's `EpicContract` until stage 3.
+- **Epics have numbers.** Each epic of a design has a fixed `number`, its place in start order within the design counted from 1, and a `colour_index`. It also stores a `short_title`, a `description`, a `sigil` and, once it has shipped, a `landing`. Stage 2: `magnum-contract-stage` numbers and colours the epics that `Designs.Begin` starts, and `magnum-cutover` gives the same to the epics made since, by its rule.
+
+### 9.2 Designs calls
+
+- `orrery.v1.Designs` (`proto/orrery/v1/designs.proto`) gains `Begin`, which starts every part of a proposed design in one call, or none. Stage 2: `magnum-contract-stage`, served from `internal/server`. It answers unimplemented until then.
+- The calls `List`, `Get`, `Answer`, `Say`, `Continue` and `Dispose` stay until stage 3, which deletes `Continue`.
+- `orrery.engine.v1.Designs` (section 6.3) is unchanged by Magnum.
+
+### 9.3 Magnum's parts, the stage 2 epic that fills each in, and its path
+
+The serve services are `Projects`, `Field` (with `Field.Watch`), `Blueprints`, `Designs.Begin` and `Usage.FieldTotals`. The engine's are `Drafting`, `Strays` and `Changes`. Each part, its epic and its path:
+
+| Part | Stage 2 epic | Path it owns |
+|---|---|---|
+| `orrery.v1.Projects`, `List` | `magnum-server` | `internal/server` |
+| `orrery.v1.Field`: `Get`, the arrangement calls, `Draft`, `ReorganizeList`, `ReorganizeAccept`, `ReorganizeSkip`, `Undo` | `magnum-server` | `internal/server`, and the field tables below |
+| `orrery.v1.Field`: `Watch`, `Since`, `Looked` | `magnum-stall-pulse` | `internal/server` and the change feed |
+| `orrery.v1.Blueprints`: `Get`, `Picture`, `ResolveStray` | `magnum-diff-judge` | `internal/server` |
+| `orrery.v1.Blueprints`: `Language`, `Comment`, `Offer`; `orrery.v1.Designs`: `Begin` | `magnum-contract-stage` | `internal/server` |
+| `orrery.v1.Usage`: `FieldTotals` | `magnum-server` | `internal/server` |
+| engine `Drafting`: `PutSheet`, `PutRevision`, `Pin`, `MarkWontBuild`, `Picture`, `JudgeReadability` | `magnum-contract-stage` | `internal/enginehost` |
+| engine `Drafting`: `Capture` | `magnum-capture-verify` | `internal/enginehost` |
+| engine `Strays`: `Settle` | `magnum-diff-judge` | `internal/enginehost` |
+| engine `Changes`: the epic and design changes, `epic_changes` and `design_changes` | `magnum-stall-pulse` | `internal/enginehost` and `internal/server` |
+| the blueprint record, `orrery.v1.BlueprintRecord`: sheets, revisions, regions, pins | `magnum-contract-stage` | `internal/store` and its tables |
+| the blueprint record: captures and landing sentences | `magnum-capture-verify` | `internal/store` and its tables |
+| the blueprint record: diffs, verdicts and strays | `magnum-diff-judge` | `internal/store` and its tables |
+| `orrery.v1.FieldEvent` (`capture_taken` is appended by `magnum-capture-verify`) | `magnum-stall-pulse` | `internal/store` and the `field_events` table |
+| the slim contract, `orrery.engine.v1.SlimContract`, and Let's begin | `magnum-contract-stage` | `internal/contracttext` and `internal/stepmcp` |
+| the evidence item's `sources` (`EvidenceSource`) | `magnum-diff-judge` | `internal/enginehost` |
+| the evidence item's `after_release` mark, and its after-release captures | `magnum-capture-verify` | `internal/enginehost` |
+| the `[blueprints]` table of the project file | `magnum-capture-verify` runs its commands; `magnum-printers` declares orrery's | `internal/gates` |
+| the outline grammar, and `orrery blueprint check` | `magnum-printers` (the printers); `magnum-diff-judge` (the diff, attribution and alignment) | `internal/blueprint/outline` and `cmd/orrery` |
+| the fixtures, from the round 11 wireframe | none: they are final, and the stage 2 epics test against them | `testdata/magnum` and `scripts/magnum-fixtures.mjs` |
+| the web shell: `field`, `arrange`, `slate`, `work`, `conv` and `hud` | `magnum-web` | `web/src/magnum/` |
+| the web shell: `blueprint` | `magnum-blueprint-renderer` | `web/src/magnum/blueprint/` |
+| the Android shell: the routes and the `field`, `cards`, `conversation`, `ask`, `surfaces` and `arrange` packages | `magnum-android` | `android/app/src/main/kotlin/io/github/joshsymonds/orrery/magnum/` |
+
+The new tables and columns are each in an area query file under `internal/store/queries/`, which sqlc reads beside `internal/store/queries.sql`. `blueprints.sql` holds the blueprint tables of sheets, revisions, regions and pins; `captures.sql` the captures, diffs, verdicts, strays and landing sentences; `field.sql` the field's places, clusters, events, looked marks, piece words and Reorganize; `pieces.sql` the columns of designs, epics, sessions, epic questions and evidence captures; `evidencehost.sql` the evidence capture's host; and `epics.sql` the epic's number, colour and landing. Contract 14.4 lists each table and column with its migration and its stage 2 epic.
+
+The stage 2 epics are `magnum-server`, `magnum-stall-pulse`, `magnum-diff-judge`, `magnum-contract-stage`, `magnum-capture-verify`, `magnum-printers`, `magnum-blueprint-renderer`, `magnum-web`, `magnum-android` and `magnum-cutover`. `magnum-cutover` also serves every Magnum call from the store, swaps the web page's and the phone app's entries to Magnum, and deletes the old pages in the same release.
+
+### 9.4 What stage 3 deletes
+
+Stage 3, `magnum-retire`, deletes `EpicContract` and today's records, calls and code, once both clients have swapped. For designs that is `Design.state` and `Design.of_one`, the design state phrase of section 5, and `Designs.Continue`. Its full list is contract 14.9. The old web and Android pages are not stage 3's: `magnum-cutover` deletes them at the swap, in stage 2. Stage 3 also makes this record read as built, and deletes the sections its deletions made untrue.
+
+### 9.5 An epic is accomplished once it is verified
+
+An epic is accomplished only once it is released and verified on the running system, with its evidence logged. Stage 1 builds the mechanism, which contract 14.10 specifies in full:
+
+- An evidence item marked `after_release` is read after release, and its requirement is not required to be green before release.
+- The check runs as the release's last step. It captures each such requirement on the controller at the released commit and keeps the output and the judge's ruling as the evidence.
+- A check holds, or it fails and stops the epic with the judge's findings, waking the planner. Or it cannot be told yet, and the epic enters `verifying`, which is not a stop, until the planner chooses when the check is read again.
+- The epic's landing is the moment it would have ended `released` or `done`. It is stored once and never moved, and from it the epic counts as released for the epics that start after it.
+- The epic is accomplished when every such check holds, and an epic with no such requirement ends as it does today.

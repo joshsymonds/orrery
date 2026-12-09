@@ -224,6 +224,10 @@ type stepRunConfig struct {
 	// hostState, when set, rebuilds the grant and the return check of a re-adopted step from its host. The run calls it
 	// once, before it first checks a return, and keeps what it returns in grant and returnCheck (see restoreHostState).
 	hostState func(context.Context) (stepHostState, error)
+	// holderWait, when set, reads the attach wait of the step's holder by its session id, as Manager.HolderWait does, and
+	// the channel that closes at the wait's next change. A re-adopted step has one; a step that is not re-adopted reads
+	// none, so a nil holderWait reads no wait (see readHolderWait).
+	holderWait func(id string) (hostexec.AttachWait, <-chan struct{})
 }
 
 // stepHostState is what a re-adopted step's run rebuilds from its host: its named gate's grant and its return check.
@@ -270,6 +274,9 @@ type stepRun struct {
 	gateFrom time.Time
 	returns  chan session.TurnEnded
 	exits    chan string
+	// restarting is set before an exit that ends the step engine_restarted is handed to exits (see ExitedRestarted), so that run ends
+	// the step engine_restarted once it takes that exit.
+	restarting atomic.Bool
 	// nudge is the text the next turn end is continued with when that turn is an error. It is set by a landed nudge's
 	// interrupt and cleared by the next turn end, whatever it is.
 	nudge string
@@ -332,6 +339,9 @@ type stepRun struct {
 	heldEndSig chan struct{}
 	// wakes is a one-slot channel Event signals after it hands an event to the watch, so the loop re-arms its deadline.
 	wakes chan struct{}
+	// holderChanged is the channel that closes at the next change in the holder's attach wait, as the last read of it gave
+	// (see readHolderWait), which the loop is woken by once it closes; nil when the last read gave none.
+	holderChanged <-chan struct{}
 	// doingWake is a one-slot channel Event signals once it has noted a top-level tool call's doing line, so the loop
 	// writes it. It is its own channel, since arm drains wakes.
 	doingWake chan struct{}
@@ -453,6 +463,14 @@ func (r *stepRun) Exited(reason string) {
 	}
 }
 
+// ExitedRestarted hands the session's exit to run with its reason, as Exited does, but ends the step engine_restarted rather than
+// failed: its process ended while its restart waited for its holder (see exitObserver). restarting is set before the exit is handed
+// over, so run reads it once it has taken the exit.
+func (r *stepRun) ExitedRestarted(reason string) {
+	r.restarting.Store(true)
+	r.Exited(reason)
+}
+
 // run handles returns, exits, owner actions and the deadline timer until the step ends or ctx ends. A run with a restore
 // takes it up first, and the run arms its deadline once it is up. The loop re-arms after each case it handles, and stops
 // the armed timer when it returns. A ctx that ends stores no end.
@@ -499,11 +517,16 @@ func (r *stepRun) run(ctx context.Context) {
 	}
 }
 
-// exited handles the session's exit with its reason. A limited run ignores it, since its process was released; any
-// other exit ends the step failed. It reports whether the run goes on.
+// exited handles the session's exit with its reason. A limited run ignores it, since its process was released; an exit that
+// ExitedRestarted handed over ends the step engine_restarted, and any other exit ends the step failed. It reports whether the
+// run goes on.
 func (r *stepRun) exited(ctx context.Context, reason string) bool {
 	if r.limited {
 		return true
+	}
+	if r.restarting.Load() {
+		r.finish(ctx, stepRestartedEnd, "", reason)
+		return false
 	}
 	r.finish(ctx, stepLoopEndFailed, "", reason)
 	return false
@@ -540,11 +563,12 @@ func (r *stepRun) tick(ctx context.Context) bool {
 	return r.watchGateLimit(ctx) && r.watchTick(ctx)
 }
 
-// arm keeps the run's deadline timer armed for the earliest moment a check is due, as nextCheck gives it. It drains the
-// wakes first, so the moment reflects every event handed to the watch before it. While the armed timer's moment is the
-// one due, the timer stays. A changed moment stops the timer and arms one for the time left, and no moment arms none. A
-// run with no newTimer arms none.
+// arm keeps the run's deadline timer armed for the earliest moment a check is due, as nextCheck gives it. It first reads the
+// holder's attach wait (see readHolderWait), and it drains the wakes next, so the moment reflects every event handed to the
+// watch before it. While the armed timer's moment is the one due, the timer stays. A changed moment stops the timer and
+// arms one for the time left, and no moment arms none. A run with no newTimer arms none.
 func (r *stepRun) arm() {
+	r.readHolderWait(r.now())
 	if r.newTimer == nil {
 		return
 	}

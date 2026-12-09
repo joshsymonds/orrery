@@ -554,14 +554,15 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 }
 
 // addReadOnlyStep adds the detached worktree of the read-only step id on host at commit, under the worktrees directory.
-// It records the checkout's state in add, and sets cfg to run in the worktree and to remove it when the step ends. A
-// scratch step records no state, so its checkout is never compared. cfg's cleanup is set only once the worktree exists,
-// so a caller that refuses the start on the error removes exactly what was added.
+// An add that fails on a worktree an earlier start under the same id left there, having stored no step, clears it and
+// is made again (addStartWorktree). It records the checkout's state in add, and sets cfg to run in the worktree and to
+// remove it when the step ends. A scratch step records no state, so its checkout is never compared. cfg's cleanup is
+// set only once the worktree exists, so a caller that refuses the start on the error removes exactly what was added.
 func (s *Steps) addReadOnlyStep(
 	ctx context.Context, host hostexec.Host, start StepStart, id, commit string, add *store.StepAdd, cfg *stepRunConfig,
 ) error {
 	wt := filepath.Join(s.worktrees, id)
-	if err := addStepWorktree(ctx, host, start.Workspace, wt, commit); err != nil {
+	if err := addStartWorktree(ctx, host, start.Workspace, wt, commit); err != nil {
 		return err
 	}
 	add.Worktree = wt

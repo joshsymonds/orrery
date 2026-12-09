@@ -1,80 +1,11 @@
 import type { JSX, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
-import type { createClients } from "./client";
 import { EpicMark } from "./epicmark";
-import type { InAppNotice, NoticesWatchResponse } from "./gen/orrery/v1/notice_pb";
+import type { InAppNotice } from "./gen/orrery/v1/notice_pb";
 import { Icon, StateGlyph } from "./glyphs";
 import type { Row } from "./rows";
 import { type NoticeAct, type NoticeHead, noticeKey, type NoticeLead } from "./noticewords";
-
-// applyNotice applies one change to the notices showing. A shown notice replaces the one under its key in place, or
-// joins the end of the list in the order it was first shown. An ended notice leaves the list. The list it is given is
-// not changed.
-export function applyNotice(showing: InAppNotice[], change: NoticesWatchResponse): InAppNotice[] {
-  const oneof = change.change;
-  switch (oneof.case) {
-    case "shown": {
-      const key = noticeKey(oneof.value.key);
-      const index = showing.findIndex((notice) => noticeKey(notice.key) === key);
-      if (index === -1) {
-        return [...showing, oneof.value];
-      }
-      return showing.map((notice, i) => (i === index ? oneof.value : notice));
-    }
-    case "ended": {
-      const key = noticeKey(oneof.value);
-      return showing.filter((notice) => noticeKey(notice.key) !== key);
-    }
-    default:
-      return showing;
-  }
-}
-
-// pause resolves after ms, or as soon as signal aborts. It takes its abort listener off when the timer fires, so a
-// long-lived signal does not collect one listener per retry.
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener("abort", done);
-  });
-}
-
-// watchNotices streams Notices.Watch into onChange, which receives the notices showing after each change. A stream that
-// ends or fails clears the list, waits retryMs and reopens, until signal aborts. Once signal aborts the stream and any
-// wait end, and nothing reaches onChange after it.
-export async function watchNotices(
-  clients: ReturnType<typeof createClients>,
-  onChange: (notices: InAppNotice[]) => void,
-  retryMs: number,
-  signal: AbortSignal,
-): Promise<void> {
-  let showing: InAppNotice[] = [];
-  while (!signal.aborted) {
-    try {
-      for await (const change of clients.notices.watch({}, { signal })) {
-        if (signal.aborted) {
-          return;
-        }
-        showing = applyNotice(showing, change);
-        onChange(showing);
-      }
-    } catch {
-      // A failed stream clears the list below, the same as one that ends.
-    }
-    if (signal.aborted) {
-      return;
-    }
-    showing = [];
-    onChange(showing);
-    await pause(retryMs, signal);
-  }
-}
 
 // noticeLifetimeMillis is how long a row stays on the stack after it first shows. The row then leaves without a seen
 // mark, so the notice stays unseen where the page lists what needs the owner.
@@ -143,6 +74,8 @@ interface NoticeStackProps {
   onBringBack: (row: Row) => Promise<string>;
   onRead: (notice: InAppNotice) => void;
   onMore: () => void;
+  // onDrawn receives the rows the stack draws, after each commit: the first three that are still on it.
+  onDrawn?: (notices: InAppNotice[]) => void;
 }
 
 // NoticeStack shows the notices as a stack of two-line rows under the page's title row: the first three that are still on
@@ -152,7 +85,7 @@ interface NoticeStackProps {
 // once. A row
 // also leaves the stack noticeLifetimeMillis after it first shows, and nothing is told of that. Each row's clock starts
 // when it is drawn, and a row that leaves the stack is forgotten, so a notice that is shown again under its key shows
-// again. The stack makes no sound.
+// again. After each commit, onDrawn receives the rows drawn. The stack makes no sound.
 export function NoticeStack({
   notices,
   head,
@@ -163,6 +96,7 @@ export function NoticeStack({
   onBringBack,
   onRead,
   onMore,
+  onDrawn,
 }: NoticeStackProps): JSX.Element {
   // gone holds the keys of the notices this page has taken off the stack, by a Dismiss or by the lifetime.
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
@@ -214,6 +148,7 @@ export function NoticeStack({
     if ([...refusals.keys()].some((key) => !shownKeys.has(key))) {
       setRefusals((before) => new Map([...before].filter(([key]) => shownKeys.has(key))));
     }
+    onDrawn?.(rows);
   });
 
   useLayoutEffect(

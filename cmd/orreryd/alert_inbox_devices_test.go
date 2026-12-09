@@ -15,7 +15,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
 )
@@ -38,7 +37,7 @@ func TestAlertInboxReachesRegisteredDevice(t *testing.T) {
 	// neither, so the timer this returns is never armed to fire.
 	inbox := alertinbox.New(alertinbox.Config{
 		Host: inboxHost, Registry: clients.devices, Queue: clients.queue, Users: st, Store: st,
-		Relay: alertinboxtest.NewRelay(), Pages: inapp.NewHub(), Now: clock.Now,
+		Relay: alertinboxtest.NewRelay(), Now: clock.Now,
 		After: func(time.Duration, func()) func() bool {
 			return func() bool { return false }
 		},

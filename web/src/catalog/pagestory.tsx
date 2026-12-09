@@ -1,6 +1,6 @@
 // PageStory draws App as one page of a catalog. It draws App from the start, as main.tsx does before its first load has
 // answered, so the inbox says loading until then. It reads the rows, the epics and the host over a fixture transport as
-// main.tsx's start does, watches the notices showing over the same transport as main.tsx does, then gives App them at the
+// main.tsx's start does, reads the alert inbox over the same transport as main.tsx does, then gives App the alerts at the
 // address it is given, which stays that address for the story's whole life. When a call the fixture serves changes the
 // rows, it reads the rows again, as main.tsx does on an event. A list that failed is drawn as main.tsx draws it. A call
 // the fixture refuses draws a failure element that names it.
@@ -8,17 +8,17 @@
 import type { VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
+import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } from "../alertbook";
 import { App } from "../app";
 import type { createClients } from "../client";
 import { type EpicsView, epicsView } from "../epics";
 import { liveEpoch } from "../fixtures/clock";
 import { createFixtureTransport, type FixtureTransport } from "../fixtures/transport";
 import type { Contract } from "../gen/orrery/v1/contracts_pb";
-import type { InAppNotice } from "../gen/orrery/v1/notice_pb";
 import type { HostStatusResponse } from "../gen/orrery/v1/orrery_pb";
+import { type InboxReader, watchInbox } from "../inboxtake";
 import { loadRows } from "../load";
 import { changedOnly, loadEpics } from "../loadepics";
-import { watchNotices } from "../notices";
 import type { Row } from "../rows";
 import { type Address, formatAddress } from "../router";
 
@@ -46,8 +46,8 @@ interface Loaded {
 // now is the instant the fixtures are set at, in unix seconds, as App takes it.
 const now = Date.parse(liveEpoch) / 1000;
 
-// retryMs is how long a notices stream that fails waits before it reopens, as main.tsx waits. The fixture's streams never
-// fail, so the wait never runs.
+// retryMs is how long a failed read of the alert list waits before it is read again, as main.tsx waits. The fixture's
+// list never fails, so the wait never runs.
 const retryMs = 1000;
 
 const noop = () => {};
@@ -77,8 +77,12 @@ function messageOf(error: unknown): string {
 export function PageStory({ address, after, fixture }: PageStoryProps): VNode {
   const [transport] = useState(() => fixture ?? createFixtureTransport());
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  // The notices showing, as Notices.Watch sends them over the fixture.
-  const [notices, setNotices] = useState<InAppNotice[]>([]);
+  // The alert book the stack, the notice centre and both bells draw, read over the fixture as main.tsx reads it, and
+  // whether the latest read of the alert list failed.
+  const [book, setBook] = useState<AlertBook>(emptyBook);
+  const [alertsFailed, setAlertsFailed] = useState(false);
+  // The reader the alert inbox is read through, while the story is mounted.
+  const inbox = useRef<InboxReader | null>(null);
   // The count of refused calls heard. A change of it draws the page again, which reads the unserved list.
   const [, setHeard] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -126,12 +130,50 @@ export function PageStory({ address, after, fixture }: PageStoryProps): VNode {
     };
   }, [transport]);
 
-  // The notices watch is opened once, and aborted on unmount, so nothing reaches the page after it.
+  // The alert inbox is read as main.tsx's start reads it: its list once, read again after retryMs until one answers, and
+  // one reader, which takes each item the inbox sends into the book. The reader is stopped on unmount, and nothing
+  // reaches the page after it.
   useEffect(() => {
-    const controller = new AbortController();
-    void watchNotices(transport.clients, setNotices, retryMs, controller.signal);
-    return () => controller.abort();
+    let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const reader = watchInbox(transport.clients.inbox, null, transport.clients.places, (response) => {
+      setBook((prior) => takeItem(prior, response.item));
+    });
+    inbox.current = reader;
+    const readList = (): void => {
+      transport.clients.inbox.list({}).then(
+        (response) => {
+          if (live) {
+            setBook((prior) => listAlerts(prior, response.alerts));
+            setAlertsFailed(false);
+          }
+        },
+        () => {
+          if (live) {
+            setAlertsFailed(true);
+            retry = setTimeout(readList, retryMs);
+          }
+        },
+      );
+    };
+    readList();
+    return () => {
+      live = false;
+      clearTimeout(retry);
+      reader.stop();
+      inbox.current = null;
+    };
   }, [transport]);
+
+  // onAlertsSeen marks the alerts seen and, when leave is true, takes them off the stack, as main.tsx does, and sends
+  // the seen acks through the reader, which the fixture absorbs.
+  const onAlertsSeen = (ids: string[], leave: boolean) => {
+    setBook((prior) => {
+      const seen = markSeen(prior, ids);
+      return leave ? endHere(seen, ids) : seen;
+    });
+    inbox.current?.seen(ids, BigInt(Math.floor(Date.now() / 1000)));
+  };
 
   // after runs once the first load has drawn. A synchronous throw from it is a rejection too, so both are reported.
   useEffect(() => {
@@ -157,7 +199,9 @@ export function PageStory({ address, after, fixture }: PageStoryProps): VNode {
         contracts={loaded?.contracts}
         now={now}
         clients={transport.clients}
-        notices={notices}
+        alerts={book}
+        alertsFailed={alertsFailed}
+        onAlertsSeen={onAlertsSeen}
         host={loaded?.host}
         onViewing={noop}
         onRetry={noop}

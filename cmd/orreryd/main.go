@@ -52,7 +52,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -753,7 +752,6 @@ func buildClientInbox(
 	st *store.Store,
 	host string,
 	pushes *push.Publisher,
-	pages *inapp.Hub,
 	logger *slog.Logger,
 ) clientInbox {
 	if st == nil {
@@ -763,7 +761,7 @@ func buildClientInbox(
 	clients := newClientInbox(st, clientinbox.SystemClock{}, renderers)
 	inbox := alertinbox.New(alertinbox.Config{
 		Host: host, Registry: clients.devices, Queue: clients.queue, Users: st, Store: st, Relay: pushes,
-		Pages: pages, Now: time.Now, After: func(d time.Duration, f func()) func() bool {
+		Now: time.Now, After: func(d time.Duration, f func()) func() bool {
 			return time.AfterFunc(d, f).Stop
 		},
 		Logger: logger,
@@ -821,12 +819,10 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// notices that post to it have stopped.
 	desk := deskstream.NewHub(host, logger)
 	defer shutdownPhase(logger, "desk", desk.Close)
-	// shutdownServe closes pages first, so its Watch streams end before the session socket stops.
-	pages := inapp.NewHub()
 	// The viewing tracker holds the notices of the key the web view views, and is fed by each input report.
 	viewing := newViewTracker(time.Now)
 	home := getenv("HOME")
-	clients := buildClientInbox(st, host, pushes, pages, logger)
+	clients := buildClientInbox(st, host, pushes, logger)
 	inbox := clients.inbox
 	inputs := serveRouteInputs{
 		Host:         host,
@@ -854,13 +850,10 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}, &hub.owned, &hub.hostFiles
 	opts.clientSettled = &hub.clientSettled
 	opts.clientParts = clients
-	// The notices the Notices service answers with. A hosts file that fails to load is a start error, as it is refused.
-	pageNotices, pageErr := controllerPageNotices(pages, router, inbox, host, time.Now, getenv)
 	// A row stored under the machine's host name reads the controller's one name, and a row from before the host column
 	// has no host until this names it, so every row reads the host it runs on before the manager reconciles it.
 	startErr := errors.Join(
-		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host),
-		pageErr)
+		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host))
 	// The Keeper is attached before the store restores each stored notice: a remote pane's notice rebuilds from the
 	// Keeper's snapshot of its pane, so the Keeper must be in place first. The Fleet service is served only once the
 	// sessions start, below, so the Keeper set here is in place before any report reads it. Without a store there is no
@@ -876,7 +869,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	var sessions *sessionHost
 	if startErr == nil && opts.sessions {
-		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
+		sessions, startErr = startSessions(ctx, opts, host, st, router, logger, getenv)
 	}
 	// The tidy starts only once the start has succeeded. Its prune deletes the engine sessions that the liveness set does
 	// not name, and that set is empty until startSessions has reconciled, so an earlier prune would delete live sessions.
@@ -890,7 +883,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	<-ctx.Done()
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
-	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, inbox, tidied)
+	sessionErr := shutdownServe(ctx, logger, st, hub, sessions, router, inbox, tidied)
 	return errors.Join(startErr, sessionErr)
 }
 
@@ -1050,14 +1043,12 @@ func (opts options) stopMetricsListener() {
 	}
 }
 
-// shutdownServe runs once serve's context has ended. It closes pages first, so the Watch streams open on it end before
-// the session socket stops serving. It waits for the pane closure checks and for the tidy, which must end before the
-// store closes, stops the sessions, then waits for the router, since the sessions can post to it, closes the inbox,
-// which is nil without a store, clears the store hooks, and closes the store. It returns the sessions' stop error.
+// shutdownServe runs once serve's context has ended. It waits for the pane closure checks and for the tidy, which must end
+// before the store closes, stops the sessions, then waits for the router, since the sessions can post to it, closes the
+// inbox, which is nil without a store, clears the store hooks, and closes the store. It returns the sessions' stop error.
 func shutdownServe(
 	ctx context.Context,
 	logger *slog.Logger,
-	pages *inapp.Hub,
 	st *store.Store,
 	hub *relay,
 	sessions *sessionHost,
@@ -1065,7 +1056,6 @@ func shutdownServe(
 	inbox *alertinbox.Inbox,
 	tidied <-chan struct{},
 ) error {
-	shutdownPhase(logger, "pages", pages.Close)
 	shutdownPhase(logger, "pane closures", hub.wait)
 	shutdownPhase(logger, "tidy", func() { <-tidied })
 	var sessionErr error
@@ -1271,20 +1261,19 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 // manager's DeliverCron, from one timer for the next due fire until stop (startCron); and the warden, built once the
 // evidence runs, captures and gatherers have resumed, is woken by the grants broker's warden wakes until stop
 // (startWarden). A readopt, reconcile, restore or resume failure is logged and serving goes on; a failed restore serves no Pools, which refuse as unavailable, and the
-// gates fail for want of pools. The Notices service on it answers from notices, and refuses as unavailable when notices
-// is nil. With st open, each call of the Epics service on it that names an epic records its session in st. The Changes
-// service on it relays the sessions each store write appends events to, from the change feed st publishes to. With st
-// open, the Devices and Inbox services on it serve the client inbox over st (see newClientInbox), and the client sender
-// starts once the manager has reconciled, before the session socket serves (startClientSender). With
-// opts.relayListen set and a hosts file that lists a host, the relay of those agents serves the same calls on that
-// address, except the Hosts service, until stop (startRelay); a relay that fails to open fails startup.
+// gates fail for want of pools. With st open, each call of the Epics service on it that names an epic records its
+// session in st. The Changes service on it relays the sessions each store write appends events to, from the change feed
+// st publishes to. With st open, the Devices and Inbox services on it serve the client inbox over st (see
+// newClientInbox), and the client sender starts once the manager has reconciled, before the session socket serves
+// (startClientSender). With opts.relayListen set and a hosts file that lists a host, the relay of those agents serves
+// the same calls on that address, except the Hosts service, until stop (startRelay); a relay that fails to open fails
+// startup.
 func startSessions(
 	ctx context.Context,
 	opts options,
 	hostName string,
 	st *store.Store,
 	router enginehost.Router,
-	notices enginehost.NoticeSource,
 	logger *slog.Logger,
 	getenv func(string) string,
 ) (*sessionHost, error) {
@@ -1360,7 +1349,7 @@ func startSessions(
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
 		host.startEvidence(
-			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostLoadOf(remotes), rootListers(remotes), logger,
+			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, remotes, logger,
 		)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
@@ -1383,7 +1372,7 @@ func startSessions(
 		}
 	}
 	cfg := host.serveConfig(
-		commands, stepCommands, evidence, notices, crons, hostName, hosts, placement,
+		commands, stepCommands, evidence, crons, hostName, hosts, placement,
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
@@ -1553,14 +1542,13 @@ func adoptSessionState(
 	return stateDir, childEnviron, nil
 }
 
-// serveConfig returns what the session socket serves: the services the host holds, and the given commands, evidence,
-// notices and crons, with handlerOpts on each handler, and hostName as the controller's host, which each epic is stamped
-// with and whose panes the socket's calls come from.
+// serveConfig returns what the session socket serves: the services the host holds, and the given commands, evidence and
+// crons, with handlerOpts on each handler, and hostName as the controller's host, which each epic is stamped with and
+// whose panes the socket's calls come from.
 func (h *sessionHost) serveConfig(
 	commands enginehost.Commands,
 	steps enginehost.StepCommands,
 	evidence enginehost.EvidenceCommands,
-	notices enginehost.NoticeSource,
 	crons enginehost.CronCommands,
 	hostName string,
 	hosts hostexec.Hosts,
@@ -1574,7 +1562,6 @@ func (h *sessionHost) serveConfig(
 		Steering:    h.steering,
 		Pools:       h.pools,
 		Evidence:    evidence,
-		Notices:     notices,
 		Crons:       crons,
 		Changes:     h.changes,
 		Contracts:   h.contracts,
@@ -1906,31 +1893,33 @@ func (h *sessionHost) startEvidence(
 	opts options,
 	environ []string,
 	hosts hostexec.Hosts,
-	hostLoad func(context.Context, string) (node.Load, error),
-	roots map[string]hostrepo.RootLister,
+	hostName string,
+	remotes map[string]*fleethost.Host,
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
-		Store:    st,
-		Steps:    h.steps,
-		Deliver:  h.steps.DeliverChildEnd,
-		Hosts:    hosts,
-		Getenv:   os.Getenv,
-		Logger:   logger,
-		Worktree: h.gathererWorktree,
+		Store:      st,
+		Steps:      h.steps,
+		Deliver:    h.steps.DeliverChildEnd,
+		Hosts:      hosts,
+		Controller: hostName,
+		Getenv:     os.Getenv,
+		Logger:     logger,
+		Worktree:   h.gathererWorktree,
 	})
 	h.evidence = enginehost.NewEvidence(enginehost.EvidenceConfig{
-		Store:     st,
-		Steps:     h.steps,
-		Hosts:     hosts,
-		StateDir:  stateDir,
-		Logger:    logger,
-		Briefs:    st,
-		Gatherers: h.gatherers,
+		Store:      st,
+		Steps:      h.steps,
+		Hosts:      hosts,
+		Controller: hostName,
+		StateDir:   stateDir,
+		Logger:     logger,
+		Briefs:     st,
+		Gatherers:  h.gatherers,
 	})
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
-	h.buildCaptures(st, stateDir, opts, environ, hosts, hostLoad, roots, logger)
+	h.buildCaptures(st, stateDir, opts, environ, hosts, hostName, hostLoadOf(remotes), rootListers(remotes), logger)
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}
@@ -1958,14 +1947,15 @@ func (h *sessionHost) gathererWorktree(ctx context.Context, epic, commit string)
 // buildCaptures builds the capture runner over st, the steps and the pools, with its blobs and capture worktrees under stateDir
 // and its gates under stateDir/gates. Its gates run in environ, under the holder scope that opts names, and each ended capture
 // settles its briefs through the evidence runner, then is delivered to the step that asked for it through the steps'
-// DeliverChildEnd. Its captures run on the hosts of their epics, which hosts resolves. It is published to the gatherers as soon
-// as it is built.
+// DeliverChildEnd. Its captures run on the hosts of their epics, which hosts resolves, and a capture of briefs marked after
+// release runs on hostName, the controller's own. It is published to the gatherers as soon as it is built.
 func (h *sessionHost) buildCaptures(
 	st *store.Store,
 	stateDir string,
 	opts options,
 	environ []string,
 	hosts hostexec.Hosts,
+	hostName string,
 	hostLoad func(context.Context, string) (node.Load, error),
 	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
@@ -1976,6 +1966,7 @@ func (h *sessionHost) buildCaptures(
 		Briefs:       h.evidence,
 		Deliver:      h.steps.DeliverChildEnd,
 		Hosts:        hosts,
+		Controller:   hostName,
 		Pools:        h.pools,
 		Environ:      environ,
 		StateDir:     stateDir,

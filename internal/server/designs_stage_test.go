@@ -136,9 +136,11 @@ func TestDesignsGetStage(t *testing.T) {
 		st, path := openContractStore(t)
 		seedDesignQuestion(t, st)
 		seedDesignStage(t, st)
-		client := designsClient(t, designsAnswerHandler(t, store.NewReader(path), serveStageEngine(t, st)))
-		if _, err := client.Answer(t.Context(), connect.NewRequest(&orreryv1.DesignsAnswerRequest{
+		stages := serveStageEngine(t, st)
+		client := designsClient(t, designsAnswerHandler(t, store.NewReader(path), stages))
+		if _, err := stages.Answer(t.Context(), connect.NewRequest(&enginev1.StageAnswerRequest{
 			Design: designAnswerDesign, Question: 1, Accept: true,
+			Maker: &enginev1.StageMaker{Kind: store.StageMakerOwnerServe},
 		})); err != nil {
 			t.Fatalf("Answer: %v", err)
 		}

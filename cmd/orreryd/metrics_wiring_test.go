@@ -186,9 +186,8 @@ func TestSessionsHandoffsMetricsToWriter(t *testing.T) {
 	opts.metrics = daemon
 	opts.fleet = controllerNodeFleet(t, st, evidenceWiringHost, opts, getenv)
 	host, err := startSessions(
-		ctx, opts, evidenceWiringHost, st, &recordingRouter{}, nil,
-		slog.New(slog.DiscardHandler), getenv,
-	)
+		ctx, opts, evidenceWiringHost, st, &recordingRouter{},
+		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}

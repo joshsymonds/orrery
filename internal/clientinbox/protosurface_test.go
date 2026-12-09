@@ -319,10 +319,6 @@ func TestClientInboxProtoSurface(t *testing.T) {
 		{"answer", "AnswerRequest", orrery, "Control", "Answer"},
 		{"send_text", "SendTextRequest", orrery, "Panes", "SendText"},
 		{"send_keys", "SendKeysRequest", orrery, "Panes", "SendKeys"},
-		{"epic_answer", "EpicsAnswerRequest", epics, "Epics", "Answer"},
-		{"design_answer", "DesignsAnswerRequest", designs, "Designs", "Answer"},
-		{"design_say", "DesignsSayRequest", designs, "Designs", "Say"},
-		{"contract_answer", "ContractsAnswerRequest", contracts, "Contracts", "Answer"},
 	}
 	for _, b := range bodies {
 		t.Run("orrery.v1 ClientMessage body "+string(b.field)+" is the request its call takes", func(t *testing.T) {
@@ -335,6 +331,29 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			method := b.file.Services().ByName(b.service).Methods().ByName(b.rpc)
 			if method.Input().FullName() != want {
 				t.Errorf("%s.%s takes %s, want %s", b.service, b.rpc, method.Input().FullName(), want)
+			}
+		})
+	}
+
+	// The calls of these four bodies are removed, so each is checked by its request message alone: the body holds it,
+	// and the file that defines it still names it.
+	removed := []body{
+		{field: "epic_answer", request: "EpicsAnswerRequest", file: epics},
+		{field: "design_answer", request: "DesignsAnswerRequest", file: designs},
+		{field: "design_say", request: "DesignsSayRequest", file: designs},
+		{field: "contract_answer", request: "ContractsAnswerRequest", file: contracts},
+	}
+	for _, b := range removed {
+		name := "orrery.v1 ClientMessage body " + string(b.field) + " is its request message, with no call"
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			want := protoreflect.FullName("orrery.v1").Append(b.request)
+			field := findField(t, findMessage(t, inbox, "ClientMessage"), b.field)
+			if field.Message() == nil || field.Message().FullName() != want {
+				t.Errorf("ClientMessage.%s holds %v, want message %s", b.field, field.Message(), want)
+			}
+			if got := findMessage(t, b.file, b.request).FullName(); got != want {
+				t.Errorf("%s is defined as %s, want %s", b.request, got, want)
 			}
 		})
 	}

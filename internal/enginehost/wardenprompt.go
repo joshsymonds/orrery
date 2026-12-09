@@ -146,8 +146,9 @@ func wardenAdmitText(admit grants.UnreadAdmit) string {
 }
 
 // wardenExceptionalText returns the marked runs the step rules on, read at at. For each run it holds the grant and mark,
-// what the run is for, its machine, its normal time and points, how long it has run, its command's history, its newest
-// output and key lines, and the choices it may take. It returns "" when the step rules on no run.
+// what the run is for, its machine, its normal time and points, how long it has run, whether its holder holds its lock
+// and has not answered its re-attach, since when, its command's history, its newest output and key lines, and the
+// choices it may take. It returns "" when the step rules on no run.
 func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 	if len(runs) == 0 {
 		return ""
@@ -161,6 +162,10 @@ func wardenExceptionalText(at time.Time, runs []ExceptionalRun) string {
 		fmt.Fprintf(&out, "  %s; %s; failure point %s, disaster point %s; running %s.\n",
 			wardenMachineText(run.Machine), wardenNormalText(run), wardenPointText(run.Point),
 			wardenPointText(run.Disaster), wardenAgeText(at, run.Since))
+		if ex.AttachWait.Waiting {
+			fmt.Fprintf(&out, "  Its holder holds its lock and has not answered its re-attach, since %s.\n",
+				ex.AttachWait.Since.UTC().Format(time.RFC3339))
+		}
 		out.WriteString(wardenHistoryText(ex))
 		fmt.Fprintf(&out, "  Newest output: %s.\n", wardenNewestText(ex.Newest))
 		out.WriteString(wardenKeyLinesText(ex.KeyLines))

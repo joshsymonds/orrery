@@ -42,6 +42,7 @@ func TestReaderQueryPlans(t *testing.T) {
 		"SessionClaude":      {"GetSessionClaude"},
 		"EpicUsageSessions":  {"ListEpicStepSessions", "GetEpicSteererSession", "ListEpicCallerSessions"},
 		"StepEpics":          {"ListStepEpicsOfClaudeSessions"},
+		"SessionUses":        {"ListSessionUsesOfClaudeSessions"},
 		"BilledSeats":        {"ListBilledAccountSeats"},
 		"PromptStates":       {"ListPromptStates"},
 		"ArchivedRows":       {"ListArchivedRows"},

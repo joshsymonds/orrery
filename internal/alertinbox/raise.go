@@ -6,9 +6,7 @@ import (
 	"fmt"
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
-	"github.com/joshsymonds/orrery/internal/deskstream"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -36,13 +34,10 @@ func (in *Inbox) Raise(ctx context.Context, alert Alert, settled func()) error {
 }
 
 // raised does the steps of a new alert after it is recorded: it clears the open alerts of its key that it supersedes,
-// shows it unless it is quiet, queues it to the owner's devices and hands it to decide.
+// queues it to the owner's devices and hands it to decide.
 func (in *Inbox) raised(ctx context.Context, alert Alert, row store.AlertRow, settled func()) error {
 	if err := in.clearSuperseded(ctx, row); err != nil {
 		return err
-	}
-	if !row.Quiet {
-		in.show(row)
 	}
 	if err := in.queueAlert(ctx, alert.ID); err != nil {
 		return err
@@ -107,15 +102,6 @@ func (in *Inbox) Item(
 	default:
 		return nil, fmt.Errorf("alertinbox: item of kind %q is not an alert or a cleared alert", kind)
 	}
-}
-
-// History returns the notice history rows whose time is at or after since.
-func (in *Inbox) History(ctx context.Context, since int64) ([]store.NoticeHistoryRow, error) {
-	rows, err := in.cfg.Store.NoticeHistory(ctx, since)
-	if err != nil {
-		return nil, fmt.Errorf("alertinbox: notice history since %d: %w", since, err)
-	}
-	return rows, nil
 }
 
 // reraise handles an alert that is already recorded. It queues nothing: a cleared alert is settled at once, and an
@@ -184,11 +170,9 @@ func (in *Inbox) devices(ctx context.Context) ([]*orreryv1.Device, error) {
 }
 
 // clear clears the alert id for reason, when it is open. It then queues the clear to each device of each known user
-// except the device named except, and ends the alert's pushes. Last, it ends the alert's key on Pages when no other
-// open alert the Pages shows holds it. Nothing is done when the alert is not open.
+// except the device named except, and ends the alert's pushes. Nothing is done when the alert is not open.
 func (in *Inbox) clear(ctx context.Context, id, reason, except string) error {
-	row, err := in.cfg.Store.Alert(ctx, id)
-	if err != nil {
+	if _, err := in.cfg.Store.Alert(ctx, id); err != nil {
 		return fmt.Errorf("alertinbox: read alert %s: %w", id, err)
 	}
 	changed, err := in.cfg.Store.ClearAlert(ctx, id, in.cfg.Now().Unix(), reason)
@@ -200,7 +184,7 @@ func (in *Inbox) clear(ctx context.Context, id, reason, except string) error {
 	}
 	queueErr := in.queueClear(ctx, id, except)
 	in.clearPushes(ctx, id)
-	return errors.Join(queueErr, in.endKey(ctx, row))
+	return queueErr
 }
 
 // queueClear queues the clear of the alert id to each device of each known user except the device named except. A
@@ -291,43 +275,6 @@ func (in *Inbox) pushHost(key store.NoticeHistoryKey) string {
 		return key.Host
 	}
 	return in.cfg.Host
-}
-
-// endKey ends row's key on Pages, unless another open alert that Pages shows holds the same key.
-func (in *Inbox) endKey(ctx context.Context, row store.AlertRow) error {
-	open, err := in.cfg.Store.OpenAlerts(ctx)
-	if err != nil {
-		return fmt.Errorf("alertinbox: list open alerts: %w", err)
-	}
-	for _, other := range open {
-		if other.Key == row.Key && !other.Quiet {
-			return nil
-		}
-	}
-	in.cfg.Pages.End(notice.Key(row.Key))
-	return nil
-}
-
-// show shows row on Pages under its key.
-func (in *Inbox) show(row store.AlertRow) {
-	in.cfg.Pages.Show(notice.Key(row.Key), deskstream.Notice{
-		State: row.State, Title: row.Title, Body: row.Body, Block: row.Block, BlockRef: row.BlockRef,
-		Message: row.Message,
-	})
-}
-
-// showOpen shows each open alert that is not quiet on Pages.
-func (in *Inbox) showOpen(ctx context.Context) error {
-	open, err := in.cfg.Store.OpenAlerts(ctx)
-	if err != nil {
-		return fmt.Errorf("alertinbox: list open alerts: %w", err)
-	}
-	for _, row := range open {
-		if !row.Quiet {
-			in.show(row)
-		}
-	}
-	return nil
 }
 
 // alertOf returns row as an Alert message, with the earliest seen time of its acks, or 0 when none is set.

@@ -655,6 +655,11 @@ func TestGatewayLedgerFailedUpstreamAnswerIsFinished(t *testing.T) {
 			finished.finish.InputTokens, finished.finish.OutputTokens)
 	}
 	checkCost(t, "Finish.BilledCostNanoUSD", finished.finish.BilledCostNanoUSD, 0)
+	checkCost(t, "Finish.ListCostNanoUSD", finished.finish.ListCostNanoUSD, 0)
+	checkCost(t, "Finish.ListInputCostNanoUSD", finished.finish.ListInputCostNanoUSD, 0)
+	checkCost(t, "Finish.ListOutputCostNanoUSD", finished.finish.ListOutputCostNanoUSD, 0)
+	checkCost(t, "Finish.ListCacheReadCostNanoUSD", finished.finish.ListCacheReadCostNanoUSD, 0)
+	checkCost(t, "Finish.ListCacheWriteCostNanoUSD", finished.finish.ListCacheWriteCostNanoUSD, 0)
 }
 
 func TestGatewayLedgerUnreachableUpstreamIsFinished(t *testing.T) {

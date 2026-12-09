@@ -111,4 +111,143 @@ public interface StartRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getHostBytes();
+
+  /**
+   * <pre>
+   * The id of the design, contract or epic the new conversation is about, or empty for none.
+   * </pre>
+   *
+   * <code>string about = 6 [json_name = "about"];</code>
+   * @return The about.
+   */
+  java.lang.String getAbout();
+  /**
+   * <pre>
+   * The id of the design, contract or epic the new conversation is about, or empty for none.
+   * </pre>
+   *
+   * <code>string about = 6 [json_name = "about"];</code>
+   * @return The bytes for about.
+   */
+  com.google.protobuf.ByteString
+      getAboutBytes();
+
+  /**
+   * <pre>
+   * The new conversation's title. Empty means none.
+   * </pre>
+   *
+   * <code>string title = 7 [json_name = "title"];</code>
+   * @return The title.
+   */
+  java.lang.String getTitle();
+  /**
+   * <pre>
+   * The new conversation's title. Empty means none.
+   * </pre>
+   *
+   * <code>string title = 7 [json_name = "title"];</code>
+   * @return The bytes for title.
+   */
+  com.google.protobuf.ByteString
+      getTitleBytes();
+
+  /**
+   * <pre>
+   * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+   * </pre>
+   *
+   * <code>string description = 8 [json_name = "description"];</code>
+   * @return The description.
+   */
+  java.lang.String getDescription();
+  /**
+   * <pre>
+   * The new conversation's description: what it is for, in a sentence or two. Empty means none.
+   * </pre>
+   *
+   * <code>string description = 8 [json_name = "description"];</code>
+   * @return The bytes for description.
+   */
+  com.google.protobuf.ByteString
+      getDescriptionBytes();
+
+  /**
+   * <pre>
+   * The new conversation's code, such as mars. Empty means none.
+   * </pre>
+   *
+   * <code>string code = 9 [json_name = "code"];</code>
+   * @return The code.
+   */
+  java.lang.String getCode();
+  /**
+   * <pre>
+   * The new conversation's code, such as mars. Empty means none.
+   * </pre>
+   *
+   * <code>string code = 9 [json_name = "code"];</code>
+   * @return The bytes for code.
+   */
+  com.google.protobuf.ByteString
+      getCodeBytes();
+
+  /**
+   * <pre>
+   * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+   * means the owner chose none.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+   * @return Whether the colour field is set.
+   */
+  boolean hasColour();
+  /**
+   * <pre>
+   * The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+   * means the owner chose none.
+   * </pre>
+   *
+   * <code>optional uint32 colour = 10 [json_name = "colour"];</code>
+   * @return The colour.
+   */
+  int getColour();
+
+  /**
+   * <pre>
+   * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+   * @return Whether the placeColumn field is set.
+   */
+  boolean hasPlaceColumn();
+  /**
+   * <pre>
+   * The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_column = 11 [json_name = "placeColumn"];</code>
+   * @return The placeColumn.
+   */
+  int getPlaceColumn();
+
+  /**
+   * <pre>
+   * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+   * @return Whether the placeRow field is set.
+   */
+  boolean hasPlaceRow();
+  /**
+   * <pre>
+   * The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+   * </pre>
+   *
+   * <code>optional sint32 place_row = 12 [json_name = "placeRow"];</code>
+   * @return The placeRow.
+   */
+  int getPlaceRow();
 }

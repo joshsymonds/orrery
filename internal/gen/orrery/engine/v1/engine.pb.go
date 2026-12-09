@@ -37,7 +37,22 @@ type StartRequest struct {
 	Client string `protobuf:"bytes,5,opt,name=client,proto3" json:"client,omitempty"`
 	// The orrery name of the host the session runs on, a host hosts.toml names or the controller's own. Empty means the
 	// controller's.
-	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	Host string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	// The id of the design, contract or epic the new conversation is about, or empty for none.
+	About string `protobuf:"bytes,7,opt,name=about,proto3" json:"about,omitempty"`
+	// The new conversation's title. Empty means none.
+	Title string `protobuf:"bytes,8,opt,name=title,proto3" json:"title,omitempty"`
+	// The new conversation's description: what it is for, in a sentence or two. Empty means none.
+	Description string `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
+	// The new conversation's code, such as mars. Empty means none.
+	Code string `protobuf:"bytes,10,opt,name=code,proto3" json:"code,omitempty"`
+	// The hue the owner chose for the new conversation: an index from 0 to 7 into the eight hues of the drawings. Unset
+	// means the owner chose none.
+	Colour *uint32 `protobuf:"varint,11,opt,name=colour,proto3,oneof" json:"colour,omitempty"`
+	// The column of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+	PlaceColumn *int32 `protobuf:"zigzag32,12,opt,name=place_column,json=placeColumn,proto3,oneof" json:"place_column,omitempty"`
+	// The row of the new conversation's place in its project's field, counted from the centre. Unset means no place.
+	PlaceRow      *int32 `protobuf:"zigzag32,13,opt,name=place_row,json=placeRow,proto3,oneof" json:"place_row,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -114,6 +129,55 @@ func (x *StartRequest) GetHost() string {
 	return ""
 }
 
+func (x *StartRequest) GetAbout() string {
+	if x != nil {
+		return x.About
+	}
+	return ""
+}
+
+func (x *StartRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *StartRequest) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *StartRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *StartRequest) GetColour() uint32 {
+	if x != nil && x.Colour != nil {
+		return *x.Colour
+	}
+	return 0
+}
+
+func (x *StartRequest) GetPlaceColumn() int32 {
+	if x != nil && x.PlaceColumn != nil {
+		return *x.PlaceColumn
+	}
+	return 0
+}
+
+func (x *StartRequest) GetPlaceRow() int32 {
+	if x != nil && x.PlaceRow != nil {
+		return *x.PlaceRow
+	}
+	return 0
+}
+
 // StartResponse names the started session.
 type StartResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -171,7 +235,9 @@ type SayRequest struct {
 	// sends nothing and succeeds.
 	PromptId string `protobuf:"bytes,3,opt,name=prompt_id,json=promptId,proto3" json:"prompt_id,omitempty"`
 	// The client that sent the request, such as orrery-android. Empty means none.
-	Client        string `protobuf:"bytes,4,opt,name=client,proto3" json:"client,omitempty"`
+	Client string `protobuf:"bytes,4,opt,name=client,proto3" json:"client,omitempty"`
+	// The id of the design, contract or epic the prompt is about, or empty for none.
+	About         string `protobuf:"bytes,5,opt,name=about,proto3" json:"about,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -230,6 +296,13 @@ func (x *SayRequest) GetPromptId() string {
 func (x *SayRequest) GetClient() string {
 	if x != nil {
 		return x.Client
+	}
+	return ""
+}
+
+func (x *SayRequest) GetAbout() string {
+	if x != nil {
+		return x.About
 	}
 	return ""
 }
@@ -1411,22 +1484,35 @@ var File_orrery_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\"\x8a\x01\n" +
+	"\x1dorrery/engine/v1/engine.proto\x12\x10orrery.engine.v1\"\xfd\x02\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12\x0e\n" +
 	"\x02id\x18\x04 \x01(\tR\x02id\x12\x16\n" +
 	"\x06client\x18\x05 \x01(\tR\x06client\x12\x12\n" +
-	"\x04host\x18\x06 \x01(\tR\x04host\"\x1f\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\x12\x14\n" +
+	"\x05about\x18\a \x01(\tR\x05about\x12\x14\n" +
+	"\x05title\x18\b \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\t \x01(\tR\vdescription\x12\x12\n" +
+	"\x04code\x18\n" +
+	" \x01(\tR\x04code\x12\x1b\n" +
+	"\x06colour\x18\v \x01(\rH\x00R\x06colour\x88\x01\x01\x12&\n" +
+	"\fplace_column\x18\f \x01(\x11H\x01R\vplaceColumn\x88\x01\x01\x12 \n" +
+	"\tplace_row\x18\r \x01(\x11H\x02R\bplaceRow\x88\x01\x01B\t\n" +
+	"\a_colourB\x0f\n" +
+	"\r_place_columnB\f\n" +
+	"\n" +
+	"_place_row\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"{\n" +
 	"\n" +
 	"SayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1b\n" +
 	"\tprompt_id\x18\x03 \x01(\tR\bpromptId\x12\x16\n" +
-	"\x06client\x18\x04 \x01(\tR\x06client\"\r\n" +
+	"\x06client\x18\x04 \x01(\tR\x06client\x12\x14\n" +
+	"\x05about\x18\x05 \x01(\tR\x05about\"\r\n" +
 	"\vSayResponse\"V\n" +
 	"\rAnswerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -1586,6 +1672,7 @@ func file_orrery_engine_v1_engine_proto_init() {
 	if File_orrery_engine_v1_engine_proto != nil {
 		return
 	}
+	file_orrery_engine_v1_engine_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -7,7 +7,6 @@ import { act } from "preact/test-utils";
 
 import { createClients } from "./client";
 import { Epics } from "./gen/orrery/v1/epics_pb";
-import { Notices } from "./gen/orrery/v1/notice_pb";
 import {
   Control,
   Events,
@@ -129,11 +128,6 @@ function fakeServe(): FakeServe {
     });
     router.service(Host, {
       status: () => ({ host: "den", stats: [], pageBuild: "" }),
-    });
-    router.service(Notices, {
-      watch: async function* (_request, context) {
-        await held(context.signal);
-      },
     });
     router.service(Presence, { report: () => ({}) });
     router.service(Control, { seen: () => ({}) });

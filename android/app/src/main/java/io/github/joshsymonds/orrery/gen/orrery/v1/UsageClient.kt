@@ -83,6 +83,38 @@ public class UsageClient(
 
 
   /**
+   *  FieldTotals returns, in one call, what each piece of a project has cost: each conversation, each epic and each
+   *  design.
+   */
+  override suspend fun fieldTotals(request: UsageFieldTotalsRequest, headers: Headers): ResponseMessage<UsageFieldTotalsResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Usage/FieldTotals",
+      io.github.joshsymonds.orrery.gen.orrery.v1.UsageFieldTotalsRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.UsageFieldTotalsResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  ModelTotals returns, for each model, session kind and step role of the finalized requests that started in the
+   *  half-open span &#91;from, to), the requests' count, tokens and costs.
+   */
+  override suspend fun modelTotals(request: UsageModelTotalsRequest, headers: Headers): ResponseMessage<UsageModelTotalsResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Usage/ModelTotals",
+      io.github.joshsymonds.orrery.gen.orrery.v1.UsageModelTotalsRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.UsageModelTotalsResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
    *  Readings returns the usage limit readings, one for each account and claim.
    */
   override suspend fun readings(request: UsageReadingsRequest, headers: Headers): ResponseMessage<UsageReadingsResponse> = client.unary(

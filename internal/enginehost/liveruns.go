@@ -21,21 +21,25 @@ const liveRunInterval = 30 * time.Second
 // LiveRun is what the engine knows of a run that is live on its host now: Grant is the grant the run holds, Host is the
 // host it runs on, and Dir is the directory it runs in. Machine is the machine it reported, empty until it reports one.
 // Newest is the newest line it has printed, and KeyLines are the lines of its output that name what it is doing.
+// AttachWait is the attach wait of the gate's holder as the gate's process reports it, zero when it reports none.
 type LiveRun struct {
-	Grant    string
-	Host     string
-	Dir      string
-	Machine  string
-	Newest   string
-	KeyLines []string
+	Grant      string
+	Host       string
+	Dir        string
+	Machine    string
+	Newest     string
+	KeyLines   []string
+	AttachWait hostexec.AttachWait
 }
 
 // liveRunEntry is a gate registered in a LiveRuns: its LiveRun, the hostexec.Host it runs on, and stop, which closes
-// when the gate is unregistered and ends its watch. logger is the logger the registration was made with, which logs the
-// reads Live makes of the run's live file.
+// when the gate is unregistered and ends its watch. attach is the attach wait of the gate's process, nil until the
+// gate has a process (see LiveRuns.attachTo). logger is the logger the registration was made with, which logs the reads
+// Live makes of the run's live file.
 type liveRunEntry struct {
 	LiveRun
 	exec   hostexec.Host
+	attach hostexec.AttachWaiter
 	stop   chan struct{}
 	logger *slog.Logger
 }
@@ -56,9 +60,9 @@ func NewLiveRuns(report func(grant, machine string)) *LiveRuns {
 }
 
 // Live returns the live run that holds grant, and whether one does. It reads the run's newest output and its key lines
-// as they stand when the call is made, from the live file in the run's holder directory. A grant no gate registered is
-// not live. A live file that is missing, or that fails to read or parse, is logged unless it is missing, and the run is
-// live with no output.
+// as they stand when the call is made, from the live file in the run's holder directory, and the attach wait its gate's
+// process reports, once the gate has one. A grant no gate registered is not live. A live file that is missing, or that
+// fails to read or parse, is logged unless it is missing, and the run is live with no output.
 func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
 	if l == nil {
 		return LiveRun{}, false
@@ -67,15 +71,20 @@ func (l *LiveRuns) Live(ctx context.Context, grant string) (LiveRun, bool) {
 	entry, ok := l.runs[grant]
 	var run LiveRun
 	var exec hostexec.Host
+	var attach hostexec.AttachWaiter
 	var logger *slog.Logger
 	if ok {
 		run = entry.LiveRun
 		exec = entry.exec
+		attach = entry.attach
 		logger = entry.logger
 	}
 	l.mu.Unlock()
 	if !ok {
 		return LiveRun{}, false
+	}
+	if attach != nil {
+		run.AttachWait, _ = attach.AttachWait()
 	}
 	readCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
@@ -109,6 +118,30 @@ func liveNewest(stdout, stderr string) string {
 func (run gateRun) watchLive(ctx context.Context, grant, hostName string, host hostexec.Host, dir string) func() {
 	entry := liveRunEntry{LiveRun: LiveRun{Grant: grant, Host: hostName, Dir: dir}, exec: host}
 	return run.Live.register(ctx, entry, run.After, run.Ledger.log())
+}
+
+// watchAttach records held, the process the gate of grant runs under once it has one, as the registered gate's attach
+// source, so that Live reads the attach wait held reports (see hostexec.AttachWaiter). A process that reports no attach
+// wait records nothing, and so does a grant no gate registered under.
+func (run gateRun) watchAttach(grant string, held hostexec.Held) {
+	run.Live.attachTo(grant, held)
+}
+
+// attachTo records held as the attach source of the gate registered under grant, when held is a hostexec.AttachWaiter. A
+// nil LiveRuns, a held process that reports no attach wait, and a grant no gate is registered under record nothing.
+func (l *LiveRuns) attachTo(grant string, held hostexec.Held) {
+	if l == nil {
+		return
+	}
+	waiter, ok := held.(hostexec.AttachWaiter)
+	if !ok {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if entry, registered := l.runs[grant]; registered {
+		entry.attach = waiter
+	}
 }
 
 // register registers run while its gate runs and starts its watch, and the returned func unregisters it and ends the

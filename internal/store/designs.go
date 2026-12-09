@@ -419,26 +419,28 @@ func startsAfterShipped(ctx context.Context, queries *sqlcgen.Queries, contract 
 }
 
 // ShippedPhase reports whether phase is one an epic ends in having shipped its change: released, done or
-// closed_shipped. It is the one definition of shipped that the hold of an epic at its creation, the start of a held
-// epic and the design's state phrase read.
+// closed_shipped, or verifying, whose release has landed and is only read again (PhaseVerifying). It is the one
+// definition of shipped that the hold of an epic at its creation, the start of a held epic and the design's state phrase
+// read.
 func ShippedPhase(phase string) bool {
 	switch phase {
-	case phaseReleased, phaseDone, PhaseClosedShipped:
+	case phaseReleased, phaseDone, PhaseClosedShipped, PhaseVerifying:
 		return true
 	}
 	return false
 }
 
 // LivePhase reports whether an epic in phase is live: the engine works it on with no call. It is neither closed, held,
-// nor one of the phases an epic ends or stops in: ended_with_gaps, done, released or stopped. clean is
+// nor one of the phases an epic ends or stops in: ended_with_gaps, done, released, stopped or verifying. clean is
 // live, since an epic's release begins at once from it. A pass reads only a live epic for a stall, and a predecessor
-// whose epic is live is under way (PredecessorStoppedShort).
+// whose epic is live is under way (PredecessorStoppedShort). A verifying epic waits on its planner's resume, so it is
+// not live.
 func LivePhase(phase string) bool {
 	if IsClosedPhase(phase) || phase == PhaseHeld {
 		return false
 	}
 	switch phase {
-	case phaseEndedWithGaps, phaseDone, phaseReleased, PhaseStopped:
+	case phaseEndedWithGaps, phaseDone, phaseReleased, PhaseStopped, PhaseVerifying:
 		return false
 	}
 	return true

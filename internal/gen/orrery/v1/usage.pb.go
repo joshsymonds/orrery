@@ -177,6 +177,173 @@ func (x *UsageEpicTotalsResponse) GetSessions() []*UsageEpicSession {
 	return nil
 }
 
+// UsageFieldTotalsRequest names the project whose pieces' costs are totalled.
+type UsageFieldTotalsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project's id: the repository id its epics' ids begin with.
+	Project       string `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageFieldTotalsRequest) Reset() {
+	*x = UsageFieldTotalsRequest{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageFieldTotalsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageFieldTotalsRequest) ProtoMessage() {}
+
+func (x *UsageFieldTotalsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageFieldTotalsRequest.ProtoReflect.Descriptor instead.
+func (*UsageFieldTotalsRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *UsageFieldTotalsRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+// UsageFieldTotal is what one piece of a project has cost: a conversation, an epic or a design.
+type UsageFieldTotal struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The kind of piece: conversation, epic or design.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The piece's id: the conversation's session id, the epic's id or the design's id.
+	Id string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// The piece's total, in the unit the response names.
+	Total         int64 `protobuf:"varint,3,opt,name=total,proto3" json:"total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageFieldTotal) Reset() {
+	*x = UsageFieldTotal{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageFieldTotal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageFieldTotal) ProtoMessage() {}
+
+func (x *UsageFieldTotal) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageFieldTotal.ProtoReflect.Descriptor instead.
+func (*UsageFieldTotal) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *UsageFieldTotal) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *UsageFieldTotal) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UsageFieldTotal) GetTotal() int64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+// UsageFieldTotalsResponse carries what each piece of a project has cost, in one unit.
+type UsageFieldTotalsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The unit each total is in: tokens where the project's directory is pinned to a subscription, and nano_usd where it
+	// is billed.
+	Unit string `protobuf:"bytes,1,opt,name=unit,proto3" json:"unit,omitempty"`
+	// The pieces of the project, one entry for each conversation, epic and design; a piece that has not started has a
+	// total of zero.
+	Pieces        []*UsageFieldTotal `protobuf:"bytes,2,rep,name=pieces,proto3" json:"pieces,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageFieldTotalsResponse) Reset() {
+	*x = UsageFieldTotalsResponse{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageFieldTotalsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageFieldTotalsResponse) ProtoMessage() {}
+
+func (x *UsageFieldTotalsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageFieldTotalsResponse.ProtoReflect.Descriptor instead.
+func (*UsageFieldTotalsResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *UsageFieldTotalsResponse) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
+}
+
+func (x *UsageFieldTotalsResponse) GetPieces() []*UsageFieldTotal {
+	if x != nil {
+		return x.Pieces
+	}
+	return nil
+}
+
 // UsageReadingsRequest asks for every usage limit reading.
 type UsageReadingsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -186,7 +353,7 @@ type UsageReadingsRequest struct {
 
 func (x *UsageReadingsRequest) Reset() {
 	*x = UsageReadingsRequest{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[3]
+	mi := &file_orrery_v1_usage_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -198,7 +365,7 @@ func (x *UsageReadingsRequest) String() string {
 func (*UsageReadingsRequest) ProtoMessage() {}
 
 func (x *UsageReadingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[3]
+	mi := &file_orrery_v1_usage_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -211,7 +378,7 @@ func (x *UsageReadingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageReadingsRequest.ProtoReflect.Descriptor instead.
 func (*UsageReadingsRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{3}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{6}
 }
 
 // UsageReading is one reading of a usage limit for an account and claim.
@@ -237,7 +404,7 @@ type UsageReading struct {
 
 func (x *UsageReading) Reset() {
 	*x = UsageReading{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[4]
+	mi := &file_orrery_v1_usage_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -249,7 +416,7 @@ func (x *UsageReading) String() string {
 func (*UsageReading) ProtoMessage() {}
 
 func (x *UsageReading) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[4]
+	mi := &file_orrery_v1_usage_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -262,7 +429,7 @@ func (x *UsageReading) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageReading.ProtoReflect.Descriptor instead.
 func (*UsageReading) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{4}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *UsageReading) GetAccount() string {
@@ -325,7 +492,7 @@ type UsageReadingsResponse struct {
 
 func (x *UsageReadingsResponse) Reset() {
 	*x = UsageReadingsResponse{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[5]
+	mi := &file_orrery_v1_usage_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -337,7 +504,7 @@ func (x *UsageReadingsResponse) String() string {
 func (*UsageReadingsResponse) ProtoMessage() {}
 
 func (x *UsageReadingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[5]
+	mi := &file_orrery_v1_usage_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -350,7 +517,7 @@ func (x *UsageReadingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageReadingsResponse.ProtoReflect.Descriptor instead.
 func (*UsageReadingsResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{5}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UsageReadingsResponse) GetReadings() []*UsageReading {
@@ -371,7 +538,7 @@ type UsageSessionTotalsRequest struct {
 
 func (x *UsageSessionTotalsRequest) Reset() {
 	*x = UsageSessionTotalsRequest{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[6]
+	mi := &file_orrery_v1_usage_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -383,7 +550,7 @@ func (x *UsageSessionTotalsRequest) String() string {
 func (*UsageSessionTotalsRequest) ProtoMessage() {}
 
 func (x *UsageSessionTotalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[6]
+	mi := &file_orrery_v1_usage_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -396,7 +563,7 @@ func (x *UsageSessionTotalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageSessionTotalsRequest.ProtoReflect.Descriptor instead.
 func (*UsageSessionTotalsRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{6}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UsageSessionTotalsRequest) GetSession() string {
@@ -444,7 +611,7 @@ type UsageSessionTotal struct {
 
 func (x *UsageSessionTotal) Reset() {
 	*x = UsageSessionTotal{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[7]
+	mi := &file_orrery_v1_usage_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -456,7 +623,7 @@ func (x *UsageSessionTotal) String() string {
 func (*UsageSessionTotal) ProtoMessage() {}
 
 func (x *UsageSessionTotal) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[7]
+	mi := &file_orrery_v1_usage_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -469,7 +636,7 @@ func (x *UsageSessionTotal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageSessionTotal.ProtoReflect.Descriptor instead.
 func (*UsageSessionTotal) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{7}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *UsageSessionTotal) GetModel() string {
@@ -581,7 +748,7 @@ type UsageSessionTotalsResponse struct {
 
 func (x *UsageSessionTotalsResponse) Reset() {
 	*x = UsageSessionTotalsResponse{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[8]
+	mi := &file_orrery_v1_usage_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -593,7 +760,7 @@ func (x *UsageSessionTotalsResponse) String() string {
 func (*UsageSessionTotalsResponse) ProtoMessage() {}
 
 func (x *UsageSessionTotalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[8]
+	mi := &file_orrery_v1_usage_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -606,7 +773,7 @@ func (x *UsageSessionTotalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageSessionTotalsResponse.ProtoReflect.Descriptor instead.
 func (*UsageSessionTotalsResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{8}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UsageSessionTotalsResponse) GetTotals() []*UsageSessionTotal {
@@ -629,7 +796,7 @@ type UsageSpendRequest struct {
 
 func (x *UsageSpendRequest) Reset() {
 	*x = UsageSpendRequest{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[9]
+	mi := &file_orrery_v1_usage_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -641,7 +808,7 @@ func (x *UsageSpendRequest) String() string {
 func (*UsageSpendRequest) ProtoMessage() {}
 
 func (x *UsageSpendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[9]
+	mi := &file_orrery_v1_usage_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -654,7 +821,7 @@ func (x *UsageSpendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageSpendRequest.ProtoReflect.Descriptor instead.
 func (*UsageSpendRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{9}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *UsageSpendRequest) GetFrom() int64 {
@@ -688,7 +855,7 @@ type UsageSeatSpend struct {
 
 func (x *UsageSeatSpend) Reset() {
 	*x = UsageSeatSpend{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[10]
+	mi := &file_orrery_v1_usage_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -700,7 +867,7 @@ func (x *UsageSeatSpend) String() string {
 func (*UsageSeatSpend) ProtoMessage() {}
 
 func (x *UsageSeatSpend) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[10]
+	mi := &file_orrery_v1_usage_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -713,7 +880,7 @@ func (x *UsageSeatSpend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageSeatSpend.ProtoReflect.Descriptor instead.
 func (*UsageSeatSpend) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{10}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *UsageSeatSpend) GetSeat() string {
@@ -755,7 +922,7 @@ type UsageSpendResponse struct {
 
 func (x *UsageSpendResponse) Reset() {
 	*x = UsageSpendResponse{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[11]
+	mi := &file_orrery_v1_usage_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -767,7 +934,7 @@ func (x *UsageSpendResponse) String() string {
 func (*UsageSpendResponse) ProtoMessage() {}
 
 func (x *UsageSpendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[11]
+	mi := &file_orrery_v1_usage_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -780,7 +947,7 @@ func (x *UsageSpendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageSpendResponse.ProtoReflect.Descriptor instead.
 func (*UsageSpendResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{11}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *UsageSpendResponse) GetSeats() []*UsageSeatSpend {
@@ -801,7 +968,7 @@ type UsageAccountSpendRequest struct {
 
 func (x *UsageAccountSpendRequest) Reset() {
 	*x = UsageAccountSpendRequest{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[12]
+	mi := &file_orrery_v1_usage_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -813,7 +980,7 @@ func (x *UsageAccountSpendRequest) String() string {
 func (*UsageAccountSpendRequest) ProtoMessage() {}
 
 func (x *UsageAccountSpendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[12]
+	mi := &file_orrery_v1_usage_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -826,7 +993,7 @@ func (x *UsageAccountSpendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAccountSpendRequest.ProtoReflect.Descriptor instead.
 func (*UsageAccountSpendRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{12}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *UsageAccountSpendRequest) GetTo() int64 {
@@ -855,7 +1022,7 @@ type UsageAccountSpend struct {
 
 func (x *UsageAccountSpend) Reset() {
 	*x = UsageAccountSpend{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[13]
+	mi := &file_orrery_v1_usage_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -867,7 +1034,7 @@ func (x *UsageAccountSpend) String() string {
 func (*UsageAccountSpend) ProtoMessage() {}
 
 func (x *UsageAccountSpend) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[13]
+	mi := &file_orrery_v1_usage_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -880,7 +1047,7 @@ func (x *UsageAccountSpend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAccountSpend.ProtoReflect.Descriptor instead.
 func (*UsageAccountSpend) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{13}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *UsageAccountSpend) GetAccount() string {
@@ -930,7 +1097,7 @@ type UsageAccountSpendResponse struct {
 
 func (x *UsageAccountSpendResponse) Reset() {
 	*x = UsageAccountSpendResponse{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[14]
+	mi := &file_orrery_v1_usage_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -942,7 +1109,7 @@ func (x *UsageAccountSpendResponse) String() string {
 func (*UsageAccountSpendResponse) ProtoMessage() {}
 
 func (x *UsageAccountSpendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[14]
+	mi := &file_orrery_v1_usage_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -955,7 +1122,7 @@ func (x *UsageAccountSpendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAccountSpendResponse.ProtoReflect.Descriptor instead.
 func (*UsageAccountSpendResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{14}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *UsageAccountSpendResponse) GetAccounts() []*UsageAccountSpend {
@@ -978,7 +1145,7 @@ type UsageAccountUseRequest struct {
 
 func (x *UsageAccountUseRequest) Reset() {
 	*x = UsageAccountUseRequest{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[15]
+	mi := &file_orrery_v1_usage_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -990,7 +1157,7 @@ func (x *UsageAccountUseRequest) String() string {
 func (*UsageAccountUseRequest) ProtoMessage() {}
 
 func (x *UsageAccountUseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[15]
+	mi := &file_orrery_v1_usage_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1003,7 +1170,7 @@ func (x *UsageAccountUseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAccountUseRequest.ProtoReflect.Descriptor instead.
 func (*UsageAccountUseRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{15}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UsageAccountUseRequest) GetFrom() int64 {
@@ -1036,7 +1203,7 @@ type UsageAccountUse struct {
 
 func (x *UsageAccountUse) Reset() {
 	*x = UsageAccountUse{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[16]
+	mi := &file_orrery_v1_usage_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1048,7 +1215,7 @@ func (x *UsageAccountUse) String() string {
 func (*UsageAccountUse) ProtoMessage() {}
 
 func (x *UsageAccountUse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[16]
+	mi := &file_orrery_v1_usage_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1061,7 +1228,7 @@ func (x *UsageAccountUse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAccountUse.ProtoReflect.Descriptor instead.
 func (*UsageAccountUse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{16}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *UsageAccountUse) GetAccount() string {
@@ -1098,7 +1265,7 @@ type UsageAccountDirectory struct {
 
 func (x *UsageAccountDirectory) Reset() {
 	*x = UsageAccountDirectory{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[17]
+	mi := &file_orrery_v1_usage_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1110,7 +1277,7 @@ func (x *UsageAccountDirectory) String() string {
 func (*UsageAccountDirectory) ProtoMessage() {}
 
 func (x *UsageAccountDirectory) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[17]
+	mi := &file_orrery_v1_usage_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1123,7 +1290,7 @@ func (x *UsageAccountDirectory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAccountDirectory.ProtoReflect.Descriptor instead.
 func (*UsageAccountDirectory) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{17}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UsageAccountDirectory) GetDirectory() string {
@@ -1151,7 +1318,7 @@ type UsageAccountUseResponse struct {
 
 func (x *UsageAccountUseResponse) Reset() {
 	*x = UsageAccountUseResponse{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[18]
+	mi := &file_orrery_v1_usage_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1163,7 +1330,7 @@ func (x *UsageAccountUseResponse) String() string {
 func (*UsageAccountUseResponse) ProtoMessage() {}
 
 func (x *UsageAccountUseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[18]
+	mi := &file_orrery_v1_usage_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1176,7 +1343,7 @@ func (x *UsageAccountUseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAccountUseResponse.ProtoReflect.Descriptor instead.
 func (*UsageAccountUseResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{18}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *UsageAccountUseResponse) GetAccounts() []*UsageAccountUse {
@@ -1199,7 +1366,7 @@ type UsageDirectoryTotalsRequest struct {
 
 func (x *UsageDirectoryTotalsRequest) Reset() {
 	*x = UsageDirectoryTotalsRequest{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[19]
+	mi := &file_orrery_v1_usage_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1211,7 +1378,7 @@ func (x *UsageDirectoryTotalsRequest) String() string {
 func (*UsageDirectoryTotalsRequest) ProtoMessage() {}
 
 func (x *UsageDirectoryTotalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[19]
+	mi := &file_orrery_v1_usage_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1224,7 +1391,7 @@ func (x *UsageDirectoryTotalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageDirectoryTotalsRequest.ProtoReflect.Descriptor instead.
 func (*UsageDirectoryTotalsRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{19}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *UsageDirectoryTotalsRequest) GetFrom() int64 {
@@ -1266,7 +1433,7 @@ type UsageDirectoryTotal struct {
 
 func (x *UsageDirectoryTotal) Reset() {
 	*x = UsageDirectoryTotal{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[20]
+	mi := &file_orrery_v1_usage_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1278,7 +1445,7 @@ func (x *UsageDirectoryTotal) String() string {
 func (*UsageDirectoryTotal) ProtoMessage() {}
 
 func (x *UsageDirectoryTotal) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[20]
+	mi := &file_orrery_v1_usage_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1291,7 +1458,7 @@ func (x *UsageDirectoryTotal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageDirectoryTotal.ProtoReflect.Descriptor instead.
 func (*UsageDirectoryTotal) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{20}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *UsageDirectoryTotal) GetDirectory() string {
@@ -1361,7 +1528,7 @@ type UsageDirectoryTotalsResponse struct {
 
 func (x *UsageDirectoryTotalsResponse) Reset() {
 	*x = UsageDirectoryTotalsResponse{}
-	mi := &file_orrery_v1_usage_proto_msgTypes[21]
+	mi := &file_orrery_v1_usage_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1373,7 +1540,7 @@ func (x *UsageDirectoryTotalsResponse) String() string {
 func (*UsageDirectoryTotalsResponse) ProtoMessage() {}
 
 func (x *UsageDirectoryTotalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_usage_proto_msgTypes[21]
+	mi := &file_orrery_v1_usage_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1386,12 +1553,298 @@ func (x *UsageDirectoryTotalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageDirectoryTotalsResponse.ProtoReflect.Descriptor instead.
 func (*UsageDirectoryTotalsResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{21}
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UsageDirectoryTotalsResponse) GetDirectories() []*UsageDirectoryTotal {
 	if x != nil {
 		return x.Directories
+	}
+	return nil
+}
+
+// UsageModelTotalsRequest names the span whose model totals are read.
+type UsageModelTotalsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The span's start, in unix seconds, inclusive.
+	From int64 `protobuf:"varint,1,opt,name=from,proto3" json:"from,omitempty"`
+	// The span's end, in unix seconds, exclusive.
+	To            int64 `protobuf:"varint,2,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageModelTotalsRequest) Reset() {
+	*x = UsageModelTotalsRequest{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageModelTotalsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageModelTotalsRequest) ProtoMessage() {}
+
+func (x *UsageModelTotalsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageModelTotalsRequest.ProtoReflect.Descriptor instead.
+func (*UsageModelTotalsRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *UsageModelTotalsRequest) GetFrom() int64 {
+	if x != nil {
+		return x.From
+	}
+	return 0
+}
+
+func (x *UsageModelTotalsRequest) GetTo() int64 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
+
+// UsageModelTotal is what the requests to one model from one kind of session, and for a step one role, did over the
+// span. The billed and list costs sum the requests whose cost is known; unbilled_requests and unpriced_requests count
+// the rest, so a cost is complete only when its count is 0.
+type UsageModelTotal struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The model that answered the requests; empty when no answer named one.
+	Model string `protobuf:"bytes,1,opt,name=model,proto3" json:"model,omitempty"`
+	// The kind of orrery session that made the requests: step, engine or pane; empty when the requests carry a Claude
+	// session no orrery session carries, or carry none.
+	SessionKind string `protobuf:"bytes,2,opt,name=session_kind,json=sessionKind,proto3" json:"session_kind,omitempty"`
+	// For a step session, the agent the step ran as; empty for every other kind.
+	Role string `protobuf:"bytes,3,opt,name=role,proto3" json:"role,omitempty"`
+	// The number of requests.
+	Requests int64 `protobuf:"varint,4,opt,name=requests,proto3" json:"requests,omitempty"`
+	// The input tokens the requests used.
+	InputTokens int64 `protobuf:"varint,5,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	// The output tokens the requests produced.
+	OutputTokens int64 `protobuf:"varint,6,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	// The tokens the requests read from the prompt cache.
+	CacheReadTokens int64 `protobuf:"varint,7,opt,name=cache_read_tokens,json=cacheReadTokens,proto3" json:"cache_read_tokens,omitempty"`
+	// The tokens the requests wrote to the prompt cache.
+	CacheWriteTokens int64 `protobuf:"varint,8,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	// The cost billed for the requests whose billed cost is known, in nano US dollars.
+	BilledCostNanoUsd int64 `protobuf:"varint,9,opt,name=billed_cost_nano_usd,json=billedCostNanoUsd,proto3" json:"billed_cost_nano_usd,omitempty"`
+	// The cost at list price of the requests whose list cost is known, in nano US dollars.
+	ListCostNanoUsd int64 `protobuf:"varint,10,opt,name=list_cost_nano_usd,json=listCostNanoUsd,proto3" json:"list_cost_nano_usd,omitempty"`
+	// The list cost of those requests' input tokens, in nano US dollars.
+	ListInputNanoUsd int64 `protobuf:"varint,11,opt,name=list_input_nano_usd,json=listInputNanoUsd,proto3" json:"list_input_nano_usd,omitempty"`
+	// The list cost of those requests' output tokens, in nano US dollars.
+	ListOutputNanoUsd int64 `protobuf:"varint,12,opt,name=list_output_nano_usd,json=listOutputNanoUsd,proto3" json:"list_output_nano_usd,omitempty"`
+	// The list cost of the tokens those requests read from the prompt cache, in nano US dollars.
+	ListCacheReadNanoUsd int64 `protobuf:"varint,13,opt,name=list_cache_read_nano_usd,json=listCacheReadNanoUsd,proto3" json:"list_cache_read_nano_usd,omitempty"`
+	// The list cost of the tokens those requests wrote to the prompt cache, in nano US dollars.
+	ListCacheWriteNanoUsd int64 `protobuf:"varint,14,opt,name=list_cache_write_nano_usd,json=listCacheWriteNanoUsd,proto3" json:"list_cache_write_nano_usd,omitempty"`
+	// The number of the requests whose list cost is unknown.
+	UnpricedRequests int64 `protobuf:"varint,15,opt,name=unpriced_requests,json=unpricedRequests,proto3" json:"unpriced_requests,omitempty"`
+	// The number of the requests whose billed cost is unknown.
+	UnbilledRequests int64 `protobuf:"varint,16,opt,name=unbilled_requests,json=unbilledRequests,proto3" json:"unbilled_requests,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *UsageModelTotal) Reset() {
+	*x = UsageModelTotal{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageModelTotal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageModelTotal) ProtoMessage() {}
+
+func (x *UsageModelTotal) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageModelTotal.ProtoReflect.Descriptor instead.
+func (*UsageModelTotal) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *UsageModelTotal) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *UsageModelTotal) GetSessionKind() string {
+	if x != nil {
+		return x.SessionKind
+	}
+	return ""
+}
+
+func (x *UsageModelTotal) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *UsageModelTotal) GetRequests() int64 {
+	if x != nil {
+		return x.Requests
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetCacheReadTokens() int64 {
+	if x != nil {
+		return x.CacheReadTokens
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetBilledCostNanoUsd() int64 {
+	if x != nil {
+		return x.BilledCostNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListCostNanoUsd() int64 {
+	if x != nil {
+		return x.ListCostNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListInputNanoUsd() int64 {
+	if x != nil {
+		return x.ListInputNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListOutputNanoUsd() int64 {
+	if x != nil {
+		return x.ListOutputNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListCacheReadNanoUsd() int64 {
+	if x != nil {
+		return x.ListCacheReadNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListCacheWriteNanoUsd() int64 {
+	if x != nil {
+		return x.ListCacheWriteNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetUnpricedRequests() int64 {
+	if x != nil {
+		return x.UnpricedRequests
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetUnbilledRequests() int64 {
+	if x != nil {
+		return x.UnbilledRequests
+	}
+	return 0
+}
+
+// UsageModelTotalsResponse carries the totals of each model, session kind and role over the span.
+type UsageModelTotalsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The totals, one entry for each model, session kind and role of the finalized requests in the span, in model,
+	// session kind then role order.
+	Totals        []*UsageModelTotal `protobuf:"bytes,1,rep,name=totals,proto3" json:"totals,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageModelTotalsResponse) Reset() {
+	*x = UsageModelTotalsResponse{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageModelTotalsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageModelTotalsResponse) ProtoMessage() {}
+
+func (x *UsageModelTotalsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageModelTotalsResponse.ProtoReflect.Descriptor instead.
+func (*UsageModelTotalsResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *UsageModelTotalsResponse) GetTotals() []*UsageModelTotal {
+	if x != nil {
+		return x.Totals
 	}
 	return nil
 }
@@ -1408,7 +1861,16 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\x06shared\x18\x02 \x01(\bR\x06shared\x124\n" +
 	"\x06totals\x18\x03 \x03(\v2\x1c.orrery.v1.UsageSessionTotalR\x06totals\"R\n" +
 	"\x17UsageEpicTotalsResponse\x127\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1b.orrery.v1.UsageEpicSessionR\bsessions\"\x16\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1b.orrery.v1.UsageEpicSessionR\bsessions\"3\n" +
+	"\x17UsageFieldTotalsRequest\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\"K\n" +
+	"\x0fUsageFieldTotal\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x14\n" +
+	"\x05total\x18\x03 \x01(\x03R\x05total\"b\n" +
+	"\x18UsageFieldTotalsResponse\x12\x12\n" +
+	"\x04unit\x18\x01 \x01(\tR\x04unit\x122\n" +
+	"\x06pieces\x18\x02 \x03(\v2\x1a.orrery.v1.UsageFieldTotalR\x06pieces\"\x16\n" +
 	"\x14UsageReadingsRequest\"\xe8\x01\n" +
 	"\fUsageReading\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x14\n" +
@@ -1492,14 +1954,39 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\x14billed_cost_nano_usd\x18\a \x01(\x03R\x11billedCostNanoUsd\x122\n" +
 	"\x15unknown_cost_requests\x18\b \x01(\x03R\x13unknownCostRequests\"`\n" +
 	"\x1cUsageDirectoryTotalsResponse\x12@\n" +
-	"\vdirectories\x18\x01 \x03(\v2\x1e.orrery.v1.UsageDirectoryTotalR\vdirectories2\xe3\x04\n" +
+	"\vdirectories\x18\x01 \x03(\v2\x1e.orrery.v1.UsageDirectoryTotalR\vdirectories\"=\n" +
+	"\x17UsageModelTotalsRequest\x12\x12\n" +
+	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
+	"\x02to\x18\x02 \x01(\x03R\x02to\"\xa6\x05\n" +
+	"\x0fUsageModelTotal\x12\x14\n" +
+	"\x05model\x18\x01 \x01(\tR\x05model\x12!\n" +
+	"\fsession_kind\x18\x02 \x01(\tR\vsessionKind\x12\x12\n" +
+	"\x04role\x18\x03 \x01(\tR\x04role\x12\x1a\n" +
+	"\brequests\x18\x04 \x01(\x03R\brequests\x12!\n" +
+	"\finput_tokens\x18\x05 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\x06 \x01(\x03R\foutputTokens\x12*\n" +
+	"\x11cache_read_tokens\x18\a \x01(\x03R\x0fcacheReadTokens\x12,\n" +
+	"\x12cache_write_tokens\x18\b \x01(\x03R\x10cacheWriteTokens\x12/\n" +
+	"\x14billed_cost_nano_usd\x18\t \x01(\x03R\x11billedCostNanoUsd\x12+\n" +
+	"\x12list_cost_nano_usd\x18\n" +
+	" \x01(\x03R\x0flistCostNanoUsd\x12-\n" +
+	"\x13list_input_nano_usd\x18\v \x01(\x03R\x10listInputNanoUsd\x12/\n" +
+	"\x14list_output_nano_usd\x18\f \x01(\x03R\x11listOutputNanoUsd\x126\n" +
+	"\x18list_cache_read_nano_usd\x18\r \x01(\x03R\x14listCacheReadNanoUsd\x128\n" +
+	"\x19list_cache_write_nano_usd\x18\x0e \x01(\x03R\x15listCacheWriteNanoUsd\x12+\n" +
+	"\x11unpriced_requests\x18\x0f \x01(\x03R\x10unpricedRequests\x12+\n" +
+	"\x11unbilled_requests\x18\x10 \x01(\x03R\x10unbilledRequests\"N\n" +
+	"\x18UsageModelTotalsResponse\x122\n" +
+	"\x06totals\x18\x01 \x03(\v2\x1a.orrery.v1.UsageModelTotalR\x06totals2\x93\x06\n" +
 	"\x05Usage\x12Y\n" +
 	"\fAccountSpend\x12#.orrery.v1.UsageAccountSpendRequest\x1a$.orrery.v1.UsageAccountSpendResponse\x12S\n" +
 	"\n" +
 	"AccountUse\x12!.orrery.v1.UsageAccountUseRequest\x1a\".orrery.v1.UsageAccountUseResponse\x12b\n" +
 	"\x0fDirectoryTotals\x12&.orrery.v1.UsageDirectoryTotalsRequest\x1a'.orrery.v1.UsageDirectoryTotalsResponse\x12S\n" +
 	"\n" +
-	"EpicTotals\x12!.orrery.v1.UsageEpicTotalsRequest\x1a\".orrery.v1.UsageEpicTotalsResponse\x12M\n" +
+	"EpicTotals\x12!.orrery.v1.UsageEpicTotalsRequest\x1a\".orrery.v1.UsageEpicTotalsResponse\x12V\n" +
+	"\vFieldTotals\x12\".orrery.v1.UsageFieldTotalsRequest\x1a#.orrery.v1.UsageFieldTotalsResponse\x12V\n" +
+	"\vModelTotals\x12\".orrery.v1.UsageModelTotalsRequest\x1a#.orrery.v1.UsageModelTotalsResponse\x12M\n" +
 	"\bReadings\x12\x1f.orrery.v1.UsageReadingsRequest\x1a .orrery.v1.UsageReadingsResponse\x12\\\n" +
 	"\rSessionTotals\x12$.orrery.v1.UsageSessionTotalsRequest\x1a%.orrery.v1.UsageSessionTotalsResponse\x12D\n" +
 	"\x05Spend\x12\x1c.orrery.v1.UsageSpendRequest\x1a\x1d.orrery.v1.UsageSpendResponseB\x9f\x01\n" +
@@ -1519,60 +2006,72 @@ func file_orrery_v1_usage_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_usage_proto_rawDescData
 }
 
-var file_orrery_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_orrery_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_orrery_v1_usage_proto_goTypes = []any{
 	(*UsageEpicTotalsRequest)(nil),       // 0: orrery.v1.UsageEpicTotalsRequest
 	(*UsageEpicSession)(nil),             // 1: orrery.v1.UsageEpicSession
 	(*UsageEpicTotalsResponse)(nil),      // 2: orrery.v1.UsageEpicTotalsResponse
-	(*UsageReadingsRequest)(nil),         // 3: orrery.v1.UsageReadingsRequest
-	(*UsageReading)(nil),                 // 4: orrery.v1.UsageReading
-	(*UsageReadingsResponse)(nil),        // 5: orrery.v1.UsageReadingsResponse
-	(*UsageSessionTotalsRequest)(nil),    // 6: orrery.v1.UsageSessionTotalsRequest
-	(*UsageSessionTotal)(nil),            // 7: orrery.v1.UsageSessionTotal
-	(*UsageSessionTotalsResponse)(nil),   // 8: orrery.v1.UsageSessionTotalsResponse
-	(*UsageSpendRequest)(nil),            // 9: orrery.v1.UsageSpendRequest
-	(*UsageSeatSpend)(nil),               // 10: orrery.v1.UsageSeatSpend
-	(*UsageSpendResponse)(nil),           // 11: orrery.v1.UsageSpendResponse
-	(*UsageAccountSpendRequest)(nil),     // 12: orrery.v1.UsageAccountSpendRequest
-	(*UsageAccountSpend)(nil),            // 13: orrery.v1.UsageAccountSpend
-	(*UsageAccountSpendResponse)(nil),    // 14: orrery.v1.UsageAccountSpendResponse
-	(*UsageAccountUseRequest)(nil),       // 15: orrery.v1.UsageAccountUseRequest
-	(*UsageAccountUse)(nil),              // 16: orrery.v1.UsageAccountUse
-	(*UsageAccountDirectory)(nil),        // 17: orrery.v1.UsageAccountDirectory
-	(*UsageAccountUseResponse)(nil),      // 18: orrery.v1.UsageAccountUseResponse
-	(*UsageDirectoryTotalsRequest)(nil),  // 19: orrery.v1.UsageDirectoryTotalsRequest
-	(*UsageDirectoryTotal)(nil),          // 20: orrery.v1.UsageDirectoryTotal
-	(*UsageDirectoryTotalsResponse)(nil), // 21: orrery.v1.UsageDirectoryTotalsResponse
+	(*UsageFieldTotalsRequest)(nil),      // 3: orrery.v1.UsageFieldTotalsRequest
+	(*UsageFieldTotal)(nil),              // 4: orrery.v1.UsageFieldTotal
+	(*UsageFieldTotalsResponse)(nil),     // 5: orrery.v1.UsageFieldTotalsResponse
+	(*UsageReadingsRequest)(nil),         // 6: orrery.v1.UsageReadingsRequest
+	(*UsageReading)(nil),                 // 7: orrery.v1.UsageReading
+	(*UsageReadingsResponse)(nil),        // 8: orrery.v1.UsageReadingsResponse
+	(*UsageSessionTotalsRequest)(nil),    // 9: orrery.v1.UsageSessionTotalsRequest
+	(*UsageSessionTotal)(nil),            // 10: orrery.v1.UsageSessionTotal
+	(*UsageSessionTotalsResponse)(nil),   // 11: orrery.v1.UsageSessionTotalsResponse
+	(*UsageSpendRequest)(nil),            // 12: orrery.v1.UsageSpendRequest
+	(*UsageSeatSpend)(nil),               // 13: orrery.v1.UsageSeatSpend
+	(*UsageSpendResponse)(nil),           // 14: orrery.v1.UsageSpendResponse
+	(*UsageAccountSpendRequest)(nil),     // 15: orrery.v1.UsageAccountSpendRequest
+	(*UsageAccountSpend)(nil),            // 16: orrery.v1.UsageAccountSpend
+	(*UsageAccountSpendResponse)(nil),    // 17: orrery.v1.UsageAccountSpendResponse
+	(*UsageAccountUseRequest)(nil),       // 18: orrery.v1.UsageAccountUseRequest
+	(*UsageAccountUse)(nil),              // 19: orrery.v1.UsageAccountUse
+	(*UsageAccountDirectory)(nil),        // 20: orrery.v1.UsageAccountDirectory
+	(*UsageAccountUseResponse)(nil),      // 21: orrery.v1.UsageAccountUseResponse
+	(*UsageDirectoryTotalsRequest)(nil),  // 22: orrery.v1.UsageDirectoryTotalsRequest
+	(*UsageDirectoryTotal)(nil),          // 23: orrery.v1.UsageDirectoryTotal
+	(*UsageDirectoryTotalsResponse)(nil), // 24: orrery.v1.UsageDirectoryTotalsResponse
+	(*UsageModelTotalsRequest)(nil),      // 25: orrery.v1.UsageModelTotalsRequest
+	(*UsageModelTotal)(nil),              // 26: orrery.v1.UsageModelTotal
+	(*UsageModelTotalsResponse)(nil),     // 27: orrery.v1.UsageModelTotalsResponse
 }
 var file_orrery_v1_usage_proto_depIdxs = []int32{
-	7,  // 0: orrery.v1.UsageEpicSession.totals:type_name -> orrery.v1.UsageSessionTotal
+	10, // 0: orrery.v1.UsageEpicSession.totals:type_name -> orrery.v1.UsageSessionTotal
 	1,  // 1: orrery.v1.UsageEpicTotalsResponse.sessions:type_name -> orrery.v1.UsageEpicSession
-	4,  // 2: orrery.v1.UsageReadingsResponse.readings:type_name -> orrery.v1.UsageReading
-	7,  // 3: orrery.v1.UsageSessionTotalsResponse.totals:type_name -> orrery.v1.UsageSessionTotal
-	10, // 4: orrery.v1.UsageSpendResponse.seats:type_name -> orrery.v1.UsageSeatSpend
-	13, // 5: orrery.v1.UsageAccountSpendResponse.accounts:type_name -> orrery.v1.UsageAccountSpend
-	17, // 6: orrery.v1.UsageAccountUse.directories:type_name -> orrery.v1.UsageAccountDirectory
-	16, // 7: orrery.v1.UsageAccountUseResponse.accounts:type_name -> orrery.v1.UsageAccountUse
-	20, // 8: orrery.v1.UsageDirectoryTotalsResponse.directories:type_name -> orrery.v1.UsageDirectoryTotal
-	12, // 9: orrery.v1.Usage.AccountSpend:input_type -> orrery.v1.UsageAccountSpendRequest
-	15, // 10: orrery.v1.Usage.AccountUse:input_type -> orrery.v1.UsageAccountUseRequest
-	19, // 11: orrery.v1.Usage.DirectoryTotals:input_type -> orrery.v1.UsageDirectoryTotalsRequest
-	0,  // 12: orrery.v1.Usage.EpicTotals:input_type -> orrery.v1.UsageEpicTotalsRequest
-	3,  // 13: orrery.v1.Usage.Readings:input_type -> orrery.v1.UsageReadingsRequest
-	6,  // 14: orrery.v1.Usage.SessionTotals:input_type -> orrery.v1.UsageSessionTotalsRequest
-	9,  // 15: orrery.v1.Usage.Spend:input_type -> orrery.v1.UsageSpendRequest
-	14, // 16: orrery.v1.Usage.AccountSpend:output_type -> orrery.v1.UsageAccountSpendResponse
-	18, // 17: orrery.v1.Usage.AccountUse:output_type -> orrery.v1.UsageAccountUseResponse
-	21, // 18: orrery.v1.Usage.DirectoryTotals:output_type -> orrery.v1.UsageDirectoryTotalsResponse
-	2,  // 19: orrery.v1.Usage.EpicTotals:output_type -> orrery.v1.UsageEpicTotalsResponse
-	5,  // 20: orrery.v1.Usage.Readings:output_type -> orrery.v1.UsageReadingsResponse
-	8,  // 21: orrery.v1.Usage.SessionTotals:output_type -> orrery.v1.UsageSessionTotalsResponse
-	11, // 22: orrery.v1.Usage.Spend:output_type -> orrery.v1.UsageSpendResponse
-	16, // [16:23] is the sub-list for method output_type
-	9,  // [9:16] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	4,  // 2: orrery.v1.UsageFieldTotalsResponse.pieces:type_name -> orrery.v1.UsageFieldTotal
+	7,  // 3: orrery.v1.UsageReadingsResponse.readings:type_name -> orrery.v1.UsageReading
+	10, // 4: orrery.v1.UsageSessionTotalsResponse.totals:type_name -> orrery.v1.UsageSessionTotal
+	13, // 5: orrery.v1.UsageSpendResponse.seats:type_name -> orrery.v1.UsageSeatSpend
+	16, // 6: orrery.v1.UsageAccountSpendResponse.accounts:type_name -> orrery.v1.UsageAccountSpend
+	20, // 7: orrery.v1.UsageAccountUse.directories:type_name -> orrery.v1.UsageAccountDirectory
+	19, // 8: orrery.v1.UsageAccountUseResponse.accounts:type_name -> orrery.v1.UsageAccountUse
+	23, // 9: orrery.v1.UsageDirectoryTotalsResponse.directories:type_name -> orrery.v1.UsageDirectoryTotal
+	26, // 10: orrery.v1.UsageModelTotalsResponse.totals:type_name -> orrery.v1.UsageModelTotal
+	15, // 11: orrery.v1.Usage.AccountSpend:input_type -> orrery.v1.UsageAccountSpendRequest
+	18, // 12: orrery.v1.Usage.AccountUse:input_type -> orrery.v1.UsageAccountUseRequest
+	22, // 13: orrery.v1.Usage.DirectoryTotals:input_type -> orrery.v1.UsageDirectoryTotalsRequest
+	0,  // 14: orrery.v1.Usage.EpicTotals:input_type -> orrery.v1.UsageEpicTotalsRequest
+	3,  // 15: orrery.v1.Usage.FieldTotals:input_type -> orrery.v1.UsageFieldTotalsRequest
+	25, // 16: orrery.v1.Usage.ModelTotals:input_type -> orrery.v1.UsageModelTotalsRequest
+	6,  // 17: orrery.v1.Usage.Readings:input_type -> orrery.v1.UsageReadingsRequest
+	9,  // 18: orrery.v1.Usage.SessionTotals:input_type -> orrery.v1.UsageSessionTotalsRequest
+	12, // 19: orrery.v1.Usage.Spend:input_type -> orrery.v1.UsageSpendRequest
+	17, // 20: orrery.v1.Usage.AccountSpend:output_type -> orrery.v1.UsageAccountSpendResponse
+	21, // 21: orrery.v1.Usage.AccountUse:output_type -> orrery.v1.UsageAccountUseResponse
+	24, // 22: orrery.v1.Usage.DirectoryTotals:output_type -> orrery.v1.UsageDirectoryTotalsResponse
+	2,  // 23: orrery.v1.Usage.EpicTotals:output_type -> orrery.v1.UsageEpicTotalsResponse
+	5,  // 24: orrery.v1.Usage.FieldTotals:output_type -> orrery.v1.UsageFieldTotalsResponse
+	27, // 25: orrery.v1.Usage.ModelTotals:output_type -> orrery.v1.UsageModelTotalsResponse
+	8,  // 26: orrery.v1.Usage.Readings:output_type -> orrery.v1.UsageReadingsResponse
+	11, // 27: orrery.v1.Usage.SessionTotals:output_type -> orrery.v1.UsageSessionTotalsResponse
+	14, // 28: orrery.v1.Usage.Spend:output_type -> orrery.v1.UsageSpendResponse
+	20, // [20:29] is the sub-list for method output_type
+	11, // [11:20] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_usage_proto_init() }
@@ -1580,15 +2079,15 @@ func file_orrery_v1_usage_proto_init() {
 	if File_orrery_v1_usage_proto != nil {
 		return
 	}
-	file_orrery_v1_usage_proto_msgTypes[4].OneofWrappers = []any{}
 	file_orrery_v1_usage_proto_msgTypes[7].OneofWrappers = []any{}
+	file_orrery_v1_usage_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_usage_proto_rawDesc), len(file_orrery_v1_usage_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

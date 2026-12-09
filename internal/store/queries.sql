@@ -263,6 +263,11 @@ UPDATE sessions
 SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = sqlc.arg(prompts_from)
 WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
+-- name: UpdateEngineUntrack :execrows
+UPDATE sessions
+SET consumed = NULL, replay_from = 0
+WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
+
 -- name: UpsertEngineText :exec
 INSERT INTO engine_text (session_id, message_id, block_index, parent_tool_use_id, kind, text)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -1877,6 +1882,12 @@ FROM steps JOIN sessions ON sessions.id = steps.id
 WHERE sessions.claude_session IN (sqlc.slice(claude_sessions))
 ORDER BY sessions.claude_session, steps.epic;
 
+-- name: ListSessionUsesOfClaudeSessions :many
+SELECT sessions.claude_session, sessions.kind, CAST(COALESCE(steps.agent, '') AS TEXT) AS agent
+FROM sessions LEFT JOIN steps ON steps.id = sessions.id
+WHERE sessions.claude_session IN (sqlc.slice(claude_sessions))
+ORDER BY sessions.claude_session, sessions.id;
+
 -- name: ListBilledAccountSeats :many
 SELECT id, seat FROM llm_accounts WHERE kind = 'billed' AND seat <> '' ORDER BY id;
 
@@ -2975,7 +2986,8 @@ WHERE g.repository = ?1 AND g.killed = 0 AND g.run_usec > 0
   AND g.kind IN ('capture', 'node check', 'step gate', 'release step')
   AND g.id = (
     SELECT l.id FROM process_runs l
-    WHERE l.repository = g.repository AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
+    WHERE l.repository = g.repository AND l.kind = g.kind AND l.command_key = g.command_key AND l.killed = 0
+      AND l.run_usec > 0
     ORDER BY l.ended DESC, l.id DESC
     LIMIT 1
   )
@@ -3045,6 +3057,9 @@ INSERT INTO host_inbox (host, kind, work, queued, follow) VALUES (?, ?, ?, ?, ?)
 
 -- name: ReplaceUntakenCursor :one
 UPDATE host_inbox SET work = ? WHERE host = ? AND kind = ? AND follow = ? AND taken IS NULL AND settled IS NULL RETURNING id;
+
+-- name: ReplaceUnsettledInboxWork :execrows
+UPDATE host_inbox SET work = ? WHERE host = ? AND id = ? AND settled IS NULL;
 
 -- name: InboxStats :many
 SELECT host, CAST(COUNT(*) AS INTEGER) AS untaken, CAST(MIN(queued) AS INTEGER) AS oldest

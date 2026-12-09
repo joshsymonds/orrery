@@ -12,7 +12,9 @@ public interface ConversationItemOrBuilder extends
 
   /**
    * <pre>
-   * The item's kind.
+   * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
+   * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
+   * check of its own drawing; or pin, a reference to a pin on a blueprint.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -21,7 +23,9 @@ public interface ConversationItemOrBuilder extends
   java.lang.String getKind();
   /**
    * <pre>
-   * The item's kind.
+   * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
+   * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
+   * check of its own drawing; or pin, a reference to a pin on a blueprint.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
