@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/joshsymonds/orrery/internal/engine/transport"
 )
@@ -255,33 +255,11 @@ func requireClosed(t *testing.T, session *Session) {
 	}
 }
 
-// stackDumpSize bounds the goroutine dump that awaitSenderParked reads.
-const stackDumpSize = 1 << 20
-
-// awaitSenderParked returns once a session reader is blocked in the select of send, the only point where
-// the reader blocks while its consumer does not read. It waits for a state, not for a duration, and has no
-// deadline of its own.
-func awaitSenderParked(t *testing.T) {
-	t.Helper()
-	for !senderParked() {
-		runtime.Gosched()
-	}
-}
-
-// senderParked reports whether a goroutine dump shows a goroutine blocked on a channel operation inside
-// (*Session).send. The non-blocking check at the top of send never shows as blocked. The blocking
-// operation is a select while send also watches stop, and a plain channel send when it does not.
-func senderParked() bool {
-	buf := make([]byte, stackDumpSize)
-	dump := string(buf[:runtime.Stack(buf, true)])
-	for _, goroutine := range strings.Split(dump, "\n\n") {
-		header, _, _ := strings.Cut(goroutine, "\n")
-		blocked := strings.Contains(header, "[select") || strings.Contains(header, "[chan send")
-		if blocked && strings.Contains(goroutine, "(*Session).send(") {
-			return true
-		}
-	}
-	return false
+// awaitSenderParked returns once every goroutine in the calling test's bubble is durably blocked. A session
+// reader whose consumer does not read is then blocked in send, the only point where the reader blocks while
+// its consumer does not read. No event marks that; the test binary's timeout guards it.
+func awaitSenderParked() {
+	synctest.Wait()
 }
 
 // sentEnvelope is the part of a user envelope the tests read.
@@ -519,25 +497,27 @@ func TestProcessExitDeliversExitErrorAndStderr(t *testing.T) {
 	requireStreamEnded(t, exited)
 }
 
-// TestStopWithUnreadConsumerReturnsAndClosesEvents is not parallel: awaitSenderParked reads the
-// goroutine dump, which must not show the readers of other sessions.
+// TestStopWithUnreadConsumerReturnsAndClosesEvents runs in a synctest bubble, so awaitSenderParked waits only
+// for the goroutines of this session.
 func TestStopWithUnreadConsumerReturnsAndClosesEvents(t *testing.T) {
-	session, process := startSession(t)
-	want := translateFixture(t, "two-turns")
-	if len(want) < 2 {
-		t.Fatalf("fixture two-turns yields %d events, want at least 2", len(want))
-	}
-	emit(t, process, fixtureLines(t, "two-turns")...)
-	requireEvents(t, readEvents(t, session, 1), want[:1])
-	awaitSenderParked(t)
+	synctest.Test(t, func(t *testing.T) {
+		session, process := startSession(t)
+		want := translateFixture(t, "two-turns")
+		if len(want) < 2 {
+			t.Fatalf("fixture two-turns yields %d events, want at least 2", len(want))
+		}
+		emit(t, process, fixtureLines(t, "two-turns")...)
+		requireEvents(t, readEvents(t, session, 1), want[:1])
+		awaitSenderParked()
 
-	if err := session.Stop(); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-	requireClosed(t, session)
-	if !process.exited() {
-		t.Errorf("Stop left the process running")
-	}
+		if err := session.Stop(); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		requireClosed(t, session)
+		if !process.exited() {
+			t.Errorf("Stop left the process running")
+		}
+	})
 }
 
 func TestStopIsIdempotentAndStopsTheProcess(t *testing.T) {
@@ -555,21 +535,23 @@ func TestStopIsIdempotentAndStopsTheProcess(t *testing.T) {
 	requireClosed(t, session)
 }
 
-// TestUnreadSessionDoesNotDelayAnother is not parallel: it waits until the unread session's reader is
-// parked in send, which awaitSenderParked sees in a dump of every goroutine.
+// TestUnreadSessionDoesNotDelayAnother runs in a synctest bubble: awaitSenderParked waits until the unread
+// session's reader is parked in send, once every goroutine in the bubble is durably blocked.
 func TestUnreadSessionDoesNotDelayAnother(t *testing.T) {
-	unread, unreadProcess := startSession(t)
-	reading, readingProcess := startSession(t)
-	emit(t, unreadProcess, []byte(`{"type":"control_cancel_request","request_id":"req_unread_1"}`))
-	awaitSenderParked(t)
-	emit(t, readingProcess, []byte(`{"type":"control_cancel_request","request_id":"req_reading_1"}`))
+	synctest.Test(t, func(t *testing.T) {
+		unread, unreadProcess := startSession(t)
+		reading, readingProcess := startSession(t)
+		emit(t, unreadProcess, []byte(`{"type":"control_cancel_request","request_id":"req_unread_1"}`))
+		awaitSenderParked()
+		emit(t, readingProcess, []byte(`{"type":"control_cancel_request","request_id":"req_reading_1"}`))
 
-	want := RequestCancelled{RequestID: "req_reading_1"}
-	if got := nextEvent(t, reading); got != want {
-		t.Errorf("reading session event = %#v, want %#v", got, want)
-	}
-	want = RequestCancelled{RequestID: "req_unread_1"}
-	if got := nextEvent(t, unread); got != want {
-		t.Errorf("unread session event = %#v, want %#v once its consumer reads", got, want)
-	}
+		want := RequestCancelled{RequestID: "req_reading_1"}
+		if got := nextEvent(t, reading); got != want {
+			t.Errorf("reading session event = %#v, want %#v", got, want)
+		}
+		want = RequestCancelled{RequestID: "req_unread_1"}
+		if got := nextEvent(t, unread); got != want {
+			t.Errorf("unread session event = %#v, want %#v once its consumer reads", got, want)
+		}
+	})
 }
