@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/conversation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Older answers Sessions.Older with one page of a headless session's main-thread items older than before. The limit is
@@ -66,17 +68,16 @@ func (w *sessionWatch) older(
 			return nil, 0, false, admitErr
 		}
 		for _, event := range page.Events {
-			item, ok, itemErr := sessionItem(event)
-			if itemErr != nil {
+			shown, shownErr := w.newestShown(event)
+			if shownErr != nil {
 				return nil, 0, false, listError(connect.CodeInternal, "read sessions")
 			}
-			if !ok || w.withholds(item) {
-				continue
+			for _, item := range shown {
+				if len(newest) == limit {
+					return olderAnswer(ctx, w, newest, true)
+				}
+				newest = append(newest, keptItem{seq: event.Seq, item: item})
 			}
-			if len(newest) == limit {
-				return olderAnswer(ctx, w, newest, true)
-			}
-			newest = append(newest, keptItem{seq: event.Seq, item: item})
 		}
 		if len(page.Events) < eventPageSize {
 			break
@@ -84,6 +85,22 @@ func (w *sessionWatch) older(
 		cursor = page.Events[len(page.Events)-1].Seq
 	}
 	return olderAnswer(ctx, w, newest, false)
+}
+
+// newestShown returns the main-thread items of event that older keeps, in reverse stream order (see shownItems). older
+// appends them to a list that is newest first, so the page it answers reads them in the stream's order. It leaves out an
+// item that withholds reports, as the stream does.
+func (w *sessionWatch) newestShown(event store.EngineEvent) ([]*v1.ConversationItem, error) {
+	item, ok, err := sessionItem(event)
+	if err != nil {
+		return nil, err
+	}
+	shown, err := shownItems(event, item, ok && !w.withholds(item))
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(shown)
+	return shown, nil
 }
 
 // olderAnswer returns the page of newest (see olderItems) with more as its more flag, after withStepFacts has set the

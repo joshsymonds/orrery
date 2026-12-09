@@ -20346,6 +20346,43 @@ func (q *Queries) SessionEventsOfKind(ctx context.Context, arg SessionEventsOfKi
 	return items, nil
 }
 
+const sessionTurnEnds = `-- name: SessionTurnEnds :many
+SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
+WHERE session_id = ? AND kind = 'engine_turn_ended'
+ORDER BY seq
+`
+
+func (q *Queries) SessionTurnEnds(ctx context.Context, sessionID string) ([]Event, error) {
+	rows, err := q.db.QueryContext(ctx, sessionTurnEnds, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Event
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.Seq,
+			&i.SessionID,
+			&i.Kind,
+			&i.At,
+			&i.Payload,
+			&i.WriteID,
+			&i.Answered,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setAccountGroupPosition = `-- name: SetAccountGroupPosition :exec
 UPDATE account_groups SET position = ? WHERE id = ?
 `
