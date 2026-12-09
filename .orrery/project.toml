@@ -39,7 +39,7 @@ limit = 1800
 
 [[release.steps]]
 step = "4 Bring ~/nix-config up to its origin main by a fast-forward, only when it is on main with no uncommitted change to a tracked file, run `update`, and check that orreryd and orrery-serve run a build that contains the candidate."
-target = "vermissian user services and the orrery store"
+target = "the controller's user services (orreryd and orrery-serve) and the orrery store"
 undo = "Undo step 3, then run `update`; when the tag added a store migration, fix forward with a new release instead, since an older orreryd refuses the migrated store."
 kind = "command"
 on = "controller"
