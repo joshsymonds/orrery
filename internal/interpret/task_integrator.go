@@ -126,15 +126,14 @@ func taskIntegratorCheck(
 	if err != nil {
 		return nil, err
 	}
-	checkCtx := context.WithoutCancel(ctx)
-	return func(_ context.Context, value json.RawMessage) []string {
+	return func(ctx context.Context, value json.RawMessage) []string {
 		ret, decodeErr := parseTaskIntegratorReturn(value)
 		if decodeErr != nil {
 			return []string{"task integrator return: " + decodeErr.Error()}
 		}
 		switch ret.Verdict {
 		case verdictMerged:
-			return integratorFailures(checkCtx, host, merge, tree, mergedAsIntegrator(ret))
+			return integratorFailures(ctx, host, merge, tree, mergedAsIntegrator(ret))
 		case verdictClash:
 			return clashFailures(ret)
 		default:

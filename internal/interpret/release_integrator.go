@@ -631,9 +631,8 @@ func integratorCheck(
 	if err != nil {
 		return nil, err
 	}
-	checkCtx := context.WithoutCancel(ctx)
 	gates, listed := doneGatesOf(facts.gates), reviewerNames(facts.earlier)
-	return func(_ context.Context, value json.RawMessage) []string {
+	return func(ctx context.Context, value json.RawMessage) []string {
 		ret, decodeErr := parseIntegratorReturn(value)
 		if decodeErr != nil {
 			return []string{"release integrator return: " + decodeErr.Error()}
@@ -643,7 +642,7 @@ func integratorCheck(
 			return failures
 		}
 		failures = append(failures, integratorChoiceShape(ret, gates, listed)...)
-		return append(failures, integratorFailures(checkCtx, host, merge, tree, ret)...)
+		return append(failures, integratorFailures(ctx, host, merge, tree, ret)...)
 	}, nil
 }
 
