@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -24,7 +26,8 @@ import (
 // controller's pane work that the Hosts Call, Send and Watch RPCs run through. A nil Router refuses ReportSeen as
 // unavailable, a nil Reports refuses ReportRead and ReportInput as unavailable, a nil Sends refuses PaneSends as
 // unavailable, a nil Desk refuses WatchDesk as unavailable, a nil Keeper refuses Take, Report and the Hosts RPCs as
-// unavailable, and a nil Work refuses the Hosts Call, Send and Watch RPCs as unavailable.
+// unavailable, and a nil Work refuses the Hosts Call, Send and Watch RPCs as unavailable. Logger logs a PaneSends read
+// that fails for a cause other than a busy or missing store; a nil Logger logs nothing.
 type Fleet struct {
 	Router  Router
 	Reports ReportSink
@@ -32,6 +35,7 @@ type Fleet struct {
 	Desk    *deskstream.Hub
 	Keeper  Keeper
 	Work    PaneWork
+	Logger  *slog.Logger
 }
 
 // PaneSendReader is the store reader that the PaneSends RPC reads each host's sends from, such as *store.Reader.
@@ -170,7 +174,10 @@ func (s *fleetService) ReportInput(
 }
 
 // PaneSends answers the sends the caller's host recorded to the pane in the request's range, oldest first. The caller's
-// host is the one in the Orrery-Host header, as ReportSeen takes it. A store that cannot be read is unavailable.
+// host is the one in the Orrery-Host header, as ReportSeen takes it. A store that cannot be read is unavailable, whatever
+// the cause, since the sends only mark echoes and a node marks none on an unavailable answer. A cause other than a
+// busy or missing store, such as a file that is not the store, is logged at error, since only a fix to the controller
+// clears it.
 func (s *fleetService) PaneSends(
 	ctx context.Context,
 	req *connect.Request[fleetv1.PaneSendsRequest],
@@ -183,11 +190,11 @@ func (s *fleetService) PaneSends(
 		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	sends, err := s.fleet.Sends.PaneSends(ctx, host, req.Msg.GetPane(), req.Msg.GetFrom(), req.Msg.GetTo())
-	if errors.Is(err, store.ErrUnavailable) {
-		return nil, refuseFleet(connect.CodeUnavailable, err.Error())
-	}
 	if err != nil {
-		return nil, fmt.Errorf("pane sends of %s: %w", host, err)
+		if !errors.Is(err, store.ErrUnavailable) && s.fleet.Logger != nil {
+			s.fleet.Logger.ErrorContext(ctx, "pane sends unreadable; echoes go unmarked", "host", host, "error", err)
+		}
+		return nil, refuseFleet(connect.CodeUnavailable, err.Error())
 	}
 	resp := &fleetv1.PaneSendsResponse{Sends: make([]*fleetv1.PaneSend, 0, len(sends))}
 	for _, send := range sends {
@@ -382,7 +389,9 @@ func (s *hostsService) Send(
 }
 
 // Watch streams the deltas of the request's watch to the caller, one HostsWatchResponse to each delta the host gives,
-// until the caller goes or the host's stream ends.
+// until the caller goes or the host's stream ends. A host stream that fails ends the caller's with the Connect error its
+// failed Result names, as clientsend.ResultError gives it, so the caller sees the host's code and reason. A host stream
+// that ends cleanly ends the caller's with no error.
 func (s *hostsService) Watch(
 	ctx context.Context,
 	req *connect.Request[fleetv1.HostsWatchRequest],
@@ -396,6 +405,10 @@ func (s *hostsService) Watch(
 		return stream.Send(&fleetv1.HostsWatchResponse{Delta: delta})
 	}
 	if err := s.fleet.Work.Watch(ctx, host, req.Msg.GetRequest(), send); err != nil {
+		var failed *fleetctl.WatchFailedError
+		if errors.As(err, &failed) {
+			return errors.Join(clientsend.ResultError(failed.Result))
+		}
 		return fmt.Errorf("watch on %s: %w", host, err)
 	}
 	return nil

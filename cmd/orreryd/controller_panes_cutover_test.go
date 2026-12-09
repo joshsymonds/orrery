@@ -62,7 +62,12 @@ func deskWatch(t *testing.T, socket string) *connect.ServerStreamForClient[fleet
 // error.
 func cutoverServe(t *testing.T, home string) string {
 	t.Helper()
-	getenv := cutoverEnv(t, home)
+	return cutoverServeEnv(t, cutoverEnv(t, home))
+}
+
+// cutoverServeEnv runs serve as cutoverServe does, with getenv as its environment.
+func cutoverServeEnv(t *testing.T, getenv func(string) string) string {
+	t.Helper()
 	socket := filepath.Join(t.TempDir(), "orreryd.sock")
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", "/bin/sh",
