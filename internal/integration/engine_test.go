@@ -72,7 +72,7 @@ func shortRoot() (string, error) {
 func newEngineFixture(t *testing.T) *engineFixture {
 	t.Helper()
 	client, name := newServer(t)
-	startPane(t, client, "sleep 300")
+	startPane(t, client, "sleep infinity")
 
 	root, err := shortRoot()
 	if err != nil {
