@@ -196,7 +196,10 @@ func newStepRoleRig(t *testing.T, hosts map[string]holderhost.Host) stepRoleRig 
 		Hosts: hosts, Writer: writer, Now: fixedClock, AfterFunc: stepHostNoTimer, Notifier: &fakeSink{}, Store: st,
 	})
 	t.Cleanup(m.Close)
-	return stepRoleRig{m: m, home: home, dir: t.TempDir(), record: record, files: hostexectest.NewRecorder(hostexec.NewLocal())}
+	return stepRoleRig{
+		m: m, home: home, dir: t.TempDir(), record: record,
+		files: hostexectest.NewRecorder(hostexec.NewLocal()),
+	}
 }
 
 // writeRoles writes the role file of the rig's HOME with rs.
