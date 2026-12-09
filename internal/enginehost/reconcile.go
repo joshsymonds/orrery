@@ -1613,7 +1613,22 @@ func (m *Manager) readoptSpec(ctx context.Context, row store.EngineRow) (spawnSp
 	m.mu.Lock()
 	observer := m.stepObservers[row.ID]
 	m.mu.Unlock()
-	return spawnSpec{agent: step.Agent, schema: step.Schema, step: true, observer: observer}, nil
+	sp := spawnSpec{agent: step.Agent, schema: step.Schema, step: true, observer: observer}
+	inline, err := definedInline(step.Agent, step.Agents)
+	if err != nil {
+		return spawnSpec{}, fmt.Errorf("resolve agent of step %s: %w", row.ID, err)
+	}
+	if inline {
+		return sp, nil
+	}
+	launch, launchAgents, ok, err := m.fileRoleLaunch(step.Agent, step.Schema)
+	if err != nil {
+		return spawnSpec{}, fmt.Errorf("resolve agent of step %s: %w", row.ID, err)
+	}
+	if ok {
+		sp.agent, sp.agents = launch, launchAgents
+	}
+	return sp, nil
 }
 
 // expectsStep reports whether ExpectStep registered an observer for the step id.
