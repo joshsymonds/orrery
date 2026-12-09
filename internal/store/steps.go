@@ -753,16 +753,6 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 	if row.EndValue != "" {
 		ended = time.Unix(row.Ended, 0)
 	}
-	var limitResets, gateFrom, stageFrom time.Time
-	if row.LoopLimitResets != 0 {
-		limitResets = time.Unix(row.LoopLimitResets, 0)
-	}
-	if row.LoopGateFrom != 0 {
-		gateFrom = time.Unix(row.LoopGateFrom, 0)
-	}
-	if row.LoopStageFrom != 0 {
-		stageFrom = time.Unix(row.LoopStageFrom, 0)
-	}
 	return StepRow{
 		ID:              row.ID,
 		Agent:           row.Agent,
@@ -811,10 +801,10 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		GateRound:       int(row.GateRound),
 		LoopLimited:     row.LoopLimited,
 		LoopLimitKind:   row.LoopLimitKind,
-		LoopLimitResets: limitResets,
-		LoopGateFrom:    gateFrom,
+		LoopLimitResets: unixTime(row.LoopLimitResets),
+		LoopGateFrom:    unixTime(row.LoopGateFrom),
 		LoopStage:       row.LoopStage,
-		LoopStageFrom:   stageFrom, LoopEscalated: row.LoopEscalated,
+		LoopStageFrom:   unixTime(row.LoopStageFrom), LoopEscalated: row.LoopEscalated,
 		Caller: row.Caller,
 		Host:   row.Host, TriageGate: row.TriageGate != 0,
 		Lines: StepLines{
@@ -822,6 +812,15 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		},
 		Role: row.Role, PromptBytes: row.PromptBytes, PromptSections: promptSections,
 	}, nil
+}
+
+// unixTime returns the time sec seconds after the Unix epoch, and the zero time when sec is 0, which a column stores for
+// no time.
+func unixTime(sec int64) time.Time {
+	if sec == 0 {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0)
 }
 
 func decodeStrings(raw string) ([]string, error) {
