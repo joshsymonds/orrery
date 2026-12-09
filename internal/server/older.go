@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 )
@@ -99,7 +100,7 @@ func olderAnswer(
 	if err := withStepFacts(ctx, watch.reader, items); err != nil {
 		return nil, 0, false, sessionReadError(err)
 	}
-	if err := withClientMessages(ctx, watch.reader, watch.id, items); err != nil {
+	if err := withClientMessages(ctx, watch.reader, clientsend.SessionTarget(watch.id), items); err != nil {
 		return nil, 0, false, sessionReadError(err)
 	}
 	return items, oldest, more, nil
