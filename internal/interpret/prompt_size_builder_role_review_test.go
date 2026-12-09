@@ -21,6 +21,7 @@ func TestPromptSizeBuilderRoleNamesEachBuildersStart(t *testing.T) {
 		{
 			role: "epic-reviewer",
 			start: func(t *testing.T) enginehost.StepStart {
+				t.Helper()
 				start, err := NewEpicReviewers().Start(
 					context.Background(), rvEpic(rvModel()), "correctness", "base111", "frozen222", nil, nil)
 				if err != nil {
@@ -31,13 +32,14 @@ func TestPromptSizeBuilderRoleNamesEachBuildersStart(t *testing.T) {
 		},
 		{
 			role: "closure-verifier",
-			start: func(t *testing.T) enginehost.StepStart {
+			start: func(*testing.T) enginehost.StepStart {
 				return closureStart(rpEpic(), "frozen111", "rev222", rpFinding(), "step-9", "verifier")
 			},
 		},
 		{
 			role: "run-cost-reviewer",
 			start: func(t *testing.T) enginehost.StepStart {
+				t.Helper()
 				s, epic, candidate, _ := costReviewerSetup(t)
 				return costReviewerStartOf(t, s, epic, candidate)
 			},
@@ -45,6 +47,7 @@ func TestPromptSizeBuilderRoleNamesEachBuildersStart(t *testing.T) {
 		{
 			role: "gate-triage",
 			start: func(t *testing.T) enginehost.StepStart {
+				t.Helper()
 				rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", stepGateFlake)
 				if _, err := rig.triage.TriageStepGate(context.Background(), rig.failure()); err != nil {
 					t.Fatalf("TriageStepGate = %v, want the verdict its triage gave", err)
@@ -55,12 +58,14 @@ func TestPromptSizeBuilderRoleNamesEachBuildersStart(t *testing.T) {
 		{
 			role: "task-integrator",
 			start: func(t *testing.T) enginehost.StepStart {
+				t.Helper()
 				return newRoundWorld(t).roundStart(1)
 			},
 		},
 		{
 			role: "triage",
 			start: func(t *testing.T) enginehost.StepStart {
+				t.Helper()
 				w, candidate := triageWorld(t)
 				nodeEndCheck(t, w.s, workID(t, w.s, integrateBatch, "done 1"), 1, "lint failed")
 				w.pass()
@@ -70,6 +75,7 @@ func TestPromptSizeBuilderRoleNamesEachBuildersStart(t *testing.T) {
 		{
 			role: "review-verifier",
 			start: func(t *testing.T) enginehost.StepStart {
+				t.Helper()
 				w := newVerifyWorld(t, map[string]string{roleVerify: verifyAgent, roleJudge: verifyJudgeAgent})
 				return verifyStart(t, w, kinds.VerifyID(runAt(t, w.s, integrateBatch), 0, 0))
 			},
