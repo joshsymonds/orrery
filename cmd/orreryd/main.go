@@ -892,10 +892,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// not name, and that set is empty until startSessions has reconciled, so an earlier prune would delete live sessions.
 	// The devices it forgets are the client inbox's, which is none without a store.
 	tidied := startTidy(ctx, st, clients.devices, opts.tidyTicks, logger, startErr == nil)
-	publishCallerWake(&hub.callerWake, sessions)
 	// Ready ends the start's mark for every context that carries it, a failed start's included, so its shutdown runs as it
 	// does without a start.
-	start.Ready()
+	publishCallerWakeReady(&hub.callerWake, sessions, start)
 	if startErr != nil {
 		stop()
 	} else {
@@ -2616,6 +2615,13 @@ func (h *sessionHost) startCallerEvents(ctx context.Context) {
 
 // publishCallerWake stores the caller-event wake of host in holder, which wakeCallerOnDone calls. A nil host, or one
 // that runs no caller-event delivery, stores nothing.
+// publishCallerWakeReady publishes the caller wake of host, as publishCallerWake does, and then ends the start's mark with
+// start.Ready, so the mark ends after the wake is published and before READY=1 is sent.
+func publishCallerWakeReady(holder *atomic.Pointer[func()], host *sessionHost, start *startctx.Start) {
+	publishCallerWake(holder, host)
+	start.Ready()
+}
+
 func publishCallerWake(holder *atomic.Pointer[func()], host *sessionHost) {
 	if host == nil || host.callerEvents == nil {
 		return
