@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+
+	"github.com/joshsymonds/orrery/internal/startctx"
 )
 
 // passKey is the context key WithPass marks a context with, and OffPass and LeavePass unmark it with.
@@ -20,10 +22,12 @@ func InPass(ctx context.Context) bool {
 	return ok && in
 }
 
-// OffPass returns a context that is not marked as the pass's and is not canceled when ctx is. It keeps ctx's values, so
-// a drive that outlives the pass keeps what it was started with, but ends on its own and not when the pass ends.
+// OffPass returns a context that is not marked as the pass's, is not marked as orreryd's start (startctx.Leave), and is
+// not canceled when ctx is. It keeps ctx's values, so a drive that outlives the pass keeps what it was started with,
+// but ends on its own and not when the pass ends. A drive a start's pass starts waits for its host as it does outside
+// the start, so it is not Starting.
 func OffPass(ctx context.Context) context.Context {
-	return context.WithValue(context.WithoutCancel(ctx), passKey{}, false)
+	return startctx.Leave(context.WithValue(context.WithoutCancel(ctx), passKey{}, false))
 }
 
 // LeavePass returns a context that is not marked as the pass's, keeps ctx's values, and is canceled when ctx is. A turn
