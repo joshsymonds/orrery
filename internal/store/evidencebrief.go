@@ -96,7 +96,17 @@ type EvidenceGatherer struct {
 	EndReason string
 }
 
-// AddCapture stores c as a running capture in one write, with its host, files and briefs in the order given.
+// captureWorkKind is the kind of the pending work a capture is: the work its asking step waits on until the capture's
+// end is delivered to it. captureWorkEventPrefix heads the event of that work, the prefix and the capture id, which the
+// capture's end block carries as its prompt id.
+const (
+	captureWorkKind        = "capture"
+	captureWorkEventPrefix = "capture:"
+)
+
+// AddCapture stores c as a running capture in one write, with its host, files and briefs in the order given. The write
+// also begins the capture's pending work under its asking step, started at the capture's creation, so a capture that is
+// not stored leaves no pending work either.
 func (s *Store) AddCapture(ctx context.Context, capture Capture) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		argv, err := encodeStrings(capture.Argv)
@@ -125,6 +135,12 @@ func (s *Store) AddCapture(ctx context.Context, capture Capture) error {
 			}); err != nil {
 				return fmt.Errorf("brief %s of capture %s: %w", run, capture.ID, err)
 			}
+		}
+		if err = BeginWork(ctx, queries, PendingWork{
+			Session: capture.Step, Kind: captureWorkKind, Work: capture.ID, Event: captureWorkEventPrefix + capture.ID,
+			Started: capture.Created,
+		}); err != nil {
+			return fmt.Errorf("pending work of capture %s: %w", capture.ID, err)
 		}
 		return nil
 	})
