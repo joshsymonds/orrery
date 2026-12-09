@@ -276,6 +276,8 @@ type liveSession struct {
 	idleSince    time.Time
 	idleTimer    func() bool
 	idleStopped  bool
+	// longs holds the stuck clocks of a Director's open calls, which notice each long call once (see callLongs).
+	longs callLongs
 	// order is held by the pump while it records a line, by Answer from its send until it has queued the working state, so
 	// every op an answer causes is queued after that state, and by deliver while it decides and writes a message, so the
 	// pump's turn ends and those decisions never interleave.
@@ -760,6 +762,9 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 // stopLive stops live, the running session, and records it stopped once its pump has stored its last ops. It returns the error of the
 // stop, of the clear or of the record, wrapped with the session's id, or nil.
 func (m *Manager) stopLive(ctx context.Context, live *liveSession) error {
+	m.mu.Lock()
+	disarmAllCallLongsLocked(live)
+	m.mu.Unlock()
 	stopErr := live.sess.Stop()
 	if stopErr == nil {
 		m.clearStopped(ctx, live)
@@ -2230,10 +2235,12 @@ func (m *Manager) replayCalls(
 
 // restoreCallsLocked sets the open calls of live, a re-adopted session, to the calls its replay leaves open, placed by the
 // stored blocking state of its turn (see callSeeds and restoredTracker). A call the replay closed is not kept: no stored event
-// gives the time it ended, so the turn's blocking counts the calls still open. The caller holds the lock.
+// gives the time it ended, so the turn's blocking counts the calls still open. The stuck clocks of the calls are settled
+// too (see restoreCallLongsLocked). The caller holds the lock.
 func (m *Manager) restoreCallsLocked(live *liveSession, stored store.TurnBlocking, now time.Time) {
 	seeds := callSeeds(live.calls.open(), storedStarts(stored), storedPauses(stored, live.requestCalls), now)
 	live.calls = restoredTracker(seeds, now)
+	m.restoreCallLongsLocked(live, stored.Long, now)
 }
 
 // callSeed is one moment a re-adopted call is placed at: its start, or the pause of its request, at the reading at.
@@ -2422,6 +2429,7 @@ func (m *Manager) Close() {
 	running := make([]*liveSession, 0, len(m.sessions))
 	for _, live := range m.sessions {
 		live.closing = true
+		disarmAllCallLongsLocked(live)
 		running = append(running, live)
 	}
 	// A re-adoption waiting for its holder's answer is cancelled, so it ends with nothing recorded and its holder running (see
@@ -2713,7 +2721,9 @@ func (m *Manager) closeRequest(live *liveSession, requestID string) {
 	defer m.mu.Unlock()
 	_, open := live.requests[requestID]
 	delete(live.requests, requestID)
-	m.resumeRequestCallLocked(live, requestID, m.now())
+	now := m.now()
+	m.resumeRequestCallLocked(live, requestID, now)
+	m.syncCallLongsLocked(live, now)
 	m.updateIdleLocked(live)
 	m.wakeIfNoneOpen(live, open)
 }
@@ -2912,6 +2922,7 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 		delete(m.sessions, live.id)
 	}
 	m.disarmIdleLocked(live)
+	disarmAllCallLongsLocked(live)
 	if live.holderEnd != nil {
 		// The drain of the session is a stop of it, which the engine's work waits on until the drain has settled its row.
 		m.beginStopLocked(live)
@@ -3312,10 +3323,11 @@ func (m *Manager) noteEvent(live *liveSession, event session.Event, pumping bool
 // noteCallsLocked feeds the main-conversation tool calls of live the event gives, at the manager's clock reading: a call
 // starts, takes its input and ends, and a request the host has open pauses its call until the request closes (see
 // resumeRequestCallLocked). A turn's end ends the calls the turn still has open, interrupted, and returns the turn's
-// blocking, or nil when the turn had no main-conversation call. An exit ends them with nothing recorded. The caller holds
-// the lock.
+// blocking, or nil when the turn had no main-conversation call. An exit ends them with nothing recorded. Each feed then
+// brings the stuck clocks of live in line with its open calls (see syncCallLongsLocked). The caller holds the lock.
 func (m *Manager) noteCallsLocked(live *liveSession, event session.Event) *callTurn {
 	at := m.now()
+	defer m.syncCallLongsLocked(live, at)
 	switch ev := event.(type) {
 	case session.ToolCallStarted:
 		live.calls.start(at, ev.ToolUseID, ev.Name, ev.ParentToolUseID)
@@ -3443,8 +3455,9 @@ func (m *Manager) stopRetired(live *liveSession) {
 // beginStopLocked registers live, which Release or stopIdle has just taken out of the live set, as stopping until endStop
 // is called once its stop has returned. Until then Close waits for live.stopped, and awaitStopping waits for the holder's
 // directory, so no stop of this manager is left touching a holder directory that a new holder takes. The caller holds the
-// lock.
+// lock. Its stuck clocks are disarmed, since no call of a session being stopped is noticed.
 func (m *Manager) beginStopLocked(live *liveSession) {
+	disarmAllCallLongsLocked(live)
 	live.stopped = make(chan struct{})
 	m.stopping[live.id] = live
 }
