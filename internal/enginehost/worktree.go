@@ -55,6 +55,29 @@ func addStepWorktree(ctx context.Context, host hostexec.Host, repoDir, path, rev
 	return nil
 }
 
+// addStartWorktree adds the detached worktree of one step start at path on host, as addStepWorktree does. path is the
+// one orrery names for that start alone under its own worktrees directory, by the step's id, and an id its caller names
+// is started again when its start fails. A start that stored no step can leave a worktree at path: the git worktree add
+// reached the host and its answer did not reach the caller, since the node restarted during the work or orreryd stopped
+// while the call was under way, or a refused start's cleanup did not reach the host. git refuses to add over what is
+// there, so every later start under that id would fail the same way. An add that fails with something at path
+// therefore has it cleared, as clearUnlaunchedWorktree clears it, and is made once more. An add that fails with nothing
+// at path, or with a path that cannot be read, returns its own error, and one whose leftover cannot be cleared returns
+// both errors.
+func addStartWorktree(ctx context.Context, host hostexec.Host, repoDir, path, revision string) error {
+	addErr := addStepWorktree(ctx, host, repoDir, path, revision)
+	if addErr == nil {
+		return nil
+	}
+	if _, err := host.Lstat(ctx, path); err != nil {
+		return addErr
+	}
+	if err := clearUnlaunchedWorktree(ctx, host, repoDir, path); err != nil {
+		return errors.Join(addErr, fmt.Errorf("clear the worktree an earlier start left at %s: %w", path, err))
+	}
+	return addStepWorktree(ctx, host, repoDir, path, revision)
+}
+
 // captureReset readies the capture worktree at commit, at worktree on host, for a capture to start in. Each file the capture
 // keeps is removed first, so an earlier capture's copy of it is not kept. The worktree is then reset to commit, which
 // restores each tracked file, and untracked files that git does not ignore are removed. Ignored files are left, since build
@@ -120,8 +143,8 @@ func removeStepWorktree(ctx context.Context, host hostexec.Host, repoDir, path s
 	return fmt.Errorf("remove step worktree %s: %w", path, err)
 }
 
-// clearUnlaunchedWorktree clears path on host, the worktree orrery names for one run or check under its own worktrees
-// directory, before a restart starts that run again. A registered worktree, or nothing at path, is cleared as
+// clearUnlaunchedWorktree clears path on host, the worktree orrery names for one run, check or step start under its own
+// worktrees directory, before that run is started again. A registered worktree, or nothing at path, is cleared as
 // removeStepWorktree clears it. A start stopped inside git worktree add can leave a directory git does not list and
 // that holds no .git entry, part of a checkout no git command can remove; only that start wrote it, so it is removed
 // whole. Any other directory git does not list is refused, as removeStepWorktree refuses it.

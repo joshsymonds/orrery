@@ -8,6 +8,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeResponse
@@ -21,19 +22,26 @@ private const val DEVICES_REGISTER = "/orrery.v1.Devices/Register"
 private const val INBOX_TAKE = "/orrery.v1.Inbox/Take"
 private const val INBOX_ACK = "/orrery.v1.Inbox/Ack"
 private const val INBOX_SEND = "/orrery.v1.Inbox/Send"
+private const val INBOX_LIST = "/orrery.v1.Inbox/List"
 private const val EVENTS_WATCH = "/orrery.v1.Events/Watch"
 private const val PRESENCE_REPORT = "/orrery.v1.Presence/Report"
 
 /**
  * The inbox procedures of a [FakeOrreryServer], scripted. Devices.Register, Inbox.Send, Inbox.Ack and Presence.Report
- * record each request, and each answers as the server would; Inbox.Take and Events.Watch are live streams the test
- * pushes into, with [take] and [watch].
+ * record each request, and each answers as the server would; Inbox.List answers the alerts set with [listAlerts]; and
+ * Inbox.Take and Events.Watch are live streams the test pushes into, with [take] and [watch].
  */
 class FakeInbox(server: FakeOrreryServer) {
     private val registrations = CopyOnWriteArrayList<DevicesRegisterRequest>()
     private val sends = CopyOnWriteArrayList<ClientMessage>()
     private val acks = CopyOnWriteArrayList<InboxAckRequest>()
     private val reports = CopyOnWriteArrayList<PresenceReportRequest>()
+
+    @Volatile private var listed: List<Alert> = emptyList()
+
+    @Volatile private var ackReply: (InboxAckRequest) -> Reply = {
+        Reply.Message(InboxAckResponse.getDefaultInstance(), 0L)
+    }
 
     @Volatile private var reply: (ClientMessage) -> Reply = { message ->
         val receipt = MessageReceiptProto.newBuilder()
@@ -79,8 +87,12 @@ class FakeInbox(server: FakeOrreryServer) {
             reply(message)
         }
         server.route(INBOX_ACK) { request ->
-            acks.add(InboxAckRequest.parseFrom(request.body))
-            Reply.Message(InboxAckResponse.getDefaultInstance(), 0L)
+            val message = InboxAckRequest.parseFrom(request.body)
+            acks.add(message)
+            ackReply(message)
+        }
+        server.route(INBOX_LIST) {
+            Reply.Message(InboxListResponse.newBuilder().addAllAlerts(listed).build(), 0L)
         }
         server.route(PRESENCE_REPORT) { request ->
             reports.add(PresenceReportRequest.parseFrom(request.body))
@@ -99,6 +111,19 @@ class FakeInbox(server: FakeOrreryServer) {
      */
     fun replySends(answer: (ClientMessage) -> Reply) {
         reply = answer
+    }
+
+    /** Answers each Inbox.List with the alerts [alerts], in order. Until it is set, Inbox.List answers none. */
+    fun listAlerts(vararg alerts: Alert) {
+        listed = alerts.toList()
+    }
+
+    /**
+     * Answers each Inbox.Ack with the [Reply] [answer] chooses for its request: a success, a Connect error, or
+     * [Reply.Drop]. Each ack is still among [acked], whatever it gets. Unset, an ack is answered as received.
+     */
+    fun replyAcks(answer: (InboxAckRequest) -> Reply) {
+        ackReply = answer
     }
 
     /** Pushes an alert raised or changed, at [seq], into the Inbox.Take stream. */

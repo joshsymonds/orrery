@@ -134,8 +134,16 @@ func TestRunCostReviewerPromptHoldsHistoryDiffCommandsAndIntent(t *testing.T) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
 		}
 	}
-	if strings.Contains(prompt, "+candidate") {
-		t.Errorf("prompt holds the added line of the change, want no diff:\n%s", prompt)
+	if n := strings.Count(prompt, "files p/feature.txt"); n != 1 {
+		t.Errorf("prompt gives task 3's files %d times, want once:\n%s", n, prompt)
+	}
+	if strings.Index(prompt, "- task 3") < strings.LastIndex(prompt, "Tasks that touch it") {
+		t.Errorf("prompt gives task 3 before the blocks end, want its files after them:\n%s", prompt)
+	}
+	for _, diffLine := range []string{"+++ b/p/feature.txt", "+candidate"} {
+		if strings.Contains(prompt, diffLine) {
+			t.Errorf("prompt holds the diff line %q, want no diff:\n%s", diffLine, prompt)
+		}
 	}
 }
 

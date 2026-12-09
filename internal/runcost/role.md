@@ -30,9 +30,10 @@ its history, say so, and do not count the excess as the change's cost.
 
 ## Inspect
 
-Run the diff command of each task a slowdown names, and read whatever part of its change you need. Your worktree is checked
-out at the revision and holds the base, so run the commands there. Read the test or gate the slowdown names. Find the cause
-the diff gives, if it gives one, and check whether a cheaper way to the same coverage exists in the same file or package.
+Run the diff command of each task a slowdown names over the files that bear on the slowdown, and read whatever part of
+its change you need. Your worktree is checked out at the revision and holds the base, so run the commands there. Read
+the test or gate the slowdown names. Find the cause the diff gives, if it gives one, and check whether a cheaper way to
+the same coverage exists in the same file or package.
 
 ## Report
 

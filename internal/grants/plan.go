@@ -142,12 +142,11 @@ type WaitReason string
 
 // Reasons a request waits.
 const (
-	WaitMemory      WaitReason = "memory"
-	WaitMemoryStall WaitReason = "memory stall"
-	WaitCap         WaitReason = "cap"
-	WaitSettling    WaitReason = "settling"
-	WaitMembers     WaitReason = "members"
-	WaitHostUnread  WaitReason = "host unread"
+	WaitMemory     WaitReason = "memory"
+	WaitCap        WaitReason = "cap"
+	WaitSettling   WaitReason = "settling"
+	WaitMembers    WaitReason = "members"
+	WaitHostUnread WaitReason = "host unread"
 )
 
 // Wait says why the request named Request waits.
@@ -282,7 +281,6 @@ type hostLedger struct {
 	settlingUnmeasured bool
 	granted            int64
 	grantedUnmeasured  bool
-	held               WaitReason
 }
 
 // newAdmission returns the admission state of the hosts and the settling runs. A host with no view has none read.
@@ -313,12 +311,11 @@ func (a admission) of(host string) *hostLedger {
 
 // admit judges a request with a Kind that its pools cover, on each host its needs name. It returns why the request does
 // not fit, or the empty reason when it does, and when it does it records the request's peak on each of those hosts. A
-// request that does not fit holds every later request on its host, which then waits for the same reason.
+// request that does not fit holds no other request: a later request that fits is granted past it.
 func (a admission) admit(request Waiting) WaitReason {
 	hosts := hostsOf(request.Needs)
 	for _, host := range hosts {
 		if reason := a.of(host).fits(request.Expected, request.AdmitUnread); reason != "" {
-			a.of(host).held = reason
 			return reason
 		}
 	}
@@ -330,9 +327,9 @@ func (a admission) admit(request Waiting) WaitReason {
 
 // fits reports why a request with the expectation exp does not fit on the host, or the empty reason when it does. A
 // host whose state was not read holds every request, except one a ruling admits there unread (admitUnread), which fits:
-// with no readings there is nothing to judge it by, and the ruling has judged it. A host whose memory pressure was read
-// and is above zero holds every request. A measured request fits when the host's available memory holds its peak after the settling runs and
-// the peaks granted this call. An unmeasured request fits when no unmeasured run is settling on the host and no other
+// with no readings there is nothing to judge it by, and the ruling has judged it. The host's memory pressure holds no
+// request: it is shown on the board for the warden to weigh. A measured request fits when the host's available memory
+// holds its peak after the settling runs and the peaks granted this call. An unmeasured request fits when no unmeasured run is settling on the host and no other
 // unmeasured request was granted on it this call.
 func (l *hostLedger) fits(exp Expectation, admitUnread bool) WaitReason {
 	if !l.view.Read {
@@ -340,12 +337,6 @@ func (l *hostLedger) fits(exp Expectation, admitUnread bool) WaitReason {
 			return ""
 		}
 		return WaitHostUnread
-	}
-	if l.held != "" {
-		return l.held
-	}
-	if l.view.State.PressureRead && l.view.State.PressureSomeAvg10 > 0 {
-		return WaitMemoryStall
 	}
 	if !exp.Measured {
 		if l.settlingUnmeasured || l.grantedUnmeasured {

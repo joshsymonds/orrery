@@ -3,7 +3,12 @@ package io.github.joshsymonds.orrery.push
 import android.util.Log
 import io.github.joshsymonds.orrery.BackgroundWork
 import io.github.joshsymonds.orrery.ServerSettings
+import io.github.joshsymonds.orrery.api.AlertAckState
+import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.DesignKey
+import io.github.joshsymonds.orrery.api.LiveStreams
+import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.api.sendPendingAcks
 import org.json.JSONException
 import org.json.JSONObject
 import org.unifiedpush.android.connector.FailedReason
@@ -41,6 +46,11 @@ class OrreryPushService : PushService() {
         }
         if (json.optString("kind") == CLEAR_KIND) {
             val clear = parseClear(json) ?: return
+            if (clear.id.isNotEmpty()) {
+                PushNotifier(this).cancelAlert(clear.id)
+                AlertBook(this).cleared(clear.id, clear.seen)
+                return
+            }
             PushNotifier(this).clear(
                 clear.host,
                 clear.pane,
@@ -54,7 +64,30 @@ class OrreryPushService : PushService() {
             return
         }
         val event = parse(json) ?: return
-        PushNotifier(this).show(event)
+        if (event.id.isEmpty()) {
+            PushNotifier(this).show(event)
+            return
+        }
+        postOnce(event)
+    }
+
+    /**
+     * Posts a push with an id once per id: a repeat, from an earlier push, posts nothing and acks nothing. A posted push is
+     * acked as delivered, and also as seen when the app is started, since the alert is then shown in the foreground. The
+     * notification is not cancelled by the seen ack. The acks are sent on the background; a call that fails keeps them in
+     * the book, and the next call from any sender carries them. An alert acked seen this way reads as read in the book,
+     * whether the push or the take recorded it first.
+     */
+    private fun postOnce(event: PushEvent) {
+        val book = AlertBook(this)
+        if (!book.showOnce(event.id) { PushNotifier(this).show(event) }) return
+        book.ack(event.id, AlertAckState.DELIVERED)
+        if (LiveStreams.started) book.ack(event.id, AlertAckState.SEEN)
+        BackgroundWork.run("alert delivered ack") {
+            val settings = ServerSettings(this)
+            val client = OrreryClient(settings.serverUrl, device = settings.device)
+            sendPendingAcks(client, settings.device.takeCursor, book)
+        }
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
@@ -88,6 +121,7 @@ class OrreryPushService : PushService() {
                 time = optDecimal(json.optString("time")),
                 silent = json.opt("silent") == SILENT_TRUE,
                 design = designKeyOf(json),
+                id = json.optString("id"),
             )
         } catch (e: JSONException) {
             Log.w(TAG, "dropped malformed push", e)
@@ -113,6 +147,7 @@ class OrreryPushService : PushService() {
                 account = json.optString("account"),
                 design = designKeyOf(json),
                 seen = decimal(json.getString("seen")),
+                id = json.optString("id"),
             )
         } catch (e: JSONException) {
             Log.w(TAG, "dropped malformed clear", e)
@@ -155,4 +190,5 @@ private data class ClearEvent(
     val account: String,
     val design: DesignKey?,
     val seen: Long,
+    val id: String,
 )
