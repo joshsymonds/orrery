@@ -148,6 +148,19 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // changed (round 11, INTERACTIONS 14.5). Round 6 draws a contract's requirements with their states, and RequirementTable stands
   // nearest.
   "title-block": { replacement: "RequirementTable", epic: "F4" },
+  // Talk draws a conversation sheet: one turn for each region, who speaks and what is said, an answer that goes struck and one
+  // that comes in chalk until its part lands (round 11, INTERACTIONS 14.4). Round 6 draws a conversation's turns as Reply and
+  // YouBlock, and Reply stands nearest.
+  talk: { replacement: "Reply", epic: "F4" },
+  // Calls draws a who-calls-whom sheet: an arrow between lanes for each call, with the number of its part at its tail (round 11,
+  // INTERACTIONS 14.4). Round 6 draws no sheet of lanes, and Sheet stands nearest, for a panel of a drawn thing.
+  calls: { replacement: "Sheet", epic: "F4" },
+  // Fault draws a fault sheet step by step: one beat in its lane for each region, at its step and across its span (round 11,
+  // INTERACTIONS 14.4). Round 6 draws no fault, and Sheet stands nearest, for a panel of a drawn thing.
+  fault: { replacement: "Sheet", epic: "F4" },
+  // World draws a world sheet: each region's shape on a figure, an outline until a part makes it, with its name and a line on a
+  // leader (round 11, INTERACTIONS 14.4). Round 6 draws no figure, and Sheet stands nearest, for a panel of a drawn thing.
+  world: { replacement: "Sheet", epic: "F4" },
 
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 
