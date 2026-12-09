@@ -145,7 +145,7 @@ func callerEpicEventCases() []callerEpicEventCase {
 			name: "park",
 			plan: store.EpicPlan{Outcome: "wait"},
 			reach: func(ctx context.Context, s *store.Store) error {
-				return s.ParkEpic(ctx, runnerEpicID, store.ParkClassBranch, callerEpicParkedText, claimedAt())
+				return s.ParkEpic(ctx, runnerEpicID, store.ParkClassHandedOver, callerEpicParkedText, claimedAt())
 			},
 			event: "epic:" + runnerEpicID + ":Q1",
 			block: `<orrery-event kind="park" id="epic:orrery-1a2b3c4/planner-runner:Q1">
@@ -433,7 +433,7 @@ epic_get with part question and question Q1 reads it whole; epic_answer answers 
 			name: "park",
 			plan: store.EpicPlan{Outcome: "wait"},
 			reach: func(ctx context.Context, s *store.Store) error {
-				return s.ParkEpic(ctx, runnerEpicID, store.ParkClassBranch, callerEpicParkedText, claimedAt())
+				return s.ParkEpic(ctx, runnerEpicID, store.ParkClassHandedOver, callerEpicParkedText, claimedAt())
 			},
 			event: "epic:" + runnerEpicID + ":Q1",
 			block: `<orrery-event kind="park" id="epic:orrery-1a2b3c4/planner-runner:Q1">

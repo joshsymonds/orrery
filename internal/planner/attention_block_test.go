@@ -151,7 +151,7 @@ func TestAttentionBlockQuestionTellOnARunningEpicOpensOnItsQuestion(t *testing.T
 	if err := s.ParkEpic(
 		ctx,
 		runnerEpicID,
-		store.ParkClassBranch,
+		store.ParkClassHandedOver,
 		"credit ran out",
 		claimedAt().Add(time.Second),
 	); err != nil {
