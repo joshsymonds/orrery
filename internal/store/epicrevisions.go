@@ -419,15 +419,17 @@ func (s *Store) ListenEpicsChanged(fn func(epics []string)) (stop func()) {
 	if fn == nil {
 		return func() {}
 	}
-	l := &epicsListener{fn: fn}
+	listener := &epicsListener{fn: fn}
 	s.epicsChanged.mu.Lock()
-	s.epicsChanged.list = append(s.epicsChanged.list, l)
+	s.epicsChanged.list = append(s.epicsChanged.list, listener)
 	s.epicsChanged.mu.Unlock()
 	return func() {
-		l.stopped.Store(true)
+		listener.stopped.Store(true)
 		s.epicsChanged.mu.Lock()
 		defer s.epicsChanged.mu.Unlock()
-		s.epicsChanged.list = slices.DeleteFunc(s.epicsChanged.list, func(x *epicsListener) bool { return x == l })
+		s.epicsChanged.list = slices.DeleteFunc(
+			s.epicsChanged.list, func(x *epicsListener) bool { return x == listener },
+		)
 	}
 }
 
@@ -440,9 +442,9 @@ func (s *Store) fireEpicsChanged(epics []string) {
 	s.epicsChanged.mu.Lock()
 	listeners := slices.Clone(s.epicsChanged.list)
 	s.epicsChanged.mu.Unlock()
-	for _, l := range listeners {
-		if !l.stopped.Load() {
-			l.fn(epics)
+	for _, listener := range listeners {
+		if !listener.stopped.Load() {
+			listener.fn(epics)
 		}
 	}
 }
