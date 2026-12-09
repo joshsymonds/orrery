@@ -116,7 +116,7 @@ func TestRoleFileBadFileExitsNonZeroNamingIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	unknown := filepath.Join(dir, "unknown.toml")
-	writeFile(t, unknown, "[judge]\nharness = \"claude\"\nmodle = \"opus\"\n")
+	writeFile(t, unknown, "[judge]\nharness = \"claude\"\nbogus = \"opus\"\n")
 	missing := filepath.Join(dir, "missing.toml")
 
 	for _, tc := range []struct{ name, path string }{
@@ -144,7 +144,8 @@ func TestRoleFileBadFileExitsNonZeroNamingIt(t *testing.T) {
 func TestRoleFileIsListedInUsage(t *testing.T) {
 	t.Parallel()
 	for _, line := range strings.Split(usageText, "\n") {
-		if strings.HasPrefix(line, "  roles [--file PATH]") && strings.Contains(line, "print each role of the role file") {
+		if strings.HasPrefix(line, "  roles [--file PATH]") &&
+			strings.Contains(line, "print each role of the role file") {
 			return
 		}
 	}

@@ -39,7 +39,7 @@ func rolesCommand(args []string, stdout io.Writer, getenv func(string) string) e
 		file, err = roles.Read(getenv)
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("roles: %w", err)
 	}
 	var out strings.Builder
 	for _, name := range file.Names() {
@@ -122,11 +122,11 @@ func roleDirectorArgs(base session.Config, role roles.Role) (string, error) {
 func roleArgs(base, cfg session.Config) (string, error) {
 	plain, err := session.Command(base)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("session command: %w", err)
 	}
 	full, err := session.Command(cfg)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("session command: %w", err)
 	}
 	n := len(plain.Args)
 	if len(full.Args) < n || !slices.Equal(full.Args[:n], plain.Args) {
