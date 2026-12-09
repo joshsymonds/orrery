@@ -63,6 +63,16 @@ func TestHelpFlagAsTextIsLeftToTheCommand(t *testing.T) {
 	}
 }
 
+// TestUsageTextListsGateTail lists --gate-tail BYTES on the holder gate line, the flag holder takes with --gate-limit.
+func TestUsageTextListsGateTail(t *testing.T) {
+	t.Parallel()
+	const line = "\n  holder --session NAME [--state-dir DIR] --gate-limit SECONDS [--gate-tail BYTES] " +
+		"-- PATH [ARGS...]"
+	if !strings.Contains(usageText, line) {
+		t.Errorf("usage text does not list the gate tail flag:\n%s", usageText)
+	}
+}
+
 // TestUsageTextListsTheToolCommand checks that the usage text lists `orrery tool NAME`, the command that runs a tool.
 func TestUsageTextListsTheToolCommand(t *testing.T) {
 	t.Parallel()
