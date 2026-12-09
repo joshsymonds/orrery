@@ -478,7 +478,7 @@ func captureEnsureWorktree(ctx context.Context, host hostexec.Host, repo, revisi
 	if leftover == WorktreeLeftoverSound {
 		return nil
 	}
-	if err = ClearWorktreeLeftover(ctx, host, repo, path); err != nil {
+	if err := ClearWorktreeLeftover(ctx, host, repo, path); err != nil {
 		return err
 	}
 	return addStepWorktree(ctx, host, repo, path, revision)
