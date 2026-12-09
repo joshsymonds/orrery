@@ -26,6 +26,7 @@ func requireResumePromptEngine(t *testing.T, path, id string) {
 // TestResumePromptIsEngines checks that the prompt that resumes a session is stored with the engine as its sender on
 // each of the three resume paths: the owner's Resume, a restart's resume of a working row, and a loss's resume.
 func TestResumePromptIsEngines(t *testing.T) {
+	t.Parallel()
 	t.Run("owner Resume sender is engine", func(t *testing.T) {
 		t.Parallel()
 		s, path := openStore(t)

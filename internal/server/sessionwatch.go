@@ -816,6 +816,12 @@ func (w *sessionWatch) collect(
 	return kept, nil
 }
 
+// clearsInterrupt reports whether the prompt item is one that clears an engine_interrupt for the waits label: one the
+// owner sent, or the engine's resume prompt (see store.Store.QuietSessions).
+func clearsInterrupt(item *orreryv1.ConversationItem) bool {
+	return item.GetSender() == store.PromptSenderOwner || item.GetSender() == store.PromptSenderEngine
+}
+
 // track records what an event sets for the stream: the origin, from the session's first prompt; the request, from each
 // unrefused request; the seqs that interrupting and pending read, and the time of the interrupt, from each
 // engine_interrupt, engine_turn_ended, owner prompt and engine_changed that leaves working; the turn start, from each
@@ -829,7 +835,7 @@ func (w *sessionWatch) track(event store.EngineEvent, item *orreryv1.Conversatio
 			w.origin = cutRunes(item.GetText(), originRunes)
 			w.haveOrigin = true
 		}
-		if ok && (item.GetSender() == store.PromptSenderOwner || item.GetSender() == store.PromptSenderEngine) {
+		if ok && clearsInterrupt(item) {
 			w.ownerPromptSeq = event.Seq
 		}
 	case store.EventEngineTurnEnded:

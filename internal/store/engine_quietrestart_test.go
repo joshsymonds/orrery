@@ -53,7 +53,9 @@ func TestQuietRestartEngineResumeClearsInterrupt(t *testing.T) {
 		EngineInterrupt{ID: "resumed", Turning: true},
 		EnginePrompt{ID: "resumed", Text: "Resume working.", PromptID: "p1", Sender: PromptSenderEngine, WriteID: "w1"},
 		EngineAdd{ID: "resume-before", Dir: "/b", State: "working"},
-		EnginePrompt{ID: "resume-before", Text: "Resume working.", PromptID: "p2", Sender: PromptSenderEngine, WriteID: "w2"},
+		EnginePrompt{
+			ID: "resume-before", Text: "Resume working.", PromptID: "p2", Sender: PromptSenderEngine, WriteID: "w2",
+		},
 		EngineInterrupt{ID: "resume-before", Turning: true},
 	}
 	if err := s.ApplyEngine(ctx, ops, engineNowAt()); err != nil {
