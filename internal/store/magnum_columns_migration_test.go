@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"testing"
@@ -199,8 +200,7 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 	t.Run("the landing write refuses to move a set landing", func(t *testing.T) {
 		t.Parallel()
-		s := openEpicStore(t)
-		createEpic(t, s, magnumNewEpic("magnum-contract-first"))
+		s := openMagnumEpic(ctx, t, "magnum-contract-first")
 		// An unshipped epic takes its first landing, which then stands.
 		first := magnumDay + 3600*20
 		if err := s.SetEpicLanding(ctx, "magnum-contract-first", timeUnix(first)); err != nil {
@@ -222,8 +222,7 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 
 	t.Run("number and colour writes store their values; an unknown epic is ErrNoEpic", func(t *testing.T) {
 		t.Parallel()
-		s := openEpicStore(t)
-		createEpic(t, s, magnumNewEpic("magnum-lone-gaps"))
+		s := openMagnumEpic(ctx, t, "magnum-lone-gaps")
 		if err := s.SetEpicNumber(ctx, "magnum-lone-gaps", 7); err != nil {
 			t.Fatalf("SetEpicNumber: %v", err)
 		}
@@ -243,13 +242,29 @@ func TestMagnumMigrationsBackfill(t *testing.T) {
 	})
 }
 
-// magnumNewEpic returns an accepted epic of id, made at magnumDay, for the tests that write its Magnum columns.
-func magnumNewEpic(id string) EpicRow {
+// openMagnumEpic returns a store opened on a migrated copy, holding the one accepted epic id, made at magnumDay. The
+// store is closed when the test ends, and the epic is created through the store.
+func openMagnumEpic(ctx context.Context, t *testing.T, id string) *Store {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	seedMigrated(t, path)
+	s, err := Open(ctx, path, noSync())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
 	created := timeUnix(magnumDay)
-	return EpicRow{
+	if err := s.CreateEpic(ctx, EpicRow{
 		ID: id, Repository: "/work/synthetic-repo", Title: "Synthetic epic", Phase: "accepted", Created: created,
 		Changed: created,
+	}); err != nil {
+		t.Fatalf("CreateEpic %s: %v", id, err)
 	}
+	return s
 }
 
 // mustEpicMagnum returns the number, colour index and landing of epic, failing the test when it cannot read them.
