@@ -996,6 +996,9 @@ Errors are Connect codes:
   | `evidence-judge` | `enginehost.judgeStart` |
   | `evidence-gatherer` | `enginehost.Gatherers.start` |
   | `warden` | `enginehost.Warden.start` |
+  | `scout` | `stage.ScoutStart` |
+  | `steelman` | `stage.SteelmanStart` |
+  | `test-runner` | `testrunner.Start` |
   | `""` | a step a session started, which has no builder (`enginehost.StepStart`) |
 
   The metrics count the same roles under `role` (see [Metrics](#metrics)), with the fixed roles `conversation`, `continue` and `oneshot` for prompts the engine sends that no builder wrote.
