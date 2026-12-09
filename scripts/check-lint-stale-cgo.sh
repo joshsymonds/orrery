@@ -3,12 +3,13 @@
 #
 #   scripts/in-devenv -c 'bash scripts/check-lint-stale-cgo.sh'
 #
-# It adds a temporary worktree at HEAD under /tmp and lints ./internal/store/ there with golangci-lint under the devenv
-# environment, which carries -trimpath, as the lint step did before it built without -trimpath. Both runs use one private
-# build cache and one private lint cache, and the temporary run leaves in that build cache the cgo output that names its
-# worktree. The script removes that worktree and says so, then lints ./internal/store/ in this checkout with `just lint`,
-# the lint step, on the same caches. It prints `lint after a deleted worktree: passed` and exits 0 when that lint passes;
-# otherwise it exits non-zero with the lint output. Every exit removes the temporary worktree and directories.
+# Both lint runs use `just lint`, the lint step that check-changed also runs, and one private Go build cache, so the
+# cgo output the first run compiles stays in the cache for the second. The first run lints ./internal/store/ in a
+# temporary worktree at HEAD under /tmp, and that output's //line paths name the worktree. The script removes the
+# worktree and says so, then lints ./internal/store/ in this checkout. Each run has its own empty golangci-lint cache,
+# so the second run cannot replay the first run's analysis from a lint cache. It must read the build cache. The script
+# prints the lint cache each run uses. It prints `lint after a deleted worktree: passed` and exits 0 when the second lint
+# passes; otherwise it exits non-zero with the lint output. Every exit removes the temporary worktree and directories.
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
@@ -41,21 +42,26 @@ trap cleanup EXIT
 
 tmp=$(mktemp -d /tmp/orrery-lint-stale-cgo.XXXXXX)
 wt="$tmp/worktree"
-export GOCACHE="$tmp/go-build" GOLANGCI_LINT_CACHE="$tmp/golangci-lint"
+gocache="$tmp/go-build"
+first_cache="$tmp/golangci-lint-first"
+second_cache="$tmp/golangci-lint-second"
+mkdir "$first_cache" "$second_cache"
 
+# The lint recipe reads its caches from ORRERY_LINT_GOCACHE and ORRERY_LINT_CACHE: the devenv shell that runs a recipe
+# reloads GOCACHE and GOLANGCI_LINT_CACHE from the snapshot, so they cannot carry the private caches to it.
 git -C "$root" worktree add --quiet --detach "$wt" HEAD
 worktree_added=yes
 echo "check-lint-stale-cgo: linting ./internal/store/ in the temporary worktree $wt, at HEAD"
-if ! (cd "$wt" && golangci-lint run ./internal/store/); then
+echo "check-lint-stale-cgo: GOLANGCI_LINT_CACHE=$first_cache for the lint in the temporary worktree"
+if ! (cd "$wt" && ORRERY_LINT_GOCACHE="$gocache" ORRERY_LINT_CACHE="$first_cache" just lint ./internal/store/); then
     echo "check-lint-stale-cgo: the lint in the temporary worktree failed before it was deleted" >&2
     exit 1
 fi
 
 remove_worktree
-echo "check-lint-stale-cgo: linting ./internal/store/ in this checkout, with the same private caches"
-# The lint recipe reads its caches from ORRERY_LINT_GOCACHE and ORRERY_LINT_CACHE: the devenv shell that runs a recipe
-# reloads GOCACHE and GOLANGCI_LINT_CACHE from the snapshot, so they cannot carry the private caches to it.
-if ! ORRERY_LINT_GOCACHE="$GOCACHE" ORRERY_LINT_CACHE="$GOLANGCI_LINT_CACHE" just lint ./internal/store/; then
+echo "check-lint-stale-cgo: linting ./internal/store/ in this checkout, with the shared build cache and a fresh lint cache"
+echo "check-lint-stale-cgo: GOLANGCI_LINT_CACHE=$second_cache for the lint in this checkout"
+if ! ORRERY_LINT_GOCACHE="$gocache" ORRERY_LINT_CACHE="$second_cache" just lint ./internal/store/; then
     echo "lint after a deleted worktree: failed" >&2
     exit 1
 fi
