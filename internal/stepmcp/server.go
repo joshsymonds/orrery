@@ -164,7 +164,7 @@ func mutatingTool(name string) bool {
 		"contract_reopen", "failure_set",
 		"design_create", "design_idea", "design_order", "design_research", "design_reproduce",
 		"design_ask", "design_answer", "design_reply",
-		"design_dispose", "design_steelman", "evidence_run":
+		"design_dispose", "design_steelman", "evidence_run", "evidence_leave":
 		return true
 	}
 	return false

@@ -430,11 +430,45 @@ func stopHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolHa
 	})
 }
 
+// notLimitedMessage is the message orreryd sends with a failed_precondition refusal of a resume for a step no usage
+// limit holds. It is the text of enginehost.ErrStepNotLimited, which orreryd wraps into that message; stepmcp does not
+// import the enginehost package.
+const notLimitedMessage = "step is not limited"
+
+// resumeHandler returns the handler of step_resume. Its call is retried on Unavailable, as idCallHandler retries. An
+// attempt cut after it connected may already have resumed the step, so when a later attempt hears that the step is not
+// limited, the step counts as resumed and the result is the one a resume reports. An attempt that never connected sent
+// nothing, so its later "not limited" is the refusal it is.
 func resumeHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolHandler {
-	return idCallHandler(clock, "resumed", func(ctx context.Context, id string) error {
-		_, err := steps.ResumeStep(ctx, connect.NewRequest(&v1.ResumeStepRequest{Id: id}))
-		return errors.Join(err)
-	})
+	return func(ctx context.Context, tool Call) (ToolResult, error) {
+		var args idArgs
+		if err := decodeArguments(tool.Arguments, &args); err != nil {
+			return ToolResult{}, err
+		}
+		if err := requireString("id", args.ID); err != nil {
+			return ToolResult{}, err
+		}
+		cut := false
+		err := rpcretry.Do(ctx, clock, rpcretry.Unavailable, func(callCtx context.Context) error {
+			_, callErr := steps.ResumeStep(callCtx, connect.NewRequest(&v1.ResumeStepRequest{Id: args.ID}))
+			if rpcretry.Unavailable(callErr) && !rpcretry.NeverConnected(callErr) {
+				cut = true
+			}
+			return errors.Join(callErr)
+		})
+		if cut && err != nil && isNotLimited(err) {
+			err = nil
+		}
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		return textResult(map[string]any{"id": args.ID, "resumed": true})
+	}
+}
+
+// isNotLimited reports whether err is orreryd's failed_precondition refusal that the step is not limited.
+func isNotLimited(err error) bool {
+	return connect.CodeOf(err) == connect.CodeFailedPrecondition && strings.Contains(err.Error(), notLimitedMessage)
 }
 
 // reasonCap is the most runes of a step's reason that its step object carries. A longer first line is cut to its first

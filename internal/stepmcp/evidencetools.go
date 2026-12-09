@@ -3,6 +3,7 @@ package stepmcp
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"connectrpc.com/connect"
 
@@ -52,6 +53,17 @@ type evidenceAttachArgs struct {
 	Briefs  []string `json:"briefs"  jsonschema:"the ids of the evidence runs to attach the capture to; at least one"`
 }
 
+// evidenceCapturesArgs is the arguments of evidence_captures, described for its input schema as evidenceListArgs is.
+type evidenceCapturesArgs struct {
+	Commit string `json:"commit" jsonschema:"the commit whose captures are listed"`
+}
+
+// evidenceLeaveArgs is the arguments of evidence_leave, described for its input schema as evidenceAttachArgs is.
+type evidenceLeaveArgs struct {
+	Briefs []string `json:"briefs" jsonschema:"the ids of the evidence runs to leave unattached; at least one"`
+	Reason string   `json:"reason" jsonschema:"why the runs are left unattached"`
+}
+
 // CaptureNext is the next of evidence_capture's result: what the caller does with the started capture, after the id.
 // orreryd attaches it to its briefs when it ends, and its end arrives as an event, so the caller neither waits nor
 // polls.
@@ -78,6 +90,14 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 		return nil, err
 	}
 	attachInput, err := argumentSchema[evidenceAttachArgs](nil)
+	if err != nil {
+		return nil, err
+	}
+	capturesInput, err := argumentSchema[evidenceCapturesArgs](nil)
+	if err != nil {
+		return nil, err
+	}
+	leaveInput, err := argumentSchema[evidenceLeaveArgs](nil)
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +140,22 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 			Description: "Attach a capture to the evidence runs in briefs. Returns the runs it moved.",
 			InputSchema: attachInput,
 			Handler:     evidenceAttachHandler(evidence),
+		},
+		{
+			Name: "evidence_captures",
+			Step: true,
+			Description: "List the captures at a commit for this session, one line per capture as orrery renders it. " +
+				"No lines come back when the commit has none.",
+			InputSchema: capturesInput,
+			Handler:     evidenceCapturesHandler(evidence),
+		},
+		{
+			Name: "evidence_leave",
+			Step: true,
+			Description: "Leave evidence runs unattached for the reason given, instead of attaching a capture to them. " +
+				"Returns the runs left, one line each: id, item, phase and state.",
+			InputSchema: leaveInput,
+			Handler:     evidenceLeaveHandler(evidence),
 		},
 	}, nil
 }
@@ -223,6 +259,55 @@ func evidenceAttachHandler(evidence enginev1connect.EvidenceClient) ToolHandler 
 		}
 		return protoResult(attached.Msg)
 	}
+}
+
+// evidenceCapturesHandler answers evidence_captures. It refuses a missing commit before the listing is asked for, and
+// answers with each capture's line as orreryd renders it, one per line.
+func evidenceCapturesHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
+	return func(ctx context.Context, call Call) (ToolResult, error) {
+		var req v1.ListCapturesRequest
+		if err := decodeProto(call.Arguments, &req); err != nil {
+			return ToolResult{}, err
+		}
+		if err := requireString("commit", req.GetCommit()); err != nil {
+			return ToolResult{}, err
+		}
+		listed, err := evidence.ListCaptures(ctx, connect.NewRequest(&req))
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		return linesResult(listed.Msg.GetCaptures()), nil
+	}
+}
+
+// evidenceLeaveHandler answers evidence_leave. It refuses missing briefs before the leave is asked for, and answers
+// with one line per run it left: its id, item, phase and state. The reason may be empty, since orreryd decides whether
+// it is acceptable.
+func evidenceLeaveHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
+	return func(ctx context.Context, call Call) (ToolResult, error) {
+		var req v1.LeaveEvidenceRequest
+		if err := decodeProto(call.Arguments, &req); err != nil {
+			return ToolResult{}, err
+		}
+		if err := requireList("briefs", req.GetBriefs()); err != nil {
+			return ToolResult{}, err
+		}
+		left, err := evidence.LeaveEvidence(ctx, connect.NewRequest(&req))
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		lines := make([]string, 0, len(left.Msg.GetRuns()))
+		for _, run := range left.Msg.GetRuns() {
+			fields := []string{run.GetId(), run.GetItem(), run.GetPhase(), run.GetState()}
+			lines = append(lines, strings.Join(fields, " "))
+		}
+		return linesResult(lines), nil
+	}
+}
+
+// linesResult returns lines as one text content block, one line each, in the order given.
+func linesResult(lines []string) ToolResult {
+	return ToolResult{Content: []Content{{Type: textContentType, Text: strings.Join(lines, "\n")}}}
 }
 
 // requireList reports an error naming field when values is empty.
