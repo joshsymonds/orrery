@@ -39,6 +39,20 @@ const (
 	classOther     = "other"
 )
 
+// The explicit bucket bounds, in bytes, of orrery_prompt_bytes.
+const (
+	promptBucket16KiB   = 16 << 10
+	promptBucket64KiB   = 64 << 10
+	promptBucket256KiB  = 256 << 10
+	promptBucket512KiB  = 512 << 10
+	promptBucket1MiB    = 1 << 20
+	promptBucket1536KiB = 1536 << 10
+	promptBucket2MiB    = 2 << 20
+	promptBucket3MiB    = 3 << 20
+	promptBucket4MiB    = 4 << 20
+	promptBucket8MiB    = 8 << 20
+)
+
 // Provider owns the process's meter provider and the private registry its metrics are exposed on.
 type Provider struct {
 	registry      *prometheus.Registry
@@ -221,7 +235,8 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 		"orrery_prompt_bytes",
 		metric.WithDescription("Bytes of each prompt sent, by role and section."),
 		metric.WithExplicitBucketBoundaries(
-			16384, 65536, 262144, 524288, 1048576, 1572864, 2097152, 3145728, 4194304, 8388608,
+			promptBucket16KiB, promptBucket64KiB, promptBucket256KiB, promptBucket512KiB, promptBucket1MiB,
+			promptBucket1536KiB, promptBucket2MiB, promptBucket3MiB, promptBucket4MiB, promptBucket8MiB,
 		),
 	)
 	if err != nil {
