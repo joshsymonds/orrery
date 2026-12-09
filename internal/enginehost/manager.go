@@ -120,7 +120,9 @@ type NoticeSink interface {
 // ids of the quiet sessions that Reconcile holds (see readQuiet), the rows Say resumes, checks and Seen marks, the prompts
 // a re-adopted holder has not written and how many prompts were written that no later turn end answers, the step rows
 // Continue respawns from, the failure markers Say checks, the prompt Withdraw names, by its prompt id, for its write id and
-// text, and the prompts OwnerInterrupt reads for the texts of the write ids Claude cancelled. *store.Store satisfies it.
+// text, the prompts OwnerInterrupt reads for the texts of the write ids Claude cancelled, and the tool calls, requests and long
+// calls a turn has stored since its newest turn end, which a re-adopted session's open calls are restored from (see
+// restoreCallsLocked). *store.Store satisfies it.
 type Store interface {
 	EngineSessions(ctx context.Context) ([]store.EngineRow, error)
 	EngineTextSessions(ctx context.Context) (map[string]bool, error)
@@ -128,6 +130,7 @@ type Store interface {
 	EngineSession(ctx context.Context, id string) (store.EngineRow, error)
 	HolderPrompts(ctx context.Context, id string) ([]store.HolderPrompt, error)
 	HolderPromptsUnanswered(ctx context.Context, id string) (int, error)
+	StoredBlocking(ctx context.Context, id string) (store.TurnBlocking, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	EnginePromptSent(ctx context.Context, sessionID, promptID string) (bool, error)
 	EnginePromptFailure(ctx context.Context, sessionID, promptID string) (string, bool, error)
@@ -263,6 +266,11 @@ type liveSession struct {
 	bashCalls    map[string]struct{}
 	commandTasks map[string]struct{}
 	listed       []session.BackgroundTask
+	// calls tracks the main-conversation tool calls the session has open and its turn's blocking (see noteCallsLocked).
+	// requestCalls maps each request the host has open that pauses a call to that call's tool use id, so the call
+	// resumes once its requests close. Both are guarded by the manager's lock.
+	calls        callTracker
+	requestCalls map[string]string
 	held         bool
 	returned     bool
 	idleSince    time.Time
@@ -2158,8 +2166,12 @@ func (m *Manager) prime(ctx context.Context, live *liveSession, rec *recorder, r
 	live.agents = row.Awaited
 	m.updateIdleLocked(live)
 	m.mu.Unlock()
-	reply := m.replay(live, rec, re.lines)
-	if err := m.markWorking(ctx, live, row); err != nil {
+	reply, err := m.replayCalls(ctx, live, rec, row.ID, re.lines)
+	if err != nil {
+		return "", err
+	}
+	err = m.markWorking(ctx, live, row)
+	if err != nil {
 		return "", err
 	}
 	prompts, err := m.sealPrompts(ctx, re)
@@ -2197,6 +2209,126 @@ func (m *Manager) sealPrompts(ctx context.Context, re *readoption) ([]store.Hold
 		return nil, fmt.Errorf("read prompts of session %s: %w", id, err)
 	}
 	return unwrittenPrompts(prompts, re.written), nil
+}
+
+// replayCalls runs the replay of a re-adopted session id through live and rec (see replay), then restores the calls the replay
+// leaves open from the stored blocking state of the session's turn (see restoreCallsLocked). It returns the reply the replay
+// leaves, and an error when the stored state cannot be read, in which case no line is replayed.
+func (m *Manager) replayCalls(
+	ctx context.Context, live *liveSession, rec *recorder, id string, lines []session.Line,
+) (string, error) {
+	stored, err := m.store.StoredBlocking(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("read blocking of session %s: %w", id, err)
+	}
+	reply := m.replay(live, rec, lines)
+	m.mu.Lock()
+	m.restoreCallsLocked(live, stored, m.now())
+	m.mu.Unlock()
+	return reply, nil
+}
+
+// restoreCallsLocked sets the open calls of live, a re-adopted session, to the calls its replay leaves open, placed by the
+// stored blocking state of its turn (see callSeeds and restoredTracker). A call the replay closed is not kept: no stored event
+// gives the time it ended, so the turn's blocking counts the calls still open. The caller holds the lock.
+func (m *Manager) restoreCallsLocked(live *liveSession, stored store.TurnBlocking, now time.Time) {
+	seeds := callSeeds(live.calls.open(), storedStarts(stored), storedPauses(stored, live.requestCalls), now)
+	live.calls = restoredTracker(seeds, now)
+}
+
+// callSeed is one moment a re-adopted call is placed at: its start, or the pause of its request, at the reading at.
+type callSeed struct {
+	at    time.Time
+	call  openCall
+	pause bool
+}
+
+// storedStarts returns, by tool use id, the time of each call's stored tool_call block, the earliest when a call has several.
+func storedStarts(stored store.TurnBlocking) map[string]time.Time {
+	starts := make(map[string]time.Time, len(stored.Calls))
+	for _, call := range stored.Calls {
+		if _, seen := starts[call.ToolUseID]; !seen {
+			starts[call.ToolUseID] = call.At
+		}
+	}
+	return starts
+}
+
+// storedPauses returns, by tool use id, the earliest stored time of the requests in requestCalls, which map each open request
+// to the call it waits on.
+func storedPauses(stored store.TurnBlocking, requestCalls map[string]string) map[string]time.Time {
+	pauses := map[string]time.Time{}
+	for _, request := range stored.Requests {
+		toolUseID, open := requestCalls[request.RequestID]
+		if !open {
+			continue
+		}
+		if at, seen := pauses[toolUseID]; !seen || request.At.Before(at) {
+			pauses[toolUseID] = request.At
+		}
+	}
+	return pauses
+}
+
+// callSeeds returns the start of each of calls, and the pause of each paused one, placed at its stored time or at now when it
+// has none, a start no later than now, and a pause no earlier than its start. The seeds are in time order, a start before a
+// pause at the same reading.
+func callSeeds(calls []openCall, starts, pauses map[string]time.Time, now time.Time) []callSeed {
+	var seeds []callSeed
+	for _, call := range calls {
+		start, ok := starts[call.id]
+		if !ok || start.After(now) {
+			start = now
+		}
+		seeds = append(seeds, callSeed{at: start, call: call})
+		if !call.paused {
+			continue
+		}
+		at, ok := pauses[call.id]
+		if !ok || at.After(now) {
+			at = now
+		}
+		if at.Before(start) {
+			at = start
+		}
+		seeds = append(seeds, callSeed{at: at, call: call, pause: true})
+	}
+	slices.SortStableFunc(seeds, compareSeeds)
+	return seeds
+}
+
+// compareSeeds orders two seeds by their readings, a start before a pause at the same reading.
+func compareSeeds(first, second callSeed) int {
+	if c := first.at.Compare(second.at); c != 0 {
+		return c
+	}
+	switch {
+	case first.pause == second.pause:
+		return 0
+	case second.pause:
+		return -1
+	default:
+		return 1
+	}
+}
+
+// restoredTracker returns the tracker of the seeds, which it passes through in order, each start and pause at its reading, and
+// then advances to now. Its blocked time is credited from the earliest seed, so no time before it is.
+func restoredTracker(seeds []callSeed, now time.Time) callTracker {
+	tracker := newCallTracker(now)
+	if len(seeds) > 0 {
+		tracker = newCallTracker(seeds[0].at)
+	}
+	for _, seed := range seeds {
+		if seed.pause {
+			tracker.pause(seed.at, seed.call.id)
+			continue
+		}
+		tracker.startAt(seed.at, seed.at, seed.call.id, seed.call.name, "")
+		tracker.input(seed.at, seed.call.id, "", seed.call.input)
+	}
+	tracker.advance(now)
+	return tracker
 }
 
 // replay runs the replayed lines through noteEvent and rec, with rec's ops discarded, and returns the reply the lines
@@ -2581,6 +2713,7 @@ func (m *Manager) closeRequest(live *liveSession, requestID string) {
 	defer m.mu.Unlock()
 	_, open := live.requests[requestID]
 	delete(live.requests, requestID)
+	m.resumeRequestCallLocked(live, requestID, m.now())
 	m.updateIdleLocked(live)
 	m.wakeIfNoneOpen(live, open)
 }
@@ -2811,11 +2944,11 @@ func eventOps(rec *recorder, event session.Event, note noted, lost *lostExit) []
 	case !ok:
 		return rec.ops(event)
 	case note.followed:
-		return rec.followedTurnEnd(ended, note.ownerInterrupted)
+		return rec.followedTurnEnd(ended, note.ownerInterrupted, note.turn)
 	case note.held:
-		return rec.heldTurnEnd(ended)
+		return rec.heldTurnEnd(ended, note.turn)
 	default:
-		return rec.turnEnd(ended, protocol.StateDone, note.ownerInterrupted)
+		return rec.turnEnd(ended, protocol.StateDone, note.ownerInterrupted, note.turn)
 	}
 }
 
@@ -3083,6 +3216,9 @@ func (m *Manager) setInterrupting(live *liveSession, interrupting bool) {
 // recordLine).
 type noted struct {
 	record, interrupted, ownerInterrupted, handed, followed, held, opened, idle bool
+	// turn is the blocking of a turn's end: the turn's calls as noteCallsLocked ended them, nil when the turn had no
+	// main-conversation call.
+	turn *callTurn
 }
 
 // opensTurn reports whether event is one only a running turn gives: its init, its streamed or finished content, a tool
@@ -3121,11 +3257,13 @@ func opensTurn(event session.Event) bool {
 // claude started by itself, as a background task's end starts: the turn is marked running, and noteEvent reports it
 // opened. A draining session whose turn ends is retired in the same lock hold (see retireLocked). The exit of a session
 // that Close or a retirement is stopping is not recorded here: recordClosed records a closed session's state from its
-// turn instead, and under a holder scope records nothing, and a retired session records nothing.
+// turn instead, and under a holder scope records nothing, and a retired session records nothing. It feeds the calls of live
+// first (see noteCallsLocked), and a turn's end carries the blocking of the turn it ends (see noted.turn).
 func (m *Manager) noteEvent(live *liveSession, event session.Event, pumping bool) noted {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer m.updateIdleLocked(live)
+	turn := m.noteCallsLocked(live, event)
 	opened := false
 	if pumping && opensTurn(event) && !live.turning {
 		live.turning = true
@@ -3149,7 +3287,9 @@ func (m *Manager) noteEvent(live *liveSession, event session.Event, pumping bool
 		m.wakeIfNoneOpen(live, open)
 	case session.TurnEnded:
 		clear(live.bashCalls)
-		return m.noteTurnEndedLocked(live, ev, pumping)
+		note := m.noteTurnEndedLocked(live, ev, pumping)
+		note.turn = turn
+		return note
 	case session.Exited:
 		live.turning = false
 		live.held = false
@@ -3167,6 +3307,62 @@ func (m *Manager) noteEvent(live *liveSession, event session.Event, pumping bool
 		live.exited = true
 	}
 	return noted{record: true, opened: opened}
+}
+
+// noteCallsLocked feeds the main-conversation tool calls of live the event gives, at the manager's clock reading: a call
+// starts, takes its input and ends, and a request the host has open pauses its call until the request closes (see
+// resumeRequestCallLocked). A turn's end ends the calls the turn still has open, interrupted, and returns the turn's
+// blocking, or nil when the turn had no main-conversation call. An exit ends them with nothing recorded. The caller holds
+// the lock.
+func (m *Manager) noteCallsLocked(live *liveSession, event session.Event) *callTurn {
+	at := m.now()
+	switch ev := event.(type) {
+	case session.ToolCallStarted:
+		live.calls.start(at, ev.ToolUseID, ev.Name, ev.ParentToolUseID)
+	case session.Block:
+		if ev.Kind == session.BlockToolCall {
+			live.calls.input(at, ev.ToolUseID, ev.ParentToolUseID, string(ev.Input))
+		}
+		if ev.Kind == session.BlockToolResult {
+			live.calls.finish(at, ev.ToolUseID, ev.ParentToolUseID, ev.IsError)
+		}
+	case session.Request:
+		// A step's requests are denied as they arrive (see answerStepRequest), so a step's call never waits on one, even a
+		// request its replay shows open.
+		if ev.ToolUseID != "" && !ev.Refused && !ev.Answered && !live.step {
+			if live.requestCalls == nil {
+				live.requestCalls = map[string]string{}
+			}
+			live.requestCalls[ev.RequestID] = ev.ToolUseID
+			live.calls.pause(at, ev.ToolUseID)
+		}
+	case session.RequestCancelled:
+		m.resumeRequestCallLocked(live, ev.RequestID, at)
+	case session.TurnEnded:
+		turn, had := live.calls.endTurn(at)
+		clear(live.requestCalls)
+		if had {
+			return &turn
+		}
+	case session.Exited:
+		live.calls.endTurn(at)
+		clear(live.requestCalls)
+	}
+	return nil
+}
+
+// resumeRequestCallLocked closes the request requestID of live at the reading at. Its call resumes once no other request the
+// host has open waits on it (see noteCallsLocked). A request that is not open is left alone. The caller holds the lock.
+func (m *Manager) resumeRequestCallLocked(live *liveSession, requestID string, at time.Time) {
+	toolUseID, open := live.requestCalls[requestID]
+	if !open {
+		return
+	}
+	delete(live.requestCalls, requestID)
+	if slices.Contains(slices.Collect(maps.Values(live.requestCalls)), toolUseID) {
+		return
+	}
+	live.calls.resume(at, toolUseID)
 }
 
 // noteTurnEndedLocked tracks the end of a turn of live, as noteEvent gives it. A turn's end that a prompt the session counts
