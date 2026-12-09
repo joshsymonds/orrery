@@ -313,9 +313,12 @@ func answerWork(
 
 // startSocketNode runs the node of the controller's name over the session socket of the orreryd serving socket, as orrery
 // node does on the controller's machine: its Fleet client dials that socket, which admits the call as the controller's
-// host by name, and it takes the Works queued for the name until the test ends. The node's holders start the claude and
-// the shell opts names, and keep their sessions under the state directory getenv names.
-func startSocketNode(t *testing.T, socket, name string, opts options, getenv func(string) string) {
+// host by name, and it takes the Works queued for the name until its stop, which the test's cleanup also calls. The node's
+// holders start the claude and the shell opts names, and keep their sessions under the state directory getenv names.
+//
+// A stream the node keeps open holds up orreryd's shutdown until the shutdown's own bound ends it, so a test that stops
+// orreryd calls the returned stop first. stop is idempotent.
+func startSocketNode(t *testing.T, socket, name string, opts options, getenv func(string) string) (stop func()) {
 	t.Helper()
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
@@ -348,12 +351,17 @@ func startSocketNode(t *testing.T, socket, name string, opts options, getenv fun
 			Host: name, Fleet: fleet, StateDir: stateDir, HostWork: agent, Clock: idleClock{},
 		})
 	}()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-take; err != nil {
-			t.Errorf("node Take of %s returned %v, want nil", name, err)
-		}
-	})
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			if err := <-take; err != nil {
+				t.Errorf("node Take of %s returned %v, want nil", name, err)
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return stop
 }
 
 // controllerNodeName is the controller's name in the tests of its node, which runs on the controller's machine.
@@ -381,8 +389,9 @@ func TestControllerRunsNodeAdmittedByName(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	stop := startHostMigrationServe(t, getenv, opts)
-	startSocketNode(t, socket, hostMigrationName, opts, getenv)
+	stopNode := startSocketNode(t, socket, hostMigrationName, opts, getenv)
 	startHostMigrationSession(t, socket)
+	stopNode()
 	if err := stop(); err != nil {
 		t.Fatalf("serve: %v", err)
 	}

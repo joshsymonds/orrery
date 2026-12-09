@@ -72,7 +72,11 @@ func deskHelloHost(t *testing.T, socket string) string {
 	if got := desk.Msg().GetLineKind(); got != fleetv1.DeskLineKind_DESK_LINE_KIND_HELLO {
 		t.Fatalf("first desk line kind = %v, want hello", got)
 	}
-	return desk.Msg().GetHost()
+	host := desk.Msg().GetHost()
+	if err := desk.Close(); err != nil {
+		t.Errorf("close desk stream: %v", err)
+	}
+	return host
 }
 
 // TestControllerOneNameEverywhere runs orreryd with a hosts file whose top-level name differs from the machine's host
@@ -113,11 +117,12 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	stop := startHostMigrationServe(t, getenv, opts)
-	startSocketNode(t, socket, name, opts, getenv)
+	stopNode := startSocketNode(t, socket, name, opts, getenv)
 	if got := deskHelloHost(t, socket); got != name {
 		t.Errorf("desk hello host = %q, want %q", got, name)
 	}
 	id := startHostMigrationSession(t, socket)
+	stopNode()
 	if err := stop(); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
