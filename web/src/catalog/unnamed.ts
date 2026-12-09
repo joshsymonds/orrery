@@ -54,6 +54,9 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // RenameField draws the Rename field over the inbox: the conversation's title in a field, with Save and Cancel, and a refusal's
   // reason under them. Round 6 draws no rename field, and the inbox page stands nearest, for the page the field opens over.
   "rename-field": { replacement: "inbox-home", epic: "F2" },
+  // Regions draws a sheet of a contract's blueprints at a moment: its regions in their states, pins and title block. Round 6
+  // draws a contract as a block in the transcript, and the contract block stands nearest, as it does for DesignBlock.
+  regions: { replacement: "ContractBlock", epic: "F3" },
   // ActivityLines draws what runs under a conversation as lines above its composer, with a count past three. Round 6
   // draws each running thing as a task line in the transcript, and no line above the composer.
   "activity-lines": { replacement: "TaskLine", epic: "F3" },

@@ -1,2 +1,87 @@
 /* The blueprint renderer's styles: its sheets, regions, pins and title block. style.css imports this file, so the page and the
-   catalog both bundle it. It holds no rules until the drawings that use them land. */
+   catalog both bundle it. A region wears its state's look from INTERACTIONS.md 14.4: stone for what stays or was there at the
+   start, chalk dashed with no fill for what the goal adds, a part's colour for what it adds (dashed over a hatch while to come,
+   a wash while built, solid once landed, striped for two parts), grey dots for what varies, and red for what won't be built.
+   A part's number stands in a tab on its colour. The drawing is scaled to its room; the pins and the title block are not. */
+
+/* ---- a sheet: the drawing is laid out at the sheet's own size and scaled from its top left; the pins and title block are not */
+.bp-sheet { margin: 0; }
+.bp-room { position: relative; }
+.bp-drawing { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.bp-pin {
+  position: absolute; z-index: 2; display: grid; place-items: center; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+  border-radius: 50%; border: 1.5px solid var(--o-blueprint-pin); background: var(--o-blueprint-ground);
+  color: var(--o-blueprint-pin); font: 600 11px/1 var(--o-font-mono);
+}
+.bp-pin-none { opacity: 0.85; }
+.bp-unplaced { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bp-unplaced .bp-pin { position: static; margin: 0; }
+.bp-title { margin-top: 10px; }
+.bp-title-line { margin: 2px 0; font: 400 13px/18px var(--o-font-inter); color: var(--o-ink-2); }
+.bp-title-line b { margin-right: 6px; font-weight: 600; color: var(--o-blueprint-pin); }
+
+/* ---- a web page and a phone screen: each region a box at its place */
+.bp-boxes { position: absolute; inset: 0; }
+.bp-phone { position: absolute; inset: 0; border: 10px solid #1c1f29; border-radius: 28px; background: var(--o-blueprint-ground); box-shadow: inset 0 0 0 1px var(--o-blueprint-edge); }
+.bp-phone-screen { position: absolute; inset: 0; }
+.bp-region {
+  position: absolute; box-sizing: border-box; display: flex; align-items: center; border-radius: 4px;
+  border: 1.5px solid transparent; font: 400 12px/16px var(--o-font-inter);
+}
+.bp-region .bp-in { flex: 1; min-width: 0; padding: 0 9px; white-space: nowrap; overflow: hidden; }
+.bp-tag { position: absolute; left: 6px; top: -15px; font: italic 400 11px/13px var(--o-font-inter); color: var(--o-blueprint-today); white-space: nowrap; }
+.bp-tabs { position: absolute; left: -1.5px; bottom: -8px; display: flex; gap: 2px; }
+.bp-tab {
+  width: 14px; height: 14px; border-radius: 3px; background: var(--t); color: var(--o-blueprint-dark);
+  box-shadow: 0 0 0 1.5px var(--o-blueprint-ground); font: 700 9.5px/14px var(--o-font-mono); text-align: center;
+}
+.bp-tab-plan { background: var(--o-blueprint-ground); box-shadow: inset 0 0 0 1.5px var(--t); color: var(--t); }
+.bp-wont-words { display: flex; flex-direction: column; font: 400 12px/15px var(--o-font-inter); color: #ffb0b0; }
+.bp-wont-words b { font: 800 11px/14px var(--o-font-mono); letter-spacing: 0.1em; color: var(--o-blueprint-red); }
+.bp-check { font-style: italic; color: var(--o-blueprint-ghost); }
+.bp-region > .bp-wont-words { position: absolute; left: 0; top: calc(100% + 5px); width: max(100%, 200px); }
+
+.bp-region.bp-stays { color: #756e61; border-color: color-mix(in srgb, var(--o-blueprint-today) 40%, transparent); background: color-mix(in srgb, var(--o-blueprint-today) 5%, transparent); }
+.bp-region.bp-at-start { color: var(--o-blueprint-today); border: 1px solid var(--o-blueprint-today); background: color-mix(in srgb, var(--o-blueprint-today) 7%, transparent); }
+.bp-region.bp-goes { color: var(--o-blueprint-today); border: 1.5px dotted var(--o-blueprint-today); }
+.bp-region.bp-goes .bp-in { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--o-blueprint-today) 80%, transparent); }
+.bp-region.bp-goal { color: var(--o-blueprint-goal); border: 1.5px dashed color-mix(in srgb, var(--o-blueprint-goal) 90%, transparent); background: none; }
+.bp-region.bp-to-come { color: color-mix(in srgb, var(--t) 62%, #fff); border: 1.5px dashed var(--t); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--t) 30%, transparent) 0 2px, transparent 2px 8px); }
+.bp-region.bp-skeleton { color: var(--o-blueprint-goal); border: 2px solid var(--t); background: none; }
+.bp-region.bp-building { color: #fff; border-color: var(--t); background: color-mix(in srgb, var(--t) 26%, var(--o-blueprint-ground)); }
+.bp-region.bp-landed { color: var(--o-blueprint-dark); border-color: var(--t); background: var(--t); }
+.bp-region.bp-two-parts { color: #fff; border: 1.5px solid var(--t); background: repeating-linear-gradient(135deg, var(--t) 0 9px, var(--t2) 9px 18px); }
+.bp-region.bp-varies { color: var(--o-blueprint-ghost); border: 1px solid color-mix(in srgb, var(--o-blueprint-ghost) 30%, transparent); background: radial-gradient(color-mix(in srgb, var(--o-blueprint-ghost) 50%, transparent) 0.8px, transparent 1.2px) 0 0 / 5px 5px; }
+.bp-region.bp-wont { color: rgba(255, 150, 150, 0.7); border: 1.5px solid var(--o-blueprint-red); background: repeating-linear-gradient(135deg, rgba(255, 90, 90, 0.38) 0 5px, rgba(255, 90, 90, 0.06) 5px 11px); }
+.bp-region.bp-wont .bp-in { opacity: 0.55; }
+.bp-region.bp-unchecked { color: rgba(255, 150, 150, 0.7); border: 1.5px dashed var(--o-blueprint-red); background: none; }
+.bp-region.bp-stippled.bp-landed { background-image: radial-gradient(rgba(11, 13, 16, 0.5) 1px, transparent 1.4px); background-size: 6px 6px; }
+
+/* ---- lines of text: a terminal screen, command output, a request and answer, config, a schema and a code shape */
+.bp-lines { position: absolute; left: 20px; top: 14px; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
+.bp-line {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; height: 24px; padding: 0 10px 0 0;
+  border: 0; border-left: 3px solid transparent; border-radius: 0 4px 4px 0; font: 400 12.5px/24px var(--o-font-mono);
+}
+.bp-line .bp-text { font: inherit; white-space: pre; }
+.bp-sign { flex: none; width: 22px; text-align: center; font: 700 13px/24px var(--o-font-mono); }
+.bp-line .bp-tag { position: static; margin-left: 18px; font: italic 400 11.5px/24px var(--o-font-inter); }
+.bp-line .bp-tabs { position: static; margin-left: auto; padding-left: 10px; }
+.bp-line > .bp-wont-words { flex-basis: 100%; margin: 0 0 3px 22px; flex-direction: row; flex-wrap: wrap; gap: 0 7px; }
+.bp-line.bp-stays { color: #7d7668; }
+.bp-line.bp-at-start { color: var(--o-blueprint-today); border-left-color: color-mix(in srgb, var(--o-blueprint-today) 60%, transparent); }
+.bp-line.bp-goes { color: var(--o-blueprint-today); border-left: 3px dotted var(--o-blueprint-today); }
+.bp-line.bp-goes .bp-text { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--o-blueprint-today) 80%, transparent); }
+.bp-line.bp-goal { color: var(--o-blueprint-goal); border-left: 3px dashed var(--o-blueprint-goal); background: color-mix(in srgb, var(--o-blueprint-goal) 4.5%, transparent); }
+.bp-line.bp-to-come { color: color-mix(in srgb, var(--t) 62%, #fff); border-left: 3px dashed var(--t); }
+.bp-line.bp-skeleton { color: var(--o-blueprint-goal); border-left: 3px double var(--t); }
+.bp-line.bp-building { color: #fff; border-left-color: var(--t); background: color-mix(in srgb, var(--t) 14%, var(--o-blueprint-ground)); }
+.bp-line.bp-landed { color: #fff; border-left-width: 6px; border-left-color: var(--t); background: color-mix(in srgb, var(--t) 30%, var(--o-blueprint-ground)); }
+.bp-line.bp-two-parts { color: #fff; border-left: 6px solid var(--t); background: repeating-linear-gradient(135deg, var(--t) 0 9px, var(--t2) 9px 18px); }
+.bp-line.bp-varies { color: var(--o-blueprint-ghost); border-left-color: color-mix(in srgb, var(--o-blueprint-ghost) 30%, transparent); }
+.bp-line.bp-wont { color: rgba(255, 170, 170, 0.75); border-left-color: var(--o-blueprint-red); }
+.bp-line.bp-wont .bp-sign { color: var(--o-blueprint-red); }
+.bp-line.bp-wont .bp-text { text-decoration: line-through; text-decoration-color: var(--o-blueprint-red); }
+.bp-line.bp-unchecked { color: rgba(255, 170, 170, 0.75); border-left: 3px dashed var(--o-blueprint-red); }
+.bp-line.bp-unchecked .bp-sign { color: var(--o-blueprint-red); }
+.bp-line.bp-stippled.bp-landed { background-image: radial-gradient(rgba(11, 13, 16, 0.5) 1px, transparent 1.4px); background-size: 6px 6px; }

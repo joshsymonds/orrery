@@ -31,7 +31,7 @@ export type RegionState =
   | { kind: "twoParts"; parts: [BlueprintPart, BlueprintPart] }
   | { kind: "varies" }
   | { kind: "wontBuild"; why: string; check: string }
-  | { kind: "unchecked"; why: string };
+  | { kind: "unchecked"; why: string; check: string };
 
 // DrawnRegion is one region of a sheet as drawn at a moment: its key, its state, the region itself, and the numbers of the
 // parts that change it, in the order the record names them.
@@ -88,13 +88,30 @@ export interface SheetView {
 // Drawing draws one sheet's regions at a moment: the drawing of its kind.
 export type Drawing = (sheet: Sheet, regions: DrawnRegion[], moment: Moment) => JSX.Element;
 
-// partInk gives a part's ink in the record. A stub until the blueprint renderer's ink task fills it.
+// partInk gives the ink of the part of epic in the record.
 export function partInk(record: BlueprintRecord, epic: string): PartInk {
-  throw new Error(`partInk(${record.design}, ${epic}): not yet built`);
+  const part = record.parts.find((p) => p.epic === epic);
+  if (part === undefined) {
+    throw new Error(`partInk(${record.design}, ${epic}): the design has no part of that epic`);
+  }
+  return inkOf(part);
 }
 
-// scaleFor gives the scale a sheet is drawn at in a room of roomWidth: 1.0 at two thirds of 1440. A stub until the
-// blueprint renderer's scale task fills it.
+// inkOf gives a part's ink from its start-order number: the six pigments in turn, and from the seventh part on, the same
+// pigments again, stippled.
+export function inkOf(part: BlueprintPart): PartInk {
+  if (!Number.isInteger(part.number) || part.number < 1) {
+    throw new Error(`part ${part.epic} has start-order number ${part.number}, and numbers start at 1`);
+  }
+  return { number: part.number, pigment: ((part.number - 1) % 6) as Pigment, stippled: part.number > 6 };
+}
+
+// roomAtOne is the width of the room a sheet is drawn at 1.0 in: two thirds of 1440.
+const roomAtOne = 960;
+
+// scaleFor gives the scale a sheet is drawn at in a room of roomWidth. A sheet is drawn at its own width, in its units, and
+// scaled to the room: 1.0 at roomAtOne, about 0.9 in a room 60% of 1440 wide. A sheet wider than roomAtOne is scaled down
+// to fit the room.
 export function scaleFor(sheet: Sheet, roomWidth: number): number {
-  throw new Error(`scaleFor(${sheet.id}, ${roomWidth}): not yet built`);
+  return roomWidth / Math.max(roomAtOne, sheet.width);
 }
