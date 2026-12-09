@@ -134,6 +134,9 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // UsageReadout draws a conversation's usage in its title row: the word usage and the session's list total, lit while the
   // Usage panel is open. Round 6 draws no usage readout, and TitleRow stands nearest, for the title row it sits in.
   "usage-readout": { replacement: "TitleRow", epic: "F3" },
+  // SheetHead draws a sheet's head in a design's blueprints: its kind and name, its revisions, its check and its Picture, and the
+  // lines under it (round 11, section 14.2). Round 6 draws a held thing as a Sheet panel, which stands nearest.
+  "sheet-head": { replacement: "Sheet", epic: "F4" },
 
   // Pins draws a sheet's pins, each a numbered balloon on its region, its look the standing it has at the moment (round 11,
   // INTERACTIONS 14.5). Round 6 draws an epic's pin over a task's record, and EpicPin stands nearest.
