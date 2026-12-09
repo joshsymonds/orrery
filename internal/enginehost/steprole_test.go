@@ -247,7 +247,8 @@ func TestStepRoleFileRoleLaunchesWithItsDefinition(t *testing.T) {
 		t.Fatalf("claude starts = %d, want one", len(starts))
 	}
 	args := starts[0]
-	if got := decodeAgents(t, argValue(t, args, "--agents")); !reflect.DeepEqual(got, reviewerDefinition("Check the step's work.")) {
+	got := decodeAgents(t, argValue(t, args, "--agents"))
+	if !reflect.DeepEqual(got, reviewerDefinition("Check the step's work.")) {
 		t.Fatalf("--agents = %v, want the role's definition", got)
 	}
 	agentsAt, agentAt := slices.Index(args, "--agents"), slices.Index(args, "--agent")
