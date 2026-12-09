@@ -160,6 +160,7 @@ func startNodeReportsWith(t *testing.T, relayAddr string, clock *nodeReportClock
 		t.Fatalf("parseNode: %v", err)
 	}
 	cfg.daemonSocket = filepath.Join(t.TempDir(), "orreryd.sock")
+	cfg.server = nodeTestTmux(t)
 	cfg.serveSessions = true
 	started := newNodeStartedClock(clock)
 	seams.stateDir = t.TempDir()

@@ -142,6 +142,7 @@ func startControllerNode(t *testing.T, keeper *controllerKeeper, sink *controlle
 	}
 	daemonSocket := filepath.Join(root, "node", "orreryd.sock")
 	cfg.daemonSocket = daemonSocket
+	cfg.server = nodeTestTmux(t)
 	cfg.serveSessions = true
 	clock := &nodeReportClock{timers: make(chan nodeTimer, 4), waits: make(chan time.Duration, 8)}
 	cfg.seams = nodeSeams{
