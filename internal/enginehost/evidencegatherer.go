@@ -49,6 +49,9 @@ const gathererSchema = `{"type":"object","additionalProperties":false,"required"
 // gathererIDNamespace starts the parts a gatherer's derived step id hashes, so the ids are this package's.
 const gathererIDNamespace = "orrery-evidence-gatherer"
 
+// evidenceGathererRole is the role a gatherer step is started as, the stable name its step row stores.
+const evidenceGathererRole = "evidence-gatherer"
+
 // gathererIDLen is the number of hex digits of a gatherer's step id, the form StepStart.ID requires.
 const gathererIDLen = 32
 
@@ -356,7 +359,7 @@ func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGathe
 	}
 	step, err := g.cfg.Steps.Start(ctx, StepStart{
 		ID: id, Agent: agent, Prompt: prompt, Schema: gathererSchema, Workspace: row.Repository, Revision: revision,
-		ReadOnly: true, Epic: epic, Task: gathererTask,
+		ReadOnly: true, Epic: epic, Task: gathererTask, Role: evidenceGathererRole,
 	})
 	if errors.Is(err, ErrStepExists) {
 		// A previous start stored this step under its id and did not record it, so it is adopted.
