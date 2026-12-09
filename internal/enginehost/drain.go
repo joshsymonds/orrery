@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -64,7 +65,7 @@ func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 	rec.claudeSession = row.ClaudeSession
 	reply, err := m.replayCalls(recordCtx, live, rec, row.ID, lines)
 	if err != nil {
-		return fmt.Errorf("replay drained session %s: %w", row.ID, err)
+		return errors.Join(fmt.Errorf("replay drained session %s: %w", row.ID, err), sess.Detach())
 	}
 	for line := range sess.Lines() {
 		reply = m.recordLine(recordCtx, live, rec, line, reply)

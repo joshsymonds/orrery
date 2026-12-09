@@ -257,51 +257,66 @@ func TestTurnBlockingLongestCallBlocksTheTurn(t *testing.T) {
 
 func TestTurnBlockingTwoCallsOpenTogetherCountOnce(t *testing.T) {
 	t.Parallel()
-	rig := newBlockingRig(t, store.TurnBlocking{})
-	sess := newBlockingSession(t, "blocking-together", false)
-	rig.feed(t, sess, callStart("bash", "Bash"), callStart("read", "Read"),
-		callInput("bash", "Bash", bashInput), callInput("read", "Read", readInput))
-	rig.clock.advance(3 * time.Minute)
-	rig.feed(t, sess, callResult("bash"), callResult("read"), turnDone())
+	for _, kind := range blockingSessionKinds() {
+		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newBlockingRig(t, store.TurnBlocking{})
+			sess := newBlockingSession(t, "blocking-together-"+kind.name, kind.step)
+			rig.feed(t, sess, callStart("bash", "Bash"), callStart("read", "Read"),
+				callInput("bash", "Bash", bashInput), callInput("read", "Read", readInput))
+			rig.clock.advance(3 * time.Minute)
+			rig.feed(t, sess, callResult("bash"), callResult("read"), turnDone())
 
-	end := rig.onlyTurnEnd(t)
-	requireBlocked(t, end, 180)
-	requireLongest(t, end, store.BlockingCall{
-		ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: turnEpoch(), Seconds: 180, End: "succeeded",
-	})
+			end := rig.onlyTurnEnd(t)
+			requireBlocked(t, end, 180)
+			requireLongest(t, end, store.BlockingCall{
+				ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: turnEpoch(), Seconds: 180, End: "succeeded",
+			})
+		})
+	}
 }
 
 func TestTurnBlockingSubAgentCallAddsNothing(t *testing.T) {
 	t.Parallel()
-	rig := newBlockingRig(t, store.TurnBlocking{})
-	sess := newBlockingSession(t, "blocking-subagent", false)
-	rig.feed(t, sess, callStart("read", "Read"), callInput("read", "Read", readInput),
-		subCallStart("agent", "sub", "Bash"), subCallInput("agent", "sub", "Bash", bashInput))
-	rig.clock.advance(time.Minute)
-	rig.feed(t, sess, callResult("read"))
-	rig.clock.advance(4 * time.Minute)
-	rig.feed(t, sess, subCallResult("agent", "sub"), turnDone())
+	for _, kind := range blockingSessionKinds() {
+		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newBlockingRig(t, store.TurnBlocking{})
+			sess := newBlockingSession(t, "blocking-subagent-"+kind.name, kind.step)
+			rig.feed(t, sess, callStart("read", "Read"), callInput("read", "Read", readInput),
+				subCallStart("agent", "sub", "Bash"), subCallInput("agent", "sub", "Bash", bashInput))
+			rig.clock.advance(time.Minute)
+			rig.feed(t, sess, callResult("read"))
+			rig.clock.advance(4 * time.Minute)
+			rig.feed(t, sess, subCallResult("agent", "sub"), turnDone())
 
-	end := rig.onlyTurnEnd(t)
-	requireBlocked(t, end, 60)
-	requireLongest(t, end, store.BlockingCall{
-		ToolUseID: "read", Tool: "Read", Label: readInput, Start: turnEpoch(), Seconds: 60, End: "succeeded",
-	})
+			end := rig.onlyTurnEnd(t)
+			requireBlocked(t, end, 60)
+			requireLongest(t, end, store.BlockingCall{
+				ToolUseID: "read", Tool: "Read", Label: readInput, Start: turnEpoch(), Seconds: 60, End: "succeeded",
+			})
+		})
+	}
 }
 
 func TestTurnBlockingCallOpenAtTurnEndIsInterrupted(t *testing.T) {
 	t.Parallel()
-	rig := newBlockingRig(t, store.TurnBlocking{})
-	sess := newBlockingSession(t, "blocking-interrupted", false)
-	rig.feed(t, sess, callStart("bash", "Bash"), callInput("bash", "Bash", bashInput))
-	rig.clock.advance(6 * time.Minute)
-	rig.feed(t, sess, turnDone())
+	for _, kind := range blockingSessionKinds() {
+		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newBlockingRig(t, store.TurnBlocking{})
+			sess := newBlockingSession(t, "blocking-interrupted-"+kind.name, kind.step)
+			rig.feed(t, sess, callStart("bash", "Bash"), callInput("bash", "Bash", bashInput))
+			rig.clock.advance(6 * time.Minute)
+			rig.feed(t, sess, turnDone())
 
-	end := rig.onlyTurnEnd(t)
-	requireBlocked(t, end, 360)
-	requireLongest(t, end, store.BlockingCall{
-		ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: turnEpoch(), Seconds: 360, End: "interrupted",
-	})
+			end := rig.onlyTurnEnd(t)
+			requireBlocked(t, end, 360)
+			requireLongest(t, end, store.BlockingCall{
+				ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: turnEpoch(), Seconds: 360, End: "interrupted",
+			})
+		})
+	}
 }
 
 func TestTurnBlockingUnansweredQuestionIsNotBlocked(t *testing.T) {
@@ -413,24 +428,29 @@ func TestTurnBlockingTurnWithNoCallStoresNeither(t *testing.T) {
 
 func TestTurnBlockingReadoptedCallCountsFromStoredStart(t *testing.T) {
 	t.Parallel()
-	start := turnEpoch()
-	rig := newBlockingRig(t, store.TurnBlocking{Calls: []store.TurnCall{{ToolUseID: "bash", At: start}}})
-	sess := newBlockingSession(t, "blocking-readopted-call", false)
-	// The call's block was stored at start. The session is re-adopted three minutes later, mid-call, and the call ends four
-	// minutes after that.
-	rig.clock.advance(3 * time.Minute)
-	lines := []session.Line{{Events: []session.Event{
-		callStart("bash", "Bash"), callInput("bash", "Bash", bashInput),
-	}}}
-	rig.readopt(t, sess, store.EngineRow{ID: sess.live.id, State: "working"}, lines)
-	rig.clock.advance(4 * time.Minute)
-	rig.feed(t, sess, callResult("bash"), turnDone())
+	for _, kind := range blockingSessionKinds() {
+		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
+			start := turnEpoch()
+			rig := newBlockingRig(t, store.TurnBlocking{Calls: []store.TurnCall{{ToolUseID: "bash", At: start}}})
+			sess := newBlockingSession(t, "blocking-readopted-call-"+kind.name, kind.step)
+			// The call's block was stored at start. The session is re-adopted three minutes later, mid-call, and the call ends
+			// four minutes after that.
+			rig.clock.advance(3 * time.Minute)
+			lines := []session.Line{{Events: []session.Event{
+				callStart("bash", "Bash"), callInput("bash", "Bash", bashInput),
+			}}}
+			rig.readopt(t, sess, store.EngineRow{ID: sess.live.id, State: "working"}, lines)
+			rig.clock.advance(4 * time.Minute)
+			rig.feed(t, sess, callResult("bash"), turnDone())
 
-	end := rig.onlyTurnEnd(t)
-	requireBlocked(t, end, 420)
-	requireLongest(t, end, store.BlockingCall{
-		ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: start, Seconds: 420, End: "succeeded",
-	})
+			end := rig.onlyTurnEnd(t)
+			requireBlocked(t, end, 420)
+			requireLongest(t, end, store.BlockingCall{
+				ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: start, Seconds: 420, End: "succeeded",
+			})
+		})
+	}
 }
 
 func TestTurnBlockingReadoptedUnansweredQuestionStoresZero(t *testing.T) {
