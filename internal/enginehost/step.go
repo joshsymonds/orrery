@@ -494,7 +494,6 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if modelLimit == 0 {
 		modelLimit = stepDefaultModelLimit
 	}
-	size := promptsize.Measure(start.Prompt)
 	add := withPromptRow(store.StepAdd{
 		ID: id, Agent: start.Agent, Agents: start.Agents, Prompt: start.Prompt, Schema: start.Schema,
 		Workspace: start.Workspace, Revision: commit, DoneValue: doneValue, ReadOnly: start.ReadOnly,
@@ -502,7 +501,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
 		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
 		TriageGate: start.TriageGate,
-	}, start, size)
+	}, start)
 	cfg := stepRunConfig{
 		id: id, schema: start.Schema, doneValue: doneValue, sessions: s.sessions, store: s.store, writer: s.writer,
 		logger: s.logger, host: host, writing: !start.ReadOnly, start: commit, owned: start.Owned,
@@ -536,7 +535,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	}
 	step := StepSession{
 		ID: id, Dir: start.Workspace, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
-		Schema: offered, Host: sessionHost, Files: host, Role: start.Role, Section: promptSection(start.Role, size),
+		Schema: offered, Host: sessionHost, Files: host, Role: start.Role, Section: promptSection(start),
 	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
@@ -578,23 +577,24 @@ func promptSectionsOf(size promptsize.Size) []store.PromptSection {
 	return out
 }
 
-// withPromptRow returns add with the role, the bytes and the largest sections of the prompt start's Prompt measured as
-// size, as a step row stores them, set on it.
-func withPromptRow(add store.StepAdd, start StepStart, size promptsize.Size) store.StepAdd {
+// withPromptRow returns add with the role, the bytes and the largest sections of start.Prompt, as a step row stores
+// them, set on it.
+func withPromptRow(add store.StepAdd, start StepStart) store.StepAdd {
+	size := promptsize.Measure(start.Prompt)
 	add.Role = start.Role
 	add.PromptBytes = size.Bytes
 	add.PromptSections = promptSectionsOf(size)
 	return add
 }
 
-// promptSection returns the section a step with role observes its prompt's bytes under: the folded name of the largest
-// top-level `## ` heading of the prompt measured as size. A step a session started has no role, so it has no section
-// either, and so does a prompt with no such heading.
-func promptSection(role string, size promptsize.Size) string {
-	if role == "" {
+// promptSection returns the section a step start observes its prompt's bytes under: the folded name of the largest
+// top-level `## ` heading of start.Prompt. A step a session started has no role, so it has no section either, and so
+// does a prompt with no such heading.
+func promptSection(start StepStart) string {
+	if start.Role == "" {
 		return ""
 	}
-	return size.Heading()
+	return promptsize.Measure(start.Prompt).Heading()
 }
 
 // addReadOnlyStep adds the detached worktree of the read-only step id on host at commit, under the worktrees directory.

@@ -65,7 +65,7 @@ func promptBytesOf(t *testing.T, p *telemetry.Provider) []promptBytesSeries {
 	return out
 }
 
-// checkPromptBytes fails t unless the scrape of p holds exactly one series of promptBytesFamily labelled role and
+// checkPromptBytes fails t unless the scrape of p holds exactly one series of promptBytesFamily labeled role and
 // section, and that series holds one prompt of bytes bytes.
 func checkPromptBytes(t *testing.T, p *telemetry.Provider, role, section string, bytes int) {
 	t.Helper()

@@ -1305,9 +1305,7 @@ func startSessions(
 		host.newWriter(opts, st, logger)
 		host.newCron(opts, st, logger)
 		host.newWakes(st, opts, remotes, logger)
-		haiku := enginehost.NewHaiku(enginehost.HaikuConfig{
-			Claude: opts.claude, Environ: os.Environ(), Metrics: opts.metrics,
-		})
+		haiku := newSessionHaiku(opts)
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
@@ -3265,6 +3263,13 @@ type paneText struct {
 	summary, label, question string
 	session                  string
 	window                   int
+}
+
+// newSessionHaiku returns the Haiku caller a controller's sessions use, which observes its prompts on opts' metrics.
+func newSessionHaiku(opts options) *enginehost.Haiku {
+	return enginehost.NewHaiku(enginehost.HaikuConfig{
+		Claude: opts.claude, Environ: os.Environ(), Metrics: opts.metrics,
+	})
 }
 
 // newDoneJudge returns the judge of done notices, which asks claude for each verdict under the per-context models, and
