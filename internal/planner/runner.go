@@ -983,7 +983,8 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 // waiting: a standing wait keeps the park, so such a return passes. A question park is not checked, since its park
 // question answers it. The gate and the judge resolve under the context the check is given, which is its step's loop
 // context, so the check holds nothing of the turn's context, the first argument, and a return checked after that turn
-// ended is checked under a live context.
+// ended is checked under a live context. A Stop or a shutdown ends that context and so the gate and judge lookups, and a
+// round whose context ends while the check runs stores no return (see the step loop's judge).
 func returnCheck(
 	_ context.Context,
 	epic store.EpicRow,
