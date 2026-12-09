@@ -671,7 +671,8 @@ func (m *Manager) execute(
 // start starts the session id as req describes. It checks req, the host req names and that the manager is open, then records
 // the row with the name of its host, then spawns the process on that host and sends the first prompt. The directory of req
 // is checked to be an absolute path only, since no host's directory is stat'ed on this machine (see checkStart). A host that
-// reads unreachable does not refuse the start: the spawn's host work waits in the host's inbox until the host answers.
+// reads unreachable does not refuse the start: the spawn's host work waits in the host's inbox until the host answers. The first
+// prompt is stored queued in the write that records it (see record).
 func (m *Manager) start(ctx context.Context, id string, req StartRequest) (string, error) {
 	place, hostErr := m.resolveHost(req.Host)
 	if err := checkStart(req); err != nil {
@@ -703,7 +704,8 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	}
 	live.sess.ExpectPrompt(writeID)
 	prompt := store.EnginePrompt{ID: id, Text: req.Prompt, WriteID: writeID, Client: req.Client}
-	if err = m.writer.Commit(ctx, id, prompt); err != nil {
+	queued := store.EnginePromptState{ID: id, WriteID: writeID, State: store.PromptQueued}
+	if err = m.writer.Commit(ctx, id, prompt, queued); err != nil {
 		live.sess.DropPrompt(writeID)
 		return id, m.abandon(ctx, live, err)
 	}
@@ -1205,7 +1207,8 @@ func (m *Manager) resumeOrQueue(
 }
 
 // queueWaiting stores message, a prompt for the session of ado, which waits for its holder's answer, so that the holder is sent it once it
-// answers, in the order of its queueing (see sealPrompts). It applies admit to the session's row first, as a resume would. It reports whether
+// answers, in the order of its queueing (see sealPrompts). It stores the prompt queued in the write that records it, as record does for a
+// session that is not a step. It applies admit to the session's row first, as a resume would. It reports whether
 // it stored the prompt: it stores nothing once ado has sealed its prompts or Stop has begun on it, and the caller then waits for ado to end.
 // A session that is a step takes no prompt this way, and is refused as resumeSession refuses it.
 func (m *Manager) queueWaiting(
@@ -1228,10 +1231,7 @@ func (m *Manager) queueWaiting(
 		return true, fmt.Errorf("queue prompt of session %s: %w", ado.id, err)
 	}
 	message.WriteID = writeID
-	ops := []store.EngineOp{message}
-	if message.Sender == store.PromptSenderOwner {
-		ops = append(ops, store.EnginePromptState{ID: ado.id, WriteID: writeID, State: store.PromptQueued})
-	}
+	ops := []store.EngineOp{message, store.EnginePromptState{ID: ado.id, WriteID: writeID, State: store.PromptQueued}}
 	ado.handoff.Lock()
 	if ado.sealed || ado.stopped || ado.settling {
 		ado.handoff.Unlock()
@@ -1403,10 +1403,10 @@ func (m *Manager) sendSay(ctx context.Context, live *liveSession, message store.
 }
 
 // record stores prompt as the next prompt of live, with the working state and the ops with it, in one write, and returns the
-// write id the prompt is sent under. The prompt counts as sent from before the write (see session.Session.ExpectPrompt). An
-// owner's prompt to a session that is not a step is stored queued too (see store.EnginePromptState), since claude has not
-// yet taken it in. A write that fails stores nothing, and the caller settles the turn. A step sends no notice, and an engine
-// session's owner is told the session changed.
+// write id the prompt is sent under. The prompt counts as sent from before the write (see session.Session.ExpectPrompt). A
+// prompt to a session that is not a step is stored queued in that write, whatever its sender, since claude has not yet taken
+// it in (see store.EnginePromptState). A write that fails stores nothing, and the caller settles the turn. A step sends no
+// notice, and an engine session's owner is told the session changed.
 func (m *Manager) record(
 	ctx context.Context,
 	live *liveSession,
@@ -1422,7 +1422,7 @@ func (m *Manager) record(
 	prompt.WriteID = writeID
 	live.sess.ExpectPrompt(writeID)
 	ops := []store.EngineOp{prompt, store.EngineSet{ID: id, Changes: store.EngineChanges{State: &working}}}
-	if !live.step && prompt.Sender == store.PromptSenderOwner {
+	if !live.step {
 		ops = append(ops, store.EnginePromptState{ID: id, WriteID: writeID, State: store.PromptQueued})
 	}
 	ops = append(ops, with...)
