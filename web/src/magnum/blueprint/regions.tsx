@@ -15,16 +15,18 @@ export interface RegionsProps {
   roomWidth: number;
   pins: DrawnPin[];
   title: TitleLine[];
+  // only, when given, is the keys of the regions to draw: the others are left out of the drawing and of its pins' places.
+  only?: ReadonlySet<string>;
 }
 
 // Regions is a sheet's drawing surface at a moment. The drawing of the sheet's kind is scaled to its room. The pins and the
 // title block's words are not: a pin keeps its size, and stands on its region's place at the scale the drawing has, and a pin
 // whose region has no place is listed under the drawing.
-export function Regions({ record, sheet, moment, roomWidth, pins, title }: RegionsProps): JSX.Element {
+export function Regions({ record, sheet, moment, roomWidth, pins, title, only }: RegionsProps): JSX.Element {
   if (!Object.hasOwn(drawings, sheet.kind)) {
     throw new Error(`Regions: a ${sheet.kind} sheet has no drawing`);
   }
-  const regions = regionsAt(record, sheet.id, moment);
+  const regions = regionsAt(record, sheet.id, moment).filter((region) => only === undefined || only.has(region.key));
   const scale = scaleFor(sheet, roomWidth);
   const draw = drawings[sheet.kind as SheetKind];
   const placed = pins.filter((pin) => placeOf(regions, pin) !== undefined);

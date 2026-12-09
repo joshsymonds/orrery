@@ -35,54 +35,64 @@ export interface PinsProps {
 }
 
 // Pins draws the pins of a sheet, each a numbered balloon on its region. A balloon is drawn at its own size, not the sheet's
-// scale, and so are the words under the sheet.
+// scale, and so are the words under the sheet. A pin whose region has no anchor, as every pin on a region drawn from text has,
+// is listed under the drawing, after the placed pins, with its number in reading order.
 export function Pins({ record, sheet, moment, pins, scale, openedPart, picked, anchors }: PinsProps): JSX.Element {
+  const numbered = pins.map((drawn, i) => ({ drawn, number: i + 1, at: anchorFor(sheet, drawn, anchors) }));
+  const balloon = ({ drawn, number, at }: (typeof numbered)[number]) => {
+    const size = drawn.pin.large && scale >= LARGE_SCALE ? "pin-large" : "pin-small";
+    const { look, mark } = lookOf(drawn.standing);
+    const classes = [
+      "pin",
+      size,
+      `pin-${look}`,
+      number === picked ? "pin-picked" : "",
+      openedPart !== null && drawn.pin.epic !== openedPart ? "pin-dim" : "",
+    ]
+      .filter((c) => c !== "")
+      .join(" ");
+    // A balloon with no anchor is listed in the flow under the drawing, so it takes no place of its own.
+    const style =
+      at === undefined
+        ? undefined
+        : { left: `${Math.min(at.x * scale, sheet.width * scale - HALF_LARGE_PX)}px`, top: `${at.y * scale}px` };
+    return (
+      <span
+        key={number}
+        class={classes}
+        data-pin={number}
+        data-standing={drawn.standing.kind}
+        title={pinTip(record, sheet.id, moment, drawn)}
+        style={style}
+      >
+        <b>{number}</b>
+        {mark === null ? null : (
+          <svg viewBox="-8 -8 16 16" aria-hidden="true">
+            <path d={mark} />
+          </svg>
+        )}
+      </span>
+    );
+  };
   return (
-    <div class="pins" data-sheet={sheet.id}>
-      {pins.map((drawn, i) => {
-        const number = i + 1;
-        const size = drawn.pin.large && scale >= LARGE_SCALE ? "pin-large" : "pin-small";
-        const at = anchorFor(sheet, drawn, anchors);
-        const left = Math.min(at.x * scale, sheet.width * scale - HALF_LARGE_PX);
-        const top = at.y * scale;
-        const { look, mark } = lookOf(drawn.standing);
-        const classes = [
-          "pin",
-          size,
-          `pin-${look}`,
-          number === picked ? "pin-picked" : "",
-          openedPart !== null && drawn.pin.epic !== openedPart ? "pin-dim" : "",
-        ]
-          .filter((c) => c !== "")
-          .join(" ");
-        return (
-          <span
-            key={number}
-            class={classes}
-            data-pin={number}
-            data-standing={drawn.standing.kind}
-            title={pinTip(record, sheet.id, moment, drawn)}
-            style={{ left: `${left}px`, top: `${top}px` }}
-          >
-            <b>{number}</b>
-            {mark === null ? null : (
-              <svg viewBox="-8 -8 16 16" aria-hidden="true">
-                <path d={mark} />
-              </svg>
-            )}
-          </span>
-        );
-      })}
-    </div>
+    <>
+      <div class="pins" data-sheet={sheet.id}>
+        {numbered.filter((n) => n.at !== undefined).map(balloon)}
+      </div>
+      {numbered.some((n) => n.at === undefined) && (
+        <div class="pins-unplaced" data-sheet={sheet.id}>
+          {numbered.filter((n) => n.at === undefined).map(balloon)}
+        </div>
+      )}
+    </>
   );
 }
 
-// anchorFor gives where a pin stands: its anchor from the drawing when it has one, else its region's place or label.
-function anchorFor(sheet: Sheet, drawn: DrawnPin, anchors: ReadonlyMap<string, Anchor> | undefined): Anchor {
+// anchorFor gives where a pin stands: its anchor from the drawing when it has one, else its region's place or label. A region
+// with neither has no anchor, and its pin is listed under the drawing.
+function anchorFor(sheet: Sheet, drawn: DrawnPin, anchors: ReadonlyMap<string, Anchor> | undefined): Anchor | undefined {
   const region = regionNamed(sheet, drawn.pin.region);
-  const at = anchors?.get(region.key) ?? anchorOf(region);
-  if (!at) throw new Error(`pin ${drawn.pin.number} stands on region ${region.key} of sheet ${sheet.id}, which has no anchor`);
-  return at;
+  return anchors?.get(region.key) ?? anchorOf(region);
 }
 
 // lookOf gives a pin's look from its standing: no ruling and a sheet nothing captures are the brass outline, holds is gold with
