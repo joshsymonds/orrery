@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -99,26 +98,33 @@ type Keeper struct {
 	// offline timer.
 	reachMu sync.Mutex
 	watches map[string]*reachWatch
-	// readyHook is the hook OnReady sets, nil when none is set.
-	readyHook atomic.Pointer[func(host string)]
+	// readyMu guards readyHooks, the hooks OnReady adds in registration order. OnReady replaces the slice rather than writing
+	// into its elements, so a caller that took it under readyMu calls the hooks it took.
+	readyMu    sync.Mutex
+	readyHooks []func(host string)
 }
 
-// OnReady sets fn as the hook that the Keeper calls with a host when the host becomes ready to take work: each time a Take
+// OnReady adds fn as a hook that the Keeper calls with a host when the host becomes ready to take work: each time a Take
 // of the host opens while the host is not behind, once the Take is registered, and each time a heartbeat moves the protocol
 // of a host with an open Take to match ProtocolVersion. A caller goes back to the work it left for a host that could take
-// none. A nil fn clears the hook. It is safe to call while Takes run.
+// none. Each hook is called in the order it was added. A nil fn clears every hook. It is safe to call while Takes run.
 func (k *Keeper) OnReady(fn func(host string)) {
+	k.readyMu.Lock()
+	defer k.readyMu.Unlock()
 	if fn == nil {
-		k.readyHook.Store(nil)
+		k.readyHooks = nil
 		return
 	}
-	k.readyHook.Store(&fn)
+	k.readyHooks = append(slices.Clip(k.readyHooks), fn)
 }
 
-// callReady calls the hook OnReady sets, if any, with host. The caller holds no lock.
+// callReady calls each hook OnReady added, in order, with host. The caller holds no lock.
 func (k *Keeper) callReady(host string) {
-	if fn := k.readyHook.Load(); fn != nil {
-		(*fn)(host)
+	k.readyMu.Lock()
+	hooks := k.readyHooks
+	k.readyMu.Unlock()
+	for _, fn := range hooks {
+		fn(host)
 	}
 }
 
