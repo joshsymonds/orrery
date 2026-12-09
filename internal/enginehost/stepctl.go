@@ -7,6 +7,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -311,7 +312,9 @@ func (s *Steps) Reconcile(ctx context.Context) error {
 			continue
 		}
 		if run != nil && (row.LoopLimited || adopter.StepLive(row.ID)) {
-			s.runLoop(ctx, row.ID, run)
+			// The loop outlives Reconcile, so it runs outside the start context (see startctx.Leave), and its host work
+			// waits for the host as it does outside the start.
+			s.runLoop(startctx.Leave(ctx), row.ID, run)
 			continue
 		}
 		ended = append(ended, row)
@@ -382,7 +385,7 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 	go func() {
 		defer done()
 		defer s.cleanups.Done()
-		cleanCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), s.closing)
+		cleanCtx, cancel := cancelOnClose(startctx.Leave(context.WithoutCancel(ctx)), s.closing)
 		defer cancel()
 		s.removeRestartedStep(cleanCtx, row)
 	}()
