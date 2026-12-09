@@ -115,7 +115,8 @@ subcommands:
   open [--remote] [--intent TEXT] [ARGS...]     switch to the plan for ARGS, or to the picker; attach outside tmux
   tmux-conf [--binary PATH]                     print the orrery tmux plugin for PATH, or for this binary
   help [--html]                                 print the help card for the tmux server, or the HTML page with --html
-  mcp                                           serve the step tools over MCP on stdio until stdin closes
+  mcp [--step]                                  serve the orrery tools over MCP on stdio until stdin closes;
+                                                --step serves only the step tools, for a step session
   epic create FILE|-                            create an epic from the JSON in FILE, or on stdin for -: the accepted
                                                 contract's id, with base, decisions and workflow
   epic get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--offset N] [--limit N]
@@ -670,19 +671,29 @@ func openServeStores(getenv func(string) string, pushHosts []string) (*push.Stor
 	return pushStore, store.NewPooledReader(dbPath), nil
 }
 
-// runMCP runs `orrery mcp`. It serves the step, epic, contract, evidence, cron, design, stage and failure tools over
-// MCP on stdin and stdout until stdin closes. The step, epic, contract, evidence, cron, design, stage and failure
-// services are the ones on the session socket beside the daemon socket, so the command opens no listener and no store.
+// runMCP runs `orrery mcp`. With no argument it serves the step, epic, contract, evidence, cron, design, stage and
+// failure tools over MCP on stdin and stdout until stdin closes. With --step it serves only the step tools, with the
+// step instructions, which is the server a step session launches. Any other argument is a usage error. The tools are
+// the ones on the session socket beside the daemon socket, so the command opens no listener and no store.
 func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, stdout io.Writer,
 	getenv func(string) string) error {
-	if len(args) > 0 {
-		return usagef("mcp takes no arguments")
+	step := false
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && args[0] == "--step":
+		step = true
+	default:
+		return usagef("mcp takes no arguments but --step")
 	}
 	table, err := newToolTable(opts, getenv)
 	if err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
-	if err := table.Server().Serve(ctx, stdin, stdout); err != nil {
+	server := table.Server()
+	if step {
+		server = table.StepServer()
+	}
+	if err := server.Serve(ctx, stdin, stdout); err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
 	return nil
