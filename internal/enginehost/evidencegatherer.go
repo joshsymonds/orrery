@@ -632,6 +632,58 @@ func GathererJudgeBar(st GathererBarStore) func(ctx context.Context, step, task 
 	}
 }
 
+// GathererNotesStore is the store a gatherer's judge notes read: the running captures, with the hosts and briefs they
+// name (see captureHosts and briefAnswers). *store.Store satisfies it.
+type GathererNotesStore interface {
+	captureLineStore
+	RunningCaptures(ctx context.Context) ([]store.Capture, error)
+}
+
+// GathererJudgeNotes returns the StepsConfig.JudgeNotes of the gatherers, which reads st. A step labeled with the
+// gatherer's task is told, at each judged return, the state of each running capture that answers a brief it holds (see
+// gathererNoteLines). Any other step gets none. The states are read from every running capture, so a capture queued
+// behind another for its worktree is told which one it waits behind.
+func GathererJudgeNotes(st GathererNotesStore) func(ctx context.Context, step, task string) ([]string, error) {
+	return func(ctx context.Context, step, task string) ([]string, error) {
+		if task != gathererTask {
+			return nil, nil
+		}
+		captures, err := st.RunningCaptures(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("running captures of gatherer %s: %w", step, err)
+		}
+		hosts, err := captureHosts(ctx, st, captures)
+		if err != nil {
+			return nil, fmt.Errorf("hosts of running captures of gatherer %s: %w", step, err)
+		}
+		return gathererNoteLines(ctx, st, step, captures, captureStates(captures, hosts))
+	}
+}
+
+// gathererNoteLines returns one line for each brief step holds that one of captures answers, in the order of captures
+// and of the briefs each names. The line gives the brief with its item, phase and commit, then the capture that answers
+// it and that capture's state, which is states[i] for captures[i] (see captureStates). A running capture answers a
+// brief alone, since a brief joins no capture while another answers it, so each brief has one line.
+func gathererNoteLines(
+	ctx context.Context, st captureLineStore, step string, captures []store.Capture, states []string,
+) ([]string, error) {
+	var lines []string
+	for i, capture := range captures {
+		for _, id := range capture.Briefs {
+			run, err := st.EvidenceRun(ctx, id)
+			if err != nil {
+				return nil, fmt.Errorf("brief %s of capture %s: %w", id, capture.ID, err)
+			}
+			if run.Gatherer != step {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("  %s: item %s, phase %s, commit %s; capture %s is %s",
+				run.ID, run.Item, run.Phase, run.Revision, capture.ID, states[i]))
+		}
+	}
+	return lines, nil
+}
+
 // gathererBarLines returns the lines of a gatherer's judge bar for runs, the briefs it holds that no capture in flight
 // answers: a line that says what each lacks and what serves it, then one line for each brief with its id, item, phase,
 // commit, capture argv and conclusion. None gives no lines.
@@ -640,7 +692,7 @@ func gathererBarLines(runs []store.EvidenceRun) []string {
 		return nil
 	}
 	lines := []string{
-		"These briefs you hold have no capture: none you started, attached or joined for them is running or " +
+		"These briefs you hold have no capture: none you started, attached or joined for them is queued, running or " +
 			"waiting to be settled, and you did not leave them. Start, attach or join a capture for each, or " +
 			"leave it with `orrery evidence leave` and a reason, then return again:",
 	}
