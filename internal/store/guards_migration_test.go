@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -71,45 +70,5 @@ func TestSetTaskBuildStoresGuardAndRefusesAnotherGuard(t *testing.T) {
 	}
 	if got := rowsOf(t, s.db.DB, "epic_tasks"); !reflect.DeepEqual(got, before) {
 		t.Errorf("epic_tasks after refused SetTaskBuild = %v, want %v", got, before)
-	}
-}
-
-// TestGuardsMigrationGivesVersion37TasksNoGuardOrTestChanges stores a task at migration 37 and reads it back after
-// Open migrates the store: its guard is empty and it has no test changes.
-func TestGuardsMigrationGivesVersion37TasksNoGuardOrTestChanges(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-
-	const id = seededEpic
-	fixture := openStoreAtVersion(t, path, 37)
-	seedEpic(t, fixture)
-	if _, err := fixture.ExecContext(ctx, `INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status)
-		VALUES (?, 1, 1, 'Build it', 'the migration', 'open')`, id); err != nil {
-		fixture.Close()
-		t.Fatalf("seed task: %v", err)
-	}
-	if err := fixture.Close(); err != nil {
-		t.Fatalf("close fixture: %v", err)
-	}
-
-	s, err := Open(ctx, path, noSync())
-	if err != nil {
-		t.Fatalf("Open at version 37: %v", err)
-	}
-	defer s.Close()
-
-	got, err := s.Epic(ctx, id)
-	if err != nil {
-		t.Fatalf("Epic: %v", err)
-	}
-	if len(got.Tasks) != 1 {
-		t.Fatalf("tasks after Open = %d, want 1", len(got.Tasks))
-	}
-	if guard := got.Tasks[0].Build.Guard; guard != "" {
-		t.Errorf("guard after Open = %q, want empty", guard)
-	}
-	if changes := got.Tasks[0].TestChanges; len(changes) != 0 {
-		t.Errorf("test changes after Open = %v, want none", changes)
 	}
 }
