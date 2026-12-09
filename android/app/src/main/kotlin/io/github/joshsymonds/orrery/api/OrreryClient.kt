@@ -20,6 +20,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert as AlertProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall as BlockingCallProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract as ContractProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractDecision as ContractDecisionProto
@@ -403,6 +404,13 @@ data class ConversationItem(
     val parent: String = "",
     /** The id of the ClientMessage that sent a `prompt` item, or "" on other kinds, when none was sent, or from an older server. */
     val message: String = "",
+    /** The counted seconds of a `blocked` item's longest call; 0 on other kinds or from an older server. */
+    val seconds: Long = 0L,
+    /**
+     * The wall seconds of a `blocked` item's turn in which a main-conversation call was open; 0 on other kinds or from an
+     * older server.
+     */
+    val blockedSeconds: Long = 0L,
 )
 
 /**
@@ -470,7 +478,9 @@ data class Conversation(
  * null when none is open or the stream is a pane's. [interrupting] is true while the owner's interrupt is recorded and
  * the session still works, and [interruptingSince] and [turnSince] are unix seconds, 0 when unknown. [pending] are the
  * caller events held for the session, oldest first. [background] is the background tasks the conversation reported, a
- * headless session's from its events and a pane's from its transcript, and empty when none are reported.
+ * headless session's from its events and a pane's from its transcript, and empty when none are reported. [blocking] is the
+ * main-conversation call the headless session noticed as long and that is still open, or null when none is; pane streams
+ * never set it.
  */
 data class ConversationState(
     val origin: String,
@@ -484,6 +494,20 @@ data class ConversationState(
     val turnSince: Long = 0L,
     val pending: List<PendingItem> = emptyList(),
     val background: List<BackgroundTask> = emptyList(),
+    val blocking: BlockingCall? = null,
+)
+
+/**
+ * A main-conversation call that blocks a headless session's conversation while it is open: its [toolUseId], its [tool]
+ * name, its [label] (what it runs or reads), the unix seconds it [start]ed, and its counted [seconds], request-waiting time
+ * excluded.
+ */
+data class BlockingCall(
+    val toolUseId: String,
+    val tool: String,
+    val label: String,
+    val start: Long,
+    val seconds: Long,
 )
 
 /**
@@ -3211,6 +3235,8 @@ class OrreryClient(
             designIds = design.idsList.toList(),
             parent = parent,
             message = message,
+            seconds = seconds,
+            blockedSeconds = blockedSeconds,
         )
 
     private fun StepFactsProto.toStepFacts(): StepFacts =
@@ -3262,7 +3288,11 @@ class OrreryClient(
             turnSince = turnSince,
             pending = pendingList.map { it.toPendingItem() },
             background = backgroundList.map { it.toBackgroundTask() },
+            blocking = if (hasBlocking()) blocking.toBlockingCall() else null,
         )
+
+    private fun BlockingCallProto.toBlockingCall(): BlockingCall =
+        BlockingCall(toolUseId = toolUseId, tool = tool, label = label, start = start, seconds = seconds)
 
     private fun WatchConversationResponse.toConversationDelta(): ConversationDelta =
         ConversationDelta(
