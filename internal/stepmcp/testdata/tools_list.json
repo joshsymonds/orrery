@@ -699,6 +699,48 @@
     }
   },
   {
+    "name": "evidence_captures",
+    "description": "List the captures at a commit for this session, one line per capture as orrery renders it. No lines come back when the commit has none.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string",
+          "description": "the commit whose captures are listed"
+        }
+      },
+      "required": [
+        "commit"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "evidence_leave",
+    "description": "Leave evidence runs unattached for the reason given, instead of attaching a capture to them. Returns the runs left, one line each: id, item, phase and state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "briefs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the ids of the evidence runs to leave unattached; at least one"
+        },
+        "reason": {
+          "type": "string",
+          "description": "why the runs are left unattached"
+        }
+      },
+      "required": [
+        "briefs",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "contract_accept",
     "description": "Accept a stored contract by id, with the owner's words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
     "inputSchema": {

@@ -230,7 +230,8 @@ func TestToolTableStepMarkedToolsAreTheTwelveStepTools(t *testing.T) {
 	marked := stepMarkedNames(table)
 	want := []string{
 		"step_start", "step_status", "step_result", "step_check", "step_list", "step_stop", "step_resume",
-		"epic_get", "evidence_capture", "evidence_attach", "evidence_get", "evidence_list",
+		"epic_get", "evidence_capture", "evidence_attach", "evidence_captures", "evidence_leave", "evidence_get",
+		"evidence_list",
 	}
 	slices.Sort(marked)
 	slices.Sort(want)
