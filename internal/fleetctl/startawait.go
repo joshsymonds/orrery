@@ -16,7 +16,8 @@ type StartAwaitError struct {
 
 // Error names the host and the Work's kind, and says that orreryd's start awaits no host before READY.
 func (e *StartAwaitError) Error() string {
-	return fmt.Sprintf("host %s was awaited for %s work, but orreryd's start awaits no host before READY", e.Host, e.Kind)
+	return fmt.Sprintf("host %s was awaited for %s work, but orreryd's start awaits no host before READY",
+		e.Host, e.Kind)
 }
 
 // Is reports whether target is holderhost.ErrUnreachable. A host the start refused to await is unreachable to it, as an
