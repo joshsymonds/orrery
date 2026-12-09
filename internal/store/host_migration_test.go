@@ -28,6 +28,60 @@ func sessionHostsOf(t *testing.T, s *Store) map[string]string {
 	return hosts
 }
 
+// TestNameUnhostedSessionsNamesOnlyUnhostedRows checks that NameUnhostedSessions writes its name into the host of each
+// sessions row whose host is empty and leaves a row another host named alone. A second call names no row, as none has
+// the empty host any more.
+func TestNameUnhostedSessionsNamesOnlyUnhostedRows(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	seedMigrated(t, path)
+	s, err := Open(ctx, path, noSync())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	})
+	seeds := []string{
+		`INSERT INTO sessions (id, server, pane) VALUES ('pane-1', '', '%1')`,
+		`INSERT INTO sessions (id, server, pane, kind, dir, state, changed)
+			VALUES ('engine-1', '', '', 'engine', '/work/one', 'waiting', '2026-11-22T09:00:00Z')`,
+		`INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host)
+			VALUES ('remote-1', '', '', 'engine', '/work/two', 'waiting', '2026-11-22T09:01:00Z', 'desk')`,
+	}
+	for _, stmt := range seeds {
+		if _, err := s.fixtureExec(ctx, stmt); err != nil {
+			t.Fatalf("seed session row: %v", err)
+		}
+	}
+
+	named, err := s.NameUnhostedSessions(ctx, "desktop")
+	if err != nil {
+		t.Fatalf("NameUnhostedSessions: %v", err)
+	}
+	if named != 2 {
+		t.Fatalf("NameUnhostedSessions named %d rows, want the 2 unhosted ones", named)
+	}
+	want := map[string]string{"pane-1": "desktop", "engine-1": "desktop", "remote-1": "desk"}
+	if got := sessionHostsOf(t, s); !reflect.DeepEqual(got, want) {
+		t.Fatalf("hosts after naming = %v, want %v", got, want)
+	}
+
+	named, err = s.NameUnhostedSessions(ctx, "laptop")
+	if err != nil {
+		t.Fatalf("second NameUnhostedSessions: %v", err)
+	}
+	if named != 0 {
+		t.Fatalf("second NameUnhostedSessions named %d rows, want none", named)
+	}
+	if got := sessionHostsOf(t, s); !reflect.DeepEqual(got, want) {
+		t.Fatalf("hosts after the second naming = %v, want %v", got, want)
+	}
+}
+
 // TestHostMigrationRefusesEmptyName checks that NameUnhostedSessions refuses an empty name with an error and writes
 // nothing: the rows that have the empty host still do.
 func TestHostMigrationRefusesEmptyName(t *testing.T) {

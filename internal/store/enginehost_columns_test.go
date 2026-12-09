@@ -21,10 +21,51 @@ func hostEpicRow(host string) EpicRow {
 	}
 }
 
-// TestEngineHostColumns checks that epics and steps store the host their work lives on: a new epic keeps its host, and
-// a step takes its epic's host, or keeps its own host when it has no epic.
+// TestEngineHostColumns checks that epics and steps store the host their work lives on: AdoptHost names the epic and step
+// rows that have no host, a new epic keeps its host, and a step takes its epic's host, or keeps its own host when it has
+// no epic.
 func TestEngineHostColumns(t *testing.T) {
 	t.Parallel()
+	t.Run("AdoptHost names the epic and step rows with no host", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		s := openEpicStore(t)
+		createEpic(t, s, hostEpicRow(""))
+		add := StepAdd{ID: "step-unnamed", Agent: "implementer", Prompt: "do it", Epic: hostedEpic}
+		if err := s.ApplyEngine(ctx, []EngineOp{add}, time.Unix(1700000600, 0)); err != nil {
+			t.Fatalf("ApplyEngine add step: %v", err)
+		}
+
+		if err := s.AdoptHost(ctx, "ctl"); err != nil {
+			t.Fatalf("AdoptHost: %v", err)
+		}
+		epic, err := s.Epic(ctx, hostedEpic)
+		if err != nil {
+			t.Fatalf("Epic: %v", err)
+		}
+		if epic.Host != "ctl" {
+			t.Errorf("epic host = %q, want %q", epic.Host, "ctl")
+		}
+		step, err := s.Step(ctx, "step-unnamed")
+		if err != nil {
+			t.Fatalf("Step: %v", err)
+		}
+		if step.Host != "ctl" {
+			t.Errorf("step host = %q, want %q", step.Host, "ctl")
+		}
+
+		// A row that already names a host keeps it, so a second adoption under another name changes nothing.
+		if err := s.AdoptHost(ctx, "other"); err != nil {
+			t.Fatalf("second AdoptHost: %v", err)
+		}
+		if epic, err = s.Epic(ctx, hostedEpic); err != nil || epic.Host != "ctl" {
+			t.Errorf("epic host after a second AdoptHost = %q, %v; want %q", epic.Host, err, "ctl")
+		}
+		if step, err = s.Step(ctx, "step-unnamed"); err != nil || step.Host != "ctl" {
+			t.Errorf("step host after a second AdoptHost = %q, %v; want %q", step.Host, err, "ctl")
+		}
+	})
+
 	t.Run("new epic stores its host", func(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
