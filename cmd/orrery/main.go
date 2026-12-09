@@ -162,8 +162,6 @@ subcommands:
                                                 every stored route; print the seat and context counts it stores
   blueprint check FILE                          exit 0 and print nothing for a valid outline; otherwise name each
                                                 fault with its line, FILE:LINE: REASON, and exit 1
-  cron list                                     print this session's orrery cron jobs
-  cron delete ID                                cancel the orrery cron job ID of this session
   run --needs POOL=N [--needs POOL=N]... -- CMD [ARGS]
                                                 run CMD under a grant of pool members from orreryd
   run status                                    print the pools orreryd runs
@@ -185,14 +183,6 @@ subcommands:
   evidence attach CAPTURE RUN...                as an epic's evidence gatherer, attach a capture to its briefs
   evidence captures --commit SHA                list the captures at a commit, one rendered line each
   evidence leave RUN... --reason TEXT           leave evidence runs unattached for the reason; print each run left
-  failures [--repository PATH]                  list the failure ledger's items, each under its repository, or only
-                                                the items of the repository PATH
-  failures show ITEM                            print a ledger item's identity, description, state, words and maker,
-                                                then each of its occurrences
-  failures set [--epic EPIC] [--quote TEXT | --reason TEXT [--design ID --delegation N]] ITEM STATE WORDS...
-                                                move a ledger item to STATE with WORDS, its fixing EPIC and its
-                                                maker: owner_serve, owner_conversation with --quote, or conversation
-                                                with --reason; print its new state, fixing epic and maker
   runs [--repository PATH]                      list the process runs, newest first, each under its repository, or only
                                                 the runs of the repository PATH
   runs show ID                                  print a process run's fields, then its tests, longest first
@@ -254,12 +244,23 @@ func (e statusError) Error() string {
 	return fmt.Sprintf("exit status %d", e.code)
 }
 
+// orDash returns text, or a dash when text is empty, so that each field a listing prints is one word.
+func orDash(text string) string {
+	if text == "" {
+		return "-"
+	}
+	return text
+}
+
 // routesName, stepName and toolName are the names of the routes, step and tool subcommands.
 const (
 	routesName = "routes"
 	stepName   = "step"
 	toolName   = "tool"
 )
+
+// cronVerb is the name of the subcommand `orrery cron`, a form the tool table replaced.
+const cronVerb = "cron"
 
 // globals holds the flags that come before the subcommand.
 type globals struct {
@@ -363,9 +364,9 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runMCP(ctx, opts, args, stdin, stdout, getenv)
 	case "epic":
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
-	case "contract", cronVerb:
-		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName, runsName, toolName:
+	case "contract":
+		return runContract(ctx, opts, args, stdout, getenv)
+	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", runsName, toolName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
@@ -378,8 +379,30 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 	}
 }
 
-// dispatchLocal runs the subcommands that work on no tmux server and no daemon: blueprint, which checks a file. Any other
-// name goes on to dispatchTmux.
+// removedFormTools returns the tools that serve the form name, which the tool table replaced, or "" when name is no
+// removed form. Each removed form exits 2 with a usage error, whatever its arguments, a help flag included.
+func removedFormTools(name string) string {
+	switch name {
+	case cronVerb:
+		return "cron_list and cron_delete"
+	case "failures":
+		return "failure_list, failure_get and failure_set"
+	}
+	return ""
+}
+
+// isRemovedForm reports whether name is a subcommand whose form the tool table replaced.
+func isRemovedForm(name string) bool {
+	return removedFormTools(name) != ""
+}
+
+// removedFormUsage returns the usage error of the removed form name, which names the tools that serve it.
+func removedFormUsage(name string) error {
+	return toolUsagef("%s: this form is removed; the tools %s serve it", name, removedFormTools(name))
+}
+
+// dispatchLocal runs the subcommands that work on no tmux server and no daemon: blueprint, which checks a file. The
+// removed forms are refused here too. Any other name goes on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
 	opts globals,
@@ -394,6 +417,8 @@ func dispatchLocal(
 		return blueprintCommand(args, stderr)
 	case "usage":
 		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
+	case cronVerb, "failures":
+		return removedFormUsage(name)
 	}
 	return dispatchTmux(ctx, opts, name, args, stdin, stdout, getenv)
 }
@@ -402,9 +427,10 @@ func dispatchLocal(
 // first argument, or, for a subcommand that takes a verb, as the verb's first argument. A help flag any later is left
 // to the command, where it may be text or part of an argv it runs, and commands that parse flags return flag.ErrHelp
 // for one among them. hook reads none, since a hook prints nothing, and tool answers its own help flags, since its
-// --help lists the tools and its NAME --help describes one.
+// --help lists the tools and its NAME --help describes one. A removed form reads none either, since it is refused with
+// any argument, a help flag included.
 func asksHelp(rest []string) bool {
-	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName {
+	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName || isRemovedForm(rest[0]) {
 		return false
 	}
 	return isHelpFlag(rest[1]) || len(rest) > 2 && takesVerb(rest[0]) && isHelpFlag(rest[2])
@@ -423,8 +449,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", failuresName, runsName, "debug",
-		"blueprint":
+	case "epic", "contract", "session", routesName, stepName, "evidence", runsName, "debug", "blueprint":
 		return true
 	}
 	return false
@@ -454,16 +479,6 @@ func dispatchTmux(ctx context.Context, opts globals, name string, args []string,
 	default:
 		return usagef("unknown subcommand %q", name)
 	}
-}
-
-// contractOrCron runs `orrery contract` or `orrery cron`. Both call a service on the session socket with the caller's
-// session, and dispatch names them in one case.
-func contractOrCron(ctx context.Context, opts globals, name string, args []string, stdout io.Writer,
-	getenv func(string) string) error {
-	if name == cronVerb {
-		return runCron(ctx, opts, args, stdout, getenv)
-	}
-	return runContract(ctx, opts, args, stdout, getenv)
 }
 
 // runOwnerAction runs `orrery hold` or `orrery step`, the owner's commands that orreryd answers over the session socket.
@@ -525,10 +540,10 @@ func (c unreachableCrons) CronCall(
 }
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// pools reads orreryd's pool status, routes imports a routes file, failures reads or sets the failure ledger, runs
-// reads the process run record, and evidence runs an item's evidence or reads it back, and tool runs a tool of the
-// tool table. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and node runs the
-// host itself. Both are dispatched here only to keep dispatch under its complexity limit.
+// pools reads orreryd's pool status, routes imports a routes file, runs reads the process run record, and evidence runs
+// an item's evidence or reads it back, and tool runs a tool of the tool table. gateway and node are not among those:
+// gateway serves the Claude traffic gateway itself, and node runs the host itself. Both are dispatched here only to
+// keep dispatch under its complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,
@@ -553,8 +568,6 @@ func orreryCommand(
 		return runGateway(ctx, args, stderr, getenv)
 	case "node":
 		return runNode(ctx, opts, args, stderr, getenv)
-	case failuresName:
-		return runFailures(ctx, opts, args, stdout, stderr, getenv)
 	case runsName:
 		return runRuns(ctx, opts, args, stdout, stderr, getenv)
 	default:
