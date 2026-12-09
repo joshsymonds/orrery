@@ -710,8 +710,8 @@ func serveRelay(opts options, home string, logger *slog.Logger) *relay {
 		orrery:   opts.orrery,
 		home:     home,
 		logger:   logger,
-		judge:    newDoneJudge(opts.claude, opts.models),
-		closures: newClosureJudge(opts.claude, opts.models),
+		judge:    newDoneJudge(opts.claude, opts.models, opts.metrics),
+		closures: newClosureJudge(opts.claude, opts.models, opts.metrics),
 		reads:    newReadTimes(),
 		webhook:  opts.webhook,
 		views:    newDoneViews(),
@@ -1305,7 +1305,9 @@ func startSessions(
 		host.newWriter(opts, st, logger)
 		host.newCron(opts, st, logger)
 		host.newWakes(st, opts, remotes, logger)
-		haiku := enginehost.NewHaiku(enginehost.HaikuConfig{Claude: opts.claude, Environ: os.Environ()})
+		haiku := enginehost.NewHaiku(enginehost.HaikuConfig{
+			Claude: opts.claude, Environ: os.Environ(), Metrics: opts.metrics,
+		})
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
@@ -3265,9 +3267,12 @@ type paneText struct {
 	window                   int
 }
 
-// newDoneJudge returns the judge of done notices, which asks claude for each verdict under the per-context models.
-func newDoneJudge(claude string, models map[string]string) *donejudge.Judge {
-	return donejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{Claude: claude, Environ: os.Environ()}), models)
+// newDoneJudge returns the judge of done notices, which asks claude for each verdict under the per-context models, and
+// observes each verdict's prompt on metrics.
+func newDoneJudge(claude string, models map[string]string, metrics *telemetry.Daemon) *donejudge.Judge {
+	return donejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{
+		Claude: claude, Environ: os.Environ(), Metrics: metrics,
+	}), models)
 }
 
 // serveRouteInputs is what serve gives routeConfig besides the viewing tracker.
