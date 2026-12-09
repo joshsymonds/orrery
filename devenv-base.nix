@@ -62,7 +62,8 @@ in
   # -trimpath keeps the checkout's directory out of what Go compiles, and so out of the build cache's keys. Without it
   # each worktree's packages are cached under that worktree's path, and every new worktree (a task's, an evidence
   # capture's, a node check's) compiles the whole module again, however warm the shared cache is. With it, worktrees at
-  # the same source share each compiled package.
+  # the same source share each compiled package. scripts/lint.sh drops -trimpath for golangci-lint alone: lint reads a
+  # cgo package's source through this cache, whose //line directives name the checkout that built it.
   env.GOFLAGS = "-trimpath -tags=sqlite_preupdate_hook,libsqlite3";
   env.CGO_CFLAGS = "-O2 -g -I${pkgs.sqlite.dev}/include";
   env.CGO_LDFLAGS = "-L${pkgs.sqlite.out}/lib -Wl,-rpath,${pkgs.sqlite.out}/lib";
