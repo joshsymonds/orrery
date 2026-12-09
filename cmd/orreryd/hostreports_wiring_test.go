@@ -50,7 +50,7 @@ func TestHostReportsTransitionReachesHub(t *testing.T) {
 	f.subscribe()
 	hub := noticeHostRelay(f)
 	noHosts := func(string) string { return "" }
-	keeper, err := newHostKeeper(ctx, f.store, hub, f.clock.Now, slog.New(slog.DiscardHandler), noHosts)
+	keeper, err := newHostKeeper(ctx, f.store, hub, f.clock.Now, slog.New(slog.DiscardHandler), noHosts, nil)
 	if err != nil {
 		t.Fatalf("newHostKeeper: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestHostReportsTransitionReachesHubWhenStoreFails(t *testing.T) {
 	f.subscribe()
 	hub := noticeHostRelay(f)
 	noHosts := func(string) string { return "" }
-	keeper, err := newHostKeeper(ctx, st, hub, f.clock.Now, slog.New(slog.DiscardHandler), noHosts)
+	keeper, err := newHostKeeper(ctx, st, hub, f.clock.Now, slog.New(slog.DiscardHandler), noHosts, nil)
 	if err != nil {
 		t.Fatalf("newHostKeeper: %v", err)
 	}

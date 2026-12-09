@@ -65,6 +65,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/stage"
 	"github.com/joshsymonds/orrery/internal/stamp"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -189,6 +190,12 @@ type options struct {
 	// startStacksTimer is a test seam: the timer the start watch arms in place of time.AfterFunc. It is given the delay
 	// and the function to call once the delay has passed, and returns the timer's stop. Production leaves it nil.
 	startStacksTimer func(delay time.Duration, fire func()) func() bool
+	// startAwait is a test seam: when set, the Keeper calls it with the host and the kind of each host work the start
+	// refuses to wait on (see newHostKeeper). Production leaves it nil.
+	startAwait func(host, kind string)
+	// grantAfter is a test seam: the timer the grants broker arms in place of time.AfterFunc, for its watches and its
+	// other delays (see grants.Config.AfterFunc). Production leaves it nil.
+	grantAfter func(d time.Duration, f func()) func() bool
 	// attentionTicks is a test seam: when set, the attention loop passes at each value it delivers in place of every
 	// five seconds, and production leaves it nil.
 	attentionTicks <-chan time.Time
@@ -861,6 +868,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// has no host until this names it, so every row reads the host it runs on before the manager reconciles it.
 	startErr := errors.Join(
 		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host))
+	// The start's context marks what the start runs, from the Keeper's attach through the sessions' start, so a host call
+	// the start makes is refused rather than awaited (see startctx). The mark ends with Ready, before READY=1 is sent.
+	ctx, start := startctx.Begin(ctx)
 	// The Keeper is attached before the store restores each stored notice: a remote pane's notice rebuilds from the
 	// Keeper's snapshot of its pane, so the Keeper must be in place first. The Fleet service is served only once the
 	// sessions start, below, so the Keeper set here is in place before any report reads it. Without a store there is no
@@ -883,6 +893,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// The devices it forgets are the client inbox's, which is none without a store.
 	tidied := startTidy(ctx, st, clients.devices, opts.tidyTicks, logger, startErr == nil)
 	publishCallerWake(&hub.callerWake, sessions)
+	// Ready ends the start's mark for every context that carries it, a failed start's included, so its shutdown runs as it
+	// does without a start.
+	start.Ready()
 	if startErr != nil {
 		stop()
 	} else {
@@ -1090,6 +1103,8 @@ func shutdownServe(
 // the store, the steps and the pools, and nil without a store. checks is the node checks runner over the store and the
 // pools, and nil without a store.
 type sessionHost struct {
+	// grantAfter is the timer the grants broker arms, in place of time.AfterFunc when set (see options.grantAfter).
+	grantAfter func(d time.Duration, f func()) func() bool
 	manager    *enginehost.Manager
 	steps      *enginehost.Steps
 	epics      enginehost.EpicCommands
@@ -1288,6 +1303,7 @@ func startSessions(
 ) (*sessionHost, error) {
 	host := newSessionHost(logger)
 	host.epicWrites = opts.epicWrites
+	host.grantAfter = opts.grantAfter
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
@@ -1716,11 +1732,12 @@ func (h *sessionHost) reconcile(
 // with it.
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
-		Host:    hostName,
-		Hosts:   h.grantHosts,
-		Store:   st,
-		Environ: os.Environ(),
-		Logger:  logger,
+		Host:      hostName,
+		AfterFunc: h.grantAfter,
+		Hosts:     h.grantHosts,
+		Store:     st,
+		Environ:   os.Environ(),
+		Logger:    logger,
 		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
 			remote, ok := h.fleetHosts[host]
 			if !ok {
