@@ -1206,9 +1206,10 @@ func endTurn(ctx context.Context, queries *sqlcgen.Queries, epic string, turn in
 }
 
 // setParked parks epic with reason, cut to TurnReasonMax bytes, as class of subject, in the caller's write. A question
-// class opens the park question of epic for it. A release_owner_stop park is stored with no question. A planner class
-// is stored by parkPlanner and opens no question. setParked returns the seq of the park question it opens, and 0 when
-// it opens none. An unknown epic is ErrNoEpic.
+// class opens the park question of epic for it. A held class that opens no question is stored with none: a
+// release_owner_stop park as setPark stores it, and an orchestrator park with its steerer's tell (parkOrchestrator). A
+// planner class is stored by parkPlanner and opens no question. setParked returns the seq of the park question it
+// opens, and 0 when it opens none. An unknown epic is ErrNoEpic.
 func setParked(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1218,17 +1219,43 @@ func setParked(
 	reason string,
 	at time.Time,
 ) (int64, error) {
-	if _, err := epicHead(ctx, queries, epic); err != nil {
+	head, err := epicHead(ctx, queries, epic)
+	if err != nil {
 		return 0, err
 	}
 	park := CapTurnText(reason)
-	if !class.HeldFromPlanner() {
+	switch {
+	case class == ParkClassOrchestrator:
+		return 0, parkOrchestrator(ctx, queries, epic, head, park, at)
+	case !class.HeldFromPlanner():
 		return 0, parkPlanner(ctx, queries, epic, class, subject, park, at)
-	}
-	if class == ParkClassReleaseOwnerStop {
+	case !class.OpensQuestion():
 		return 0, setPark(ctx, queries, epic, park, class)
 	}
 	return openPark(ctx, queries, epic, park, class, parkQuestion(park))
+}
+
+// parkOrchestrator parks epic with park as an orchestrator park, in the caller's write, and adds the tell the steerer
+// hears of it (TellSteerer), which gives park and says a retry of the epic ends the park. The park stores no question
+// and adds no trigger, so no planner turn is woken. head is the epic as it was before this park: a park with the same
+// reason that the epic still holds adds no second tell.
+func parkOrchestrator(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, head sqlcgen.Epic, park string, at time.Time,
+) error {
+	standing := head.Parked == park && ParkClass(head.ParkClass) == ParkClassOrchestrator
+	if err := setPark(ctx, queries, epic, park, ParkClassOrchestrator); err != nil {
+		return err
+	}
+	if standing {
+		return nil
+	}
+	return insertTellTo(ctx, queries, epic, orchestratorTell(epic, park), TellSteerer, at)
+}
+
+// orchestratorTell returns the tell an orchestrator park of epic adds for the steerer: park, then that a retry of the
+// epic ends the park.
+func orchestratorTell(epic, park string) string {
+	return park + "\nA retry of the epic ends this park: orrery epic retry " + epic
 }
 
 // openPark parks epic with park as class and opens question as its park question, in the caller's write. It returns
@@ -1268,11 +1295,12 @@ func setPark(ctx context.Context, queries *sqlcgen.Queries, epic, park string, c
 
 // parkEpicAs parks epic with reason as class of subject, in the caller's write, in the epic's park slot. A question
 // class opens the park question and adds reason as a tell that carries it, and the epic's steerer is told of the
-// question. A release_owner_stop park opens no question and adds reason as a tell with no question, and no trigger. A
-// planner class opens no question: it adds the pending trigger that wakes the planner, which carries the whole of
-// reason as its cause. A release_step park also adds reason as a tell for the steerer (TellSteerer), since the planner
-// answers it; any other planner park adds no tell. A task park (ParkClass.HoldsTask) is not kept here: parkTaskAs keeps
-// it on its task, and the epic's park slot is left as it was.
+// question. A release_owner_stop park opens no question and adds reason as a tell with no question, and no trigger. An
+// orchestrator park opens no question and adds no trigger either: it adds reason as a tell for the steerer, which
+// says a retry ends the park (parkOrchestrator). A planner class opens no question: it adds the pending trigger that
+// wakes the planner, which carries the whole of reason as its cause. A release_step park also adds reason as a tell for
+// the steerer (TellSteerer), since the planner answers it; any other planner park adds no tell. A task park
+// (ParkClass.HoldsTask) is not kept here: parkTaskAs keeps it on its task, and the epic's park slot is left as it was.
 func parkEpicAs(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1288,9 +1316,9 @@ func parkEpicAs(
 
 // parkEpicQuestion parks epic as parkEpicAs does, in the caller's write, and returns the seq of the park question it
 // opens, a question class's question. It returns 0 when the park opens none: a planner park, which wakes the planner
-// instead, or release_owner_stop, which the owner holds with its tell and no trigger. The park reason the epic and its
-// park row store, and every tell, is cut to TurnReasonMax bytes, but a planner park's trigger carries the whole of
-// reason, since the planner's prompt shows a trigger's cause in full.
+// instead, or release_owner_stop and orchestrator, which are held with their tells and no trigger. The park reason the
+// epic and its park row store, and every tell, is cut to TurnReasonMax bytes, but a planner park's trigger carries the
+// whole of reason, since the planner's prompt shows a trigger's cause in full.
 func parkEpicQuestion(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1306,6 +1334,9 @@ func parkEpicQuestion(
 		return 0, err
 	}
 	switch {
+	case class == ParkClassOrchestrator:
+		// setParked stored the park and added its steerer tell, in the same write.
+		return 0, nil
 	case class == ParkClassReleaseOwnerStop:
 		return 0, insertTell(ctx, queries, epic, park, at)
 	case class == ParkClassReleaseStep:

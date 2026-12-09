@@ -12,22 +12,26 @@ import (
 )
 
 // ParkClass is the class of an epic's park, which says who answers it first. A question class opens the epic's park
-// question and adds its tell: the epic's steerer is told of the question and answers it, and the owner is asked only once
-// the steerer escalates it, or when no steering session hears the epic (see SteererHolds). A planner class is answered
-// by the planner: the park opens no question, adds no tell, and adds a pending trigger that wakes the planner with the
-// park reason as its cause. release_owner_stop is the owner's own stop of a release: it is held for the owner, so the
-// planner is not woken, but it opens no park question and adds no trigger, only its reason as a tell (see its comment).
+// question and adds its tell: the epic's steerer is told of the question and answers it, and the owner is asked only
+// once the steerer escalates it, or when no steering session hears the epic (see SteererHolds). A planner class is
+// answered by the planner: the park opens no question, adds no tell, and adds a pending trigger that wakes the planner
+// with the park reason as its cause. release_owner_stop and orchestrator are held without a question: they wake no
+// planner turn, and each adds its reason as a tell for whoever holds it (see their comments).
 type ParkClass string
 
-// The owner's classes. Each is a catastrophe the planner does not answer. Each but release_owner_stop opens a park
-// question, which goes to the epic's steerer first, as a question class does.
+// The classes the planner does not answer. handed_over is the one that opens a park question: the planner handed it to
+// the owner. release_owner_stop and orchestrator open none: each adds its reason as a tell, and a retry of the epic
+// ends the park.
 const (
 	// ParkClassReleaseOwnerStop is a release the owner stopped: the stop is recorded at the attempt it stopped at. Its park
 	// opens no park question and adds no trigger: its reason is added as a tell, so the owner sees the stop it made, and the
 	// owner resumes the release with epic_release or replans it with epic_retry.
 	ParkClassReleaseOwnerStop ParkClass = "release_owner_stop"
 	// ParkClassOrchestrator is an orchestrator unable to run: its role or agent does not resolve, or its pinned workflow
-	// does not load.
+	// does not load, or its planner turn cannot start or fails again as the turns before it did. Its park opens no
+	// question and adds no trigger, so no planner turn is woken: its reason is a tell for the steerer (TellSteerer),
+	// which says a retry of the epic ends the park, and the owner hears it only when no steering session hears the
+	// epic.
 	ParkClassOrchestrator ParkClass = "orchestrator"
 	// ParkClassHandedOver is a planner park the planner handed to the owner with hand_over. The planner is not woken again
 	// for it: the owner answers it.
@@ -64,14 +68,14 @@ const (
 	ParkClassRefMove ParkClass = "ref_move"
 )
 
-// OpensQuestion reports whether a park of class c opens a park question. The empty class opens one: it is the class of
-// a park stored before 00050_park_class.sql, which its question answered.
+// OpensQuestion reports whether a park of class c opens a park question. Only handed_over does, and the empty class:
+// the empty class is the class of a park stored before 00050_park_class.sql, which its question answered.
 func (c ParkClass) OpensQuestion() bool {
 	switch c {
-	case "", ParkClassReleaseOwnerStop, ParkClassOrchestrator, ParkClassHandedOver:
+	case "", ParkClassHandedOver:
 		return true
-	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep,
-		ParkClassBranch, ParkClassRefMove:
+	case ParkClassReleaseOwnerStop, ParkClassOrchestrator, ParkClassNode, ParkClassTask, ParkClassLoop,
+		ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep, ParkClassBranch, ParkClassRefMove:
 		return false
 	}
 	return false

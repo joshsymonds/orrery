@@ -32,8 +32,7 @@ func carriedOutRows() []carriedOutRow {
 		{name: "planner/waits", choice: "hold", check: checkPlannerWaits},
 		{name: "planner/releases/resumes", choice: "resume", check: checkPlannerReleaseResumes},
 		{name: "planner/releases/refused", choice: "resume", check: checkPlannerReleaseRefused},
-		{name: "park/retry/orchestrator", label: ParkLabel, class: ParkClassOrchestrator, choice: ChoiceRetry,
-			check: checkParkRetryOrchestrator},
+		{name: "park/retry/orchestrator", choice: ChoiceRetry, check: checkParkRetryOrchestrator},
 		{name: "park/retry/handed_over", label: ParkLabel, class: ParkClassHandedOver, choice: ChoiceRetry,
 			check: checkParkRetryHandedOver},
 		{
@@ -44,7 +43,7 @@ func carriedOutRows() []carriedOutRow {
 			check:  checkParkRetryUnclassed,
 		},
 		{
-			name: "park/other", label: ParkLabel, class: ParkClassOrchestrator, choice: ChoiceOther,
+			name: "park/other", label: ParkLabel, class: ParkClassHandedOver, choice: ChoiceOther,
 			check: checkParkOther,
 		},
 		{name: "park/stall", class: ParkClassStall, check: checkParkStall},
@@ -413,9 +412,26 @@ func checkParkRetryUnclassed(t *testing.T) {
 	checkParkRetryPlain(t, "", "the park predates its class")
 }
 
+// checkParkRetryOrchestrator parks the epic as an orchestrator park, which opens no park question: the owner's retry of
+// the epic ends it, and the epic holds no question the retry answers.
 func checkParkRetryOrchestrator(t *testing.T) {
 	t.Helper()
-	checkParkRetryPlain(t, ParkClassOrchestrator, "the orchestrator's role does not resolve")
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createEpic(t, s, fullEpic(claimEpic))
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassOrchestrator, "the orchestrator's role does not resolve",
+		claimedAt()); err != nil {
+		t.Fatalf("ParkEpic: %v", err)
+	}
+	if got := questionsOf(t, s); len(got) != 0 {
+		t.Errorf("questions = %+v, want none: an orchestrator park opens no question", got)
+	}
+	if err := s.RetryEpic(ctx, claimEpic, Maker{By: MakerOwner}, answeredAt()); err != nil {
+		t.Fatalf("RetryEpic: %v", err)
+	}
+	if epic := closeRow(t, s, claimEpic); epic.Parked != "" {
+		t.Errorf("parked after the retry = %q, want none", epic.Parked)
+	}
 }
 
 // checkParkRetryHandedOver answers retry to the park question of a planner park the planner handed to the owner. The
@@ -459,7 +475,7 @@ func checkParkStall(t *testing.T) {
 	}
 }
 
-// checkParkOther answers other to the park question of an orchestrator park, which offers other because the epic runs a
+// checkParkOther answers other to the park question of a handed-over park, which offers other because the epic runs a
 // plan. The answer ends the park and adds the answer's trigger, so the planner hears the owner's words.
 func checkParkOther(t *testing.T) {
 	t.Helper()
@@ -470,8 +486,7 @@ func checkParkOther(t *testing.T) {
 	if err := s.StartNodes(ctx, claimEpic, plan, nil, claimedAt()); err != nil {
 		t.Fatalf("StartNodes: %v", err)
 	}
-	if err := s.ParkEpic(ctx, claimEpic, ParkClassOrchestrator, "the orchestrator's role does not resolve",
-		claimedAt()); err != nil {
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, "the choice is the owner's", claimedAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	if !questionOffersOther(t, s, 1) {

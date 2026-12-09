@@ -441,7 +441,7 @@ func TestPlannerInfoThreeFailedTurnsInARowOpenNoParkQuestion(t *testing.T) {
 	}
 }
 
-func TestFreeTurnWithParkOpensAParkQuestion(t *testing.T) {
+func TestFreeTurnWithParkOpensNoQuestion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openEpicStore(t)
@@ -455,9 +455,8 @@ func TestFreeTurnWithParkOpensAParkQuestion(t *testing.T) {
 		t.Fatalf("FreeTurn: %v", err)
 	}
 
-	want := []EpicQuestion{parkQuestionOf(1, "needs a human")}
-	if got := questionsOf(t, s); !reflect.DeepEqual(got, want) {
-		t.Errorf("questions after a free park = %+v, want %+v", got, want)
+	if got := questionsOf(t, s); len(got) != 0 {
+		t.Errorf("questions after a free park = %+v, want none: a park a turn frees is told, not asked", got)
 	}
 }
 

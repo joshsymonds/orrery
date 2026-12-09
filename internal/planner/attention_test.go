@@ -157,6 +157,17 @@ func TestAttentionSendsOneNoticeForTheQuestionsOfATurn(t *testing.T) {
 	}
 }
 
+// parkRunnerAsQuestion parks the runner epic as a handed-over park for credit ran out, which opens its park question
+// Q1 for the owner. A park that a turn frees with its reason is told to the steerer instead (see
+// park_told_not_asked_test.go).
+func parkRunnerAsQuestion(t *testing.T, s *store.Store) {
+	t.Helper()
+	const reason = "credit ran out"
+	if err := s.ParkEpic(t.Context(), runnerEpicID, store.ParkClassHandedOver, reason, claimedAt()); err != nil {
+		t.Fatalf("ParkEpic: %v", err)
+	}
+}
+
 // creditParkBody is the body of the notice of a park for credit ran out whose question is not final: the park
 // question's head and its retry advice, then the reason. The park holds no plan run and no planner park, so its
 // question offers no other.
@@ -170,12 +181,7 @@ func TestAttentionSendsTheReasonOfAPark(t *testing.T) {
 	ctx := context.Background()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
-	turn := claimAttentionTurn(t, s)
-	if err := s.FreeTurn(ctx, runnerEpicID, turn, store.TurnFree{
-		Reason: "credit ran out", Park: "credit ran out",
-	}, claimedAt()); err != nil {
-		t.Fatalf("FreeTurn: %v", err)
-	}
+	parkRunnerAsQuestion(t, s)
 	router := &fakeAttentionRouter{}
 	attention := attentionOver(s, router)
 

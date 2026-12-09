@@ -60,77 +60,55 @@ func freeTurnParks(t *testing.T, s *Store, park string) {
 	}
 }
 
-// TestCatastropheParkOpensItsParkQuestionAndTellsIt checks that each question-class park of a catastrophe, driven
-// through the store entry point that parks it, stores its class and reason, opens one open park question with the reason,
-// adds the reason as the tell that carries it, and adds no planner park trigger. A park that adds a tell leaves that tell
-// untold, and Attention lists its epic even when the epic has had no planner turn. A park that ends a turn adds no tell,
-// so the turn it ended is left untold instead.
-func TestCatastropheParkOpensItsParkQuestionAndTellsIt(t *testing.T) {
+// TestCatastropheOrchestratorParkTellsItsSteererAndOpensNoQuestion checks that an orchestrator catastrophe park, driven
+// through the store entry point that parks it (a planner turn that frees with a park), stores its class and reason and
+// opens no park question. It adds no planner park trigger, and its reason is the one untold tell, for the steerer. A
+// park that ends a turn leaves that turn untold in Attention, as the owner has not yet heard of it.
+func TestCatastropheOrchestratorParkTellsItsSteererAndOpensNoQuestion(t *testing.T) {
 	t.Parallel()
-	rows := []struct {
-		name      string
-		class     ParkClass
-		park      string
-		drive     func(t *testing.T, s *Store, park string)
-		turnEnded bool
-	}{
-		{
-			name: "orchestrator", class: ParkClassOrchestrator, park: "no role file",
-			drive: freeTurnParks, turnEnded: true,
-		},
+	ctx := context.Background()
+	s := openEpicStore(t)
+	const park = "no role file"
+	freeTurnParks(t, s, park)
+
+	epic, err := s.Epic(ctx, claimEpic)
+	if err != nil {
+		t.Fatalf("Epic: %v", err)
 	}
-	for _, row := range rows {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			ctx := context.Background()
-			s := openEpicStore(t)
-			row.drive(t, s, row.park)
+	if epic.Parked != park || epic.ParkClass != ParkClassOrchestrator {
+		t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, ParkClassOrchestrator, park)
+	}
+	if len(epic.Questions) != 0 {
+		t.Errorf("questions = %+v, want none: an orchestrator park opens no question", epic.Questions)
+	}
 
-			epic, err := s.Epic(ctx, claimEpic)
-			if err != nil {
-				t.Fatalf("Epic: %v", err)
-			}
-			if epic.Parked != row.park || epic.ParkClass != row.class {
-				t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, row.class, row.park)
-			}
+	attention, err := s.Attention(ctx)
+	if err != nil {
+		t.Fatalf("Attention: %v", err)
+	}
+	idx := slices.IndexFunc(attention, func(entry EpicAttention) bool { return entry.Epic == claimEpic })
+	if idx < 0 {
+		t.Fatalf("Attention = %+v, want an entry for %s", attention, claimEpic)
+	}
+	entry := attention[idx]
+	if len(entry.Open) != 0 {
+		t.Errorf("open questions = %+v, want none", entry.Open)
+	}
+	if len(entry.Tells) != 1 || entry.Tells[0].Audience != TellSteerer || entry.Tells[0].Question != nil ||
+		!strings.HasPrefix(entry.Tells[0].Text, park) {
+		t.Errorf("tells = %+v, want one untold tell for the steerer that gives %q", entry.Tells, park)
+	}
+	if entry.Latest.Seq != 1 || entry.Latest.State != "free" || entry.Latest.Told {
+		t.Errorf("latest turn = %+v, want the free turn that parked it, untold", entry.Latest)
+	}
 
-			attention, err := s.Attention(ctx)
-			if err != nil {
-				t.Fatalf("Attention: %v", err)
-			}
-			idx := slices.IndexFunc(attention, func(entry EpicAttention) bool { return entry.Epic == claimEpic })
-			if idx < 0 {
-				t.Fatalf("Attention = %+v, want an entry for %s", attention, claimEpic)
-			}
-			entry := attention[idx]
-			parks := slices.DeleteFunc(
-				slices.Clone(entry.Open),
-				func(q EpicQuestion) bool { return q.Label != ParkLabel },
-			)
-			if len(parks) != 1 || parks[0].Text != row.park {
-				t.Fatalf("open questions = %+v, want one park question with text %q", entry.Open, row.park)
-			}
-			if row.turnEnded {
-				if len(entry.Tells) != 0 {
-					t.Errorf("tells = %+v, want none: a park that ends a turn adds none", entry.Tells)
-				}
-				if entry.Latest.Seq != 1 || entry.Latest.State != "free" || entry.Latest.Told {
-					t.Errorf("latest turn = %+v, want the free turn that parked it, untold", entry.Latest)
-				}
-			} else if len(entry.Tells) != 1 || entry.Tells[0].Text != row.park || entry.Tells[0].Question == nil ||
-				entry.Tells[0].Question.Seq != parks[0].Seq {
-				t.Errorf("tells = %+v, want one untold tell %q that carries the park question", entry.Tells, row.park)
-			}
-
-			history, err := s.EpicHistory(ctx, claimEpic)
-			if err != nil {
-				t.Fatalf("EpicHistory: %v", err)
-			}
-			for _, trigger := range history.Triggers {
-				if strings.HasPrefix(trigger.ID, parkTriggerPrefix) {
-					t.Errorf("trigger %s = %+v, want no planner park trigger", trigger.ID, trigger)
-				}
-			}
-		})
+	history, err := s.EpicHistory(ctx, claimEpic)
+	if err != nil {
+		t.Fatalf("EpicHistory: %v", err)
+	}
+	for _, trigger := range history.Triggers {
+		if strings.HasPrefix(trigger.ID, parkTriggerPrefix) {
+			t.Errorf("trigger %s = %+v, want no planner park trigger", trigger.ID, trigger)
+		}
 	}
 }
