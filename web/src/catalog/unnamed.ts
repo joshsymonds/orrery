@@ -135,6 +135,14 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // Usage panel is open. Round 6 draws no usage readout, and TitleRow stands nearest, for the title row it sits in.
   "usage-readout": { replacement: "TitleRow", epic: "F3" },
 
+  // Pins draws a sheet's pins, each a numbered balloon on its region, its look the standing it has at the moment (round 11,
+  // INTERACTIONS 14.5). Round 6 draws an epic's pin over a task's record, and EpicPin stands nearest.
+  pins: { replacement: "EpicPin", epic: "F4" },
+  // TitleBlock draws the title block under a sheet: each pin's words and its line, then what won't be built and what two parts
+  // changed (round 11, INTERACTIONS 14.5). Round 6 draws a contract's requirements with their states, and RequirementTable stands
+  // nearest.
+  "title-block": { replacement: "RequirementTable", epic: "F4" },
+
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 
   // HappeningList draws the history of the holder epic, and an empty history.
