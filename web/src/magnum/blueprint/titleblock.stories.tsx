@@ -39,6 +39,7 @@ export const TitleBlock: Stories = {
     const machine = regionOf(sheet, "machine", {
       kind: "unchecked",
       why: "the machine’s meters. The phone keeps them hidden, as today.",
+      check: "unchecked: nothing captures a phone screen yet",
     });
     return <TitleBlockOf record={round9} sheet={sheet} regions={[machine]} moment={phone} />;
   },

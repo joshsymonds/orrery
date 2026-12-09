@@ -309,6 +309,7 @@ test("MagnumSheetPins: the title block says what won't be built, and what two pa
   const machine = drawnRegion(phone, "machine", {
     kind: "unchecked",
     why: "the machine’s meters. The phone keeps them hidden, as today.",
+    check: "unchecked: nothing captures a phone screen yet",
   });
   let unchecked = "";
   await inDom(<TitleBlock record={round9} sheet={phone} regions={[machine]} moment={BP_PHONE} />, (c) => {
