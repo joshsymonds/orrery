@@ -13,21 +13,23 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
-// gitEnv is the environment the repositories' git runs with. It fixes the commit identity and hides the machine's git
-// configuration, so no machine decides what a test commits.
-var gitEnv = []string{
-	"GIT_AUTHOR_NAME=orrery",
-	"GIT_AUTHOR_EMAIL=orrery@example.invalid",
-	"GIT_COMMITTER_NAME=orrery",
-	"GIT_COMMITTER_EMAIL=orrery@example.invalid",
-	"GIT_CONFIG_GLOBAL=/dev/null",
-	"GIT_CONFIG_NOSYSTEM=1",
+// gitEnv returns the environment the repositories' git runs with. It fixes the commit identity and hides the machine's
+// git configuration, so no machine decides what a test commits.
+func gitEnv() []string {
+	return []string{
+		"GIT_AUTHOR_NAME=orrery",
+		"GIT_AUTHOR_EMAIL=orrery@example.invalid",
+		"GIT_COMMITTER_NAME=orrery",
+		"GIT_COMMITTER_EMAIL=orrery@example.invalid",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_NOSYSTEM=1",
+	}
 }
 
 // gitRun runs git -C repo args... on host and returns its stdout with surrounding space trimmed.
 func gitRun(t *testing.T, host hostexec.Host, repo string, args ...string) string {
 	t.Helper()
-	out, err := host.Git(context.Background(), hostexec.GitCall{Dir: repo, Args: args, Env: gitEnv})
+	out, err := host.Git(context.Background(), hostexec.GitCall{Dir: repo, Args: args, Env: gitEnv()})
 	if err != nil {
 		t.Fatalf("git %s: %v", strings.Join(args, " "), err)
 	}
@@ -91,11 +93,13 @@ func TestProjectGatesAtBaseResolvesWhenWorkingTreeIsOnABranchWithoutIt(t *testin
 		change func(t *testing.T, repo string)
 	}{
 		{"the branch removes the project file", func(t *testing.T, repo string) {
+			t.Helper()
 			if err := os.Remove(projectPath(repo)); err != nil {
 				t.Fatal(err)
 			}
 		}},
 		{"the branch removes the gate", func(t *testing.T, repo string) {
+			t.Helper()
 			writeFile(t, projectPath(repo), file(table("gates.other", `argv = ["/opt/tools/other"]`, `limit = 5`)))
 		}},
 	} {
@@ -126,9 +130,11 @@ func TestProjectGatesAtBaseIgnoresAnEditedWorkingFile(t *testing.T) {
 		edit func(t *testing.T, repo string)
 	}{
 		{"the edit changes the argv", func(t *testing.T, repo string) {
+			t.Helper()
 			writeFile(t, projectPath(repo), cadenceProject(`["/opt/tools/cadence", "--edited"]`, "5"))
 		}},
 		{"the edit drops the gate", func(t *testing.T, repo string) {
+			t.Helper()
 			writeFile(t, projectPath(repo), file(table("gates.other", `argv = ["/opt/tools/other"]`, `limit = 5`)))
 		}},
 	} {
