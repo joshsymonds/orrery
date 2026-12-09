@@ -96,3 +96,37 @@ func TestEpicsChangedListenersStopEndsOne(t *testing.T) {
 		t.Errorf("listener calls after one listener's stop = %q, want %q", got, want)
 	}
 }
+
+// TestEpicsChangedListenersUnsetChangesNothing: a store with no listener added still commits a write that moves an
+// epic, and the epic's revision moves by one. A store whose only listener was added and then stopped does the same,
+// and the stopped listener is not called.
+func TestEpicsChangedListenersUnsetChangesNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openSyncStore(t)
+	createRevisionEpics(t, s, "repo/a")
+	start := epicRevision(t, s, "repo/a")
+	if err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return park(ctx, queries, "repo/a", "no listener")
+	}); err != nil {
+		t.Fatalf("write with no listener: %v", err)
+	}
+	if got := epicRevision(t, s, "repo/a"); got != start+1 {
+		t.Errorf("revision after a write with no listener = %d, want %d", got, start+1)
+	}
+
+	log := &told{}
+	stop := s.ListenEpicsChanged(log.listener("stopped"))
+	stop()
+	if err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return park(ctx, queries, "repo/a", "after the stop")
+	}); err != nil {
+		t.Fatalf("write after the only listener's stop: %v", err)
+	}
+	if got := epicRevision(t, s, "repo/a"); got != start+2 {
+		t.Errorf("revision after a write once the only listener is stopped = %d, want %d", got, start+2)
+	}
+	if got := log.take(); len(got) != 0 {
+		t.Errorf("stopped listener calls = %q, want none", got)
+	}
+}
