@@ -1,6 +1,6 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
 // and the dispatch of each subcommand. It handles serve, node, desk, mcp, tool, epic, contract, run, gate, evidence,
-// hold, step, holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
+// hold, holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
 // act on the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and
 // send run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's,
 // not the owner's: it runs internal/releasestep, which carries out a release step of a kind under a holder.
@@ -169,11 +169,6 @@ subcommands:
   gate [--gates FILE] NAME                      run a named gate under a grant from orreryd
   hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
                                                 orreryd, or free it with --off
-  step resume ID                                resume a step a usage limit holds, through orreryd
-  step status ID                                print a step as one line of JSON, through orreryd
-  step check ID CHECK [--round N] [--lines N] [--before N] [--match TEXT]
-                                                print one check of a step and a slice of its output, 40 lines
-                                                from its end by default, through orreryd
   evidence run EPIC ITEM REVISION PHASE         run an item's evidence at a revision for one phase, red or green
   evidence list EPIC                            list an epic's evidence runs and the artifacts each kept
   evidence get RUN [NAME]                       write an artifact's bytes to stdout, or the run's log without NAME
@@ -369,7 +364,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", runsName, toolName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
-		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
+		return runOwnerAction(ctx, opts, name, args, stderr, getenv)
 	case "holder", releasestep.Command:
 		return orrerydCommand(ctx, name, args, stdout, stderr, getenv)
 	case "session":
@@ -428,9 +423,10 @@ func dispatchLocal(
 // to the command, where it may be text or part of an argv it runs, and commands that parse flags return flag.ErrHelp
 // for one among them. hook reads none, since a hook prints nothing, and tool answers its own help flags, since its
 // --help lists the tools and its NAME --help describes one. A removed form reads none either, since it is refused with
-// any argument, a help flag included.
+// any argument, a help flag included. step is no longer a subcommand, so a help flag after it is one of the arguments
+// it refuses.
 func asksHelp(rest []string) bool {
-	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName || isRemovedForm(rest[0]) {
+	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName || isRemovedForm(rest[0]) || rest[0] == stepName {
 		return false
 	}
 	return isHelpFlag(rest[1]) || len(rest) > 2 && takesVerb(rest[0]) && isHelpFlag(rest[2])
@@ -449,7 +445,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", "session", routesName, stepName, "evidence", runsName, "debug", "blueprint":
+	case "epic", "contract", "session", routesName, "evidence", runsName, "debug", "blueprint":
 		return true
 	}
 	return false
@@ -481,12 +477,12 @@ func dispatchTmux(ctx context.Context, opts globals, name string, args []string,
 	}
 }
 
-// runOwnerAction runs `orrery hold` or `orrery step`, the owner's commands that orreryd answers over the session socket.
-// Both retry a call orreryd answers Unavailable. Only step writes to stdout.
-func runOwnerAction(ctx context.Context, opts globals, name string, args []string, stdout, stderr io.Writer,
+// runOwnerAction runs `orrery hold`, the owner's command that orreryd answers over the session socket, and refuses
+// `orrery step`: step is no longer a command, and its forms are the step tools, which `orrery tool` runs.
+func runOwnerAction(ctx context.Context, opts globals, name string, args []string, stderr io.Writer,
 	getenv func(string) string) error {
 	if name == stepName {
-		return runStep(ctx, opts, args, stdout, stderr, getenv)
+		return toolUsagef("step is no longer a subcommand; its tools are step_status, step_check and step_resume")
 	}
 	return runHold(ctx, opts, args, stderr, getenv)
 }
