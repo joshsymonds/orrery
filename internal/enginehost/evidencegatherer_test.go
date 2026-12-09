@@ -20,11 +20,12 @@ import (
 // gathererTestEpic is the epic the gatherer tests gather for.
 const gathererTestEpic = "gatherer-epic"
 
-// gathererTestRoles is a role file with an evidence table and a planner table.
-var gathererTestRoles = []roles.Role{gathererTestRole("evidence"), gathererTestRole("planner")}
+// gathererTestRoles names the roles of a role file with an evidence table and a planner table, separated by spaces.
+const gathererTestRoles = "evidence planner"
 
-// gathererTestPlannerRoles is a role file with no evidence table, so the evidence role falls back to the planner's.
-var gathererTestPlannerRoles = []roles.Role{gathererTestRole("planner")}
+// gathererTestPlannerRoles names the roles of a role file with no evidence table, so the evidence role falls back to the
+// planner's.
+const gathererTestPlannerRoles = "planner"
 
 // gathererTestRole returns the role name, as a role file's table for it writes it: claude's harness and no other field.
 func gathererTestRole(name string) roles.Role {
@@ -72,10 +73,16 @@ func (s *gathererTestSteps) subscriptions() int {
 	return s.subs
 }
 
-// gathererTestGetenv writes rs as the role file of a fresh XDG_CONFIG_HOME, and returns the getenv that names it.
-func gathererTestGetenv(t *testing.T, rs []roles.Role) func(string) string {
+// gathererTestGetenv writes a role file of the roles named by names, separated by spaces, in a fresh XDG_CONFIG_HOME, and
+// returns the getenv that names it.
+func gathererTestGetenv(t *testing.T, names string) func(string) string {
 	t.Helper()
 	home := t.TempDir()
+	fields := strings.Fields(names)
+	rs := make([]roles.Role, 0, len(fields))
+	for _, name := range fields {
+		rs = append(rs, gathererTestRole(name))
+	}
 	rolestest.Write(t, home, rs...)
 	return func(key string) string {
 		if key == "XDG_CONFIG_HOME" {
@@ -86,13 +93,13 @@ func gathererTestGetenv(t *testing.T, rs []roles.Role) func(string) string {
 }
 
 // gathererTestRunner returns a Gatherers of a test over st and steps, delivering through deliveries and reading the
-// roles of rs. Close ends it at cleanup, so it is registered after st's own cleanup.
+// roles named by names. Close ends it at cleanup, so it is registered after st's own cleanup.
 func gathererTestRunner(
-	t *testing.T, st GathererStore, steps EvidenceSteps, deliveries *captureTestDeliveries, rs []roles.Role,
+	t *testing.T, st GathererStore, steps EvidenceSteps, deliveries *captureTestDeliveries, names string,
 ) *Gatherers {
 	t.Helper()
 	g := NewGatherers(GatherersConfig{
-		Store: st, Steps: steps, Deliver: deliveries.deliver, Getenv: gathererTestGetenv(t, rs),
+		Store: st, Steps: steps, Deliver: deliveries.deliver, Getenv: gathererTestGetenv(t, names),
 	})
 	t.Cleanup(g.Close)
 	return g
@@ -133,16 +140,16 @@ func gathererTestAddBrief(t *testing.T, st *store.Store, id, commit string, argv
 	}
 }
 
-// gathererTestStarted wakes the epic over a store with one waiting brief, under a role file of rs, and returns the
-// first gatherer step it starts, once that step is recorded and watched.
-func gathererTestStarted(t *testing.T, rs []roles.Role) StepStart {
+// gathererTestStarted wakes the epic over a store with one waiting brief, under a role file of the roles named by names,
+// and returns the first gatherer step it starts, once that step is recorded and watched.
+func gathererTestStarted(t *testing.T, names string) StepStart {
 	t.Helper()
 	repo, base := captureTestRepo(t)
 	st := epicTestStore(t)
 	gathererTestEpicIn(t, st, repo, base)
 	gathererTestAddBrief(t, st, "brief-1", base, []string{"/bin/sh", "-c", "cat marker"})
 	steps := &gathererTestSteps{}
-	g := gathererTestRunner(t, st, steps, &captureTestDeliveries{}, rs)
+	g := gathererTestRunner(t, st, steps, &captureTestDeliveries{}, names)
 	g.Wake(t.Context(), gathererTestEpic)
 	waittest.UntilIdle(t, g.idle, "the gatherer's step starts", func() bool { return len(steps.startedSteps()) == 1 })
 	waittest.UntilIdle(t, g.idle, "the gatherer watches its step", func() bool { return steps.subscriptions() == 1 })

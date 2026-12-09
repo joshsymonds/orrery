@@ -31,7 +31,7 @@ func stepRoleCallersWardenAgent(t *testing.T, rs ...roles.Role) string {
 // when the role file has that role's table, and not under the planner's, which the file also holds.
 func TestStepRoleGathererStartsUnderItsRoleName(t *testing.T) {
 	t.Parallel()
-	start := gathererTestStarted(t, []roles.Role{gathererTestRole("evidence"), gathererTestRole("planner")})
+	start := gathererTestStarted(t, "evidence planner")
 	if start.Agent != "evidence" {
 		t.Fatalf("gatherer step agent = %q, want the evidence role's name evidence", start.Agent)
 	}
@@ -42,25 +42,25 @@ func TestStepRoleGathererStartsUnderItsRoleName(t *testing.T) {
 func TestStepRoleGathererFallsBackToPlannerOnlyWhenTableAbsent(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		rs   []roles.Role
-		want string
+		name  string
+		names string
+		want  string
 	}{
 		{
-			name: "table absent",
-			rs:   []roles.Role{gathererTestRole("planner")},
-			want: "planner",
+			name:  "table absent",
+			names: "planner",
+			want:  "planner",
 		},
 		{
-			name: "table present",
-			rs:   []roles.Role{gathererTestRole("evidence"), gathererTestRole("planner")},
-			want: "evidence",
+			name:  "table present",
+			names: "evidence planner",
+			want:  "evidence",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := gathererTestStarted(t, tt.rs).Agent; got != tt.want {
+			if got := gathererTestStarted(t, tt.names).Agent; got != tt.want {
 				t.Fatalf("gatherer step agent = %q, want %q", got, tt.want)
 			}
 		})
