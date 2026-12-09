@@ -30,6 +30,18 @@ const shell: RunningThing = {
   starter: "this conversation's turn",
 };
 
+const bash: RunningThing = {
+  key: "running:call:toolu-bash",
+  type: "call",
+  who: "Bash",
+  what: "go test ./internal/rota -count=1",
+  brief: "go test ./internal/rota -count=1",
+  started: now - 125,
+  doing: "",
+  starter: "this conversation's turn",
+  mono: true,
+};
+
 const scout: RunningThing = {
   key: "running:st1",
   type: "step",
@@ -45,4 +57,5 @@ export const RunningCard: Stories = {
   agent: () => <Card thing={agent} now={now} />,
   shell: () => <Card thing={shell} now={now} />,
   step: () => <Card thing={scout} now={now} />,
+  call: () => <Card thing={bash} now={now} />,
 };
