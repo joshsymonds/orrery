@@ -47,8 +47,8 @@ type epicFieldError struct {
 func (e *epicFieldError) Error() string { return e.field + ": " + e.reason }
 
 // checkEpic returns the first refusal of contract with its seed decisions, checked in the order E1-D5 lists them, or nil
-// when they pass. It runs git in the contract's repository on host, reads the project file for the repository through
-// getenv, and does not check the database.
+// when they pass. It runs git in the contract's repository on host, reads the project file its base commit holds
+// through git, reads the pool file through getenv, and does not check the database.
 func checkEpic(
 	ctx context.Context,
 	host hostexec.Host,
@@ -62,13 +62,17 @@ func checkEpic(
 	if err := checkEpicBase(ctx, host, contract); err != nil {
 		return err
 	}
-	if err := checkEpicGateDefs(ctx, host, contract, getenv); err != nil {
+	base, err := stepGitResolve(ctx, host, contract.GetRepository(), contract.GetBase())
+	if err != nil {
+		return &epicFieldError{field: "base", reason: "not a commit in the repository"}
+	}
+	if err = checkEpicGateDefs(ctx, host, contract, base, getenv); err != nil {
 		return err
 	}
-	if err := checkEpicSections(contract); err != nil {
+	if err = checkEpicSections(contract); err != nil {
 		return err
 	}
-	if err := checkEpicDecisions(decisions); err != nil {
+	if err = checkEpicDecisions(decisions); err != nil {
 		return err
 	}
 	return checkContractLint(contract)
@@ -84,7 +88,7 @@ func checkContractBody(
 	if err := checkEpicHead(ctx, host, contract); err != nil {
 		return err
 	}
-	if err := checkEpicGateDefs(ctx, host, contract, getenv); err != nil {
+	if err := checkEpicGateDefs(ctx, host, contract, "", getenv); err != nil {
 		return err
 	}
 	if err := checkEpicSections(contract); err != nil {
@@ -98,15 +102,15 @@ func checkContractBody(
 }
 
 // checkEpicGateDefs refuses the contract's gates, then the done gates that name them and a contract that sets review
-// gates. Its done gates resolve on host.
+// gates. Its done gates resolve on host: from the project file base holds, or from the working tree when base is empty.
 func checkEpicGateDefs(
-	ctx context.Context, host hostexec.Host, contract *v1.EpicContract, getenv func(string) string,
+	ctx context.Context, host hostexec.Host, contract *v1.EpicContract, base string, getenv func(string) string,
 ) error {
 	defined, err := checkEpicGates(contract.GetGates())
 	if err != nil {
 		return err
 	}
-	return checkEpicGateRefs(ctx, host, contract, defined, getenv)
+	return checkEpicGateRefs(ctx, host, contract, defined, base, getenv)
 }
 
 // checkEpicBase refuses a base that is blank or names no commit of the contract's repository on host. A base the
@@ -171,16 +175,21 @@ func epicGateNeeds(needs []*v1.EpicGateNeed) []gates.Need {
 
 // checkEpicGateRefs refuses the first done gate that does not resolve to a command gate, then a contract that sets
 // review gates: the reviewers it declares fill the per-task review list. A done gate's name resolves from the
-// contract's gates, else from the repository's project file.
+// contract's gates, else from the project file base holds, read through git. An empty base, which a contract being
+// proposed or revised has, resolves it from the repository's project file as the working tree stands.
 func checkEpicGateRefs(
 	ctx context.Context,
 	host hostexec.Host,
 	contract *v1.EpicContract,
 	defined []gates.Gate,
+	base string,
 	getenv func(string) string,
 ) error {
 	resolve := func(name string) (gates.Resolved, error) {
-		return gates.ResolveDefined(ctx, host, name, defined, contract.GetRepository(), getenv)
+		if base == "" {
+			return gates.ResolveDefined(ctx, host, name, defined, contract.GetRepository(), getenv)
+		}
+		return gates.ResolveAtBase(ctx, host, name, defined, contract.GetRepository(), base)
 	}
 	for i, name := range contract.GetDoneGates() {
 		resolved, err := resolve(name)

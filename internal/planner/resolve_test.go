@@ -33,6 +33,7 @@ func scratchEpic(t *testing.T, epicGates ...store.EpicGate) (store.EpicRow, []st
 		t.Fatalf("git init %s: %v: %s", repo, gitErr, out)
 	}
 	epic := store.EpicRow{ID: "orrery-1234567/demo", Repository: repo, Gates: epicGates}
+	epic.Base = commitScratch(t, repo, "")
 	return epic, []string{"HOME=" + home}
 }
 
@@ -65,6 +66,35 @@ func writeScratchFile(t *testing.T, path, content string) {
 	}
 }
 
+// commitScratch commits the repository at repo as its base commit, with the project file project as its
+// .orrery/project.toml when project is not empty, and returns the commit. An epic's project file is read at its
+// base, so a test that needs a gate from the project file commits it here.
+func commitScratch(t *testing.T, repo, project string) string {
+	t.Helper()
+	if project != "" {
+		writeScratchFile(t, filepath.Join(repo, ".orrery", "project.toml"), project)
+	}
+	scratchGit(t, repo, "add", "-A")
+	scratchGit(t, repo, "commit", "-q", "--allow-empty", "-m", "base")
+	return scratchGit(t, repo, "rev-parse", "HEAD")
+}
+
+// scratchGit runs git in repo with a fixed commit identity and returns its trimmed output, failing the test on error.
+func scratchGit(t *testing.T, repo string, args ...string) string {
+	t.Helper()
+	full := append([]string{
+		"-c", "user.name=orrery",
+		"-c", "user.email=orrery@example.invalid",
+		"-c", "commit.gpgsign=false",
+		"-C", repo,
+	}, args...)
+	out, err := exec.Command("git", full...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 func TestResolverGateResolvesEpicGate(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t, commandGate("check"))
@@ -76,7 +106,7 @@ func TestResolverGateResolvesEpicGate(t *testing.T) {
 func TestResolverGateResolvesGateOnlyProjectFileDefines(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
-	writeScratchFile(t, filepath.Join(epic.Repository, ".orrery", "project.toml"), projectLint)
+	epic.Base = commitScratch(t, epic.Repository, projectLint)
 	if err := NewResolver(environ, "", nil).Gate(context.Background(), epic, "lint"); err != nil {
 		t.Fatalf("Gate(lint) = %v, want nil", err)
 	}

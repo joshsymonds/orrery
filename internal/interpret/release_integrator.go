@@ -1024,7 +1024,7 @@ func ReadoptCheck(
 			return nil, fmt.Errorf("host of epic %s: %w", row.Epic, err)
 		}
 		facts := integratorFacts{
-			gates:   resolveGatesOn(ctx, host, nil, flow.Epic, getenv),
+			gates:   resolveGatesOn(ctx, host, nil, flow.Epic),
 			earlier: earlierReviews(flow, flow.Runs[i], result),
 		}
 		return integratorCheck(ctx, host, releaseMerge(flow.Epic.Repository, row.Workspace, result), facts)

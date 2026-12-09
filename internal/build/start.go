@@ -109,7 +109,7 @@ func (r *Runner) implementerStart(
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
-	gate, err := ResolveGate(ctx, host, epic, task.Gate, r.getenv)
+	gate, err := ResolveGate(ctx, host, epic, task.Gate)
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
