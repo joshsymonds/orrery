@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # role-parity-test.sh runs scripts/role-parity.sh against fixtures built in a temp dir: a deployed roles.toml, agent files,
-# a role-definitions.toml, a store read through SQLite, a git checkout whose HEAD is the released commit, and stub
-# commands for `orrery roles` and journalctl. It prints PASS or FAIL for each case and exits 1 when any case fails.
+# a role-definitions.toml, a store built from internal/store/schema.sql and read through SQLite, a git checkout whose HEAD
+# is the released commit, and stub commands for `orrery roles` and journalctl. It prints PASS or FAIL for each case and
+# exits 1 when any case fails.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -168,49 +169,72 @@ EOF
 # The same output with the planner's model changed, so the role no longer matches its agent file.
 sed 's/"model":"opus"/"model":"sonnet"/; s/^  model: opus$/  model: sonnet/' "$fix/roles-match.txt" > "$fix/roles-model.txt"
 
-# The store, read as orreryd's store is, with the tables the script reads. Epic e2 is released and e3 is closed, so their
-# judges are not in flight. Step s2 is a live inline reviewer defined by its own agents JSON. Step s5 failed with a reason
-# that names its role, and s6 failed with one that does not.
-cat > "$fix/store.sql" <<'EOF'
-CREATE TABLE epics (id TEXT PRIMARY KEY, phase TEXT NOT NULL);
-CREATE TABLE epic_requirements (epic TEXT NOT NULL, position INTEGER NOT NULL, id TEXT NOT NULL,
-    evidence TEXT NOT NULL, PRIMARY KEY (epic, position));
-CREATE TABLE epic_tasks (epic TEXT NOT NULL, seq INTEGER NOT NULL, evidence TEXT NOT NULL,
-    PRIMARY KEY (epic, seq));
-CREATE TABLE epic_gates (epic TEXT NOT NULL, position INTEGER NOT NULL, name TEXT NOT NULL, agent TEXT NOT NULL,
-    PRIMARY KEY (epic, position));
-CREATE TABLE epic_reviewers (epic TEXT NOT NULL, position INTEGER NOT NULL, name TEXT NOT NULL, agent TEXT NOT NULL,
-    PRIMARY KEY (epic, position));
-CREATE TABLE steps (id TEXT PRIMARY KEY, agent TEXT NOT NULL, agents TEXT NOT NULL, started INTEGER NOT NULL,
-    end_value TEXT NOT NULL, reason TEXT NOT NULL);
-INSERT INTO epics VALUES ('e1', 'building'), ('e2', 'released'), ('e3', 'closed_shipped');
-INSERT INTO epic_requirements VALUES ('e1', 0, 'R1', '{"capture":[],"judge":"judge","conclusion":"it works"}');
-INSERT INTO epic_requirements VALUES ('e2', 0, 'R9', '{"judge":"ghost-released"}');
-INSERT INTO epic_requirements VALUES ('e3', 0, 'R8', '{"judge":"ghost-closed"}');
-INSERT INTO epic_tasks VALUES ('e1', 1, '{"judge":"reviewer","conclusion":"done"}');
-INSERT INTO epic_tasks VALUES ('e1', 2, '');
-INSERT INTO epic_gates VALUES ('e1', 0, 'judge-gate', 'judge');
-INSERT INTO epic_reviewers VALUES ('e1', 0, 'review', 'orrery-reviewer-review');
-INSERT INTO steps VALUES
-    ('s1', 'planner', '', 1699999000, 'done', ''),
-    ('s2', 'orrery-reviewer-review', '{"orrery-reviewer-review":{"description":"orrery reviewer review","prompt":"Review."}}', 1700001000, '', ''),
-    ('s3', 'planner', '', 1700001500, 'done', ''),
-    ('s4', 'planner', '', 1700001600, '', ''),
-    ('s5', 'judge', '', 1700001700, 'failed', 'judge: the return did not match its schema'),
-    ('s6', 'judge', '', 1700001800, 'gate_failed', 'the gate ran past its limit');
+# The store is built from the repository's own schema, internal/store/schema.sql, so the script's queries run against the
+# real tables. The rows below fill every NOT NULL column that has no default; a column left out makes the load fail.
+#   Epic e1 is building. Its Requirement R1 has prose evidence and the judge in its item; its task 1 has the judge in its
+#   evidence item; its task 2 has a version with a NULL evidence and then one whose evidence item names the judge.
+#   Epic e2 is released and e3 is closed, so their judges are not in flight.
+#   Step s2 is a live inline reviewer defined by its own agents JSON. Step s5 failed with a reason that names its role,
+#   and s6 failed with one that does not.
+schema=$here/../internal/store/schema.sql
+[ -f "$schema" ] || { echo "role-parity-test: no schema at $schema" >&2; exit 1; }
+cat > "$fix/store-rows.sql" <<'EOF'
+INSERT INTO epics (id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed)
+VALUES ('e1', 'orrery', 'Epic one', '', '', '', '', '', '[]', 'building', 1699990000, 1699990000),
+    ('e2', 'orrery', 'Epic two', '', '', '', '', '', '[]', 'released', 1699990000, 1700000500),
+    ('e3', 'orrery', 'Epic three', '', '', '', '', '', '[]', 'closed_shipped', 1699990000, 1700000500);
+INSERT INTO epic_requirements (epic, position, id, text, evidence, kind, item)
+VALUES ('e1', 1, 'R1', 'The parity lines hold.', 'Prose: the reader checks the lines by hand.', '',
+        '{"capture":[],"judge":"judge","conclusion":"it works"}'),
+    ('e2', 1, 'R9', 'Released.', 'Prose.', '', '{"judge":"ghost-released"}'),
+    ('e3', 1, 'R8', 'Closed.', 'Prose.', '', '{"judge":"ghost-closed"}');
+INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, evidence)
+VALUES ('e1', 1, 1, 'Task one', 'Deliver one.', '{"judge":"reviewer","conclusion":"done"}'),
+    ('e1', 2, 2, 'Task two', 'Deliver two.', ''),
+    ('e2', 1, 1, 'Task three', 'Deliver three.', '');
+INSERT INTO epic_task_versions (epic, task, version, source, reason, created, evidence)
+VALUES ('e1', 2, 1, 'planner', 'first plan', 1699990100, NULL),
+    ('e1', 2, 2, 'orchestrator', 'the judge is set', 1699990200, '{"judge":"reviewer","conclusion":"done"}'),
+    ('e2', 1, 1, 'planner', 'released plan', 1699990300, '{"judge":"ghost-released-version","conclusion":"done"}');
+INSERT INTO epic_gates (epic, position, name, argv, limit_seconds, needs, agent, must, must_not)
+VALUES ('e1', 1, 'judge-gate', '[]', 600, '[]', 'judge', '', '');
+INSERT INTO epic_reviewers (epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort,
+    limit_seconds, verify)
+VALUES ('e1', 1, 'review', 1, 'review', '', '', '', 'orrery-reviewer-review', '', '', '', 600, 0);
+INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, gate,
+    gate_limit, started, checks, result, status, end_value, reason, ended, agents)
+VALUES ('s1', 'planner', 'p', '', '', '', '', '', 1, '', '', 0, 1699999000, '[]', '', 'ended', 'done', '', 1699999100, ''),
+    ('s2', 'orrery-reviewer-review', 'p', '', '', '', '', '', 1, '', '', 0, 1700001000, '[]', '', 'running', '', '', 0,
+        '{"orrery-reviewer-review":{"description":"orrery reviewer review","prompt":"Review."}}'),
+    ('s3', 'planner', 'p', '', '', '', '', '', 1, '', '', 0, 1700001500, '[]', '', 'ended', 'done', '', 1700001600, ''),
+    ('s4', 'planner', 'p', '', '', '', '', '', 1, '', '', 0, 1700001600, '[]', '', 'running', '', '', 0, ''),
+    ('s5', 'judge', 'p', '', '', '', '', '', 1, '', '', 0, 1700001700, '[]', '', 'ended', 'failed',
+        'judge: the return did not match its schema', 1700001750, ''),
+    ('s6', 'judge', 'p', '', '', '', '', '', 1, '', '', 0, 1700001800, '[]', '', 'ended', 'gate_failed',
+        'the gate ran past its limit', 1700001850, '');
 EOF
-printf '%s\n' "INSERT INTO epic_gates VALUES ('e1', 1, 'ghost-gate', 'ghost');" > "$fix/ghost.sql"
+cat > "$fix/ghost-rows.sql" <<'EOF'
+INSERT INTO epic_gates (epic, position, name, argv, limit_seconds, needs, agent, must, must_not)
+VALUES ('e1', 2, 'ghost-gate', '[]', 600, '[]', 'ghost', '', '');
+EOF
 
+# make_store DB ROWS... builds DB from the schema and then the row files, and fails the case run when any of them does not
+# load.
 make_store() {
+    local db=$1
+    shift
+    cat "$schema" "$@" > "$fix/fixture.sql"
     "$python" -c 'import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
 db.executescript(open(sys.argv[2]).read())
 db.commit()
-db.close()' "$1" "$2"
+db.close()' "$db" "$fix/fixture.sql" || {
+        echo "role-parity-test: cannot build the fixture store $db from $schema" >&2
+        exit 1
+    }
 }
-make_store "$fix/store.db" "$fix/store.sql"
-cat "$fix/store.sql" "$fix/ghost.sql" > "$fix/store-ghost.sql"
-make_store "$fix/store-ghost.db" "$fix/store-ghost.sql"
+make_store "$fix/store.db" "$fix/store-rows.sql"
+make_store "$fix/store-ghost.db" "$fix/store-rows.sql" "$fix/ghost-rows.sql"
 
 # The stub orrery prints the role-file output named by ROLE_OUT, after checking the arguments the script gives it.
 mkdir -p "$fix/bin"
@@ -305,6 +329,7 @@ expect "match: each name in flight resolves to its role" "$match_out" \
     all_lines "$match_out" \
     "in flight: judge of requirement R1 of epic e1 names judge; resolves to role judge" \
     "in flight: judge of task 1 of epic e1 names reviewer; resolves to role reviewer" \
+    "in flight: judge of task 2 version 2 of epic e1 names reviewer; resolves to role reviewer" \
     "in flight: agent gate judge-gate of epic e1 names judge; resolves to role judge" \
     "in flight: agent reviewer review of epic e1 names orrery-reviewer-review; resolves to role orrery-reviewer-review (inline reviewer)" \
     "in flight: live step s2 names orrery-reviewer-review; resolves to role orrery-reviewer-review (inline reviewer)" \

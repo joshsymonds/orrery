@@ -8,8 +8,10 @@
 # For each key of roles.toml it prints one line per field, model, effort, prompt and tools, that says `same`, or the two
 # values that differ. Tools are the same when the role has no allow list and its deny list equals the agent file's
 # disallowedTools. It then prints a line that director is defined with nothing set, and each name in flight with the
-# role it resolves to. A name in flight is the evidence judge of a Requirement or a task, the agent of an agent gate or
-# an agent reviewer, when the epic that names it is not released, done or closed, and the agent of each live step. A name
+# role it resolves to. A name in flight is the judge of a Requirement's evidence item (epic_requirements.item), the judge
+# of a task's evidence item or of a task version's (epic_tasks.evidence, epic_task_versions.evidence), the agent of an
+# agent gate or an agent reviewer, when the epic that names it is not released, done or closed, and the agent of each
+# live step. A name
 # resolves when the role file defines it, or when it is an orrery-reviewer-* name that a steps row's agents defines.
 # Any difference or unresolved name is printed and the script exits 1.
 #
@@ -308,13 +310,13 @@ def open_store(path):
     return conn
 
 
-def judge_of(evidence, label):
-    if not evidence:
+def judge_of(item_json, label):
+    if not item_json:
         return ""
     try:
-        item = json.loads(evidence)
+        item = json.loads(item_json)
     except ValueError as err:
-        flag(f"evidence of {label} is not JSON: {err}")
+        flag(f"evidence item of {label} is not JSON: {err}")
         return ""
     if not isinstance(item, dict):
         return ""
@@ -327,11 +329,11 @@ def judge_of(evidence, label):
 
 def in_flight_owners(conn):
     owners = []
-    for epic, rid, evidence in conn.execute(
-        "SELECT r.epic, r.id, r.evidence FROM epic_requirements r JOIN epics e ON e.id = r.epic "
+    for epic, rid, item in conn.execute(
+        "SELECT r.epic, r.id, r.item FROM epic_requirements r JOIN epics e ON e.id = r.epic "
         f"WHERE {OPEN_PHASE} ORDER BY r.epic, r.position"
     ):
-        judge = judge_of(evidence, f"requirement {rid} of epic {epic}")
+        judge = judge_of(item, f"requirement {rid} of epic {epic}")
         if judge:
             owners.append((f"judge of requirement {rid} of epic {epic}", judge))
     for epic, seq, evidence in conn.execute(
@@ -341,6 +343,13 @@ def in_flight_owners(conn):
         judge = judge_of(evidence, f"task {seq} of epic {epic}")
         if judge:
             owners.append((f"judge of task {seq} of epic {epic}", judge))
+    for epic, seq, version, evidence in conn.execute(
+        "SELECT v.epic, v.task, v.version, v.evidence FROM epic_task_versions v JOIN epics e ON e.id = v.epic "
+        f"WHERE {OPEN_PHASE} AND v.evidence IS NOT NULL ORDER BY v.epic, v.task, v.version"
+    ):
+        judge = judge_of(evidence, f"task {seq} version {version} of epic {epic}")
+        if judge:
+            owners.append((f"judge of task {seq} version {version} of epic {epic}", judge))
     for epic, name, agent in conn.execute(
         "SELECT g.epic, g.name, g.agent FROM epic_gates g JOIN epics e ON e.id = g.epic "
         f"WHERE {OPEN_PHASE} AND g.agent <> '' ORDER BY g.epic, g.position"
