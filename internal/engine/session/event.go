@@ -80,7 +80,8 @@ const (
 // Block is one finished content block. Role is the side that wrote it, "assistant" or "user". A tool
 // call carries its ToolUseID, Name and Input; a tool result carries its ToolUseID, Content and IsError,
 // and the lines it added and removed when it is the only result of a successful file edit. A thinking
-// block carries its text and never its signature.
+// block carries its text and never its signature. APIError is the API error the block's message carries, such as
+// "invalid_request" on a refused prompt, and is empty when the message carries none.
 type Block struct {
 	Kind            BlockKind
 	Role            string
@@ -94,6 +95,7 @@ type Block struct {
 	IsError         bool
 	Added           int64
 	Removed         int64
+	APIError        string
 }
 
 func (Block) isEvent() {}
