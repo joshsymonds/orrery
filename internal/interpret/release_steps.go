@@ -345,6 +345,7 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act A
 		ID: id, Agent: agent, Prompt: releaseStepPrompt(step, start, epic.ReleaseThen), Schema: releaseStepSchema,
 		Workspace: wt, Revision: start, Unowned: true, DoneValue: releaseDone, Epic: epic.ID,
 		Task: releaseStepTask(act, position, id), Purpose: fmt.Sprintf("Release step %d: %s.", position, step.Step),
+		Role: "release-step",
 	})
 	if err == nil {
 		return nil
@@ -756,7 +757,7 @@ func (r *Runner) startJudge(ctx context.Context, epic store.EpicRow, act Action,
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
 		ID: id, Agent: agent, Prompt: releaseJudgePrompt(epic.ReleaseThen, epic.ReleaseSteps, flow.Releases),
 		Schema: releaseJudgeSchema, Workspace: epic.Repository, Revision: candidate, ReadOnly: true, Epic: epic.ID,
-		Purpose: fmt.Sprintf("Judge %s's release.", build.Slug(epic.ID)),
+		Purpose: fmt.Sprintf("Judge %s's release.", build.Slug(epic.ID)), Role: "release-judge",
 	})
 	if err == nil {
 		return nil
