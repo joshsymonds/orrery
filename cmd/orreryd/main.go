@@ -791,7 +791,7 @@ func buildClientInbox(
 // sessions have started, or once the
 // store has opened when there are no sessions. With --metrics-listen, the ready time is recorded just before READY=1.
 // With a flight recorder, a start to READY over its threshold writes a start trace once READY=1 is sent. A start watch,
-// armed on entry, writes the goroutine stacks once when READY has not been signalled by the threshold, and READY or
+// armed on entry, writes the goroutine stacks once when READY has not been signaled by the threshold, and READY or
 // serve's return ends it. Once the store
 // is open, serve renames each row that names the machine's host name as the controller's one name, and names each row
 // that reads no host as

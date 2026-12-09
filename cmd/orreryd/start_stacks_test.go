@@ -98,7 +98,7 @@ func startStacksFiles(t *testing.T, dir string) []string {
 }
 
 // TestStartStacksAtThresholdWritesOnceWhenNotReady checks that a start whose watch timer fires, with the fake clock
-// past flightThreshold and READY not yet signalled, writes its goroutine stacks to exactly one start stacks file in
+// past flightThreshold and READY not yet signaled, writes its goroutine stacks to exactly one start stacks file in
 // the traces directory. The watch logs the file's path, and the stacks name the wait the start is held in. The start
 // is held in its reconcile, which moves the clock past the threshold, so the timer fires before READY, and the test
 // sends the start on only after the write.
@@ -160,7 +160,7 @@ func TestStartStacksAtThresholdWritesOnceWhenNotReady(t *testing.T) {
 	}
 }
 
-// TestStartStacksAtThresholdNoneWhenReadyFirst checks that a start whose READY is signalled before its watch timer
+// TestStartStacksAtThresholdNoneWhenReadyFirst checks that a start whose READY is signaled before its watch timer
 // fires writes no stacks. The test reads READY=1 from the notify socket first, then fires the timer with the fake clock
 // past flightThreshold, and the traces directory must hold no start stacks file and the log no stacks line.
 func TestStartStacksAtThresholdNoneWhenReadyFirst(t *testing.T) {
