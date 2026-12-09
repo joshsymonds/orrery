@@ -144,12 +144,12 @@ func endWith(t *testing.T, rig noExitRig, live *liveSession, err error, stderr s
 }
 
 // waitEnded waits until the store has applied the exit of chosenID, and fails unless the exit put the row in state with
-// reason. Every exit writes the removal of the row's unfinished prompts, so the batch that holds the exit is the one
+// reason. Every exit writes the removal of the row's unstarted prompts, so the batch that holds the exit is the one
 // that holds that removal.
 func waitEnded(t *testing.T, rig noExitRig, state, reason string) {
 	t.Helper()
 	batch := waitApplied(t, rig.applier, "the exit of "+chosenID, func(op store.EngineOp) bool {
-		_, ok := op.(store.EnginePromptsDiscard)
+		_, ok := op.(store.EngineUnstartedDiscard)
 		return ok
 	})
 	var got store.EngineChanges

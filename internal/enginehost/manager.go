@@ -118,9 +118,10 @@ type NoticeSink interface {
 
 // Store reads the engine rows Reconcile settles, the ids of the sessions holding unfinished text that Reconcile clears, the
 // ids of the quiet sessions that Reconcile holds (see readQuiet), the rows Say resumes, checks and Seen marks, the prompts
-// a re-adopted holder has not written and how many prompts were written that no later turn end answers, the step rows
-// Continue respawns from, the failure markers Say checks, the prompt Withdraw names, by its prompt id, for its write id and
-// text, and the prompts OwnerInterrupt reads for the texts of the write ids Claude cancelled. *store.Store satisfies it.
+// a re-adopted holder has not written and how many prompts were written that no later turn end answers, the owner messages
+// a launch of a session carries (OwedPrompts), the step rows Continue respawns from, the failure markers Say checks, the prompt
+// Withdraw names, by its prompt id, for its write id and text, and the prompts OwnerInterrupt reads for the texts of the write
+// ids Claude cancelled. *store.Store satisfies it.
 type Store interface {
 	EngineSessions(ctx context.Context) ([]store.EngineRow, error)
 	EngineTextSessions(ctx context.Context) (map[string]bool, error)
@@ -128,6 +129,7 @@ type Store interface {
 	EngineSession(ctx context.Context, id string) (store.EngineRow, error)
 	HolderPrompts(ctx context.Context, id string) ([]store.HolderPrompt, error)
 	HolderPromptsUnanswered(ctx context.Context, id string) (int, error)
+	OwedPrompts(ctx context.Context, id string) ([]store.OwedPrompt, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	EnginePromptSent(ctx context.Context, sessionID, promptID string) (bool, error)
 	EnginePromptFailure(ctx context.Context, sessionID, promptID string) (string, bool, error)
@@ -2004,6 +2006,11 @@ func (m *Manager) hostOf(row store.EngineRow) (placedHost, error) {
 // sessions on is refused before anything starts, and so is left as it is. A host that reads unreachable does not refuse
 // the resume: its spawn's host work waits in the host's inbox until the host answers. A failed directory check or spawn
 // records the row failed.
+//
+// The owner messages the session is owed are read before the launch is recorded, and the launch carries them (see
+// store.EngineLaunch). Once the process is registered live, each is written to it in order (see sendUnwritten), so they
+// come before the prompt the caller sends once resume returns. A carry write that fails ends the process and records the
+// row failed, as a failed spawn does; the messages stay owed.
 func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession, error) {
 	if err := m.checkOpen(); err != nil {
 		return nil, err
@@ -2015,11 +2022,30 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	if err := checkAbsDir(row.Dir); err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
 	}
-	live, err := m.spawnLive(ctx, row.ID, row.Dir, spawnSpec{claudeSession: row.ClaudeSession, host: place.host})
+	owed, err := m.store.OwedPrompts(ctx, row.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read owed prompts of session %s: %w", row.ID, err)
+	}
+	carried := carriedPrompts(owed)
+	live, err := m.spawnLive(ctx, row.ID, row.Dir,
+		spawnSpec{claudeSession: row.ClaudeSession, host: place.host, carried: carried})
 	if err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
 	}
+	if err = m.sendUnwritten(live, carried); err != nil {
+		return nil, errors.Join(err, m.abandon(ctx, live, err))
+	}
 	return live, nil
+}
+
+// carriedPrompts returns owed, the owner messages a session is owed, as the prompts a launch carries: their write ids and
+// texts, in their order.
+func carriedPrompts(owed []store.OwedPrompt) []store.HolderPrompt {
+	prompts := make([]store.HolderPrompt, 0, len(owed))
+	for _, message := range owed {
+		prompts = append(prompts, store.HolderPrompt{WriteID: message.WriteID, Text: message.Text})
+	}
+	return prompts
 }
 
 // engineRow returns the engine row with id. It returns an error wrapping ErrNoSession when no engine row has that id.
@@ -2241,11 +2267,14 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 	return nil
 }
 
-// sendUnwritten sends each of prompts to live's session, in order: the prompts its holder has not written (see sealPrompts). A prompt
-// the holder applied is never sent again, since the holder forgets a write once it is settled, so it would apply it twice. Each send
-// marks the turn running.
+// sendUnwritten sends each of prompts to live's session, in order. It is the one send path of the prompts a process is written
+// that were stored before it: the prompts a re-adopted holder has not written (see sealPrompts), and the owner messages a launch
+// carries (see resume). A prompt the holder applied is never sent again, since the holder forgets a write once it is settled, so
+// it would apply it twice. Each send is expected by the session, so it counts unanswered until a turn end answers it, and marks
+// the turn running.
 func (m *Manager) sendUnwritten(live *liveSession, prompts []store.HolderPrompt) error {
 	for _, prompt := range prompts {
+		live.sess.ExpectPrompt(prompt.WriteID)
 		m.setTurning(live, true)
 		if err := live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
 			return fmt.Errorf("send prompt of session %s: %w", live.id, err)
@@ -2723,7 +2752,8 @@ func newWriteID() (string, error) {
 
 // spawnSpec describes the process a spawn starts: the claude session it resumes, the model it runs, and for a step the
 // agent, the JSON object of inline agents and the schema it runs with, and the observer of its hand-offs. step marks a
-// step session. host is the host the process starts on.
+// step session. host is the host the process starts on. carried is the owner messages the process is owed, which the launch
+// records by write id (see resume); a spawn that carries none has none.
 type spawnSpec struct {
 	claudeSession string
 	model         string
@@ -2733,14 +2763,19 @@ type spawnSpec struct {
 	step          bool
 	observer      StepObserver
 	host          holderhost.Host
+	carried       []store.HolderPrompt
 }
 
 // spawn starts the session process for id in dir as sp describes, ctx bounding its launch. The prompt is not sent here.
-// The launch of id is committed before the holder starts, so a commit that fails fails the spawn too. The host sp names
-// starts the process (see holderhost.Local.Launch), which resolves claude and builds the process's settings, so settings
-// that cannot be read fail the spawn before claude runs.
+// The launch of id, which records the write ids sp carries, is committed before the holder starts, so a commit that fails
+// fails the spawn too. The host sp names starts the process (see holderhost.Local.Launch), which resolves claude and builds
+// the process's settings, so settings that cannot be read fail the spawn before claude runs.
 func (m *Manager) spawn(ctx context.Context, id, dir string, sp spawnSpec) (*session.Session, error) {
-	if err := m.writer.Commit(ctx, id, store.EngineLaunch{ID: id}); err != nil {
+	carried := make([]string, 0, len(sp.carried))
+	for _, prompt := range sp.carried {
+		carried = append(carried, prompt.WriteID)
+	}
+	if err := m.writer.Commit(ctx, id, store.EngineLaunch{ID: id, Carried: carried}); err != nil {
 		return nil, fmt.Errorf("launch session %s: %w", id, err)
 	}
 	sess, err := sp.host.Launch(ctx, holderhost.Spec{
