@@ -168,7 +168,10 @@ func TestAgentFolderUnknownHostWalksTheFiles(t *testing.T) {
 				got := agents.Resolve(t.Context(), tc.agent, where)
 
 				if errText(got) != errText(walked) {
-					t.Errorf("Resolve(%s) through the host = %q, want the walk's %q", tc.agent, errText(got), errText(walked))
+					t.Errorf(
+						"Resolve(%s) through the host = %q, want the walk's %q",
+						tc.agent, errText(got), errText(walked),
+					)
 				}
 				switch {
 				case tc.resolves && got != nil:
@@ -176,7 +179,11 @@ func TestAgentFolderUnknownHostWalksTheFiles(t *testing.T) {
 				case tc.unresolved && !errors.Is(got, agents.ErrUnresolved):
 					t.Errorf("Resolve(%s) through the host = %v, want an error wrapping ErrUnresolved", tc.agent, got)
 				case !tc.resolves && !tc.unresolved && (got == nil || !strings.Contains(got.Error(), "installed_plugins.json")):
-					t.Errorf("Resolve(%s) through the host = %v, want the error naming the unparsable plugin list", tc.agent, got)
+					t.Errorf(
+						"Resolve(%s) through the host = %v, want the error naming the unparsable plugin list",
+						tc.agent,
+						got,
+					)
 				}
 				kinds := keeper.askedKinds()
 				if len(kinds) < 2 || kinds[0] != agentFolderKind || !slices.Contains(kinds[1:], fileKind) {
@@ -192,29 +199,30 @@ func TestAgentFolderUnknownHostWalksTheFiles(t *testing.T) {
 func TestAgentFolderUnknownHostOtherFailureIsReturned(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name   string
-		ctx    func(t *testing.T) context.Context
-		reply  func(ctx context.Context, work *fleetv1.Work) (*fleetv1.Result, error)
-		detail string
-		cause  error
+		name string
+		// canceled is whether Resolve's ctx has ended before the call.
+		canceled bool
+		reply    func(ctx context.Context, work *fleetv1.Work) (*fleetv1.Result, error)
+		detail   string
+		cause    error
 	}{
 		{
-			name:   "refused",
-			reply:  answerWith(&fleetv1.Result{ResultCode: fleetv1.ResultCode_RESULT_CODE_REFUSED, Detail: "refused by the host"}),
+			name: "refused",
+			reply: answerWith(
+				&fleetv1.Result{ResultCode: fleetv1.ResultCode_RESULT_CODE_REFUSED, Detail: "refused by the host"},
+			),
 			detail: "refused by the host",
 		},
 		{
-			name:   "failed",
-			reply:  answerWith(&fleetv1.Result{ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED, Detail: "failed on the host"}),
+			name: "failed",
+			reply: answerWith(
+				&fleetv1.Result{ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED, Detail: "failed on the host"},
+			),
 			detail: "failed on the host",
 		},
 		{
-			name: "call ends with its context",
-			ctx: func(t *testing.T) context.Context {
-				ctx, cancel := context.WithCancel(t.Context())
-				cancel()
-				return ctx
-			},
+			name:     "call ends with its context",
+			canceled: true,
 			reply: func(ctx context.Context, _ *fleetv1.Work) (*fleetv1.Result, error) {
 				return nil, ctx.Err()
 			},
@@ -226,9 +234,10 @@ func TestAgentFolderUnknownHostOtherFailureIsReturned(t *testing.T) {
 			t.Parallel()
 			root := writeFolderTree(t, folderTree(`{"version":2,"plugins":{}}`))
 			host, keeper := agentFolderHost(tc.reply)
-			ctx := t.Context()
-			if tc.ctx != nil {
-				ctx = tc.ctx(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
 			}
 			err := agents.Resolve(ctx, "target", agents.Where{
 				Dir:   filepath.Join(root, "home", "proj"),

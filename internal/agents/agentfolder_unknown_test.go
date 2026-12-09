@@ -37,8 +37,18 @@ func TestAgentFolderUnknownHostWalksTheFiles(t *testing.T) {
 	}{
 		{name: "defined name", files: withPlugins(`{"version":2,"plugins":{}}`), agent: "target", resolves: true},
 		{name: "undefined name", files: withPlugins(`{"version":2,"plugins":{}}`), agent: "nobody"},
-		{name: "defined name past an unparsable plugin list", files: withPlugins("{not json"), agent: "target", resolves: true},
-		{name: "undefined name past an unparsable plugin list", files: withPlugins("{not json"), agent: "nobody", unparsing: true},
+		{
+			name:     "defined name past an unparsable plugin list",
+			files:    withPlugins("{not json"),
+			agent:    "target",
+			resolves: true,
+		},
+		{
+			name:      "undefined name past an unparsable plugin list",
+			files:     withPlugins("{not json"),
+			agent:     "nobody",
+			unparsing: true,
+		},
 	}
 	unknown := fmt.Errorf("fleethost: agent folder: %w", hostexec.ErrCallUnknown)
 	for _, tc := range cases {
@@ -52,7 +62,12 @@ func TestAgentFolderUnknownHostWalksTheFiles(t *testing.T) {
 			got := Resolve(t.Context(), tc.agent, where)
 
 			if errText(got) != errText(walked) {
-				t.Errorf("Resolve(%s) through the files = %q, want the walk's %q", tc.agent, errText(got), errText(walked))
+				t.Errorf(
+					"Resolve(%s) through the files = %q, want the walk's %q",
+					tc.agent,
+					errText(got),
+					errText(walked),
+				)
 			}
 			switch {
 			case tc.resolves && got != nil:
