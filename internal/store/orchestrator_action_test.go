@@ -240,25 +240,25 @@ func TestOrchestratorActionRetryOnAnOwnerParkIsRefusedAndKeepsThePark(t *testing
 		refusal string
 	}{
 		{
-			name: "retry_epic on an epic parked as branch",
+			name: "retry_epic on an epic parked as handed_over",
 			epic: claimEpic,
 			setup: func(t *testing.T) *Store {
 				t.Helper()
+				ctx := context.Background()
 				s := openEpicStore(t)
 				createEpic(t, s, fullEpic(claimEpic))
-				if err := s.ParkEpic(context.Background(), claimEpic, ParkClassBranch, "credit ran out",
-					completedAt()); err != nil {
-					t.Fatalf("ParkEpic of %s: %v", claimEpic, err)
+				if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, "credit ran out", completedAt()); err != nil {
+					t.Fatalf("ParkEpic: %v", err)
 				}
 				return s
 			},
 			action:  EpicActionInput{Kind: ActionRetryEpic, Reason: "the credit is back"},
 			park:    "credit ran out",
 			summary: "retry epic",
-			refusal: "epic " + claimEpic + " holds a branch park, which its park question answers; the planner does not retry it: the answer retry to that question, the steerer's or the owner's, reruns it, and an action that does not retry the park, such as send_back, fail_task or amend_evidence, is carried out",
+			refusal: "epic " + claimEpic + " holds a handed_over park, which its park question answers; the planner does not retry it: the answer retry to that question, the steerer's or the owner's, reruns it, and an action that does not retry the park, such as send_back, fail_task or amend_evidence, is carried out",
 		},
 		{
-			name: "retry_node on a node of an epic parked as branch",
+			name: "retry_node on a node of an epic parked as handed_over",
 			epic: integrateEpic,
 			setup: func(t *testing.T) *Store {
 				t.Helper()
@@ -267,7 +267,7 @@ func TestOrchestratorActionRetryOnAnOwnerParkIsRefusedAndKeepsThePark(t *testing
 				startIntegrateRuns(t, s,
 					NodeRun{Path: retryLatestBatch, ID: "id-s2", Node: "integrate", Kind: "integrate", Attempt: 1})
 				if err := s.ParkNode(ctx, integrateEpic, retryLatestBatch, 1, nodeFailedOutcome, "lint failed",
-					ParkClassBranch, "integrate is red", integrateParkedAt()); err != nil {
+					ParkClassHandedOver, "integrate is red", integrateParkedAt()); err != nil {
 					t.Fatalf("ParkNode: %v", err)
 				}
 				return s
@@ -277,7 +277,7 @@ func TestOrchestratorActionRetryOnAnOwnerParkIsRefusedAndKeepsThePark(t *testing
 			},
 			park:    "integrate is red",
 			summary: "retry node integrate",
-			refusal: "epic " + integrateEpic + " holds a branch park, which its park question answers; the planner does not retry it: the answer retry to that question, the steerer's or the owner's, reruns it, and an action that does not retry the park, such as send_back, fail_task or amend_evidence, is carried out",
+			refusal: "epic " + integrateEpic + " holds a handed_over park, which its park question answers; the planner does not retry it: the answer retry to that question, the steerer's or the owner's, reruns it, and an action that does not retry the park, such as send_back, fail_task or amend_evidence, is carried out",
 		},
 	}
 	for _, c := range cases {
@@ -294,9 +294,9 @@ func TestOrchestratorActionRetryOnAnOwnerParkIsRefusedAndKeepsThePark(t *testing
 			requireRefusedAction(t, s, action, c.summary, c.refusal)
 
 			row := closeRow(t, s, c.epic)
-			if row.Parked != c.park || row.ParkClass != ParkClassBranch {
+			if row.Parked != c.park || row.ParkClass != ParkClassHandedOver {
 				t.Errorf("park of epic %s = %q %q, want %q %q",
-					c.epic, row.ParkClass, row.Parked, ParkClassBranch, c.park)
+					c.epic, row.ParkClass, row.Parked, ParkClassHandedOver, c.park)
 			}
 			open, err := s.OpenQuestions(ctx, c.epic)
 			if err != nil {

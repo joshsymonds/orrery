@@ -325,7 +325,7 @@ func TestRetryEpicWithoutParkedLoopGrantsNothing(t *testing.T) {
 	if err := s.StartNodes(ctx, loopEpic, []store.NodeRun{loop}, nil, nodeStartedAt()); err != nil {
 		t.Fatalf("StartNodes: %v", err)
 	}
-	if err := s.ParkEpic(ctx, loopEpic, store.ParkClassBranch, "credit ran out", loopParkedAt()); err != nil {
+	if err := s.ParkEpic(ctx, loopEpic, store.ParkClassHandedOver, "credit ran out", loopParkedAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 
