@@ -104,12 +104,7 @@ func TestAttentionBlockParkOpensOnItsParkQuestion(t *testing.T) {
 	ctx := context.Background()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
-	turn := claimAttentionTurn(t, s)
-	if err := s.FreeTurn(ctx, runnerEpicID, turn, store.TurnFree{
-		Reason: "credit ran out", Park: "credit ran out",
-	}, claimedAt()); err != nil {
-		t.Fatalf("FreeTurn: %v", err)
-	}
+	parkRunnerAsQuestion(t, s, "credit ran out")
 	router := &fakeAttentionRouter{}
 
 	attentionOver(s, router).pass(ctx)

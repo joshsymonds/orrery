@@ -357,16 +357,15 @@ func TestAttentionEscalate_EscalationMarkIsWrittenWithItsNoticeRow(t *testing.T)
 // escalation line, and opens on the park question.
 func TestAttentionEscalate_HeardParkNotNotifiedUntilEscalated(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
 	steerRunner(t, s, "working")
 	turn := claimAttentionTurn(t, s)
-	if err := s.FreeTurn(ctx, runnerEpicID, turn, store.TurnFree{
-		Reason: "credit ran out", Park: "credit ran out",
-	}, claimedAt()); err != nil {
+	free := store.TurnFree{Reason: "credit ran out"}
+	if err := s.FreeTurn(t.Context(), runnerEpicID, turn, free, claimedAt()); err != nil {
 		t.Fatalf("FreeTurn: %v", err)
 	}
+	parkRunnerAsQuestion(t, s, "credit ran out")
 
 	if router := attendRunner(s); len(router.notices) != 0 {
 		t.Fatalf("notices for a park on a heard epic = %d, want none before its steerer escalates it",
@@ -396,15 +395,9 @@ func TestAttentionEscalate_HeardParkNotNotifiedUntilEscalated(t *testing.T) {
 // notice routes, with the park's body.
 func TestAttentionEscalate_UnheardParkNotifies(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
-	turn := claimAttentionTurn(t, s)
-	if err := s.FreeTurn(ctx, runnerEpicID, turn, store.TurnFree{
-		Reason: "credit ran out", Park: "credit ran out",
-	}, claimedAt()); err != nil {
-		t.Fatalf("FreeTurn: %v", err)
-	}
+	parkRunnerAsQuestion(t, s, "credit ran out")
 
 	router := attendRunner(s)
 	if len(router.notices) != 1 {
