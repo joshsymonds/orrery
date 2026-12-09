@@ -87,6 +87,7 @@ func (t *StepGateTriage) TriageStepGate(
 	id, err := t.steps.Start(ctx, enginehost.StepStart{
 		Agent: agent, Prompt: triagePrompt(facts), Schema: TriageSchema, Workspace: epic.Repository,
 		Revision: failure.Commit, ReadOnly: true, Epic: epic.ID, Task: failure.Task,
+		Role:    "gate-triage",
 		Purpose: fmt.Sprintf("Triage the failed gate %s of step %s.", failure.Gate, failure.Step),
 		ReturnCheck: func(value json.RawMessage) []string {
 			return kinds.TriageFailures(check, value)

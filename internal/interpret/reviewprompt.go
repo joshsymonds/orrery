@@ -94,6 +94,7 @@ func closureStart(
 		ReturnCheck: closureCheck,
 		DoneValue:   "done",
 		Epic:        epic.ID,
+		Role:        "closure-verifier",
 		Purpose:     fmt.Sprintf("Check finding %s is closed.", finding.ID),
 	}
 }

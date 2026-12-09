@@ -114,6 +114,7 @@ func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action
 	start := enginehost.StepStart{
 		ID: act.IDs[0], Agent: agent, Prompt: triagePrompt(facts), Schema: TriageSchema, Workspace: epic.Repository,
 		Revision: check.Revision, ReadOnly: true, Epic: epic.ID, Task: act.Path,
+		Role:    "triage",
 		Purpose: fmt.Sprintf("Triage the failed %s of %s.", facts.what(), build.Slug(epic.ID)),
 		ReturnCheck: func(value json.RawMessage) []string {
 			return kinds.TriageFailures(check, value)
