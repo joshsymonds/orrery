@@ -90,18 +90,36 @@ type fakeProcess struct {
 	reapOnce sync.Once
 	exitErr  error
 	stderr   string
+
+	// stdinWritten holds one signal for each write to stdin not yet taken, so a wait on stdin wakes on a write.
+	stdinWritten chan struct{}
 }
 
 func newFakeProcess() *fakeProcess {
 	return &fakeProcess{
-		stdin:  newStream(),
-		stdout: newStream(),
-		done:   make(chan struct{}),
-		reaped: make(chan struct{}),
+		stdin:        newStream(),
+		stdinWritten: make(chan struct{}, 1),
+		stdout:       newStream(),
+		done:         make(chan struct{}),
+		reaped:       make(chan struct{}),
 	}
 }
 
-func (p *fakeProcess) Stdin() io.WriteCloser { return p.stdin }
+// fakeStdin is the process's stdin. Each write to it sends on the process's stdinWritten channel without blocking.
+type fakeStdin struct{ process *fakeProcess }
+
+func (w fakeStdin) Write(p []byte) (int, error) {
+	n, err := w.process.stdin.Write(p)
+	select {
+	case w.process.stdinWritten <- struct{}{}:
+	default:
+	}
+	return n, err
+}
+
+func (w fakeStdin) Close() error { return w.process.stdin.Close() }
+
+func (p *fakeProcess) Stdin() io.WriteCloser { return fakeStdin{process: p} }
 
 func (p *fakeProcess) Stdout() io.ReadCloser { return p.stdout }
 
