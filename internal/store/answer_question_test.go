@@ -428,7 +428,9 @@ func TestRetryNodeClosesTheParkQuestionAsRetry(t *testing.T) {
 		t.Fatalf("StartNodes: %v", err)
 	}
 	const reason = "workflow node check failed: boom"
-	if err := s.ParkNode(ctx, id, "check", 1, "failed", "boom", ParkClassHandedOver, reason, completedAt()); err != nil {
+	if err := s.ParkNode(
+		ctx, id, "check", 1, "failed", "boom", ParkClassHandedOver, reason, completedAt(),
+	); err != nil {
 		t.Fatalf("ParkNode: %v", err)
 	}
 
