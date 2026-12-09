@@ -11,6 +11,17 @@
 [migrations]
 goose = "internal/store/migrations"
 
+# The test report each gate writes: check runs `just check`, whose cover writes it, and check_changed runs
+# `just check-changed`. Each is a go test -json stream, which the engine reads after the gate and records against its
+# run.
+[reports.check]
+format = "go-test-json"
+path = "test-artifacts/check.json"
+
+[reports.check_changed]
+format = "go-test-json"
+path = "test-artifacts/check-changed.json"
+
 [release]
 then = "origin main and a tag that contains the released commit name it, nix-config pins that tag or a newer one, and orreryd and orrery-serve run it."
 
