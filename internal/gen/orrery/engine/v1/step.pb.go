@@ -497,9 +497,15 @@ type Step struct {
 	// The orrery name of the host the step lives on.
 	Host string `protobuf:"bytes,30,opt,name=host,proto3" json:"host,omitempty"`
 	// What the step is for, as stored at its start; empty when none is stored.
-	Purpose       string `protobuf:"bytes,31,opt,name=purpose,proto3" json:"purpose,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Purpose string `protobuf:"bytes,31,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	// The stable name of the role the builder that wrote the step's prompt had. Empty for a step started from a session.
+	Role string `protobuf:"bytes,32,opt,name=role,proto3" json:"role,omitempty"`
+	// The bytes of the prompt Claude was sent.
+	PromptBytes int64 `protobuf:"varint,33,opt,name=prompt_bytes,json=promptBytes,proto3" json:"prompt_bytes,omitempty"`
+	// The largest sections of the prompt by bytes, as the step recorded them. Empty when the prompt has none.
+	PromptSections []*StepPromptSection `protobuf:"bytes,34,rep,name=prompt_sections,json=promptSections,proto3" json:"prompt_sections,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Step) Reset() {
@@ -735,6 +741,82 @@ func (x *Step) GetPurpose() string {
 	return ""
 }
 
+func (x *Step) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *Step) GetPromptBytes() int64 {
+	if x != nil {
+		return x.PromptBytes
+	}
+	return 0
+}
+
+func (x *Step) GetPromptSections() []*StepPromptSection {
+	if x != nil {
+		return x.PromptSections
+	}
+	return nil
+}
+
+// StepPromptSection is one section of a step's prompt and the bytes it takes up.
+type StepPromptSection struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The section's name: its top-level heading, or the label of its list.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The bytes the section takes up in the prompt.
+	Bytes         int64 `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StepPromptSection) Reset() {
+	*x = StepPromptSection{}
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StepPromptSection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StepPromptSection) ProtoMessage() {}
+
+func (x *StepPromptSection) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StepPromptSection.ProtoReflect.Descriptor instead.
+func (*StepPromptSection) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *StepPromptSection) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *StepPromptSection) GetBytes() int64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
 // ReadStepResultRequest asks for part of a step's result.
 type ReadStepResultRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -756,7 +838,7 @@ type ReadStepResultRequest struct {
 
 func (x *ReadStepResultRequest) Reset() {
 	*x = ReadStepResultRequest{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[7]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -768,7 +850,7 @@ func (x *ReadStepResultRequest) String() string {
 func (*ReadStepResultRequest) ProtoMessage() {}
 
 func (x *ReadStepResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[7]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -781,7 +863,7 @@ func (x *ReadStepResultRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadStepResultRequest.ProtoReflect.Descriptor instead.
 func (*ReadStepResultRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{7}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ReadStepResultRequest) GetId() string {
@@ -842,7 +924,7 @@ type ReadStepResultResponse struct {
 
 func (x *ReadStepResultResponse) Reset() {
 	*x = ReadStepResultResponse{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[8]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -854,7 +936,7 @@ func (x *ReadStepResultResponse) String() string {
 func (*ReadStepResultResponse) ProtoMessage() {}
 
 func (x *ReadStepResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[8]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -867,7 +949,7 @@ func (x *ReadStepResultResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadStepResultResponse.ProtoReflect.Descriptor instead.
 func (*ReadStepResultResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{8}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ReadStepResultResponse) GetOutline() []*StepResultField {
@@ -928,7 +1010,7 @@ type StepResultField struct {
 
 func (x *StepResultField) Reset() {
 	*x = StepResultField{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[9]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -940,7 +1022,7 @@ func (x *StepResultField) String() string {
 func (*StepResultField) ProtoMessage() {}
 
 func (x *StepResultField) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[9]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -953,7 +1035,7 @@ func (x *StepResultField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepResultField.ProtoReflect.Descriptor instead.
 func (*StepResultField) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{9}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *StepResultField) GetName() string {
@@ -1000,7 +1082,7 @@ type ReadStepCheckRequest struct {
 
 func (x *ReadStepCheckRequest) Reset() {
 	*x = ReadStepCheckRequest{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[10]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1012,7 +1094,7 @@ func (x *ReadStepCheckRequest) String() string {
 func (*ReadStepCheckRequest) ProtoMessage() {}
 
 func (x *ReadStepCheckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[10]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1025,7 +1107,7 @@ func (x *ReadStepCheckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadStepCheckRequest.ProtoReflect.Descriptor instead.
 func (*ReadStepCheckRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{10}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ReadStepCheckRequest) GetId() string {
@@ -1097,7 +1179,7 @@ type ReadStepCheckResponse struct {
 
 func (x *ReadStepCheckResponse) Reset() {
 	*x = ReadStepCheckResponse{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[11]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1109,7 +1191,7 @@ func (x *ReadStepCheckResponse) String() string {
 func (*ReadStepCheckResponse) ProtoMessage() {}
 
 func (x *ReadStepCheckResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[11]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1122,7 +1204,7 @@ func (x *ReadStepCheckResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadStepCheckResponse.ProtoReflect.Descriptor instead.
 func (*ReadStepCheckResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{11}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ReadStepCheckResponse) GetRound() uint32 {
@@ -1208,7 +1290,7 @@ type ListStepsRequest struct {
 
 func (x *ListStepsRequest) Reset() {
 	*x = ListStepsRequest{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[12]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1220,7 +1302,7 @@ func (x *ListStepsRequest) String() string {
 func (*ListStepsRequest) ProtoMessage() {}
 
 func (x *ListStepsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[12]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1233,7 +1315,7 @@ func (x *ListStepsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStepsRequest.ProtoReflect.Descriptor instead.
 func (*ListStepsRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{12}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListStepsRequest) GetEpic() string {
@@ -1278,7 +1360,7 @@ type ListStepsResponse struct {
 
 func (x *ListStepsResponse) Reset() {
 	*x = ListStepsResponse{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[13]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1290,7 +1372,7 @@ func (x *ListStepsResponse) String() string {
 func (*ListStepsResponse) ProtoMessage() {}
 
 func (x *ListStepsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[13]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1303,7 +1385,7 @@ func (x *ListStepsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStepsResponse.ProtoReflect.Descriptor instead.
 func (*ListStepsResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{13}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListStepsResponse) GetSteps() []*Step {
@@ -1331,7 +1413,7 @@ type HoldStepRequest struct {
 
 func (x *HoldStepRequest) Reset() {
 	*x = HoldStepRequest{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[14]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1343,7 +1425,7 @@ func (x *HoldStepRequest) String() string {
 func (*HoldStepRequest) ProtoMessage() {}
 
 func (x *HoldStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[14]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1356,7 +1438,7 @@ func (x *HoldStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HoldStepRequest.ProtoReflect.Descriptor instead.
 func (*HoldStepRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{14}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *HoldStepRequest) GetId() string {
@@ -1375,7 +1457,7 @@ type HoldStepResponse struct {
 
 func (x *HoldStepResponse) Reset() {
 	*x = HoldStepResponse{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[15]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1387,7 +1469,7 @@ func (x *HoldStepResponse) String() string {
 func (*HoldStepResponse) ProtoMessage() {}
 
 func (x *HoldStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[15]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1400,7 +1482,7 @@ func (x *HoldStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HoldStepResponse.ProtoReflect.Descriptor instead.
 func (*HoldStepResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{15}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{16}
 }
 
 // NudgeStepRequest asks for the owner's text to be sent to a step.
@@ -1416,7 +1498,7 @@ type NudgeStepRequest struct {
 
 func (x *NudgeStepRequest) Reset() {
 	*x = NudgeStepRequest{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[16]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1428,7 +1510,7 @@ func (x *NudgeStepRequest) String() string {
 func (*NudgeStepRequest) ProtoMessage() {}
 
 func (x *NudgeStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[16]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1441,7 +1523,7 @@ func (x *NudgeStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NudgeStepRequest.ProtoReflect.Descriptor instead.
 func (*NudgeStepRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{16}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *NudgeStepRequest) GetId() string {
@@ -1467,7 +1549,7 @@ type NudgeStepResponse struct {
 
 func (x *NudgeStepResponse) Reset() {
 	*x = NudgeStepResponse{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[17]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1479,7 +1561,7 @@ func (x *NudgeStepResponse) String() string {
 func (*NudgeStepResponse) ProtoMessage() {}
 
 func (x *NudgeStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[17]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1492,7 +1574,7 @@ func (x *NudgeStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NudgeStepResponse.ProtoReflect.Descriptor instead.
 func (*NudgeStepResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{17}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{18}
 }
 
 // ResumeStepRequest asks for a limited step to be resumed.
@@ -1506,7 +1588,7 @@ type ResumeStepRequest struct {
 
 func (x *ResumeStepRequest) Reset() {
 	*x = ResumeStepRequest{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[18]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1518,7 +1600,7 @@ func (x *ResumeStepRequest) String() string {
 func (*ResumeStepRequest) ProtoMessage() {}
 
 func (x *ResumeStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[18]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1531,7 +1613,7 @@ func (x *ResumeStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeStepRequest.ProtoReflect.Descriptor instead.
 func (*ResumeStepRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{18}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ResumeStepRequest) GetId() string {
@@ -1550,7 +1632,7 @@ type ResumeStepResponse struct {
 
 func (x *ResumeStepResponse) Reset() {
 	*x = ResumeStepResponse{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1562,7 +1644,7 @@ func (x *ResumeStepResponse) String() string {
 func (*ResumeStepResponse) ProtoMessage() {}
 
 func (x *ResumeStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1575,7 +1657,7 @@ func (x *ResumeStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeStepResponse.ProtoReflect.Descriptor instead.
 func (*ResumeStepResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{19}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{20}
 }
 
 // StepCheck is one check a step's return ran.
@@ -1602,7 +1684,7 @@ type StepCheck struct {
 
 func (x *StepCheck) Reset() {
 	*x = StepCheck{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[20]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1614,7 +1696,7 @@ func (x *StepCheck) String() string {
 func (*StepCheck) ProtoMessage() {}
 
 func (x *StepCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[20]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1627,7 +1709,7 @@ func (x *StepCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepCheck.ProtoReflect.Descriptor instead.
 func (*StepCheck) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{20}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StepCheck) GetRound() uint32 {
@@ -1696,7 +1778,7 @@ type StepVerdict struct {
 
 func (x *StepVerdict) Reset() {
 	*x = StepVerdict{}
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[21]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1708,7 +1790,7 @@ func (x *StepVerdict) String() string {
 func (*StepVerdict) ProtoMessage() {}
 
 func (x *StepVerdict) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_step_proto_msgTypes[21]
+	mi := &file_orrery_engine_v1_step_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1721,7 +1803,7 @@ func (x *StepVerdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepVerdict.ProtoReflect.Descriptor instead.
 func (*StepVerdict) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{21}
+	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *StepVerdict) GetRound() uint32 {
@@ -1787,7 +1869,7 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x11StepStatusRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"@\n" +
 	"\x12StepStatusResponse\x12*\n" +
-	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\xd7\x06\n" +
+	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\xdc\a\n" +
 	"\x04Step\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1c\n" +
@@ -1819,7 +1901,13 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x06caller\x18\x1a \x01(\tR\x06caller\x12\x18\n" +
 	"\asummary\x18\x1b \x01(\tR\asummary\x12\x12\n" +
 	"\x04host\x18\x1e \x01(\tR\x04host\x12\x18\n" +
-	"\apurpose\x18\x1f \x01(\tR\apurposeJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\fred_evidenceR\x0egreen_evidence\"\x7f\n" +
+	"\apurpose\x18\x1f \x01(\tR\apurpose\x12\x12\n" +
+	"\x04role\x18  \x01(\tR\x04role\x12!\n" +
+	"\fprompt_bytes\x18! \x01(\x03R\vpromptBytes\x12L\n" +
+	"\x0fprompt_sections\x18\" \x03(\v2#.orrery.engine.v1.StepPromptSectionR\x0epromptSectionsJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\fred_evidenceR\x0egreen_evidence\"=\n" +
+	"\x11StepPromptSection\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\"\x7f\n" +
 	"\x15ReadStepResultRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05field\x18\x02 \x01(\tR\x05field\x12\x12\n" +
@@ -1918,7 +2006,7 @@ func file_orrery_engine_v1_step_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_step_proto_rawDescData
 }
 
-var file_orrery_engine_v1_step_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_orrery_engine_v1_step_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_orrery_engine_v1_step_proto_goTypes = []any{
 	(*StartStepRequest)(nil),       // 0: orrery.engine.v1.StartStepRequest
 	(*StartStepResponse)(nil),      // 1: orrery.engine.v1.StartStepResponse
@@ -1927,53 +2015,55 @@ var file_orrery_engine_v1_step_proto_goTypes = []any{
 	(*StepStatusRequest)(nil),      // 4: orrery.engine.v1.StepStatusRequest
 	(*StepStatusResponse)(nil),     // 5: orrery.engine.v1.StepStatusResponse
 	(*Step)(nil),                   // 6: orrery.engine.v1.Step
-	(*ReadStepResultRequest)(nil),  // 7: orrery.engine.v1.ReadStepResultRequest
-	(*ReadStepResultResponse)(nil), // 8: orrery.engine.v1.ReadStepResultResponse
-	(*StepResultField)(nil),        // 9: orrery.engine.v1.StepResultField
-	(*ReadStepCheckRequest)(nil),   // 10: orrery.engine.v1.ReadStepCheckRequest
-	(*ReadStepCheckResponse)(nil),  // 11: orrery.engine.v1.ReadStepCheckResponse
-	(*ListStepsRequest)(nil),       // 12: orrery.engine.v1.ListStepsRequest
-	(*ListStepsResponse)(nil),      // 13: orrery.engine.v1.ListStepsResponse
-	(*HoldStepRequest)(nil),        // 14: orrery.engine.v1.HoldStepRequest
-	(*HoldStepResponse)(nil),       // 15: orrery.engine.v1.HoldStepResponse
-	(*NudgeStepRequest)(nil),       // 16: orrery.engine.v1.NudgeStepRequest
-	(*NudgeStepResponse)(nil),      // 17: orrery.engine.v1.NudgeStepResponse
-	(*ResumeStepRequest)(nil),      // 18: orrery.engine.v1.ResumeStepRequest
-	(*ResumeStepResponse)(nil),     // 19: orrery.engine.v1.ResumeStepResponse
-	(*StepCheck)(nil),              // 20: orrery.engine.v1.StepCheck
-	(*StepVerdict)(nil),            // 21: orrery.engine.v1.StepVerdict
-	nil,                            // 22: orrery.engine.v1.ListStepsResponse.EndedEntry
+	(*StepPromptSection)(nil),      // 7: orrery.engine.v1.StepPromptSection
+	(*ReadStepResultRequest)(nil),  // 8: orrery.engine.v1.ReadStepResultRequest
+	(*ReadStepResultResponse)(nil), // 9: orrery.engine.v1.ReadStepResultResponse
+	(*StepResultField)(nil),        // 10: orrery.engine.v1.StepResultField
+	(*ReadStepCheckRequest)(nil),   // 11: orrery.engine.v1.ReadStepCheckRequest
+	(*ReadStepCheckResponse)(nil),  // 12: orrery.engine.v1.ReadStepCheckResponse
+	(*ListStepsRequest)(nil),       // 13: orrery.engine.v1.ListStepsRequest
+	(*ListStepsResponse)(nil),      // 14: orrery.engine.v1.ListStepsResponse
+	(*HoldStepRequest)(nil),        // 15: orrery.engine.v1.HoldStepRequest
+	(*HoldStepResponse)(nil),       // 16: orrery.engine.v1.HoldStepResponse
+	(*NudgeStepRequest)(nil),       // 17: orrery.engine.v1.NudgeStepRequest
+	(*NudgeStepResponse)(nil),      // 18: orrery.engine.v1.NudgeStepResponse
+	(*ResumeStepRequest)(nil),      // 19: orrery.engine.v1.ResumeStepRequest
+	(*ResumeStepResponse)(nil),     // 20: orrery.engine.v1.ResumeStepResponse
+	(*StepCheck)(nil),              // 21: orrery.engine.v1.StepCheck
+	(*StepVerdict)(nil),            // 22: orrery.engine.v1.StepVerdict
+	nil,                            // 23: orrery.engine.v1.ListStepsResponse.EndedEntry
 }
 var file_orrery_engine_v1_step_proto_depIdxs = []int32{
 	6,  // 0: orrery.engine.v1.StepStatusResponse.step:type_name -> orrery.engine.v1.Step
-	20, // 1: orrery.engine.v1.Step.checks:type_name -> orrery.engine.v1.StepCheck
-	21, // 2: orrery.engine.v1.Step.verdicts:type_name -> orrery.engine.v1.StepVerdict
-	9,  // 3: orrery.engine.v1.ReadStepResultResponse.outline:type_name -> orrery.engine.v1.StepResultField
-	6,  // 4: orrery.engine.v1.ListStepsResponse.steps:type_name -> orrery.engine.v1.Step
-	22, // 5: orrery.engine.v1.ListStepsResponse.ended:type_name -> orrery.engine.v1.ListStepsResponse.EndedEntry
-	0,  // 6: orrery.engine.v1.Steps.StartStep:input_type -> orrery.engine.v1.StartStepRequest
-	2,  // 7: orrery.engine.v1.Steps.StopStep:input_type -> orrery.engine.v1.StopStepRequest
-	4,  // 8: orrery.engine.v1.Steps.StepStatus:input_type -> orrery.engine.v1.StepStatusRequest
-	7,  // 9: orrery.engine.v1.Steps.ReadStepResult:input_type -> orrery.engine.v1.ReadStepResultRequest
-	10, // 10: orrery.engine.v1.Steps.ReadStepCheck:input_type -> orrery.engine.v1.ReadStepCheckRequest
-	12, // 11: orrery.engine.v1.Steps.ListSteps:input_type -> orrery.engine.v1.ListStepsRequest
-	14, // 12: orrery.engine.v1.Steps.HoldStep:input_type -> orrery.engine.v1.HoldStepRequest
-	16, // 13: orrery.engine.v1.Steps.NudgeStep:input_type -> orrery.engine.v1.NudgeStepRequest
-	18, // 14: orrery.engine.v1.Steps.ResumeStep:input_type -> orrery.engine.v1.ResumeStepRequest
-	1,  // 15: orrery.engine.v1.Steps.StartStep:output_type -> orrery.engine.v1.StartStepResponse
-	3,  // 16: orrery.engine.v1.Steps.StopStep:output_type -> orrery.engine.v1.StopStepResponse
-	5,  // 17: orrery.engine.v1.Steps.StepStatus:output_type -> orrery.engine.v1.StepStatusResponse
-	8,  // 18: orrery.engine.v1.Steps.ReadStepResult:output_type -> orrery.engine.v1.ReadStepResultResponse
-	11, // 19: orrery.engine.v1.Steps.ReadStepCheck:output_type -> orrery.engine.v1.ReadStepCheckResponse
-	13, // 20: orrery.engine.v1.Steps.ListSteps:output_type -> orrery.engine.v1.ListStepsResponse
-	15, // 21: orrery.engine.v1.Steps.HoldStep:output_type -> orrery.engine.v1.HoldStepResponse
-	17, // 22: orrery.engine.v1.Steps.NudgeStep:output_type -> orrery.engine.v1.NudgeStepResponse
-	19, // 23: orrery.engine.v1.Steps.ResumeStep:output_type -> orrery.engine.v1.ResumeStepResponse
-	15, // [15:24] is the sub-list for method output_type
-	6,  // [6:15] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	21, // 1: orrery.engine.v1.Step.checks:type_name -> orrery.engine.v1.StepCheck
+	22, // 2: orrery.engine.v1.Step.verdicts:type_name -> orrery.engine.v1.StepVerdict
+	7,  // 3: orrery.engine.v1.Step.prompt_sections:type_name -> orrery.engine.v1.StepPromptSection
+	10, // 4: orrery.engine.v1.ReadStepResultResponse.outline:type_name -> orrery.engine.v1.StepResultField
+	6,  // 5: orrery.engine.v1.ListStepsResponse.steps:type_name -> orrery.engine.v1.Step
+	23, // 6: orrery.engine.v1.ListStepsResponse.ended:type_name -> orrery.engine.v1.ListStepsResponse.EndedEntry
+	0,  // 7: orrery.engine.v1.Steps.StartStep:input_type -> orrery.engine.v1.StartStepRequest
+	2,  // 8: orrery.engine.v1.Steps.StopStep:input_type -> orrery.engine.v1.StopStepRequest
+	4,  // 9: orrery.engine.v1.Steps.StepStatus:input_type -> orrery.engine.v1.StepStatusRequest
+	8,  // 10: orrery.engine.v1.Steps.ReadStepResult:input_type -> orrery.engine.v1.ReadStepResultRequest
+	11, // 11: orrery.engine.v1.Steps.ReadStepCheck:input_type -> orrery.engine.v1.ReadStepCheckRequest
+	13, // 12: orrery.engine.v1.Steps.ListSteps:input_type -> orrery.engine.v1.ListStepsRequest
+	15, // 13: orrery.engine.v1.Steps.HoldStep:input_type -> orrery.engine.v1.HoldStepRequest
+	17, // 14: orrery.engine.v1.Steps.NudgeStep:input_type -> orrery.engine.v1.NudgeStepRequest
+	19, // 15: orrery.engine.v1.Steps.ResumeStep:input_type -> orrery.engine.v1.ResumeStepRequest
+	1,  // 16: orrery.engine.v1.Steps.StartStep:output_type -> orrery.engine.v1.StartStepResponse
+	3,  // 17: orrery.engine.v1.Steps.StopStep:output_type -> orrery.engine.v1.StopStepResponse
+	5,  // 18: orrery.engine.v1.Steps.StepStatus:output_type -> orrery.engine.v1.StepStatusResponse
+	9,  // 19: orrery.engine.v1.Steps.ReadStepResult:output_type -> orrery.engine.v1.ReadStepResultResponse
+	12, // 20: orrery.engine.v1.Steps.ReadStepCheck:output_type -> orrery.engine.v1.ReadStepCheckResponse
+	14, // 21: orrery.engine.v1.Steps.ListSteps:output_type -> orrery.engine.v1.ListStepsResponse
+	16, // 22: orrery.engine.v1.Steps.HoldStep:output_type -> orrery.engine.v1.HoldStepResponse
+	18, // 23: orrery.engine.v1.Steps.NudgeStep:output_type -> orrery.engine.v1.NudgeStepResponse
+	20, // 24: orrery.engine.v1.Steps.ResumeStep:output_type -> orrery.engine.v1.ResumeStepResponse
+	16, // [16:25] is the sub-list for method output_type
+	7,  // [7:16] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_step_proto_init() }
@@ -1987,7 +2077,7 @@ func file_orrery_engine_v1_step_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_step_proto_rawDesc), len(file_orrery_engine_v1_step_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

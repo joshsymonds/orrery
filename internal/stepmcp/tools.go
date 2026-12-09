@@ -492,24 +492,28 @@ func resumeHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) Tool
 // reasonCap-1 runes and the ellipsis rune.
 const reasonCap = 200
 
-// stepJSON is a step as the tools report it: its state only, with no return, workspace, revision, read-only flag,
-// worktree or check output.
+// stepJSON is a step as the tools report it: its state and the size of its prompt, with no return, workspace, revision,
+// read-only flag, worktree or check output. The role, prompt bytes and prompt sections are omitted when the step has
+// none.
 type stepJSON struct {
-	ID          string      `json:"id"`
-	Agent       string      `json:"agent"`
-	End         string      `json:"end"`
-	Status      string      `json:"status"`
-	Stage       string      `json:"stage"`
-	Doing       string      `json:"doing"`
-	Epic        string      `json:"epic"`
-	Task        string      `json:"task"`
-	Started     int64       `json:"started"`
-	Ended       int64       `json:"ended"`
-	Limited     bool        `json:"limited"`
-	LimitKind   string      `json:"limitKind"`
-	LimitResets int64       `json:"limitResets"`
-	Reason      string      `json:"reason"`
-	Checks      []checkJSON `json:"checks"`
+	ID             string              `json:"id"`
+	Agent          string              `json:"agent"`
+	End            string              `json:"end"`
+	Status         string              `json:"status"`
+	Stage          string              `json:"stage"`
+	Doing          string              `json:"doing"`
+	Epic           string              `json:"epic"`
+	Task           string              `json:"task"`
+	Started        int64               `json:"started"`
+	Ended          int64               `json:"ended"`
+	Limited        bool                `json:"limited"`
+	LimitKind      string              `json:"limitKind"`
+	LimitResets    int64               `json:"limitResets"`
+	Reason         string              `json:"reason"`
+	Checks         []checkJSON         `json:"checks"`
+	Role           string              `json:"role,omitempty"`
+	PromptBytes    int64               `json:"promptBytes,omitempty"`
+	PromptSections []promptSectionJSON `json:"promptSections,omitempty"`
 }
 
 // checkJSON is one check of a step: its round, its name and whether it passed. A check's output is not reported.
@@ -517,6 +521,12 @@ type checkJSON struct {
 	Round uint32 `json:"round"`
 	Name  string `json:"name"`
 	OK    bool   `json:"ok"`
+}
+
+// promptSectionJSON is one largest section of a step's prompt: its name and the bytes it takes up.
+type promptSectionJSON struct {
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
 }
 
 // reasonLine returns the first line of reason, the text before its first newline, cut to reasonCap runes as stepJSON's
@@ -539,22 +549,29 @@ func stepFromProto(step *v1.Step) stepJSON {
 			OK:    check.GetOk(),
 		})
 	}
+	var sections []promptSectionJSON
+	for _, section := range step.GetPromptSections() {
+		sections = append(sections, promptSectionJSON{Name: section.GetName(), Bytes: section.GetBytes()})
+	}
 	return stepJSON{
-		ID:          step.GetId(),
-		Agent:       step.GetAgent(),
-		End:         step.GetEnd(),
-		Status:      step.GetStatus(),
-		Stage:       step.GetStage(),
-		Doing:       step.GetDoing(),
-		Epic:        step.GetEpic(),
-		Task:        step.GetTask(),
-		Started:     step.GetStarted(),
-		Ended:       step.GetEnded(),
-		Limited:     step.GetLimited(),
-		LimitKind:   step.GetLimitKind(),
-		LimitResets: step.GetLimitResets(),
-		Reason:      reasonLine(step.GetReason()),
-		Checks:      checks,
+		ID:             step.GetId(),
+		Agent:          step.GetAgent(),
+		End:            step.GetEnd(),
+		Status:         step.GetStatus(),
+		Stage:          step.GetStage(),
+		Doing:          step.GetDoing(),
+		Epic:           step.GetEpic(),
+		Task:           step.GetTask(),
+		Started:        step.GetStarted(),
+		Ended:          step.GetEnded(),
+		Limited:        step.GetLimited(),
+		LimitKind:      step.GetLimitKind(),
+		LimitResets:    step.GetLimitResets(),
+		Reason:         reasonLine(step.GetReason()),
+		Checks:         checks,
+		Role:           step.GetRole(),
+		PromptBytes:    step.GetPromptBytes(),
+		PromptSections: sections,
 	}
 }
 

@@ -301,14 +301,27 @@ func (s *stepService) ResumeStep(
 	return connect.NewResponse(&v1.ResumeStepResponse{}), nil
 }
 
-// stepMessage returns the Step message of row, with held as its held flag: the message of its listing, with its result.
+// stepMessage returns the Step message of row, with held as its held flag: the message of its listing, with its result,
+// the role its prompt was built for, the bytes of that prompt and its largest sections.
 func stepMessage(row store.StepRow, held bool) (*v1.Step, error) {
 	step, err := listingMessage(row.Listing(), held)
 	if err != nil {
 		return nil, err
 	}
 	step.Result = row.Result
+	step.Role = row.Role
+	step.PromptBytes = row.PromptBytes
+	step.PromptSections = promptSectionMessages(row.PromptSections)
 	return step, nil
+}
+
+// promptSectionMessages returns the Step message of each prompt section, in the order the row holds them.
+func promptSectionMessages(sections []store.PromptSection) []*v1.StepPromptSection {
+	messages := make([]*v1.StepPromptSection, 0, len(sections))
+	for _, section := range sections {
+		messages = append(messages, &v1.StepPromptSection{Name: section.Name, Bytes: section.Bytes})
+	}
+	return messages
 }
 
 // listingMessage returns the Step message of row, a step's listing, with held as its held flag, its host and no result.
