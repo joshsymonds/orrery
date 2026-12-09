@@ -68,6 +68,27 @@ func movedOn(seq int64, how string) overtaking {
 	return overtaking{why: fmt.Sprintf("T%d moved on without its answer: %s", seq, how)}
 }
 
+// The whys of the park questions RehomeParkQuestions closes. The after-release check counts the first, so its text is
+// fixed.
+const (
+	rehomedPlannerWhy = "the planner now answers a park of that class"
+	rehomedSteererWhy = "the steerer is now told of such a park"
+)
+
+// rehomed is the overtaking of an open park question of an epic whose park class is class, when RehomeParkQuestions
+// closes it: the why names who answers a park of that class now. Its tell is stored told, so the owner gets no notice
+// of a question the owner never answered; the steerer is still sent it. It reports false for a class the rehome leaves
+// alone.
+func rehomed(class ParkClass) (overtaking, bool) {
+	switch class {
+	case ParkClassBranch, ParkClassRefMove:
+		return overtaking{why: rehomedPlannerWhy, told: true}, true
+	case ParkClassOrchestrator:
+		return overtaking{why: rehomedSteererWhy, told: true}, true
+	}
+	return overtaking{}, false
+}
+
 // overtakeAsk closes the question build asks the owner as overtaken in the caller's write, when it is still open: build
 // is the build of task seq of epic that the write moves the task on from, as how says (movedOn), so nothing waits on the
 // answer any more. A build that holds no question, a question that is not stored, and one that is no longer open

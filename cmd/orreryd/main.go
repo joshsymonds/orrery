@@ -218,6 +218,9 @@ type options struct {
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
 	dueNow func() time.Time
+	// rehomeNow is a test seam: the clock the park-question rehome at start stamps its closes and parks with. Production
+	// leaves it nil, which is time.Now.
+	rehomeNow func() time.Time
 	// relayNow is a test seam: the clock the notice relay's watching and viewing checks read as now (relay.now).
 	// Production leaves it nil, which is time.Now. A test that reports a read sets it to the read's second, so a loaded
 	// machine never ages the read out of readWindow before the test ends.
@@ -1338,6 +1341,17 @@ func startSessions(
 		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, remotes)
 		host.wireStore(st, opts.clientParts)
 		commands, stepCommands = host.manager, host.steps
+		// The park questions an earlier release opened are closed and their parks handed on before any pass begins, so
+		// each park is answered as a fresh one is, and the start logs how many it closed.
+		rehomeAt := time.Now()
+		if opts.rehomeNow != nil {
+			rehomeAt = opts.rehomeNow()
+		}
+		rehomed, rehomeErr := st.RehomeParkQuestions(ctx, rehomeAt)
+		if rehomeErr != nil {
+			return nil, host.abortStart(rehomeErr)
+		}
+		logger.InfoContext(ctx, "park questions rehomed", "closed", rehomed)
 		host.epics, host.steering, host.contracts, host.accounts, host.failures, host.runs = st,
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
 			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
