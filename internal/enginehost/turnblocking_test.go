@@ -112,9 +112,19 @@ func (rig blockingRig) feed(t *testing.T, sess blockingSession, events ...sessio
 }
 
 // readopt primes sess as a re-adoption whose row is row and whose replay is lines (see Manager.prime).
-func (rig blockingRig) readopt(t *testing.T, sess blockingSession, row store.EngineRow, lines []session.Line) {
+func (rig blockingRig) readopt(
+	t *testing.T,
+	sess blockingSession,
+	row store.EngineRow,
+	lines []session.Line,
+) {
 	t.Helper()
-	if _, err := rig.m.prime(t.Context(), sess.live, sess.rec, &readoption{row: row, lines: lines}); err != nil {
+	if _, err := rig.m.prime(
+		t.Context(),
+		sess.live,
+		sess.rec,
+		&readoption{row: row, lines: lines},
+	); err != nil {
 		t.Fatalf("prime session %s: %v", sess.live.id, err)
 	}
 }
@@ -174,24 +184,40 @@ func subCallStart(parent, id, name string) session.ToolCallStarted {
 
 func callInput(id, name, input string) session.Block {
 	return session.Block{
-		Kind: session.BlockToolCall, Role: "assistant", ToolUseID: id, Name: name, Input: json.RawMessage(input),
+		Kind:      session.BlockToolCall,
+		Role:      "assistant",
+		ToolUseID: id,
+		Name:      name,
+		Input:     json.RawMessage(input),
 	}
 }
 
 func subCallInput(parent, id, name, input string) session.Block {
 	return session.Block{
-		Kind: session.BlockToolCall, Role: "assistant", ToolUseID: id, Name: name, Input: json.RawMessage(input),
+		Kind:            session.BlockToolCall,
+		Role:            "assistant",
+		ToolUseID:       id,
+		Name:            name,
+		Input:           json.RawMessage(input),
 		ParentToolUseID: parent,
 	}
 }
 
 func callResult(id string) session.Block {
-	return session.Block{Kind: session.BlockToolResult, Role: "user", ToolUseID: id, Content: json.RawMessage(`"ok"`)}
+	return session.Block{
+		Kind:      session.BlockToolResult,
+		Role:      "user",
+		ToolUseID: id,
+		Content:   json.RawMessage(`"ok"`),
+	}
 }
 
 func subCallResult(parent, id string) session.Block {
 	return session.Block{
-		Kind: session.BlockToolResult, Role: "user", ToolUseID: id, Content: json.RawMessage(`"ok"`),
+		Kind:            session.BlockToolResult,
+		Role:            "user",
+		ToolUseID:       id,
+		Content:         json.RawMessage(`"ok"`),
 		ParentToolUseID: parent,
 	}
 }
@@ -202,15 +228,21 @@ func turnDone() session.TurnEnded {
 
 func questionRequest(requestID, toolUseID string) session.Request {
 	return session.Request{
-		Kind: session.RequestQuestion, RequestID: requestID, ToolUseID: toolUseID, ToolName: "AskUserQuestion",
-		Input: json.RawMessage(questionInput),
+		Kind:      session.RequestQuestion,
+		RequestID: requestID,
+		ToolUseID: toolUseID,
+		ToolName:  "AskUserQuestion",
+		Input:     json.RawMessage(questionInput),
 	}
 }
 
 func permissionRequest(requestID, toolUseID string) session.Request {
 	return session.Request{
-		Kind: session.RequestPermission, RequestID: requestID, ToolUseID: toolUseID, ToolName: "Bash",
-		Input: json.RawMessage(bashInput),
+		Kind:      session.RequestPermission,
+		RequestID: requestID,
+		ToolUseID: toolUseID,
+		ToolName:  "Bash",
+		Input:     json.RawMessage(bashInput),
 	}
 }
 
@@ -234,7 +266,13 @@ func TestTurnBlockingLongestCallBlocksTheTurn(t *testing.T) {
 			sess := newBlockingSession(t, "blocking-"+kind.name, kind.step)
 			rig.feed(t, sess, callStart("bash", "Bash"), callInput("bash", "Bash", bashInput))
 			rig.clock.advance(7 * time.Minute)
-			rig.feed(t, sess, callResult("bash"), callStart("read", "Read"), callInput("read", "Read", readInput))
+			rig.feed(
+				t,
+				sess,
+				callResult("bash"),
+				callStart("read", "Read"),
+				callInput("read", "Read", readInput),
+			)
 			rig.clock.advance(time.Minute)
 			rig.feed(t, sess, callResult("read"), turnDone())
 
@@ -249,7 +287,9 @@ func TestTurnBlockingLongestCallBlocksTheTurn(t *testing.T) {
 				End:       "succeeded",
 			})
 			if !end.Long {
-				t.Errorf("long = false, want true: the longest call ran 420 seconds, past the stuck-tool limit")
+				t.Errorf(
+					"long = false, want true: the longest call ran 420 seconds, past the stuck-tool limit",
+				)
 			}
 		})
 	}
@@ -270,7 +310,12 @@ func TestTurnBlockingTwoCallsOpenTogetherCountOnce(t *testing.T) {
 			end := rig.onlyTurnEnd(t)
 			requireBlocked(t, end, 180)
 			requireLongest(t, end, store.BlockingCall{
-				ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: turnEpoch(), Seconds: 180, End: "succeeded",
+				ToolUseID: "bash",
+				Tool:      "Bash",
+				Label:     "make check",
+				Start:     turnEpoch(),
+				Seconds:   180,
+				End:       "succeeded",
 			})
 		})
 	}
@@ -283,8 +328,18 @@ func TestTurnBlockingSubAgentCallAddsNothing(t *testing.T) {
 			t.Parallel()
 			rig := newBlockingRig(t, store.TurnBlocking{})
 			sess := newBlockingSession(t, "blocking-subagent-"+kind.name, kind.step)
-			rig.feed(t, sess, callStart("read", "Read"), callInput("read", "Read", readInput),
-				subCallStart("agent", "sub", "Bash"), subCallInput("agent", "sub", "Bash", bashInput))
+			rig.feed(
+				t,
+				sess,
+				callStart("read", "Read"),
+				callInput("read", "Read", readInput),
+				subCallStart(
+					"agent",
+					"sub",
+					"Bash",
+				),
+				subCallInput("agent", "sub", "Bash", bashInput),
+			)
 			rig.clock.advance(time.Minute)
 			rig.feed(t, sess, callResult("read"))
 			rig.clock.advance(4 * time.Minute)
@@ -293,7 +348,12 @@ func TestTurnBlockingSubAgentCallAddsNothing(t *testing.T) {
 			end := rig.onlyTurnEnd(t)
 			requireBlocked(t, end, 60)
 			requireLongest(t, end, store.BlockingCall{
-				ToolUseID: "read", Tool: "Read", Label: readInput, Start: turnEpoch(), Seconds: 60, End: "succeeded",
+				ToolUseID: "read",
+				Tool:      "Read",
+				Label:     readInput,
+				Start:     turnEpoch(),
+				Seconds:   60,
+				End:       "succeeded",
 			})
 		})
 	}
@@ -313,7 +373,12 @@ func TestTurnBlockingCallOpenAtTurnEndIsInterrupted(t *testing.T) {
 			end := rig.onlyTurnEnd(t)
 			requireBlocked(t, end, 360)
 			requireLongest(t, end, store.BlockingCall{
-				ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: turnEpoch(), Seconds: 360, End: "interrupted",
+				ToolUseID: "bash",
+				Tool:      "Bash",
+				Label:     "make check",
+				Start:     turnEpoch(),
+				Seconds:   360,
+				End:       "interrupted",
 			})
 		})
 	}
@@ -323,8 +388,13 @@ func TestTurnBlockingUnansweredQuestionIsNotBlocked(t *testing.T) {
 	t.Parallel()
 	rig := newBlockingRig(t, store.TurnBlocking{})
 	sess := newBlockingSession(t, "blocking-question", false)
-	rig.feed(t, sess, callStart("ask", "AskUserQuestion"), callInput("ask", "AskUserQuestion", questionInput),
-		questionRequest("req-1", "ask"))
+	rig.feed(
+		t,
+		sess,
+		callStart("ask", "AskUserQuestion"),
+		callInput("ask", "AskUserQuestion", questionInput),
+		questionRequest("req-1", "ask"),
+	)
 	rig.clock.advance(time.Hour)
 	rig.answered(sess, "req-1")
 	rig.feed(t, sess, callResult("ask"), turnDone())
@@ -363,7 +433,12 @@ func TestTurnBlockingPermissionWaitIsNotBlocked(t *testing.T) {
 	end := rig.onlyTurnEnd(t)
 	requireBlocked(t, end, 120)
 	requireLongest(t, end, store.BlockingCall{
-		ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: turnEpoch(), Seconds: 120, End: "succeeded",
+		ToolUseID: "bash",
+		Tool:      "Bash",
+		Label:     "make check",
+		Start:     turnEpoch(),
+		Seconds:   120,
+		End:       "succeeded",
 	})
 }
 
@@ -385,7 +460,12 @@ func TestTurnBlockingStepRequestNeverPauses(t *testing.T) {
 	end := rig.onlyTurnEnd(t)
 	requireBlocked(t, end, 600)
 	requireLongest(t, end, store.BlockingCall{
-		ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: turnEpoch(), Seconds: 600, End: "succeeded",
+		ToolUseID: "bash",
+		Tool:      "Bash",
+		Label:     "make check",
+		Start:     turnEpoch(),
+		Seconds:   600,
+		End:       "succeeded",
 	})
 }
 
@@ -395,7 +475,12 @@ func TestTurnBlockingStepReplayedRequestNeverPauses(t *testing.T) {
 	sess := newBlockingSession(t, "blocking-step-replay", true)
 	// The step's request was denied before the re-adoption, so its replay shows it open. The call it waits on still counts.
 	lines := []session.Line{{Events: []session.Event{
-		callStart("bash", "Bash"), callInput("bash", "Bash", bashInput), permissionRequest("perm-1", "bash"),
+		callStart(
+			"bash",
+			"Bash",
+		),
+		callInput("bash", "Bash", bashInput),
+		permissionRequest("perm-1", "bash"),
 	}}}
 	rig.readopt(t, sess, store.EngineRow{ID: sess.live.id, State: "working"}, lines)
 	rig.clock.advance(10 * time.Minute)
@@ -404,7 +489,12 @@ func TestTurnBlockingStepReplayedRequestNeverPauses(t *testing.T) {
 	end := rig.onlyTurnEnd(t)
 	requireBlocked(t, end, 600)
 	requireLongest(t, end, store.BlockingCall{
-		ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: turnEpoch(), Seconds: 600, End: "succeeded",
+		ToolUseID: "bash",
+		Tool:      "Bash",
+		Label:     "make check",
+		Start:     turnEpoch(),
+		Seconds:   600,
+		End:       "succeeded",
 	})
 }
 
@@ -415,11 +505,19 @@ func TestTurnBlockingTurnWithNoCallStoresNeither(t *testing.T) {
 			t.Parallel()
 			rig := newBlockingRig(t, store.TurnBlocking{})
 			sess := newBlockingSession(t, "blocking-none-"+kind.name, kind.step)
-			rig.feed(t, sess, session.Block{Kind: session.BlockText, Role: "assistant", Text: "All done."}, turnDone())
+			rig.feed(
+				t,
+				sess,
+				session.Block{Kind: session.BlockText, Role: "assistant", Text: "All done."},
+				turnDone(),
+			)
 
 			end := rig.onlyTurnEnd(t)
 			if end.Longest != nil {
-				t.Fatalf("longest = %+v, want none: the turn had no main-conversation call", *end.Longest)
+				t.Fatalf(
+					"longest = %+v, want none: the turn had no main-conversation call",
+					*end.Longest,
+				)
 			}
 			requireBlocked(t, end, 0)
 		})
@@ -432,7 +530,10 @@ func TestTurnBlockingReadoptedCallCountsFromStoredStart(t *testing.T) {
 		t.Run(kind.name, func(t *testing.T) {
 			t.Parallel()
 			start := turnEpoch()
-			rig := newBlockingRig(t, store.TurnBlocking{Calls: []store.TurnCall{{ToolUseID: "bash", At: start}}})
+			rig := newBlockingRig(
+				t,
+				store.TurnBlocking{Calls: []store.TurnCall{{ToolUseID: "bash", At: start}}},
+			)
 			sess := newBlockingSession(t, "blocking-readopted-call-"+kind.name, kind.step)
 			// The call's block was stored at start. The session is re-adopted three minutes later, mid-call, and the call ends
 			// four minutes after that.
@@ -447,7 +548,12 @@ func TestTurnBlockingReadoptedCallCountsFromStoredStart(t *testing.T) {
 			end := rig.onlyTurnEnd(t)
 			requireBlocked(t, end, 420)
 			requireLongest(t, end, store.BlockingCall{
-				ToolUseID: "bash", Tool: "Bash", Label: "make check", Start: start, Seconds: 420, End: "succeeded",
+				ToolUseID: "bash",
+				Tool:      "Bash",
+				Label:     "make check",
+				Start:     start,
+				Seconds:   420,
+				End:       "succeeded",
 			})
 		})
 	}
@@ -474,7 +580,12 @@ func TestTurnBlockingReadoptedUnansweredQuestionStoresZero(t *testing.T) {
 	end := rig.onlyTurnEnd(t)
 	requireBlocked(t, end, 0)
 	requireLongest(t, end, store.BlockingCall{
-		ToolUseID: "ask", Tool: "AskUserQuestion", Label: questionInput, Start: start, Seconds: 0, End: "succeeded",
+		ToolUseID: "ask",
+		Tool:      "AskUserQuestion",
+		Label:     questionInput,
+		Start:     start,
+		Seconds:   0,
+		End:       "succeeded",
 	})
 }
 
@@ -494,13 +605,32 @@ func TestTurnBlockingStoredReadsSinceTurnEnd(t *testing.T) {
 	// request and the events of the running turn's calls are read as the replay reads them.
 	apply(100, store.EngineBlock{ID: id, Kind: "tool_call", ToolUseID: "earlier", Name: "Bash"})
 	apply(200, store.EngineTurnEnded{ID: id})
-	apply(300,
+	apply(
+		300,
 		store.EngineBlock{ID: id, Kind: "tool_call", ToolUseID: "open", Name: "Bash"},
-		store.EngineBlock{ID: id, Kind: "tool_call", ToolUseID: "sub", Name: "Bash", ParentToolUseID: "open"},
+		store.EngineBlock{
+			ID:              id,
+			Kind:            "tool_call",
+			ToolUseID:       "sub",
+			Name:            "Bash",
+			ParentToolUseID: "open",
+		},
 		store.EngineBlock{ID: id, Kind: "text", Role: "assistant", Text: "working"},
 		store.EngineRequest{ID: id, Kind: "question", RequestID: "req-1", ToolUseID: "open"},
-		store.EngineRequest{ID: id, Kind: "permission", RequestID: "req-refused", ToolUseID: "open", Refused: true},
-		store.EngineCallLong{ID: id, ToolUseID: "open", Tool: "Bash", Label: "make check", Start: at(300)},
+		store.EngineRequest{
+			ID:        id,
+			Kind:      "permission",
+			RequestID: "req-refused",
+			ToolUseID: "open",
+			Refused:   true,
+		},
+		store.EngineCallLong{
+			ID:        id,
+			ToolUseID: "open",
+			Tool:      "Bash",
+			Label:     "make check",
+			Start:     at(300),
+		},
 	)
 
 	got, err := st.StoredBlocking(t.Context(), id)
@@ -510,7 +640,8 @@ func TestTurnBlockingStoredReadsSinceTurnEnd(t *testing.T) {
 	if len(got.Calls) != 1 || got.Calls[0].ToolUseID != "open" || !got.Calls[0].At.Equal(at(300)) {
 		t.Fatalf("calls = %+v, want only the running turn's open call at 300", got.Calls)
 	}
-	if len(got.Requests) != 1 || got.Requests[0].RequestID != "req-1" || got.Requests[0].ToolUseID != "open" ||
+	if len(got.Requests) != 1 || got.Requests[0].RequestID != "req-1" ||
+		got.Requests[0].ToolUseID != "open" ||
 		!got.Requests[0].At.Equal(at(300)) {
 		t.Fatalf("requests = %+v, want only the unrefused request req-1 at 300", got.Requests)
 	}
