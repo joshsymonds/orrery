@@ -281,10 +281,50 @@ func (d *Driver) Advance(delta time.Duration) error {
 	return nil
 }
 
+// followStep is how far apart Follow advances the clock with the wall clock.
+const followStep = 100 * time.Millisecond
+
+// Follow advances the clock in step with the wall clock until ctx ends: every followStep it advances the clock by the
+// wall time that has passed since its last advance, so a wait on the clock ends once the wall time it asks for has
+// passed. Follow blocks. It returns nil once ctx ends, and no advance happens after that. It returns the error of an
+// Advance, and then the clock stops following, rather than dropping that error.
+func (d *Driver) Follow(ctx context.Context) error {
+	ticker := time.NewTicker(followStep)
+	defer ticker.Stop()
+	last := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case now := <-ticker.C:
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err := d.Advance(now.Sub(last)); err != nil {
+				return fmt.Errorf("follow the wall clock: %w", err)
+			}
+			last = now
+		}
+	}
+}
+
 // AwaitWait returns once some process waiting on the clock has armed a wait of at least atLeast, and returns the length
 // of the shortest such wait. A wait armed before the call counts. It is the signal a test waits on instead of sleeping.
 // It returns ctx's error if ctx ends before such a wait is armed.
-func (d *Driver) AwaitWait(ctx context.Context, atLeast time.Duration) (length time.Duration, err error) {
+func (d *Driver) AwaitWait(ctx context.Context, atLeast time.Duration) (time.Duration, error) {
+	return d.await(ctx, func(length time.Duration) bool { return length >= atLeast })
+}
+
+// AwaitWaitOf returns once some process waiting on the clock has armed a wait of exactly length. A wait armed before the
+// call counts, and a wait of any other length does not. It returns ctx's error if ctx ends before such a wait is armed.
+func (d *Driver) AwaitWaitOf(ctx context.Context, length time.Duration) error {
+	_, err := d.await(ctx, func(n time.Duration) bool { return n == length })
+	return err
+}
+
+// await returns once some armed wait matches, and returns the length of the shortest matching wait. It is the watch
+// behind AwaitWait and AwaitWaitOf.
+func (d *Driver) await(ctx context.Context, match func(time.Duration) bool) (length time.Duration, err error) {
 	root, err := os.OpenRoot(d.dir)
 	if err != nil {
 		return 0, fmt.Errorf("await wait: %w", err)
@@ -307,16 +347,16 @@ func (d *Driver) AwaitWait(ctx context.Context, atLeast time.Duration) (length t
 	if _, addErr := ino.Add(d.dir, unix.IN_MOVED_TO); addErr != nil {
 		return 0, fmt.Errorf("await wait: %w", addErr)
 	}
-	return d.awaitWait(ctx, root, ino, atLeast)
+	return d.awaitWait(ctx, root, ino, match)
 }
 
-// awaitWait scans for the wait, then reads ino for the next change of the directory, until the wait is found or ctx
+// awaitWait scans for a matching wait, then reads ino for the next change of the directory, until a wait matches or ctx
 // ends.
 func (d *Driver) awaitWait(
-	ctx context.Context, root *os.Root, ino *inotify.Inotify, atLeast time.Duration,
+	ctx context.Context, root *os.Root, ino *inotify.Inotify, match func(time.Duration) bool,
 ) (time.Duration, error) {
 	for {
-		length, found, err := shortestWait(d.dir, root, atLeast)
+		length, found, err := shortestWait(d.dir, root, match)
 		if err != nil || found {
 			return length, err
 		}
@@ -336,8 +376,8 @@ func (d *Driver) awaitWait(
 	}
 }
 
-// shortestWait returns the length of the shortest armed wait of at least atLeast in dir, and whether there is one.
-func shortestWait(dir string, root *os.Root, atLeast time.Duration) (time.Duration, bool, error) {
+// shortestWait returns the length of the shortest armed wait in dir that match accepts, and whether there is one.
+func shortestWait(dir string, root *os.Root, match func(time.Duration) bool) (time.Duration, bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0, false, fmt.Errorf("await wait: %w", err)
@@ -352,7 +392,7 @@ func shortestWait(dir string, root *os.Root, atLeast time.Duration) (time.Durati
 		if readErr != nil {
 			return 0, false, readErr
 		}
-		if length >= atLeast && (!found || length < shortest) {
+		if match(length) && (!found || length < shortest) {
 			shortest = length
 			found = true
 		}
