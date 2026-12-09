@@ -514,11 +514,6 @@ func (p *hwlProcesses) record(ask string) {
 	p.asks = append(p.asks, ask)
 }
 
-// askedAbout reports whether the host was asked about ask.
-func (p *hwlProcesses) askedAbout(ask string) bool {
-	return slices.Contains(p.snapshot(), ask)
-}
-
 // snapshot returns a copy of each ask, in order.
 func (p *hwlProcesses) snapshot() []string {
 	p.mu.Lock()
