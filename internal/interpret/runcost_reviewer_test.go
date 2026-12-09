@@ -94,10 +94,12 @@ func TestRunCostReviewerJoinsOnlyWhenSlowdownsListed(t *testing.T) {
 	}
 }
 
-// TestRunCostReviewerPromptHoldsHistoryDiffsAndIntent: the cost reviewer's step, started as the review's unit for it, has a prompt
-// that holds the contract's intent, each history sample of each slowdown, the seconds added, the base run, and the diff of the
-// task whose files cover the slowdown's package. The unit is started through the cost reviewer, not through the reviewers.
-func TestRunCostReviewerPromptHoldsHistoryDiffsAndIntent(t *testing.T) {
+// TestRunCostReviewerPromptHoldsHistoryStatsAndIntent: the cost reviewer's step, started as the review's unit for it, has a
+// prompt that holds the contract's intent, each history sample of each slowdown, the seconds added, the base run, and, for the
+// task whose files cover the slowdown's package, its number and title in each block and, once after the blocks, its files, the
+// stat of its change and the command that reads its diff. The diff itself is not in the prompt. The unit is started through the
+// cost reviewer, not through the reviewers.
+func TestRunCostReviewerPromptHoldsHistoryStatsAndIntent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, epic, candidate, seeded := costReviewerSetup(t)
@@ -126,12 +128,21 @@ func TestRunCostReviewerPromptHoldsHistoryDiffsAndIntent(t *testing.T) {
 		fmt.Sprintf("Candidate run %d: 30.0 s, load not recorded", seeded.candidate),
 		fmt.Sprintf("Base run %d: 10.0 s, load not recorded", seeded.base),
 		"Seconds added: 20.0 s.",
-		`- task 3 "Add the p feature", over p/feature.txt:`,
-		"+++ b/p/feature.txt",
-		"+candidate",
+		"Tasks that touch it:\n" + `- task 3 "Add the p feature"` + "\n",
+		fmt.Sprintf("Read the diff of a task's files with `git diff %s %s -- <file>...`.", epic.Base, candidate),
+		"  p/feature.txt | 1 +",
+		"  1 file changed, 1 insertion(+)",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+	if n := strings.Count(prompt, `- task 3 "Add the p feature", over p/feature.txt:`); n != 1 {
+		t.Errorf("prompt gives task 3's files %d times, want once after the blocks:\n%s", n, prompt)
+	}
+	for _, diffLine := range []string{"+++ b/p/feature.txt", "+candidate"} {
+		if strings.Contains(prompt, diffLine) {
+			t.Errorf("prompt holds the diff line %q, want the stat alone:\n%s", diffLine, prompt)
 		}
 	}
 }

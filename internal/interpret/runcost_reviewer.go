@@ -24,12 +24,12 @@ const (
 	costReviewerLimit = 1800
 )
 
-// costTask is a task a slowdown names: its title, its files as the review lists them, and its diff over those files from the
-// epic's base to the revision, which is "" when it changes none of them.
+// costTask is a task a slowdown names: its title, its files as the review lists them, and the `git diff --stat` of those files
+// from the epic's base to the revision, which is "" when it changes none of them.
 type costTask struct {
 	title string
 	files []string
-	diff  string
+	stat  string
 }
 
 // reviewersWithCost returns the reviewers a review runs: own, the epic's enabled epic-stage reviewers in their order, and then
@@ -121,8 +121,10 @@ func costName(slowdown runcost.Slowdown) string {
 	return slowdown.Test + " in " + slowdown.Package
 }
 
-// costPrompt renders the prompt of the cost reviewer at revision: the epic's review prompt, the epic's intent, and one block per
-// slowdown (costBlock). The tasks the blocks name have their diffs read through host (costTasks).
+// costPrompt renders the prompt of the cost reviewer at revision: the epic's review prompt, the epic's intent, one block per
+// slowdown (costBlock), and then each task the blocks name, once, with the stat of its files read through host (costTasks,
+// costTaskSection). A block names its tasks and the reviewer reads the diffs it needs, so the prompt grows with the slowdowns
+// and the files the tasks change, not with the size of their diffs times the slowdowns that name them.
 func costPrompt(
 	ctx context.Context, host hostexec.Host, epic store.EpicRow, revision string, slowdowns []runcost.Slowdown,
 ) (string, error) {
@@ -143,11 +145,40 @@ func costPrompt(
 		lines = append(lines, "")
 		lines = append(lines, costBlock(i+1, len(slowdowns), slowdown, tasks)...)
 	}
+	lines = append(lines, costTaskSection(epic.Base, revision, slowdowns, tasks)...)
 	return strings.Join(lines, "\n"), nil
 }
 
-// costTasks returns each task the slowdowns name, by seq, with its title, its files and its diff over those files from epic's
-// base to revision (costTaskDiff). A task is read once, however many slowdowns name it.
+// costTaskSection returns the section that gives each task the slowdowns name, once, in the order the blocks first name it:
+// its title, its files and the stat of its change over them from base to revision, or that it changes none of them, after a
+// line that says how to read a task's diff. It returns nil when no block names a task.
+func costTaskSection(base, revision string, slowdowns []runcost.Slowdown, tasks map[int64]costTask) []string {
+	var seqs []int64
+	seen := make(map[int64]bool, len(tasks))
+	for _, slowdown := range slowdowns {
+		for _, seq := range slowdown.Tasks {
+			if !seen[seq] {
+				seen[seq] = true
+				seqs = append(seqs, seq)
+			}
+		}
+	}
+	if len(seqs) == 0 {
+		return nil
+	}
+	lines := []string{
+		"",
+		fmt.Sprintf("The tasks the slowdowns name, each once, with the files it changed from %s to %s. "+
+			"Read the diff of a task's files with `git diff %s %s -- <file>...`.", base, revision, base, revision),
+	}
+	for _, seq := range seqs {
+		lines = append(lines, costTaskLines(seq, tasks[seq])...)
+	}
+	return lines
+}
+
+// costTasks returns each task the slowdowns name, by seq, with its title, its files and the stat of its change over those files
+// from epic's base to revision (costTaskStat). A task is read once, however many slowdowns name it.
 func costTasks(
 	ctx context.Context, host hostexec.Host, epic store.EpicRow, revision string, slowdowns []runcost.Slowdown,
 ) (map[int64]costTask, error) {
@@ -165,25 +196,29 @@ func costTasks(
 			if _, read := tasks[seq]; read {
 				continue
 			}
-			diff, err := costTaskDiff(ctx, host, epic.Repository, epic.Base, revision, files[seq])
+			stat, err := costTaskStat(ctx, host, epic.Repository, epic.Base, revision, files[seq])
 			if err != nil {
-				return nil, fmt.Errorf("diff of task %d: %w", seq, err)
+				return nil, fmt.Errorf("diff stat of task %d: %w", seq, err)
 			}
-			tasks[seq] = costTask{title: titles[seq], files: files[seq], diff: diff}
+			tasks[seq] = costTask{title: titles[seq], files: files[seq], stat: stat}
 		}
 	}
 	return tasks, nil
 }
 
-// costTaskDiff returns the diff of files from base to revision in repo on host, or "" when files is empty: a diff with no paths
-// would be the whole change, which is not the task's.
-func costTaskDiff(
+// costStatWidth is the width `git diff --stat` is given, wide enough that it never shortens a path.
+const costStatWidth = "--stat=4096,4096"
+
+// costTaskStat returns the `git diff --stat` of files from base to revision in repo on host: one line per changed file and a
+// summary line. It returns "" when files is empty, since a diff with no paths would be the whole change, which is not the
+// task's, and "" when the task changed none of them.
+func costTaskStat(
 	ctx context.Context, host hostexec.Host, repo, base, revision string, files []string,
 ) (string, error) {
 	if len(files) == 0 {
 		return "", nil
 	}
-	args := append([]string{"--literal-pathspecs", "diff", base, revision, "--"}, files...)
+	args := append([]string{"--literal-pathspecs", "diff", costStatWidth, base, revision, "--"}, files...)
 	out, err := gitOutput(ctx, host, repo, args...)
 	if err != nil {
 		return "", err
@@ -193,7 +228,8 @@ func costTaskDiff(
 
 // costBlock returns the lines of one slowdown's block, the number-th of total: its gate and test, the candidate's sample, each
 // history sample newest first, the mean and deviation, whether it is new, the seconds added, the gate's total added, the base
-// run, and the tasks that touch it with their diffs.
+// run, and the tasks that touch it, by number and title. The tasks' files and changes are given once, after the blocks
+// (costTaskSection).
 func costBlock(number, total int, slowdown runcost.Slowdown, tasks map[int64]costTask) []string {
 	lines := []string{
 		costHeader(number, total, slowdown),
@@ -218,7 +254,7 @@ func costBlock(number, total int, slowdown runcost.Slowdown, tasks map[int64]cos
 		lines = append(lines, "- none")
 	}
 	for _, seq := range slowdown.Tasks {
-		lines = append(lines, costTaskLines(seq, tasks[seq])...)
+		lines = append(lines, fmt.Sprintf("- task %d %q", seq, tasks[seq].title))
 	}
 	return lines
 }
@@ -232,17 +268,21 @@ func costHeader(number, total int, slowdown runcost.Slowdown) string {
 		number, total, slowdown.Test, slowdown.Package, slowdown.Gate)
 }
 
-// costTaskLines returns the lines that name a task of a block, with its diff over its files, or that it changes none of them.
+// costTaskLines returns the lines that give a task in the task section: its title and files, then the stat of its change over
+// them, each line indented, or that it changes none of them.
 func costTaskLines(seq int64, task costTask) []string {
 	over := "no files"
 	if len(task.files) > 0 {
 		over = strings.Join(task.files, ", ")
 	}
 	lines := []string{fmt.Sprintf("- task %d %q, over %s:", seq, task.title, over)}
-	if task.diff == "" {
+	if task.stat == "" {
 		return append(lines, "  no change in its files")
 	}
-	return append(lines, task.diff)
+	for line := range strings.Lines(task.stat) {
+		lines = append(lines, "  "+strings.TrimSpace(line))
+	}
+	return lines
 }
 
 // costBaseLine returns the line that gives a slowdown's base run, or that it has none.
