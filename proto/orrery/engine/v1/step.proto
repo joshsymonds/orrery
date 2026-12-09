@@ -226,6 +226,24 @@ message Step {
 
   // What the step is for, as stored at its start; empty when none is stored.
   string purpose = 31;
+
+  // The stable name of the role the builder that wrote the step's prompt had. Empty for a step started from a session.
+  string role = 32;
+
+  // The bytes of the prompt Claude was sent.
+  int64 prompt_bytes = 33;
+
+  // The largest sections of the prompt by bytes, as the step recorded them. Empty when the prompt has none.
+  repeated StepPromptSection prompt_sections = 34;
+}
+
+// StepPromptSection is one section of a step's prompt and the bytes it takes up.
+message StepPromptSection {
+  // The section's name: its top-level heading, or the label of its list.
+  string name = 1;
+
+  // The bytes the section takes up in the prompt.
+  int64 bytes = 2;
 }
 
 // ReadStepResultRequest asks for part of a step's result.
