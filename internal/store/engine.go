@@ -101,10 +101,13 @@ type EnginePrompt struct {
 }
 
 // EngineLaunch starts tracking an engine session's consumed offset from zero. It sets consumed and replay_from to
-// 0, turns background and awaited off, and sets prompts_from to the newest event seq, so HolderPrompts lists only the prompts
-// sent after the launch. It appends no event.
+// 0, turns background and awaited off, and sets prompts_from to the newest event seq, so HolderPrompts lists only
+// the prompts sent after the launch and the prompts Carried names. Carried is the write ids of the prompts the launch
+// carries into the holder. It replaces the carried list the previous launch stored, and nil stores none. It appends no
+// event.
 type EngineLaunch struct {
-	ID string
+	ID      string
+	Carried []string
 }
 
 // EngineUntrack stops tracking an engine session's consumed offset, once its holder is gone: it sets consumed to NULL and
@@ -519,8 +522,16 @@ func (op EngineLaunch) applyEngine(ctx context.Context, queries *sqlcgen.Queries
 	if err != nil {
 		return fmt.Errorf("read newest event seq: %w", err)
 	}
+	carried := op.Carried
+	if carried == nil {
+		carried = []string{}
+	}
+	list, err := json.Marshal(carried)
+	if err != nil {
+		return fmt.Errorf("encode carried prompts of engine session %s: %w", op.ID, err)
+	}
 	affected, err := queries.UpdateEngineLaunch(ctx, sqlcgen.UpdateEngineLaunchParams{
-		PromptsFrom: promptsFrom, ID: op.ID,
+		PromptsFrom: promptsFrom, Carried: string(list), ID: op.ID,
 	})
 	if err != nil {
 		return fmt.Errorf("launch engine session %s: %w", op.ID, err)

@@ -111,6 +111,7 @@ func (f *storeFixture) paneRow(t *testing.T, db *sql.DB, pane string) (got, want
 		ClaudeSession: readOption(t, f.client, pane, protocol.OptionClaudeSession),
 		Transcript:    readOption(t, f.client, pane, protocol.OptionTranscript),
 		Dir:           readOption(t, f.client, pane, protocol.OptionCwd),
+		Carried:       "[]",
 	}
 	return got, want, true
 }
@@ -186,7 +187,7 @@ func replayEvents(t *testing.T, events []sqlcgen.Event) map[string]sqlcgen.Sessi
 				t.Fatalf("decode %s payload %q: %v", event.Kind, event.Payload, err)
 			}
 			rebuilt[event.SessionID] = sqlcgen.Session{
-				ID: event.SessionID, Server: payload.Server, Pane: payload.Pane, Started: event.At,
+				ID: event.SessionID, Server: payload.Server, Pane: payload.Pane, Started: event.At, Carried: "[]",
 			}
 		case store.EventSessionChanged:
 			row, ok := rebuilt[event.SessionID]
