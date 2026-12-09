@@ -6,8 +6,10 @@
 # checkout's generated file, which names a file the first checkout may since have deleted. The fixture is a module with
 # a cgo package and a package that imports it, written into a temporary directory and copied from there. The cases run
 # golangci-lint and go vet in copies that share one temporary Go build cache and one golangci-lint cache, with the
-# repository's GOFLAGS. Each case is its own function and prints one PASS or FAIL line. The last case checks that every
-# cgo package of this checkout carries the `#cgo CFLAGS: -I${SRCDIR}` line that keys its output by directory.
+# repository's GOFLAGS. Each case is its own function and prints one PASS or FAIL line. The last cgo case checks that every
+# cgo package of this checkout carries the `#cgo CFLAGS: -I${SRCDIR}` line that keys its output by directory. The cases
+# that check sharing with an unchanged module use a second fixture without cgo, since golangci-lint analyses a cgo
+# package again in each copy: its key names the directory.
 #
 # Usage: scripts/lint-cache-test.sh   (exits 0 when every case passes; run it in the devenv shell, which sets GOFLAGS)
 
@@ -72,6 +74,19 @@ EOF
 # either does.
 lint_and_vet() {
     (cd "$1" && golangci-lint run ./... && go vet ./...) >"$2" 2>&1
+}
+
+# write_plain_fixture <dir>: the fixture module with no cgo package. pkg is plain Go, so golangci-lint keys its results by
+# content alone: a second copy reuses them and runs no analyzer, where a cgo package is analysed again in each copy.
+write_plain_fixture() {
+    write_fixture "$1"
+    rm -f -- "$1/pkg/cgo.go"
+    cat >"$1/pkg/pkg.go" <<'EOF'
+package pkg
+
+// Add returns the sum of a and b.
+func Add(a, b int) int { return a + b }
+EOF
 }
 
 # lint_then_delete <dir> <out>: copies the fixture to <dir>, lints and vets it, which must pass, then deletes it.
@@ -179,10 +194,115 @@ case_repo_cgo_packages_key_by_directory() {
     pass "$name"
 }
 
+# reports_unused <dir> <file> <out>: golangci-lint in <dir> fails, and reports an unused function in <file> with its line and
+# the unused linter. Its output is in <out>. <file> is a regular expression.
+reports_unused() {
+    if (cd "$1" && golangci-lint run ./...) >"$3" 2>&1; then
+        return 1
+    fi
+    grep -qE "^$2:[0-9]+:[0-9]+: .*\(unused\)\$" "$3"
+}
+
+# unchanged-second-copy-has-no-stages: a plain copy lints and vets clean and is deleted. A second copy of the unchanged
+# module shares the cache, lints clean in verbose mode, and its analyzers run no stage.
+case_unchanged_second_copy_has_no_stages() {
+    local name=unchanged-second-copy-has-no-stages one="$root/plain-one" two="$root/plain-two" out="$root/out-plain"
+    cp -r "$root/plain" "$one"
+    if ! lint_and_vet "$one" "$out"; then
+        fail "$name" "the first copy did not lint and vet clean"
+        show "$out"
+        return
+    fi
+    rm -rf -- "$one"
+    cp -r "$root/plain" "$two"
+    if ! (cd "$two" && golangci-lint run -v ./...) >"$out" 2>&1; then
+        fail "$name" "the second copy did not lint clean"
+        show "$out"
+        return
+    fi
+    if ! grep -qE 'analyzers took [^ ]+ with no stages' "$out"; then
+        fail "$name" "the second copy ran analyzers on the unchanged module"
+        show "$out"
+        return
+    fi
+    pass "$name"
+}
+
+# dependent-change-in-second-copy: a plain copy lints and vets clean and is deleted. A second copy adds an unused function
+# to use, which imports pkg, and lint reports it with its file, line and linter, though the first copy linted clean.
+case_dependent_change_in_second_copy() {
+    local name=dependent-change-in-second-copy first="$root/plain-first" two="$root/plain-dependent"
+    local out="$root/out-dependent"
+    cp -r "$root/plain" "$first"
+    if ! lint_and_vet "$first" "$out"; then
+        fail "$name" "the first copy did not lint and vet clean"
+        show "$out"
+        return
+    fi
+    rm -rf -- "$first"
+    cp -r "$root/plain" "$two"
+    printf '\nfunc helper() int { return 1 }\n' >>"$two/use/use.go"
+    if ! reports_unused "$two" 'use/use\.go' "$out"; then
+        fail "$name" "the second copy did not report the unused function in use/use.go"
+        show "$out"
+        return
+    fi
+    pass "$name"
+}
+
+# dependency-change-in-second-copy: a plain copy lints and vets clean and is deleted. A second copy adds an unused function
+# to pkg, which use imports, and lint reports it in pkg/pkg.go, though the first copy linted clean.
+case_dependency_change_in_second_copy() {
+    local name=dependency-change-in-second-copy first="$root/plain-first-dep" two="$root/plain-dependency"
+    local out="$root/out-dependency"
+    cp -r "$root/plain" "$first"
+    if ! lint_and_vet "$first" "$out"; then
+        fail "$name" "the first copy did not lint and vet clean"
+        show "$out"
+        return
+    fi
+    rm -rf -- "$first"
+    cp -r "$root/plain" "$two"
+    printf '\nfunc helper() int { return 1 }\n' >>"$two/pkg/pkg.go"
+    if ! reports_unused "$two" 'pkg/pkg\.go' "$out"; then
+        fail "$name" "the second copy did not report the unused function in pkg/pkg.go"
+        show "$out"
+        return
+    fi
+    pass "$name"
+}
+
+# two-copies-lint-at-once: two copies of the plain module lint at the same time, against one cache that neither has filled,
+# and both finish clean.
+case_two_copies_lint_at_once() {
+    local name=two-copies-lint-at-once a="$root/plain-a" b="$root/plain-b" shared="$root/lint-cache-at-once"
+    local pa pb ra=0 rb=0
+    cp -r "$root/plain" "$a"
+    cp -r "$root/plain" "$b"
+    (cd "$a" && GOLANGCI_LINT_CACHE="$shared" golangci-lint run ./...) >"$root/out-a" 2>&1 &
+    pa=$!
+    (cd "$b" && GOLANGCI_LINT_CACHE="$shared" golangci-lint run ./...) >"$root/out-b" 2>&1 &
+    pb=$!
+    wait "$pa" || ra=$?
+    wait "$pb" || rb=$?
+    if [ "$ra" -ne 0 ] || [ "$rb" -ne 0 ]; then
+        fail "$name" "the copies exited $ra and $rb"
+        show "$root/out-a"
+        show "$root/out-b"
+        return
+    fi
+    pass "$name"
+}
+
 write_fixture "$root/fixture"
+write_plain_fixture "$root/plain"
 case_shared_cache_after_first_copy_deleted
 case_godot_finding_in_second_copy
 case_repo_cgo_packages_key_by_directory
+case_unchanged_second_copy_has_no_stages
+case_dependent_change_in_second_copy
+case_dependency_change_in_second_copy
+case_two_copies_lint_at_once
 
 if [ "$failures" -gt 0 ]; then
     echo "lint-cache-test: $failures failed"
