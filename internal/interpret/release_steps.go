@@ -329,7 +329,7 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act A
 	if err != nil {
 		return err
 	}
-	agent, err := roles.Agent(r.getenv, roleRelease)
+	role, err := roles.Get(r.getenv, roleRelease)
 	if err != nil {
 		return r.failReleaseStep(ctx, epic, act, position, step, at, err)
 	}
@@ -342,7 +342,7 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act A
 		return r.failReleaseStep(ctx, epic, act, position, step, at, err)
 	}
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
-		ID: id, Agent: agent, Prompt: releaseStepPrompt(step, start, epic.ReleaseThen), Schema: releaseStepSchema,
+		ID: id, Agent: role.Name, Prompt: releaseStepPrompt(step, start, epic.ReleaseThen), Schema: releaseStepSchema,
 		Workspace: wt, Revision: start, Unowned: true, DoneValue: releaseDone, Epic: epic.ID,
 		Task: releaseStepTask(act, position, id), Purpose: fmt.Sprintf("Release step %d: %s.", position, step.Step),
 	})
@@ -745,7 +745,7 @@ func releaseEndReason(who string, row store.StepRow) string {
 // failed at once.
 func (r *Runner) startJudge(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	id, candidate := act.IDs[0], act.Items[1]
-	agent, err := roles.Agent(r.getenv, roleJudge)
+	role, err := roles.Get(r.getenv, roleJudge)
 	if err != nil {
 		return r.failJudge(ctx, epic, act, at, err)
 	}
@@ -754,7 +754,7 @@ func (r *Runner) startJudge(ctx context.Context, epic store.EpicRow, act Action,
 		return fmt.Errorf("read epic %s: %w", epic.ID, err)
 	}
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
-		ID: id, Agent: agent, Prompt: releaseJudgePrompt(epic.ReleaseThen, epic.ReleaseSteps, flow.Releases),
+		ID: id, Agent: role.Name, Prompt: releaseJudgePrompt(epic.ReleaseThen, epic.ReleaseSteps, flow.Releases),
 		Schema: releaseJudgeSchema, Workspace: epic.Repository, Revision: candidate, ReadOnly: true, Epic: epic.ID,
 		Purpose: fmt.Sprintf("Judge %s's release.", build.Slug(epic.ID)),
 	})

@@ -76,6 +76,9 @@ const (
 	routingPlanner     = "orrery-planner"
 	routingWarden      = "orrery-warden"
 	routingGatherer    = "orrery-evidence"
+	// routingReleaseRole is the role a release step starts under: a step's agent is its role's name, and the role file's
+	// release table runs that role as routingReleaser.
+	routingReleaseRole = "release"
 )
 
 // routingGuardReserve is how long before the test binary's own timeout the fixture's waits give up, so a wait that never
@@ -1314,7 +1317,7 @@ func TestRemoteRouting(t *testing.T) {
 			t.Errorf("host b recorded no gate launch")
 		}
 		agents := f.log.launchedAgents(routingHostB)
-		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaser} {
+		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaseRole} {
 			if !slices.Contains(agents, want) {
 				t.Errorf("host b launched no %s session: launched %v", want, agents)
 			}
@@ -1337,7 +1340,7 @@ func TestRemoteRouting(t *testing.T) {
 				steps[e.agent] = true
 			}
 		}
-		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaser} {
+		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaseRole} {
 			if !steps[want] {
 				t.Errorf("no step row of the %s session stores host b", want)
 			}

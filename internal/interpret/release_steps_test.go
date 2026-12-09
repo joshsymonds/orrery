@@ -16,13 +16,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/releasestep"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// releaseAgent and judgeAgent are the agents the role file releaseRoles writes for the release and judge roles.
+// releaseAgent and judgeAgent are the role names the role file releaseRoles writes for the release and judge roles, which
+// the release steps start under.
 const (
-	releaseAgent = "release-agent"
-	judgeAgent   = "judge-agent"
+	releaseAgent = roleRelease
+	judgeAgent   = roleJudge
 )
 
 // wantReleaseStepSchema and wantReleaseJudgeSchema are the schemas the brief fixes for a release step's return and the
@@ -41,19 +44,15 @@ func publishStep() store.EpicReleaseStep {
 	return store.EpicReleaseStep{Step: "publish the tag", Target: "origin", Undo: "delete the tag on origin"}
 }
 
-// releaseRoles returns the environment of a release test: its role file names releaseAgent for the release role and
-// judgeAgent for the judge.
+// releaseRoles returns the environment of a release test: its role file defines the release role and the judge role,
+// each under its role name.
 func releaseRoles(t *testing.T) func(string) string {
 	t.Helper()
 	config := t.TempDir()
-	dir := filepath.Join(config, "orrery")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatalf("make role directory: %v", err)
-	}
-	roles := fmt.Sprintf("release = %q\njudge = %q\n", releaseAgent, judgeAgent)
-	if err := os.WriteFile(filepath.Join(dir, "roles.toml"), []byte(roles), 0o600); err != nil {
-		t.Fatalf("write role file: %v", err)
-	}
+	rolestest.Write(t, config,
+		roles.Role{Name: releaseAgent, Harness: roles.HarnessClaude},
+		roles.Role{Name: judgeAgent, Harness: roles.HarnessClaude},
+	)
 	return func(key string) string {
 		if key == "XDG_CONFIG_HOME" {
 			return config

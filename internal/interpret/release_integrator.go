@@ -28,8 +28,8 @@ import (
 //go:embed integrator.md
 var integratorRole string
 
-// roleIntegrator is the role the release integrator runs under. A role file with no key for it runs the integrator under
-// the agent the release role names (roles.AgentOr).
+// roleIntegrator is the role the release integrator runs under. A role file with no table for it runs the integrator
+// under the release role (roles.GetOr).
 const roleIntegrator = "integrator"
 
 // integratorPart names the directory of a release run's integrator worktree: store.NodeWorkID of the run's id, its
@@ -328,7 +328,7 @@ func (r *Runner) startIntegrator(ctx context.Context, epic store.EpicRow, act Ac
 	}
 	merge := releaseMerge(epic.Repository, filepath.Join(dir, releaseWorktree), result)
 	fail := func(cause error) error { return r.failIntegrator(ctx, epic, act, position, merge, at, cause) }
-	agent, err := roles.AgentOr(r.getenv, roleIntegrator, roleRelease)
+	role, err := roles.GetOr(r.getenv, roleIntegrator, roleRelease)
 	if err != nil {
 		return fail(err)
 	}
@@ -357,7 +357,7 @@ func (r *Runner) startIntegrator(ctx context.Context, epic store.EpicRow, act Ac
 		purpose = fmt.Sprintf("Renumber %s's migrations after main's.", build.Slug(epic.ID))
 	}
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
-		ID: id, Agent: agent, Prompt: prompt, Schema: IntegratorSchema, Workspace: merge.worktree,
+		ID: id, Agent: role.Name, Prompt: prompt, Schema: IntegratorSchema, Workspace: merge.worktree,
 		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path,
 		ReturnCheck: check, Purpose: purpose,
 	})
