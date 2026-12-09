@@ -28,6 +28,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/archive"
 	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	"github.com/joshsymonds/orrery/internal/desk"
 	"github.com/joshsymonds/orrery/internal/deskstream"
@@ -269,9 +270,14 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 }
 
-// run executes one orrery command line and returns its exit code.
+// run executes one orrery command line and returns its exit code. Its retries wait on the clock ORRERY_CLOCK names, or on
+// the wall clock when it is unset.
 func run(args []string, stdin *os.File, stdout, stderr io.Writer, getenv func(string) string) int {
-	return runWithClock(args, stdin, stdout, stderr, getenv, rpcretry.SystemClock{})
+	retryClock, err := clock.FromEnv(getenv)
+	if err != nil {
+		return report(stdout, stderr, err)
+	}
+	return runWithClock(args, stdin, stdout, stderr, getenv, retryClock)
 }
 
 // runWithClock is run with the clock its retries wait on supplied.

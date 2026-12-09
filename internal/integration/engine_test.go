@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -140,6 +142,32 @@ func (f *engineFixture) startOrreryd(t *testing.T, sessions bool, extra ...strin
 func (f *engineFixture) orrery(t *testing.T, args ...string) outcome {
 	t.Helper()
 	return runCommand(t, "orrery", "", f.env, args...)
+}
+
+// exitOnClock waits until the CLI process p exits, and returns its outcome. p reads the driven clock of driver, so each
+// wait its retries arm on that clock ends only when the test advances the clock: exitOnClock advances the clock by the
+// length of each wait AwaitWait reports, until p exits. AwaitWait is bounded by p's exit, so the loop ends with p.
+func exitOnClock(t *testing.T, driver *clock.Driver, p *orreryProcess) outcome {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		<-p.done
+		cancel()
+	}()
+	for ctx.Err() == nil {
+		length, err := driver.AwaitWait(ctx, 0)
+		if ctx.Err() != nil {
+			break
+		}
+		if err != nil {
+			t.Fatalf("await a wait of %s on the test clock: %v", p.name, err)
+		}
+		if err = driver.Advance(length); err != nil {
+			t.Fatalf("advance the test clock by %v: %v", length, err)
+		}
+	}
+	return p.exitOutcome(t)
 }
 
 // sessionDir makes and returns the directory a session named name starts in.
@@ -326,7 +354,11 @@ func TestEngineSessionsOffByDefault(t *testing.T) {
 	if _, err := os.Stat(f.sessions); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stat %s = %v, want it absent", f.sessions, err)
 	}
-	out := f.orrery(t, "session", "start", f.sessionDir(t, "off"), "hello")
+	// The CLI retries its call to the absent socket for rpcretry.Window on the clock it reads, so the test's driven clock
+	// runs that window, and the CLI exits once the window has passed on it.
+	driver := newClockDriver(t)
+	start := startBinary(t, "orrery", clockEnv(f.env, driver), "session", "start", f.sessionDir(t, "off"), "hello")
+	out := exitOnClock(t, driver, start)
 	if out.code == 0 {
 		t.Fatalf("session start exited 0 with sessions off; stdout %q", out.stdout)
 	}

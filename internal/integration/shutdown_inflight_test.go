@@ -18,25 +18,26 @@ import (
 )
 
 // The marks that tell the one-shot runs the test holds apart, by the argv each carries: a step judge's schema names
-// verdict, a done judge's names needed, and a summary run passes --system-prompt. Other one-shot runs, such as a
-// session's title and headline, carry a schema of their own and are not held.
+// verdict, a done judge's names needed, and a summary run passes --max-turns 1, which no other run passes. Haiku's
+// runs, a session's title and headline among them, pass --system-prompt too, with --max-turns 3 and a schema of their
+// own, so they are not held.
 const (
 	stepJudgeMark = `"verdict"`
 	doneJudgeMark = `"needed"`
-	summaryMark   = "--system-prompt"
+	summaryMark   = "--max-turns 1"
 )
 
 // printHeldScript is a claude whose step judge, done judge and summary runs, one-shot runs that save no session,
 // append a line with their pid and argv, its newlines made spaces, to print.pids beside it and then become a sleep that
-// only a signal ends, as a slow real run is when systemd stops orreryd. Every other run, a session's and a session
-// title's or headline's among them, is the engine's fake claude, which the script's one argument names: a title or
-// headline run held too has a schema that would pass for a judge's.
+// only a signal ends, as a slow real run is when systemd stops orreryd. Every other run, a session's, a session
+// title's or headline's, and the step's purpose run among them, is the engine's fake claude, which the script's one
+// argument names: haiku's runs hold --system-prompt too, so matching that flag would hold them all.
 const printHeldScript = `#!/bin/sh
 D=$(dirname "$0")
 case " $* " in
 *" --no-session-persistence "*)
-	case "$*" in
-	*'"verdict"'*|*'"needed"'*|*--system-prompt*)
+	case " $* " in
+	*'"verdict"'*|*'"needed"'*|*" --max-turns 1 "*)
 		printf '%%s\n' "$$ $(printf '%%s' "$*" | tr '\n' ' ')" >> "$D/print.pids"
 		cat > /dev/null
 		exec sleep 1000
