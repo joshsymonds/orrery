@@ -10,8 +10,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// callerHeaderNames are the headers that name the session a call runs in.
-var callerHeaderNames = []string{protocol.HeaderSession, protocol.HeaderTmux, protocol.HeaderTmuxPane}
+// callerHeaderNames returns the headers that name the session a call runs in.
+func callerHeaderNames() []string {
+	return []string{protocol.HeaderSession, protocol.HeaderTmux, protocol.HeaderTmuxPane}
+}
 
 // requireCallerHeaders checks that every RPC the calls made, over orrery mcp and as orrery tool, carries each caller
 // header with the value want gives it, and that a header want does not name is absent. It fails the test when no call
@@ -22,7 +24,7 @@ func requireCallerHeaders(t *testing.T, calls []toolCall, want map[string]string
 	for _, call := range calls {
 		for _, rpc := range slices.Concat(call.mcpRPCs, call.cliRPCs) {
 			made++
-			for _, name := range callerHeaderNames {
+			for _, name := range callerHeaderNames() {
 				if got := rpc.header.Get(name); got != want[name] {
 					t.Errorf("tool %s: RPC %s has %s = %q, want %q", call.name, rpc.path, name, got, want[name])
 				}
