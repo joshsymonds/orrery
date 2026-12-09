@@ -22,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -682,14 +683,14 @@ func endedRow(rows []store.StepRow) (store.StepRow, bool) {
 }
 
 // refuse settles turn seq of epic whose planner step did not start, by the error of its start. An agent that does not
-// resolve, or is not a valid agent name, frees the turn and parks the epic with the error text. A start that fails as a
-// turn of the run of failed turns before it failed, compared normalized, other than for a host that does not answer,
-// frees the turn and parks the epic for the owner with that error, since the planner cannot run to decide anything (see
-// failedAlike). A host that does not answer is
+// resolve, is not a valid agent name, or names a role the role file does not define, frees the turn and parks the
+// epic with the error text. A start that fails as a turn of the run of failed turns before it failed, compared
+// normalized, other than for a host that does not answer, frees the turn and parks the epic for the owner with that
+// error, since the planner cannot run to decide anything (see failedAlike). A host that does not answer is
 // left to come back. Any other error fails the turn with its text.
 func (r *Runner) refuse(ctx context.Context, epic string, seq int64, err error) {
 	switch {
-	case errors.Is(err, agents.ErrUnresolved), errors.Is(err, enginehost.ErrBadAgent):
+	case errors.Is(err, agents.ErrUnresolved), errors.Is(err, enginehost.ErrBadAgent), errors.Is(err, roles.ErrNoRole):
 		r.release(ctx, epic, seq, store.TurnFree{Reason: err.Error(), Park: err.Error()})
 	case !errors.Is(err, holderhost.ErrUnreachable) && r.failedAlike(ctx, epic, seq, err.Error()):
 		reason := "the planner cannot start: its turn failed to start again as the turn before it did: " + err.Error()

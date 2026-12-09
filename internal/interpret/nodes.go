@@ -16,6 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/reviewers"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
@@ -343,10 +344,10 @@ func (r *Runner) startAgent(ctx context.Context, epic store.EpicRow, act Action)
 }
 
 // refusedForGood reports whether err refuses a step's start for good: a step schema the step rules do not accept, an
-// agent name that is not valid, or an agent that does not resolve.
+// agent name that is not valid, an agent that does not resolve, or a role the role file does not define.
 func refusedForGood(err error) bool {
 	return errors.Is(err, enginehost.ErrBadSchema) || errors.Is(err, enginehost.ErrBadAgent) ||
-		errors.Is(err, agents.ErrUnresolved)
+		errors.Is(err, agents.ErrUnresolved) || errors.Is(err, roles.ErrNoRole)
 }
 
 // recordOwned records the paths the epic's branch changes over its base as a JSON array, which is [] when none changed.
