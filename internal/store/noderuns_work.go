@@ -322,13 +322,20 @@ func recordRetriedTriage(
 	if !found {
 		return notParkedRefusal(ctx, queries, epic, named)
 	}
-	if err := insertGateTriage(ctx, queries, epic, GateTriage{
+	return storeTriageAndUnpark(ctx, queries, epic, GateTriage{
 		Check: check.ID, Path: run.Path, Step: NodeWorkID(run.ID, run.Attempt, "triage "+work),
 		Verdict: triageChange,
 		Reason: fmt.Sprintf(
 			"%s of node %s reran the run before the triage of its failed Done gate %s started, so the failure is "+
 				"recorded a change and the run fails", retry.by, run.Node, check.Gate),
-	}, retry.at); err != nil {
+	}, retry.at)
+}
+
+// storeTriageAndUnpark records triage of epic at the second at, and unparks epic, in the caller's write.
+func storeTriageAndUnpark(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, triage GateTriage, at time.Time,
+) error {
+	if err := insertGateTriage(ctx, queries, epic, triage, at); err != nil {
 		return err
 	}
 	return unparkRetried(ctx, queries, epic)
