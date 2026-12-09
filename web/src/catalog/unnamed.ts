@@ -182,6 +182,10 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // Measure draws a number to measure: one axis from low to high, with a histogram, a band and a step for each part that moved
   // it (round 11, INTERACTIONS 14.4). Round 6 draws no axis, and Gauge stands nearest, for a number and its state.
   measure: { replacement: "Gauge", epic: "F4" },
+  // Arriving draws a sheet of a contract's blueprints as its Field.Watch events move it on: a batch fills the regions it changed, and
+  // a landing crosses them with a sheen (round 11, INTERACTIONS 14.10). Round 6 draws a contract as a block in the transcript, and the
+  // contract block stands nearest, as it does for Regions.
+  arriving: { replacement: "ContractBlock", epic: "F3" },
 
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 

@@ -471,3 +471,14 @@
 .sheets-new {
   font: 700 9.5px/12px var(--o-font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--o-blueprint-pin);
 }
+
+/* ---- work arriving (INTERACTIONS 14.10): a batch's region fills from the left in its part's colour, its edge white while it
+   fills; a landing's sheen crosses it. The arrival's progress is drawn in --arrive-at, and the sheet is drawn again as it goes. */
+.bp-region[data-arrive="filling"], .bp-line[data-arrive="filling"] {
+  background: linear-gradient(90deg, var(--arrive-part) var(--arrive-at), transparent var(--arrive-at));
+}
+.bp-region[data-arrive="filling"] { border-color: #fff; }
+.bp-line[data-arrive="filling"] { border-left-color: #fff; }
+.bp-region[data-arrive="sheen"], .bp-line[data-arrive="sheen"] {
+  background-image: linear-gradient(90deg, transparent calc(var(--arrive-at) - 14%), rgba(255, 255, 255, 0.55) var(--arrive-at), transparent calc(var(--arrive-at) + 14%));
+}

@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 
 import type { BlueprintPart } from "../../gen/orrery/v1/blueprint_pb";
-import { inkOf, type RegionState } from "./model";
+import { type Arrival, inkOf, type RegionState } from "./model";
 
 // The marks boxes and lines share: the class a region wears for its state, its words, and the tab that stands its part's
 // number on the part's colour. The look itself is in blueprint.css.
@@ -56,6 +56,21 @@ export function regionStyle(state: RegionState): string {
     return "";
   }
   return second === undefined ? `--t: ${partVar(first)}` : `--t: ${partVar(first)};--t2: ${partVar(second)}`;
+}
+
+// arriveStyle gives the custom properties an arriving region is drawn with: how far its arrival has come, as a percentage of its
+// width, and the colour a fill takes. The look of each stage, a fill's white edge among it, is in blueprint.css, keyed on the
+// region's data-arrive. A region with no arrival has none, so the style a region without one is drawn with is unchanged.
+export function arriveStyle(arrival: Arrival | undefined): string {
+  if (arrival === undefined) {
+    return "";
+  }
+  return [`--arrive-at: ${arrival.progress * 100}%`, `--arrive-part: ${partVar(arrival.part)}`].join("; ");
+}
+
+// styleWith joins a region's style with the style it gets from its arrival, each in turn, leaving out one that is empty.
+export function styleWith(style: string, arriving: string): string {
+  return [style, arriving].filter((declarations) => declarations !== "").join("; ");
 }
 
 // stateWords gives the words a state writes on its region: the tag of what goes, the note of what varies between captures,
