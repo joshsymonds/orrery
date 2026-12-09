@@ -36,10 +36,10 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BlockingLineTest {
     private companion object {
-        // 14:20 UTC, and two minutes and eleven seconds later.
+        // 14:20 UTC, and two minutes and five seconds later.
         const val STARTED = 1_700_058_000L
-        const val NOW = STARTED + 131L
-        const val LABEL = "npm test -- --watch=false"
+        const val NOW = STARTED + 125L
+        const val LABEL = "go test ./internal/rota -count=1"
         const val CALL_LINE = "activity:call:toolu_bash"
     }
 
@@ -98,7 +98,7 @@ class BlockingLineTest {
         setScreen()
 
         composeRule.onNodeWithTag(CALL_LINE).assertExists()
-        assertEquals(listOf("Bash", LABEL, "2:11"), textsOf(CALL_LINE))
+        assertEquals(listOf("Bash", LABEL, "2:05"), textsOf(CALL_LINE))
 
         composeRule.runOnIdle { blocking.value = null }
 
@@ -115,9 +115,9 @@ class BlockingLineTest {
 
         composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("Bash · $LABEL")
         composeRule.onNodeWithTag(RUNNING_BRIEF_TAG).assertTextEquals(LABEL)
-        composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true).assertTextEquals("running · 2:11")
+        composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true).assertTextEquals("running · 2:05")
         composeRule.onNode(
-            hasText("running for 2:11") and hasAnyAncestor(hasTestTag(RUNNING_DOING_TAG)),
+            hasText("running for 2:05") and hasAnyAncestor(hasTestTag(RUNNING_DOING_TAG)),
             useUnmergedTree = true,
         ).assertExists()
     }
@@ -133,14 +133,14 @@ class BlockingLineTest {
             id = "toolu_bash",
             error = false,
             seconds = 125L,
-            blockedSeconds = 150L,
+            blockedSeconds = 130L,
         )
         val entries = foldConversation(listOf(item), now = NOW, zone = ZoneOffset.UTC)
-        assertEquals(listOf(ConvoEntry.Blocked("Bash", LABEL, 125L, 150L, NOW)), entries)
+        assertEquals(listOf(ConvoEntry.Blocked("Bash", LABEL, 125L, 130L, NOW)), entries)
 
         composeRule.setContent { MaterialTheme { ConversationView(entries = entries) } }
 
         composeRule.onAllNodesWithTag("blocked-line").assertCountEquals(1)
-        assertEquals(listOf("blocked", "2:30", "Bash", LABEL, "2:05"), textsOf("blocked-line"))
+        assertEquals(listOf("blocked", "2:10", "Bash", LABEL, "2:05"), textsOf("blocked-line"))
     }
 }
