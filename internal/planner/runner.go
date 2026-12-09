@@ -981,8 +981,9 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 // the spent lines and the park's history are not refusals: the prompt names them. When epic holds a planner-class park,
 // a return with no action and no question gets one more line from checkPark, which names the park reason, unless
 // waiting: a standing wait keeps the park, so such a return passes. A question park is not checked, since its park
-// question answers it. The gate and the judge resolve under ctx without its
-// cancellation, so the turn that started the step ending does not refuse its return.
+// question answers it. The gate resolves under ctx without its cancellation, so the turn that started the step ending
+// does not refuse its return. The judge resolves under the context the check is given, so a Stop or a shutdown ends its
+// agent lookup, and a round whose context ends while the check runs stores no return (see judge).
 func returnCheck(
 	ctx context.Context,
 	epic store.EpicRow,
@@ -1006,12 +1007,12 @@ func returnCheck(
 	}
 	gateCtx := context.WithoutCancel(ctx)
 	gate := func(name string) error { return resolve.Gate(gateCtx, epic, name) }
-	judge := func(name string) error { return resolve.Judge(gateCtx, epic, name) }
-	return func(_ context.Context, value json.RawMessage) []string {
+	return func(checkCtx context.Context, value json.RawMessage) []string {
 		ret, err := Parse(value)
 		if err != nil {
 			return []string{err.Error()}
 		}
+		judge := func(name string) error { return resolve.Judge(checkCtx, epic, name) }
 		refusals := Check(ret, requirements, epic.Tasks, gate, judge)
 		refusals = append(refusals, checkAmendKeeps(ret, epic.Requirements)...)
 		refusals = append(refusals, checkClosureTasks(ret, epic.Phase)...)
