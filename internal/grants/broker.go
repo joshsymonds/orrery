@@ -112,11 +112,6 @@ const sampleInterval = 5 * time.Second
 // of the holder directory after the prefix.
 const holdScopePrefix = "orrery-hold-"
 
-// remoteAskBound bounds one ask of another host's processes. The node client retries an ask of a host it cannot
-// reach until the ask's context ends, so an unbounded ask would hold the broker's lock, or a watch, for as long as
-// the host is down. A bounded ask that fails keeps the grant it asks about.
-const remoteAskBound = 15 * time.Second
-
 // Request asks for members of pools for Project. Pools holds the pool definitions the client's merged files give,
 // and every needed pool must be among them. A need names its pool by name alone: it is the pool of that name in Pools,
 // on the host that definition names, and the broker sets each need's Host so. ClientPID is the process the grant lasts with. Holder is the absolute
@@ -354,6 +349,10 @@ type waiter struct {
 	unattached  bool
 	// watchStop ends the exit watch of a detached grant or a requeued request, and is nil when no watch runs.
 	watchStop func()
+	// clientGone and holderGone record that the exit watch of the client, or of the holder, found it gone, which a watch
+	// reports only once it is gone. lastsOf reads them for a client or holder on another host (see awaitExit).
+	clientGone bool
+	holderGone bool
 	// watch is the exceptional-run watch of the grant the request holds, started afresh at each grant (see exceptional.go).
 	watch watchedRun
 	// unreadWoken holds, by host, the unreadSince of the run of failed samples of that host that the request has woken
@@ -450,29 +449,28 @@ func NewBroker(cfg Config) *Broker {
 	return broker
 }
 
-// lastsOf reports whether a grant lasts with its client and holder: its client is alive, or it names a holder that is
-// alive. A grant ends only when neither is. The client is checked where clientHost says it runs (see clientRemote): on
-// this broker's host it is read through alive, and on another host that host's processes are asked. The holder is
-// checked on the grant's host, as remoteHost gives it: a grant of this broker's host reads it through holderAlive, and
-// a grant of another host asks that host. A host that does not answer keeps the grant, and so does a host that
-// Config.Hosts does not name.
-func (b *Broker) lastsOf(ctx context.Context, host, clientHost string, pid int, start int64, holder string) bool {
-	if b.clientRemote(clientHost) {
-		alive, known := b.askProcessAlive(ctx, clientHost, pid, start)
-		if !known || alive {
+// lastsOf reports whether entry's grant lasts with its client and holder: its client is alive, or it names a holder
+// that is alive. A grant ends only when neither is. The client is checked where its client host says it runs (see
+// clientRemote): on this broker's host it is read through alive, and on another host it lives until the watch of that
+// host has found it gone (entry.clientGone). The holder is checked on the grant's host, as remoteHost gives it: a grant
+// of this broker's host reads it through holderAlive, and a grant of another host lives until its watch has found the
+// holder gone (entry.holderGone). lastsOf asks no host, so the broker asks none under its lock.
+func (b *Broker) lastsOf(entry *waiter) bool {
+	req := entry.req
+	if b.clientRemote(req.ClientHost) {
+		if !entry.clientGone {
 			return true
 		}
-	} else if b.alive(pid, start) {
+	} else if b.alive(req.ClientPID, entry.clientStart) {
 		return true
 	}
-	if holder == "" {
+	if req.Holder == "" {
 		return false
 	}
-	if !b.remoteHost(host) {
-		return b.holderAlive(holder)
+	if b.remoteHost(req.Host) {
+		return !entry.holderGone
 	}
-	held, known := b.askHolderAlive(ctx, host, holder)
-	return !known || held
+	return b.holderAlive(req.Holder)
 }
 
 // deadOnController reports whether a stored grant ends at Restore: every fact it lasts by is read on this controller, and
@@ -490,42 +488,6 @@ func (b *Broker) deadOnController(host, clientHost string, pid int, start int64,
 		return false
 	}
 	return !b.holderAlive(holder)
-}
-
-// askProcessAlive asks the processes of clientHost whether the process with pid lives under start. It reports whether
-// the process lives and whether the host answered. A host that Config.Hosts does not name is not known, and neither is
-// one that fails to answer within remoteAskBound, whose error is logged.
-func (b *Broker) askProcessAlive(ctx context.Context, clientHost string, pid int, start int64) (alive, known bool) {
-	processes := b.hosts[b.hostOr(clientHost)]
-	if processes == nil {
-		return false, false
-	}
-	askCtx, cancelAsk := context.WithTimeout(ctx, remoteAskBound)
-	alive, err := processes.ProcessAlive(askCtx, pid, start)
-	cancelAsk()
-	if err != nil {
-		b.logger.WarnContext(ctx, "host did not answer for client; grant kept",
-			"host", clientHost, "client", pid, "err", err)
-		return false, false
-	}
-	return alive, true
-}
-
-// askHolderAlive asks the processes of host whether the holder directory dir lives. It reports whether the holder lives
-// and whether the host answered, as askProcessAlive does for a client.
-func (b *Broker) askHolderAlive(ctx context.Context, host, dir string) (held, known bool) {
-	processes := b.hosts[b.hostOr(host)]
-	if processes == nil {
-		return false, false
-	}
-	askCtx, cancelAsk := context.WithTimeout(ctx, remoteAskBound)
-	held, err := processes.HolderAlive(askCtx, dir)
-	cancelAsk()
-	if err != nil {
-		b.logger.WarnContext(ctx, "host did not answer for holder; grant kept", "host", host, "holder", dir, "err", err)
-		return false, false
-	}
-	return held, true
 }
 
 // clientRemote reports whether a client that runs on clientHost runs on another host, whose processes the broker asks.
@@ -641,7 +603,8 @@ func (b *Broker) clientWatchOf(ctx context.Context, entry *waiter) (<-chan struc
 	if processes == nil {
 		return nil, func() {}
 	}
-	return remoteClientWatch(ctx, b.logger, b.afterFunc, processes, entry.req.ClientPID, entry.clientStart)
+	exited, stop, _ := remoteClientWatch(ctx, b.logger, b.afterFunc, processes, entry.req.ClientPID, entry.clientStart)
+	return exited, stop
 }
 
 // holderWatchOf starts the exit watch of entry's holder, the same way clientWatchOf starts its client's.
@@ -653,7 +616,8 @@ func (b *Broker) holderWatchOf(ctx context.Context, entry *waiter) (<-chan struc
 	if processes == nil {
 		return nil, func() {}
 	}
-	return remoteHolderWatch(ctx, b.logger, b.afterFunc, processes, entry.req.Holder)
+	exited, stop, _ := remoteHolderWatch(ctx, b.logger, b.afterFunc, processes, entry.req.Holder)
+	return exited, stop
 }
 
 // unwatchLocked stops the exit watch of entry, if one runs.
@@ -665,8 +629,9 @@ func (b *Broker) unwatchLocked(entry *waiter) {
 }
 
 // awaitExit checks entry each time its client's or its holder's watch signals, until entry ends or its watch is
-// stopped. A signal is only a reason to check: lasts decides whether entry ends, so a signal from a watch that was
-// stopped is harmless.
+// stopped. A signal records on entry that its watch found the client or the holder gone, and then entry ends once
+// lastsOf finds neither lives. A signal from a watch that was stopped is harmless: a watch closes its exited only
+// when its thing is gone.
 func (b *Broker) awaitExit(
 	ctx context.Context, entry *waiter, clientExited, holderExited <-chan struct{}, stopped <-chan struct{},
 ) {
@@ -676,10 +641,13 @@ func (b *Broker) awaitExit(
 			return
 		case <-clientExited:
 			clientExited = nil
+			b.mu.Lock()
+			entry.clientGone = true
 		case <-holderExited:
 			holderExited = nil
+			b.mu.Lock()
+			entry.holderGone = true
 		}
-		b.mu.Lock()
 		ended := b.endIfDeadLocked(ctx, entry)
 		b.mu.Unlock()
 		if ended {
@@ -690,7 +658,7 @@ func (b *Broker) awaitExit(
 
 // endIfDeadLocked ends entry, a detached grant or a requeued request, when neither its client nor its holder keeps it
 // alive, then settles the broker. It reports whether it ended entry. An entry that waits in neither state is left
-// alone, and so is one whose client or holder lives.
+// alone, and so is one whose client or holder lives. It asks no host.
 func (b *Broker) endIfDeadLocked(ctx context.Context, entry *waiter) bool {
 	if b.closed {
 		return false
@@ -700,7 +668,7 @@ func (b *Broker) endIfDeadLocked(ctx context.Context, entry *waiter) bool {
 	if !detached && !queued {
 		return false
 	}
-	if b.lastsOf(ctx, entry.req.Host, entry.req.ClientHost, entry.req.ClientPID, entry.clientStart, entry.req.Holder) {
+	if b.lastsOf(entry) {
 		return false
 	}
 	if detached {
