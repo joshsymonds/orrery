@@ -331,6 +331,9 @@ func (t *callTracker) startAt(at, started time.Time, id, name, parent string) {
 		return
 	}
 	t.advance(started)
+	if t.calls == nil {
+		t.calls = map[string]*openCall{}
+	}
 	t.calls[id] = &openCall{id: id, name: name, started: started, from: started, runFrom: started}
 	t.had = true
 	t.advance(at)

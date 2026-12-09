@@ -62,7 +62,10 @@ func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 	}
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
-	reply := m.replay(live, rec, lines)
+	reply, err := m.replayCalls(recordCtx, live, rec, row.ID, lines)
+	if err != nil {
+		return fmt.Errorf("replay drained session %s: %w", row.ID, err)
+	}
 	for line := range sess.Lines() {
 		reply = m.recordLine(recordCtx, live, rec, line, reply)
 	}

@@ -17667,6 +17667,120 @@ func (q *Queries) ListStuckStepDueResumesWithoutEpic(ctx context.Context) ([]Due
 	return items, nil
 }
 
+const listTurnCallBlocks = `-- name: ListTurnCallBlocks :many
+SELECT CAST(json_extract(events.payload, '$.toolUseId') AS TEXT) AS tool_use_id, events.at FROM events
+WHERE events.session_id = ?1 AND events.kind = 'engine_block' AND json_extract(events.payload, '$.kind') = 'tool_call'
+  AND IFNULL(json_extract(events.payload, '$.parentToolUseId'), '') = ''
+  AND events.seq > (
+      SELECT CAST(COALESCE(MAX(turns.seq), 0) AS INTEGER) FROM events AS turns
+      WHERE turns.session_id = ?1 AND turns.kind = 'engine_turn_ended'
+  )
+ORDER BY events.seq
+`
+
+type ListTurnCallBlocksRow struct {
+	ToolUseID string
+	At        int64
+}
+
+func (q *Queries) ListTurnCallBlocks(ctx context.Context, id string) ([]ListTurnCallBlocksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTurnCallBlocks, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTurnCallBlocksRow
+	for rows.Next() {
+		var i ListTurnCallBlocksRow
+		if err := rows.Scan(&i.ToolUseID, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTurnCallLongs = `-- name: ListTurnCallLongs :many
+SELECT CAST(json_extract(events.payload, '$.toolUseId') AS TEXT) AS tool_use_id FROM events
+WHERE events.session_id = ?1 AND events.kind = 'engine_call_long'
+  AND events.seq > (
+      SELECT CAST(COALESCE(MAX(turns.seq), 0) AS INTEGER) FROM events AS turns
+      WHERE turns.session_id = ?1 AND turns.kind = 'engine_turn_ended'
+  )
+ORDER BY events.seq
+`
+
+func (q *Queries) ListTurnCallLongs(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTurnCallLongs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var tool_use_id string
+		if err := rows.Scan(&tool_use_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tool_use_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTurnRequests = `-- name: ListTurnRequests :many
+SELECT CAST(json_extract(events.payload, '$.requestId') AS TEXT) AS request_id,
+       CAST(json_extract(events.payload, '$.toolUseId') AS TEXT) AS tool_use_id, events.at
+FROM events
+WHERE events.session_id = ?1 AND events.kind = 'engine_request'
+  AND IFNULL(json_extract(events.payload, '$.refused'), 0) = 0
+  AND events.seq > (
+      SELECT CAST(COALESCE(MAX(turns.seq), 0) AS INTEGER) FROM events AS turns
+      WHERE turns.session_id = ?1 AND turns.kind = 'engine_turn_ended'
+  )
+ORDER BY events.seq
+`
+
+type ListTurnRequestsRow struct {
+	RequestID string
+	ToolUseID string
+	At        int64
+}
+
+func (q *Queries) ListTurnRequests(ctx context.Context, id string) ([]ListTurnRequestsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTurnRequests, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTurnRequestsRow
+	for rows.Next() {
+		var i ListTurnRequestsRow
+		if err := rows.Scan(&i.RequestID, &i.ToolUseID, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnacceptedAlertPushes = `-- name: ListUnacceptedAlertPushes :many
 SELECT alert, device, endpoint, published FROM alert_pushes WHERE accepted IS NULL ORDER BY alert, device, endpoint
 `
