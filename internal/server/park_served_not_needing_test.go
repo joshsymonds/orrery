@@ -8,8 +8,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// parkServedAt is the time the synthetic park of each test is made at.
-var parkServedAt = time.Unix(1_700_000_100, 0)
+// parkServedAt returns the time the synthetic park of each test is made at.
+func parkServedAt() time.Time {
+	return time.Unix(1_700_000_100, 0)
+}
 
 // parkServedListed returns the epic of syntheticEpicID in the answer of List, and fails the test when List lists none.
 func parkServedListed(t *testing.T, epics []*orreryv1.Epic) *orreryv1.Epic {
@@ -42,7 +44,7 @@ func TestParkServedNotNeedingGetAndListServeAPlannerOrOrchestratorPark(t *testin
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			st := openEpicAnswerStore(t)
-			if err := st.ParkEpic(t.Context(), syntheticEpicID, tt.class, tt.reason, parkServedAt); err != nil {
+			if err := st.ParkEpic(t.Context(), syntheticEpicID, tt.class, tt.reason, parkServedAt()); err != nil {
 				t.Fatalf("ParkEpic: %v", err)
 			}
 			client := epicStoreServe(t, &epicsFake{}, serveEngineEpics(t, st))
@@ -59,7 +61,8 @@ func TestParkServedNotNeedingGetAndListServeAPlannerOrOrchestratorPark(t *testin
 				t.Errorf("Get open questions = %d, want none", n)
 			}
 			if got.GetCentre() != centerRunning {
-				t.Errorf("Get centre = %q, want %q: the owner is not asked for this park", got.GetCentre(), centerRunning)
+				t.Errorf("Get centre = %q, want %q: the owner is not asked for this park",
+					got.GetCentre(), centerRunning)
 			}
 
 			listed := parkServedListed(t, epicsList(t, client))
@@ -81,7 +84,7 @@ func TestParkServedNotNeedingReleaseOwnerStopStillAsks(t *testing.T) {
 	const reason = "synthetic owner stopped the release"
 	st := openEpicAnswerStore(t)
 	if err := st.ParkEpic(t.Context(), syntheticEpicID, store.ParkClassReleaseOwnerStop, reason,
-		parkServedAt); err != nil {
+		parkServedAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	client := epicStoreServe(t, &epicsFake{}, serveEngineEpics(t, st))
