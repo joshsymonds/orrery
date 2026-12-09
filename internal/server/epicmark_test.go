@@ -281,7 +281,7 @@ func TestEpicMarkCentreAsksForEachCause(t *testing.T) {
 			phase: "accepted",
 			setup: func(stored *enginev1.StoredEpic) {
 				stored.Parked = "synthetic park"
-				stored.ParkClass = "branch"
+				stored.ParkClass = "handed_over"
 			},
 			want: "asks",
 		},

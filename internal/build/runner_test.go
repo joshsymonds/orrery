@@ -483,7 +483,7 @@ func TestPassAdoptsBranchLeftCreatingAtBase(t *testing.T) {
 }
 
 // TestPassParksWhenEpicBranchExistsElsewhere covers R1: a branch that already exists where the epic has none parks the
-// epic, and the epic starts no step.
+// epic as a planner park, which adds no tell, and the epic starts no step.
 func TestPassParksWhenEpicBranchExistsElsewhere(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
@@ -495,8 +495,8 @@ func TestPassParksWhenEpicBranchExistsElsewhere(t *testing.T) {
 	if epic.Parked != reason || epic.Branch != "" {
 		t.Errorf("epic Parked = %q, Branch = %q, want parked %q with no branch state", epic.Parked, epic.Branch, reason)
 	}
-	if got := f.tells(); !slices.Contains(got, reason) {
-		t.Errorf("tells = %v, want %q", got, reason)
+	if got := f.tells(); len(got) != 0 {
+		t.Errorf("tells = %v, want none: a planner park tells no one", got)
 	}
 	if got := len(f.evidence.runs); got != 0 {
 		t.Errorf("RunTask calls = %d, want none for a parked epic", got)
@@ -506,7 +506,8 @@ func TestPassParksWhenEpicBranchExistsElsewhere(t *testing.T) {
 	}
 }
 
-// TestPassParksWhenCreatedBranchIsGone covers R1: a created epic whose branch is missing is parked.
+// TestPassParksWhenCreatedBranchIsGone covers R1: a created epic whose branch is missing is parked as a planner park,
+// which adds no tell.
 func TestPassParksWhenCreatedBranchIsGone(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
@@ -518,13 +519,14 @@ func TestPassParksWhenCreatedBranchIsGone(t *testing.T) {
 	if got := f.epic().Parked; got != reason {
 		t.Errorf("epic Parked = %q, want %q", got, reason)
 	}
-	if got := f.tells(); !slices.Contains(got, reason) {
-		t.Errorf("tells = %v, want %q", got, reason)
+	if got := f.tells(); len(got) != 0 {
+		t.Errorf("tells = %v, want none: a planner park tells no one", got)
 	}
 }
 
-// TestPassParkedEpicWithGoneBranchIsToldOnce covers R1: a later pass over the parked epic adds no second tell.
-func TestPassParkedEpicWithGoneBranchIsToldOnce(t *testing.T) {
+// TestPassParkedEpicWithGoneBranchParksOnce covers R1: a later pass over the parked epic adds no second park trigger
+// and no tell.
+func TestPassParkedEpicWithGoneBranchParksOnce(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	if err := f.store.SetEpicBranch(f.ctx, passEpic, "created"); err != nil {
@@ -532,9 +534,17 @@ func TestPassParkedEpicWithGoneBranchIsToldOnce(t *testing.T) {
 	}
 	f.pass()
 	f.pass()
-	const reason = "epic/epic is gone"
-	if got := f.tells(); !slices.Equal(got, []string{reason}) {
-		t.Errorf("tells after two passes = %v, want only %q", got, reason)
+	if got := f.tells(); len(got) != 0 {
+		t.Errorf("tells after two passes = %v, want none: a planner park tells no one", got)
+	}
+	var parks []string
+	for _, id := range f.pendingTriggers() {
+		if strings.HasPrefix(id, "park:") {
+			parks = append(parks, id)
+		}
+	}
+	if len(parks) != 1 {
+		t.Errorf("park triggers pending after two passes = %v, want one", parks)
 	}
 }
 
@@ -765,10 +775,10 @@ func TestPassImplementerDoneWithoutCommitReadsHeadFromTheStepsWorkspace(t *testi
 	f.expectGreenAt(head)
 }
 
-// TestPassImplementerMovingMainParksEpicWithTell covers R1 and R6: a move of refs/heads/main by the implementer, onto
-// the commit it made, parks the epic with the move as its reason, tells the owner, consumes the refs check, and starts
-// no run while parked.
-func TestPassImplementerMovingMainParksEpicWithTell(t *testing.T) {
+// TestPassImplementerMovingMainParksEpicAsPlannerPark covers R1 and R6: a move of refs/heads/main by the implementer,
+// onto the commit it made, parks the epic with the move as its reason, as a planner park that adds no tell, consumes
+// the refs check, and starts no run while parked.
+func TestPassImplementerMovingMainParksEpicAsPlannerPark(t *testing.T) {
 	t.Parallel()
 	f := newImplementerFixture(t)
 	moved := buildObject(t, f.repo, f.base)
@@ -780,8 +790,8 @@ func TestPassImplementerMovingMainParksEpicWithTell(t *testing.T) {
 	if got := f.epic().Parked; got != reason {
 		t.Errorf("epic Parked = %q, want %q", got, reason)
 	}
-	if got := f.tells(); !slices.Contains(got, reason) {
-		t.Errorf("tells = %v, want %q", got, reason)
+	if got := f.tells(); len(got) != 0 {
+		t.Errorf("tells = %v, want none: a planner park tells no one", got)
 	}
 	if got := f.task().Build.Refs; got != "" {
 		t.Errorf("build Refs = %q, want the refs check consumed", got)

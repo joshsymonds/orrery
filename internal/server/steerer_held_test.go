@@ -12,7 +12,6 @@ import (
 // first: each opens a park question.
 func steererHeldClasses() []store.ParkClass {
 	return []store.ParkClass{
-		store.ParkClassBranch, store.ParkClassRefMove,
 		store.ParkClassOrchestrator, store.ParkClassHandedOver,
 	}
 }
