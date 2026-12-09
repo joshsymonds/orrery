@@ -29,11 +29,40 @@ type Exec struct {
 // Compile-time check that Exec resolves agent folders.
 var _ hostexec.AgentFolders = (*Exec)(nil)
 
-// AgentFolder resolves an agent name on the host. The host's call is not served yet, so it fails with an error that
-// wraps hostexec.ErrCallUnknown and names the host.
-func (e *Exec) AgentFolder(_ context.Context, _ hostexec.AgentFolderCall) (hostexec.AgentFolderAnswer, error) {
-	return hostexec.AgentFolderAnswer{}, fmt.Errorf("fleethost: agent folder on %s: %w",
-		e.host.cfg.Name, hostexec.ErrCallUnknown)
+// AgentFolder resolves the agent name of call on the host, as one agent_folder Work under ctx. The call has no bound of its
+// own, so it ends when the host answers or ctx ends. A failed Result of the code of a host whose build does not know the call,
+// UNKNOWN or UNIMPLEMENTED, returns an error that wraps hostexec.ErrCallUnknown, so agents.Resolve walks the host's files
+// instead. Any other failure is returned as its own error, and an ok Result that carries no answer is the missing-answer error.
+func (e *Exec) AgentFolder(ctx context.Context, call hostexec.AgentFolderCall) (hostexec.AgentFolderAnswer, error) {
+	spec := &fleetv1.AgentFolder{
+		Name:      call.Name,
+		Dir:       call.Dir,
+		Home:      call.Home,
+		ConfigDir: call.ConfigDir,
+		Managed:   call.Managed,
+	}
+	res, err := e.host.call(ctx, "agent folder", &fleetv1.Work{Kind: &fleetv1.Work_AgentFolder{AgentFolder: spec}})
+	if err != nil {
+		if unknownCall(res.GetResultCode()) {
+			return hostexec.AgentFolderAnswer{}, fmt.Errorf("%w: %w", hostexec.ErrCallUnknown, err)
+		}
+		return hostexec.AgentFolderAnswer{}, err
+	}
+	answer := res.GetAgentFolder()
+	if answer == nil {
+		return hostexec.AgentFolderAnswer{}, e.host.missing("agent folder")
+	}
+	return hostexec.AgentFolderAnswer{
+		Resolves:  answer.GetResolves(),
+		Checked:   answer.GetChecked(),
+		ReadError: answer.GetReadError(),
+	}, nil
+}
+
+// unknownCall reports whether a host whose build gives code does not know the call the Result answers: an older build answers
+// a kind it does not parse with UNKNOWN, and one that cannot record the work's id with UNIMPLEMENTED.
+func unknownCall(code fleetv1.ResultCode) bool {
+	return code == fleetv1.ResultCode_RESULT_CODE_UNKNOWN || code == fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED
 }
 
 // Git runs the git run call describes on the host, and returns its stdout untrimmed. A git that exits non-zero, or is
