@@ -88,12 +88,15 @@ func startPassCostRig(t *testing.T) *passRig {
 	repo, base := buildPassCostRepo(t)
 	createPassCostEpic(t, st, repo, base, time.Unix(passWiringStamp, 0))
 
-	rig := &passRig{st: st, logs: &logBuffer{}, recorder: &passCallRecorder{}}
+	rig := &passRig{
+		st: st, logs: &logBuffer{}, recorder: &passCallRecorder{}, controllers: []string{passCostEpic},
+	}
 	opts := options{
 		socket:    filepath.Join(t.TempDir(), "orreryd.sock"),
 		nodeClock: newRestartClock(make(chan struct{}, 1)),
 		hostWrap:  rig.recorder.wrap,
 	}
+	rig.wake = passWake(t, st, &opts)
 	opts.fleet = controllerNodeFleet(t, st, passWiringController, opts, getenv)
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
 	host, err := startSessions(t.Context(), opts, passWiringController, st, &recordingRouter{}, logger, getenv)
@@ -140,8 +143,10 @@ func passCostOccurrences(t *testing.T, st *store.Store, epic string) []store.Fai
 // included.
 func TestPassNoHostCallCostFailureModule(t *testing.T) {
 	rig := startPassCostRig(t)
-	awaitPassWiring(t, func() bool { return passedRun(rig.state(t, passCostEpic).runs, passCostPath) })
-	awaitPassWiring(t, func() bool { return len(passCostOccurrences(t, rig.st, passCostEpic)) > 0 })
+	awaitPassWiring(t, rig, "the cost run of "+passCostEpic+" to pass",
+		func() bool { return passedRun(rig.state(t, passCostEpic).runs, passCostPath) })
+	awaitPassWiring(t, rig, "the failure ledger to record the cost run's occurrence",
+		func() bool { return len(passCostOccurrences(t, rig.st, passCostEpic)) > 0 })
 
 	checks, err := rig.st.NodeChecks(t.Context(), passCostEpic)
 	if err != nil {

@@ -14,7 +14,8 @@ import (
 // failed, and the Takes are still open when it returns.
 func TestPassMakesNoHostCallShutdownEndsDrives(t *testing.T) {
 	rig := startPassRig(t)
-	awaitPassWiring(t, func() bool { return rig.waiting(t) })
+	awaitPassWiring(t, rig, "each controller epic to park and each remote epic to wait on its host call",
+		func() bool { return rig.waiting(t) })
 	under := map[string]store.HostCall{
 		passWiringHeard:  rig.openCall(t, passWiringHeard),
 		passWiringSilent: rig.openCall(t, passWiringSilent),

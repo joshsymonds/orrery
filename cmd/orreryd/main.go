@@ -192,6 +192,9 @@ type options struct {
 	// epicWrites is a test seam: when set, the store's epics-changed hook calls it with the epics a write moved, after
 	// the flow's wake and the due pass's wake. Production leaves it nil.
 	epicWrites func(epics []string)
+	// driveListener is a test seam: when set, the flow calls it with each host drive's start and end, as Config.Drives
+	// is told. Production leaves it nil.
+	driveListener func(interpret.DriveEvent)
 	// owned is the relay of the Results that settle a drive's Work, which startFlow sets the flow to. serve sets it to
 	// the hub's relay, and a test that starts sessions without one leaves it nil.
 	owned *ownedRelay
@@ -1196,6 +1199,9 @@ type sessionHost struct {
 	changes *enginehost.ChangeFeed
 	// epicWrites is the test seam options.epicWrites, which subscribeFlowWake's hook calls. Production leaves it nil.
 	epicWrites func(epics []string)
+	// driveListener is the test seam options.driveListener, which startFlow gives the flow as Config.Drives. Production
+	// leaves it nil.
+	driveListener func(interpret.DriveEvent)
 	// stopFlowWake stops the epics-changed listener subscribeFlowWake added. It is nil until subscribeFlowWake runs, and
 	// clearStoreHooks calls it at shutdown.
 	stopFlowWake func()
@@ -1282,6 +1288,7 @@ func startSessions(
 ) (*sessionHost, error) {
 	host := newSessionHost(logger)
 	host.epicWrites = opts.epicWrites
+	host.driveListener = opts.driveListener
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
@@ -2220,6 +2227,7 @@ func (h *sessionHost) startFlow(
 		Logger:     logger,
 		Ticks:      ticks,
 		Passed:     passed,
+		Drives:     h.driveListener,
 	})
 	if owned != nil {
 		owned.set(flow.SettleOwned)
