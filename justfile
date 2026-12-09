@@ -8,9 +8,9 @@ set script-interpreter := ["scripts/in-devenv", "-euo", "pipefail"]
 default:
     @just --list
 
-# Run golangci-lint.
+# Run golangci-lint through scripts/lint.sh, which runs it without -trimpath.
 lint:
-    golangci-lint run
+    scripts/lint.sh
 
 # Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
 # contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.
@@ -323,6 +323,12 @@ test-deadline-test:
 # Test scripts/test-budget.sh, the per-package CPU budget check, against synthetic records and baselines.
 test-budget-test:
     scripts/test-budget-test.sh
+
+# Test scripts/lint.sh after the checkout its Go build cache came from is deleted: with -trimpath, lint opens the deleted
+# checkout's cgo file, and scripts/lint.sh, which runs without -trimpath, passes. Lints two checkouts of the tree, so it
+# is not part of check.
+lint-moved-checkout-test:
+    scripts/lint-moved-checkout-test.sh
 
 # Two runs of cover's `go test -race -coverpkg=./... ./...`, the gate's full test run, each package keeping the lower of
 # its two CPU seconds. A failing or timed-out run writes nothing. Run it on an idle machine, as load inflates CPU.

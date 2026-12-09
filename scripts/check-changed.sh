@@ -44,6 +44,7 @@
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
 #   - check-changed-test when scripts/check-changed.sh or its test changed.
+#   - lint-moved-checkout-test when scripts/lint.sh or its test changed.
 #   - pin-check always (it is fast).
 set -euo pipefail
 
@@ -174,11 +175,11 @@ fi
 if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     if [ "$pkgs" = "./..." ]; then
         echo "check-changed: Go packages: $pkgs"
-        golangci-lint run
+        scripts/lint.sh
     elif [ -n "$pkgs" ]; then
         echo "check-changed: Go packages: $pkgs"
         # shellcheck disable=SC2086 # word splitting is the package list
-        golangci-lint run $pkgs
+        scripts/lint.sh $pkgs
     fi
     dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
@@ -229,6 +230,7 @@ if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
 if has '^scripts/check-changed(-test)?\.sh$'; then bash scripts/check-changed-test.sh; fi
+if has '^scripts/lint(-moved-checkout-test)?\.sh$'; then just lint-moved-checkout-test; fi
 if has '^android/'; then
     just android-test
 else
