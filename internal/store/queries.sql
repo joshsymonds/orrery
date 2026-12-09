@@ -1712,6 +1712,16 @@ UPDATE due_resumes SET blind = 1, account = ? WHERE id = ? AND probe = 1;
 -- name: ClearProbeDueResumeBlind :exec
 UPDATE due_resumes SET blind = 0 WHERE kind = ? AND target = ? AND probe = 1 AND blind = 1;
 
+-- name: RearmProbeDueResume :execrows
+UPDATE due_resumes SET since = sqlc.arg(since), chain = MAX(due_resumes.chain, 1) + 1
+WHERE due_resumes.id = sqlc.arg(id) AND due_resumes.probe = 1 AND due_resumes.state = 'due'
+  AND due_resumes.kind = 'step'
+  AND EXISTS (
+    SELECT 1 FROM steps
+    WHERE steps.id = due_resumes.target AND steps.end_value = '' AND steps.loop_stage = 'limited'
+      AND steps.loop_limit_resets = 0
+  );
+
 -- name: ListStuckStepDueResumesWithoutEpic :many
 SELECT due_resumes.* FROM due_resumes
 WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step'
