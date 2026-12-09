@@ -482,7 +482,8 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 				routingHost, err)
 		case <-rig.queued:
 		case <-guard:
-			t.Fatalf("calls naming %s queued %v in the inbox, want %v before their callers left", routingHost, kinds, want)
+			t.Fatalf("calls naming %s queued %v in the inbox, want %v before their callers left",
+				routingHost, kinds, want)
 		}
 		kinds = rig.inboxKinds(t, routingHost)
 	}
