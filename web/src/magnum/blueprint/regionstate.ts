@@ -117,8 +117,9 @@ function stateOf(region: Region, changes: Change[], started: boolean): RegionSta
 }
 
 // addedState gives the state of a region that an epic adds, from the changes shown at the moment. Two parts' changes make the
-// changed-by-two state. An interface part's change is a skeleton from its landing until a later part fills it: while it is
-// only built, it is a wash.
+// changed-by-two state only once both are built, with both numbers; while only one is built, the region takes that part's
+// state, and while neither is, it is to come in the older part's colour, since that part builds next. An interface part's
+// change is a skeleton from its landing until a later part fills it: while it is only built, it is a wash.
 function addedState(changes: Change[]): RegionState {
   const shown = changes.filter((c) => c.shown).sort((a, b) => a.part.number - b.part.number);
   if (shown.length === 0) {
@@ -127,16 +128,23 @@ function addedState(changes: Change[]): RegionState {
   const fills = shown.filter((c) => !c.part.interface);
   if (fills.length >= 2) {
     const [older, newer] = fills.slice(-2);
-    return { kind: "twoParts", parts: [older.part, newer.part] };
+    if (older.built && newer.built) {
+      return { kind: "twoParts", parts: [older.part, newer.part] };
+    }
+    const built = [older, newer].find((c) => c.built);
+    return built === undefined ? { kind: "toCome", part: older.part } : builtState(built);
   }
   const newest = fills.length === 1 ? fills[0] : shown[shown.length - 1];
-  if (!newest.built) {
-    return { kind: "toCome", part: newest.part };
+  return newest.built ? builtState(newest) : { kind: "toCome", part: newest.part };
+}
+
+// builtState gives the state of a change that is built: a skeleton for an interface part landed, a wash while it is being
+// built, and solid once its part has landed.
+function builtState(change: Change): RegionState {
+  if (change.part.interface && change.landed) {
+    return { kind: "skeleton", part: change.part };
   }
-  if (newest.part.interface) {
-    return newest.landed ? { kind: "skeleton", part: newest.part } : { kind: "building", part: newest.part };
-  }
-  return newest.landed ? { kind: "landed", part: newest.part } : { kind: "building", part: newest.part };
+  return change.landed ? { kind: "landed", part: change.part } : { kind: "building", part: change.part };
 }
 
 // landingOf gives the capture ordinal of an epic's landing, or infinity where the record holds none.

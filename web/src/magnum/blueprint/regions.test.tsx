@@ -89,8 +89,12 @@ test("MagnumSheetRegions: at the start a region that goes is drawn as it stood, 
   assert.equal(stateOf(props, "machine.host"), undefined, "a region an epic adds is drawn before the start");
   assert.equal(stateOf(props, "account.price"), undefined, "a region that won't be built is drawn before the start");
   await drawnInto(props, (container) => {
-    assert.equal(regionIn(container, "title.context").dataset.state, "atStart");
-    assert.equal(regionIn(container, "title").dataset.state, "stays");
+    const atStart = regionIn(container, "title.context");
+    assert.equal(atStart.dataset.state, "atStart");
+    assert.ok(atStart.classList.contains("bp-at-start"), "a region there at the start is not drawn as a thin solid line");
+    const stays = regionIn(container, "title");
+    assert.equal(stays.dataset.state, "stays");
+    assert.ok(stays.classList.contains("bp-stays"), "a region that stays is not drawn dim");
     assertNone(container.querySelector('[data-key="machine.host"]'));
   });
 });
@@ -187,6 +191,71 @@ test("MagnumSheetRegions: a region two parts change is striped in both colours, 
     assert.match(el.getAttribute("style") ?? "", /--t2:/, "a region two parts change is not striped");
     assert.match(el.querySelector('[data-part="3"]')?.getAttribute("style") ?? "", /--o-blueprint-pigment-3/);
     assert.match(el.querySelector('[data-part="4"]')?.getAttribute("style") ?? "", /--o-blueprint-pigment-4/);
+  });
+});
+
+test("MagnumSheetRegions: a region two parts change is striped only once both are built", async (t) => {
+  mockTimers(t, ["setTimeout"]);
+  // page.account.1.pin is changed by the inbox (part 2, built at capture 6, its landing) and by the head (part 4, built at
+  // capture 9). Until both are built it is not striped: at the start of the goal's column with the work at 0 it is to come in
+  // part 2's colour, as the inbox builds next.
+  const toComeProps = propsOf("accounts-round9", "accounts", goal(0, 1));
+  assert.equal(stateOf(toComeProps, "page.account.1.pin")?.kind, "toCome");
+  assert.equal(partNumberOf(stateOf(toComeProps, "page.account.1.pin")), 2);
+  await drawnInto(toComeProps, (container) => {
+    const el = regionIn(container, "page.account.1.pin");
+    assert.equal(el.dataset.state, "toCome");
+    assert.ok(el.classList.contains("bp-to-come"));
+    assert.ok(!el.classList.contains("bp-two-parts"), "a region not yet built in both is striped");
+    assert.doesNotMatch(el.getAttribute("style") ?? "", /--t2:/, "a region not yet built in both has a second colour");
+    assert.ok(el.querySelector('[data-part="2"]')?.classList.contains("bp-tab-plan"), "a part still to come has a filled tab");
+  });
+
+  // Only the inbox is built, and it has landed: the region is the inbox's landed state, not striped, until the head is built.
+  const onlyFirst = propsOf("accounts-round9", "accounts", goal(8, 1));
+  assert.equal(stateOf(onlyFirst, "page.account.1.pin")?.kind, "landed");
+  assert.equal(partNumberOf(stateOf(onlyFirst, "page.account.1.pin")), 2);
+  await drawnInto(onlyFirst, (container) => {
+    const el = regionIn(container, "page.account.1.pin");
+    assert.equal(el.dataset.state, "landed");
+    assert.ok(el.classList.contains("bp-landed"));
+    assert.ok(!el.classList.contains("bp-two-parts"), "a region only one part has built is striped");
+    assert.doesNotMatch(el.getAttribute("style") ?? "", /--t2:/, "a region only one part has built has a second colour");
+  });
+
+  // Both are built: the region is striped in both colours, with both numbers.
+  const bothProps = propsOf("accounts-round9", "accounts", goal(9, 1));
+  const both = stateOf(bothProps, "page.account.1.pin");
+  assert.ok(both?.kind === "twoParts", "a region both parts have built is not changed by two parts");
+  assert.deepEqual(
+    both.parts.map((part) => part.number),
+    [2, 4],
+    "the changed-by-two region does not name both parts",
+  );
+  await drawnInto(bothProps, (container) => {
+    const el = regionIn(container, "page.account.1.pin");
+    assert.equal(el.dataset.state, "twoParts");
+    assert.equal(el.dataset.parts, "2 4");
+    assert.ok(el.classList.contains("bp-two-parts"));
+    assert.match(el.getAttribute("style") ?? "", /--t2:/, "a region both parts have built is not striped");
+  });
+
+  // The same record with its sheet captured false: nothing on it is built, so the region is not changed by two parts, built
+  // or landed, and is still to come.
+  const uncapturedSheet = { ...sheetOf(bothProps.record, "accounts"), captured: false };
+  const uncapturedRecord = {
+    ...bothProps.record,
+    sheets: bothProps.record.sheets.map((s) => (s.id === "accounts" ? uncapturedSheet : s)),
+  };
+  const uncaptured = { ...bothProps, record: uncapturedRecord, sheet: uncapturedSheet };
+  assert.equal(stateOf(uncaptured, "page.account.1.pin")?.kind, "toCome", "a sheet nothing captures draws a region as built");
+  await drawnInto(uncaptured, (container) => {
+    const el = regionIn(container, "page.account.1.pin");
+    assert.equal(el.dataset.state, "toCome");
+    for (const mark of ["bp-two-parts", "bp-building", "bp-landed"]) {
+      assert.ok(!el.classList.contains(mark), `a sheet nothing captures draws its region as ${mark}`);
+    }
+    assert.doesNotMatch(el.getAttribute("style") ?? "", /--t2:/, "a sheet nothing captures draws its region striped");
   });
 });
 
