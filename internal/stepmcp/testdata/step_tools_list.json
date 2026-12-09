@@ -1,0 +1,404 @@
+[
+  {
+    "name": "step_start",
+    "description": "Start a step: an agent working in a workspace. Returns the step id and next. host names the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused. A step of an epic keeps the epic's host, so a host that names another is refused. The step's end arrives in this conversation as an orrery-event of kind step_end.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "workspace": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "object",
+          "description": "JSON schema of the step's return value"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "doneValue": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        },
+        "ownedPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "gateName": {
+          "type": "string"
+        },
+        "gatesFile": {
+          "type": "string"
+        },
+        "epic": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "host": {
+          "description": "the host the step runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; a step of an epic keeps the epic's host",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "workspace"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "step_status",
+    "description": "Report a step's current state by id. It returns the state only: no return and no check output.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "step_result",
+    "description": "Read one part of a step's return by id. With only id it returns the outline: each top-level field with its type and size, no values. With field it returns that field's value, a string as text and anything else as compact JSON; with field and item, one element of that array field, by its id property or 0-based index. A value is cut at limit runes (default and most 4000) and the result names the offset to continue from.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "step_check",
+    "description": "Read one check of a step by id and check name: its round, whether it passed, its detail (at most 4000 runes), and a slice of its gate output from the log orrery kept, or from the stored tails when none was kept. The slice is the last lines lines (default 40, at most 80, each cut at 150 runes) before line before, keeping only lines containing match when given; the result names the before to continue from. round defaults to the check's last round. An unknown check is an error naming the step's checks.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "check": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "match": {
+          "type": "string"
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "id",
+        "check"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "step_list",
+    "description": "List the steps this session started, one line each: id, agent, epic, task, end (running while the step runs) and status. It lists each running step and the 20 most recently ended, oldest first, only one epic's when epic is given. The text is at most 4000 bytes; when steps are cut, the earliest go and a first line counts them. Read one step with step_status, step_result or step_check.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "epic": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "step_stop",
+    "description": "Stop a running step by id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "step_resume",
+    "description": "Resume a step a usage limit holds by id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "epic_get",
+    "description": "Return a stored epic by id. Without part, it returns the one-screen text summary: its id, title and phase, whether it is paused or why it is parked, its open questions, its task counts by status, and each part with its item count and byte size. With part, it returns that part, one of tasks, turns, decisions, questions, history, contract, workflow, report, task, question, decision and turn. tasks, turns, decisions, questions and history give one line per item, 50 from offset by default, and an offset <n> continues line when items remain past them. task (with task such as T3), question (with question such as Q2), decision (with decision such as DL3) and turn (with turn such as 3) return that item whole as protobuf JSON. contract, workflow, report, task, question, decision and turn return limit runes from offset, 8000 by default, and name the offset that continues when text remains past them.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "decision": {
+          "description": "the id of the decision to read, such as DL3: required with part decision, and refused with any other part",
+          "type": "string"
+        },
+        "id": {
+          "description": "the id of the stored epic",
+          "type": "string"
+        },
+        "limit": {
+          "description": "the most items of a list part, or runes of a text part or an item, to read: 50 items or 8000 runes when omitted or 0; needs a part",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "the first item of a list part, or the first rune of a text part or an item, to read: 0 when omitted; needs a part",
+          "type": "integer"
+        },
+        "part": {
+          "description": "the part of the epic to read: tasks, turns, decisions, questions or history, one line per item; contract, workflow or report, its text; or task, question, decision or turn, one item. Omit it for the one-screen summary",
+          "type": "string"
+        },
+        "question": {
+          "description": "the id of the question to read, such as Q2: required with part question, and refused with any other part",
+          "type": "string"
+        },
+        "task": {
+          "description": "the id of the task to read, such as T3: required with part task, and refused with any other part",
+          "type": "string"
+        },
+        "turn": {
+          "description": "the number of the turn to read, a positive integer such as 3: required with part turn, and refused with any other part",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "evidence_capture",
+    "description": "Run a command at a commit under a project runner, as a capture of the evidence runs in briefs. Returns the capture id and says its end arrives as an event.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string",
+          "description": "the commit the command runs at"
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the command to run, as its argv; at least one element"
+        },
+        "runner": {
+          "type": "string",
+          "description": "the project runner the command runs under, or local"
+        },
+        "briefs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the ids of the evidence runs the capture is for; at least one"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "repository-relative paths of the files to keep"
+        }
+      },
+      "required": [
+        "commit",
+        "argv",
+        "briefs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "evidence_attach",
+    "description": "Attach a capture to the evidence runs in briefs. Returns the runs it moved.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "capture": {
+          "type": "string",
+          "description": "the id of the capture to attach"
+        },
+        "briefs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the ids of the evidence runs to attach the capture to; at least one"
+        }
+      },
+      "required": [
+        "capture",
+        "briefs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "evidence_captures",
+    "description": "List the captures at a commit for this session, one line per capture as orrery renders it. No lines come back when the commit has none.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string",
+          "description": "the commit whose captures are listed"
+        }
+      },
+      "required": [
+        "commit"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "evidence_leave",
+    "description": "Leave evidence runs unattached for the reason given, instead of attaching a capture to them. Returns the runs left, one line each: id, item, phase and state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "briefs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the ids of the evidence runs to leave unattached; at least one"
+        },
+        "reason": {
+          "type": "string",
+          "description": "why the runs are left unattached"
+        }
+      },
+      "required": [
+        "briefs",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "evidence_get",
+    "description": "Return one artifact of an evidence run by its path, or the run's stdout log when name is omitted, or its stderr log with stderr. UTF-8 bytes come back as numbered text lines: the last lines lines, 40 by default; before pages backward to lines numbered below it; match keeps only lines that contain it. Other bytes come back as base64.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "type": "string",
+          "description": "the id of the evidence run"
+        },
+        "name": {
+          "type": "string",
+          "description": "the artifact's repository-relative path; omitted for the run's log"
+        },
+        "stderr": {
+          "type": "boolean",
+          "description": "read the run's stderr log instead of its stdout log; only without name"
+        },
+        "lines": {
+          "type": "integer",
+          "description": "how many lines to return, 40 by default"
+        },
+        "before": {
+          "type": "integer",
+          "description": "return only lines numbered below this one, to page backward"
+        },
+        "match": {
+          "type": "string",
+          "description": "return only lines that contain this text"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "evidence_list",
+    "description": "List an epic's evidence runs.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "epic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "epic"
+      ],
+      "additionalProperties": false
+    }
+  }
+]
