@@ -191,7 +191,7 @@ func TestReadoptCheckComposesPlannerThenBuild(t *testing.T) {
 		t.Fatalf("set turn step: %v", err)
 	}
 	check := readoptCheck(
-		st, planner.NewResolver(nil, t.TempDir(), hostexec.LocalHosts()), hostexec.LocalHosts(),
+		st, planner.NewResolver(nil, hostexec.LocalHosts()), hostexec.LocalHosts(),
 		func(string) string { return "" },
 	)
 	rows := []struct {

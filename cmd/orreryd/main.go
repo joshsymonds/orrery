@@ -1356,7 +1356,7 @@ func startSessions(
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
-			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts),
+			planner.NewResolver(os.Environ(), host.passHosts),
 			opts.plannerWrap, stateDir, host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
 		host.wakeOnTake(ctx, opts, st, logger)
@@ -2079,7 +2079,7 @@ func (h *sessionHost) newSteps(
 		Haiku:        haiku,
 		GateStateDir: filepath.Join(stateDir, "gates"),
 		GateScope:    opts.holderScope,
-		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
+		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), hosts), hosts, getenv),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
 		Escalation:   build.WatchEscalation(st, build.EpicProject(hosts, getenv)),
