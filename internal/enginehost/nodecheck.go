@@ -365,7 +365,8 @@ func (n *NodeChecks) run(
 			return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 		}
 	}
-	if err := addStepWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
+	// addStartWorktree clears what an earlier run of this check left at worktree, and refuses a path orrery did not make.
+	if err := addStartWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}
 	runArgv := check.Argv
