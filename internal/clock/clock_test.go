@@ -16,8 +16,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/clock"
 )
 
-// start is the time a test's driven clock begins at.
-var start = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+// testStart is the time a test's driven clock begins at.
+func testStart() time.Time {
+	return time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+}
 
 // childEnv marks a re-executed test binary as the child of TestClockDrivenAcrossProcesses.
 const childEnv = "ORRERY_CLOCK_TEST_CHILD"
@@ -28,7 +30,7 @@ const childEnded = "CHILD ENDED"
 // newDriver returns a Driver whose clock begins at start, in a directory owned by the test.
 func newDriver(t *testing.T) *clock.Driver {
 	t.Helper()
-	drv, err := clock.NewDriver(t.TempDir(), start)
+	drv, err := clock.NewDriver(t.TempDir(), testStart())
 	if err != nil {
 		t.Fatalf("NewDriver: %v", err)
 	}
@@ -122,8 +124,8 @@ func TestClockDrivenAfterWaitsUntilAdvanced(t *testing.T) {
 	t.Parallel()
 	drv := newDriver(t)
 	d := openDriven(t, drv)
-	if got := d.Now(); !got.Equal(start) {
-		t.Fatalf("Driven.Now() = %v, want %v", got, start)
+	if got := d.Now(); !got.Equal(testStart()) {
+		t.Fatalf("Driven.Now() = %v, want %v", got, testStart())
 	}
 
 	ch := d.After(time.Hour)
@@ -148,7 +150,7 @@ func TestClockDrivenAfterWaitsUntilAdvanced(t *testing.T) {
 
 	advance(t, drv, 30*time.Minute)
 	got := <-ch
-	if want := start.Add(time.Hour); !got.Equal(want) {
+	if want := testStart().Add(time.Hour); !got.Equal(want) {
 		t.Fatalf("After delivered %v, want %v", got, want)
 	}
 	if now := d.Now(); !now.Equal(got) {
@@ -219,7 +221,7 @@ func TestClockWithTimeoutEndsWhenAdvanced(t *testing.T) {
 
 	advance(t, drv, time.Hour)
 	<-ctx.Done()
-	if cause := context.Cause(ctx); cause != context.DeadlineExceeded {
+	if cause := context.Cause(ctx); !errors.Is(cause, context.DeadlineExceeded) {
 		t.Fatalf("context cause = %v, want %v", cause, context.DeadlineExceeded)
 	}
 	t.Logf("wait ended after Advance: context done with cause %v", context.Cause(ctx))
@@ -354,6 +356,7 @@ func TestClockDrivenAcrossProcesses(t *testing.T) {
 // runCrossProcessChild is the child of TestClockDrivenAcrossProcesses: it opens the clock the parent names through
 // FromEnv, waits an hour on it, and reports when the wait ends.
 func runCrossProcessChild(t *testing.T) {
+	t.Helper()
 	c, err := clock.FromEnv(os.Getenv)
 	if err != nil {
 		t.Fatalf("FromEnv: %v", err)
