@@ -204,7 +204,7 @@ func TestQuietParkNeedRoutesTheParkUnderItsContractTitle(t *testing.T) {
 	ctx := context.Background()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
-	parkRunnerAsQuestion(t, s, "credit ran out")
+	parkRunnerAsQuestion(t, s)
 	router := &fakeAttentionRouter{}
 
 	attentionOver(s, router).pass(ctx)

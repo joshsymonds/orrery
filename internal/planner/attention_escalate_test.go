@@ -365,7 +365,7 @@ func TestAttentionEscalate_HeardParkNotNotifiedUntilEscalated(t *testing.T) {
 	if err := s.FreeTurn(t.Context(), runnerEpicID, turn, free, claimedAt()); err != nil {
 		t.Fatalf("FreeTurn: %v", err)
 	}
-	parkRunnerAsQuestion(t, s, "credit ran out")
+	parkRunnerAsQuestion(t, s)
 
 	if router := attendRunner(s); len(router.notices) != 0 {
 		t.Fatalf("notices for a park on a heard epic = %d, want none before its steerer escalates it",
@@ -397,7 +397,7 @@ func TestAttentionEscalate_UnheardParkNotifies(t *testing.T) {
 	t.Parallel()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
-	parkRunnerAsQuestion(t, s, "credit ran out")
+	parkRunnerAsQuestion(t, s)
 
 	router := attendRunner(s)
 	if len(router.notices) != 1 {
