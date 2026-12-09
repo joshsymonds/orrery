@@ -14,6 +14,22 @@ let
     ${cfg.package}/bin/orrery tmux-conf --binary ${config.home.profileDirectory}/bin/orrery > $out
   '';
 
+  # A role's table in the role file: the keys it sets and no others, so an unset field is left out. An allow list that is
+  # set but empty stays, since an empty allow list allows no tool, which is not the same as an unset one.
+  roleTable =
+    role:
+    let
+      tools =
+        lib.optionalAttrs (role.tools.allow != null) { inherit (role.tools) allow; }
+        // lib.optionalAttrs (role.tools.deny != [ ]) { inherit (role.tools) deny; };
+    in
+    lib.filterAttrs (_: value: value != null) (
+      {
+        inherit (role) harness model effort prompt;
+      }
+      // lib.optionalAttrs (tools != { }) { inherit tools; }
+    );
+
   p = pkgs.writeShellScriptBin "p" (
     if cfg.remoteHost == null then
       ''
@@ -300,15 +316,96 @@ in
     };
 
     roles = lib.mkOption {
-      type = lib.types.attrsOf lib.types.str;
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            harness = lib.mkOption {
+              type = lib.types.enum [ "claude" ];
+              example = "claude";
+              description = ''
+                Harness the role's sessions run through. `claude` is the only harness orrery runs. Required.
+              '';
+            };
+
+            model = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              example = "opus";
+              description = ''
+                Model the role's sessions run with. Unset, the harness's own default, and the key is left out of the
+                role file.
+              '';
+            };
+
+            effort = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              example = "high";
+              description = ''
+                Effort the role's sessions run with. Unset, the harness's own default, and the key is left out of the
+                role file.
+              '';
+            };
+
+            prompt = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              example = "Plan the change and name each step.";
+              description = ''
+                Prompt the role's sessions start with. Unset, the role's default prompt, and the key is left out of the
+                role file.
+              '';
+            };
+
+            tools = lib.mkOption {
+              default = { };
+              description = ''
+                The tools the role may use. Unset lists are left out of the role file.
+              '';
+              type = lib.types.submodule {
+                options = {
+                  allow = lib.mkOption {
+                    type = lib.types.nullOr (lib.types.listOf lib.types.str);
+                    default = null;
+                    example = [
+                      "Read"
+                      "Grep"
+                    ];
+                    description = ''
+                      Tools the role may use. Unset, every tool is allowed, and the key is left out of the role file. Set
+                      to an empty list, no tool is allowed.
+                    '';
+                  };
+
+                  deny = lib.mkOption {
+                    type = lib.types.listOf lib.types.str;
+                    default = [ ];
+                    example = [ "Bash" ];
+                    description = ''
+                      Tools the role may not use, even when `allow` lists them. Empty leaves the key out of the role
+                      file.
+                    '';
+                  };
+                };
+              };
+            };
+          };
+        }
+      );
       default = { };
       example = {
-        planner = "opus-high-ro";
+        planner = {
+          harness = "claude";
+          model = "opus";
+          effort = "high";
+          tools.deny = [ "Bash" ];
+        };
       };
       description = ''
-        Agent each role runs under, keyed by role name. Written to
-        `$XDG_CONFIG_HOME/orrery/roles.toml` (or `~/.config/orrery/roles.toml`),
-        which orreryd reads for the agent of each role. Empty writes no roles file.
+        Roles the orrery engine runs, keyed by role name. Each role names its harness, and may name its model, effort,
+        prompt and tools. Written to `$XDG_CONFIG_HOME/orrery/role-definitions.toml` (or
+        `~/.config/orrery/role-definitions.toml`), which `orrery roles` and orreryd read. Unset fields are left out of
+        the file. Empty writes no role file.
       '';
     };
   };
@@ -338,8 +435,10 @@ in
       text = lib.concatMapStrings (root: "${toString root.depth} ${root.path}\n") cfg.roots;
     };
 
-    xdg.configFile."orrery/roles.toml" = lib.mkIf (cfg.roles != { }) {
-      source = (pkgs.formats.toml { }).generate "orrery-roles.toml" cfg.roles;
+    xdg.configFile."orrery/role-definitions.toml" = lib.mkIf (cfg.roles != { }) {
+      source = (pkgs.formats.toml { }).generate "orrery-role-definitions.toml" (
+        lib.mapAttrs (_: roleTable) cfg.roles
+      );
     };
   };
 }
