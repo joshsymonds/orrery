@@ -3,6 +3,7 @@ package fleetctl
 import (
 	"fmt"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 )
 
@@ -24,4 +25,22 @@ func (e *StartAwaitError) Error() string {
 // UnavailableError is, so the error matches it.
 func (e *StartAwaitError) Is(target error) bool {
 	return target == holderhost.ErrUnreachable
+}
+
+// refuseStart returns the StartAwaitError of an await of kind on host that the start context refuses. It calls Config.StartAwait
+// once with the host and the kind, and does nothing else: the await stores no item and registers no waiter.
+func (k *Keeper) refuseStart(host, kind string) error {
+	if k.cfg.StartAwait != nil {
+		k.cfg.StartAwait(host, kind)
+	}
+	return &StartAwaitError{Host: host, Kind: kind}
+}
+
+// workKindName returns the kind name that a refusal of work names it by. A Work that carries no kind is named unspecified.
+func workKindName(work *fleetv1.Work) string {
+	kind, err := workKindOf(work)
+	if err != nil {
+		kind = fleetv1.WorkKind_WORK_KIND_UNSPECIFIED
+	}
+	return kindName(kind)
 }

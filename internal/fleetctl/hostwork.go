@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -50,7 +51,13 @@ func hostKind(kind string) bool {
 // session's writes the host has applied, and when ctx ends first it is not cancelled: the item stays unsettled for a Take to send
 // again, and the host answers a write it has applied as a duplicate, so the child reads the write once. CallHost then fails with
 // ctx's error.
+//
+// Under the start context (see internal/startctx) CallHost waits on no host: it answers at once with a *StartAwaitError that names
+// host and the Work's kind, and it stores nothing. It calls Config.StartAwait once for the refusal.
 func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	if startctx.Starting(ctx) {
+		return nil, k.refuseStart(host, workKindName(work))
+	}
 	kind, body, err := encodeWork(work)
 	if err != nil {
 		return nil, fmt.Errorf("call host %s: %w", host, err)
@@ -96,7 +103,13 @@ func (k *Keeper) StoreFollowWork(ctx context.Context, host, follow string, work 
 // the session's holder runs after the stops have run. A stop that no caller waits for gets a waiter here, which the Result that
 // settles it finishes. It returns once no stop of the session is unsettled. When ctx ends first, it returns ctx's error and cancels
 // nothing: the stops stay stored and unsettled.
+//
+// Under the start context (see internal/startctx) AwaitStops answers at once with a *StartAwaitError that names host and the kind
+// stop, and it registers no waiter. It calls Config.StartAwait once for the refusal.
 func (k *Keeper) AwaitStops(ctx context.Context, host, session string) error {
+	if startctx.Starting(ctx) {
+		return k.refuseStart(host, kindName(fleetv1.WorkKind_WORK_KIND_STOP))
+	}
 	waiters, err := k.stopWaiters(ctx, host, session)
 	if err != nil {
 		return err
