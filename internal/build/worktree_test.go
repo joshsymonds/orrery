@@ -155,7 +155,7 @@ func TestAddWorktreeSamePathIsNoOp(t *testing.T) {
 	}
 }
 
-func TestAddWorktreeRefusesRegistrationWithoutDirectory(t *testing.T) {
+func TestAddWorktreeRecoversRegistrationWithoutDirectory(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := buildRepo(t)
@@ -165,8 +165,11 @@ func TestAddWorktreeRefusesRegistrationWithoutDirectory(t *testing.T) {
 	if err := os.RemoveAll(path); err != nil {
 		t.Fatalf("remove worktree directory: %v", err)
 	}
-	if err := AddWorktree(ctx, hostexec.NewLocal(), dir, path, base); err == nil {
-		t.Fatal("AddWorktree reported a worktree whose directory is gone")
+	if err := AddWorktree(ctx, hostexec.NewLocal(), dir, path, base); err != nil {
+		t.Fatalf("AddWorktree over a registration whose directory is gone: %v", err)
+	}
+	if got := buildRun(t, path, "rev-parse", "HEAD"); got != base {
+		t.Fatalf("worktree HEAD at %s, want %s", got, base)
 	}
 }
 
