@@ -129,8 +129,11 @@ func (r *Runner) startFailureLines(epic string, mark store.StallMark) []string {
 		if key.epic != epic || !failure.repeated || failure.mark != mark {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("no progress: the start of triage step %s of node run %s failed the same way "+
-			"again, and nothing in the epic has moved since: %s", key.step, failure.run, firstLine(failure.text)))
+		lines = append(
+			lines,
+			fmt.Sprintf("no progress: the start of triage step %s of node run %s failed the same way "+
+				"again, and nothing in the epic has moved since: %s", key.step, failure.run, firstLine(failure.text)),
+		)
 	}
 	slices.Sort(lines)
 	return lines

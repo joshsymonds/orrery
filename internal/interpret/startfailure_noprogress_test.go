@@ -13,12 +13,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// noProgressAlreadyExists is the error a triage start fails with in the tests: the worktree an earlier start left at its
+// errNoProgressAlreadyExists is the error a triage start fails with in the tests: the worktree an earlier start left at its
 // path, which the start's git add refuses as already existing. It is not a refusal for good, so the start is tried again.
-var noProgressAlreadyExists = errors.New("add worktree: fatal: '/state/worktrees/triage' already exists")
+var errNoProgressAlreadyExists = errors.New("add worktree: fatal: '/state/worktrees/triage' already exists")
 
-// noProgressOther is a second start failure, which differs from noProgressAlreadyExists.
-var noProgressOther = errors.New("spawn claude: no such file or directory")
+// errNoProgressOther is a second start failure, which differs from errNoProgressAlreadyExists.
+var errNoProgressOther = errors.New("spawn claude: no such file or directory")
 
 // noProgressLine is the no-progress line a triage start that failed the same way again names: the triage step, its node
 // run and the first line of its failure, as startFailureLines writes it.
@@ -93,14 +93,14 @@ func (t *retryTimers) fire() int {
 	return len(fns)
 }
 
-// requireArmed fails unless exactly want retries are armed.
-func requireArmed(t *testing.T, timers *retryTimers, want int, moment string) {
+// requireOneArmed fails unless exactly one retry is armed: each try that fails arms the epic's one retry.
+func requireOneArmed(t *testing.T, timers *retryTimers, moment string) {
 	t.Helper()
 	timers.mu.Lock()
 	got := len(timers.fns)
 	timers.mu.Unlock()
-	if got != want {
-		t.Fatalf("%s: retries armed = %d, want %d", moment, got, want)
+	if got != 1 {
+		t.Fatalf("%s: retries armed = %d, want 1", moment, got)
 	}
 }
 
@@ -141,16 +141,16 @@ func noProgressWorld(t *testing.T, errs ...error) (*integrateWorld, *startFailin
 func TestStartFailureNoProgressTriageRepeatedFailureReachesThePlanner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	w, steps, timers := noProgressWorld(t, noProgressAlreadyExists)
+	w, steps, timers := noProgressWorld(t, errNoProgressAlreadyExists)
 
 	w.runner.passSettled(ctx)
-	requireArmed(t, timers, 1, "after the first try fails")
+	requireOneArmed(t, timers, "after the first try fails")
 	if got := stallCausesOf(t, w.s); len(got) != 0 {
 		t.Fatalf("stall causes after the first failure = %q, want none", got)
 	}
 	retry(w, timers)
 	w.runner.passSettled(ctx)
-	requireArmed(t, timers, 1, "after the second try fails the same way")
+	requireOneArmed(t, timers, "after the second try fails the same way")
 	if got := triageStarts(steps.fakeSteps); got != 2 {
 		t.Fatalf("triage starts after two tries = %d, want 2", got)
 	}
@@ -161,7 +161,7 @@ func TestStartFailureNoProgressTriageRepeatedFailureReachesThePlanner(t *testing
 		t.Errorf("triage starts = %d, want 2: a repeated failure with nothing moved is not tried again", got)
 	}
 	step := lastTriageStart(t, steps.fakeSteps)
-	want := noProgressLine(step, integrateBatch, noProgressAlreadyExists)
+	want := noProgressLine(step, integrateBatch, errNoProgressAlreadyExists)
 	causes := stallCausesOf(t, w.s)
 	if len(causes) != 1 || !strings.Contains(causes[0], want) {
 		t.Errorf("stall causes = %q, want one that carries %q", causes, want)
@@ -174,7 +174,7 @@ func TestStartFailureNoProgressTriageRepeatedFailureReachesThePlanner(t *testing
 func TestStartFailureNoProgressTriageRetryReachesTheRunningIntegrate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	w, steps, timers := noProgressWorld(t, noProgressAlreadyExists)
+	w, steps, timers := noProgressWorld(t, errNoProgressAlreadyExists)
 	w.runner.passSettled(ctx)
 	retry(w, timers)
 	w.runner.passSettled(ctx)
@@ -208,11 +208,11 @@ func TestStartFailureNoProgressTriageRetryReachesTheRunningIntegrate(t *testing.
 func TestStartFailureNoProgressDifferentFailureDoesNotReachThePlanner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	w, steps, timers := noProgressWorld(t, noProgressAlreadyExists, noProgressOther)
+	w, steps, timers := noProgressWorld(t, errNoProgressAlreadyExists, errNoProgressOther)
 
 	for try := 1; try <= 4; try++ {
 		w.runner.passSettled(ctx)
-		requireArmed(t, timers, 1, "after a try that fails")
+		requireOneArmed(t, timers, "after a try that fails")
 		retry(w, timers)
 	}
 
@@ -232,11 +232,11 @@ func TestStartFailureNoProgressDifferentFailureDoesNotReachThePlanner(t *testing
 func TestStartFailureNoProgressProgressResetsTheRecord(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	w, steps, timers := noProgressWorld(t, noProgressAlreadyExists)
+	w, steps, timers := noProgressWorld(t, errNoProgressAlreadyExists)
 	owner := store.Maker{By: store.MakerOwner}
 
 	w.runner.passSettled(ctx)
-	requireArmed(t, timers, 1, "after the first try fails")
+	requireOneArmed(t, timers, "after the first try fails")
 	retry(w, timers)
 	// Pausing and resuming the epic appends two epic actions, which moves its stall mark and nothing else.
 	if err := w.s.PauseEpic(ctx, runEpic, owner, runClock()); err != nil {
@@ -246,9 +246,12 @@ func TestStartFailureNoProgressProgressResetsTheRecord(t *testing.T) {
 		t.Fatalf("ResumeEpic: %v", err)
 	}
 	w.runner.passSettled(ctx)
-	requireArmed(t, timers, 1, "after the first failure the move reset")
+	requireOneArmed(t, timers, "after the first failure the move reset")
 	if got := triageStarts(steps.fakeSteps); got != 2 {
-		t.Fatalf("triage starts after the move = %d, want 2: the move resets the record, so the failure is tried again", got)
+		t.Fatalf(
+			"triage starts after the move = %d, want 2: the move resets the record, so the failure is tried again",
+			got,
+		)
 	}
 	if got := stallCausesOf(t, w.s); len(got) != 0 {
 		t.Fatalf("stall causes after the move = %q, want none", got)
@@ -266,7 +269,7 @@ func TestStartFailureNoProgressProgressResetsTheRecord(t *testing.T) {
 		t.Errorf("triage starts = %d, want 3: a failure repeated since the move is not tried again", got)
 	}
 	step := lastTriageStart(t, steps.fakeSteps)
-	want := noProgressLine(step, integrateBatch, noProgressAlreadyExists)
+	want := noProgressLine(step, integrateBatch, errNoProgressAlreadyExists)
 	causes := stallCausesOf(t, w.s)
 	if len(causes) != 1 || !strings.Contains(causes[0], want) {
 		t.Errorf("stall causes = %q, want one that carries %q", causes, want)
