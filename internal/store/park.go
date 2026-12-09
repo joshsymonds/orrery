@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -24,10 +26,6 @@ const (
 	// opens no park question and adds no trigger: its reason is added as a tell, so the owner sees the stop it made, and the
 	// owner resumes the release with epic_release or replans it with epic_retry.
 	ParkClassReleaseOwnerStop ParkClass = "release_owner_stop"
-	// ParkClassBranch is an epic branch that exists, is gone, has moved or is checked out elsewhere.
-	ParkClassBranch ParkClass = "branch"
-	// ParkClassRefMove is a ref move the ref guard parks as unexplained.
-	ParkClassRefMove ParkClass = "ref_move"
 	// ParkClassOrchestrator is an orchestrator unable to run: its role or agent does not resolve, or its pinned workflow
 	// does not load.
 	ParkClassOrchestrator ParkClass = "orchestrator"
@@ -36,7 +34,8 @@ const (
 	ParkClassHandedOver ParkClass = "handed_over"
 )
 
-// The planner classes. Each is answered by the planner's next turn.
+// The planner classes. Each is answered by the planner's next turn: the planner reads what the park names and answers
+// it with retry_epic, retry_node for a node run, wait or hand_over, as it answers any planner park.
 const (
 	// ParkClassNode is a node run that failed.
 	ParkClassNode ParkClass = "node"
@@ -54,16 +53,25 @@ const (
 	// a release step, or at its judge. The planner may resume it, except one its judge stopped with a verdict (judgeVerdictAt),
 	// which the planner asks the steerer about.
 	ParkClassReleaseStep ParkClass = "release_step"
+	// ParkClassBranch is an epic branch that exists, is gone, has moved or is checked out elsewhere. The planner reads the
+	// repository to see whether the cause is gone: it answers retry_epic, or retry_node for a node's park, once it is; a
+	// wait while the cause clears by itself, such as a worktree still in use; and hand_over when the choice is the
+	// owner's.
+	ParkClassBranch ParkClass = "branch"
+	// ParkClassRefMove is a ref move the ref guard parks as unexplained, parked on the epic's slot by its task's build.
+	// The planner answers it as it answers a ParkClassBranch park: once the move is explained or gone, retry_epic or
+	// retry_node; a wait while it clears by itself; or hand_over when the choice is the owner's.
+	ParkClassRefMove ParkClass = "ref_move"
 )
 
 // OpensQuestion reports whether a park of class c opens a park question. The empty class opens one: it is the class of
 // a park stored before 00050_park_class.sql, which its question answered.
 func (c ParkClass) OpensQuestion() bool {
 	switch c {
-	case "", ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove,
-		ParkClassOrchestrator, ParkClassHandedOver:
+	case "", ParkClassReleaseOwnerStop, ParkClassOrchestrator, ParkClassHandedOver:
 		return true
-	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep:
+	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep,
+		ParkClassBranch, ParkClassRefMove:
 		return false
 	}
 	return false
@@ -73,10 +81,10 @@ func (c ParkClass) OpensQuestion() bool {
 // and the planner does not answer it.
 func (c ParkClass) HeldFromPlanner() bool {
 	switch c {
-	case "", ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove,
-		ParkClassOrchestrator, ParkClassHandedOver:
+	case "", ParkClassReleaseOwnerStop, ParkClassOrchestrator, ParkClassHandedOver:
 		return true
-	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep:
+	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep,
+		ParkClassBranch, ParkClassRefMove:
 		return false
 	}
 	return false
@@ -144,10 +152,10 @@ const (
 
 // handOver carries out a hand_over action in the caller's write: the planner hands the planner park its epic holds to the
 // owner. The park's row is stored owner, and epic is parked as handed_over with a park question whose text handOverText
-// gives, so the owner answers it and no planner turn is woken. The question names the run of a node park, so its retry
-// reruns that run as a question park of a run does (insertParkQuestionRun). An epic that holds no planner park is a
-// RefusalError, and writes nothing: its refusal names the epic's parked tasks when any is parked
-// (noPlannerParkRefusal).
+// gives, so the owner answers it and no planner turn is woken. The question names the run of a node park, such as a
+// branch park of a node run, so its retry reruns that run as a question park of a run does (linkParkRun). An epic that
+// holds no planner park is a RefusalError, and writes nothing: its refusal names the epic's parked tasks when any is
+// parked (noPlannerParkRefusal).
 func handOver(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
 	head, err := epicHead(ctx, queries, action.Epic)
 	if err != nil {
@@ -174,12 +182,27 @@ func handOver(ctx context.Context, queries *sqlcgen.Queries, action PlannerActio
 	if err != nil {
 		return err
 	}
-	if held.Class == string(ParkClassNode) && held.Subject != "" {
-		if linkErr := insertParkQuestionRun(ctx, queries, action.Epic, question, held.Subject); linkErr != nil {
-			return linkErr
-		}
+	if linkErr := linkParkRun(ctx, queries, action.Epic, question, held.Subject); linkErr != nil {
+		return linkErr
 	}
 	return insertQuestionTell(ctx, queries, action.Epic, text, question, at)
+}
+
+// linkParkRun stores that the park question with seq question of epic names the node run at subject, when subject is
+// the path of a node run epic holds. A planner park's subject is the path of the run a node park parked, or the task a
+// task park names, which holds no run: such a subject links nothing, in the caller's write.
+func linkParkRun(ctx context.Context, queries *sqlcgen.Queries, epic string, question int64, subject string) error {
+	if subject == "" {
+		return nil
+	}
+	_, err := queries.GetEpicNodeRun(ctx, sqlcgen.GetEpicNodeRunParams{Epic: epic, Path: subject})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read run %s of epic %s: %w", subject, epic, err)
+	}
+	return insertParkQuestionRun(ctx, queries, epic, question, subject)
 }
 
 // parkedTasksOf returns the parked tasks of epic as a refusal names them: each as T<seq> with its park class, in task

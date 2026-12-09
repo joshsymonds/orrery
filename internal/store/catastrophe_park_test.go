@@ -46,22 +46,6 @@ func releaseOwnerStops(t *testing.T, s *Store, park string) {
 	}
 }
 
-// refMoveParks parks task T1 of a new claimEpic, planned by its one turn, when its implementer's refs check finds a move
-// of main the implementer made, as the ref guard does.
-func refMoveParks(t *testing.T, s *Store, park string) {
-	t.Helper()
-	ctx := context.Background()
-	createEpic(t, s, fullEpic(claimEpic))
-	turn := claimTurnOf(t, s)
-	if err := s.CompleteTurn(ctx, claimEpic, turn.Seq, plannedTurn(), completedAt()); err != nil {
-		t.Fatalf("CompleteTurn: %v", err)
-	}
-	to := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 1, Step: "step-1", Held: "parked"}
-	if err := s.ParkTask(ctx, claimEpic, 1, TaskBuild{}, to, ParkClassRefMove, park, claimedAt()); err != nil {
-		t.Fatalf("ParkTask: %v", err)
-	}
-}
-
 // freeTurnParks frees the one turn of a new claimEpic with park, which parks the epic as the orchestrator class.
 func freeTurnParks(t *testing.T, s *Store, park string) {
 	t.Helper()
@@ -90,10 +74,6 @@ func TestCatastropheParkOpensItsParkQuestionAndTellsIt(t *testing.T) {
 		drive     func(t *testing.T, s *Store, park string)
 		turnEnded bool
 	}{
-		{
-			name: "ref_move", class: ParkClassRefMove,
-			park: "T1 implementer moved refs/heads/main (aaa to bbb)", drive: refMoveParks,
-		},
 		{
 			name: "orchestrator", class: ParkClassOrchestrator, park: "no role file",
 			drive: freeTurnParks, turnEnded: true,
