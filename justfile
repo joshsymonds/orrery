@@ -8,9 +8,14 @@ set script-interpreter := ["scripts/in-devenv", "-euo", "pipefail"]
 default:
     @just --list
 
-# Run golangci-lint.
-lint:
-    golangci-lint run
+# Run golangci-lint over the packages named, or over the whole module when none is named. check-changed runs it too.
+# It builds without -trimpath (devenv-base.nix explains -trimpath). With -trimpath the shared build cache keys a package
+# by its content, so a cgo package's cached output, whose //line paths name the worktree that built it, serves every
+# worktree, and golangci-lint fails once that worktree is deleted. Without it the key includes the checkout's directory,
+# so the lint reads such an entry only in the checkout that wrote it. ORRERY_LINT_GOCACHE and ORRERY_LINT_CACHE, when
+# set, replace the build cache and the lint cache; scripts/check-lint-stale-cgo.sh sets them to private directories.
+lint *pkgs:
+    GOCACHE="${ORRERY_LINT_GOCACHE:-$GOCACHE}" GOLANGCI_LINT_CACHE="${ORRERY_LINT_CACHE:-$GOLANGCI_LINT_CACHE}" GOFLAGS="${GOFLAGS//-trimpath/}" golangci-lint run {{pkgs}}
 
 # Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
 # contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.

@@ -174,11 +174,11 @@ fi
 if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     if [ "$pkgs" = "./..." ]; then
         echo "check-changed: Go packages: $pkgs"
-        golangci-lint run
+        just lint ./...
     elif [ -n "$pkgs" ]; then
         echo "check-changed: Go packages: $pkgs"
         # shellcheck disable=SC2086 # word splitting is the package list
-        golangci-lint run $pkgs
+        just lint $pkgs
     fi
     dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
