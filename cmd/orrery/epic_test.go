@@ -208,14 +208,25 @@ func (f *recordingEpics) recorded() []proto.Message {
 }
 
 // runEpicCommand runs epicCommand with args and stdin against epics and returns what it wrote to stdout and stderr and
-// its error.
+// its error. The epic tools it calls are those of epicToolTable(t, epics).
 func runEpicCommand(
 	t *testing.T, epics enginev1connect.EpicsClient, stdin io.Reader, args ...string,
 ) (string, string, error) {
 	t.Helper()
 	var stdout, stderr strings.Builder
-	err := epicCommand(t.Context(), epics, args, stdin, &stdout, &stderr)
+	err := epicCommand(t.Context(), epicToolTable(t, epics), epics, args, stdin, &stdout, &stderr)
 	return stdout.String(), stderr.String(), err
+}
+
+// epicToolTable returns a table whose epic tools call epics, so a test calls each epic tool through Table.Call as the
+// MCP server does.
+func epicToolTable(t *testing.T, epics enginev1connect.EpicsClient) *stepmcp.Table {
+	t.Helper()
+	table, err := stepmcp.NewTable(nil, epics, nil, nil)
+	if err != nil {
+		t.Fatalf("NewTable: %v", err)
+	}
+	return table
 }
 
 // epicVerbCase is one CLI form and the MCP tool, with the arguments, that it must call. setup, when set, configures
@@ -356,12 +367,12 @@ func TestEpicVerbsSendTheMCPToolsRequest(t *testing.T) {
 			}
 
 			mcpFake := tc.fake()
-			result, err := stepmcp.CallEpicTool(t.Context(), mcpFake, tc.tool, json.RawMessage(tc.input))
+			result, err := epicToolTable(t, mcpFake).Call(t.Context(), tc.tool, json.RawMessage(tc.input))
 			if err != nil {
-				t.Fatalf("CallEpicTool(%s) = %v, want nil", tc.tool, err)
+				t.Fatalf("Table.Call(%s) = %v, want nil", tc.tool, err)
 			}
 			if result.IsError {
-				t.Fatalf("CallEpicTool(%s) returned an error result: %v", tc.tool, result.Content)
+				t.Fatalf("Table.Call(%s) returned an error result: %v", tc.tool, result.Content)
 			}
 
 			got, want := cliFake.recorded(), mcpFake.recorded()
@@ -404,12 +415,12 @@ func TestEpicRefusalReturnsTheToolsTextAndPrintsNothing(t *testing.T) {
 
 			mcpFake := newRecordingEpics()
 			mcpFake.err = refusal
-			result, callErr := stepmcp.CallEpicTool(t.Context(), mcpFake, tc.tool, json.RawMessage(tc.input))
+			result, callErr := epicToolTable(t, mcpFake).Call(t.Context(), tc.tool, json.RawMessage(tc.input))
 			if callErr != nil {
-				t.Fatalf("CallEpicTool(%s) = %v, want a refusal result", tc.tool, callErr)
+				t.Fatalf("Table.Call(%s) = %v, want a refusal result", tc.tool, callErr)
 			}
 			if !result.IsError {
-				t.Fatalf("CallEpicTool(%s) returned no error result", tc.tool)
+				t.Fatalf("Table.Call(%s) returned no error result", tc.tool)
 			}
 			if want := result.Content[0].Text; err.Error() != want {
 				t.Errorf("epicCommand(%v) error = %q, want the MCP refusal %q", tc.args, err, want)
@@ -447,9 +458,9 @@ func TestContractEpicCreateReadsFileOrStdin(t *testing.T) {
 			}
 
 			mcpFake := newRecordingEpics()
-			result, err := stepmcp.CallEpicTool(t.Context(), mcpFake, "epic_create", json.RawMessage(epicCreateJSON))
+			result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_create", json.RawMessage(epicCreateJSON))
 			if err != nil {
-				t.Fatalf("CallEpicTool(epic_create) = %v, want nil", err)
+				t.Fatalf("Table.Call(epic_create) = %v, want nil", err)
 			}
 			got, want := cliFake.recorded(), mcpFake.recorded()
 			if len(got) != 1 || len(want) != 1 {
@@ -486,9 +497,9 @@ func TestEpicAnswerWritesWarningToStderr(t *testing.T) {
 
 	mcpFake := newRecordingEpics()
 	mcpFake.answer = reply
-	result, err := stepmcp.CallEpicTool(t.Context(), mcpFake, "epic_answer", json.RawMessage(answerJSON))
+	result, err := epicToolTable(t, mcpFake).Call(t.Context(), "epic_answer", json.RawMessage(answerJSON))
 	if err != nil {
-		t.Fatalf("CallEpicTool(epic_answer) = %v, want nil", err)
+		t.Fatalf("Table.Call(epic_answer) = %v, want nil", err)
 	}
 	if wantOut := result.Content[0].Text + "\n"; stdout != wantOut {
 		t.Errorf("stdout = %q, want %q", stdout, wantOut)
@@ -588,8 +599,8 @@ func TestEpicCreateNamesTheWorkflowThroughTheMCPTool(t *testing.T) {
 	fake := newRecordingEpics()
 	input := `{"id":"demo-0a1b2c3/epic-login","base":"synthetic-base","workflow":"demo"}`
 
-	if _, err := stepmcp.CallEpicTool(t.Context(), fake, "epic_create", json.RawMessage(input)); err != nil {
-		t.Fatalf("CallEpicTool(epic_create) = %v, want nil", err)
+	if _, err := epicToolTable(t, fake).Call(t.Context(), "epic_create", json.RawMessage(input)); err != nil {
+		t.Fatalf("Table.Call(epic_create) = %v, want nil", err)
 	}
 	requests := fake.recorded()
 	if len(requests) != 1 {
