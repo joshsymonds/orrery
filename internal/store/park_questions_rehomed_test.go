@@ -26,14 +26,17 @@ func rehomedAt() time.Time {
 	return time.Unix(1700003000, 0)
 }
 
-// rehomedTables are the tables a rehome writes to, which the tests compare before and after a run.
-var rehomedTables = []string{"epics", "epic_decisions", "epic_questions", "epic_triggers", "epic_tells", "epic_parks"}
+// rehomedTables returns the tables a rehome writes to, which the tests compare before and after a run.
+func rehomedTables() []string {
+	return []string{"epics", "epic_decisions", "epic_questions", "epic_triggers", "epic_tells", "epic_parks"}
+}
 
 // rehomedRowsOf returns the rows of each table a rehome writes to, by table name.
 func rehomedRowsOf(t *testing.T, s *Store) map[string][][]any {
 	t.Helper()
-	out := make(map[string][][]any, len(rehomedTables))
-	for _, table := range rehomedTables {
+	tables := rehomedTables()
+	out := make(map[string][][]any, len(tables))
+	for _, table := range tables {
 		out[table] = rowsOf(t, s.db.DB, table)
 	}
 	return out

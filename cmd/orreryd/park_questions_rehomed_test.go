@@ -12,7 +12,9 @@ import (
 )
 
 // rehomeWiringAt is the second the start's rehome stamps its closes at, a fake clock the test sets through rehomeNow.
-var rehomeWiringAt = time.Unix(attentionWiringStamp+60, 0)
+func rehomeWiringAt() time.Time {
+	return time.Unix(attentionWiringStamp+60, 0)
+}
 
 // rehomeWiringReason is the reason of the orchestrator park the test puts over the open question.
 const rehomeWiringReason = "the orchestrator role does not resolve"
@@ -46,7 +48,7 @@ func TestParkQuestionsRehomedStartRunsThePass(t *testing.T) {
 	logs := &logBuffer{}
 	opts := options{
 		socket:    filepath.Join(t.TempDir(), "orreryd.sock"),
-		rehomeNow: func() time.Time { return rehomeWiringAt },
+		rehomeNow: rehomeWiringAt,
 	}
 	opts.fleet = controllerNodeFleet(t, st, attentionWiringHost, opts, getenv)
 	host, err := startSessions(

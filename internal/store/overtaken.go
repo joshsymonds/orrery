@@ -85,6 +85,9 @@ func rehomed(class ParkClass) (overtaking, bool) {
 		return overtaking{why: rehomedPlannerWhy, told: true}, true
 	case ParkClassOrchestrator:
 		return overtaking{why: rehomedSteererWhy, told: true}, true
+	case "", ParkClassReleaseOwnerStop, ParkClassHandedOver, ParkClassNode, ParkClassTask, ParkClassLoop,
+		ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep:
+		return overtaking{}, false
 	}
 	return overtaking{}, false
 }

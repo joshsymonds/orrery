@@ -1343,15 +1343,7 @@ func startSessions(
 		commands, stepCommands = host.manager, host.steps
 		// The park questions an earlier release opened are closed and their parks handed on before any pass begins, so
 		// each park is answered as a fresh one is, and the start logs how many it closed.
-		rehomeAt := time.Now()
-		if opts.rehomeNow != nil {
-			rehomeAt = opts.rehomeNow()
-		}
-		rehomed, rehomeErr := st.RehomeParkQuestions(ctx, rehomeAt)
-		if rehomeErr != nil {
-			return nil, host.abortStart(rehomeErr)
-		}
-		logger.InfoContext(ctx, "park questions rehomed", "closed", rehomed)
+		rehomeParkQuestionsAtStart(ctx, st, opts.rehomeNow, logger)
 		host.epics, host.steering, host.contracts, host.accounts, host.failures, host.runs = st,
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
 			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
@@ -1390,6 +1382,28 @@ func startSessions(
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
+}
+
+// rehomeParkQuestionsAtStart closes the park questions of the parks an earlier release opened over st, and hands the
+// parks on, as the start does before any pass begins. It stamps the writes at rehomeNow's time, or now when rehomeNow is
+// nil, and logs how many questions it closed. A failed write is logged and the start goes on: the parks keep their
+// questions, and the next start runs the pass again.
+func rehomeParkQuestionsAtStart(
+	ctx context.Context,
+	st *store.Store,
+	rehomeNow func() time.Time,
+	logger *slog.Logger,
+) {
+	at := time.Now()
+	if rehomeNow != nil {
+		at = rehomeNow()
+	}
+	closed, err := st.RehomeParkQuestions(ctx, at)
+	if err != nil {
+		logger.ErrorContext(ctx, "rehome park questions, starting anyway", "error", err)
+		return
+	}
+	logger.InfoContext(ctx, "park questions rehomed", "closed", closed)
 }
 
 // hostLoadOf returns the HostLoad of the manager: each host reads its load from its newest health, through its

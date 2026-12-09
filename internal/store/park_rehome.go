@@ -40,16 +40,16 @@ func rehomeParkQuestions(ctx context.Context, queries *sqlcgen.Queries, at time.
 		if !ok {
 			continue
 		}
-		open, err := queries.ListOpenEpicParkQuestions(ctx, row.Epic.ID)
-		if err != nil {
-			return closed, fmt.Errorf("read open park questions of epic %s: %w", row.Epic.ID, err)
+		open, listErr := queries.ListOpenEpicParkQuestions(ctx, row.Epic.ID)
+		if listErr != nil {
+			return closed, fmt.Errorf("read open park questions of epic %s: %w", row.Epic.ID, listErr)
 		}
 		for _, question := range open {
 			if question.Escalated != 0 {
 				continue
 			}
-			if err = rehomeParkQuestion(ctx, queries, row.Epic, question, how, at); err != nil {
-				return closed, err
+			if handErr := rehomeParkQuestion(ctx, queries, row.Epic, question, how, at); handErr != nil {
+				return closed, handErr
 			}
 			closed++
 		}
