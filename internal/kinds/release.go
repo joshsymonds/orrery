@@ -368,7 +368,8 @@ func stepPassed(runs []store.ReleaseRun, position, since int64) (store.ReleaseRu
 // stepAction decides release step position, which has not passed, from start. It stops on a step that failed at this
 // attempt, and records a step whose work has ended (releaseWork). Otherwise it waits while that work runs, or starts it
 // when it has none, unless the owner stopped the release at this attempt, is paused, or the first step's candidate is
-// not yet held by the release reviewers (releaseReviewGate).
+// not yet held by the release reviewers (releaseReviewGate). A step that names a kind starts the first run of its check
+// that is not stored, which is a rerun when an earlier run was lost at a restart.
 func stepAction(run store.NodeRun, rows Rows, position int64, step store.EpicReleaseStep, start string) Action {
 	failed, ok := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
 		return r.Part == store.ReleasePartStep && r.Position == position && !r.Passed && r.Attempt == run.Attempt
@@ -376,9 +377,9 @@ func stepAction(run store.NodeRun, rows Rows, position int64, step store.EpicRel
 	if ok {
 		return Action{Kind: ActStop, Output: stepStopOutput(rows, position, step, failed)}
 	}
-	label := fmt.Sprintf("release %d", position)
-	id := store.ReleaseStepWorkID(run, rows.Releases, position)
-	if act, found := releaseWork(rows, step, id, []string{label, start}); found {
+	items := []string{fmt.Sprintf("release %d", position), start}
+	id, act, found := releaseWork(rows, run, position, step, items)
+	if found {
 		return act
 	}
 	if ownerStopped(rows, run.Attempt) {
@@ -398,7 +399,7 @@ func stepAction(run store.NodeRun, rows Rows, position int64, step store.EpicRel
 			return act
 		}
 	}
-	return Action{Kind: ActStep, IDs: []string{id}, Items: []string{label, start}}
+	return Action{Kind: ActStep, IDs: []string{id}, Items: items}
 }
 
 // stepStopOutput is the stop of release step position, whose step is step and whose failed run ended it. Its first line
@@ -430,25 +431,61 @@ func stepStopOutput(rows Rows, position int64, step store.EpicReleaseStep, faile
 	return strings.Join(lines, "\n")
 }
 
-// releaseWork decides the work stored under id for step, and reports whether any is. A step that names a kind runs as a
-// check, which waits while it runs and is recorded with items once it has ended. Any other step runs as an agent step,
-// which recordAction decides.
-func releaseWork(rows Rows, step store.EpicReleaseStep, id string, items []string) (Action, bool) {
+// releaseWork decides the work of release step position, which names step, for the release run run. It returns the id
+// the step's work starts under when none is stored, and whether any work is stored. A step that names a kind is decided
+// by kindWork. Any other step runs as an agent step under its one id, which recordAction decides once it has ended.
+func releaseWork(
+	rows Rows, run store.NodeRun, position int64, step store.EpicReleaseStep, items []string,
+) (string, Action, bool) {
 	if step.Kind != "" {
+		return kindWork(rows, run, position, step, items)
+	}
+	id := store.ReleaseStepWorkID(run, rows.Releases, position)
+	row, found := firstMatch(rows.Steps, func(s store.StepRow) bool { return s.ID == id })
+	if !found {
+		return id, Action{}, false
+	}
+	return id, recordAction(row, items), true
+}
+
+// kindWork decides the work of release step position, which names a kind, as a walk over the runs of its check: the
+// first run, then each rerun the run before it asks for. It returns the id of the first run that is not stored, with
+// false, and otherwise the action of the run that decides the step, with true: none while that run is running, a record
+// of it with items once it ended in any way but being lost at a restart. A run lost at a restart is never recorded as
+// failed, so the walk goes on to the next run. A run lost just after a run that was lost too is compared by build: when
+// both were lost while orreryd ran the same build, rerunning changes nothing, and the step stops instead. Nothing counts
+// the reruns, and a run that ended any other way ends the walk.
+func kindWork(
+	rows Rows, run store.NodeRun, position int64, step store.EpicReleaseStep, items []string,
+) (string, Action, bool) {
+	var earlier store.NodeCheck
+	for k := 0; ; k++ {
+		id := store.ReleaseStepRunID(run, rows.Releases, position, k)
 		check, found := checkByID(rows.Checks, id)
 		switch {
 		case !found:
-			return Action{}, false
+			return id, Action{}, false
 		case check.State == store.NodeRunning:
-			return Action{Kind: ActNone}, true
+			return id, Action{Kind: ActNone}, true
+		case check.NotRun != store.LostAtRestart:
+			return id, Action{Kind: ActRecord, IDs: []string{id}, Items: items}, true
+		case k > 0 && check.Build == earlier.Build:
+			return id, kindLostStop(rows, position, step, earlier, check), true
 		}
-		return Action{Kind: ActRecord, IDs: []string{id}, Items: items}, true
+		earlier = check
 	}
-	row, found := firstMatch(rows.Steps, func(s store.StepRow) bool { return s.ID == id })
-	if !found {
-		return Action{}, false
-	}
-	return recordAction(row, items), true
+}
+
+// kindLostStop is the stop of release step position, which names step, when its check was lost at a restart and so was
+// its rerun, earlier and check, while orreryd ran the same build. Its output is stepStopOutput's, with a reason that names
+// both checks and that build, and says rerunning changed nothing, so the planner decides what comes next.
+func kindLostStop(rows Rows, position int64, step store.EpicReleaseStep, earlier, check store.NodeCheck) Action {
+	reason := fmt.Sprintf(
+		"check %s was lost at a restart while orreryd ran build %s, and its rerun, check %s, was lost at a restart while "+
+			"orreryd ran the same build %s: rerunning changed nothing, so the release stops for the planner",
+		earlier.ID, check.Build, check.ID, check.Build,
+	)
+	return Action{Kind: ActStop, Output: stepStopOutput(rows, position, step, store.ReleaseRun{Reason: reason})}
 }
 
 // releaseReviewGate decides whether the release reviewers have held candidate, the candidate the first release step
