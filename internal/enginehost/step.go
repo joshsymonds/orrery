@@ -303,9 +303,9 @@ type StepAdopter interface {
 // cancel of every loop that has not returned, causes holds the same cancels with a cause, and runs holds its stepRun, all
 // by step id. idle is broadcast whenever a loop is removed from loops. adopter is what Readopt registered the steps with,
 // and adopted holds the run Readopt rebuilt for each open row until Reconcile starts or settles it. starting holds the
-// caller-given id of each start in flight, so a second start under that id is refused until the first returns. stored is
-// the StepsConfig Stored callback, epicWake is the StepsConfig EpicWake callback, and subs holds each subscription Subscribe
-// registered and Close has not removed.
+// id of each start in flight and of each sweep of a worktree in progress (see hold), so a second start under that id is
+// refused until the first returns. stored is the StepsConfig Stored callback, epicWake is the StepsConfig EpicWake
+// callback, and subs holds each subscription Subscribe registered and Close has not removed.
 type Steps struct {
 	sessions     stepSessions
 	store        StepStore
@@ -942,27 +942,25 @@ func (s *Steps) checkCaller(ctx context.Context, caller store.EpicCaller) error 
 	return fmt.Errorf("%w: %s", ErrNoCaller, name)
 }
 
-// startID returns the id a start runs under and the release that frees it once Start returns. A start with no id gets a
-// fresh one that nothing else holds. A start with an id holds it while it runs, so a second start under that id is
-// refused with ErrStepExists while the first is in flight and before its row is stored. An id a stored step already has
-// is refused the same way, and holds nothing. Any other store read error is returned wrapped, so errors.Is still matches
-// it.
+// startID returns the id a start runs under and the release that frees it once Start returns. Every start holds its id
+// while it runs, a fresh one too, so a second start under that id is refused with ErrStepExists while the first is in
+// flight and before its row is stored, and so is a start while a sweep of its worktree holds the id (see
+// SweepWorktrees). A start with no id gets a fresh one. An id a stored step already has is refused the same way, and
+// holds nothing. Any other store read error is returned wrapped, so errors.Is still matches it.
 func (s *Steps) startID(ctx context.Context, id string) (string, func(), error) {
-	if id == "" {
-		fresh, err := newSessionID()
-		return fresh, func() {}, err
+	fresh := id == ""
+	if fresh {
+		var err error
+		if id, err = newSessionID(); err != nil {
+			return "", nil, err
+		}
 	}
-	s.mu.Lock()
-	held := s.starting[id]
-	s.starting[id] = true
-	s.mu.Unlock()
-	if held {
+	release, taken := s.hold(id)
+	if !taken {
 		return "", nil, fmt.Errorf("%w: %s", ErrStepExists, id)
 	}
-	release := func() {
-		s.mu.Lock()
-		delete(s.starting, id)
-		s.mu.Unlock()
+	if fresh {
+		return id, release, nil
 	}
 	_, err := s.store.Step(ctx, id)
 	if !errors.Is(err, store.ErrNoStep) {
@@ -973,6 +971,22 @@ func (s *Steps) startID(ctx context.Context, id string) (string, func(), error) 
 		return "", nil, fmt.Errorf("%w: %s", ErrStepExists, id)
 	}
 	return id, release, nil
+}
+
+// hold takes id in starting, for a start or a sweep of its worktree, so that no other start or sweep takes it until the
+// returned release gives it back. It reports false, and takes nothing, when id is held already.
+func (s *Steps) hold(id string) (release func(), taken bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.starting[id] {
+		return nil, false
+	}
+	s.starting[id] = true
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.starting, id)
+	}, true
 }
 
 // stepGate is the gate a step runs: its argv and limit, with the name it was resolved from, the file that declares it,

@@ -1359,7 +1359,7 @@ func startSessions(
 			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts),
 			opts.plannerWrap, stateDir, host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
-		host.wakeOnTake(ctx, opts, st, logger)
+		host.wakeOnTake(ctx, opts, st, host.steps, logger)
 		host.startSummaries(ctx, st, haiku, logger)
 		host.startTitles(ctx, st, haiku, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
@@ -2253,12 +2253,21 @@ type readyHooks interface {
 	OnReady(fn func(host string))
 }
 
+// worktreeSweeper is what wakeOnTake sweeps a host's orphan step worktrees with each time the host becomes ready. The
+// Steps satisfies it.
+type worktreeSweeper interface {
+	SweepWorktrees(ctx context.Context, hostName string) (enginehost.WorktreeSweep, error)
+}
+
 // wakeOnTake wakes the flow for the epics stored on a host each time that host becomes ready to take work: when its Take
 // opens while it is not behind, or when its heartbeat moves it to the controller's protocol. So work a pass left for a host
 // that could take none, as a host op that failed while the host was offline or behind, is taken up again once the host can
-// take work. It does nothing when opts.fleet has no Keeper that takes the hook. A failure to list the epics is logged, and
-// that wake is skipped.
-func (h *sessionHost) wakeOnTake(ctx context.Context, opts options, st *store.Store, logger *slog.Logger) {
+// take work. Each time, it also sweeps the orphan step worktrees of that host (see sweepStepWorktrees), on a goroutine of its
+// own, so the hook never blocks a Take. It does nothing when opts.fleet has no Keeper that takes the hook. A failure to list
+// the epics is logged, and that wake is skipped.
+func (h *sessionHost) wakeOnTake(
+	ctx context.Context, opts options, st *store.Store, sweeper worktreeSweeper, logger *slog.Logger,
+) {
 	if opts.fleet == nil {
 		return
 	}
@@ -2267,6 +2276,7 @@ func (h *sessionHost) wakeOnTake(ctx context.Context, opts options, st *store.St
 		return
 	}
 	keeper.OnReady(func(name string) {
+		go sweepStepWorktrees(ctx, sweeper, name, logger)
 		epics, err := st.Epics(ctx)
 		if err != nil {
 			logger.WarnContext(ctx, "list epics to wake for a host's take", "host", name, "err", err)
@@ -2274,6 +2284,19 @@ func (h *sessionHost) wakeOnTake(ctx context.Context, opts options, st *store.St
 		}
 		h.flowWake.Wake(epicsOnHost(epics, name))
 	})
+}
+
+// sweepStepWorktrees sweeps the orphan step worktrees of host and logs what it did. The Steps logs each foreign entry it
+// leaves, so this logs the counts, and the error of a sweep that fails.
+func sweepStepWorktrees(ctx context.Context, sweeper worktreeSweeper, host string, logger *slog.Logger) {
+	sweep, err := sweeper.SweepWorktrees(ctx, host)
+	if err != nil {
+		logger.WarnContext(ctx, "sweep step worktrees", "host", host, "removed", sweep.Removed, "kept", sweep.Kept,
+			"foreign", len(sweep.Foreign), "err", err)
+		return
+	}
+	logger.InfoContext(ctx, "swept step worktrees", "host", host, "removed", sweep.Removed, "kept", sweep.Kept,
+		"foreign", len(sweep.Foreign))
 }
 
 // epicsOnHost returns the ids of epics whose stored host is name, in their order.
