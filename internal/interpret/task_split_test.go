@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +12,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
@@ -172,8 +172,13 @@ func taskSplitEpicGates() []store.EpicGate {
 	return []store.EpicGate{{Name: "check", Argv: []string{"/usr/bin/true"}, Limit: 60}}
 }
 
-// taskSplitRoles is the role file the split epic runs under, which names claude-impl as the implementer's agent.
-const taskSplitRoles = "implementer = \"claude-impl\"\nverifier = \"claude-verify\"\n"
+// taskSplitRoles returns the roles the split epic runs under: the implementer and the verifier, each a claude role.
+func taskSplitRoles() []roles.Role {
+	return []roles.Role{
+		{Name: "implementer", Harness: roles.HarnessClaude},
+		{Name: "verifier", Harness: roles.HarnessClaude},
+	}
+}
 
 // taskSplitWorld is the epic a split test runs. Its repository and store are real, its build runner runs over the fake
 // steps and evidence, and its planner is a fake that the runner passes but never wakes.
@@ -194,13 +199,7 @@ func newTaskSplitWorld(t *testing.T) *taskSplitWorld {
 	repo, base := nodeRepo(t)
 	s := openRunStore(t)
 	config := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(config, "orrery"), 0o750); err != nil {
-		t.Fatalf("make the role file directory: %v", err)
-	}
-	roles := filepath.Join(config, "orrery", "roles.toml")
-	if err := os.WriteFile(roles, []byte(taskSplitRoles), 0o600); err != nil {
-		t.Fatalf("write the role file: %v", err)
-	}
+	rolestest.Write(t, config, taskSplitRoles()...)
 	if err := s.CreateEpic(ctx, store.EpicRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Split a wide task", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Workflow: planBuildPin(), Gates: taskSplitEpicGates(),
@@ -416,8 +415,8 @@ func TestTaskSplitDescendantsStartOnRungOneOnTheEpicBranch(t *testing.T) {
 			t.Fatalf("steps started for %s = %d, want one implement step", label, len(starts))
 		}
 		start := starts[0]
-		if start.Agent != "claude-impl" {
-			t.Errorf("%s step agent = %q, want the implementer's claude-impl", label, start.Agent)
+		if start.Agent != "implementer" {
+			t.Errorf("%s step agent = %q, want the implementer role implementer", label, start.Agent)
 		}
 		if start.Revision != tip {
 			t.Errorf("%s step revision = %q, want the epic branch's tip %q", label, start.Revision, tip)

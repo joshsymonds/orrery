@@ -66,9 +66,10 @@ const (
 
 // Agents and roles the epics' steps run under. Their files are written under the claude config directory, which each
 // agent admits. The warden and the evidence gatherer have agents of their own: each falls back to the planner's agent
-// when its role names none, and agent b answers the planner's turn on each launch of the planner's agent.
+// when its role names none, and agent b answers the planner's turn on each launch of the planner's agent. The
+// implementer's step starts under the implementer role's name, so its agent is named implementer.
 const (
-	routingImplementer = "orrery-implementer"
+	routingImplementer = "implementer"
 	routingReviewer    = "orrery-reviewer"
 	routingJudge       = "orrery-judge"
 	routingReleaser    = "orrery-releaser"
@@ -725,8 +726,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	))
 	writeRoutingFile(t, filepath.Join(env.config, "orrery", "role-definitions.toml"), roleDefinitionsText(
 		"planner", "implementer", "reviewer", "judge", "release", "warden", "evidence",
-		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser, routingWarden,
-		routingGatherer,
+		routingPlanner, routingReviewer, routingJudge, routingReleaser, routingWarden, routingGatherer,
 	))
 	for _, agent := range []string{
 		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser, routingWarden, routingGatherer,

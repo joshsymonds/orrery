@@ -130,7 +130,7 @@ func (f *passFixture) failOrchestrator(id, end, reason string) {
 func TestNeedsFilesPassOrchestratorThatEndsSilentRerunsThenParks(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
+	f.writeRoles(orchAgent)
 	first := []int64{1}
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
@@ -177,7 +177,7 @@ func TestNeedsFilesPassOrchestratorThatEndsSilentRerunsThenParks(t *testing.T) {
 func TestNeedsFilesPassOrchestratorThatEndsOtherwiseRunsAgain(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
+	f.writeRoles(orchAgent)
 	guardStartImplementer(f)
 	f.steps.rows[passStep(StageImplement, 1, 0)] = store.StepRow{
 		ID: passStep(StageImplement, 1, 0), End: "returned", Status: "blocked",

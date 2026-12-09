@@ -126,7 +126,7 @@ func TestPreviousAttemptSummaryIgnoresAnAnswerToAnEarlierStep(t *testing.T) {
 func TestPreviousAttemptSummaryFromTheStepThatFailedTheTry(t *testing.T) {
 	t.Parallel()
 	f := newImplementerFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	failed := passStep(StageImplement, 1, 0)
 	f.steps.rows[failed] = store.StepRow{
 		ID: failed, Schema: ImplementerSchema, End: endChecksFailed, Reason: "gate: gate exited 1",

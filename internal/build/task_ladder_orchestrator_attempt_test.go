@@ -9,21 +9,20 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The agents the role files of the rung 3 tests name. They are invented, and each role names its own agent.
+// The roles the rung 3 tests define, each the name of the agent its steps run under.
 const (
-	orchAttemptImplementer  = "rung-implementer"
-	orchAttemptAttempt      = "rung-attempt"
-	orchAttemptOrchestrator = "rung-orchestrator"
-	orchAttemptPlanner      = "rung-planner"
+	orchAttemptImplementer  = "implementer"
+	orchAttemptAttempt      = "attempt"
+	orchAttemptOrchestrator = "orchestrator"
+	orchAttemptPlanner      = "planner"
 )
 
 // orchAttemptSetup returns newStartSetup's setup with its role file rewritten to the implementer and verifier of
-// newStartSetup and the lines given, as the orchestrator pass tests write their role files.
-func orchAttemptSetup(t *testing.T, lines string) startSetup {
+// newStartSetup and the roles named, as the orchestrator pass tests write their role files.
+func orchAttemptSetup(t *testing.T, names ...string) startSetup {
 	t.Helper()
 	setup := newStartSetup(t, readoptCommandGate("check"))
-	writeReadoptFile(t, setup.rolesPath,
-		"implementer = \""+orchAttemptImplementer+"\"\nverifier = \"claude-verify\"\n"+lines)
+	writeTestRoles(t, setup.getenv("XDG_CONFIG_HOME"), names...)
 	return setup
 }
 
@@ -47,8 +46,7 @@ func orchAttemptStart(t *testing.T, setup startSetup, attempt int64, kind string
 
 func TestRungThreeWritesRunsAttemptAgent(t *testing.T) {
 	t.Parallel()
-	setup := orchAttemptSetup(t, "attempt = \""+orchAttemptAttempt+"\"\n"+
-		"orchestrator = \""+orchAttemptOrchestrator+"\"\nplanner = \""+orchAttemptPlanner+"\"\n")
+	setup := orchAttemptSetup(t, orchAttemptAttempt, orchAttemptOrchestrator, orchAttemptPlanner)
 	for _, attempt := range []int64{1, 2, 4, 5} {
 		if got := orchAttemptStart(t, setup, attempt, store.RungAttempt).Agent; got != orchAttemptImplementer {
 			t.Errorf("attempt %d start Agent = %q, want the implementer's agent %q",
@@ -81,8 +79,7 @@ func TestRungThreeWritesRunsAttemptAgent(t *testing.T) {
 
 func TestRungThreeWritesFallsBackToImplementer(t *testing.T) {
 	t.Parallel()
-	setup := orchAttemptSetup(t,
-		"orchestrator = \""+orchAttemptOrchestrator+"\"\nplanner = \""+orchAttemptPlanner+"\"\n")
+	setup := orchAttemptSetup(t, orchAttemptOrchestrator, orchAttemptPlanner)
 	if got := orchAttemptStart(t, setup, 3, store.RungOrchestrator).Agent; got != orchAttemptImplementer {
 		t.Errorf("attempt 3 start Agent = %q, want the implementer's agent %q when the role file has no attempt key",
 			got, orchAttemptImplementer)
@@ -91,7 +88,7 @@ func TestRungThreeWritesFallsBackToImplementer(t *testing.T) {
 
 func TestRungThreeWritesNeverResolvesOrchestratorOrPlanner(t *testing.T) {
 	t.Parallel()
-	setup := orchAttemptSetup(t, "orchestrator = 5\nplanner = true\n")
+	setup := orchAttemptSetup(t, orchAttemptOrchestrator, orchAttemptPlanner)
 	if got := orchAttemptStart(t, setup, 3, store.RungOrchestrator).Agent; got != orchAttemptImplementer {
 		t.Errorf("attempt 3 start Agent = %q, want the implementer's agent %q, never the orchestrator's or planner's",
 			got, orchAttemptImplementer)

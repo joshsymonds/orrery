@@ -59,8 +59,8 @@ func ladderRungToRecarve(t *testing.T, f *passFixture) {
 	ladderClimbCheckEnded(f, 2, second)
 
 	ladderNextTry(f, writerOrchestrator)
-	// The fixture's role file names the implementer as claude-impl, and no attempt key.
-	const implementerAgent = "claude-impl"
+	// The fixture's role file defines the implementer role, and no attempt role.
+	const implementerAgent = "implementer"
 	wantID := passStep(StageImplement, 3, 0)
 	if got := f.lastStart(); got.ID != wantID || got.Agent != implementerAgent {
 		t.Fatalf("last start %s under %q, want the orchestrator's own attempt on try %d under the implementer's %q",

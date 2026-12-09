@@ -196,7 +196,7 @@ func (r *Runner) startRuling(
 	ctx context.Context, epic store.EpicRow, task *store.EpicTask, run enginehost.ExceptionalRun,
 	offered []enginehost.ExceptionalChoice,
 ) (string, error) {
-	agent, err := roles.AgentOr(r.getenv, roleOrchestrator, rolePlanner)
+	role, err := roles.GetOr(r.getenv, roleOrchestrator, rolePlanner)
 	if err != nil {
 		return "", fmt.Errorf("ruling agent of run %s: %w", run.Run.Grant, err)
 	}
@@ -209,7 +209,7 @@ func (r *Runner) startRuling(
 		return "", fmt.Errorf("prompt of the ruling on run %s: %w", run.Run.Grant, err)
 	}
 	id, err := r.steps.Start(ctx, enginehost.StepStart{
-		Agent:       agent,
+		Agent:       role.Name,
 		ReadOnly:    true,
 		Workspace:   epic.Repository,
 		Revision:    epic.StoredBase,

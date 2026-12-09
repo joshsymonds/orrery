@@ -135,7 +135,7 @@ func ladderApproachWaitCheckLastStart(f *passFixture, id string) {
 func TestTaskLadderApproachRunsTwoAttempts(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: 3, Revision: f.base})
 	ladderClimbExecute(f, Action{
 		Kind: ActFail, Reason: "the orchestrator's attempt failed the gate",

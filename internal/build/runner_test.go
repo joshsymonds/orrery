@@ -618,8 +618,8 @@ func TestPassRedFailingAtBaseSnapshotsRefsAndStartsImplementer(t *testing.T) {
 		t.Fatalf("Start calls = %d, want 1", len(f.steps.starts))
 	}
 	start := f.lastStart()
-	if start.ID != id || start.Agent != "claude-impl" || start.ReadOnly {
-		t.Errorf("start ID %s, Agent %q, ReadOnly %t, want %s, claude-impl, writing", start.ID, start.Agent,
+	if start.ID != id || start.Agent != "implementer" || start.ReadOnly {
+		t.Errorf("start ID %s, Agent %q, ReadOnly %t, want %s, implementer, writing", start.ID, start.Agent,
 			start.ReadOnly, id)
 	}
 	if !slices.Equal(start.Owned, []string{"thing.go"}) {
@@ -956,9 +956,9 @@ func TestPassFailedReviewFindingStartsVerifier(t *testing.T) {
 		t.Fatalf("Start calls = %d, want the verifier", len(f.steps.starts))
 	}
 	start := f.lastStart()
-	if start.ID != passStep(StageVerify, 1, 0) || start.Agent != "claude-verify" || !start.ReadOnly ||
+	if start.ID != passStep(StageVerify, 1, 0) || start.Agent != "verifier" || !start.ReadOnly ||
 		start.Schema != VerifierSchema || start.ReturnCheck == nil {
-		t.Errorf("verifier start %+v, want claude-verify read-only under its id with the verifier schema and check",
+		t.Errorf("verifier start %+v, want the verifier role read-only under its id with the verifier schema and check",
 			start)
 	}
 }
@@ -988,7 +988,7 @@ func TestPassDroppedFindingAcceptsReviewed(t *testing.T) {
 func TestPassConfirmedFindingSpendsAttemptAndStartsSecondImplementer(t *testing.T) {
 	t.Parallel()
 	f := newVerifyingFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	f.setStep(passStep(StageVerify, 1, 0), "done",
 		`{"results":[{"evidence":"the claim holds","result":"confirmed"}]}`)
 	f.pass()
@@ -1020,7 +1020,7 @@ func TestPassSecondAttemptGreenNotMetEndsTheTryAndKeepsWorktrees(t *testing.T) {
 	f.setGreen(2, evidence.VerdictFails)
 	worktree := f.addTaskWorktree(passStep(StageImplement, 2, 0))
 	before := ladderClimbBefore(f, 2)
-	f.writeRoles("planner = \"claude-planner\"\n")
+	f.writeRoles(plannerAgent)
 	f.pass()
 	const failure = "green not met: exit 0, verdict fails: the judge read the log"
 	if task := f.task(); task.Build.Failure != failure || task.Build.Stage != StageOrchestrate {
@@ -1103,9 +1103,9 @@ func TestPassRoleErrorParksTaskHeldParked(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.pass()
-	_, roleErr := roles.Agent(f.getenv, roleImplementer)
+	_, roleErr := roles.Get(f.getenv, roleImplementer)
 	if roleErr == nil {
-		t.Fatal("roles.Agent with no role file = nil error, want one")
+		t.Fatal("roles.Get with no role file = nil error, want one")
 	}
 	if got := f.task().Build.Held; got != HeldParked {
 		t.Errorf("build Held = %q, want %q", got, HeldParked)

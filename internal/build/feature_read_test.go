@@ -2,7 +2,6 @@ package build
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -103,12 +102,11 @@ func (featureReadStore) MeasuredDurations(context.Context, string) ([]store.Meas
 	return nil, nil
 }
 
-// featureReadRunner returns a Runner whose role file names the orchestrator and verifier agents.
+// featureReadRunner returns a Runner whose role file defines the orchestrator and verifier roles.
 func featureReadRunner(t *testing.T) *Runner {
 	t.Helper()
 	config := t.TempDir()
-	writeReadoptFile(t, filepath.Join(config, "orrery", "roles.toml"),
-		"orchestrator = \"claude-orch\"\nverifier = \"claude-verify\"\n")
+	writeTestRoles(t, config, "orchestrator")
 	getenv := func(name string) string {
 		if name == "XDG_CONFIG_HOME" {
 			return config
