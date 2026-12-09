@@ -82,6 +82,7 @@ package other
 func Other() int { return 2 }
 EOF
 cp "$checked" scripts/check-changed.sh
+cp "$(dirname "$checked")/lint.sh" scripts/lint.sh
 cat >scripts/check-changed-test.sh <<'EOF'
 #!/usr/bin/env bash
 # A stand-in for the self-test in this tree: the copied check-changed.sh runs it, and it prints that it ran.
