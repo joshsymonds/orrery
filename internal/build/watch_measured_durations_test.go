@@ -159,7 +159,8 @@ func TestWatchMeasuredDurationsFitTheirBudget(t *testing.T) {
 	size := 0
 	for i, line := range shown {
 		if line != want {
-			t.Fatalf("line %d = %q, want the command cut to %d bytes on one line, %q", i, line, durationCommandLimit, want)
+			t.Fatalf("line %d = %q, want the command cut to %d bytes on one line, %q",
+				i, line, durationCommandLimit, want)
 		}
 		size += len(line)
 	}
