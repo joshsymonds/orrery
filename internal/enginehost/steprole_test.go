@@ -211,12 +211,12 @@ func (r stepRoleRig) writeRoles(t *testing.T, rs ...roles.Role) {
 // stepOf returns the step id of the rig's directory that runs the reviewer, with inline agents and schema, and observer.
 // Its steps row is stored with the start, as a step's is.
 func (r stepRoleRig) stepOf(id, agents, schema string, observer StepObserver) StepSession {
+	add := store.StepAdd{
+		ID: id, Agent: "reviewer", Agents: agents, Prompt: "hi", Schema: schema, Workspace: r.dir, DoneValue: "done",
+	}
 	return StepSession{
 		ID: id, Dir: r.dir, Prompt: "hi", Agent: "reviewer", Agents: agents, Schema: schema, Files: r.files,
-		Observer: observer,
-		Ops: []store.EngineOp{store.StepAdd{
-			ID: id, Agent: "reviewer", Agents: agents, Prompt: "hi", Schema: schema, Workspace: r.dir, DoneValue: "done",
-		}},
+		Observer: observer, Ops: []store.EngineOp{add},
 	}
 }
 
