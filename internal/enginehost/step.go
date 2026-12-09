@@ -470,7 +470,8 @@ func stepSessionHost(hostName, own string) string {
 // effect for its folder. Any other StartStep error, after the row is written, ends the step failed with the start fault
 // and returns its id with the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
 // the start does not wait for; a failed call or write is only logged. The row stores start.Role, the bytes of the
-// prompt the session is started with, and its largest sections (see promptSectionsOf).
+// prompt the session is started with, and its largest sections (see promptSectionsOf). The session's StepSession
+// carries start.Role and the prompt's section (see promptSection).
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
 	if err := s.checkStart(ctx, start); err != nil {
@@ -547,7 +548,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	sessionHost := stepSessionHost(hostName, s.host)
 	step := StepSession{
 		ID: id, Dir: start.Workspace, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
-		Schema: offered, Host: sessionHost, Files: host,
+		Schema: offered, Host: sessionHost, Files: host, Role: start.Role, Section: promptSection(start),
 	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
@@ -597,6 +598,16 @@ func withPromptRow(add store.StepAdd, start StepStart) store.StepAdd {
 	add.PromptBytes = size.Bytes
 	add.PromptSections = promptSectionsOf(size)
 	return add
+}
+
+// promptSection returns the section a step start observes its prompt's bytes under: the folded name of the largest
+// top-level `## ` heading of start.Prompt. A step a session started has no role, so it has no section either, and so
+// does a prompt with no such heading.
+func promptSection(start StepStart) string {
+	if start.Role == "" {
+		return ""
+	}
+	return promptsize.Measure(start.Prompt).Heading()
 }
 
 // addReadOnlyStep adds the detached worktree of the read-only step id on host at commit, under the worktrees directory.
