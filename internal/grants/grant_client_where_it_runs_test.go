@@ -114,6 +114,41 @@ func clientConfig(s *store.Store, local *localProcesses, hosts map[string]HostPr
 	}
 }
 
+// pollClock is the clock of the remote watches in these tests. Each wait a watch arms is queued for the test: next takes
+// it, and the function next returns fires it, so the watch asks its host.
+type pollClock struct {
+	waits chan func()
+}
+
+// newPollClock returns a pollClock with no wait armed.
+func newPollClock() *pollClock {
+	return &pollClock{waits: make(chan func(), 64)}
+}
+
+// after is the AfterFunc of a broker on the clock: it queues f as a wait for the test to fire. Its stop reports that the
+// wait was ended, as a timer's does when it stops before it fires.
+func (c *pollClock) after(_ time.Duration, f func()) func() bool {
+	c.waits <- f
+	return func() bool { return true }
+}
+
+// next waits for the next wait a watch arms, and returns the function that fires it.
+func (c *pollClock) next() func() {
+	return <-c.waits
+}
+
+// watchedConfig returns clientConfig(s, local, hosts) with its remote watches polling on clock, which the test fires.
+func watchedConfig(s *store.Store, local *localProcesses, hosts map[string]HostProcesses, clock *pollClock) Config {
+	cfg := clientConfig(s, local, hosts)
+	cfg.AfterFunc = clock.after
+	return cfg
+}
+
+// askedOnly reports whether asks holds at least one ask and no ask other than want.
+func askedOnly(asks []string, want string) bool {
+	return len(asks) > 0 && !slices.ContainsFunc(asks, func(ask string) bool { return ask != want })
+}
+
 // gateRequest is the request a gate on gateHost queues for one member of def, whose holder is holder.
 func gateRequest(def pools.Pool, holder string) Request {
 	return Request{
@@ -189,8 +224,9 @@ func TestGrantClientWhereItRunsGateGrantAsksNoProcessOfItsHost(t *testing.T) {
 }
 
 // TestGrantClientWhereItRunsDeadControllerClientEndsOnlyWhenHolderIsGone restores a gate's grant whose client, the
-// previous orreryd, is dead, as it is at start. Its holder on gateHost decides the grant: gone, the grant ends, and
-// alive, it stays. Either way the process of the client is never asked of gateHost.
+// previous orreryd, is dead, as it is at start. Restore asks no host, so the grant is kept, and its watch asks gateHost
+// about the holder when the watch's poll fires. Gone, the grant ends, and alive, it stays. Either way the process of the
+// client is never asked of gateHost.
 func TestGrantClientWhereItRunsDeadControllerClientEndsOnlyWhenHolderIsGone(t *testing.T) {
 	const holder = "/holders/gate-1"
 	gate := onHost(awakePool(t, "gate", 1, "gate-1"), gateHost)
@@ -199,18 +235,38 @@ func TestGrantClientWhereItRunsDeadControllerClientEndsOnlyWhenHolderIsGone(t *t
 		host := &countingHost{alive: false, held: false}
 		local := &localProcesses{live: map[int]bool{}}
 		hosts := map[string]HostProcesses{gateHost: host}
+		clock := newPollClock()
 		grantAndClose(t, clientConfig(s, local, hosts), gateRequest(gate, holder))
 
-		restoreBroker(t, clientConfig(s, local, hosts))
+		b := restoreBroker(t, watchedConfig(s, local, hosts, clock))
 
 		if asks := host.processAsks(); len(asks) != 0 {
 			t.Fatalf("process asks reached %s = %v, want none", gateHost, asks)
 		}
-		if asks := host.holderAsks(); !slices.Equal(asks, []string{holder}) {
-			t.Fatalf("holder asks reached %s = %v, want the gate's holder %s", gateHost, asks, holder)
+		if asks := host.holderAsks(); len(asks) != 0 {
+			t.Fatalf("holder asks reached %s = %v at Restore, want none: the watch asks", gateHost, asks)
 		}
-		if rows := storedGrants(t, s); len(rows) != 0 {
-			t.Fatalf("stored grants after Restore = %+v, want the grant ended", rows)
+		// A second gate waits for gate-1, which the kept grant holds. It is granted once the grant ends.
+		waiter := start(t.Context(), b, Request{
+			Project: "gate", Pools: []pools.Pool{gate}, Needs: []Need{{Pool: gate.Name, Count: 1}},
+			ClientPID: 7102, Host: gateHost,
+		})
+		if e := waiter.next(t); e.Position != 1 {
+			t.Fatalf("waiter event = %+v, want position 1 while the kept grant holds gate-1", e)
+		}
+		clock.next()()
+		granted := waiter.next(t).Grant
+		if granted == nil {
+			t.Fatal("waiter got no grant: the holder's gone answer did not end the kept grant")
+		}
+		if asks := host.processAsks(); len(asks) != 0 {
+			t.Fatalf("process asks reached %s = %v, want none", gateHost, asks)
+		}
+		if !askedOnly(host.holderAsks(), holder) {
+			t.Fatalf("holder asks reached %s = %v, want only the gate's holder %s", gateHost, host.holderAsks(), holder)
+		}
+		if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != granted.ID {
+			t.Fatalf("stored grants after the watch = %+v, want only the waiter's grant %s", rows, granted.ID)
 		}
 	})
 	t.Run("holder alive keeps the grant", func(t *testing.T) {
@@ -218,18 +274,24 @@ func TestGrantClientWhereItRunsDeadControllerClientEndsOnlyWhenHolderIsGone(t *t
 		host := &countingHost{alive: false, held: true}
 		local := &localProcesses{live: map[int]bool{}}
 		hosts := map[string]HostProcesses{gateHost: host}
+		clock := newPollClock()
 		grantAndClose(t, clientConfig(s, local, hosts), gateRequest(gate, holder))
 
-		b := restoreBroker(t, clientConfig(s, local, hosts))
+		b := restoreBroker(t, watchedConfig(s, local, hosts, clock))
 
+		if asks := host.holderAsks(); len(asks) != 0 {
+			t.Fatalf("holder asks reached %s = %v at Restore, want none: the watch asks", gateHost, asks)
+		}
+		clock.next()()
+		clock.next() // the poll asked the holder, found it alive, and waits again
 		if asks := host.processAsks(); len(asks) != 0 {
 			t.Fatalf("process asks reached %s = %v, want none", gateHost, asks)
 		}
-		if asks := host.holderAsks(); !slices.Equal(asks, []string{holder}) {
-			t.Fatalf("holder asks reached %s = %v, want the gate's holder %s", gateHost, asks, holder)
+		if !askedOnly(host.holderAsks(), holder) {
+			t.Fatalf("holder asks reached %s = %v, want only the gate's holder %s", gateHost, host.holderAsks(), holder)
 		}
 		if rows := storedGrants(t, s); len(rows) != 1 {
-			t.Fatalf("stored grants after Restore = %+v, want the grant kept", rows)
+			t.Fatalf("stored grants after the watch = %+v, want the grant kept", rows)
 		}
 		if ids := detachedIDs(b); len(ids) != 1 {
 			t.Fatalf("detached grants = %v, want the kept grant waiting for its client", ids)
@@ -238,7 +300,8 @@ func TestGrantClientWhereItRunsDeadControllerClientEndsOnlyWhenHolderIsGone(t *t
 }
 
 // TestGrantClientWhereItRunsRemoteCallerIsCheckedOnItsHost restores the grant of a caller on otherHost, whose client
-// runs on that host. The client is asked of otherHost's processes, and never read on the controller.
+// runs on that host. Restore asks no host: the grant's watch asks otherHost whether the caller lives when its poll
+// fires. The client is asked of otherHost's processes, and never read on the controller.
 func TestGrantClientWhereItRunsRemoteCallerIsCheckedOnItsHost(t *testing.T) {
 	const callerPID = 7202
 	builds := awakePool(t, "builds", 1, "m1")
@@ -251,22 +314,38 @@ func TestGrantClientWhereItRunsRemoteCallerIsCheckedOnItsHost(t *testing.T) {
 		caller := &countingHost{alive: false}
 		local := &localProcesses{live: map[int]bool{}}
 		hosts := map[string]HostProcesses{otherHost: caller}
+		clock := newPollClock()
 		grantAndClose(t, clientConfig(s, local, hosts), req)
 		rows := storedGrants(t, s)
 		if len(rows) != 1 || rows[0].ClientHost != otherHost || !rows[0].ClientPlaced {
 			t.Fatalf("stored grant = %+v, want its client placed on %s", rows, otherHost)
 		}
 
-		restoreBroker(t, clientConfig(s, local, hosts))
+		b := restoreBroker(t, watchedConfig(s, local, hosts, clock))
 
-		if asks := caller.processAsks(); !slices.Equal(asks, []int{callerPID}) {
-			t.Fatalf("process asks reached %s = %v, want the caller %d", otherHost, asks, callerPID)
+		if asks := caller.processAsks(); len(asks) != 0 {
+			t.Fatalf("process asks reached %s at Restore = %v, want none: the watch asks", otherHost, asks)
+		}
+		// A request for the member the kept grant holds is granted once the grant ends.
+		waiter := start(t.Context(), b, request("c", builds, 1))
+		if e := waiter.next(t); e.Position != 1 {
+			t.Fatalf("waiter event = %+v, want position 1 while the kept grant holds m1", e)
+		}
+		clock.next()()
+		granted := waiter.next(t).Grant
+		if granted == nil {
+			t.Fatal("waiter got no grant: the caller's gone answer did not end the kept grant")
+		}
+		if asks := caller.processAsks(); len(asks) == 0 || slices.ContainsFunc(asks, func(pid int) bool {
+			return pid != callerPID
+		}) {
+			t.Fatalf("process asks reached %s = %v, want only the caller %d", otherHost, asks, callerPID)
 		}
 		if local.askedAbout(callerPID) {
 			t.Fatalf("the caller %d was read on the controller, want it checked on %s", callerPID, otherHost)
 		}
-		if rows := storedGrants(t, s); len(rows) != 0 {
-			t.Fatalf("stored grants after Restore = %+v, want the grant ended", rows)
+		if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != granted.ID {
+			t.Fatalf("stored grants after the watch = %+v, want only the waiter's grant %s", rows, granted.ID)
 		}
 	})
 	t.Run("caller alive keeps the grant", func(t *testing.T) {
@@ -274,18 +353,23 @@ func TestGrantClientWhereItRunsRemoteCallerIsCheckedOnItsHost(t *testing.T) {
 		caller := &countingHost{alive: true}
 		local := &localProcesses{live: map[int]bool{}}
 		hosts := map[string]HostProcesses{otherHost: caller}
+		clock := newPollClock()
 		grantAndClose(t, clientConfig(s, local, hosts), req)
 
-		restoreBroker(t, clientConfig(s, local, hosts))
+		restoreBroker(t, watchedConfig(s, local, hosts, clock))
 
-		if asks := caller.processAsks(); !slices.Equal(asks, []int{callerPID}) {
-			t.Fatalf("process asks reached %s = %v, want the caller %d", otherHost, asks, callerPID)
+		clock.next()()
+		clock.next() // the poll asked the caller, found it alive, and waits again
+		if asks := caller.processAsks(); len(asks) == 0 || slices.ContainsFunc(asks, func(pid int) bool {
+			return pid != callerPID
+		}) {
+			t.Fatalf("process asks reached %s = %v, want only the caller %d", otherHost, asks, callerPID)
 		}
 		if local.askedAbout(callerPID) {
 			t.Fatalf("the caller %d was read on the controller, want it checked on %s", callerPID, otherHost)
 		}
 		if rows := storedGrants(t, s); len(rows) != 1 {
-			t.Fatalf("stored grants after Restore = %+v, want the grant kept", rows)
+			t.Fatalf("stored grants after the watch = %+v, want the grant kept", rows)
 		}
 	})
 }

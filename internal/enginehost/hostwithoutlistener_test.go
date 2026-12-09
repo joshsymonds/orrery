@@ -573,8 +573,23 @@ func hwlGrantRow(id string, client int, holderDir, member string) store.GrantRow
 	}
 }
 
-// hwlGrants checks the grants a broker restores from its store by their client and holder on hwlHost. A grant whose client or
-// holder lives on the host is kept; a grant that neither keeps alive ends in the store.
+// hwlClock is the AfterFunc of the broker in hwlGrants. Each wait a watch arms is queued for the test, which fires it to let
+// the watch's poll run.
+type hwlClock struct {
+	waits chan func()
+}
+
+// after queues f as a wait for the test to fire. Its stop reports that the wait was ended, as a timer's does when it stops
+// before it fires.
+func (c hwlClock) after(_ time.Duration, f func()) func() bool {
+	c.waits <- f
+	return func() bool { return true }
+}
+
+// hwlGrants checks the grants a broker restores from its store by their client and holder on hwlHost. Restore keeps each
+// grant and asks hwlHost about none of them: each waits with its watch, which asks the host about its client and holder
+// when the watch's poll fires. The grant whose client and holder are gone ends in the store; the one whose client lives and
+// the one whose holder lives are kept.
 func hwlGrants(t *testing.T) {
 	t.Helper()
 	rig := newHWLRig(t)
@@ -596,42 +611,63 @@ func hwlGrants(t *testing.T) {
 			t.Fatalf("store grant %s: %v", row.ID, err)
 		}
 	}
+	clock := hwlClock{waits: make(chan func(), 16)}
 	broker := grants.NewBroker(grants.Config{
 		Host:      hwlController,
 		Hosts:     map[string]grants.HostProcesses{hwlHost: procs},
 		Store:     rig.store,
 		Environ:   []string{"PATH=" + os.Getenv("PATH")},
 		Now:       fixedClock,
-		AfterFunc: func(time.Duration, func()) func() bool { return func() bool { return false } },
+		AfterFunc: clock.after,
 	})
 	t.Cleanup(broker.Close)
 	before := rig.fleet.RoundTrips(t, hwlHost)
 	if err := broker.Restore(ctx); err != nil {
 		t.Fatalf("Restore of the stored grants: %v", err)
 	}
-	rig.hwlRoundTrips(t, before, "the grants' process and holder checks")
-	rows, err := rig.store.Grants(ctx)
-	if err != nil {
-		t.Fatalf("read the stored grants: %v", err)
+	if asks := procs.snapshot(); len(asks) != 0 {
+		t.Fatalf("Restore asked %s %v, want no ask: its watches check each client and holder", hwlHost, asks)
 	}
-	kept := make([]string, 0, len(rows))
-	for _, row := range rows {
-		kept = append(kept, row.ID)
+	if after := rig.fleet.RoundTrips(t, hwlHost); after != before {
+		t.Fatalf("Restore made %d round trips to host %s, want none", after-before, hwlHost)
 	}
-	if want := []string{"held", "kept"}; !sameSet(kept, want) {
+	// Each grant has a poll for its client and one for its holder, all on hwlHost, so six waits are armed. Firing them
+	// lets each watch ask the host.
+	fires := make([]func(), 0, 6)
+	for range 6 {
+		fires = append(fires, <-clock.waits)
+	}
+	for _, fire := range fires {
+		fire()
+	}
+	storedIDs := func() []string {
+		rows, err := rig.store.Grants(ctx)
+		if err != nil {
+			t.Fatalf("read the stored grants: %v", err)
+		}
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+		}
+		return ids
+	}
+	waittest.Until(t, nil, "the watch ends the grant whose client and holder are gone", func() bool {
+		return !slices.Contains(storedIDs(), "ended")
+	})
+	if want := []string{"held", "kept"}; !sameSet(storedIDs(), want) {
 		t.Fatalf(
-			"grants after Restore = %v, want %v: the one whose client lives and the one whose holder lives",
-			kept,
+			"grants after the watches = %v, want %v: the one whose client lives and the one whose holder lives",
+			storedIDs(),
 			want,
 		)
 	}
-	if !procs.askedAbout(fmt.Sprintf("process %d", live)) {
-		t.Fatalf("the broker did not ask %s whether client process %d lives: asks %v",
-			hwlHost, live, procs.snapshot())
-	}
-	if !procs.askedAbout("holder " + heldDir) {
-		t.Fatalf("the broker did not ask %s whether holder %s lives: asks %v", hwlHost, heldDir, procs.snapshot())
-	}
+	waittest.Until(t, nil, "the watches ask the host about each client and holder", func() bool {
+		return procs.askedAbout(fmt.Sprintf("process %d", live)) &&
+			procs.askedAbout(fmt.Sprintf("process %d", dead)) &&
+			procs.askedAbout("holder "+heldDir) &&
+			procs.askedAbout("holder "+emptyDir)
+	})
+	rig.hwlRoundTrips(t, before, "the watches' client and holder checks")
 	rig.hwlDialed(t)
 }
 
