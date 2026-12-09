@@ -374,6 +374,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		Revision:    revision,
 		ReadOnly:    true,
 		Epic:        row.ID,
+		Role:        "planner",
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
 		ReturnCheck: withTaskParks(returnCheck(ctx, row, review, r.resolve, held.Waiting, givenGaps(triggers)), woken),
 	})

@@ -142,6 +142,9 @@ const (
 	wardenAgentFallback = "planner"
 )
 
+// wardenStepRole is the role a warden step is started as, the stable name its step row stores.
+const wardenStepRole = "warden"
+
 // wardenMaxCheckSeconds is the longest delay a check can name: the whole seconds a time.Duration holds.
 const wardenMaxCheckSeconds = math.MaxInt64 / int64(time.Second)
 
@@ -411,6 +414,7 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 		Host:        w.cfg.Controller,
 		ReturnCheck: wardenReturnCheck(in.Board, w.cfg.Hosts),
 		Unjudged:    true,
+		Role:        wardenStepRole,
 	})
 	if err != nil {
 		if step == "" {
