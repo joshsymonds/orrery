@@ -88,7 +88,7 @@ const (
 	// notifyTimeout bounds each notification request.
 	notifyTimeout = 10 * time.Second
 	// flightThreshold is how long a start to READY or a sessions reconcile may take before the flight recorder writes
-	// a trace.
+	// a trace, and how long a start may run before the start watch writes its goroutine stacks.
 	flightThreshold = 10 * time.Second
 	// flightDirName is the directory beside the store that holds the flight traces.
 	flightDirName = "traces"
@@ -186,6 +186,9 @@ type options struct {
 	// clock is a test seam: the clock the flight recorder times the start and reconcile phases on. Production leaves
 	// it nil, which is time.Now.
 	clock func() time.Time
+	// startStacksTimer is a test seam: the timer the start watch arms in place of time.AfterFunc. It is given the delay
+	// and the function to call once the delay has passed, and returns the timer's stop. Production leaves it nil.
+	startStacksTimer func(delay time.Duration, fire func()) func() bool
 	// attentionTicks is a test seam: when set, the attention loop passes at each value it delivers in place of every
 	// five seconds, and production leaves it nil.
 	attentionTicks <-chan time.Time
@@ -787,13 +790,17 @@ func buildClientInbox(
 // its error. Once the store is open, serve returns only after the store is closed. serve sends systemd READY=1 once the
 // sessions have started, or once the
 // store has opened when there are no sessions. With --metrics-listen, the ready time is recorded just before READY=1.
-// With a flight recorder, a start to READY over its threshold writes a start trace once READY=1 is sent. Once the store
+// With a flight recorder, a start to READY over its threshold writes a start trace once READY=1 is sent. A start watch,
+// armed on entry, writes the goroutine stacks once when READY has not been signaled by the threshold, and READY or
+// serve's return ends it. Once the store
 // is open, serve renames each row that names the machine's host name as the controller's one name, and names each row
 // that reads no host as
 // that name, before the sessions start; a rename, naming, notices or sessions start that fails stops serving and returns
 // its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's reports in it, which
 // the Fleet service answers from, and the controller's own name as one of its hosts.
 func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(string) string) error {
+	endStartWatch := watchStart(ctx, logger, stacksDir(getenv), startWatchDelay(opts), opts.startStacksTimer)
+	defer endStartWatch()
 	host, err := controllerHost(opts, getenv)
 	if err != nil {
 		return err
@@ -879,7 +886,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	if startErr != nil {
 		stop()
 	} else {
-		notifyReady(ctx, logger, opts)
+		notifyReady(ctx, logger, opts, endStartWatch)
 	}
 	<-ctx.Done()
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
@@ -976,11 +983,13 @@ func (opts options) flightNow() time.Time {
 	return opts.clock()
 }
 
-// notifyReady records the ready time on metrics, then sends systemd READY=1 to opts.notifySocket. An empty socket means
-// systemd did not start orreryd, so nothing is sent. A failed send is logged and serving goes on. A nil metrics records
-// nothing. The start to READY time is then observed by the flight recorder, which writes a start trace when it is over
-// the threshold.
-func notifyReady(ctx context.Context, logger *slog.Logger, opts options) {
+// notifyReady ends the start watch with endStartWatch first, so no stacks are written once READY is sent. Then it
+// records the ready time on metrics, and sends systemd READY=1 to opts.notifySocket. An empty socket means systemd did
+// not start orreryd, so nothing is sent. A failed send is logged and serving goes on. A nil metrics records nothing.
+// The start to READY time is then observed by the flight recorder, which writes a start trace when it is over the
+// threshold.
+func notifyReady(ctx context.Context, logger *slog.Logger, opts options, endStartWatch func()) {
+	endStartWatch()
 	took := opts.flightNow().Sub(opts.started)
 	opts.metrics.Ready(ctx, time.Now())
 	if opts.notifySocket != "" {
