@@ -94,21 +94,43 @@ func (k *Keeper) StoreFollowWork(ctx context.Context, host, follow string, work 
 
 // AwaitStops waits until each stop of the session named session that host's inbox holds unsettled has its Result, so that a clear of
 // the session's holder runs after the stops have run. A stop that no caller waits for gets a waiter here, which the Result that
-// settles it finishes. It returns once no stop of the session is unsettled. When ctx ends first, it returns ctx's error and cancels
-// nothing: the stops stay stored and unsettled.
+// settles it finishes. It returns once no stop of the session is unsettled. It also returns, with an error, once host holds no open
+// Take while a stop is still awaited: a Result comes only over a Take, so none can come, and the stop stays stored for the next
+// Take to send. When ctx ends first, it returns ctx's error and cancels nothing: the stops stay stored and unsettled.
 func (k *Keeper) AwaitStops(ctx context.Context, host, session string) error {
 	waiters, err := k.stopWaiters(ctx, host, session)
 	if err != nil {
 		return err
 	}
 	for _, waiting := range waiters {
-		select {
-		case <-waiting.done:
-		case <-ctx.Done():
-			return fmt.Errorf("await the stops of session %s on %s: %w", session, host, ctx.Err())
+		if err := k.awaitStop(ctx, host, session, waiting); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// awaitStop waits until waiting has its Result, and returns an error instead once host holds no open Take, or ctx ends. Ready's
+// channel closes at each change of host's Take, so the wait ends at the Take's end, not at a bound of its own.
+func (k *Keeper) awaitStop(ctx context.Context, host, session string, waiting *waiter) error {
+	for {
+		select {
+		case <-waiting.done:
+			return nil
+		default:
+		}
+		ready, changed := k.Ready(host)
+		if !ready {
+			return fmt.Errorf("await the stops of session %s on %s: the host holds no take, so no Result comes", session, host)
+		}
+		select {
+		case <-waiting.done:
+			return nil
+		case <-ctx.Done():
+			return fmt.Errorf("await the stops of session %s on %s: %w", session, host, ctx.Err())
+		case <-changed:
+		}
+	}
 }
 
 // stopWaiters returns the waiter of each stop of session that host's inbox holds unsettled. A stop that has no waiter gets a new one,
