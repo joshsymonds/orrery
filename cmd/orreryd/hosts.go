@@ -34,10 +34,11 @@ import (
 // hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous controller's
 // callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That cancel is not
 // cut short by ctx, since a signal that ends the start must not leave the work unsettled. A hosts file that does not
-// load, or a failure to cancel that work, is an error.
+// load, or a failure to cancel that work, is an error. An await of a host the start refuses is logged with its host and
+// the kind of its Work, and then startAwait, when set, is called with the same host and kind.
 func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
-	getenv func(string) string,
+	getenv func(string) string, startAwait func(host, kind string),
 ) (*fleetctl.Keeper, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
@@ -69,6 +70,12 @@ func newHostKeeper(
 				logger.ErrorContext(ctx, "settle the message of a pane work", "work", work, "error", err)
 			}
 		},
+		StartAwait: func(host, kind string) {
+			logger.ErrorContext(ctx, "host work refused under orreryd's start", "host", host, "kind", kind)
+			if startAwait != nil {
+				startAwait(host, kind)
+			}
+		},
 		Logger: logger,
 	})
 	hub.panes = keeper
@@ -84,7 +91,7 @@ func newHostKeeper(
 func attachHostKeeper(
 	ctx context.Context, opts options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
 ) error {
-	keeper, err := newHostKeeper(ctx, st, hub, time.Now, logger, getenv)
+	keeper, err := newHostKeeper(ctx, st, hub, time.Now, logger, getenv, opts.startAwait)
 	if err != nil {
 		return err
 	}
