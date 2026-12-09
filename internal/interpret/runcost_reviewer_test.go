@@ -172,8 +172,9 @@ func TestRunCostReviewerGateHasOneMustNotPerSlowdown(t *testing.T) {
 		}
 	}
 	wantMustNots := []string{
-		"The 20.0 s that lint adds over its history are not justified.",
-		"The 20.0 s that TestSlow in p adds over its history are not justified.",
+		"The 20.0 s that lint (`make lint` on vermissian) adds over its history are not justified.",
+		"The 20.0 s that TestSlow in p, run by lint (`make lint` on vermissian), " +
+			"adds over its history are not justified.",
 	}
 	if len(musts) != 0 {
 		t.Errorf("gate musts = %q, want none", musts)

@@ -97,19 +97,21 @@ func costReviewer(slowdowns []runcost.Slowdown) reviewers.Reviewer {
 	}
 }
 
-// costMustNot is the must_not a slowdown adds: its seconds added and what it measures, which is the gate, or the test and its
-// package.
+// costMustNot is the must_not a slowdown adds: its seconds added and what it measures, which is the gate, or else
+// the test, its package and the gate that ran it, each gate with the command and machine of its run (costGateRun).
 func costMustNot(slowdown runcost.Slowdown) string {
-	return fmt.Sprintf("The %s s that %s adds over its history are not justified.",
-		costSeconds(slowdown.Added), costName(slowdown))
+	seconds, gate := costSeconds(slowdown.Added), costGateRun(slowdown)
+	if slowdown.Test == "" {
+		return fmt.Sprintf("The %s s that %s adds over its history are not justified.", seconds, gate)
+	}
+	return fmt.Sprintf("The %s s that %s in %s, run by %s, adds over its history are not justified.",
+		seconds, slowdown.Test, slowdown.Package, gate)
 }
 
-// costName names what a slowdown measures: its gate for a gate's own run, or else its test in its package.
-func costName(slowdown runcost.Slowdown) string {
-	if slowdown.Test == "" {
-		return slowdown.Gate
-	}
-	return slowdown.Test + " in " + slowdown.Package
+// costGateRun names a slowdown's gate with the command and machine of its run: the gate, then its argv as shell
+// words in backticks, then the machine it ran on, as `<gate> (`<command>` on <machine>)`.
+func costGateRun(slowdown runcost.Slowdown) string {
+	return fmt.Sprintf("%s (`%s` on %s)", slowdown.Gate, costShellWords(slowdown.Argv), slowdown.Machine)
 }
 
 // costPrompt renders the prompt of the cost reviewer at revision: the epic's review prompt, the epic's intent, one block
@@ -202,13 +204,14 @@ func costTaskNumbers(seqs []int64) string {
 	return strings.Join(numbers, ", ")
 }
 
-// costHeader names a slowdown's block: the gate for its own run, or else the test, its package and the gate that ran it.
+// costHeader names a slowdown's block: the gate for its own run, or else the test, its package and the gate that ran
+// it, each gate with the command and machine of its run (costGateRun).
 func costHeader(number, total int, slowdown runcost.Slowdown) string {
 	if slowdown.Test == "" {
-		return fmt.Sprintf("Slowdown %d of %d: the gate %s", number, total, slowdown.Gate)
+		return fmt.Sprintf("Slowdown %d of %d: the gate %s", number, total, costGateRun(slowdown))
 	}
 	return fmt.Sprintf("Slowdown %d of %d: the test %s in %s, run by gate %s",
-		number, total, slowdown.Test, slowdown.Package, slowdown.Gate)
+		number, total, slowdown.Test, slowdown.Package, costGateRun(slowdown))
 }
 
 // costTaskLines returns the entry of a task in the tasks section: its number, its title and its files, and on the
