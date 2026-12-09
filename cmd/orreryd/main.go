@@ -2118,6 +2118,7 @@ func (h *sessionHost) newNodeChecks(
 		Store:        st,
 		Hosts:        hosts,
 		Controller:   hostName,
+		Build:        orreryBuild(logger),
 		Sandbox:      opts.holderScope,
 		Pools:        h.pools,
 		Environ:      environ,
@@ -2129,6 +2130,21 @@ func (h *sessionHost) newNodeChecks(
 		Live:         h.live,
 		Roots:        roots,
 	})
+}
+
+// orreryBuild returns the build of the running orreryd: the path of its executable with symlinks resolved, which is the
+// nix store path of this build, so a build that update installs reads differently. When the path cannot be read it logs
+// a warning and returns "unknown".
+func orreryBuild(logger *slog.Logger) string {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		logger.Warn("build of orreryd unknown", "err", err)
+		return "unknown"
+	}
+	return exe
 }
 
 // resumeNodeChecks takes up the open checks a previous run left on the node checks runner. A failure to take them up is
