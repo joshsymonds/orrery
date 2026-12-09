@@ -59,8 +59,8 @@ type Store struct {
 
 	// callerEvent is the hook OnCallerEvent sets, nil when none is set.
 	callerEvent atomic.Pointer[func()]
-	// epicsChanged is the hook OnEpicsChanged sets, nil when none is set.
-	epicsChanged atomic.Pointer[func(epics []string)]
+	// epicsChanged holds the listeners ListenEpicsChanged adds, in the order added (see epicsListeners).
+	epicsChanged epicsListeners
 	// sessionEvents is the hook OnSessionEvents sets, nil when none is set.
 	sessionEvents atomic.Pointer[func(seq int64, sessions []string)]
 	// epicStored, epicEnded, firstPrompt, turnEnded and accountAdded are the hooks OnEpicStored, OnEpicEnded,

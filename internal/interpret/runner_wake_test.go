@@ -101,7 +101,7 @@ func flowWakeCreate(t *testing.T, s *store.Store, id string) {
 
 // start wires the store's epic changes to the runner's wakes, then starts Run. The writes made before it are not wakes.
 func (r *flowWakeRig) start() {
-	r.s.OnEpicsChanged(r.runner.Wake)
+	r.s.ListenEpicsChanged(r.runner.Wake)
 	go func() {
 		r.runner.Run(r.ctx)
 		close(r.done)

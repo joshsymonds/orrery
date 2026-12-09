@@ -1068,7 +1068,7 @@ func shutdownServe(
 	if inbox != nil {
 		shutdownPhase(logger, "inbox", inbox.Close)
 	}
-	clearStoreHooks(st)
+	clearStoreHooks(st, sessions)
 	shutdownPhase(logger, "store", func() { closeStore(ctx, st, logger) })
 	return sessionErr
 }
@@ -1196,6 +1196,9 @@ type sessionHost struct {
 	changes *enginehost.ChangeFeed
 	// epicWrites is the test seam options.epicWrites, which subscribeFlowWake's hook calls. Production leaves it nil.
 	epicWrites func(epics []string)
+	// stopFlowWake stops the epics-changed listener subscribeFlowWake added. It is nil until subscribeFlowWake runs, and
+	// clearStoreHooks calls it at shutdown.
+	stopFlowWake func()
 	// paneSends records the texts sent to panes, nil without a store. The PaneSends service on the session socket
 	// serves it.
 	paneSends enginehost.PaneSendRecorder
@@ -2401,12 +2404,13 @@ func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
 	h.clients, h.clientQueue, h.clientHandlers = clients.devices, clients.queue, clients.handlers
 }
 
-// subscribeFlowWake makes wake the flow's wake: the relay the steps and the manager hand epics to, and the store's
-// epics-changed hook, which calls it on each write that moves an epic and then wakes the due pass. The due pass wakes on
-// an epic write too, since a limit's due row for an epic is stored with the epic's pause, which moves its revision.
+// subscribeFlowWake makes wake the flow's wake: the relay the steps and the manager hand epics to, and a store
+// epics-changed listener, which calls it on each write that moves an epic and then wakes the due pass. The listener's
+// stop is kept as stopFlowWake, which shutdown calls. The due pass wakes on an epic write too, since a limit's due row
+// for an epic is stored with the epic's pause, which moves its revision.
 func (h *sessionHost) subscribeFlowWake(st *store.Store, wake func(epics []string)) {
 	h.flowWake.set(wake)
-	st.OnEpicsChanged(func(epics []string) {
+	h.stopFlowWake = st.ListenEpicsChanged(func(epics []string) {
 		wake(epics)
 		h.dueWake.Wake()
 		if h.epicWrites != nil {
@@ -2427,13 +2431,15 @@ func (h *sessionHost) stepStored() {
 	h.dueWake.Wake()
 }
 
-// clearStoreHooks clears the epics-changed and session-events hooks of st, so no write after it calls them. A nil st
-// has no hooks.
-func clearStoreHooks(st *store.Store) {
+// clearStoreHooks stops the flow's epics-changed listener of host and clears the session-events hook of st, so no write
+// after it reaches the flow or calls that hook. A nil st has no hooks, and a nil host has no listener.
+func clearStoreHooks(st *store.Store, host *sessionHost) {
 	if st == nil {
 		return
 	}
-	st.OnEpicsChanged(nil)
+	if host != nil && host.stopFlowWake != nil {
+		host.stopFlowWake()
+	}
 	st.OnSessionEvents(nil)
 }
 
