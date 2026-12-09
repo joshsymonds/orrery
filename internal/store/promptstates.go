@@ -52,6 +52,28 @@ type EnginePromptsDiscard struct {
 	ID string
 }
 
+// EngineUnstartedDiscard records PromptDiscarded for every prompt of the engine session ID that Claude has not started:
+// the prompts above the session's prompts_from whose states are none or queued, the selection EnginePromptsDiscard makes.
+// A session that is not a step keeps its owner prompts queued, so they stay owed; a step's owner prompts are discarded.
+// It deletes the caller_events mark of each event prompt it discards, as EnginePromptsDiscard does.
+type EngineUnstartedDiscard struct {
+	ID string
+}
+
+// EngineOwedDiscard records PromptDiscarded for each owner message OwedPrompts lists for the engine session ID. It appends
+// no event.
+type EngineOwedDiscard struct {
+	ID string
+}
+
+// EngineReportedDiscard records PromptDiscarded for the prompt that carries WriteID in the engine session ID, as an
+// EnginePromptState with that state does, including the caller_events mark of an event prompt. It records nothing for an
+// owner prompt of a session that is not a step, so that prompt stays queued and owed.
+type EngineReportedDiscard struct {
+	ID      string
+	WriteID string
+}
+
 func (op EnginePromptState) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
 	recorded, err := queries.InsertPromptState(ctx, sqlcgen.InsertPromptStateParams{
 		SessionID: op.ID, WriteID: op.WriteID, State: op.State,
@@ -79,6 +101,62 @@ func (op EnginePromptsDiscard) applyEngine(ctx context.Context, queries *sqlcgen
 		return fmt.Errorf("discard unstarted prompts of session %s: %w", op.ID, err)
 	}
 	return nil
+}
+
+func (op EngineUnstartedDiscard) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
+	// As in EnginePromptsDiscard, the marks come off before the discard, which makes the event prompts they belong to
+	// discarded.
+	if err := queries.UnmarkUnstartedEvents(ctx, op.ID); err != nil {
+		return fmt.Errorf("unmark unstarted events of session %s: %w", op.ID, err)
+	}
+	if err := queries.DiscardUnstartedUnlessOwned(ctx, op.ID); err != nil {
+		return fmt.Errorf("discard unstarted prompts of session %s: %w", op.ID, err)
+	}
+	return nil
+}
+
+func (op EngineOwedDiscard) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
+	owed, err := queries.ListOwedPrompts(ctx, op.ID)
+	if err != nil {
+		return fmt.Errorf("list owed prompts of session %s: %w", op.ID, err)
+	}
+	for _, prompt := range owed {
+		if err = queries.RecordDiscardedPrompt(ctx, sqlcgen.RecordDiscardedPromptParams{
+			SessionID: op.ID, WriteID: prompt.WriteID,
+		}); err != nil {
+			return fmt.Errorf("discard owed prompt %s of session %s: %w", prompt.WriteID, op.ID, err)
+		}
+	}
+	return nil
+}
+
+func (op EngineReportedDiscard) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
+	owners, err := queries.CountOwnerPromptsOfWrite(ctx, sqlcgen.CountOwnerPromptsOfWriteParams{
+		SessionID: op.ID, WriteID: op.WriteID,
+	})
+	if err != nil {
+		return fmt.Errorf("count owner prompts of write %s of session %s: %w", op.WriteID, op.ID, err)
+	}
+	step, err := isStepSession(ctx, queries, op.ID)
+	if err != nil {
+		return err
+	}
+	if owners > 0 && !step {
+		return nil
+	}
+	return EnginePromptState{ID: op.ID, WriteID: op.WriteID, State: PromptDiscarded}.applyEngine(ctx, queries, now)
+}
+
+// isStepSession reports whether session is a step session, a row of kind step. A session with no row is not one.
+func isStepSession(ctx context.Context, queries *sqlcgen.Queries, session string) (bool, error) {
+	row, err := queries.GetSession(ctx, session)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read session %s: %w", session, err)
+	}
+	return row.Kind == KindStep, nil
 }
 
 // PromptStates returns the prompts of the engine session id that have a lifecycle state, each with its newest state, in
