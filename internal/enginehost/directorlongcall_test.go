@@ -251,7 +251,10 @@ func TestDirectorLongCallReadoptedQuestionAnsweredAppendsNone(t *testing.T) {
 	})
 	sess, _ := newCallLongSession(t, "long-readopt-question", false)
 	// The question was asked at start and is still unanswered an hour later, when the session is re-adopted. Its wait does not
-	// count, so once it is answered and the call returns, nothing is noticed.
+	// count, so the call is noticed no sooner than watchToolStuck after the answer. The call stays open while the clock advances
+	// less than that, so the order is answer, advance, then return the call. At 5e8b1e654 the call was returned before the
+	// advance, which disarmed its clock first and hid the mutant. sessionClock.advance fires any timer whose time has come, so a
+	// clock armed at the answer with the hour counted fires within this advance and fails the test.
 	rig.clock.advance(time.Hour)
 	lines := []session.Line{{Events: []session.Event{
 		callStart("question", "AskUserQuestion"), callInput("question", "AskUserQuestion", questionInput),
@@ -259,6 +262,9 @@ func TestDirectorLongCallReadoptedQuestionAnsweredAppendsNone(t *testing.T) {
 	}}}
 	rig.readopt(t, sess, store.EngineRow{ID: sess.live.id, State: "waiting"}, lines)
 	rig.answered(sess, "req-long")
+	rig.clock.advance(watchToolStuck - time.Minute)
+	settled(t, rig, sess.live.id)
+	requireCallLongs(t, rig)
 	rig.feed(t, sess, callResult("question"))
 	rig.clock.advance(2 * watchToolStuck)
 	settled(t, rig, sess.live.id)
