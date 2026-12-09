@@ -14,8 +14,8 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
@@ -104,8 +104,9 @@ func spawnArgvs(t *testing.T, record string) [][]string {
 	if err != nil {
 		t.Fatalf("read claude starts: %v", err)
 	}
-	var starts [][]string
-	for _, block := range strings.Split(string(data), stepRoleMarker+"\n")[1:] {
+	blocks := strings.Split(string(data), stepRoleMarker+"\n")[1:]
+	starts := make([][]string, 0, len(blocks))
+	for _, block := range blocks {
 		starts = append(starts, strings.Split(strings.TrimSuffix(block, "\n"), "\n"))
 	}
 	return starts
@@ -141,9 +142,18 @@ func reviewerRole(prompt string) roles.Role {
 
 // reviewerDefinition is the --agents definition reviewerRole renders to, with prompt.
 func reviewerDefinition(prompt string) map[string]any {
+	return reviewerDefinitionTools(prompt, "Read", "Grep")
+}
+
+// reviewerDefinitionTools is the --agents definition of the reviewer with prompt and the tools given.
+func reviewerDefinitionTools(prompt string, tools ...string) map[string]any {
+	listed := make([]any, 0, len(tools))
+	for _, tool := range tools {
+		listed = append(listed, tool)
+	}
 	return map[string]any{"reviewer": map[string]any{
 		"description": "orrery role reviewer", "prompt": prompt, "model": "claude-haiku-5-5", "effort": "low",
-		"tools": []any{"Read", "Grep"}, "disallowedTools": []any{"Bash"},
+		"tools": listed, "disallowedTools": []any{"Bash"},
 	}}
 }
 
@@ -151,7 +161,8 @@ func reviewerDefinition(prompt string) map[string]any {
 func checkNoAgentFolderRead(t *testing.T, files *hostexectest.Recorder) {
 	t.Helper()
 	for _, call := range files.Calls() {
-		if strings.Contains(call.Path, filepath.Join(".claude", "agents")) || strings.HasPrefix(call.Path, "/etc/claude-code") {
+		agentFolder := strings.Contains(call.Path, filepath.Join(".claude", "agents"))
+		if agentFolder || strings.HasPrefix(call.Path, "/etc/claude-code") {
 			t.Fatalf("step read %s %s, want no agent folder read", call.Op, call.Path)
 		}
 	}
@@ -194,14 +205,14 @@ func (r stepRoleRig) writeRoles(t *testing.T, rs ...roles.Role) {
 	rolestest.Write(t, filepath.Join(r.home, ".config"), rs...)
 }
 
-// stepOf returns the step id of the rig's directory that runs agent, with inline agents and schema, and observer. Its
-// steps row is stored with the start, as a step's is.
-func (r stepRoleRig) stepOf(id, agent, agents, schema string, observer StepObserver) StepSession {
+// stepOf returns the step id of the rig's directory that runs the reviewer, with inline agents and schema, and observer.
+// Its steps row is stored with the start, as a step's is.
+func (r stepRoleRig) stepOf(id, agents, schema string, observer StepObserver) StepSession {
 	return StepSession{
-		ID: id, Dir: r.dir, Prompt: "hi", Agent: agent, Agents: agents, Schema: schema, Files: r.files,
+		ID: id, Dir: r.dir, Prompt: "hi", Agent: "reviewer", Agents: agents, Schema: schema, Files: r.files,
 		Observer: observer,
 		Ops: []store.EngineOp{store.StepAdd{
-			ID: id, Agent: agent, Agents: agents, Prompt: "hi", Schema: schema, Workspace: r.dir, DoneValue: "done",
+			ID: id, Agent: "reviewer", Agents: agents, Prompt: "hi", Schema: schema, Workspace: r.dir, DoneValue: "done",
 		}},
 	}
 }
@@ -223,7 +234,7 @@ func TestStepRoleFileRoleLaunchesWithItsDefinition(t *testing.T) {
 	r := newStepRoleRig(t, nil)
 	r.writeRoles(t, reviewerRole("Check the step's work."))
 	observer := newStepRoleObserver()
-	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", "", observer)); err != nil {
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "", "", observer)); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
 	observer.awaitReturn(t)
@@ -252,14 +263,13 @@ func TestStepRoleSchemaAllowListGetsStructuredOutput(t *testing.T) {
 	r := newStepRoleRig(t, nil)
 	r.writeRoles(t, reviewerRole("Check the step's work."))
 	observer := newStepRoleObserver()
-	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", stepSchema, observer)); err != nil {
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "", stepSchema, observer)); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
 	observer.awaitReturn(t)
 
 	args := spawnArgvs(t, r.record)[0]
-	want := reviewerDefinition("Check the step's work.")
-	want["reviewer"].(map[string]any)["tools"] = []any{"Read", "Grep", "StructuredOutput"}
+	want := reviewerDefinitionTools("Check the step's work.", "Read", "Grep", "StructuredOutput")
 	if got := decodeAgents(t, argValue(t, args, "--agents")); !reflect.DeepEqual(got, want) {
 		t.Fatalf("--agents = %v, want the role's tools with StructuredOutput added", got)
 	}
@@ -273,7 +283,7 @@ func TestStepRoleRespawnPassesTheSameDefinition(t *testing.T) {
 	r := newStepRoleRig(t, nil)
 	r.writeRoles(t, reviewerRole("Check the step's work."))
 	observer := newStepRoleObserver()
-	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", stepRoleSchema, observer)); err != nil {
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "", stepRoleSchema, observer)); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
 	observer.awaitReturn(t)
@@ -298,7 +308,7 @@ func TestStepRoleRespawnRendersTheFileAsItReadsNow(t *testing.T) {
 	r := newStepRoleRig(t, nil)
 	r.writeRoles(t, reviewerRole("First."))
 	observer := newStepRoleObserver()
-	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", stepRoleSchema, observer)); err != nil {
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "", stepRoleSchema, observer)); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
 	observer.awaitReturn(t)
@@ -318,7 +328,7 @@ func TestStepRoleInlineReviewerStoredAndPassedOnRespawn(t *testing.T) {
 	r.writeRoles(t, reviewerRole("File check."))
 	const inline = `{"reviewer":{"description":"Inline reviewer","prompt":"Inline check."}}`
 	observer := newStepRoleObserver()
-	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", inline, stepRoleSchema, observer)); err != nil {
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, inline, stepRoleSchema, observer)); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
 	observer.awaitReturn(t)
@@ -344,7 +354,7 @@ func TestStepRoleRemoteStepLaunchSpecCarriesAgentAndAgents(t *testing.T) {
 	remote := fleethost.New(fleethost.Config{Name: "b", Keeper: keeper})
 	r := newStepRoleRig(t, map[string]holderhost.Host{"b": remote})
 	r.writeRoles(t, reviewerRole("Check the step's work."))
-	step := r.stepOf(stepB, "reviewer", "", "", nil)
+	step := r.stepOf(stepB, "", "", nil)
 	step.Host = "b"
 	if err := r.m.StartStep(t.Context(), step); !errors.Is(err, errStepRoleFollowRefused) {
 		t.Fatalf("StartStep = %v, want the refused follow", err)
@@ -370,7 +380,7 @@ func TestStepRoleReadoptSpecCarriesTheRoleRendering(t *testing.T) {
 	r := newStepRoleRig(t, nil)
 	r.writeRoles(t, reviewerRole("Check the step's work."))
 	observer := newStepRoleObserver()
-	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", "", observer)); err != nil {
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "", "", observer)); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
 	observer.awaitReturn(t)
