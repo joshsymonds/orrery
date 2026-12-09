@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -69,7 +70,9 @@ type HostProcesses interface {
 // start: exited closes once that process is gone, and stop ends the watch. WatchHolder watches the holder directory dir
 // the same way. A nil WatchClient or WatchHolder means the process or holder is watched through the OS. AfterFunc arms
 // the retry of store writes the store refused and the status deadline of each member a request waits on, to run its
-// function after the given delay, and nil means time.AfterFunc. Its stop ends an armed timer, as time.Timer.Stop does.
+// function after the given delay, and nil means Clock's AfterFunc. Its stop ends an armed timer, as time.Timer.Stop does.
+// Clock is the clock the broker reads its intervals from: the bound of each ask of another host's processes, the sample
+// interval, the retry of each exit watch, and the timers AfterFunc arms when AfterFunc is nil. nil means clock.System{}.
 // Expect reports what the command argv of a request of kind from project is expected to cost, and nil means the
 // broker asks for no expectation. Sample reads the state of host, which the broker reads for each host a request with a Kind
 // waits on or a settling run is on; nil means the broker reads no host state, and then it admits by the pool rules alone.
@@ -90,6 +93,7 @@ type Config struct {
 	WatchClient func(pid int, start int64) (exited <-chan struct{}, stop func())
 	WatchHolder func(dir string) (exited <-chan struct{}, stop func())
 	AfterFunc   func(d time.Duration, f func()) (stop func() bool)
+	Clock       clock.Clock
 	Expect      func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
 	Sample      func(ctx context.Context, host string) (HostState, error)
 	Wake        func(WardenWake)
@@ -185,6 +189,8 @@ type Broker struct {
 	watchHolder func(dir string) (exited <-chan struct{}, stop func())
 	// afterFunc arms the retry of refused store writes and the status deadlines, and is never nil.
 	afterFunc func(d time.Duration, f func()) (stop func() bool)
+	// clock is the clock the broker reads its intervals from, and is never nil (see Config.Clock).
+	clock clock.Clock
 	// expect reads the expectation of a request as it queues, and nil means no request has one.
 	expect func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
 	// sampleHost reads the state of a host, and nil means the broker reads no host state (see admitKind).
@@ -399,6 +405,7 @@ func NewBroker(cfg Config) *Broker {
 		host: cfg.Host, store: cfg.Store, environ: cfg.Environ, now: cfg.Now, logger: cfg.Logger, alive: cfg.Alive,
 		holderAlive: cfg.HolderAlive, watchClient: cfg.WatchClient, watchHolder: cfg.WatchHolder,
 		afterFunc:  cfg.AfterFunc,
+		clock:      cfg.Clock,
 		expect:     cfg.Expect,
 		normal:     cfg.Normal,
 		sampleHost: cfg.Sample,
@@ -429,18 +436,19 @@ func NewBroker(cfg Config) *Broker {
 	}
 	if broker.watchClient == nil {
 		broker.watchClient = func(pid int, start int64) (<-chan struct{}, func()) {
-			return clientExitWatch(broker.logger, pid, start)
+			return clientExitWatchOn(broker.clock, broker.logger, pid, start)
 		}
 	}
 	if broker.watchHolder == nil {
 		broker.watchHolder = func(dir string) (<-chan struct{}, func()) {
-			return holderExitWatch(broker.logger, dir)
+			return holderExitWatch(broker.clock, broker.logger, dir)
 		}
 	}
+	if broker.clock == nil {
+		broker.clock = clock.System{}
+	}
 	if broker.afterFunc == nil {
-		broker.afterFunc = func(d time.Duration, f func()) func() bool {
-			return time.AfterFunc(d, f).Stop
-		}
+		broker.afterFunc = broker.clock.AfterFunc
 	}
 	return broker
 }
@@ -466,7 +474,7 @@ func (b *Broker) lastsOf(ctx context.Context, host string, pid int, start int64,
 	if processes == nil {
 		return true
 	}
-	askCtx, cancelAsk := context.WithTimeout(ctx, remoteAskBound)
+	askCtx, cancelAsk := clock.WithTimeout(ctx, b.clock, remoteAskBound)
 	alive, err := processes.ProcessAlive(askCtx, pid, start)
 	cancelAsk()
 	if err != nil {
@@ -476,7 +484,7 @@ func (b *Broker) lastsOf(ctx context.Context, host string, pid int, start int64,
 	if alive || holder == "" {
 		return alive
 	}
-	askCtx, cancelAsk = context.WithTimeout(ctx, remoteAskBound)
+	askCtx, cancelAsk = clock.WithTimeout(ctx, b.clock, remoteAskBound)
 	held, err := processes.HolderAlive(askCtx, holder)
 	cancelAsk()
 	if err != nil {
@@ -578,7 +586,7 @@ func (b *Broker) clientWatchOf(ctx context.Context, entry *waiter) (<-chan struc
 	if processes == nil {
 		return nil, func() {}
 	}
-	return remoteClientWatch(ctx, b.logger, b.afterFunc, processes, entry.req.ClientPID, entry.clientStart)
+	return remoteClientWatch(ctx, b.clock, b.logger, b.afterFunc, processes, entry.req.ClientPID, entry.clientStart)
 }
 
 // holderWatchOf starts the exit watch of entry's holder, the same way clientWatchOf starts its client's.
@@ -590,7 +598,7 @@ func (b *Broker) holderWatchOf(ctx context.Context, entry *waiter) (<-chan struc
 	if processes == nil {
 		return nil, func() {}
 	}
-	return remoteHolderWatch(ctx, b.logger, b.afterFunc, processes, entry.req.Holder)
+	return remoteHolderWatch(ctx, b.clock, b.logger, b.afterFunc, processes, entry.req.Holder)
 }
 
 // unwatchLocked stops the exit watch of entry, if one runs.
