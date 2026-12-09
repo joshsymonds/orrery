@@ -91,7 +91,8 @@ func TestErrorTurnCheckJudgesErrorTurnWithAValidReturn(t *testing.T) {
 			t.Fatalf("checks = %+v, want no turn check for a turn that carries a return", row.Checks)
 		}
 	}
-	if round := stepLoopRoundChecks(row.Checks, 1); len(round) != 1 || round[0].Name != stepLoopSchemaName || !round[0].OK {
+	round := stepLoopRoundChecks(row.Checks, 1)
+	if len(round) != 1 || round[0].Name != stepLoopSchemaName || !round[0].OK {
 		t.Fatalf("round 1 checks = %+v, want one passing schema check", round)
 	}
 }

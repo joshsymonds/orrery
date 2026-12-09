@@ -41,9 +41,9 @@
 # saying "You've hit your limit"), LIMITNORESET plays that turn without the rate_limit_event, APIERROR plays an error
 # turn with no structured return and ERRORRETURN an error turn whose structured output is a done return (see apierror
 # and errorreturn), and any other prompt streams "fake reply n". The turns reproduce the stream lines captured from the
-# real CLI, with only text, ids and the session id changed. Each turn lists in user_message_uuids the uuids of the prompts it answers: the uuid of the prompt
-# that opened it, and for FOLD, MIDTURN and BGSELFMID the uuid of the folded message too, a turn claude starts by itself
-# listing only the messages it folds. Every line it reads from stdin, prompts
+# real CLI, with only text, ids and the session id changed. Each turn lists in user_message_uuids the uuids of the prompts
+# it answers: the uuid of the prompt that opened it, and for FOLD, MIDTURN and BGSELFMID the uuid of the folded message
+# too, a turn claude starts by itself listing only the messages it folds. Every line it reads from stdin, prompts
 # and answers alike, is appended to fakeclaude.stdin as it is read. It exits at stdin EOF.
 # RELEASEDONE waits until fakeclaude.release exists in its directory, makes an empty commit there and ends with a success
 # result whose structured output returns that commit as a release step's one commit, with its evidence. That evidence
