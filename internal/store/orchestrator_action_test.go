@@ -245,7 +245,11 @@ func TestOrchestratorActionRetryOnAnOwnerParkIsRefusedAndKeepsThePark(t *testing
 			setup: func(t *testing.T) *Store {
 				t.Helper()
 				s := openEpicStore(t)
-				createParkedEpic(t, s, claimEpic)
+				createEpic(t, s, fullEpic(claimEpic))
+				if err := s.ParkEpic(context.Background(), claimEpic, ParkClassBranch, "credit ran out",
+					completedAt()); err != nil {
+					t.Fatalf("ParkEpic of %s: %v", claimEpic, err)
+				}
 				return s
 			},
 			action:  EpicActionInput{Kind: ActionRetryEpic, Reason: "the credit is back"},
