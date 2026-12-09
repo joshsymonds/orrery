@@ -549,7 +549,7 @@ func stepFromProto(step *v1.Step) stepJSON {
 			OK:    check.GetOk(),
 		})
 	}
-	var sections []promptSectionJSON
+	sections := make([]promptSectionJSON, 0, len(step.GetPromptSections()))
 	for _, section := range step.GetPromptSections() {
 		sections = append(sections, promptSectionJSON{Name: section.GetName(), Bytes: section.GetBytes()})
 	}
