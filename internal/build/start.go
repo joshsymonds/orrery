@@ -144,6 +144,7 @@ func (r *Runner) implementerStart(
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),
 		Purpose:     fmt.Sprintf("Implement %s: %s.", taskLabel(task.Seq), task.Title),
+		Role:        "implementer",
 	}, nil
 }
 
@@ -329,6 +330,7 @@ func (r *Runner) reviewStart(
 		Epic:      epic.ID,
 		Task:      taskLabel(task.Seq),
 		Purpose:   fmt.Sprintf("Review %s as %s.", taskLabel(task.Seq), name),
+		Role:      "review-gate",
 	}, nil
 }
 
@@ -426,6 +428,7 @@ func (r *Runner) designJudgeStart(epic store.EpicRow, view View, id string) (eng
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),
 		Purpose:     fmt.Sprintf("Judge %s's design.", taskLabel(task.Seq)),
+		Role:        "design-judge",
 	}, nil
 }
 
@@ -466,5 +469,6 @@ func (r *Runner) orchestratorStart(
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),
 		Purpose:     fmt.Sprintf("Decide %s's request.", taskLabel(task.Seq)),
+		Role:        "orchestrator",
 	}, nil
 }
