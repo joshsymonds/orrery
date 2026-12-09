@@ -10,9 +10,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
-// promptStart is the start time the prompt metric tests give NewDaemon.
-var promptStart = time.Unix(1_800_000_000, 0)
-
 // TestPromptMetricAbsentBeforeObservation registers the daemon series and scrapes them before any prompt is observed:
 // no orrery_prompt_* family may appear, since the prompt labels are open.
 func TestPromptMetricAbsentBeforeObservation(t *testing.T) {
@@ -22,7 +19,7 @@ func TestPromptMetricAbsentBeforeObservation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if _, err := telemetry.NewDaemon(t.Context(), p, promptStart); err != nil {
+	if _, err := telemetry.NewDaemon(t.Context(), p, time.Unix(1_800_000_000, 0)); err != nil {
 		t.Fatalf("NewDaemon: %v", err)
 	}
 
@@ -42,7 +39,7 @@ func TestPromptMetricPromptSentRecordsBytesHistogram(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	d, err := telemetry.NewDaemon(t.Context(), p, promptStart)
+	d, err := telemetry.NewDaemon(t.Context(), p, time.Unix(1_800_000_000, 0))
 	if err != nil {
 		t.Fatalf("NewDaemon: %v", err)
 	}
@@ -88,7 +85,7 @@ func TestPromptMetricPromptRefusedCountsByLabels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	d, err := telemetry.NewDaemon(t.Context(), p, promptStart)
+	d, err := telemetry.NewDaemon(t.Context(), p, time.Unix(1_800_000_000, 0))
 	if err != nil {
 		t.Fatalf("NewDaemon: %v", err)
 	}

@@ -39,11 +39,6 @@ const (
 	classOther     = "other"
 )
 
-// promptBytesBounds are the explicit bucket bounds, in bytes, of orrery_prompt_bytes.
-var promptBytesBounds = []float64{
-	16384, 65536, 262144, 524288, 1048576, 1572864, 2097152, 3145728, 4194304, 8388608,
-}
-
 // Provider owns the process's meter provider and the private registry its metrics are exposed on.
 type Provider struct {
 	registry      *prometheus.Registry
@@ -225,7 +220,9 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 	promptBytes, err := meter.Int64Histogram(
 		"orrery_prompt_bytes",
 		metric.WithDescription("Bytes of each prompt sent, by role and section."),
-		metric.WithExplicitBucketBoundaries(promptBytesBounds...),
+		metric.WithExplicitBucketBoundaries(
+			16384, 65536, 262144, 524288, 1048576, 1572864, 2097152, 3145728, 4194304, 8388608,
+		),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create prompt bytes histogram: %w", err)
