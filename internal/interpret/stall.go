@@ -470,7 +470,7 @@ func waitingLines(runs []store.UnservedRun) []string {
 	for _, run := range runs {
 		lines = append(lines, fmt.Sprintf("- %s (%s, %s, at %s): the start failed at %s: %s",
 			run.ID, run.Item, run.Phase, run.Revision, run.StartFailed.UTC().Format(time.RFC3339),
-			firstLine(run.StartFailure)))
+			startFailureLine(run.StartFailure)))
 	}
 	return lines
 }

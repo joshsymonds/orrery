@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/kinds"
@@ -14,6 +16,29 @@ import (
 // triageStartRetry is how long after a triage start fails the Runner wakes its epic to try the start again. A failed
 // start runs as a host drive that ends failed with no wake of its own, so this wake is what carries the next try.
 const triageStartRetry = time.Minute
+
+// startLineHalf is how many bytes of a start's failure line startFailureLine keeps at each end of a line it cuts.
+const startLineHalf = failureLineMax / 2
+
+// startFailureLine returns the first line of the failure of a start, as a stall cause names it. A line of up to
+// failureLineMax bytes is kept whole. A longer line keeps its first and last startLineHalf bytes around an ellipsis: a
+// start's failure says what it refused at its end, after the path it names, so a cut that keeps only the head drops
+// the reason: a gatherer's failure cut at 120 bytes before its 'already exists' names the path and not the refusal.
+func startFailureLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	if len(line) <= failureLineMax {
+		return line
+	}
+	head := startLineHalf
+	for head > 0 && !utf8.RuneStart(line[head]) {
+		head--
+	}
+	tail := len(line) - startLineHalf
+	for tail < len(line) && !utf8.RuneStart(line[tail]) {
+		tail++
+	}
+	return line[:head] + "…" + line[tail:]
+}
 
 // triageStartKey keys a failed triage start: the epic it is in and the id of its triage step.
 type triageStartKey struct {
@@ -132,7 +157,8 @@ func (r *Runner) startFailureLines(epic string, mark store.StallMark) []string {
 		lines = append(
 			lines,
 			fmt.Sprintf("no progress: the start of triage step %s of node run %s failed the same way "+
-				"again, and nothing in the epic has moved since: %s", key.step, failure.run, firstLine(failure.text)),
+				"again, and nothing in the epic has moved since: %s",
+				key.step, failure.run, startFailureLine(failure.text)),
 		)
 	}
 	slices.Sort(lines)

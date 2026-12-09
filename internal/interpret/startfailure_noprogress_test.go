@@ -279,12 +279,14 @@ func TestStartFailureNoProgressProgressResetsTheRecord(t *testing.T) {
 // TestStartFailureNoProgressGathererAlreadyExistsReachesThePlanner reproduces the gatherer case of 2026-12-08: a gatherer
 // whose start fails with 'already exists' every time it is tried, with nothing else in the epic moving. The brief waits
 // through each failed start, the store records each failure and wakes the epic, and the pass that judges the epic names
-// the failed start in its stall cause, so the planner is woken with the fact. Each try is taken on the gatherer loop's
-// timer, which the test fires by hand.
+// the failed start in its stall cause, so the planner is woken with the fact.
 //
-// The cause holds the start of the failure, not all of it: firstLine cuts each failure line at failureLineMax bytes, and
-// the path of the worktree the start refuses fills that budget before 'already exists' is reached. The test pins the part
-// the cause holds.
+// What became of the 2026-12-08 case: the failure record (migration 00204) shipped in v0.86.300 on 2026-12-07, and from
+// then on the stall check reads a captured brief that waits from before the failure as nothing working on, so this
+// reproduction reaches the planner with the failed start named. What the stall cause held of that start was its first
+// failureLineMax bytes: the path the start refuses fills that budget before 'already exists', so the reason was cut
+// away. startFailureLine keeps the end of a start's failure line, and the test asserts that the reason is named. Each
+// try is taken on the gatherer loop's timer, which the test fires by hand.
 func TestStartFailureNoProgressGathererAlreadyExistsReachesThePlanner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -323,7 +325,8 @@ func TestStartFailureNoProgressGathererAlreadyExistsReachesThePlanner(t *testing
 	for _, want := range []string{
 		"evidence runs that wait for a gatherer:",
 		"- " + misfireWorkID + " (R1, green, at " + runBase + "): the start failed at ",
-		"start gatherer of epic " + runEpic + ": addStepWorktree: fatal: '/state/worktrees/",
+		"start gatherer of epic " + runEpic + ":",
+		"already exists",
 	} {
 		if !strings.Contains(causes[0], want) {
 			t.Errorf("stall cause = %q, want it to carry %q", causes[0], want)
