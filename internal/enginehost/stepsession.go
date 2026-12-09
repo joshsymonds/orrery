@@ -241,14 +241,11 @@ func (m *Manager) fileRoleLaunch(agent, schema string) (string, string, bool, er
 // fileRole returns the role the role file defines under agent, read through the manager's environment on every call. ok is
 // false when the file is absent, unreadable or lacks agent.
 func (m *Manager) fileRole(agent string) (roles.Role, bool) {
-	role, err := roles.Get(m.getenv, agent)
+	role, err := roles.Get(func(name string) string {
+		value, _ := environValue(m.environ, name)
+		return value
+	}, agent)
 	return role, err == nil
-}
-
-// getenv returns the value of name in the manager's environment, or "" when it is not set.
-func (m *Manager) getenv(name string) string {
-	value, _ := environValue(m.environ, name)
-	return value
 }
 
 // inlineAgents returns the agent definitions of agents, the JSON object a step's Agents holds, keyed by agent name. Empty
