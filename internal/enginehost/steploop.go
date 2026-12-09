@@ -22,7 +22,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/promptsize"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
 // StepPrompt is a prompt sent to a step session as its next message. Sender is who sent it, which the engine stores with
@@ -127,6 +129,14 @@ const stepCheckRetry = 5 * time.Second
 // apiErrorRateLimit is the API error an assistant message carries on a turn that hit a usage limit.
 const apiErrorRateLimit = "rate_limit"
 
+// The terminal reasons of a turn Claude Code ends because it refused the step's prompt as too long, and the number of
+// the prompt's largest sections a refusal names (see promptRefused).
+const (
+	terminalBlockingLimit = "blocking_limit"
+	terminalPromptTooLong = "prompt_too_long"
+	refusalSectionCount   = 5
+)
+
 // stepRunConfig is what a stepRun is built from. A writing step may change its worktree: its done return is checked
 // with commitChecks against start and owned in dir on host, without its owned check when unowned, and with gate when
 // every commit check passes and gate is set. gate runs holding the members of grant that pools grants, and its check
@@ -227,6 +237,14 @@ type stepRunConfig struct {
 	// hostState, when set, rebuilds the grant and the return check of a re-adopted step from its host. The run calls it
 	// once, before it first checks a return, and keeps what it returns in grant and returnCheck (see restoreHostState).
 	hostState func(context.Context) (stepHostState, error)
+	// role is the role the step's prompt was built for, and promptBytes and promptSections are its size as the row stores
+	// it: Steps.Start stores what it measured, and a re-adopted run reads the row. A refused prompt is named by them (see
+	// promptRefused).
+	role           string
+	promptBytes    int64
+	promptSections []store.PromptSection
+	// metrics counts each prompt a turn refuses (see promptRefused). A nil metrics counts none.
+	metrics *telemetry.Daemon
 	// holderWait, when set, reads the attach wait of the step's holder by its session id, as Manager.HolderWait does, and
 	// the channel that closes at the wait's next change. A re-adopted step has one; a step that is not re-adopted reads
 	// none, so a nil holderWait reads no wait (see readHolderWait).
@@ -241,11 +259,13 @@ type stepHostState struct {
 
 // stepRestore is the state a re-adopted step resumes from: its row as the store holds it, and the turn end its session
 // last ended after its last prompt. Turn is that turn end when Found is set, and Found is what store.StepTurn returns:
-// unset means the turn the last prompt started is still running.
+// unset means the turn the last prompt started is still running. Worked is whether the session did work, as
+// store.StepWorked reports it.
 type stepRestore struct {
-	Row   store.StepRow
-	Turn  store.StepTurnEnd
-	Found bool
+	Row    store.StepRow
+	Turn   store.StepTurnEnd
+	Found  bool
+	Worked bool
 }
 
 // triagedGate is one ruling a triage gave a failed gate of a step: the commit the gate ran on, the sign of its failure (see
@@ -291,6 +311,10 @@ type stepRun struct {
 	// rateLimit is set when the session hands the run an assistant message that carries the rate limit error. Event sets it
 	// on the session's goroutine, and the next turn end clears it.
 	rateLimit atomic.Bool
+	// worked is set once the session did work: the run is handed a block that is work (see blockIsWork), or a re-adopted
+	// run resumes from a session that stored some (see resume). A turn refused its prompt as too long before any work is
+	// no round (see promptRefused). Event sets it on the session's goroutine, and it is never cleared.
+	worked atomic.Bool
 	// limited is set once a turn has ended on a usage limit. A limited run spends nothing, arms no timer and ignores its
 	// exits. limitKind and limitResets are the kind and reset the limit was stored with, empty and zero when unknown.
 	limited     bool
@@ -416,15 +440,18 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 }
 
 // Event hands an event the session recorded to the watch, with the clock's reading now, and notes an assistant message
-// that carries the rate limit error for the next turn end. A top-level tool call's doing line is noted for the loop to
-// write (see noteDoing). A top-level Bash call of a task's writing step is read for its process run here (see
-// implementerCommands), so a call's start reads the host load and a long call's end writes the store before Event
-// returns. It signals the loop to re-arm its deadline, since the event may bring a check earlier. It does not wait on the
-// loop.
+// that carries the rate limit error for the next turn end. A block that is work marks the session worked (see
+// blockIsWork). A top-level tool call's doing line is noted for the loop to write (see noteDoing). A top-level Bash
+// call of a task's writing step is read for its process run here (see implementerCommands), so a call's start reads the
+// host load and a long call's end writes the store before Event returns. It signals the loop to re-arm its deadline,
+// since the event may bring a check earlier. It does not wait on the loop.
 func (r *stepRun) Event(event session.Event) {
 	at := r.now()
 	if ev, ok := event.(session.AssistantError); ok && ev.Error == apiErrorRateLimit {
 		r.rateLimit.Store(true)
+	}
+	if block, ok := event.(session.Block); ok && blockIsWork(block) {
+		r.worked.Store(true)
 	}
 	if block, ok := event.(session.Block); ok && block.Kind == session.BlockToolCall && block.ParentToolUseID == "" {
 		r.noteDoing(stepDoingWords(block, r.dir))
@@ -627,15 +654,18 @@ func (r *stepRun) nextCheck(now time.Time) (time.Time, bool) {
 }
 
 // resume takes up a re-adopted step from restore. Its loop state is restored, and the watch's turn is marked running
-// when no turn end was found. A limited row is restored as limited, and its stored turn end is not handled again. A
-// turn end its latest return covers goes to resumeReturn. A turn end stored while a background task that runs a model
-// is listed is a return only when it has the done value, as Manager.noteEvent hands one, so any other such turn end is
-// left unread and the step waits with no turn running, as a live step does. A stored latest return that is not done is
-// likewise left open while a step the run started runs, as resumeReturn leaves it (see awaitingChildren), so the step
-// waits the same way. Any other turn end is handled as one the session has just given. It reports whether the run goes
-// on.
+// when no turn end was found, and the session is marked worked when the store says it did work. A limited row is
+// restored as limited, and its stored turn end is not handled again. A turn end its latest return covers goes to
+// resumeReturn. A turn end stored while a background task that runs a model is listed is a return only when it has the
+// done value, as Manager.noteEvent hands one, so any other such turn end is left unread and the step waits with no turn
+// running, as a live step does. A stored latest return that is not done is likewise left open while a step the run
+// started runs, as resumeReturn leaves it (see awaitingChildren), so the step waits the same way. Any other turn end is
+// handled as one the session has just given. It reports whether the run goes on.
 func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	row := restore.Row
+	if restore.Worked {
+		r.worked.Store(true)
+	}
 	r.round = row.LoopRound
 	r.stage, r.stageFrom = row.LoopStage, row.LoopStageFrom
 	r.failures = row.LoopFailures
@@ -721,18 +751,23 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 	return r.judgeReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
 }
 
-// turnEnded handles a turn end the run takes. A turn that ended on a usage limit is handled by limitTurn, and is no round.
-// Whatever else it is, it clears the pending nudges. A turn end that continues the step stores the clear, and a held
-// step's resume, in the write of the prompt it sends (continueStep), so a restart before that write finds the nudge
-// still pending and the step still held, and sends it again. Any other turn end stores the clear before it goes on. A
-// held step's turn end is no round and continues nothing, unless an owner nudge is pending, which resumes the step with
-// it. An owner nudge pending continues the step with it, error or not. A pending watchdog nudge is sent back with an
-// error turn end. A return that is not done while a step the run started runs is left open, with no round (see
-// awaitingChildren). Any other turn end is the next round, which judge checks, and a turn that ended in error with no
-// structured return fails its turn check there. It reports whether the run goes on.
+// turnEnded handles a turn end the run takes. A turn that ended on a usage limit is handled by limitTurn, and is no
+// round. A turn that refused the step's prompt as too long before the session did any work ends the step failed, and is
+// no round either (see promptRefused). Whatever else it is, it clears the pending nudges. A turn end that continues the
+// step stores the clear, and a held step's resume, in the write of the prompt it sends (continueStep), so a restart
+// before that write finds the nudge still pending and the step still held, and sends it again. Any other turn end
+// stores the clear before it goes on. A held step's turn end is no round and continues nothing, unless an owner nudge
+// is pending, which resumes the step with it. An owner nudge pending continues the step with it, error or not. A
+// pending watchdog nudge is sent back with an error turn end. A return that is not done while a step the run started
+// runs is left open, with no round (see awaitingChildren). Any other turn end is the next round, which judge checks,
+// and a turn that ended in error with no structured return fails its turn check there. It reports whether the run goes
+// on.
 func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	if limited, goOn := r.limitTurn(ctx); limited {
 		return goOn
+	}
+	if r.promptRefused(ctx, ended) {
+		return false
 	}
 	nudge, owner := r.nudge, r.ownerNudge
 	r.nudge, r.ownerNudge = "", ""
@@ -796,6 +831,64 @@ func (r *stepRun) limitTurn(ctx context.Context) (limited, goOn bool) {
 		return true, false
 	}
 	return true, true
+}
+
+// promptRefused ends the step failed, naming store.StepFaultPrompt, when the turn that has just ended refused the
+// step's prompt as too long before the session did any work: its terminal reason is blocking_limit or prompt_too_long,
+// and the session holds no work (see blockIsWork). Such a turn is no round, so it is not checked, judged or sent back,
+// and no further prompt is sent. The reason names the terminal reason, the prompt's bytes and its largest sections (see
+// refusalReason), and the refusal is counted by the step's role, the folded name of its largest top-level heading, and
+// the terminal reason. A turn after work is no refusal here, and goes to the turn check. It reports whether the step
+// was refused, which ends the run.
+func (r *stepRun) promptRefused(ctx context.Context, ended session.TurnEnded) bool {
+	if !promptRefusedTurn(ended.TerminalReason) || r.worked.Load() {
+		return false
+	}
+	r.metrics.PromptRefused(ctx, r.role, promptsize.Measure(r.prompt).Heading(), ended.TerminalReason)
+	r.finishFault(ctx, store.StepFaultPrompt, refusalReason(ended.TerminalReason, r.promptBytes, r.promptSections))
+	return true
+}
+
+// promptRefusedTurn reports whether terminal is a terminal reason Claude Code ends a turn with when it refuses the
+// prompt as too long.
+func promptRefusedTurn(terminal string) bool {
+	return terminal == terminalBlockingLimit || terminal == terminalPromptTooLong
+}
+
+// blockIsWork reports whether block is work its session did: a tool call, or a block of an assistant message that
+// carries no API error. The blocks of a refused prompt carry the refusal's error, so they are no work, as
+// store.StepWorked reads them.
+func blockIsWork(block session.Block) bool {
+	return block.Kind == session.BlockToolCall || (block.Role == "assistant" && block.APIError == "")
+}
+
+// refusalReason returns the reason a step ends failed with when its prompt of bytes bytes, whose largest sections are
+// sections, is refused as too long by a turn that ended with terminal reason terminal. It names the terminal reason,
+// the bytes, and the first refusalSectionCount of sections, which are the largest first, by name and bytes.
+func refusalReason(terminal string, bytes int64, sections []store.PromptSection) string {
+	reason := fmt.Sprintf("Claude refused the step's prompt as too long (%s): %s bytes", terminal, digitGroups(bytes))
+	largest := sections[:min(len(sections), refusalSectionCount)]
+	if len(largest) == 0 {
+		return reason
+	}
+	named := make([]string, len(largest))
+	for i, sec := range largest {
+		named[i] = sec.Name + " " + digitGroups(sec.Bytes)
+	}
+	return reason + "; largest sections: " + strings.Join(named, ", ")
+}
+
+// digitGroups returns n in decimal with a comma before each group of three digits, as 3,214,551.
+func digitGroups(n int64) string {
+	digits := fmt.Sprint(n)
+	var out strings.Builder
+	for i := range len(digits) {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			out.WriteByte(',')
+		}
+		out.WriteByte(digits[i])
+	}
+	return out.String()
 }
 
 // continueWith sends prompt to the session as its next message. A failed send ends the step failed. It reports whether

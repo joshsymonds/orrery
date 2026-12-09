@@ -196,6 +196,11 @@ func (s readoptTurnStore) StepTurn(context.Context, string) (store.StepTurnEnd, 
 	return s.turn, s.found, nil
 }
 
+// StepWorked reports that the session did no work, as the session this fake holds has no blocks.
+func (readoptTurnStore) StepWorked(context.Context, string) (bool, error) {
+	return false, nil
+}
+
 // StepBlocks returns no block.
 func (readoptTurnStore) StepBlocks(context.Context, string, int) ([]store.StepBlock, error) {
 	return nil, nil
