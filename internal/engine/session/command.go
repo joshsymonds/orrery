@@ -59,8 +59,9 @@ type Config struct {
 
 // Command returns the process that starts a headless session: the owner's login shell execs claude in
 // the stream-json form with the permission prompt tool on stdio and the configured permission mode. It
-// takes Settings as its --settings argument when set, resumes Resume when set, runs Model when set,
-// takes Agents as its --agents argument when set, and runs Agent with a strict MCP config and returns
+// takes Settings as its --settings argument when set, resumes Resume when set, runs Model when set, takes Effort,
+// AppendSystemPrompt, Tools and DisallowedTools as their flags when set, takes Agents as its --agents argument when set,
+// and runs Agent with a strict MCP config and returns
 // Schema as its result when set. The environment is Environ without the names dropsEnv drops, then the
 // session marker. An error is returned, with no Command, when Shell or Claude is not absolute, or when
 // Dir, PermissionMode or Name is empty.
@@ -97,6 +98,18 @@ func Command(cfg Config) (proc.Config, error) {
 	}
 	if cfg.Model != "" {
 		args = append(args, "--model", cfg.Model)
+	}
+	if cfg.Effort != "" {
+		args = append(args, "--effort", cfg.Effort)
+	}
+	if cfg.AppendSystemPrompt != "" {
+		args = append(args, "--append-system-prompt", cfg.AppendSystemPrompt)
+	}
+	if cfg.Tools != nil {
+		args = append(args, "--tools", strings.Join(cfg.Tools, ","))
+	}
+	if len(cfg.DisallowedTools) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(cfg.DisallowedTools, ","))
 	}
 	if cfg.Agents != "" {
 		args = append(args, "--agents", cfg.Agents)
