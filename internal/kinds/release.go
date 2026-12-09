@@ -378,9 +378,9 @@ func stepAction(run store.NodeRun, rows Rows, position int64, step store.EpicRel
 		return Action{Kind: ActStop, Output: stepStopOutput(rows, position, step, failed)}
 	}
 	items := []string{fmt.Sprintf("release %d", position), start}
-	id, act, found := releaseWork(rows, run, position, step, items)
+	id, work, found := releaseWork(rows, run, position, step, items)
 	if found {
-		return act
+		return work
 	}
 	if ownerStopped(rows, run.Attempt) {
 		return Action{
@@ -483,7 +483,10 @@ func kindLostStop(rows Rows, position int64, step store.EpicReleaseStep, earlier
 	reason := fmt.Sprintf(
 		"check %s was lost at a restart while orreryd ran build %s, and its rerun, check %s, was lost at a restart while "+
 			"orreryd ran the same build %s: rerunning changed nothing, so the release stops for the planner",
-		earlier.ID, check.Build, check.ID, check.Build,
+		earlier.ID,
+		check.Build,
+		check.ID,
+		check.Build,
 	)
 	return Action{Kind: ActStop, Output: stepStopOutput(rows, position, step, store.ReleaseRun{Reason: reason})}
 }
