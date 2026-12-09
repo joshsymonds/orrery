@@ -24,7 +24,10 @@
 #       gomod: the Go module cache, $GOMODCACHE. Its key is the sha256 over `go env GOVERSION` and the content of go.mod
 #       and go.sum. Its entry is <cache-root>/gomod/<key>.tar.
 #       gobuild: the Go build cache, $GOCACHE, under the same key, as <cache-root>/gobuild/<key>.tar. The build cache is
-#       content-addressed by Go itself, so an entry made from other sources is never wrong, only less useful.
+#       content-addressed by Go itself, so an entry made from other sources is never wrong, only less useful. The kind
+#       also carries golangci-lint's cache, $GOLANGCI_LINT_CACHE (default $HOME/.cache/orrery/golangci-lint), under
+#       the same key and lock, as <cache-root>/golangci-lint/<key>.tar. golangci-lint keys its results by content, so
+#       an entry from other sources only replays results that are right for them.
 #       gradle: Gradle's caches folder, ${GRADLE_USER_HOME:-$HOME/.gradle}/caches, without its lock files and
 #       gc.properties. Its key is the sha256 over the content of flake.lock (which pins Gradle) and every git-visible
 #       android/ file named *.gradle.kts, gradle.properties or *.versions.toml. Its entry is <cache-root>/gradle/<key>.tar.
@@ -51,7 +54,7 @@
 #   ORRERY_BOX_CACHE_SHELL  the android dev shell's flake attribute (default .#android)
 #
 # Output: one `box-cache: <kind> <line>` line per kind on stdout: restored, missed, kept, saved, present or unchanged,
-# with the key where the line names one.
+# with the key where the line names one. gobuild's lint cache prints its lines as `box-cache: golangci-lint <line>`.
 #
 # Exit codes: run and android exit with the command's status, 2 for usage. restore and save exit 0 when every kind
 # restored, missed, kept, saved, present or unchanged; 1 when an extraction or a save failed, after removing its
@@ -290,6 +293,8 @@ restore_gobuild() {
     key="$(go_key)"
     lock_kind gobuild
     restore_folder gobuild "${GOCACHE:-$HOME/.cache/orrery/build}" "$key" "$cache/gobuild/$key.tar"
+    restore_folder golangci-lint "${GOLANGCI_LINT_CACHE:-$HOME/.cache/orrery/golangci-lint}" "$key" \
+        "$cache/golangci-lint/$key.tar"
     unlock_kind
 }
 
@@ -298,6 +303,8 @@ save_gobuild() {
     key="$(go_key)"
     lock_kind gobuild
     save_folder gobuild "${GOCACHE:-$HOME/.cache/orrery/build}" "$cache/gobuild/$key.tar" "$key"
+    save_folder golangci-lint "${GOLANGCI_LINT_CACHE:-$HOME/.cache/orrery/golangci-lint}" \
+        "$cache/golangci-lint/$key.tar" "$key"
     unlock_kind
 }
 
