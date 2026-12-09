@@ -260,7 +260,8 @@ func TestRestoreAsksNoHost(t *testing.T) {
 				t.Fatalf("detached grants after the polls = %v, want %v: g1 ended, the others kept", got, kept)
 			}
 			stored := storedGrants(t, s)
-			if len(stored) != len(kept) || slices.ContainsFunc(stored, func(r store.GrantRow) bool { return r.ID == rows[0].ID }) {
+			firstStored := slices.ContainsFunc(stored, func(r store.GrantRow) bool { return r.ID == rows[0].ID })
+			if len(stored) != len(kept) || firstStored {
 				t.Fatalf("stored grants after the polls = %d, want the %d kept grants and not %s",
 					len(stored), len(kept), rows[0].ID)
 			}
