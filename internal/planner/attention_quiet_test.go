@@ -230,7 +230,14 @@ func TestQuietParkNeedTellWithItsTurnToldRoutesOneNotice(t *testing.T) {
 	settledRunner(t, s)
 	build := store.TaskBuild{}
 	if err := s.ParkTask(
-		ctx, runnerEpicID, 1, build, build, store.ParkClassHandedOver, implementerMoveText, claimedAt().Add(time.Second),
+		ctx,
+		runnerEpicID,
+		1,
+		build,
+		build,
+		store.ParkClassHandedOver,
+		implementerMoveText,
+		claimedAt().Add(time.Second),
 	); err != nil {
 		t.Fatalf("ParkTask: %v", err)
 	}
