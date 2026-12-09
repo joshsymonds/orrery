@@ -122,7 +122,10 @@ const remoteAskBound = 15 * time.Second
 // holder directory the grant also lasts with, stored with the grant, and empty when the grant names none. GrantID
 // names a grant to reclaim. Command is the argv of the command the grant is for, stored with the grant. Host is the host
 // the request's processes run on, stored with the grant, and empty or the broker's own host for a local request. A
-// request from another host may use the pools that name that host, and its grant follows that host's processes. Kind is
+// request from another host may use the pools that name that host, and its grant follows that host's processes.
+// ClientHost is the orrery name of the host the client process runs on, empty for the broker's own host, and the grant
+// states it as its place: a client on another host is asked of that host's processes, and one on the broker's own host
+// is read on this machine, whatever Host names (see clientRemote). Kind is
 // what the request runs for, and empty for a request orreryd did not launch. Epic is the epic the request runs for, and
 // Ref is its unit: a capture id, a step id or a node check id. Epic and Ref are empty for a request orreryd did not
 // launch. Task is the label T<n> of the task the request's epic gives the run, empty when none. Repository is the
@@ -137,6 +140,7 @@ type Request struct {
 	GrantID    string
 	Command    []string
 	Host       string
+	ClientHost string
 	Kind       Kind
 	Epic       string
 	Ref        string
@@ -445,46 +449,72 @@ func NewBroker(cfg Config) *Broker {
 	return broker
 }
 
-// lasts reports whether a grant lasts with its client, a process with pid that started at start, and with holder: its
-// client is alive, or it names a holder that is alive. A grant ends only when neither is.
-func (b *Broker) lasts(pid int, start int64, holder string) bool {
-	if b.alive(pid, start) {
+// lastsOf reports whether a grant lasts with its client and holder: its client is alive, or it names a holder that is
+// alive. A grant ends only when neither is. The client is checked where clientHost says it runs (see clientRemote): on
+// this broker's host it is read through alive, and on another host that host's processes are asked. The holder is
+// checked on the grant's host, as remoteHost gives it: a grant of this broker's host reads it through holderAlive, and
+// a grant of another host asks that host. A host that does not answer keeps the grant, and so does a host that
+// Config.Hosts does not name.
+func (b *Broker) lastsOf(ctx context.Context, host, clientHost string, pid int, start int64, holder string) bool {
+	if b.clientRemote(clientHost) {
+		alive, known := b.askProcessAlive(ctx, clientHost, pid, start)
+		if !known || alive {
+			return true
+		}
+	} else if b.alive(pid, start) {
 		return true
 	}
-	return holder != "" && b.holderAlive(holder)
+	if holder == "" {
+		return false
+	}
+	if !b.remoteHost(host) {
+		return b.holderAlive(holder)
+	}
+	held, known := b.askHolderAlive(ctx, host, holder)
+	return !known || held
 }
 
-// lastsOf reports whether a grant of host lasts with its client and holder, as lasts does. A grant of this broker's host,
-// or of no host, asks the local processes. A grant of another host asks that host's processes instead, and lasts while the
-// host reports its client or its holder alive. A host that does not answer keeps the grant, and so does a host that
-// Config.Hosts does not name.
-func (b *Broker) lastsOf(ctx context.Context, host string, pid int, start int64, holder string) bool {
-	if !b.remoteHost(host) {
-		return b.lasts(pid, start, holder)
-	}
-	processes := b.hosts[b.hostOr(host)]
+// askProcessAlive asks the processes of clientHost whether the process with pid lives under start. It reports whether
+// the process lives and whether the host answered. A host that Config.Hosts does not name is not known, and neither is
+// one that fails to answer within remoteAskBound, whose error is logged.
+func (b *Broker) askProcessAlive(ctx context.Context, clientHost string, pid int, start int64) (alive, known bool) {
+	processes := b.hosts[b.hostOr(clientHost)]
 	if processes == nil {
-		return true
+		return false, false
 	}
 	askCtx, cancelAsk := context.WithTimeout(ctx, remoteAskBound)
 	alive, err := processes.ProcessAlive(askCtx, pid, start)
 	cancelAsk()
 	if err != nil {
-		b.logger.WarnContext(ctx, "host did not answer for client; grant kept", "host", host, "client", pid, "err", err)
-		return true
+		b.logger.WarnContext(ctx, "host did not answer for client; grant kept",
+			"host", clientHost, "client", pid, "err", err)
+		return false, false
 	}
-	if alive || holder == "" {
-		return alive
+	return alive, true
+}
+
+// askHolderAlive asks the processes of host whether the holder directory dir lives. It reports whether the holder lives
+// and whether the host answered, as askProcessAlive does for a client.
+func (b *Broker) askHolderAlive(ctx context.Context, host, dir string) (held, known bool) {
+	processes := b.hosts[b.hostOr(host)]
+	if processes == nil {
+		return false, false
 	}
-	askCtx, cancelAsk = context.WithTimeout(ctx, remoteAskBound)
-	held, err := processes.HolderAlive(askCtx, holder)
+	askCtx, cancelAsk := context.WithTimeout(ctx, remoteAskBound)
+	held, err := processes.HolderAlive(askCtx, dir)
 	cancelAsk()
 	if err != nil {
-		b.logger.WarnContext(ctx, "host did not answer for holder; grant kept",
-			"host", host, "holder", holder, "err", err)
-		return true
+		b.logger.WarnContext(ctx, "host did not answer for holder; grant kept", "host", host, "holder", dir, "err", err)
+		return false, false
 	}
-	return held
+	return held, true
+}
+
+// clientRemote reports whether a client that runs on clientHost runs on another host, whose processes the broker asks.
+// The empty host is the broker's own host, and so is a clientHost that names it: a client there is read on this machine
+// and never asked of any host, even when Config.Hosts follows the broker's own host.
+func (b *Broker) clientRemote(clientHost string) bool {
+	return b.hostOr(clientHost) != b.host
 }
 
 // remoteHost reports whether a grant of host follows that host's processes, which the broker asks through b.hosts. A grant
@@ -498,6 +528,19 @@ func (b *Broker) remoteHost(host string) bool {
 	}
 	_, followed := b.hosts[host]
 	return followed
+}
+
+// storedClientHost returns the host row's client runs on. A row that states its place (ClientPlaced) names it, with the
+// empty host as this broker's own. A row stored before the place was kept reads as it did then: a grant of another host
+// that names a holder had its client on this broker's host, and any other grant had its client on its own host.
+func (b *Broker) storedClientHost(row store.GrantRow) string {
+	if row.ClientPlaced {
+		return b.hostOr(row.ClientHost)
+	}
+	if b.hostOr(row.Host) != b.host && row.Holder != "" {
+		return b.host
+	}
+	return b.hostOr(row.Host)
 }
 
 // reclaims reports whether req, a reclaim, names the grant that held is: it names the client pid the grant lasts with,
@@ -567,14 +610,14 @@ func (b *Broker) watchLocked(ctx context.Context, entry *waiter) {
 	go b.awaitExit(ctx, entry, clientExited, holderExited, stopped)
 }
 
-// clientWatchOf starts the exit watch of entry's client, and returns its exited channel and its stop. A grant of this
-// broker's host, or of no host, watches the client through the OS. A grant of another host polls that host's processes,
-// and a host that Config.Hosts does not name is not watched.
+// clientWatchOf starts the exit watch of entry's client, and returns its exited channel and its stop. A client on this
+// broker's host is watched through the OS. A client on another host polls that host's processes, and a host that
+// Config.Hosts does not name is not watched.
 func (b *Broker) clientWatchOf(ctx context.Context, entry *waiter) (<-chan struct{}, func()) {
-	if !b.remoteHost(entry.req.Host) {
+	if !b.clientRemote(entry.req.ClientHost) {
 		return b.watchClient(entry.req.ClientPID, entry.clientStart)
 	}
-	processes := b.hosts[b.hostOr(entry.req.Host)]
+	processes := b.hosts[b.hostOr(entry.req.ClientHost)]
 	if processes == nil {
 		return nil, func() {}
 	}
@@ -637,7 +680,7 @@ func (b *Broker) endIfDeadLocked(ctx context.Context, entry *waiter) bool {
 	if !detached && !queued {
 		return false
 	}
-	if b.lastsOf(ctx, entry.req.Host, entry.req.ClientPID, entry.clientStart, entry.req.Holder) {
+	if b.lastsOf(ctx, entry.req.Host, entry.req.ClientHost, entry.req.ClientPID, entry.clientStart, entry.req.Holder) {
 		return false
 	}
 	if detached {
@@ -688,7 +731,7 @@ func (b *Broker) Restore(ctx context.Context) error {
 		b.holds[memberKey{host: hold.Host, name: hold.Member}] = hold.Since
 	}
 	for _, row := range rows {
-		if !b.lastsOf(ctx, row.Host, row.ClientPID, row.ClientStart, row.Holder) {
+		if !b.lastsOf(ctx, row.Host, b.storedClientHost(row), row.ClientPID, row.ClientStart, row.Holder) {
 			if deadErr := b.restoreDeadLocked(storeCtx, row); deadErr != nil {
 				return deadErr
 			}
@@ -752,7 +795,7 @@ func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 		id: strconv.FormatUint(b.seq, 10), seq: b.seq,
 		req: Request{
 			Project: row.Project, Pools: defs, Needs: needsOf(kept.Members), ClientPID: row.ClientPID,
-			Holder: row.Holder, Command: row.Command, Host: row.Host,
+			Holder: row.Holder, Command: row.Command, Host: row.Host, ClientHost: b.storedClientHost(row),
 		},
 		poolsJSON:   row.Pools,
 		grant:       kept,
@@ -1786,7 +1829,8 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 	granted := b.now()
 	row := store.GrantRow{
 		ID: id, Project: queued.req.Project, Holder: queued.req.Holder, Host: queued.req.Host,
-		ClientPID: queued.req.ClientPID, ClientStart: clientStart, Pools: queued.poolsJSON,
+		ClientHost: b.hostOr(queued.req.ClientHost),
+		ClientPID:  queued.req.ClientPID, ClientStart: clientStart, Pools: queued.poolsJSON,
 		Command: queued.req.Command, Members: stored, Granted: granted,
 	}
 	if err := b.store.AddGrant(ctx, row); err != nil {
@@ -1822,12 +1866,11 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 // time its /proc gives. A client whose /proc entry is unreadable is already gone: it is stored with start time 0, which no
 // process has here, so the next restore ends its grant.
 //
-// A request from another host's caller, which names no holder, has its client on that host, whose start time this
-// machine cannot read. It is stored with start time 0, which asks that host whether the client's pid lives, whatever
-// its start time (see fleethost.Host.ProcessAlive). A grant of another host that names a holder is a gate this orreryd
-// started on that host, and its client is this orreryd, whose start time this machine reads.
+// A client on another host, whose start time this machine cannot read, is stored with start time 0, which asks that
+// host whether the client's pid lives, whatever its start time (see fleethost.Host.ProcessAlive). A gate's client is
+// this orreryd, which names no host, so its start time is read here.
 func (b *Broker) clientStartOf(ctx context.Context, req Request) int64 {
-	if b.remoteHost(req.Host) && req.Holder == "" {
+	if b.clientRemote(req.ClientHost) {
 		return 0
 	}
 	start, err := readStart(req.ClientPID)
