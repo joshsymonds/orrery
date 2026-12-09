@@ -7271,8 +7271,8 @@ func (q *Queries) InsertGateTriage(ctx context.Context, arg InsertGateTriagePara
 }
 
 const insertGrant = `-- name: InsertGrant :exec
-INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host, client_host)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertGrantParams struct {
@@ -7285,6 +7285,7 @@ type InsertGrantParams struct {
 	Granted     int64
 	Holder      string
 	Host        string
+	ClientHost  sql.NullString
 }
 
 func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) error {
@@ -7298,6 +7299,7 @@ func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) error 
 		arg.Granted,
 		arg.Holder,
 		arg.Host,
+		arg.ClientHost,
 	)
 	return err
 }
@@ -13886,7 +13888,7 @@ func (q *Queries) ListGrantMembers(ctx context.Context) ([]GrantMember, error) {
 }
 
 const listGrants = `-- name: ListGrants :many
-SELECT id, project, client_pid, client_start, pools, granted, command, holder, host FROM grants ORDER BY granted, id
+SELECT id, project, client_pid, client_start, pools, granted, command, holder, host, client_host FROM grants ORDER BY granted, id
 `
 
 func (q *Queries) ListGrants(ctx context.Context) ([]Grant, error) {
@@ -13908,6 +13910,7 @@ func (q *Queries) ListGrants(ctx context.Context) ([]Grant, error) {
 			&i.Command,
 			&i.Holder,
 			&i.Host,
+			&i.ClientHost,
 		); err != nil {
 			return nil, err
 		}
@@ -19733,6 +19736,23 @@ type RenameEpicHostsParams struct {
 
 func (q *Queries) RenameEpicHosts(ctx context.Context, arg RenameEpicHostsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, renameEpicHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameGrantClientHosts = `-- name: RenameGrantClientHosts :execrows
+UPDATE grants SET client_host = ?1 WHERE client_host = ?2
+`
+
+type RenameGrantClientHostsParams struct {
+	ToHost   sql.NullString
+	FromHost sql.NullString
+}
+
+func (q *Queries) RenameGrantClientHosts(ctx context.Context, arg RenameGrantClientHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameGrantClientHosts, arg.ToHost, arg.FromHost)
 	if err != nil {
 		return 0, err
 	}

@@ -1546,6 +1546,7 @@ type Grant struct {
 	Command     string
 	Holder      string
 	Host        string
+	ClientHost  sql.NullString
 }
 
 type GrantMember struct {

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -65,7 +66,9 @@ func (s *Store) NameUnhostedPaneRows(ctx context.Context, name string) error {
 }
 
 // RenameControllerHost renames the host of each row that names the machine's host name from to the controller's one name
-// to, in one write, and returns how many rows it renamed. It covers each table whose host column can name the controller.
+// to, in one write, and returns how many rows it renamed. A grant whose host and whose client host both name the
+// machine counts once for each. It covers each table whose host column can name the controller, and each grant's
+// client host.
 // A row whose key the to name already holds is dropped rather than renamed, so the row under to keeps the key. Rows of
 // other hosts stay as they are. Equal names write nothing and return 0. An empty name is refused with an error and writes
 // nothing.
@@ -96,6 +99,10 @@ func (s *Store) RenameControllerHost(ctx context.Context, from, to string) (int6
 		}},
 		{"grants", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
 			return q.RenameGrantHosts(ctx, sqlcgen.RenameGrantHostsParams{FromHost: from, ToHost: to})
+		}},
+		{"grant client hosts", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenameGrantClientHosts(ctx, sqlcgen.RenameGrantClientHostsParams{
+				FromHost: sql.NullString{String: from, Valid: true}, ToHost: sql.NullString{String: to, Valid: true}})
 		}},
 		{"holds", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
 			if err := q.DeleteRenamedDuplicateHolds(ctx, sqlcgen.DeleteRenamedDuplicateHoldsParams{

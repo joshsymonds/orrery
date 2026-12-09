@@ -522,8 +522,8 @@ UPDATE steps SET purpose = ? WHERE id = ? AND purpose = '';
 UPDATE steps SET lines_counted = ?, lines_files = ?, lines_added = ?, lines_removed = ? WHERE id = ?;
 
 -- name: InsertGrant :exec
-INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host, client_host)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertGrantMember :exec
 INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, ?, ?, ?, ?);
@@ -3203,6 +3203,9 @@ UPDATE epic_host_calls SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_h
 
 -- name: RenameGrantHosts :execrows
 UPDATE grants SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameGrantClientHosts :execrows
+UPDATE grants SET client_host = sqlc.arg(to_host) WHERE client_host = sqlc.arg(from_host);
 
 -- name: DeleteRenamedDuplicateHolds :exec
 DELETE FROM holds WHERE holds.host = sqlc.arg(from_host)
