@@ -259,10 +259,14 @@ func isListed(ctx context.Context, host hostexec.Host, path string, listed []str
 // points to is touched.
 func ClearWorktreeLeftover(ctx context.Context, host hostexec.Host, repoDir, path string) error {
 	leftover, err := InspectWorktreePath(ctx, host, repoDir, path)
-	if err != nil {
+	if err != nil && leftover != WorktreeLeftoverForeign {
 		return err
 	}
 	switch leftover {
+	case WorktreeLeftoverNone:
+		return nil
+	case WorktreeLeftoverForeign:
+		return err
 	case WorktreeLeftoverSound, WorktreeLeftoverGone:
 		if _, err = stepGit(ctx, host, repoDir, "worktree", "remove", "--force", path); err != nil {
 			return fmt.Errorf("remove worktree %s: %w", path, err)

@@ -10,30 +10,28 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
-// worktreeForeignRefusedRefuse requires err to refuse path: errors.As finds a *ForeignWorktreeError, and the error
-// names path.
-func worktreeForeignRefusedRefuse(t *testing.T, err error, path string) {
+// worktreeForeignRefusedRefuse requires err, what entry returned, to refuse path: errors.As finds a
+// *ForeignWorktreeError, and the error names path.
+func worktreeForeignRefusedRefuse(t *testing.T, entry string, err error, path string) {
 	t.Helper()
 	var foreign *ForeignWorktreeError
 	if !errors.As(err, &foreign) {
-		t.Fatalf("error = %v, want a *ForeignWorktreeError", err)
+		t.Fatalf("%s = %v, want a *ForeignWorktreeError", entry, err)
 	}
 	if !strings.Contains(err.Error(), path) {
-		t.Fatalf("error %q does not name %s", err, path)
+		t.Fatalf("%s error %q does not name %s", entry, err, path)
 	}
 }
 
-// worktreeForeignRefusedRun clears path, a foreign path, through addStartWorktree and through
+// worktreeForeignRefusedRun clears path, a foreign path, through addStartWorktree and then through
 // ClearWorktreeLeftover, and requires each to refuse it.
 func worktreeForeignRefusedRun(t *testing.T, repo, revision, path string) {
 	t.Helper()
 	host := hostexec.NewLocal()
-	t.Run("through addStartWorktree", func(t *testing.T) {
-		worktreeForeignRefusedRefuse(t, addStartWorktree(t.Context(), host, repo, path, revision), path)
-	})
-	t.Run("through ClearWorktreeLeftover", func(t *testing.T) {
-		worktreeForeignRefusedRefuse(t, ClearWorktreeLeftover(t.Context(), host, repo, path), path)
-	})
+	worktreeForeignRefusedRefuse(t, "addStartWorktree",
+		addStartWorktree(t.Context(), host, repo, path, revision), path)
+	worktreeForeignRefusedRefuse(t, "ClearWorktreeLeftover",
+		ClearWorktreeLeftover(t.Context(), host, repo, path), path)
 }
 
 // worktreeForeignRefusedFileIs requires the file at path to hold want.
