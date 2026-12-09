@@ -243,8 +243,9 @@ func TestHostMigrationHeadlessStartCarriesHostName(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	stop := startHostMigrationServe(t, getenv, opts)
-	startSocketNode(t, socket, hostMigrationName, opts, getenv)
+	stopNode := startSocketNode(t, socket, hostMigrationName, opts, getenv)
 	id := startHostMigrationSession(t, socket)
+	stopNode()
 	if err := stop(); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
@@ -270,8 +271,9 @@ func TestHostMigrationHostsFileNameIsTheOrreryName(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	stop := startHostMigrationServe(t, getenv, opts)
-	startSocketNode(t, socket, hostMigrationFileName, opts, getenv)
+	stopNode := startSocketNode(t, socket, hostMigrationFileName, opts, getenv)
 	id := startHostMigrationSession(t, socket)
+	stopNode()
 	if err := stop(); err != nil {
 		t.Fatalf("serve: %v", err)
 	}

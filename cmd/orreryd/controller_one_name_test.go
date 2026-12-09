@@ -113,11 +113,12 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	stop := startHostMigrationServe(t, getenv, opts)
-	startSocketNode(t, socket, name, opts, getenv)
+	stopNode := startSocketNode(t, socket, name, opts, getenv)
 	if got := deskHelloHost(t, socket); got != name {
 		t.Errorf("desk hello host = %q, want %q", got, name)
 	}
 	id := startHostMigrationSession(t, socket)
+	stopNode()
 	if err := stop(); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
