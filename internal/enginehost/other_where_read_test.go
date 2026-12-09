@@ -21,8 +21,8 @@ func otherWhereQuestionWithID(t *testing.T, questions []*v1.EpicQuestion, id str
 }
 
 // TestOtherWhereReadEpicsServiceQuestion checks that the engine's Epics service reads each open question's offers other
-// exactly as the store holds it: a planner question offers other, and the question of a branch park with no plan run,
-// which declares retry alone, does not.
+// exactly as the store holds it: a planner question offers other, and the question of a park with no plan run, which
+// declares retry alone, does not.
 func TestOtherWhereReadEpicsServiceQuestion(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -37,7 +37,7 @@ func TestOtherWhereReadEpicsServiceQuestion(t *testing.T) {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
 	if err = st.ParkEpic(
-		ctx, epicServiceID, store.ParkClassBranch, "the epic's branch moved", time.Unix(turnFreed, 0),
+		ctx, epicServiceID, store.ParkClassHandedOver, "the planner handed the epic over", time.Unix(turnFreed, 0),
 	); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
