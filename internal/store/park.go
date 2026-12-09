@@ -56,11 +56,22 @@ const (
 	ParkClassReleaseStep ParkClass = "release_step"
 )
 
-// OpensQuestion reports whether a park of class c is held for the owner rather than woken for the planner: a question
-// class, release_owner_stop, or the empty class. A question class and the empty class open a park question. A
-// release_owner_stop park is held as well, though it opens none (see ParkClassReleaseOwnerStop). The empty class is the
-// class of a park stored before 00050_park_class.sql, which its question answered, so it stays a question park.
+// OpensQuestion reports whether a park of class c opens a park question. The empty class opens one: it is the class of
+// a park stored before 00050_park_class.sql, which its question answered.
 func (c ParkClass) OpensQuestion() bool {
+	switch c {
+	case "", ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove,
+		ParkClassOrchestrator, ParkClassHandedOver:
+		return true
+	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep:
+		return false
+	}
+	return false
+}
+
+// HeldFromPlanner reports whether a park of class c is held away from the planner, so no planner turn is woken for it
+// and the planner does not answer it.
+func (c ParkClass) HeldFromPlanner() bool {
 	switch c {
 	case "", ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove,
 		ParkClassOrchestrator, ParkClassHandedOver:
@@ -98,10 +109,10 @@ func SteererHolds(heard, escalated bool) bool {
 	return heard && !escalated
 }
 
-// questionPark returns reason when a park of class opens a park question, and "" otherwise: the park plannerPark leaves
-// out.
+// questionPark returns reason when a park of class is held away from the planner, and "" otherwise: the park
+// plannerPark leaves out.
 func questionPark(reason, class string) string {
-	if !ParkClass(class).OpensQuestion() {
+	if !ParkClass(class).HeldFromPlanner() {
 		return ""
 	}
 	return reason
@@ -110,7 +121,16 @@ func questionPark(reason, class string) string {
 // plannerPark returns reason when the planner answers a park of class, and "" otherwise: the park questionPark leaves
 // out.
 func plannerPark(reason, class string) string {
-	if ParkClass(class).OpensQuestion() {
+	if ParkClass(class).HeldFromPlanner() {
+		return ""
+	}
+	return reason
+}
+
+// ownerPark returns reason when a park of class is held for the owner, and "" otherwise. A park the owner holds is one
+// that opens a park question, or the owner's own release stop, which opens none but keeps its attention.
+func ownerPark(reason, class string) string {
+	if c := ParkClass(class); !c.OpensQuestion() && c != ParkClassReleaseOwnerStop {
 		return ""
 	}
 	return reason

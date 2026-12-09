@@ -154,7 +154,7 @@ func setStoredEpicParts(resp *orreryv1.EpicsGetResponse, stored *enginev1.Stored
 	resp.Summary = stored.GetSummary()
 	resp.Paused = stored.GetPaused()
 	resp.Parked = stored.GetParked()
-	resp.PlannerParked = stored.GetParked() != "" && !store.ParkClass(stored.GetParkClass()).OpensQuestion()
+	resp.PlannerParked = stored.GetParked() != "" && !store.ParkClass(stored.GetParkClass()).HeldFromPlanner()
 	resp.SteererParked = steererParked(stored)
 	resp.SupersededBy = stored.GetSupersededBy()
 }

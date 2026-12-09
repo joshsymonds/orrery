@@ -1222,7 +1222,7 @@ func setParked(
 		return 0, err
 	}
 	park := CapTurnText(reason)
-	if !class.OpensQuestion() {
+	if !class.HeldFromPlanner() {
 		return 0, parkPlanner(ctx, queries, epic, class, subject, park, at)
 	}
 	if class == ParkClassReleaseOwnerStop {
