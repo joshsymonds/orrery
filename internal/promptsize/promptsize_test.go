@@ -33,7 +33,7 @@ func checkSections(t *testing.T, s Size, want map[string]int64) {
 }
 
 // TestPromptSizeTotalBytes: the total is every byte of the prompt, and bytes before the first heading that are in no
-// labelled list belong to no section, so the headings' bytes are the total less the preface.
+// labeled list belong to no section, so the headings' bytes are the total less the preface.
 func TestPromptSizeTotalBytes(t *testing.T) {
 	t.Parallel()
 	const preface = "Preface.\n"
@@ -53,7 +53,7 @@ func TestPromptSizeTotalBytes(t *testing.T) {
 	}
 }
 
-// TestPromptSizeBytesPerHeadingAndList: each `## ` heading runs to the next heading and includes the labelled lists
+// TestPromptSizeBytesPerHeadingAndList: each `## ` heading runs to the next heading and includes the labeled lists
 // under it; each list runs to the next label, blank line or heading, and the blank line is in no list.
 func TestPromptSizeBytesPerHeadingAndList(t *testing.T) {
 	t.Parallel()
@@ -83,7 +83,7 @@ func TestPromptSizeFoldsDigitRuns(t *testing.T) {
 	}
 }
 
-// TestPromptSizeWithoutHeadings: a prompt with no heading is measured by its labelled lists alone, each named by its
+// TestPromptSizeWithoutHeadings: a prompt with no heading is measured by its labeled lists alone, each named by its
 // label, and Heading is empty.
 func TestPromptSizeWithoutHeadings(t *testing.T) {
 	t.Parallel()
@@ -98,7 +98,7 @@ func TestPromptSizeWithoutHeadings(t *testing.T) {
 	}
 }
 
-// TestPromptSizeHeadingIgnoresPrefaceLists: a labelled list before the first heading can be the largest section, and
+// TestPromptSizeHeadingIgnoresPrefaceLists: a labeled list before the first heading can be the largest section, and
 // Largest counts it, but Heading still names the largest heading.
 func TestPromptSizeHeadingIgnoresPrefaceLists(t *testing.T) {
 	t.Parallel()
@@ -122,7 +122,7 @@ func TestPromptSizeLargestOrder(t *testing.T) {
 		{Name: "Ship", Bytes: 14},
 		{Name: "Plan / Notes", Bytes: 12},
 	}
-	for n := range len(order) {
+	for n := range order {
 		got := s.Largest(n)
 		if len(got) != n {
 			t.Errorf("Largest(%d) has %d sections, want %d", n, len(got), n)

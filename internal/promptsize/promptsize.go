@@ -1,6 +1,6 @@
 // Package promptsize measures a prompt's bytes in total and by section, so that a prompt Claude refuses as too long can
 // name the sections that made it large. A section is a top-level `## ` heading with everything up to the next heading,
-// or a labelled list: a line ending in `:` with the lines under it, up to the next label, blank line or heading.
+// or a labeled list: a line ending in `:` with the lines under it, up to the next label, blank line or heading.
 // Measure reads both, Size.Largest gives the largest of them, and Size.Heading names the largest heading.
 package promptsize
 
@@ -13,7 +13,7 @@ import (
 // maxName is the longest a section name is kept; a longer name is cut to it.
 const maxName = 80
 
-// Section is one named part of a prompt and the bytes it takes. A heading's bytes include the labelled lists under it,
+// Section is one named part of a prompt and the bytes it takes. A heading's bytes include the labeled lists under it,
 // so sections overlap; the bytes of the whole prompt are Size.Bytes.
 type Section struct {
 	Name  string
@@ -31,38 +31,39 @@ type Size struct {
 // line is one line of a prompt: text[start:end] without its newline.
 type line struct{ start, end int }
 
-// Measure returns the bytes of text in total and by section. Bytes before the first heading that are in no labelled
+// Measure returns the bytes of text in total and by section. Bytes before the first heading that are in no labeled
 // list belong to no section.
 func Measure(text string) Size {
 	lines := splitLines(text)
 	var heads []int
-	for i, l := range lines {
-		if strings.HasPrefix(text[l.start:l.end], "## ") {
+	for i, ln := range lines {
+		if strings.HasPrefix(text[ln.start:ln.end], "## ") {
 			heads = append(heads, i)
 		}
 	}
 
-	var raw, headings []Section
+	var raw []Section
+	headings := make([]Section, 0, len(heads))
 	first := len(lines)
 	if len(heads) > 0 {
 		first = heads[0]
 	}
 	raw = appendLists(raw, text, lines, 0, first, "", false)
-	for k, h := range heads {
+	for k, hi := range heads {
 		end := len(lines)
 		if k+1 < len(heads) {
 			end = heads[k+1]
 		}
-		name := strings.TrimSpace(text[lines[h].start+len("## ") : lines[h].end])
-		hs := Section{Name: name, Bytes: int64(offset(text, lines, end) - lines[h].start)}
+		name := strings.TrimSpace(text[lines[hi].start+len("## ") : lines[hi].end])
+		hs := Section{Name: name, Bytes: int64(offset(text, lines, end) - lines[hi].start)}
 		headings = append(headings, hs)
 		raw = append(raw, hs)
-		raw = appendLists(raw, text, lines, h+1, end, name, true)
+		raw = appendLists(raw, text, lines, hi+1, end, name, true)
 	}
 
 	totals := map[string]int64{}
-	for _, s := range raw {
-		totals[normalName(s.Name)] += s.Bytes
+	for _, sec := range raw {
+		totals[normalName(sec.Name)] += sec.Bytes
 	}
 	sections := make([]Section, 0, len(totals))
 	for name, b := range totals {
@@ -72,17 +73,17 @@ func Measure(text string) Size {
 
 	heading := ""
 	var best int64 = -1
-	for _, h := range headings {
-		name := normalName(h.Name)
-		if h.Bytes > best || (h.Bytes == best && name < heading) {
-			best, heading = h.Bytes, name
+	for _, hd := range headings {
+		name := normalName(hd.Name)
+		if hd.Bytes > best || (hd.Bytes == best && name < heading) {
+			best, heading = hd.Bytes, name
 		}
 	}
 
 	return Size{Bytes: int64(len(text)), Sections: sections, heading: heading}
 }
 
-// Largest returns the n largest sections, both headings and labelled lists, by bytes; ties are broken by name. It
+// Largest returns the n largest sections, both headings and labeled lists, by bytes; ties are broken by name. It
 // returns every section when n is more than their count.
 func (s Size) Largest(n int) []Section {
 	out := slices.Clone(s.Sections)
@@ -95,7 +96,7 @@ func (s Size) Largest(n int) []Section {
 	return out[:max(0, min(n, len(out)))]
 }
 
-// Heading returns the folded name of the largest top-level `## ` heading, or "" when the prompt has none. Labelled
+// Heading returns the folded name of the largest top-level `## ` heading, or "" when the prompt has none. Labeled
 // lists never count for it.
 func (s Size) Heading() string {
 	return s.heading
@@ -125,12 +126,12 @@ func offset(text string, lines []line, i int) int {
 	return len(text)
 }
 
-// appendLists appends the labelled lists among lines from to to, which lie under a heading named heading when inHeading
+// appendLists appends the labeled lists among lines from to to, which lie under a heading named heading when inHeading
 // is set and before any heading otherwise. A list runs from its label line to the next label, blank line or to.
 func appendLists(out []Section, text string, lines []line, from, to int, heading string, inHeading bool) []Section {
 	for i := from; i < to; {
-		s := text[lines[i].start:lines[i].end]
-		if !strings.HasSuffix(s, ":") {
+		content := text[lines[i].start:lines[i].end]
+		if !strings.HasSuffix(content, ":") {
 			i++
 			continue
 		}
@@ -138,7 +139,7 @@ func appendLists(out []Section, text string, lines []line, from, to int, heading
 		for j < to && !isBlank(text, lines[j]) && !isLabel(text, lines[j]) {
 			j++
 		}
-		label := strings.TrimSpace(strings.TrimSuffix(s, ":"))
+		label := strings.TrimSpace(strings.TrimSuffix(content, ":"))
 		name := label
 		if inHeading {
 			name = heading + " / " + label
@@ -149,12 +150,12 @@ func appendLists(out []Section, text string, lines []line, from, to int, heading
 	return out
 }
 
-func isBlank(text string, l line) bool {
-	return strings.TrimSpace(text[l.start:l.end]) == ""
+func isBlank(text string, ln line) bool {
+	return strings.TrimSpace(text[ln.start:ln.end]) == ""
 }
 
-func isLabel(text string, l line) bool {
-	return strings.HasSuffix(text[l.start:l.end], ":")
+func isLabel(text string, ln line) bool {
+	return strings.HasSuffix(text[ln.start:ln.end], ":")
 }
 
 // normalName cuts a section name to maxName bytes and folds every run of digits in it to `#`.
@@ -162,19 +163,19 @@ func normalName(name string) string {
 	if len(name) > maxName {
 		name = name[:maxName]
 	}
-	var b strings.Builder
+	var out strings.Builder
 	inDigits := false
-	for i := 0; i < len(name); i++ {
-		c := name[i]
-		if c >= '0' && c <= '9' {
+	for i := range len(name) {
+		cur := name[i]
+		if cur >= '0' && cur <= '9' {
 			if !inDigits {
-				b.WriteByte('#')
+				out.WriteByte('#')
 			}
 			inDigits = true
 			continue
 		}
 		inDigits = false
-		b.WriteByte(c)
+		out.WriteByte(cur)
 	}
-	return b.String()
+	return out.String()
 }
