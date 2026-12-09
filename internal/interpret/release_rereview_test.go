@@ -411,7 +411,7 @@ func TestReleaseIntegratorReadoptCheckKeepsTheEarlierReviews(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stored integrator step: %v", err)
 	}
-	check, err := ReadoptCheck(w.s, hostexec.LocalHosts(), w.runner.getenv)(t.Context(), row)
+	check, err := ReadoptCheck(w.s, hostexec.LocalHosts())(t.Context(), row)
 	if err != nil || check == nil {
 		t.Fatalf("ReadoptCheck = %v, %v, want the integrator's check", check != nil, err)
 	}

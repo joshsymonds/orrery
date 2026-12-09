@@ -970,19 +970,19 @@ func cutText(text string, limit int) string {
 // ReadoptCheck returns the return check a re-adopted step row of the interpreter is restored with: the check its start
 // gave it. A release integrator step's is rebuilt from the running release run the row's Task label names and the
 // Result that run recorded, whether that merge conflicts or not, with the facts its start read (integratorFacts): the
-// epic's Done gates, resolved on the host the row's epic names in hosts with getenv as a runner resolves them, and the
-// earlier verdicts of the release reviewers the epic's rows hold. Its git runs on that host. A gate triage step's is
-// kinds.TriageFailures against the check it triages, read from the store as its start read it (readoptTriageCheck).
-// Any other row gets a nil check. A release run that is not running, an integrator row whose id is not the id the run's
-// round has at its attempt and generation (kinds.IntegratorStepID), such as a step an earlier orreryd started under an
-// earlier work part, a Result that merges no origin commit into the row's revision, and a triage step whose check is
-// not stored are errors, so the row is not re-adopted and ends engine_restarted: no second round shares its worktree.
+// epic's Done gates, resolved on the host the row's epic names in hosts at the epic's base commit as a runner resolves
+// them, and the earlier verdicts of the release reviewers the epic's rows hold. Its git runs on that host. A gate
+// triage step's is kinds.TriageFailures against the check it triages, read from the store as its start read it
+// (readoptTriageCheck). Any other row gets a nil check. A release run that is not running, an integrator row whose id
+// is not the id the run's round has at its attempt and generation (kinds.IntegratorStepID), such as a step an earlier
+// orreryd started under an earlier work part, a Result that merges no origin commit into the row's revision, and a
+// triage step whose check is not stored are errors, so the row is not re-adopted and ends engine_restarted: no second
+// round shares its worktree.
 func ReadoptCheck(
 	epics interface {
 		EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
 	},
 	hosts hostexec.Hosts,
-	getenv func(string) string,
 ) func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
 	return func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
 		if row.Schema == TriageSchema {
@@ -1024,7 +1024,7 @@ func ReadoptCheck(
 			return nil, fmt.Errorf("host of epic %s: %w", row.Epic, err)
 		}
 		facts := integratorFacts{
-			gates:   resolveGatesOn(ctx, host, nil, flow.Epic, getenv),
+			gates:   resolveGatesOn(ctx, host, nil, flow.Epic),
 			earlier: earlierReviews(flow, flow.Runs[i], result),
 		}
 		return integratorCheck(ctx, host, releaseMerge(flow.Epic.Repository, row.Workspace, result), facts)

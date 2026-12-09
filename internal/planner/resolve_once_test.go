@@ -47,7 +47,7 @@ func hostEpic(t *testing.T) (store.EpicRow, []string) {
 	epic, environ := scratchEpic(t)
 	epic.Host = "remote"
 	epic.Requirements = []store.EpicRequirement{{ID: "R1"}}
-	writeScratchFile(t, filepath.Join(epic.Repository, ".orrery", "project.toml"), projectLint)
+	epic.Base = commitScratch(t, epic.Repository, projectLint)
 	home := strings.TrimPrefix(environ[0], "HOME=")
 	for _, name := range userAgents() {
 		writeScratchFile(t, filepath.Join(home, ".claude", "agents", name+".md"), agentDefinition(name))

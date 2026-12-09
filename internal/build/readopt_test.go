@@ -33,13 +33,15 @@ func readoptEpic(t *testing.T, epicGates ...store.EpicGate) (store.EpicRow, func
 		t.Fatal(err)
 	}
 	buildRun(t, repo, "init", "-q")
+	buildRun(t, repo, "commit", "-q", "--allow-empty", "-m", "base")
 	getenv := func(name string) string {
 		if name == "HOME" {
 			return home
 		}
 		return ""
 	}
-	return store.EpicRow{ID: "acme/epic", Repository: repo, Gates: epicGates}, getenv
+	epic := store.EpicRow{ID: "acme/epic", Repository: repo, Gates: epicGates, Base: buildHead(t, repo)}
+	return epic, getenv
 }
 
 // readoptCommandGate is an epic gate that gates.Define accepts as a command gate.
@@ -93,10 +95,22 @@ func (f fakeEpics) Epic(_ context.Context, id string) (store.EpicRow, error) {
 	return epic, nil
 }
 
+// readoptCommit commits the repository of epic with project as its .orrery/project.toml when project is not empty, and
+// returns the commit: the base an epic reads its project file at.
+func readoptCommit(t *testing.T, repo, project string) string {
+	t.Helper()
+	if project != "" {
+		writeReadoptFile(t, filepath.Join(repo, ".orrery", "project.toml"), project)
+	}
+	buildRun(t, repo, "add", "-A")
+	buildRun(t, repo, "commit", "-q", "--allow-empty", "-m", "base")
+	return buildRun(t, repo, "rev-parse", "HEAD")
+}
+
 func TestResolveGateFindsEpicGate(t *testing.T) {
 	t.Parallel()
-	epic, getenv := readoptEpic(t, readoptCommandGate("check"))
-	got, err := ResolveGate(context.Background(), hostexec.NewLocal(), epic, "check", getenv)
+	epic, _ := readoptEpic(t, readoptCommandGate("check"))
+	got, err := ResolveGate(context.Background(), hostexec.NewLocal(), epic, "check")
 	if err != nil {
 		t.Fatalf("ResolveGate(check) = %v, want nil", err)
 	}
@@ -107,10 +121,9 @@ func TestResolveGateFindsEpicGate(t *testing.T) {
 
 func TestResolveGateFallsBackToProjectFile(t *testing.T) {
 	t.Parallel()
-	epic, getenv := readoptEpic(t)
-	writeReadoptFile(t, filepath.Join(epic.Repository, ".orrery", "project.toml"),
-		"[gates]\n[gates.lint]\nargv = [\"/opt/tools/lint\"]\nlimit = 60\n")
-	got, err := ResolveGate(context.Background(), hostexec.NewLocal(), epic, "lint", getenv)
+	epic, _ := readoptEpic(t)
+	epic.Base = readoptCommit(t, epic.Repository, "[gates]\n[gates.lint]\nargv = [\"/opt/tools/lint\"]\nlimit = 60\n")
+	got, err := ResolveGate(context.Background(), hostexec.NewLocal(), epic, "lint")
 	if err != nil {
 		t.Fatalf("ResolveGate(lint) = %v, want nil", err)
 	}
@@ -121,8 +134,8 @@ func TestResolveGateFallsBackToProjectFile(t *testing.T) {
 
 func TestResolveGateUnknownNameWrapsErrUnknown(t *testing.T) {
 	t.Parallel()
-	epic, getenv := readoptEpic(t, readoptCommandGate("check"))
-	_, err := ResolveGate(context.Background(), hostexec.NewLocal(), epic, "missing", getenv)
+	epic, _ := readoptEpic(t, readoptCommandGate("check"))
+	_, err := ResolveGate(context.Background(), hostexec.NewLocal(), epic, "missing")
 	if !errors.Is(err, gates.ErrUnknown) {
 		t.Fatalf("ResolveGate(missing) = %v, want an error wrapping gates.ErrUnknown", err)
 	}

@@ -843,7 +843,7 @@ func TestReleaseIntegratorRestartFindsStepByID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stored integrator step: %v", err)
 	}
-	check, err := ReadoptCheck(w.s, hostexec.LocalHosts(), w.runner.getenv)(t.Context(), row)
+	check, err := ReadoptCheck(w.s, hostexec.LocalHosts())(t.Context(), row)
 	if err != nil || check == nil {
 		t.Fatalf("ReadoptCheck = %v, %v, want the integrator's check", check != nil, err)
 	}
@@ -870,7 +870,6 @@ func TestReleaseIntegratorRestartFindsStepByID(t *testing.T) {
 	if other, otherErr := ReadoptCheck(
 		w.s,
 		hostexec.LocalHosts(),
-		w.runner.getenv,
 	)(
 		t.Context(),
 		row,
@@ -891,7 +890,7 @@ func TestReleaseCleanMergeReadoptCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stored integrator step: %v", err)
 	}
-	readopt := ReadoptCheck(w.s, hostexec.LocalHosts(), w.runner.getenv)
+	readopt := ReadoptCheck(w.s, hostexec.LocalHosts())
 	check, err := readopt(t.Context(), row)
 	if err != nil || check == nil {
 		t.Fatalf("ReadoptCheck = %v, %v, want the integrator's check for the clean merge", check != nil, err)
@@ -929,7 +928,7 @@ func TestReleaseIntegratorReadoptRefusesARowUnderAnotherID(t *testing.T) {
 		t.Fatalf("stored integrator step: %v", err)
 	}
 	row.ID = w.generationID("integrator 1")
-	check, err := ReadoptCheck(w.s, hostexec.LocalHosts(), w.runner.getenv)(t.Context(), row)
+	check, err := ReadoptCheck(w.s, hostexec.LocalHosts())(t.Context(), row)
 	if check != nil || err == nil || !strings.Contains(err.Error(), "is not the release integrator round") {
 		t.Errorf("ReadoptCheck of a row under the old work part = %v, %v, want it refused", check != nil, err)
 	}
