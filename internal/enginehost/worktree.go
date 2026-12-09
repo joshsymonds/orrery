@@ -61,19 +61,22 @@ func addStepWorktree(ctx context.Context, host hostexec.Host, repoDir, path, rev
 // is started again when its start fails. A start that stored no step can leave a worktree at path: the git worktree add
 // reached the host and its answer did not reach the caller, since the node restarted during the work or orreryd stopped
 // while the call was under way, or a refused start's cleanup did not reach the host. git refuses to add over what is
-// there, so every later start under that id would fail the same way. An add that fails with something at path
-// therefore has it cleared, as clearUnlaunchedWorktree clears it, and is made once more. An add that fails with nothing
-// at path, or with a path that cannot be read, returns its own error, and one whose leftover cannot be cleared returns
-// both errors.
+// there, so every later start under that id would fail the same way. An add that fails with a leftover at path therefore
+// has it cleared, as clearUnlaunchedWorktree clears it, and is made once more. A leftover is a worktree git lists at any
+// commit, clean or dirty, a half-made directory, or a registration whose directory is gone, which is not at path but is
+// still listed. An add that fails with nothing at path and no registration of it, or with a path that cannot be read,
+// returns its own error. One whose leftover cannot be cleared returns both errors, so a refusal to clear a path orrery
+// did not make is returned as a *ForeignWorktreeError inside them.
 func addStartWorktree(ctx context.Context, host hostexec.Host, repoDir, path, revision string) error {
 	addErr := addStepWorktree(ctx, host, repoDir, path, revision)
 	if addErr == nil {
 		return nil
 	}
-	if _, err := host.Lstat(ctx, path); err != nil {
+	leftover, err := InspectWorktreePath(ctx, host, repoDir, path)
+	if leftover == WorktreeLeftoverNone || (err != nil && leftover != WorktreeLeftoverForeign) {
 		return addErr
 	}
-	if err := clearUnlaunchedWorktree(ctx, host, repoDir, path); err != nil {
+	if err = clearUnlaunchedWorktree(ctx, host, repoDir, path); err != nil {
 		return errors.Join(addErr, fmt.Errorf("clear the worktree an earlier start left at %s: %w", path, err))
 	}
 	return addStepWorktree(ctx, host, repoDir, path, revision)
