@@ -268,7 +268,7 @@ magnum-fixtures:
 
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test gate-tail-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
@@ -328,6 +328,10 @@ test-deadline-test:
 # Test scripts/test-budget.sh, the per-package CPU budget check, against synthetic records and baselines.
 test-budget-test:
     scripts/test-budget-test.sh
+
+# Test scripts/verify/gate-tail.sh against a stub orrery and systemctl and a fixture repository.
+gate-tail-test:
+    scripts/verify/gate-tail-test.sh
 
 # Two runs of cover's `go test -race -coverpkg=./... ./...`, the gate's full test run, each package keeping the lower of
 # its two CPU seconds. A failing or timed-out run writes nothing. Run it on an idle machine, as load inflates CPU.
