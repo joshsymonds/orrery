@@ -14,8 +14,10 @@ import (
 // lintProject is a project file that defines lint with the argv /opt/tools/lint.
 const lintProject = "[gates]\n[gates.lint]\nargv = [\"/opt/tools/lint\"]\nlimit = 60\n"
 
-// lintArgvAtBase is the argv the base's project file gives lint.
-var lintArgvAtBase = []string{"/opt/tools/lint"}
+// lintArgvAtBase returns the argv the base's project file gives lint.
+func lintArgvAtBase() []string {
+	return []string{"/opt/tools/lint"}
+}
 
 // projectGatesAtBaseEpic returns an epic whose repository's base commit holds lintProject, with the base set.
 func projectGatesAtBaseEpic(t *testing.T) store.EpicRow {
@@ -66,8 +68,8 @@ func TestProjectGatesAtBaseResolveGateReadsBase(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ResolveGate(lint) = %v, want the base's lint gate", err)
 			}
-			if got.Name != "lint" || !slices.Equal(got.Argv, lintArgvAtBase) {
-				t.Errorf("ResolveGate(lint) = %+v, want the base's argv %q", got, lintArgvAtBase)
+			if got.Name != "lint" || !slices.Equal(got.Argv, lintArgvAtBase()) {
+				t.Errorf("ResolveGate(lint) = %+v, want the base's argv %q", got, lintArgvAtBase())
 			}
 		})
 	}

@@ -62,17 +62,13 @@ func checkEpic(
 	if err := checkEpicBase(ctx, host, contract); err != nil {
 		return err
 	}
-	base, err := stepGitResolve(ctx, host, contract.GetRepository(), contract.GetBase())
-	if err != nil {
-		return &epicFieldError{field: "base", reason: "not a commit in the repository"}
-	}
-	if err = checkEpicGateDefs(ctx, host, contract, base, getenv); err != nil {
+	if err := checkEpicGateDefsAtBase(ctx, host, contract, getenv); err != nil {
 		return err
 	}
-	if err = checkEpicSections(contract); err != nil {
+	if err := checkEpicSections(contract); err != nil {
 		return err
 	}
-	if err = checkEpicDecisions(decisions); err != nil {
+	if err := checkEpicDecisions(decisions); err != nil {
 		return err
 	}
 	return checkContractLint(contract)
@@ -101,6 +97,18 @@ func checkContractBody(
 	return err
 }
 
+// checkEpicGateDefsAtBase resolves the contract's base to the commit it names on host, then checks the contract's gates
+// and done gates as checkEpicGateDefs does, with the done gates resolved from the project file that commit holds.
+func checkEpicGateDefsAtBase(
+	ctx context.Context, host hostexec.Host, contract *v1.EpicContract, getenv func(string) string,
+) error {
+	base, err := stepGitResolve(ctx, host, contract.GetRepository(), contract.GetBase())
+	if err != nil {
+		return epicBaseNotCommit()
+	}
+	return checkEpicGateDefs(ctx, host, contract, base, getenv)
+}
+
 // checkEpicGateDefs refuses the contract's gates, then the done gates that name them and a contract that sets review
 // gates. Its done gates resolve on host: from the project file base holds, or from the working tree when base is empty.
 func checkEpicGateDefs(
@@ -113,6 +121,11 @@ func checkEpicGateDefs(
 	return checkEpicGateRefs(ctx, host, contract, defined, base, getenv)
 }
 
+// epicBaseNotCommit is the refusal of a base that names no commit of the contract's repository.
+func epicBaseNotCommit() error {
+	return &epicFieldError{field: "base", reason: "not a commit in the repository"}
+}
+
 // checkEpicBase refuses a base that is blank or names no commit of the contract's repository on host. A base the
 // repository does not hold is first fetched from origin, since a commit pushed after the checkout last fetched is still
 // a commit of the repository; one the repository does not hold whose fetch fails is not a commit there. git exits
@@ -123,7 +136,7 @@ func checkEpicBase(ctx context.Context, host hostexec.Host, contract *v1.EpicCon
 	if isBlank(base) {
 		return &epicFieldError{field: "base", reason: epicReasonEmpty}
 	}
-	notCommit := &epicFieldError{field: "base", reason: "not a commit in the repository"}
+	notCommit := epicBaseNotCommit()
 	if err := fetchMissingRevision(ctx, host, contract.GetRepository(), base); err != nil {
 		return notCommit
 	}
