@@ -204,6 +204,23 @@ func (w *Writer) Put(ctx context.Context, id string, ops ...store.EngineOp) erro
 	return err
 }
 
+// Queue queues op for session id, as Put does, but does not wait for room under the limit, so it takes no context. It is for
+// the one op a call's stuck clock queues when it fires, which has no caller to wait for: each call queues at most one, so the
+// unstored ops it adds are bounded by the calls open. It returns ErrWriterStopped once Run has begun its last flush.
+func (w *Writer) Queue(id string, op store.EngineOp) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closing {
+		return ErrWriterStopped
+	}
+	w.enqueueLocked(id, op)
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
 // Commit queues ops for session id like Put, then returns once they are stored. It returns an error wrapping
 // store.ErrNoEngineSession or store.ErrNoStep when one of the ops was dropped because its session or step row is
 // gone.
