@@ -135,13 +135,13 @@ func clearWorktreeLeftover(ctx context.Context, host hostexec.Host, repo, path s
 	}
 	leftover, err := enginehost.InspectWorktreePath(ctx, host, repo, full)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("inspect %s: %w", full, err)
 	}
 	if leftover == enginehost.WorktreeLeftoverSound {
 		return true, nil
 	}
-	if err = enginehost.ClearWorktreeLeftover(ctx, host, repo, full); err != nil {
-		return false, err
+	if clearErr := enginehost.ClearWorktreeLeftover(ctx, host, repo, full); clearErr != nil {
+		return false, fmt.Errorf("clear %s: %w", full, clearErr)
 	}
 	return false, nil
 }
