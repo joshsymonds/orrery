@@ -221,8 +221,9 @@ type sessionWatch struct {
 	request *orreryv1.OpenRequest
 	// interruptSeq is the seq of the newest engine_interrupt the stream has read, and interruptTurning is whether that
 	// record says a turn ran. turnEndSeq is the seq of the newest engine_turn_ended, and ownerPromptSeq the seq of the
-	// newest engine_prompt whose sender is the owner. leaveSeq is the seq of the newest engine_changed whose fields set
-	// state to a value other than working. A seq of 0 means the stream has read no such event.
+	// newest engine_prompt whose sender is the owner or the engine, as a resume's prompt is, which clears an interrupt
+	// as the owner's Say does (see store.Store.QuietSessions). leaveSeq is the seq of the newest engine_changed whose
+	// fields set state to a value other than working. A seq of 0 means the stream has read no such event.
 	interruptSeq     int64
 	interruptTurning bool
 	turnEndSeq       int64
@@ -828,7 +829,7 @@ func (w *sessionWatch) track(event store.EngineEvent, item *orreryv1.Conversatio
 			w.origin = cutRunes(item.GetText(), originRunes)
 			w.haveOrigin = true
 		}
-		if ok && item.GetSender() == store.PromptSenderOwner {
+		if ok && (item.GetSender() == store.PromptSenderOwner || item.GetSender() == store.PromptSenderEngine) {
 			w.ownerPromptSeq = event.Seq
 		}
 	case store.EventEngineTurnEnded:

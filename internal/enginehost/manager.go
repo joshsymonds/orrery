@@ -827,9 +827,15 @@ type SayRequest struct {
 // The owner's Say ends the wait of a lost row for its host to have room (see waitForRoom), whether or not the Say is
 // then refused, so the owner's call is the one that acts on the row.
 func (m *Manager) Say(ctx context.Context, req SayRequest) error {
+	return m.sayAs(ctx, req, store.PromptSenderOwner)
+}
+
+// sayAs is Say with sender as the sender the prompt is recorded with. A resume sends its prompt through it as the
+// engine, so the prompt is not the owner's (see Resume, resumeInterrupted).
+func (m *Manager) sayAs(ctx context.Context, req SayRequest, sender string) error {
 	defer m.calls.enter()()
 	m.endLossWait(req.ID)
-	if err := m.sayPrompt(ctx, req); err != nil {
+	if err := m.sayPrompt(ctx, req, sender); err != nil {
 		return err
 	}
 	m.wakeCron(req.ID)
@@ -837,8 +843,9 @@ func (m *Manager) Say(ctx context.Context, req SayRequest) error {
 	return nil
 }
 
-// sayPrompt sends req as Say does, without the call of the cron hook that Say makes once it returns nil.
-func (m *Manager) sayPrompt(ctx context.Context, req SayRequest) error {
+// sayPrompt sends req as Say does, recorded with sender as its sender, without the call of the cron hook that Say makes
+// once it returns nil.
+func (m *Manager) sayPrompt(ctx context.Context, req SayRequest, sender string) error {
 	if req.Text == "" {
 		return ErrEmptyPrompt
 	}
@@ -867,7 +874,7 @@ func (m *Manager) sayPrompt(ctx context.Context, req SayRequest) error {
 			if recorded {
 				return "", nil
 			}
-			return "", m.say(ctx, req)
+			return "", m.say(ctx, req, sender)
 		},
 		func(ctx context.Context) bool {
 			recorded, err := m.promptRecorded(ctx, req.ID, req.PromptID)
@@ -891,11 +898,11 @@ func (m *Manager) promptRecorded(ctx context.Context, id, promptID string) (bool
 // resumeOrQueue). A live one whose host reads unreachable is delivered to all the same: the delivery's host work waits in the host's
 // inbox until the host answers. A session that ends between the lookup and the delivery is resumed once more, then the
 // delivery fails.
-func (m *Manager) say(ctx context.Context, req SayRequest) error {
+func (m *Manager) say(ctx context.Context, req SayRequest, sender string) error {
 	live, err := m.live(req.ID)
 	if errors.Is(err, ErrNoSession) {
 		message := store.EnginePrompt{
-			ID: req.ID, Text: req.Text, PromptID: req.PromptID, Sender: store.PromptSenderOwner, Client: req.Client,
+			ID: req.ID, Text: req.Text, PromptID: req.PromptID, Sender: sender, Client: req.Client,
 		}
 		var queued bool
 		live, queued, err = m.resumeOrQueue(ctx, req.ID, &message, nil)
@@ -909,10 +916,10 @@ func (m *Manager) say(ctx context.Context, req SayRequest) error {
 	if err != nil {
 		return fmt.Errorf("say to session %s: %w", req.ID, err)
 	}
-	err = m.deliver(ctx, live, req)
+	err = m.deliver(ctx, live, req, sender)
 	if errors.Is(err, errSessionEnded) {
 		if live, _, err = m.resumeOrQueue(ctx, req.ID, nil, nil); err == nil {
-			err = m.deliver(ctx, live, req)
+			err = m.deliver(ctx, live, req, sender)
 		}
 	}
 	if err != nil {
@@ -921,30 +928,31 @@ func (m *Manager) say(ctx context.Context, req SayRequest) error {
 	return nil
 }
 
-// deliver writes the message of req to live (see decide) and sends it.
-func (m *Manager) deliver(ctx context.Context, live *liveSession, req SayRequest) error {
-	sendNow, err := m.decide(ctx, live, req)
+// deliver writes the message of req to live, recorded with sender (see decide), and sends it.
+func (m *Manager) deliver(ctx context.Context, live *liveSession, req SayRequest, sender string) error {
+	sendNow, err := m.decide(ctx, live, req, sender)
 	if err != nil {
 		return err
 	}
 	return sendNow()
 }
 
-// decide makes the delivery decision for req on live under live's order lock, so it is made against the session's turn as
-// the pump leaves it. A request the session has open is declined first (see declineLocked). The owner's message clears the
-// quiet that his Interrupt set, so caller events are delivered again (see claimFree). Every message is then written at once
-// as the session's next prompt, whatever the session is doing: a turn running, whoever started it, a background task
-// listed, or the session idle. Nothing is held and no turn is interrupted. decide returns the send to make once the lock is
-// released, since a send waits on the holder and the pump needs the lock to record the turn end the send follows. It
-// returns errSessionEnded when live is no longer the session the manager runs.
-func (m *Manager) decide(ctx context.Context, live *liveSession, req SayRequest) (func() error, error) {
+// decide makes the delivery decision for req on live under live's order lock, so it is made against the session's turn
+// as the pump leaves it. A request the session has open is declined first (see declineLocked). The message clears the
+// quiet that his Interrupt set, whether the owner's Say or a resume sends it, so caller events are delivered again (see
+// claimFree). Every message is then written at once as the session's next prompt, recorded with sender, whatever the
+// session is doing: a turn running, whoever started it, a background task listed, or the session idle. Nothing is held
+// and no turn is interrupted. decide returns the send to make once the lock is released, since a send waits on the
+// holder and the pump needs the lock to record the turn end the send follows. It returns errSessionEnded when live is
+// no longer the session the manager runs.
+func (m *Manager) decide(ctx context.Context, live *liveSession, req SayRequest, sender string) (func() error, error) {
 	live.order.Lock()
 	defer live.order.Unlock()
 	if !m.isLive(live) {
 		return nil, errSessionEnded
 	}
 	message := store.EnginePrompt{
-		ID: live.id, Text: req.Text, PromptID: req.PromptID, Sender: store.PromptSenderOwner, Client: req.Client,
+		ID: live.id, Text: req.Text, PromptID: req.PromptID, Sender: sender, Client: req.Client,
 	}
 	if err := m.declineLocked(ctx, live); err != nil {
 		return nil, err
@@ -1014,10 +1022,11 @@ func (m *Manager) declineLocked(ctx context.Context, live *liveSession) error {
 	return nil
 }
 
-// Resume sends resumePrompt to the session id as its next prompt, through Say, so that its interrupted or lost turn
-// continues on its Claude session. It returns an error wrapping ErrNoSession when no engine row has id, and an error
-// wrapping ErrNotResumable, saying which condition failed, when the row is neither interrupted nor lost, or has no
-// Claude session. A refused Resume sends nothing.
+// Resume sends resumePrompt to the session id as its next prompt, through Say's path, so that its interrupted or lost
+// turn continues on its Claude session. The prompt is recorded with the engine as its sender, not the owner's. It
+// returns an error wrapping ErrNoSession when no engine row has id, and an error wrapping ErrNotResumable, saying which
+// condition failed, when the row is neither interrupted nor lost, or has no Claude session. A refused Resume sends
+// nothing.
 func (m *Manager) Resume(ctx context.Context, id string) error {
 	defer m.calls.enter()()
 	row, err := m.engineRow(ctx, id)
@@ -1033,7 +1042,7 @@ func (m *Manager) Resume(ctx context.Context, id string) error {
 	if row.ClaudeSession == "" {
 		return fmt.Errorf("resume session %s: %w: it has no Claude session", id, ErrNotResumable)
 	}
-	return m.Say(ctx, SayRequest{ID: id, Text: resumePrompt})
+	return m.sayAs(ctx, SayRequest{ID: id, Text: resumePrompt}, store.PromptSenderEngine)
 }
 
 // DeliverRequest is what Deliver needs: the session ID, the text of the event's prompt, and the PromptID that the

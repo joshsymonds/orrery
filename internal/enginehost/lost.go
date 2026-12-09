@@ -199,7 +199,7 @@ func (m *Manager) resumeLost(ctx context.Context, row store.EngineRow, class los
 		return
 	}
 	m.markResumed(row.ID)
-	err := m.sayPrompt(ctx, SayRequest{ID: row.ID, Text: resumePrompt})
+	err := m.sayPrompt(ctx, SayRequest{ID: row.ID, Text: resumePrompt}, store.PromptSenderEngine)
 	if err == nil {
 		m.wakeCron(row.ID)
 		m.wakeEvent()

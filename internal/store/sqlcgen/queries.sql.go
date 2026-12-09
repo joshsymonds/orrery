@@ -16358,7 +16358,7 @@ WHERE sessions.kind = 'engine' AND EXISTS (
       AND interrupts.seq > COALESCE((
           SELECT MAX(owners.seq) FROM events AS owners
           WHERE owners.session_id = sessions.id AND owners.kind = 'engine_prompt'
-            AND COALESCE(json_extract(owners.payload, '$.sender'), '') = 'owner'
+            AND COALESCE(json_extract(owners.payload, '$.sender'), '') IN ('owner', 'engine')
       ), 0)
 )
 ORDER BY sessions.id

@@ -39,3 +39,32 @@ func TestQuietRestartQuietSessionsListsOnlyUncleared(t *testing.T) {
 		t.Fatalf("QuietSessions = %q, want %q", got, want)
 	}
 }
+
+// TestQuietRestartEngineResumeClearsInterrupt seeds two interrupted sessions: one whose engine resume prompt is newer
+// than its interrupt, and one whose engine resume prompt is older than its interrupt. QuietSessions lists only the
+// second, since a prompt sent by the engine clears an interrupt as an owner's prompt does, but only when it comes after
+// the interrupt.
+func TestQuietRestartEngineResumeClearsInterrupt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openSyncStore(t)
+	ops := []EngineOp{
+		EngineAdd{ID: "resumed", Dir: "/a", State: "working"},
+		EngineInterrupt{ID: "resumed", Turning: true},
+		EnginePrompt{ID: "resumed", Text: "Resume working.", PromptID: "p1", Sender: PromptSenderEngine, WriteID: "w1"},
+		EngineAdd{ID: "resume-before", Dir: "/b", State: "working"},
+		EnginePrompt{ID: "resume-before", Text: "Resume working.", PromptID: "p2", Sender: PromptSenderEngine, WriteID: "w2"},
+		EngineInterrupt{ID: "resume-before", Turning: true},
+	}
+	if err := s.ApplyEngine(ctx, ops, engineNowAt()); err != nil {
+		t.Fatalf("ApplyEngine: %v", err)
+	}
+
+	got, err := s.QuietSessions(ctx)
+	if err != nil {
+		t.Fatalf("QuietSessions: %v", err)
+	}
+	if want := []string{"resume-before"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("QuietSessions = %q, want %q", got, want)
+	}
+}
