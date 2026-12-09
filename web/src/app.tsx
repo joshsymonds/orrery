@@ -40,7 +40,7 @@ import { type EpicCommands, EpicPage, type Landing, type SessionTarget, type Ste
 import { epicRowWords, type MarkDetail, markDetailOf, nodeMarkDetail } from "./epicrow";
 import { type EpicItem, type EpicsView, epicsView, noEpics, type StepItem } from "./epics";
 import { findMatches } from "./find";
-import { type Followed, follow } from "./follow";
+import { type Followed, follow, type Trouble } from "./follow";
 import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
 import {
   type Design,
@@ -478,9 +478,10 @@ export function App({
   // visited rows do, so a draft or a failed send survives the pin's close and its reopening on that row.
   const [pinned, setPinned] = useState<Row | null>(null);
   const [pinStream, setPinStream] = useState<Stream | null>(null);
-  // The reason serve gave for refusing a followed row's stream, by reader key. A refused stream is not asked for again
-  // until its row is followed afresh, so its reader says why in place of loading.
-  const [refusals, setRefusals] = useState<Map<string, string>>(() => new Map());
+  // What keeps a followed row's conversation from being current, by reader key: a refusal, which is not asked for again
+  // until its row is followed afresh, a failing stream follow is trying again, or an earlier page that failed. Its
+  // reader says why. A row followed afresh starts with none.
+  const [troubles, setTroubles] = useState<Map<string, Trouble>>(() => new Map());
   const [pinnedRows, setPinnedRows] = useState<Row[]>([]);
   const pinnedInputs = useRef(new Map<string, HTMLTextAreaElement>());
   // The find bars of the cursor's and the pinned column, each open on the row it was opened on. null is a shut bar.
@@ -583,6 +584,8 @@ export function App({
   const [talking, setTalking] = useState(false);
   // The worker session the page shows, held under the step it belongs to.
   const [sessionStream, setSessionStream] = useState<Stream | null>(null);
+  // What keeps the worker session's conversation from being current, with the session it belongs to.
+  const [sessionTrouble, setSessionTrouble] = useState<{ key: string; trouble: Trouble } | null>(null);
   // The running thing opened as a held card, and the thing a panel held last, which ] reopens.
   const [openedRunning, setOpenedRunning] = useState<OpenedRunning | null>(null);
   // Whether the Usage panel is open beside the middle conversation. Opening a running thing shuts it.
@@ -948,7 +951,7 @@ export function App({
     if (target === null) {
       return undefined;
     }
-    setRefusals((previous) => withoutKey(previous, readerKey));
+    setTroubles((previous) => withoutKey(previous, readerKey));
     const followed = follow(
       clients,
       target,
@@ -959,7 +962,7 @@ export function App({
           setSendingByRow((previous) => afterDelta(previous, readerKey));
         }
       },
-      { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(readerKey, reason)) },
+      { onTrouble: (trouble) => setTroubles((previous) => new Map(previous).set(readerKey, trouble)) },
     );
     cursorOlder.current = followed.older;
     return followed.stop;
@@ -971,8 +974,12 @@ export function App({
     if (shownSession === "") {
       return undefined;
     }
-    const followed = follow(clients, { kind: "session", id: shownSession, host: "" }, (conversation) =>
-      setSessionStream({ key: shownSession, conversation }),
+    setSessionTrouble(null);
+    const followed = follow(
+      clients,
+      { kind: "session", id: shownSession, host: "" },
+      (conversation) => setSessionStream({ key: shownSession, conversation }),
+      { onTrouble: (trouble) => setSessionTrouble({ key: shownSession, trouble }) },
     );
     sessionOlder.current = followed.older;
     return followed.stop;
@@ -1023,7 +1030,7 @@ export function App({
     if (pinned === null) {
       return undefined;
     }
-    setRefusals((previous) => withoutKey(previous, pinned.key));
+    setTroubles((previous) => withoutKey(previous, pinned.key));
     const followed = follow(
       clients,
       { kind: pinned.kind, id: pinned.id, host: pinned.host },
@@ -1034,7 +1041,7 @@ export function App({
           setSendingByRow((previous) => afterDelta(previous, pinned.key));
         }
       },
-      { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(pinned.key, reason)) },
+      { onTrouble: (trouble) => setTroubles((previous) => new Map(previous).set(pinned.key, trouble)) },
     );
     pinnedOlder.current = followed.older;
     return followed.stop;
@@ -3417,6 +3424,7 @@ export function App({
       return (
         <WorkerSessionPage
           conversation={sessionStream !== null && sessionStream.key === page.step ? sessionShown : null}
+          trouble={sessionTrouble !== null && sessionTrouble.key === page.step ? sessionTrouble.trouble : undefined}
           now={now}
           detail={detail}
           step={step}
@@ -3887,7 +3895,7 @@ export function App({
       sight={sight}
       row={readerRow}
       conversation={cursorConversation}
-      refused={refusals.get(readerKey) ?? ""}
+      trouble={troubles.get(readerKey)}
       rows={visited}
       interrupts={interrupts}
       pageStrip={stepPageStrip}
@@ -4136,7 +4144,7 @@ export function App({
             sight={sight}
             row={pinned}
             conversation={pinnedConversation}
-            refused={pinned === null ? "" : (refusals.get(pinned.key) ?? "")}
+            trouble={pinned === null ? undefined : troubles.get(pinned.key)}
             rows={pinnedRows}
             interrupts={interrupts}
             pageStrip={pageStrip}
