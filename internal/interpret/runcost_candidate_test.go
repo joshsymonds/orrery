@@ -28,7 +28,12 @@ func candidateSetup(t *testing.T, s *store.Store, path, repo, base, candidate st
 		t.Fatalf("NodeCheck %s: %v", runCostDoneID, err)
 	}
 	failed := store.NodeCheck{
-		ID: candidateFailedID, Epic: runEpic, Path: done.Path, Revision: candidate, Argv: runCostArgv(), Gate: runCostGate,
+		ID:       candidateFailedID,
+		Epic:     runEpic,
+		Path:     done.Path,
+		Revision: candidate,
+		Argv:     runCostArgv(),
+		Gate:     runCostGate,
 	}
 	checks := &fakeChecks{store: s}
 	if _, err = checks.Run(ctx, failed); err != nil {
@@ -44,15 +49,28 @@ func candidateSetup(t *testing.T, s *store.Store, path, repo, base, candidate st
 // duration, and ended ended seconds after the test clock's base. output names the check the run is the run of. It
 // returns the run's id.
 func candidateRecord(
-	t *testing.T, s *store.Store, repo, machine, output string, exit int, ended int64, duration time.Duration,
+	t *testing.T,
+	s *store.Store,
+	repo, machine, output string,
+	exit int,
+	ended int64,
+	duration time.Duration,
 ) int64 {
 	t.Helper()
 	end := runClock().Add(time.Duration(ended) * time.Second)
 	killed := false
 	id, err := s.RecordProcessRun(context.Background(), store.ProcessRun{
-		Kind: store.ProcessRunNodeCheck, Repository: repo, Epic: runEpic, Argv: runCostArgv(), Machine: machine,
-		Started: end.Add(-duration), Ended: end, RunUsec: duration.Microseconds(),
-		Exit: &exit, Killed: &killed, Output: output,
+		Kind:       store.ProcessRunNodeCheck,
+		Repository: repo,
+		Epic:       runEpic,
+		Argv:       runCostArgv(),
+		Machine:    machine,
+		Started:    end.Add(-duration),
+		Ended:      end,
+		RunUsec:    duration.Microseconds(),
+		Exit:       &exit,
+		Killed:     &killed,
+		Output:     output,
 	})
 	if err != nil {
 		t.Fatalf("RecordProcessRun of %s on %s: %v", output, machine, err)
@@ -69,10 +87,26 @@ func TestRunCostCandidatePassed(t *testing.T) {
 	s, path := openNodeStore(t)
 	repo, base, candidate := runCostRepo(t, "[run_cost]\ngate_floor = 5\n")
 	candidateSetup(t, s, path, repo, base, candidate)
-	failedRun := candidateRecord(t, s, repo, candidateFailedMachine, "node check "+candidateFailedID, 1, 100,
-		400*time.Second)
-	passedRun := candidateRecord(t, s, repo, candidatePassedMachine, "node check "+runCostDoneID, 0, 101,
-		30*time.Second)
+	failedRun := candidateRecord(
+		t,
+		s,
+		repo,
+		candidateFailedMachine,
+		"node check "+candidateFailedID,
+		1,
+		100,
+		400*time.Second,
+	)
+	passedRun := candidateRecord(
+		t,
+		s,
+		repo,
+		candidatePassedMachine,
+		"node check "+runCostDoneID,
+		0,
+		101,
+		30*time.Second,
+	)
 
 	runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
 	listed, err := runner.slowdownsAt(ctx, epicOf(t, s), candidate)
@@ -80,13 +114,21 @@ func TestRunCostCandidatePassed(t *testing.T) {
 		t.Fatalf("slowdownsAt: %v", err)
 	}
 	if len(listed) == 0 {
-		t.Fatalf("slowdowns = none, want the passing run %d on %s listed", passedRun, candidatePassedMachine)
+		t.Fatalf(
+			"slowdowns = none, want the passing run %d on %s listed",
+			passedRun,
+			candidatePassedMachine,
+		)
 	}
 	for _, entry := range listed {
 		t.Logf("listed %s on %s: run %d, %s s", entry.Gate, entry.Machine, entry.Candidate.Run,
 			costSeconds(entry.Candidate.Duration))
 		if entry.Candidate.Run == failedRun {
-			t.Errorf("slowdown %+v names the failed run %d, want only the passing run", entry, failedRun)
+			t.Errorf(
+				"slowdown %+v names the failed run %d, want only the passing run",
+				entry,
+				failedRun,
+			)
 		}
 		if entry.Candidate.Run != passedRun || entry.Machine != candidatePassedMachine {
 			t.Errorf("slowdown %+v names run %d on %s, want the passing run %d on %s",
@@ -100,14 +142,28 @@ func TestRunCostCandidatePassed(t *testing.T) {
 func TestCostBlockNamesCommandAndMachine(t *testing.T) {
 	t.Parallel()
 	gateRun := runcost.Slowdown{
-		Gate: runCostGate, Argv: []string{"make", "lint"}, Machine: candidateFailedMachine,
-		Candidate: runcost.Sample{Duration: 30 * time.Second}, Mean: 10 * time.Second, Deviation: 1500 * time.Millisecond,
-		Added: 20 * time.Second, Tasks: []int64{3},
+		Gate:    runCostGate,
+		Argv:    []string{"make", "lint"},
+		Machine: candidateFailedMachine,
+		Candidate: runcost.Sample{
+			Duration: 30 * time.Second,
+		},
+		Mean:      10 * time.Second,
+		Deviation: 1500 * time.Millisecond,
+		Added:     20 * time.Second,
+		Tasks:     []int64{3},
 	}
 	testRun := runcost.Slowdown{
-		Gate: runCostGate, Argv: []string{"just", "lint", "--fast"}, Machine: candidatePassedMachine,
-		Package: "p", Test: "TestSlow", Candidate: runcost.Sample{Duration: 18 * time.Second},
-		Mean: 10 * time.Second, Deviation: 1500 * time.Millisecond, Added: 8 * time.Second, Tasks: []int64{3},
+		Gate:      runCostGate,
+		Argv:      []string{"just", "lint", "--fast"},
+		Machine:   candidatePassedMachine,
+		Package:   "p",
+		Test:      "TestSlow",
+		Candidate: runcost.Sample{Duration: 18 * time.Second},
+		Mean:      10 * time.Second,
+		Deviation: 1500 * time.Millisecond,
+		Added:     8 * time.Second,
+		Tasks:     []int64{3},
 	}
 	slowdowns := []runcost.Slowdown{gateRun, testRun}
 	headers := []string{costBlock(1, 2, gateRun)[0], costBlock(2, 2, testRun)[0]}
