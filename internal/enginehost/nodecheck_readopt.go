@@ -8,6 +8,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -54,7 +55,7 @@ func (n *NodeChecks) readoptStart(ctx context.Context, check store.NodeCheck) er
 	if current.State != store.NodeRunning {
 		return nil
 	}
-	driveCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	driveCtx, cancel := context.WithCancelCause(startctx.Leave(context.WithoutCancel(ctx)))
 	n.cancels[check.ID] = cancel
 	n.ends[check.ID] = make(chan struct{})
 	n.drives.Go(func() {

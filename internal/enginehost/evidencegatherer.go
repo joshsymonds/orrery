@@ -17,6 +17,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -197,11 +198,14 @@ func (g *Gatherers) Resume(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("resume gatherers: %w", err)
 	}
+	// The loops a restart wakes wait for their hosts as they do outside the start, so they run on ctx left of
+	// the start mark (see startctx.Leave). The reads above stay on ctx.
+	loops := startctx.Leave(ctx)
 	for _, gatherer := range running {
-		g.Wake(ctx, gatherer.Epic)
+		g.Wake(loops, gatherer.Epic)
 	}
 	for _, epic := range waiting {
-		g.Wake(ctx, epic)
+		g.Wake(loops, epic)
 	}
 	return nil
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -249,7 +250,9 @@ func (w *Warden) Resume(ctx context.Context) error {
 		w.taken[step.ID] = true
 		state := w.hostLocked(host)
 		state.adopt = append(state.adopt, step.ID)
-		w.driveLocked(ctx, host, state)
+		// The drive waits for its host as it does outside the start, so it runs on ctx left of the start mark (see
+		// startctx.Leave).
+		w.driveLocked(startctx.Leave(ctx), host, state)
 	}
 	return nil
 }
