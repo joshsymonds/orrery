@@ -83,6 +83,7 @@ func (r *Runner) costReviewerStart(
 		Agents:    agents,
 		Prompt:    prompt,
 		Epic:      epic.ID,
+		Role:      "run-cost-reviewer",
 		Purpose:   fmt.Sprintf("Review %s as %s.", build.Slug(epic.ID), runcost.ReviewerName),
 	}, nil
 }
