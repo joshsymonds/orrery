@@ -322,7 +322,7 @@ func recordRetriedTriage(
 	if !found {
 		return notParkedRefusal(ctx, queries, epic, named)
 	}
-	if err = insertGateTriage(ctx, queries, epic, GateTriage{
+	if err := insertGateTriage(ctx, queries, epic, GateTriage{
 		Check: check.ID, Path: run.Path, Step: NodeWorkID(run.ID, run.Attempt, "triage "+work),
 		Verdict: triageChange,
 		Reason: fmt.Sprintf(
