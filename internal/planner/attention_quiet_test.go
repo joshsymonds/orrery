@@ -182,7 +182,7 @@ func TestQuietImplementerTellWorkflowNodeParkMoveStillRoutes(t *testing.T) {
 	// A workflow node's move that parks writes its reason as a tell that carries the park question, as an implementer's
 	// does, so it routes like one.
 	if err := s.ParkTask(
-		ctx, runnerEpicID, 1, build, build, store.ParkClassRefMove, nodeMoveText, claimedAt().Add(time.Second),
+		ctx, runnerEpicID, 1, build, build, store.ParkClassHandedOver, nodeMoveText, claimedAt().Add(time.Second),
 	); err != nil {
 		t.Fatalf("ParkTask: %v", err)
 	}
@@ -230,7 +230,14 @@ func TestQuietParkNeedTellWithItsTurnToldRoutesOneNotice(t *testing.T) {
 	settledRunner(t, s)
 	build := store.TaskBuild{}
 	if err := s.ParkTask(
-		ctx, runnerEpicID, 1, build, build, store.ParkClassRefMove, implementerMoveText, claimedAt().Add(time.Second),
+		ctx,
+		runnerEpicID,
+		1,
+		build,
+		build,
+		store.ParkClassHandedOver,
+		implementerMoveText,
+		claimedAt().Add(time.Second),
 	); err != nil {
 		t.Fatalf("ParkTask: %v", err)
 	}
