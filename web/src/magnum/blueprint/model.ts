@@ -33,13 +33,23 @@ export type RegionState =
   | { kind: "wontBuild"; why: string; check: string }
   | { kind: "unchecked"; why: string; check: string };
 
+// Arrival is the work arriving at a region: the part whose colour it takes, the stage it is at, and how far it has come, from 0
+// to 1. A region the batch fills takes its part's colour from the left while it is filling; a region a landing crosses has a
+// sheen moving across it. A region with no arrival is drawn in the state the moment gives it.
+export interface Arrival {
+  part: BlueprintPart;
+  stage: "filling" | "sheen";
+  progress: number;
+}
+
 // DrawnRegion is one region of a sheet as drawn at a moment: its key, its state, the region itself, and the numbers of the
-// parts that change it, in the order the record names them.
+// parts that change it, in the order the record names them. A region the work is arriving at also carries its arrival.
 export interface DrawnRegion {
   key: string;
   state: RegionState;
   region: Region;
   parts: number[];
+  arrival?: Arrival;
 }
 
 // PinStanding is how a pin stands at a moment. A judge rules only on what is built, so a ruling rests on the capture it was

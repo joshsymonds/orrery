@@ -164,6 +164,10 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // World draws a world sheet: each region's shape on a figure, an outline until a part makes it, with its name and a line on a
   // leader (round 11, INTERACTIONS 14.4). Round 6 draws no figure, and Sheet stands nearest, for a panel of a drawn thing.
   world: { replacement: "Sheet", epic: "F4" },
+  // Arriving draws a sheet of a contract's blueprints as its Field.Watch events move it on: a batch fills the regions it changed, and
+  // a landing crosses them with a sheen (round 11, INTERACTIONS 14.10). Round 6 draws a contract as a block in the transcript, and the
+  // contract block stands nearest, as it does for Regions.
+  arriving: { replacement: "ContractBlock", epic: "F3" },
 
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 

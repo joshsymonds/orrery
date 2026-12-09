@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 
 import type { Sheet } from "../../gen/orrery/v1/blueprint_pb";
-import { regionStyle, stateClass, stateParts, stateWords, tabsOf } from "./marks";
+import { arriveStyle, regionStyle, stateClass, stateParts, stateWords, styleWith, tabsOf } from "./marks";
 import type { DrawnRegion, RegionState } from "./model";
 
 // lines draws the six text kinds: a terminal screen, command output, a request and answer, config, a schema and a code
@@ -17,10 +17,11 @@ function line(drawn: DrawnRegion): JSX.Element {
       class={`bp-line ${stateClass(drawn.state)}`}
       data-key={drawn.key}
       data-state={drawn.state.kind}
+      data-arrive={drawn.arrival?.stage}
       data-parts={stateParts(drawn.state)
         .map((part) => part.number)
         .join(" ")}
-      style={regionStyle(drawn.state)}
+      style={styleWith(regionStyle(drawn.state), arriveStyle(drawn.arrival))}
     >
       <span class="bp-sign">{signOf(drawn.state)}</span>
       <code class="bp-text">{drawn.region.text}</code>

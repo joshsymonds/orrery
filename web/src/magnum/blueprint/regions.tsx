@@ -7,7 +7,8 @@ import { scaleFor } from "./model";
 import { regionsAt } from "./regionstate";
 
 // RegionsProps are what a sheet is drawn from at a moment: its record and sheet, the moment, the width of its room, its pins
-// and the title block's lines under it.
+// and the title block's lines under it. regions, when given, are the regions drawn instead of the moment's, each in the state
+// it is drawn in; without it the regions are the moment's own.
 export interface RegionsProps {
   record: BlueprintRecord;
   sheet: Sheet;
@@ -15,16 +16,17 @@ export interface RegionsProps {
   roomWidth: number;
   pins: DrawnPin[];
   title: TitleLine[];
+  regions?: DrawnRegion[];
 }
 
 // Regions is a sheet's drawing surface at a moment. The drawing of the sheet's kind is scaled to its room. The pins and the
 // title block's words are not: a pin keeps its size, and stands on its region's place at the scale the drawing has, and a pin
 // whose region has no place is listed under the drawing.
-export function Regions({ record, sheet, moment, roomWidth, pins, title }: RegionsProps): JSX.Element {
+export function Regions({ record, sheet, moment, roomWidth, pins, title, regions: given }: RegionsProps): JSX.Element {
   if (!Object.hasOwn(drawings, sheet.kind)) {
     throw new Error(`Regions: a ${sheet.kind} sheet has no drawing`);
   }
-  const regions = regionsAt(record, sheet.id, moment);
+  const regions = given ?? regionsAt(record, sheet.id, moment);
   const scale = scaleFor(sheet, roomWidth);
   const draw = drawings[sheet.kind as SheetKind];
   const placed = pins.filter((pin) => placeOf(regions, pin) !== undefined);

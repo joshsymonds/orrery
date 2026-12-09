@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 
 import type { Sheet } from "../../gen/orrery/v1/blueprint_pb";
-import { regionStyle, stateClass, stateParts, stateWords, tabsOf } from "./marks";
+import { arriveStyle, regionStyle, stateClass, stateParts, stateWords, styleWith, tabsOf } from "./marks";
 import type { DrawnRegion } from "./model";
 
 // boxes draws a web page or a phone screen: each region as a box at its place, with the page's own words, in the look its
@@ -30,10 +30,11 @@ function box(drawn: DrawnRegion): JSX.Element {
       class={`bp-region ${stateClass(drawn.state)}`}
       data-key={drawn.key}
       data-state={drawn.state.kind}
+      data-arrive={drawn.arrival?.stage}
       data-parts={stateParts(drawn.state)
         .map((part) => part.number)
         .join(" ")}
-      style={style}
+      style={styleWith(style, arriveStyle(drawn.arrival))}
     >
       <div class="bp-in">{drawn.region.words}</div>
       {stateWords(drawn.state)}
