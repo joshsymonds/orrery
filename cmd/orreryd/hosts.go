@@ -39,6 +39,15 @@ func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
 	getenv func(string) string,
 ) (*fleetctl.Keeper, error) {
+	return newHostKeeperOn(ctx, st, hub, now, time.After, logger, getenv)
+}
+
+// newHostKeeperOn is newHostKeeper with the timer of each host's offline deadline set to after, the clock orreryd reads its
+// intervals from (see attachHostKeeper). A nil after is time.After.
+func newHostKeeperOn(
+	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, after func(time.Duration) <-chan time.Time,
+	logger *slog.Logger, getenv func(string) string,
+) (*fleetctl.Keeper, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
 		return nil, err
@@ -52,6 +61,7 @@ func newHostKeeper(
 		Store: st,
 		Hosts: names,
 		Now:   now,
+		After: after,
 		Transitions: func(host string, event node.PaneEvent) {
 			hub.observeRemote(ctx, host, event)
 		},
@@ -84,7 +94,13 @@ func newHostKeeper(
 func attachHostKeeper(
 	ctx context.Context, opts options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
 ) error {
-	keeper, err := newHostKeeper(ctx, st, hub, time.Now, logger, getenv)
+	// The Keeper's offline deadlines are timers on the clock orreryd reads its intervals from, which is the wall clock unless
+	// ORRERY_CLOCK names a driven clock (see opts.intervals).
+	after := time.After
+	if opts.intervals != nil {
+		after = opts.intervals.After
+	}
+	keeper, err := newHostKeeperOn(ctx, st, hub, time.Now, after, logger, getenv)
 	if err != nil {
 		return err
 	}
