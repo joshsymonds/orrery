@@ -136,6 +136,7 @@ func newStartSpawnRig(t *testing.T) *startSpawnRig {
 
 // endTake ends the Take of the remote host, if one was opened, and checks that it ended without error.
 func (rig *startSpawnRig) endTake(t *testing.T) {
+	t.Helper()
 	rig.stopTake()
 	if rig.taken != nil {
 		if err := <-rig.taken; err != nil {
