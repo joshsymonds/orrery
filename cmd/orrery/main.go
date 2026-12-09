@@ -735,31 +735,32 @@ func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, s
 	return nil
 }
 
-// runEpic runs `orrery epic`. It calls the epic tools on the session socket beside the daemon socket, as runMCP does,
-// so the command opens no listener and no store.
+// runEpic runs `orrery epic`. It calls the epic tools of newToolTable on the session socket beside the daemon socket,
+// as runMCP does, and reads the Epics client directly for lineage, so the command opens no listener and no store.
 func runEpic(ctx context.Context, opts globals, args []string, stdin io.Reader, stdout, stderr io.Writer,
 	getenv func(string) string) error {
 	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
 	if err != nil {
 		return fmt.Errorf("epic: %w", err)
 	}
+	table, err := newToolTable(opts, getenv)
+	if err != nil {
+		return fmt.Errorf("epic: %w", err)
+	}
 	sessionSocket := protocol.SessionSocketPath(socket)
 	epics := enginev1connect.NewEpicsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	return epicCommand(ctx, epics, args, stdin, stdout, stderr)
+	return epicCommand(ctx, table, epics, args, stdin, stdout, stderr)
 }
 
-// runContract runs `orrery contract`. It calls the contract tools on the session socket beside the daemon socket, as
-// runEpic does, so the command opens no listener and no store.
+// runContract runs `orrery contract`. It calls the contract tools of newToolTable on the session socket beside the
+// daemon socket, as runEpic does, so the command opens no listener and no store.
 func runContract(ctx context.Context, opts globals, args []string, stdout io.Writer, getenv func(string) string) error {
-	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
+	table, err := newToolTable(opts, getenv)
 	if err != nil {
 		return fmt.Errorf("contract: %w", err)
 	}
-	sessionSocket := protocol.SessionSocketPath(socket)
-	contracts := enginev1connect.NewContractsClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
-		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	return contractCommand(ctx, contracts, args, stdout)
+	return contractCommand(ctx, table, args, stdout)
 }
 
 // runServe runs `orrery serve`. It serves the HTTP API for the tmux server named by opts on the loopback address

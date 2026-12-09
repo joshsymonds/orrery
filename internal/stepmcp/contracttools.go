@@ -2,7 +2,6 @@ package stepmcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"connectrpc.com/connect"
@@ -164,27 +163,6 @@ func contractTools(contracts enginev1connect.ContractsClient) ([]Tool, error) {
 			Handler:     contractListHandler(contracts),
 		},
 	}, nil
-}
-
-// CallContractTool runs the contract tool named name with args, as the MCP server runs it, and returns its result. A name
-// that is not a contract tool is an error.
-func CallContractTool(
-	ctx context.Context, contracts enginev1connect.ContractsClient, name string, args json.RawMessage,
-) (ToolResult, error) {
-	tools, err := contractTools(contracts)
-	if err != nil {
-		return ToolResult{}, err
-	}
-	for _, tool := range tools {
-		if tool.Name == name {
-			result, callErr := tool.Handler(ctx, Call{Arguments: args})
-			if callErr != nil {
-				return ToolResult{}, fmt.Errorf("run %s: %w", name, callErr)
-			}
-			return result, nil
-		}
-	}
-	return ToolResult{}, fmt.Errorf("unknown contract tool %q", name)
 }
 
 func contractProposeHandler(contracts enginev1connect.ContractsClient) ToolHandler {

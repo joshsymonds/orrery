@@ -332,27 +332,6 @@ func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 	}
 }
 
-// CallEpicTool runs the epic tool named name with args, as the MCP server runs it, and returns its result. A name that
-// is not an epic tool is an error.
-func CallEpicTool(
-	ctx context.Context, epics enginev1connect.EpicsClient, name string, args json.RawMessage,
-) (ToolResult, error) {
-	tools, err := epicTools(epics)
-	if err != nil {
-		return ToolResult{}, err
-	}
-	for _, tool := range tools {
-		if tool.Name == name {
-			result, callErr := tool.Handler(ctx, Call{Arguments: args})
-			if callErr != nil {
-				return ToolResult{}, fmt.Errorf("run %s: %w", name, callErr)
-			}
-			return result, nil
-		}
-	}
-	return ToolResult{}, fmt.Errorf("unknown epic tool %q", name)
-}
-
 // decodeProto decodes a tool's arguments into msg with protojson, refusing unknown keys.
 func decodeProto(raw json.RawMessage, msg proto.Message) error {
 	if err := protojson.Unmarshal(raw, msg); err != nil {

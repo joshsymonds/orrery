@@ -3,6 +3,7 @@ package stepmcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"testing"
 
@@ -12,8 +13,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 )
 
-// callToolSteps is the Steps service of the CallStepTool test. It records each ReadStepCheck request and answers one
-// failed gate check with a slice of three lines.
+// callToolSteps is the Steps service of the Table.Call test of step_check. It records each ReadStepCheck request and
+// answers one failed gate check with a slice of three lines.
 type callToolSteps struct {
 	enginev1connect.StepsClient
 
@@ -34,15 +35,15 @@ func (s *callToolSteps) ReadStepCheck(
 	}), nil
 }
 
-// TestCallStepToolRunsStepCheck checks that CallStepTool runs step_check as the MCP server does, sending its arguments
-// to ReadStepCheck and returning the tool's text, and refuses a name no step tool has.
+// TestCallStepToolRunsStepCheck checks that Table.Call runs step_check as the MCP server does, sending its arguments
+// to ReadStepCheck and returning the tool's text, and refuses a name no tool has.
 func TestCallStepToolRunsStepCheck(t *testing.T) {
 	t.Parallel()
 	steps := &callToolSteps{}
-	result, err := CallStepTool(t.Context(), steps, newTestClock(), "step_check",
+	result, err := newTableForTest(t, steps).Call(t.Context(), "step_check",
 		json.RawMessage(`{"id":"s1","check":"gate","match":"FAIL","lines":3}`))
 	if err != nil {
-		t.Fatalf("CallStepTool step_check: %v", err)
+		t.Fatalf("Table.Call step_check: %v", err)
 	}
 	if result.IsError || len(result.Content) != 1 {
 		t.Fatalf("step_check result = %+v, want one text block and no error", result)
@@ -57,7 +58,8 @@ func TestCallStepToolRunsStepCheck(t *testing.T) {
 		t.Errorf("ReadStepCheck requests = %v, want one for check gate of s1 matching FAIL, 3 lines", steps.reads)
 	}
 
-	if _, err := CallStepTool(t.Context(), steps, newTestClock(), "epic_get", json.RawMessage(`{}`)); err == nil {
-		t.Error("CallStepTool of an epic tool succeeded, want an unknown step tool error")
+	_, err = newTableForTest(t, steps).Call(t.Context(), "no_such_tool", json.RawMessage(`{}`))
+	if !errors.Is(err, ErrUnknownTool) {
+		t.Errorf("Table.Call of no_such_tool error = %v, want ErrUnknownTool", err)
 	}
 }

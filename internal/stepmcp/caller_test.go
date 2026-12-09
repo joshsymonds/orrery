@@ -95,14 +95,14 @@ func TestCallerInterceptorStampsEpicCallsWithTheirSession(t *testing.T) {
 				srv.Client(), srv.URL, connect.WithInterceptors(CallerInterceptor(envOf(tc.env))),
 			)
 
-			result, err := CallEpicTool(
-				context.Background(), client, "epic_get", json.RawMessage(`{"id":"`+testEpicID+`"}`),
+			result, err := epicTableForTest(t, client).Call(
+				context.Background(), "epic_get", json.RawMessage(`{"id":"`+testEpicID+`"}`),
 			)
 			if err != nil {
-				t.Fatalf("CallEpicTool(epic_get) returned error: %v", err)
+				t.Fatalf("Table.Call(epic_get) returned error: %v", err)
 			}
 			if result.IsError {
-				t.Fatalf("CallEpicTool(epic_get) = %+v, want a result without error", result)
+				t.Fatalf("Table.Call(epic_get) = %+v, want a result without error", result)
 			}
 			header := svc.recordedHeader()
 			if header == nil {

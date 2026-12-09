@@ -8,7 +8,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
 // TestContractCLIAcceptNamesWhatIsOpen checks that each id after the words of `orrery contract accept` reaches
@@ -51,12 +50,12 @@ func TestContractCLIAcceptNamesWhatIsOpen(t *testing.T) {
 			}
 
 			mcpFake := &recordingContracts{}
-			result, err := stepmcp.CallContractTool(t.Context(), mcpFake, "contract_accept", json.RawMessage(raw))
+			result, err := contractToolTable(t, mcpFake).Call(t.Context(), "contract_accept", json.RawMessage(raw))
 			if err != nil {
-				t.Fatalf("CallContractTool(contract_accept) = %v, want nil", err)
+				t.Fatalf("Table.Call(contract_accept) = %v, want nil", err)
 			}
 			if result.IsError {
-				t.Fatalf("CallContractTool(contract_accept) returned an error result: %v", result.Content)
+				t.Fatalf("Table.Call(contract_accept) returned an error result: %v", result.Content)
 			}
 
 			got, want := cliFake.recorded(), mcpFake.recorded()
