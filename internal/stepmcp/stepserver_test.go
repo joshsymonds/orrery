@@ -16,22 +16,24 @@ import (
 // Director's description and input schema.
 const stepToolsListFixture = "testdata/step_tools_list.json"
 
-// stepToolNames are the fourteen tools a step session is served, in name order.
-var stepToolNames = []string{
-	"epic_get",
-	"evidence_attach",
-	"evidence_capture",
-	"evidence_captures",
-	"evidence_get",
-	"evidence_leave",
-	"evidence_list",
-	"step_check",
-	"step_list",
-	"step_result",
-	"step_resume",
-	"step_start",
-	"step_status",
-	"step_stop",
+// stepToolNames returns the fourteen tools a step session is served, in name order.
+func stepToolNames() []string {
+	return []string{
+		"epic_get",
+		"evidence_attach",
+		"evidence_capture",
+		"evidence_captures",
+		"evidence_get",
+		"evidence_leave",
+		"evidence_list",
+		"step_check",
+		"step_list",
+		"step_result",
+		"step_resume",
+		"step_start",
+		"step_status",
+		"step_stop",
+	}
 }
 
 // stepServerTable returns the table of the tools, built with no clients, so that its tools serve their descriptions and
@@ -86,13 +88,13 @@ func TestStepMCPServerToolsListEqualsTheFixture(t *testing.T) {
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		t.Fatalf("decode fixture: %v", err)
 	}
-	if got := sortedToolNames(fixture); !slices.Equal(got, stepToolNames) {
-		t.Fatalf("fixture names = %v, want %v", got, stepToolNames)
+	if got := sortedToolNames(fixture); !slices.Equal(got, stepToolNames()) {
+		t.Fatalf("fixture names = %v, want %v", got, stepToolNames())
 	}
 
 	served := listTools(t, stepServerTable(t).StepServer())
-	if got := sortedToolNames(served); !slices.Equal(got, stepToolNames) {
-		t.Fatalf("tools/list names = %v, want %v", got, stepToolNames)
+	if got := sortedToolNames(served); !slices.Equal(got, stepToolNames()) {
+		t.Fatalf("tools/list names = %v, want %v", got, stepToolNames())
 	}
 	byName := make(map[string]listedTool, len(served))
 	for _, tool := range served {
