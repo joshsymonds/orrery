@@ -17,8 +17,11 @@ import (
 
 // TestServePaneSendsReadsTheStore checks that the Fleet service serve runs answers PaneSends from the store serve opens:
 // a send recorded in the store at store.Path comes back to a host that asks for its pane over the session socket. Both
-// ends of the echo marking are faked elsewhere, so this is the test of serve's own wiring of the sends reader.
+// ends of the echo marking are faked elsewhere, so this is the test of serve's own wiring of the sends reader. The
+// session socket names its caller the controller's own host, whatever Orrery-Host the call sends, so the controller is
+// given the name of the host the send is recorded under.
 func TestServePaneSendsReadsTheStore(t *testing.T) {
+	const sendsHost = "synthetic-controller"
 	t.Parallel()
 	getenv := cutoverEnv(t, t.TempDir())
 	path, err := store.Path(getenv)
@@ -27,10 +30,10 @@ func TestServePaneSendsReadsTheStore(t *testing.T) {
 	}
 	sentAt := time.Unix(1_796_000_000, 0)
 	seeded := openPaneStore(t, path)
-	if err := seeded.RecordPaneSend(t.Context(), "vermissian", "%4", "hello", "orrery web", sentAt); err != nil {
+	if err := seeded.RecordPaneSend(t.Context(), sendsHost, "%4", "hello", "orrery web", sentAt); err != nil {
 		t.Fatalf("RecordPaneSend: %v", err)
 	}
-	socket := cutoverServeEnv(t, getenv)
+	socket := cutoverServeEnv(t, getenv, sendsHost)
 
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -43,7 +46,6 @@ func TestServePaneSendsReadsTheStore(t *testing.T) {
 	req := connect.NewRequest(&fleetv1.PaneSendsRequest{
 		Pane: "%4", From: sentAt.Unix() - 1, To: sentAt.Unix() + 1,
 	})
-	req.Header().Set(protocol.HeaderHost, "vermissian")
 	resp, err := client.PaneSends(t.Context(), req)
 	if err != nil {
 		t.Fatalf("PaneSends: %v", err)
