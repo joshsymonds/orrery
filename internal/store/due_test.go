@@ -415,54 +415,64 @@ func TestRearmProbeDueResumeKeepsALimitedStepsRowOpen(t *testing.T) {
 // error.
 func TestRearmProbeDueResumeChangesNothingElse(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	cases := []struct {
-		name  string
-		setup func(t *testing.T, s *Store) string
-	}{
-		{name: "an ended step", setup: func(t *testing.T, s *Store) string {
-			applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
-			// StepEnd closes the row, so the end is written alone, as a step that ends while its row stays open.
-			if _, err := s.db.ExecContext(ctx, `UPDATE steps SET end_value = 'done' WHERE id = 's1'`); err != nil {
-				t.Fatalf("end step s1: %v", err)
-			}
-			return dueIDs(t, s)[0]
-		}},
-		{name: "a step no longer limited", setup: func(t *testing.T, s *Store) string {
-			applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
-			applyDue(t, s, StepLoop{ID: "s1", Stage: StepStageTurn})
-			return dueIDs(t, s)[0]
-		}},
-		{name: "a reset row", setup: func(t *testing.T, s *Store) string {
-			applyDue(t, s, StepLoop{
-				ID: "s1", Limited: true, Stage: StepStageLimited, LimitKind: "usage", LimitResets: time.Unix(dueResetA, 0),
-			})
-			return dueIDs(t, s)[0]
-		}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+	for _, kind := range []string{"ended", "not limited", "reset"} {
+		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
-			s := openDueStore(t)
-			id := c.setup(t, s)
-			before, err := s.fixtureQueries().GetDueResume(ctx, id)
-			if err != nil {
-				t.Fatalf("GetDueResume %s: %v", id, err)
-			}
-			rearmed, err := s.RearmProbeDueResume(ctx, id, engineNowAt().Add(time.Minute))
-			if err != nil || rearmed {
-				t.Fatalf("RearmProbeDueResume = %v, %v; want false, nil", rearmed, err)
-			}
-			after, err := s.fixtureQueries().GetDueResume(ctx, id)
-			if err != nil || !reflect.DeepEqual(before, after) {
-				t.Errorf("due row after the call = %+v, %v; want it as it was, %+v", after, err, before)
-			}
+			checkRearmLeavesRow(t, kind)
 		})
 	}
 
 	s := openDueStore(t)
-	rearmed, err := s.RearmProbeDueResume(ctx, "no-such-due-row", engineNowAt())
+	rearmed, err := s.RearmProbeDueResume(context.Background(), "no-such-due-row", engineNowAt())
 	if err != nil || rearmed {
 		t.Fatalf("RearmProbeDueResume of no row = %v, %v; want false, nil", rearmed, err)
 	}
+}
+
+// checkRearmLeavesRow leaves the row of kind open in a store, calls RearmProbeDueResume on it, and checks that the call
+// reports false and changes nothing in the row. The kinds are "ended", a step that has ended while its row stays open,
+// "not limited", a step that is no longer limited, and "reset", a row of a known reset rather than a probe.
+func checkRearmLeavesRow(t *testing.T, kind string) {
+	t.Helper()
+	ctx := context.Background()
+	s := openDueStore(t)
+	id := rearmCaseRow(t, s, kind)
+	before, err := s.fixtureQueries().GetDueResume(ctx, id)
+	if err != nil {
+		t.Fatalf("GetDueResume %s: %v", id, err)
+	}
+	rearmed, err := s.RearmProbeDueResume(ctx, id, engineNowAt().Add(time.Minute))
+	if err != nil || rearmed {
+		t.Fatalf("RearmProbeDueResume = %v, %v; want false, nil", rearmed, err)
+	}
+	after, err := s.fixtureQueries().GetDueResume(ctx, id)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Errorf("due row after the call = %+v, %v; want it as it was, %+v", after, err, before)
+	}
+}
+
+// rearmCaseRow leaves the row of the kind checkRearmLeavesRow names open in s, and returns its id.
+func rearmCaseRow(t *testing.T, s *Store, kind string) string {
+	t.Helper()
+	switch kind {
+	case "ended":
+		applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
+		// StepEnd closes the row, so the end is written alone, as a step that ends while its row stays open.
+		if _, err := s.db.ExecContext(
+			context.Background(), `UPDATE steps SET end_value = 'done' WHERE id = 's1'`,
+		); err != nil {
+			t.Fatalf("end step s1: %v", err)
+		}
+	case "not limited":
+		applyDue(t, s, StepLoop{ID: "s1", Limited: true, Stage: StepStageLimited})
+		applyDue(t, s, StepLoop{ID: "s1", Stage: StepStageTurn})
+	case "reset":
+		applyDue(t, s, StepLoop{
+			ID: "s1", Limited: true, Stage: StepStageLimited, LimitKind: "usage",
+			LimitResets: time.Unix(dueResetA, 0),
+		})
+	default:
+		t.Fatalf("unknown rearm case %q", kind)
+	}
+	return dueIDs(t, s)[0]
 }
