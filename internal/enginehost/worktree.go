@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -143,47 +144,142 @@ func removeStepWorktree(ctx context.Context, host hostexec.Host, repoDir, path s
 	return fmt.Errorf("remove step worktree %s: %w", path, err)
 }
 
-// clearUnlaunchedWorktree clears path on host, the worktree orrery names for one run, check or step start under its own
-// worktrees directory, before that run is started again. A registered worktree, or nothing at path, is cleared as
-// removeStepWorktree clears it. A start stopped inside git worktree add can leave a directory git does not list and
-// that holds no .git entry, part of a checkout no git command can remove; only that start wrote it, so it is removed
-// whole. Any other directory git does not list is refused, as removeStepWorktree refuses it.
-func clearUnlaunchedWorktree(ctx context.Context, host hostexec.Host, repoDir, path string) error {
-	err := removeStepWorktree(ctx, host, repoDir, path)
-	if err == nil {
-		return nil
+// WorktreeLeftover is what InspectWorktreePath finds at a path orrery names for a worktree under an id.
+type WorktreeLeftover string
+
+const (
+	// WorktreeLeftoverNone is nothing at the path and no registration of it.
+	WorktreeLeftoverNone WorktreeLeftover = "none"
+	// WorktreeLeftoverSound is a directory the repository lists as a worktree.
+	WorktreeLeftoverSound WorktreeLeftover = "sound"
+	// WorktreeLeftoverGone is a registration the repository lists whose directory is absent.
+	WorktreeLeftoverGone WorktreeLeftover = "gone"
+	// WorktreeLeftoverHalfMade is a real directory with no .git entry that the repository does not list, which a git
+	// worktree add stopped part way leaves.
+	WorktreeLeftoverHalfMade WorktreeLeftover = "half-made"
+	// WorktreeLeftoverForeign is what orrery did not make: a symbolic link, a non-directory, or a directory whose .git
+	// entry the repository does not list.
+	WorktreeLeftoverForeign WorktreeLeftover = "foreign"
+)
+
+// ForeignWorktreeError is the refusal to clear a path that holds something orrery did not make. Its message names the
+// path and what is there.
+type ForeignWorktreeError struct {
+	// Path is the path that was refused.
+	Path string
+	// What describes what is at Path.
+	What string
+}
+
+// Error names the path and what is there, and says the path is left untouched.
+func (e *ForeignWorktreeError) Error() string {
+	return fmt.Sprintf("refuse to clear %s: it holds %s, which orrery did not make, so it is left as it is",
+		e.Path, e.What)
+}
+
+// InspectWorktreePath reports what is at path on host, a path orrery names for a worktree under an id, against the
+// worktrees the repository containing repoDir lists. A symbolic link is judged by Lstat alone and is never passed to
+// git, since git may resolve it to the worktree it points at. A foreign path is reported as WorktreeLeftoverForeign
+// with a *ForeignWorktreeError naming it, which is the refusal to clear it.
+func InspectWorktreePath(ctx context.Context, host hostexec.Host, repoDir, path string) (WorktreeLeftover, error) {
+	info, err := host.Lstat(ctx, path)
+	present := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("inspect %s: %w", path, err)
 	}
-	half, checkErr := halfMadeWorktree(ctx, host, path)
-	if checkErr != nil {
-		return errors.Join(err, checkErr)
+	if present && info.Mode()&fs.ModeSymlink != 0 {
+		return WorktreeLeftoverForeign, &ForeignWorktreeError{Path: path, What: "a symbolic link"}
 	}
-	if !half {
+	if present && !info.IsDir() {
+		return WorktreeLeftoverForeign, &ForeignWorktreeError{Path: path, What: "a file that is not a directory"}
+	}
+	listed, err := worktreeListing(ctx, host, repoDir)
+	if err != nil {
+		return "", err
+	}
+	registered, err := isListed(ctx, host, path, listed)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case present && registered:
+		return WorktreeLeftoverSound, nil
+	case registered:
+		return WorktreeLeftoverGone, nil
+	case !present:
+		return WorktreeLeftoverNone, nil
+	}
+	gitEntry := filepath.Join(path, ".git")
+	_, err = host.Lstat(ctx, gitEntry)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return WorktreeLeftoverHalfMade, nil
+	case err != nil:
+		return "", fmt.Errorf("inspect %s: %w", gitEntry, err)
+	}
+	return WorktreeLeftoverForeign, &ForeignWorktreeError{
+		Path: path,
+		What: "a directory whose .git entry this repository does not list",
+	}
+}
+
+// worktreeListing returns the path of each worktree the repository containing repoDir on host lists, as git lists them.
+func worktreeListing(ctx context.Context, host hostexec.Host, repoDir string) ([]string, error) {
+	out, err := stepGit(ctx, host, repoDir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, fmt.Errorf("list worktrees of %s: %w", repoDir, err)
+	}
+	var listed []string
+	for line := range strings.Lines(out) {
+		if p, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "worktree "); ok {
+			listed = append(listed, p)
+		}
+	}
+	return listed, nil
+}
+
+// isListed reports whether one of listed is path. git lists a worktree by its resolved path, so path is also matched
+// with the symbolic links of its parent resolved. A parent that does not exist has none to resolve.
+func isListed(ctx context.Context, host hostexec.Host, path string, listed []string) (bool, error) {
+	names := []string{filepath.Clean(path)}
+	parent, err := host.EvalSymlinks(ctx, filepath.Dir(path))
+	switch {
+	case err == nil:
+		names = append(names, filepath.Join(parent, filepath.Base(path)))
+	case !errors.Is(err, fs.ErrNotExist):
+		return false, fmt.Errorf("resolve %s: %w", filepath.Dir(path), err)
+	}
+	return slices.ContainsFunc(listed, func(p string) bool { return slices.Contains(names, p) }), nil
+}
+
+// ClearWorktreeLeftover clears path on host, a path orrery names for a worktree under an id, so that the worktree can
+// be added there again. A sound leftover and a gone registration are removed from the repository with git worktree
+// remove --force, and a half-made directory is removed whole. Nothing at path is left as it is. A foreign path is
+// refused with the *ForeignWorktreeError that InspectWorktreePath returns, and neither it nor what a symbolic link
+// points to is touched.
+func ClearWorktreeLeftover(ctx context.Context, host hostexec.Host, repoDir, path string) error {
+	leftover, err := InspectWorktreePath(ctx, host, repoDir, path)
+	if err != nil {
 		return err
 	}
-	if rmErr := host.RemoveAll(ctx, path); rmErr != nil {
-		return fmt.Errorf("remove half-made worktree %s: %w", path, rmErr)
+	switch leftover {
+	case WorktreeLeftoverSound, WorktreeLeftoverGone:
+		if _, err = stepGit(ctx, host, repoDir, "worktree", "remove", "--force", path); err != nil {
+			return fmt.Errorf("remove worktree %s: %w", path, err)
+		}
+	case WorktreeLeftoverHalfMade:
+		if err = host.RemoveAll(ctx, path); err != nil {
+			return fmt.Errorf("remove half-made worktree %s: %w", path, err)
+		}
 	}
 	return nil
 }
 
-// halfMadeWorktree reports whether path on host is a directory, not a symbolic link, with no .git entry: what a git
-// worktree add stopped part way through its checkout leaves.
-func halfMadeWorktree(ctx context.Context, host hostexec.Host, path string) (bool, error) {
-	info, err := host.Lstat(ctx, path)
-	if err != nil {
-		return false, fmt.Errorf("inspect %s: %w", path, err)
-	}
-	if !info.IsDir() {
-		return false, nil
-	}
-	_, err = host.Lstat(ctx, filepath.Join(path, ".git"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("inspect %s: %w", filepath.Join(path, ".git"), err)
-	}
-	return false, nil
+// clearUnlaunchedWorktree clears path on host, the worktree orrery names for one run, check or step start under its own
+// worktrees directory, before that run is started again. It is ClearWorktreeLeftover, so a path orrery did not make is
+// refused and left as it is.
+func clearUnlaunchedWorktree(ctx context.Context, host hostexec.Host, repoDir, path string) error {
+	return ClearWorktreeLeftover(ctx, host, repoDir, path)
 }
 
 // stepPathAbsent reports whether nothing is at path on host, not even a symbolic link. It asks the host to Lstat path,
