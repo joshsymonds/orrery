@@ -514,11 +514,6 @@ func (p *hwlProcesses) record(ask string) {
 	p.asks = append(p.asks, ask)
 }
 
-// askedAbout reports whether the host was asked about ask.
-func (p *hwlProcesses) askedAbout(ask string) bool {
-	return slices.Contains(p.snapshot(), ask)
-}
-
 // snapshot returns a copy of each ask, in order.
 func (p *hwlProcesses) snapshot() []string {
 	p.mu.Lock()
@@ -571,8 +566,9 @@ func hwlGrantRow(id string, client int, holderDir, member string) store.GrantRow
 	}
 }
 
-// hwlGrants checks the grants a broker restores from its store by their client and holder on hwlHost. A grant whose client or
-// holder lives on the host is kept; a grant that neither keeps alive ends in the store.
+// hwlGrants checks that restoring the grants a broker stores makes no ask of their host hwlHost. Each stored grant of the host
+// stays in the store, and its exit watch asks the host once it polls, so a grant that neither client nor holder keeps alive
+// is ended then, not by Restore.
 func hwlGrants(t *testing.T) {
 	t.Helper()
 	rig := newHWLRig(t)
@@ -607,7 +603,18 @@ func hwlGrants(t *testing.T) {
 	if err := broker.Restore(ctx); err != nil {
 		t.Fatalf("Restore of the stored grants: %v", err)
 	}
-	rig.hwlRoundTrips(t, before, "the grants' process and holder checks")
+	if after := rig.fleet.RoundTrips(t, hwlHost); after != before {
+		t.Fatalf(
+			"Restore made %d round trips to host %s, want none: its inbox saw %d calls before and %d after",
+			after-before,
+			hwlHost,
+			before,
+			after,
+		)
+	}
+	if asks := procs.snapshot(); len(asks) != 0 {
+		t.Fatalf("Restore asked host %s %v, want no ask", hwlHost, asks)
+	}
 	rows, err := rig.store.Grants(ctx)
 	if err != nil {
 		t.Fatalf("read the stored grants: %v", err)
@@ -616,19 +623,12 @@ func hwlGrants(t *testing.T) {
 	for _, row := range rows {
 		kept = append(kept, row.ID)
 	}
-	if want := []string{"held", "kept"}; !sameSet(kept, want) {
+	if want := []string{"ended", "held", "kept"}; !sameSet(kept, want) {
 		t.Fatalf(
-			"grants after Restore = %v, want %v: the one whose client lives and the one whose holder lives",
+			"grants after Restore = %v, want %v: none ends until its host's exit watch reports it gone",
 			kept,
 			want,
 		)
-	}
-	if !procs.askedAbout(fmt.Sprintf("process %d", live)) {
-		t.Fatalf("the broker did not ask %s whether client process %d lives: asks %v",
-			hwlHost, live, procs.snapshot())
-	}
-	if !procs.askedAbout("holder " + heldDir) {
-		t.Fatalf("the broker did not ask %s whether holder %s lives: asks %v", hwlHost, heldDir, procs.snapshot())
 	}
 	rig.hwlDialed(t)
 }
