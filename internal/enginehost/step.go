@@ -34,7 +34,9 @@ var ErrBadGate = errors.New("step gate is refused")
 
 // ErrNoCaller reports a step start whose caller resolves to no orrery session, or a call that carries no caller header,
 // so the step's end would have nowhere to go.
-var ErrNoCaller = errors.New("step caller resolves to no orrery session, so the step's end would have nowhere to go")
+var ErrNoCaller = errors.New(
+	"a step is started from an Orrery session, a pane or a headless session, where the step's end can return; " +
+		"the step's end would have nowhere to go")
 
 // ErrBadStepID reports a StepStart whose ID is not exactly 32 lowercase hex digits.
 var ErrBadStepID = errors.New("step id must be 32 lowercase hex digits")

@@ -1,9 +1,9 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
-// and the dispatch of each subcommand. It handles serve, node, desk, mcp, epic, contract, run, gate, evidence, hold,
-// step, holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on
-// the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and send
-// run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's, not
-// the owner's: it runs internal/releasestep, which carries out a release step of a kind under a holder.
+// and the dispatch of each subcommand. It handles serve, node, desk, mcp, tool, epic, contract, run, gate, evidence,
+// hold, step, holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
+// act on the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and
+// send run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's,
+// not the owner's: it runs internal/releasestep, which carries out a release step of a kind under a holder.
 package main
 
 import (
@@ -116,6 +116,9 @@ subcommands:
   tmux-conf [--binary PATH]                     print the orrery tmux plugin for PATH, or for this binary
   help [--html]                                 print the help card for the tmux server, or the HTML page with --html
   mcp                                           serve the step tools over MCP on stdio until stdin closes
+  tool NAME                                     run the tool NAME with its JSON arguments on stdin, and print its
+                                                result; tool --help lists the tools and their descriptions, and
+                                                tool NAME --help the tool's input schema
   epic create FILE|-                            create an epic from the JSON in FILE, or on stdin for -: the accepted
                                                 contract's id, with base, decisions and workflow
   epic get ID [--part PART] [--task T<n>] [--question Q<n>] [--decision ID] [--turn N] [--offset N] [--limit N]
@@ -360,7 +363,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract", cronVerb:
 		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName, runsName:
+	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName, runsName, "tool":
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
@@ -396,9 +399,10 @@ func dispatchLocal(
 // asksHelp reports whether rest, a subcommand and its arguments, asks for the usage: a help flag as the subcommand's
 // first argument, or, for a subcommand that takes a verb, as the verb's first argument. A help flag any later is left
 // to the command, where it may be text or part of an argv it runs, and commands that parse flags return flag.ErrHelp
-// for one among them. hook reads none, since a hook prints nothing.
+// for one among them. hook reads none, since a hook prints nothing, and tool answers its own help flags, since its
+// --help lists the tools and its NAME --help describes one.
 func asksHelp(rest []string) bool {
-	if len(rest) < 2 || rest[0] == "hook" {
+	if len(rest) < 2 || rest[0] == "hook" || rest[0] == "tool" {
 		return false
 	}
 	return isHelpFlag(rest[1]) || len(rest) > 2 && takesVerb(rest[0]) && isHelpFlag(rest[2])
@@ -520,9 +524,9 @@ func (c unreachableCrons) CronCall(
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
 // pools reads orreryd's pool status, routes imports a routes file, failures reads or sets the failure ledger, runs
-// reads the process run record, and evidence runs an item's evidence or reads it back. gateway and node are not among
-// those: gateway serves the Claude traffic gateway itself, and node runs the host itself. Both are dispatched here only
-// to keep dispatch under its complexity limit.
+// reads the process run record, and evidence runs an item's evidence or reads it back, and tool runs a tool of the
+// tool table. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and node runs the
+// host itself. Both are dispatched here only to keep dispatch under its complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,
@@ -535,6 +539,8 @@ func orreryCommand(
 	switch name {
 	case "run":
 		return runCommand(ctx, opts, args, stdin, stdout, stderr, getenv)
+	case "tool":
+		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "gate":
 		return runGate(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "pools":
