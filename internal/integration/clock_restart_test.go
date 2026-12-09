@@ -48,9 +48,20 @@ func TestClockOrrerydRestart(t *testing.T) {
 	// The restart restores a grant of the controller's host, so its first host call is that grant's ask.
 	seedControllerGrant(t, r.f)
 	driver := newClockDriver(t)
-	restarted := startBinary(t, "orreryd", clockEnv(r.f.env, driver),
-		"-L", r.f.server, "--socket", r.f.socket, "--claude", r.f.fakeClaude, "--sessions", "--session-shell", r.f.shell,
-		"--holder-scope", r.scope)
+	args := []string{
+		"-L",
+		r.f.server,
+		"--socket",
+		r.f.socket,
+		"--claude",
+		r.f.fakeClaude,
+		"--sessions",
+		"--session-shell",
+		r.f.shell,
+		"--holder-scope",
+		r.scope,
+	}
+	restarted := startBinary(t, "orreryd", clockEnv(r.f.env, driver), args...)
 	// The wait ends once orreryd has armed the ask, or at once when orreryd exits.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

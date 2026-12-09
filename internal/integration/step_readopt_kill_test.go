@@ -395,9 +395,9 @@ func TestStepReadoptSigkillDuringGateHoldsMemberOnce(t *testing.T) {
 // f.startOrreryd does.
 func restartOrrerydOnClock(t *testing.T, f *engineFixture, driver *clock.Driver, extra ...string) *orreryProcess {
 	t.Helper()
-	args := []string{
-		"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude, "--sessions", "--session-shell", f.shell,
-	}
+	args := make([]string, 0, 9+len(extra))
+	args = append(args,
+		"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude, "--sessions", "--session-shell", f.shell)
 	args = append(args, extra...)
 	daemon := startBinary(t, "orreryd", clockEnv(f.env, driver), args...)
 	advanceHostAsk(t, driver, daemon)
@@ -420,7 +420,8 @@ func advanceHostAsk(t *testing.T, driver *clock.Driver, daemon *orreryProcess) {
 	}()
 	length, err := driver.AwaitWait(ctx, hostAskBound)
 	if err != nil {
-		t.Fatalf("orreryd armed no ask of %v on the test clock: %v; stderr %q", hostAskBound, err, daemon.stderr.String())
+		t.Fatalf("orreryd armed no ask of %v on the test clock: %v; stderr %q",
+			hostAskBound, err, daemon.stderr.String())
 	}
 	if err = driver.Advance(length); err != nil {
 		t.Fatalf("advance the test clock past the ask: %v", err)

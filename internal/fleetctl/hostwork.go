@@ -103,8 +103,8 @@ func (k *Keeper) AwaitStops(ctx context.Context, host, session string) error {
 		return err
 	}
 	for _, waiting := range waiters {
-		if err := k.awaitStop(ctx, host, session, waiting); err != nil {
-			return err
+		if awaitErr := k.awaitStop(ctx, host, session, waiting); awaitErr != nil {
+			return awaitErr
 		}
 	}
 	return nil
@@ -121,7 +121,9 @@ func (k *Keeper) awaitStop(ctx context.Context, host, session string, waiting *w
 		}
 		ready, changed := k.Ready(host)
 		if !ready {
-			return fmt.Errorf("await the stops of session %s on %s: the host holds no take, so no Result comes", session, host)
+			return fmt.Errorf(
+				"await the stops of session %s on %s: the host holds no take, so no Result comes", session, host,
+			)
 		}
 		select {
 		case <-waiting.done:
