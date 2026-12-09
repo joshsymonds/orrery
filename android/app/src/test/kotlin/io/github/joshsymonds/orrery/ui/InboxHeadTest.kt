@@ -1,7 +1,11 @@
 package io.github.joshsymonds.orrery.ui
 
+import android.content.Context
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,16 +18,22 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.test.core.app.ApplicationProvider
+import io.github.joshsymonds.orrery.api.AlertBook
+import io.github.joshsymonds.orrery.api.AlertShade
+import io.github.joshsymonds.orrery.api.DeviceIdentity
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.LiveStreams
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListedNotice
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeBlock
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
@@ -64,39 +74,59 @@ class InboxHeadTest {
 
     private var settingsOpened = 0
 
-    private fun unreadNotices(count: Int): NoticesListResponse {
-        val response = NoticesListResponse.newBuilder()
-        repeat(count) { index ->
-            response.addNotices(
-                ListedNotice.newBuilder()
-                    .setKey(NoticeKey.newBuilder().setAlert("disk-full-$index"))
-                    .setState("firing")
-                    .setTitle("Disk nearly full")
-                    .setBody("")
-                    .setBlock(NoticeBlock.getDefaultInstance())
-                    .setTime(NOW - index)
-                    .setRead(false),
-            )
-        }
-        return response.build()
+    /** The shade the streams are given here: the streams post no notification, so an alert stays unread until it is seen or cleared. */
+    private object UnpostedShade : AlertShade {
+        override fun cancel(id: String) = Unit
     }
 
-    /** Draws the inbox with [unread] unread notices and waits until the bell counts them. */
+    /** The unread alert at [index] of the inbox: the owner has not seen it. */
+    private fun unreadAlert(index: Int): Alert = Alert.newBuilder()
+        .setId("disk-full-$index")
+        .setKey("alert:disk-full-$index")
+        .setState("firing")
+        .setTitle("Disk nearly full")
+        .setBody("")
+        .setBlock("")
+        .setMessage(0L)
+        .setTime(NOW - index)
+        .setQuiet(false)
+        .setSeen(0L)
+        .build()
+
+    /**
+     * Draws the inbox with [unread] unread alerts and waits until the bell counts them. The first half is listed by Inbox.List;
+     * the rest is taken by Inbox.Take once it is open, as the streams run while the lifecycle is started.
+     */
     private fun setScreen(server: FakeOrreryServer, unread: Int) {
         server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("example-host").build())
         server.respond("/orrery.v1.Panes/List", PanesListResponse.getDefaultInstance())
         server.respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.getDefaultInstance())
         server.respond("/orrery.v1.Epics/List", EpicsListResponse.getDefaultInstance())
-        server.respond("/orrery.v1.Notices/List", unreadNotices(unread))
-        val client = OrreryClient(server.baseUrl)
+        val inbox = FakeInbox(server)
+        val alerts = (0 until unread).map { unreadAlert(it) }
+        val listed = unread / 2
+        inbox.listAlerts(*alerts.take(listed).toTypedArray())
+        alerts.drop(listed).forEachIndexed { index, alert -> inbox.pushAlert(index + 1L, alert) }
+        val context: Context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences("orrery-alerts", Context.MODE_PRIVATE).edit().clear().commit()
+        // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
+        val identity = DeviceIdentity(context)
+        val client = OrreryClient(server.baseUrl, device = identity)
+        val streams = LiveStreams(client, identity, AlertBook(context) { NOW }, UnpostedShade)
         composeRule.setContent {
-            PaneListScreen(
-                client = client,
-                onOpenPane = {},
-                onStartedSession = {},
-                onOpenSettings = { settingsOpened++ },
-                now = { NOW },
-            )
+            val lifecycleOwner = LocalLifecycleOwner.current
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner, LocalLiveStreams provides streams) {
+                LaunchedEffect(streams, lifecycleOwner) {
+                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { streams.run() }
+                }
+                PaneListScreen(
+                    client = client,
+                    onOpenPane = {},
+                    onStartedSession = {},
+                    onOpenSettings = { settingsOpened++ },
+                    now = { NOW },
+                )
+            }
         }
         composeRule.awaitUntil("the bell counts $unread") {
             nodes(hasTestTag(UNREAD) and hasText(unread.toString())).size == 1

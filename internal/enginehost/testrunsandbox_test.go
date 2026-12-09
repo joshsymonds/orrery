@@ -376,7 +376,8 @@ func TestNodeChecksTestRunWithoutSandboxIsNotRun(t *testing.T) {
 }
 
 // TestNodeChecksTestRunRunsInItsSandbox: a test run runs as the wrapper over systemd-run, with its sandbox's properties
-// naming its own worktree, and its exit is the command's. The stored check keeps the command's own argv.
+// naming its own worktree, and its exit is the command's. The stored check, its grant request and its process run keep
+// the command's own argv, so runs of one command are one command however many checks ran it.
 func TestNodeChecksTestRunRunsInItsSandbox(t *testing.T) {
 	t.Parallel()
 	systemdRun, runRecord, _ := fakeSandbox(t, fakeSandboxScript)
@@ -404,6 +405,17 @@ func TestNodeChecksTestRunRunsInItsSandbox(t *testing.T) {
 	}
 	if !slices.Equal(got.Argv, argv) {
 		t.Errorf("stored argv = %q, want the command's own %q", got.Argv, argv)
+	}
+	requests := f.pools.requested()
+	if len(requests) != 1 || !slices.Equal(requests[0].Command, argv) {
+		t.Fatalf("grant requests = %+v, want one for the command's own argv %q", requests, argv)
+	}
+	runs, err := f.st.ProcessRuns(t.Context(), requests[0].Project)
+	if err != nil {
+		t.Fatalf("ProcessRuns: %v", err)
+	}
+	if len(runs) != 1 || !slices.Equal(runs[0].Argv, argv) {
+		t.Errorf("process runs = %+v, want one recorded under the command's own argv %q", runs, argv)
 	}
 	args := recordedLines(t, runRecord)
 	env := slices.Index(args, "-i")

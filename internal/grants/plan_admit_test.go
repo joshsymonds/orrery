@@ -52,7 +52,7 @@ func readHost(host string, memAvailable uint64) HostView {
 	return HostView{Host: host, Read: true, State: HostState{PressureRead: true, MemAvailable: memAvailable}}
 }
 
-// stalledHost is a host whose state was read, with memAvailable bytes available and a memory stall.
+// stalledHost is a host whose state was read, with memAvailable bytes available and its memory pressure above zero.
 func stalledHost(host string, memAvailable uint64) HostView {
 	return HostView{Host: host, Read: true, State: HostState{
 		PressureRead: true, PressureSomeAvg10: 1.5, MemAvailable: memAvailable,
@@ -100,7 +100,7 @@ func TestPlanAdmitWhenItFitsGrantsARequestThatFits(t *testing.T) {
 func TestPlanAdmitWhenItFitsWaitsForMemory(t *testing.T) {
 	runAdmitCases(t, []admitCase{
 		{
-			name: "a request that does not fit waits for memory, and a later one that would fit waits behind it",
+			name: "a request that does not fit waits for memory, and holds no later one: a smaller one behind it is granted",
 			pools: []PoolView{hostPool("a", "x", 5,
 				free("x1", Admitted), free("x2", Admitted))},
 			waiting: []Waiting{
@@ -108,10 +108,10 @@ func TestPlanAdmitWhenItFitsWaitsForMemory(t *testing.T) {
 				kindRequest("r2", "q", KindCapture, measuredPeak(100), poolNeed("a", "x")),
 			},
 			hosts: []HostView{readHost("a", 500)},
-			want: Decision{Waits: []Wait{
-				{Request: "r1", Reason: WaitMemory},
-				{Request: "r2", Reason: WaitMemory},
-			}},
+			want: Decision{
+				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
+				Waits:  []Wait{{Request: "r1", Reason: WaitMemory}},
+			},
 		},
 		{
 			name: "a request that does not fit reserves nothing, so a request with no Kind takes its members",
@@ -151,28 +151,24 @@ func TestPlanAdmitWhenItFitsHoldsEveryRequestOnAHostThatCannotAdmit(t *testing.T
 	members := []MemberView{free("x1", Admitted), free("x2", Admitted)}
 	runAdmitCases(t, []admitCase{
 		{
-			name:  "a memory stall holds every request with a Kind on the host",
+			name:  "memory pressure holds no request: requests that fit the available memory are granted",
 			pools: []PoolView{hostPool("a", "x", 5, members...)},
 			waiting: []Waiting{
 				kindRequest("r1", "p", KindCapture, measuredPeak(100), poolNeed("a", "x")),
 				kindRequest("r2", "q", KindNodeCheck, Expectation{}, poolNeed("a", "x")),
 			},
 			hosts: []HostView{stalledHost("a", 1000)},
-			want: Decision{Waits: []Wait{
-				{Request: "r1", Reason: WaitMemoryStall},
-				{Request: "r2", Reason: WaitMemoryStall},
+			want: Decision{Grants: []Assignment{
+				{Request: "r1", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}},
+				{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x2"}}},
 			}},
 		},
 		{
-			name:    "a host whose memory pressure was not read shows no stall",
+			name:    "memory pressure still leaves a request that does not fit the available memory waiting for memory",
 			pools:   []PoolView{hostPool("a", "x", 5, members...)},
-			waiting: []Waiting{kindRequest("r1", "p", KindCapture, measuredPeak(100), poolNeed("a", "x"))},
-			hosts: []HostView{{Host: "a", Read: true, State: HostState{
-				PressureRead: false, PressureSomeAvg10: 3, MemAvailable: 1000,
-			}}},
-			want: Decision{Grants: []Assignment{
-				{Request: "r1", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}},
-			}},
+			waiting: []Waiting{kindRequest("r1", "p", KindCapture, measuredPeak(2000), poolNeed("a", "x"))},
+			hosts:   []HostView{stalledHost("a", 1000)},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
 		},
 		{
 			name:  "a host whose state was not read holds every request with a Kind on it",
@@ -329,11 +325,11 @@ func TestPlanAdmitWhenItFitsJudgesARequestByItsOwnHost(t *testing.T) {
 				kindRequest("r2", "p", KindCapture, measuredPeak(100), poolNeed("b", "y")),
 				kindRequest("r3", "p", KindCapture, measuredPeak(100), poolNeed("c", "z")),
 			},
-			hosts: []HostView{stalledHost("a", 1000), readHost("b", 1000)},
+			hosts: []HostView{readHost("a", 50), readHost("b", 1000)},
 			want: Decision{
 				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "b", Pool: "y", Name: "y1"}}}},
 				Waits: []Wait{
-					{Request: "r1", Reason: WaitMemoryStall},
+					{Request: "r1", Reason: WaitMemory},
 					{Request: "r3", Reason: WaitHostUnread},
 				},
 			},
