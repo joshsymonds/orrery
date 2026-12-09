@@ -1,0 +1,386 @@
+package enginehost
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/engine/session"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/fleethost"
+	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// stepRoleMarker opens each start's record in the file the recording claude writes.
+const stepRoleMarker = "#spawn"
+
+// stepRoleSchema is the schema of the respawn tests' steps. A respawn offers the schema the row stores, which must be an
+// object with a string status, as every step's is.
+const stepRoleSchema = `{"type":"object","properties":{"status":{"type":"string"}},"required":["status"]}`
+
+// errStepRoleFollowRefused is the error the keeper of the remote step test gives each follow, so the step's launch is
+// the last thing it does on the host.
+var errStepRoleFollowRefused = errors.New("step role test: follow refused")
+
+// stepRoleObserver is the observer of a StepRole test's step. Each turn's end is sent on returns and each exit on exits,
+// so a test waits on the step's signals and never on a clock.
+type stepRoleObserver struct {
+	returns chan session.TurnEnded
+	exits   chan string
+}
+
+func newStepRoleObserver() *stepRoleObserver {
+	return &stepRoleObserver{returns: make(chan session.TurnEnded, 8), exits: make(chan string, 8)}
+}
+
+func (o *stepRoleObserver) Event(session.Event)         {}
+func (o *stepRoleObserver) Done(session.TurnEnded) bool { return false }
+func (o *stepRoleObserver) Return(turn session.TurnEnded) {
+	o.returns <- turn
+}
+func (o *stepRoleObserver) Exited(reason string) { o.exits <- reason }
+
+// awaitReturn waits for the next turn end of the step, and fails the test at once when the step exits first.
+func (o *stepRoleObserver) awaitReturn(t *testing.T) {
+	t.Helper()
+	select {
+	case <-o.returns:
+	case reason := <-o.exits:
+		t.Fatalf("step exited before its turn ended: %s", reason)
+	}
+}
+
+// stepRoleKeeper is the keeper of the remote step test. It records each launch Work the host is sent, answers it as
+// launched, and refuses the follow that the launch then opens, so the step ends failed after its launch.
+type stepRoleKeeper struct {
+	fleethost.Keeper
+	mu    sync.Mutex
+	works []*fleetv1.Work
+}
+
+func (k *stepRoleKeeper) CallHost(_ context.Context, _ string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.works = append(k.works, work)
+	return &fleetv1.Result{Ok: true}, nil
+}
+
+func (k *stepRoleKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
+	return "", errStepRoleFollowRefused
+}
+
+// argvRecordingClaude writes in dir a claude that appends each start's argument vector to a record file, then runs the fake
+// claude. It returns the path of the claude and of the record file.
+func argvRecordingClaude(t *testing.T, dir string) (string, string) {
+	t.Helper()
+	record := filepath.Join(dir, "argv.record")
+	script := "#!/bin/sh\n" +
+		"{ printf '" + stepRoleMarker + "\\n'; for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done; } >> '" + record + "'\n" +
+		"exec '" + fakeClaudePath(t) + "' \"$@\"\n"
+	claude := filepath.Join(dir, "claude")
+	if err := os.WriteFile(claude, []byte(script), 0o755); err != nil {
+		t.Fatalf("write recording claude: %v", err)
+	}
+	return claude, record
+}
+
+// spawnArgvs returns the argument vector of each claude start in the record file, in start order.
+func spawnArgvs(t *testing.T, record string) [][]string {
+	t.Helper()
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatalf("read claude starts: %v", err)
+	}
+	var starts [][]string
+	for _, block := range strings.Split(string(data), stepRoleMarker+"\n")[1:] {
+		starts = append(starts, strings.Split(strings.TrimSuffix(block, "\n"), "\n"))
+	}
+	return starts
+}
+
+// argValue returns the argument that follows flag in args.
+func argValue(t *testing.T, args []string, flag string) string {
+	t.Helper()
+	i := slices.Index(args, flag)
+	if i < 0 || i+1 >= len(args) {
+		t.Fatalf("args %q carry no value for %s", args, flag)
+	}
+	return args[i+1]
+}
+
+// decodeAgents decodes an --agents argument into its definitions.
+func decodeAgents(t *testing.T, raw string) map[string]any {
+	t.Helper()
+	var defs map[string]any
+	if err := json.Unmarshal([]byte(raw), &defs); err != nil {
+		t.Fatalf("--agents %q is not JSON: %v", raw, err)
+	}
+	return defs
+}
+
+// reviewerRole is the role the StepRole tests write: its model, effort, prompt and tools.
+func reviewerRole(prompt string) roles.Role {
+	return roles.Role{
+		Name: "reviewer", Harness: roles.HarnessClaude, Model: "claude-haiku-5-5", Effort: "low", Prompt: prompt,
+		Allow: []string{"Read", "Grep"}, Deny: []string{"Bash"},
+	}
+}
+
+// reviewerDefinition is the --agents definition reviewerRole renders to, with prompt.
+func reviewerDefinition(prompt string) map[string]any {
+	return map[string]any{"reviewer": map[string]any{
+		"description": "orrery role reviewer", "prompt": prompt, "model": "claude-haiku-5-5", "effort": "low",
+		"tools": []any{"Read", "Grep"}, "disallowedTools": []any{"Bash"},
+	}}
+}
+
+// checkNoAgentFolderRead fails the test when files read anything under an agent folder or the managed folder.
+func checkNoAgentFolderRead(t *testing.T, files *hostexectest.Recorder) {
+	t.Helper()
+	for _, call := range files.Calls() {
+		if strings.Contains(call.Path, filepath.Join(".claude", "agents")) || strings.HasPrefix(call.Path, "/etc/claude-code") {
+			t.Fatalf("step read %s %s, want no agent folder read", call.Op, call.Path)
+		}
+	}
+}
+
+// stepRoleRig is a controller for the StepRole tests. Its HOME holds no agent folder, so only the role file resolves a
+// step's agent, and its claude records each start's argument vector.
+type stepRoleRig struct {
+	m      *Manager
+	home   string
+	dir    string
+	record string
+	files  *hostexectest.Recorder
+}
+
+// newStepRoleRig returns a manager on the controller whose other hosts are hosts, with a clock and idle timers that
+// never fire.
+func newStepRoleRig(t *testing.T, hosts map[string]holderhost.Host) stepRoleRig {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatalf("find sh: %v", err)
+	}
+	claude, record := argvRecordingClaude(t, t.TempDir())
+	st, _ := openStore(t)
+	writer := NewWriter(WriterConfig{Applier: st})
+	startRun(t, writer)
+	home := t.TempDir()
+	m := newHostedManager(t, Config{
+		Shell: sh, Claude: claude, Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
+		Hosts: hosts, Writer: writer, Now: fixedClock, AfterFunc: stepHostNoTimer, Notifier: &fakeSink{}, Store: st,
+	})
+	t.Cleanup(m.Close)
+	return stepRoleRig{m: m, home: home, dir: t.TempDir(), record: record, files: hostexectest.NewRecorder(hostexec.NewLocal())}
+}
+
+// writeRoles writes the role file of the rig's HOME with rs.
+func (r stepRoleRig) writeRoles(t *testing.T, rs ...roles.Role) {
+	t.Helper()
+	rolestest.Write(t, filepath.Join(r.home, ".config"), rs...)
+}
+
+// stepOf returns the step id of the rig's directory that runs agent, with inline agents and schema, and observer. Its
+// steps row is stored with the start, as a step's is.
+func (r stepRoleRig) stepOf(id, agent, agents, schema string, observer StepObserver) StepSession {
+	return StepSession{
+		ID: id, Dir: r.dir, Prompt: "hi", Agent: agent, Agents: agents, Schema: schema, Files: r.files,
+		Observer: observer,
+		Ops: []store.EngineOp{store.StepAdd{
+			ID: id, Agent: agent, Agents: agents, Prompt: "hi", Schema: schema, Workspace: r.dir, DoneValue: "done",
+		}},
+	}
+}
+
+// respawn stops the step id after its turn and continues it, so claude is started again, and waits for the next turn end.
+func (r stepRoleRig) respawn(t *testing.T, id string, observer *stepRoleObserver) {
+	t.Helper()
+	if err := r.m.Release(t.Context(), id); err != nil {
+		t.Fatalf("Release of step %s: %v", id, err)
+	}
+	if err := r.m.Continue(t.Context(), id, StepPrompt{Text: "again"}); err != nil {
+		t.Fatalf("Continue of step %s: %v", id, err)
+	}
+	observer.awaitReturn(t)
+}
+
+func TestStepRoleFileRoleLaunchesWithItsDefinition(t *testing.T) {
+	t.Parallel()
+	r := newStepRoleRig(t, nil)
+	r.writeRoles(t, reviewerRole("Check the step's work."))
+	observer := newStepRoleObserver()
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", "", observer)); err != nil {
+		t.Fatalf("StartStep: %v", err)
+	}
+	observer.awaitReturn(t)
+
+	starts := spawnArgvs(t, r.record)
+	if len(starts) != 1 {
+		t.Fatalf("claude starts = %d, want one", len(starts))
+	}
+	args := starts[0]
+	if got := decodeAgents(t, argValue(t, args, "--agents")); !reflect.DeepEqual(got, reviewerDefinition("Check the step's work.")) {
+		t.Fatalf("--agents = %v, want the role's definition", got)
+	}
+	agentsAt, agentAt := slices.Index(args, "--agents"), slices.Index(args, "--agent")
+	if agentAt < 0 || agentsAt > agentAt || argValue(t, args, "--agent") != "reviewer" ||
+		agentAt+2 >= len(args) || args[agentAt+2] != "--strict-mcp-config" {
+		t.Fatalf("args = %q, want --agents then --agent reviewer --strict-mcp-config", args)
+	}
+	if slices.Contains(args, "--model") {
+		t.Fatalf("args = %q, want no --model", args)
+	}
+	checkNoAgentFolderRead(t, r.files)
+}
+
+func TestStepRoleSchemaAllowListGetsStructuredOutput(t *testing.T) {
+	t.Parallel()
+	r := newStepRoleRig(t, nil)
+	r.writeRoles(t, reviewerRole("Check the step's work."))
+	observer := newStepRoleObserver()
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", stepSchema, observer)); err != nil {
+		t.Fatalf("StartStep: %v", err)
+	}
+	observer.awaitReturn(t)
+
+	args := spawnArgvs(t, r.record)[0]
+	want := reviewerDefinition("Check the step's work.")
+	want["reviewer"].(map[string]any)["tools"] = []any{"Read", "Grep", "StructuredOutput"}
+	if got := decodeAgents(t, argValue(t, args, "--agents")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("--agents = %v, want the role's tools with StructuredOutput added", got)
+	}
+	if !slices.Contains(args, "--json-schema") {
+		t.Fatalf("args = %q, want --json-schema", args)
+	}
+}
+
+func TestStepRoleRespawnPassesTheSameDefinition(t *testing.T) {
+	t.Parallel()
+	r := newStepRoleRig(t, nil)
+	r.writeRoles(t, reviewerRole("Check the step's work."))
+	observer := newStepRoleObserver()
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", stepRoleSchema, observer)); err != nil {
+		t.Fatalf("StartStep: %v", err)
+	}
+	observer.awaitReturn(t)
+	r.respawn(t, stepA, observer)
+
+	starts := spawnArgvs(t, r.record)
+	if len(starts) != 2 {
+		t.Fatalf("claude starts = %d, want two", len(starts))
+	}
+	first, second := starts[0], starts[1]
+	if argValue(t, second, "--agents") != argValue(t, first, "--agents") ||
+		argValue(t, second, "--agent") != "reviewer" || !slices.Contains(second, "--strict-mcp-config") {
+		t.Fatalf("respawn args = %q, want the first start's definition and agent %q", second, first)
+	}
+	if !slices.Contains(second, "--resume") || slices.Contains(second, "--model") {
+		t.Fatalf("respawn args = %q, want --resume and no --model", second)
+	}
+}
+
+func TestStepRoleRespawnRendersTheFileAsItReadsNow(t *testing.T) {
+	t.Parallel()
+	r := newStepRoleRig(t, nil)
+	r.writeRoles(t, reviewerRole("First."))
+	observer := newStepRoleObserver()
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", stepRoleSchema, observer)); err != nil {
+		t.Fatalf("StartStep: %v", err)
+	}
+	observer.awaitReturn(t)
+	r.writeRoles(t, reviewerRole("Second."))
+	r.respawn(t, stepA, observer)
+
+	starts := spawnArgvs(t, r.record)
+	def, _ := decodeAgents(t, argValue(t, starts[1], "--agents"))["reviewer"].(map[string]any)
+	if def["prompt"] != "Second." {
+		t.Fatalf("respawn prompt = %v, want the role as the file reads at the respawn: Second.", def["prompt"])
+	}
+}
+
+func TestStepRoleInlineReviewerStoredAndPassedOnRespawn(t *testing.T) {
+	t.Parallel()
+	r := newStepRoleRig(t, nil)
+	r.writeRoles(t, reviewerRole("File check."))
+	const inline = `{"reviewer":{"description":"Inline reviewer","prompt":"Inline check."}}`
+	observer := newStepRoleObserver()
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", inline, stepRoleSchema, observer)); err != nil {
+		t.Fatalf("StartStep: %v", err)
+	}
+	observer.awaitReturn(t)
+	row, err := r.m.store.Step(t.Context(), stepA)
+	if err != nil {
+		t.Fatalf("read step row: %v", err)
+	}
+	if row.Agent != "reviewer" || row.Agents != inline {
+		t.Fatalf("step row agent %q agents %q, want reviewer and the inline definition", row.Agent, row.Agents)
+	}
+	r.respawn(t, stepA, observer)
+
+	for i, args := range spawnArgvs(t, r.record) {
+		if argValue(t, args, "--agents") != inline || argValue(t, args, "--agent") != "reviewer" {
+			t.Fatalf("start %d args = %q, want the inline definition of reviewer", i, args)
+		}
+	}
+}
+
+func TestStepRoleRemoteStepLaunchSpecCarriesAgentAndAgents(t *testing.T) {
+	t.Parallel()
+	keeper := &stepRoleKeeper{}
+	remote := fleethost.New(fleethost.Config{Name: "b", Keeper: keeper})
+	r := newStepRoleRig(t, map[string]holderhost.Host{"b": remote})
+	r.writeRoles(t, reviewerRole("Check the step's work."))
+	step := r.stepOf(stepB, "reviewer", "", "", nil)
+	step.Host = "b"
+	if err := r.m.StartStep(t.Context(), step); !errors.Is(err, errStepRoleFollowRefused) {
+		t.Fatalf("StartStep = %v, want the refused follow", err)
+	}
+
+	keeper.mu.Lock()
+	defer keeper.mu.Unlock()
+	if len(keeper.works) != 1 {
+		t.Fatalf("launch Works sent to b = %d, want one", len(keeper.works))
+	}
+	spec := keeper.works[0].GetLaunch().GetLaunch()
+	if spec.GetAgent() != "reviewer" || spec.GetModel() != "" {
+		t.Fatalf("LaunchSpec agent %q model %q, want reviewer and no model", spec.GetAgent(), spec.GetModel())
+	}
+	if got := decodeAgents(t, spec.GetAgents()); !reflect.DeepEqual(got, reviewerDefinition("Check the step's work.")) {
+		t.Fatalf("LaunchSpec agents = %v, want the role's definition", got)
+	}
+	checkNoAgentFolderRead(t, r.files)
+}
+
+func TestStepRoleReadoptSpecCarriesTheRoleRendering(t *testing.T) {
+	t.Parallel()
+	r := newStepRoleRig(t, nil)
+	r.writeRoles(t, reviewerRole("Check the step's work."))
+	observer := newStepRoleObserver()
+	if err := r.m.StartStep(t.Context(), r.stepOf(stepA, "reviewer", "", "", observer)); err != nil {
+		t.Fatalf("StartStep: %v", err)
+	}
+	observer.awaitReturn(t)
+
+	spec, err := r.m.readoptSpec(t.Context(), store.EngineRow{ID: stepA, Kind: store.KindStep})
+	if err != nil {
+		t.Fatalf("readoptSpec: %v", err)
+	}
+	first := spawnArgvs(t, r.record)[0]
+	if spec.agent != "reviewer" || spec.agents != argValue(t, first, "--agents") {
+		t.Fatalf("readopt spec agent %q agents %q, want the start's reviewer definition", spec.agent, spec.agents)
+	}
+}

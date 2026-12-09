@@ -1541,12 +1541,13 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	if err = checkDirOn(ctx, files, row.Dir); err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
-	session := StepSession{ID: id, Dir: row.Dir, Agent: step.Agent, Agents: step.Agents, Files: files}
-	if err = m.resolveStepAgent(ctx, session); err != nil {
-		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
-	}
 	// The respawned session is given the schema its session is started with, which offers upkeep (see offeredSchema).
 	offered, err := offeredSchema(step.Schema, step.Epic, step.ReadOnly)
+	if err != nil {
+		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
+	}
+	session := StepSession{ID: id, Dir: row.Dir, Agent: step.Agent, Agents: step.Agents, Schema: offered, Files: files}
+	launch, launchAgents, err := m.resolveStepAgent(ctx, session)
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
@@ -1554,7 +1555,7 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	observer := m.stepObservers[id]
 	m.mu.Unlock()
 	live, err := m.spawnStepUnderHost(ctx, place.name, id, row.Dir, spawnSpec{claudeSession: row.ClaudeSession,
-		agent: step.Agent, agents: step.Agents, schema: offered, step: true, observer: observer, host: place.host})
+		agent: launch, agents: launchAgents, schema: offered, step: true, observer: observer, host: place.host})
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
