@@ -1900,6 +1900,7 @@ type Session struct {
 	Place               string
 	Description         string
 	TitleByOwner        bool
+	Carried             string
 }
 
 type Step struct {

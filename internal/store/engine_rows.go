@@ -42,9 +42,35 @@ type HolderPrompt struct {
 	Text    string
 }
 
-// HolderPrompts returns the prompts sent to an engine session after its launch, in seq order. Each is an
-// engine_prompt event above the session's prompts_from that carries a write id. It returns none for an id that
-// names no engine session.
+// OwedPrompt is an owner message an engine session is owed, as OwedPrompts lists it: its write id, its prompt id,
+// "" when it carries none, and its text.
+type OwedPrompt struct {
+	WriteID  string
+	PromptID string
+	Text     string
+}
+
+// OwedPrompts returns the owner messages the engine session id is owed, oldest first. A message is owed when its
+// newest state is queued and no stored engine_turn_ended answers it: a turn end answers a message when its answered
+// column lists the write id, or when its answered column is NULL and it has a greater seq. prompts_from plays no part,
+// so a message queued before a launch is still owed. A step session is owed nothing. It returns none for an id that
+// names no engine session. It reads the writer's database, as EnginePromptSent does.
+func (s *Store) OwedPrompts(ctx context.Context, id string) ([]OwedPrompt, error) {
+	rows, err := sqlcgen.New(s.read).ListOwedPrompts(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("list owed prompts of engine session %s: %w", id, err)
+	}
+	out := make([]OwedPrompt, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, OwedPrompt{WriteID: row.WriteID, PromptID: row.PromptID, Text: row.Text})
+	}
+	return out, nil
+}
+
+// HolderPrompts returns the prompts sent to an engine session after its launch, in seq order, with the prompts the
+// launch carried. Each is an engine_prompt event that carries a write id and is either above the session's
+// prompts_from or named by its carried list, so each is listed once. It returns none for an id that names no engine
+// session.
 func (s *Store) HolderPrompts(ctx context.Context, id string) ([]HolderPrompt, error) {
 	rows, err := sqlcgen.New(s.read).ListHolderPrompts(ctx, id)
 	if err != nil {
@@ -58,10 +84,10 @@ func (s *Store) HolderPrompts(ctx context.Context, id string) ([]HolderPrompt, e
 }
 
 // HolderPromptsUnanswered returns how many prompts were written to an engine session's holder that no later turn end
-// answers: the engine_prompt events above the session's prompts_from that carry a write id and that no engine_turn_ended
-// with a greater seq answers. A turn end answers a prompt when its answered column lists the prompt's write id, and a
-// turn end with a NULL answered column, stored before the column existed, answers every earlier prompt. It returns 0 for
-// an id that names no engine session.
+// answers: the engine_prompt events that carry a write id and are above the session's prompts_from or named by its
+// carried list, and that no engine_turn_ended with a greater seq answers. A turn end answers a prompt when its answered
+// column lists the prompt's write id, and a turn end with a NULL answered column, stored before the column existed,
+// answers every earlier prompt. It returns 0 for an id that names no engine session.
 func (s *Store) HolderPromptsUnanswered(ctx context.Context, id string) (int, error) {
 	count, err := sqlcgen.New(s.read).CountHolderPromptsUnanswered(ctx, id)
 	if err != nil {
