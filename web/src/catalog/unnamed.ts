@@ -134,6 +134,9 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // UsageReadout draws a conversation's usage in its title row: the word usage and the session's list total, lit while the
   // Usage panel is open. Round 6 draws no usage readout, and TitleRow stands nearest, for the title row it sits in.
   "usage-readout": { replacement: "TitleRow", epic: "F3" },
+  // BlockedLine draws a turn that blocked the conversation as one line in the transcript: blocked, the turn's blocked time, then
+  // the longest call's tool, label and time. Round 6 draws a tool call as its line, and a blocked turn's longest call is one.
+  "blocked-line": { replacement: "ToolLine", epic: "F3" },
 
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 
