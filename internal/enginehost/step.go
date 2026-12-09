@@ -23,6 +23,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/promptsize"
 	"github.com/joshsymonds/orrery/internal/stamp"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
 // ErrBadOwned reports a step whose owned paths are refused: an owned path that is absolute or reaches outside the
@@ -184,12 +185,12 @@ type StepGateVerdict struct {
 	Item    int64
 }
 
-// StepStore reads the step rows and listings Steps reports, the turn ends and finished blocks their sessions stored and
-// the rate limits their sessions were rejected with, the running steps a caller started, the listings of the steps a
-// caller started, the sessions row a caller names, which Start checks a caller against before it stores a step, and the
-// host the stored epic a step starts under lives on. It also stores a step's purpose once, when the step has none (see
-// SetStepPurpose), and reads the newest runs of a command in a repository, which the step watch shows its monitor (see
-// watchJudge). *store.Store satisfies it.
+// StepStore reads the step rows and listings Steps reports, the turn ends and finished blocks their sessions stored,
+// whether their sessions did work (see store.Store.StepWorked), and the rate limits their sessions were rejected with,
+// the running steps a caller started, the listings of the steps a caller started, the sessions row a caller names,
+// which Start checks a caller against before it stores a step, and the host the stored epic a step starts under lives
+// on. It also stores a step's purpose once, when the step has none (see SetStepPurpose), and reads the newest runs of a
+// command in a repository, which the step watch shows its monitor (see watchJudge). *store.Store satisfies it.
 type StepStore interface {
 	GateCostLedger
 	Step(ctx context.Context, id string) (store.StepRow, error)
@@ -199,6 +200,7 @@ type StepStore interface {
 	StepListings(ctx context.Context, epic, task string) ([]store.StepListing, error)
 	RunningStepListings(ctx context.Context, epic, task string) ([]store.StepListing, map[string]int, error)
 	StepTurn(ctx context.Context, id string) (store.StepTurnEnd, bool, error)
+	StepWorked(ctx context.Context, id string) (bool, error)
 	StepBlocks(ctx context.Context, id string, limit int) ([]store.StepBlock, error)
 	StepRateLimit(ctx context.Context, id string) (store.RateLimit, bool, error)
 	RunningCallerSteps(ctx context.Context, caller string) ([]store.StepRow, error)
@@ -281,6 +283,9 @@ type StepsConfig struct {
 	Checks       *NodeChecks
 	Upkeep       UpkeepRecorder
 	GateTriage   StepGateTriage
+	// Metrics is the telemetry Daemon the Steps counts a refused prompt in, as the manager's Metrics is. A nil Metrics
+	// counts none.
+	Metrics *telemetry.Daemon
 	// Host is the Steps' own host name, which a start runs on when no epic, host, default or arrived host names another.
 	Host  string
 	Hosts hostexec.Hosts
@@ -333,6 +338,7 @@ type Steps struct {
 	checks       stepTestRuns
 	upkeep       UpkeepRecorder
 	gateTriage   StepGateTriage
+	metrics      *telemetry.Daemon
 	host         string
 	hosts        hostexec.Hosts
 	placement    HostPlacer
@@ -414,6 +420,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		steps.checks = cfg.Checks
 	}
 	steps.upkeep = cfg.Upkeep
+	steps.metrics = cfg.Metrics
 	steps.idle = sync.NewCond(&steps.mu)
 	steps.closing = make(chan struct{})
 	return steps
@@ -439,6 +446,16 @@ func (s *Steps) escalationOf(id, epic, task string) func(ctx context.Context) (S
 	return func(ctx context.Context) (StepEscalation, error) {
 		return s.escalation(ctx, epic, task, id)
 	}
+}
+
+// stepSessionHost returns the host name a step's session is started under, given the host the step runs on, hostName, and
+// the Steps' own host, own. The Steps' own host is the controller, whose name the manager stores under its own HostName,
+// which need not equal the Steps' name, so such a step passes no host, and the manager runs it on the controller's Local.
+func stepSessionHost(hostName, own string) string {
+	if hostName == own {
+		return ""
+	}
+	return hostName
 }
 
 // Start checks start and its caller, resolves its host (see startHost), takes the step's id (see startID), then resolves
@@ -525,13 +542,9 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		hostLoad:   s.hostLoad,
 		live:       s.live,
 		hosts:      s.hosts, roots: s.roots,
+		role: start.Role, promptBytes: add.PromptBytes, promptSections: add.PromptSections, metrics: s.metrics,
 	}
-	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
-	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.
-	sessionHost := hostName
-	if hostName == s.host {
-		sessionHost = ""
-	}
+	sessionHost := stepSessionHost(hostName, s.host)
 	step := StepSession{
 		ID: id, Dir: start.Workspace, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
 		Schema: offered, Host: sessionHost, Files: host,

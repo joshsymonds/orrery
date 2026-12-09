@@ -54,6 +54,12 @@
 # the prompt's text for that prompt, and the file is removed, so a test can choose what a later prompt, such as a
 # resume, plays.
 #
+# REFUSED plays a turn Claude Code ends when it refuses the prompt as too long, with no work before it: an assistant
+# message whose text is "Prompt is too long" and whose error is invalid_request, then an error result whose terminal
+# reason is blocking_limit. REFUSEDPTL plays it with prompt_too_long as the terminal reason, and TOOLREFUSED makes a
+# Bash tool call and takes its result in first, then plays REFUSED, so the session has done work (see refused and
+# toolrefused).
+#
 # BGHANG starts a background task, streams a text block and holds its turn open until an interrupt, as HANG does,
 # reading stdin while the turn runs (see bghang). The task stays listed for the whole turn, so a turn runs with a task
 # listed.
@@ -273,6 +279,32 @@ apierror() {
 	terminal_reason=api_error
 	result_text="API Error: APIERROR fake overloaded"
 	turn_close
+}
+
+# refused plays a turn Claude Code ends when it refuses the prompt as too long, with no work before it (see
+# refusal_end).
+refused() {
+	turn_open
+	refusal_end "$1"
+}
+
+# refusal_end writes the assistant message Claude Code writes for a refused prompt, whose text is "Prompt is too long"
+# and whose error is invalid_request, then ends the turn with an error result whose terminal reason is $1.
+refusal_end() {
+	assistant_line '{"type":"text","text":"Prompt is too long"}' invalid_request
+	is_error=true
+	terminal_reason=$1
+	result_text="Prompt is too long"
+	turn_close
+}
+
+# toolrefused makes a Bash tool call and takes its result in, as tool_fold does, then plays a refused turn (see
+# refused).
+toolrefused() {
+	turn_open
+	assistant_line '{"type":"tool_use","id":"toolu_refused_'"$n"'","name":"Bash","input":{"command":"fake"}}'
+	printf '%s\n' '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"fake refused '"$n"'","tool_use_id":"toolu_refused_'"$n"'"}]},"parent_tool_use_id":null,"session_id":"session_1","uuid":"uuid_27","timestamp":"redacted"}'
+	refusal_end blocking_limit
 }
 
 # errorreturn plays an error turn that carries a return: it streams one text block, then ends the turn with a success
@@ -901,6 +933,9 @@ while next; do
 				*FOLD*) mode=fold ;;
 				*MIDTURN*) mode=midturn ;;
 				*WAITOPEN*) mode=waitopen ;;
+				*TOOLREFUSED*) mode=toolrefused ;;
+				*REFUSEDPTL*) mode=refusedptl ;;
+				*REFUSED*) mode=refused ;;
 				*APIERROR*) mode=apierror ;;
 				*ERRORRETURN*) mode=errorreturn ;;
 				*LIMITNORESET*) mode=limitnoreset ;;
@@ -950,6 +985,9 @@ while next; do
 				fold) fold ;;
 				midturn) midturn ;;
 				waitopen) waitopen ;;
+				toolrefused) toolrefused ;;
+				refusedptl) refused prompt_too_long ;;
+				refused) refused blocking_limit ;;
 				apierror) apierror ;;
 				errorreturn) errorreturn ;;
 				limitnoreset) limit noreset ;;

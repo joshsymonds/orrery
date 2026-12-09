@@ -137,6 +137,10 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 	if err != nil {
 		return nil, fmt.Errorf("read turn end of step %s: %w", row.ID, err)
 	}
+	worked, err := s.store.StepWorked(ctx, row.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read whether step %s did work: %w", row.ID, err)
+	}
 	// resume takes a stored return up as an ordinary step's: it judges a done return and ends any other status
 	// returned, so an agent gate's verdict on it, its fails results and its status, would never be read. Such a step is
 	// not re-adopted.
@@ -173,7 +177,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		modelLimit: row.ModelLimit,
 		stateDir:   s.gateStateDir,
 		scope:      s.gateScope,
-		restore:    &stepRestore{Row: row, Turn: turn, Found: found},
+		restore:    &stepRestore{Row: row, Turn: turn, Found: found, Worked: worked},
 		agentGate:  agent,
 		checks:     s.checks,
 		judgeBar:   s.judgeBarOf(row.ID, row.Task),
@@ -192,6 +196,11 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		hosts:      s.hosts,
 		roots:      s.roots,
 		holderWait: s.holderWaitOf(),
+
+		role:           row.Role,
+		promptBytes:    row.PromptBytes,
+		promptSections: row.PromptSections,
+		metrics:        s.metrics,
 	}
 	folder := readoptPlace(&cfg, row, host)
 	cfg.hostState = s.readoptHostState(row, host)

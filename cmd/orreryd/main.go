@@ -2086,6 +2086,7 @@ func (h *sessionHost) newSteps(
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep:     st,
 		GateTriage: triage,
+		Metrics:    opts.metrics,
 		Host:       hostName, Hosts: hosts, Placement: placement,
 		HostLoad: hostLoadOf(remotes), Live: h.live,
 		Roots: rootListers(remotes),
