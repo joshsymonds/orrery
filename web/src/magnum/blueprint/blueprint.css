@@ -1,2 +1,126 @@
 /* The blueprint renderer's styles: its sheets, regions, pins and title block. style.css imports this file, so the page and the
-   catalog both bundle it. It holds no rules until the drawings that use them land. */
+   catalog both bundle it. The sheet's head is first; the drawings and the title block add their rules as they land. */
+
+/* The head: a sheet's kind and name, its controls, and the lines under it. */
+.sheet-head {
+  color: var(--o-ink-1);
+}
+
+.sheet-head-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: var(--o-font-weight-bold);
+}
+
+.sheet-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sheet-revisions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.sheet-revisions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sheet-how,
+.sheet-revised,
+.sheet-restyled p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--o-ink-2);
+}
+
+.sheet-revised-tag {
+  margin-right: 6px;
+  color: var(--o-blueprint-pin);
+  font-weight: var(--o-font-weight-bold);
+  letter-spacing: 0.08em;
+}
+
+.sheet-restyled-pictures,
+.sheet-check-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.sheet-picture-frame {
+  margin: 0;
+  font-size: 12px;
+  color: var(--o-ink-3);
+}
+
+.sheet-picture-frame img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--o-blueprint-edge);
+}
+
+.sheet-check {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--o-blueprint-edge);
+}
+
+.sheet-check-notes {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.sheet-check-notes h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: var(--o-font-weight-bold);
+}
+
+.sheet-check-notes ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.sheet-picture {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(11, 13, 16, 0.82);
+}
+
+.sheet-picture-panel {
+  max-width: 100%;
+  max-height: 100%;
+  overflow: auto;
+  padding: 12px;
+  background: var(--o-blueprint-ground);
+  border: 1px solid var(--o-blueprint-edge);
+}
+
+.sheet-picture-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
