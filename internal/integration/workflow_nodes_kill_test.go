@@ -1,11 +1,13 @@
 package integration_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
 	"math"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +20,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -187,6 +190,83 @@ func (r *buildRig) startPassDaemon(t *testing.T, name string) (*orreryProcess, s
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope, "--flow-ticks", ack)
 	waitUntil(t, func() bool { return passCount(t, ack) > 0 })
 	return daemon, ack
+}
+
+// startDrivenPassDaemon is startPassDaemon for an orreryd that restarts over a store a SIGKILL left with grants. It starts
+// orreryd on the driven clock of driver (see startDrivenOrreryd), then waits for its first pass as startPassDaemon does.
+func (r *buildRig) startDrivenPassDaemon(t *testing.T, name string, driver *clock.Driver) (*orreryProcess, string) {
+	t.Helper()
+	ack := filepath.Join(r.f.root, name+".passes")
+	daemon := startDrivenOrreryd(t, r.f, driver, "--holder-scope", r.scope, "--flow-ticks", ack)
+	waitUntil(t, func() bool { return passCount(t, ack) > 0 })
+	return daemon, ack
+}
+
+// startDrivenOrreryd starts orreryd over f with sessions, as startOrreryd does, on the driven clock of driver, with extra
+// as more flags, and returns it once its session socket listens. The start restores the stored grants before the session
+// socket listens, and an ask of a grant's host waits on the clock there: the synthetic host's node starts only once the
+// session socket listens, so no node answers the ask before then. The clock is advanced by pumpClock, which starts before
+// orreryd does, so every wait orreryd arms, the start's ask included, ends on the test's clock. The node starts beside
+// orreryd once the socket listens, as startProcess does.
+func startDrivenOrreryd(t *testing.T, f *engineFixture, driver *clock.Driver, extra ...string) *orreryProcess {
+	t.Helper()
+	args := []string{
+		"--host", testHost, "-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude,
+		"--sessions", "--session-shell", f.shell,
+	}
+	args = append(args, extra...)
+	pumpClock(t, driver)
+	daemon := launchProcess(t, "orreryd", clockEnv(f.env, driver), false, args...)
+	// The node is registered first, so the cleanups end the daemon and then the node it launched, as startProcess does.
+	var node *orreryProcess
+	t.Cleanup(func() {
+		if node != nil {
+			terminate(node)
+		}
+	})
+	t.Cleanup(func() { terminate(daemon) })
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("orreryd log: %s", daemon.logPath)
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	advanced := make(chan error, 1)
+	go func() { advanced <- advanceClockOnAsk(ctx, driver) }()
+	waitUntil(t, func() bool { return socketListens(t, f.sessions) })
+	cancel()
+	if err := <-advanced; err != nil {
+		t.Fatalf("advance the driven clock past the ask of orreryd's grants: %v; log %s", err, daemon.logPath)
+	}
+	node = startNodeBeside(t, daemon, f.socket, f.env, args)
+	return daemon
+}
+
+// advanceClockOnAsk waits until orreryd arms the wait of an ask of a host's processes on driver's clock, and advances the
+// clock by that wait's length, so the ask's bound passes. The wait is one of at least hostAskBound, the length of an ask.
+// A ctx that ends before such a wait is armed means the start armed none, and advanceClockOnAsk returns nil.
+func advanceClockOnAsk(ctx context.Context, driver *clock.Driver) error {
+	length, err := driver.AwaitWait(ctx, hostAskBound)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
+	return driver.Advance(length)
+}
+
+// socketListens reports whether a process listens on the unix socket at address: a dial of it connects.
+func socketListens(t *testing.T, address string) bool {
+	t.Helper()
+	conn, err := net.Dial("unix", address)
+	if err != nil {
+		return false
+	}
+	if closeErr := conn.Close(); closeErr != nil {
+		t.Fatalf("close probe connection: %v", closeErr)
+	}
+	return true
 }
 
 // signalPass signals daemon to run one pass of its flow, and waits until the pass has logged its line in ack, and until
@@ -359,7 +439,7 @@ func TestWorkflowNodesSigkillCommandRunsOnce(t *testing.T) {
 	}
 
 	killOrreryd(t, daemon)
-	restarted, restartedAck := r.startPassDaemon(t, "restarted")
+	restarted, restartedAck := r.startDrivenPassDaemon(t, "restarted", newClockDriver(t))
 	if run := r.nodeRun(t, nodesCommandNode); run.State != store.NodeRunning {
 		t.Fatalf("command node after the restart is %q, want running", run.State)
 	}
@@ -414,7 +494,7 @@ func TestWorkflowNodesGateRetryAfterRestartRunsEachAttemptOnce(t *testing.T) {
 	}
 
 	killOrreryd(t, daemon)
-	restarted, restartedAck := r.startPassDaemon(t, "restarted")
+	restarted, restartedAck := r.startDrivenPassDaemon(t, "restarted", newClockDriver(t))
 	if run := r.nodeRun(t, nodesGateNode); run.State != store.NodeParked {
 		t.Fatalf("gate node after the restart is %q, want parked", run.State)
 	}

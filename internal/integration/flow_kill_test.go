@@ -268,7 +268,7 @@ func TestFlowSigkillRestartStartsEachNodeOnce(t *testing.T) {
 	requireFlowRuns(t, r.nodeRuns(t))
 
 	killOrreryd(t, daemon)
-	restarted, restartedAck := r.startPassDaemon(t, "restarted")
+	restarted, restartedAck := r.startDrivenPassDaemon(t, "restarted", newClockDriver(t))
 	requireFlowRuns(t, r.nodeRuns(t))
 	if end := r.stepRow(t, id).GetEnd(); end != "" {
 		t.Fatalf("step %s ended %q after the restart, want it still running its turn", id, end)
