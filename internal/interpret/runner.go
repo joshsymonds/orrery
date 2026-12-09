@@ -324,6 +324,12 @@ type Runner struct {
 	// heldFailed is, for each held epic whose start failed since its last start or success, what that failure was and
 	// whether its steering conversation was told it (heldStartFailed). heldMu guards it.
 	heldFailed map[string]heldFailure
+
+	// startMu guards startFailed, the triage starts whose last try failed (recordTriageStart), and startRetry, the epics
+	// whose triage start retry is armed (armTriageRetry).
+	startMu     sync.Mutex
+	startFailed map[triageStartKey]triageStartFailure
+	startRetry  map[string]struct{}
 }
 
 // maxSteps is how many structural actions one pass carries out for an epic before the next pass continues from the
@@ -355,6 +361,8 @@ func New(cfg Config) *Runner {
 		waitRefs:    cfg.WaitRefs,
 		refChecks:   make(map[refKey]int64),
 		heldFailed:  make(map[string]heldFailure),
+		startFailed: make(map[triageStartKey]triageStartFailure),
+		startRetry:  make(map[string]struct{}),
 	}
 	if cfg.Reviewers != nil && cfg.Ending != nil {
 		runner.kinds[reviewNodeKind] = kinds.Review{}
@@ -662,8 +670,10 @@ type flowWalk struct {
 // such as a batch's prepare, ends the epic's running runs, and the walk would read the plan run it ended as a node that
 // ended and start the node after it. A walk that fails has not decided the epic, so it counts as started, and the stall
 // check leaves the epic to a later pass. So does a walk whose decision waits on a host read (see decide): the read's
-// drive is started, and the epic waits undecided for the pass. The walk also returns the rows its last decision read, so
-// the stall check judges the epic on the rows the walk left it as it was on, as well as on the rows it reads itself.
+// drive is started, and the epic waits undecided for the pass. A triage start that failed the same way again with the
+// epic unchanged starts nothing, so its walk counts as started nothing and the stall check judges the epic (see
+// repeatedTriageStart). The walk also returns the rows its last decision read, so the stall check judges the epic on the
+// rows the walk left it as it was on, as well as on the rows it reads itself.
 func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow.Workflow) flowWalk {
 	var done flowWalk
 	for range maxSteps {
@@ -689,25 +699,55 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow
 			done.planTurn, done.started = planTurn, done.started || started
 			return done
 		}
-		if hostWork(act) {
-			started, driveErr := r.driveHost(ctx, read, hostCallName(act), func(ctx context.Context) error {
-				return r.carry(ctx, read.Epic, act)
-			})
-			if driveErr != nil {
-				r.logger.ErrorContext(ctx, "start host call", "epic", epic.ID, "action", act.Kind, "err", driveErr)
-				return flowWalk{started: true}
-			}
-			done.started = started
+		var next bool
+		if done, next = r.walkStructural(ctx, read, act, done); !next {
 			return done
 		}
-		if err = r.carry(ctx, read.Epic, act); err != nil {
-			r.logger.ErrorContext(ctx, "carry out node action", "epic", epic.ID, "action", act.Kind, "err", err)
-			return flowWalk{started: true}
-		}
-		done.started = true
 	}
 	r.logger.WarnContext(ctx, "interpret pass reached its step limit", "epic", epic.ID, "steps", maxSteps)
 	return flowWalk{started: true}
+}
+
+// walkStructural carries out act, the structural action the walk reached on read, and returns the walk's result with act's
+// effect in done, and whether the walk goes on to the next action. A triage start whose last try failed the same way
+// again, with nothing in the epic moved since, starts nothing, so the walk ends with nothing started and the stall check
+// judges the epic (see repeatedTriageStart). A host action's drive ends the walk, and so does a failure, which counts as
+// started.
+func (r *Runner) walkStructural(ctx context.Context, read store.EpicFlow, act Action, done flowWalk) (flowWalk, bool) {
+	repeated, repeatErr := r.repeatedTriageStart(ctx, read.Epic.ID, act)
+	if repeatErr != nil {
+		r.logger.ErrorContext(
+			ctx,
+			"read a failed triage start",
+			"epic",
+			read.Epic.ID,
+			"action",
+			act.Kind,
+			"err",
+			repeatErr,
+		)
+		return flowWalk{started: true}, false
+	}
+	if repeated {
+		return done, false
+	}
+	if hostWork(act) {
+		started, driveErr := r.driveHost(ctx, read, hostCallName(act), func(ctx context.Context) error {
+			return r.carry(ctx, read.Epic, act)
+		})
+		if driveErr != nil {
+			r.logger.ErrorContext(ctx, "start host call", "epic", read.Epic.ID, "action", act.Kind, "err", driveErr)
+			return flowWalk{started: true}, false
+		}
+		done.started = started
+		return done, false
+	}
+	if err := r.carry(ctx, read.Epic, act); err != nil {
+		r.logger.ErrorContext(ctx, "carry out node action", "epic", read.Epic.ID, "action", act.Kind, "err", err)
+		return flowWalk{started: true}, false
+	}
+	done.started = true
+	return done, true
 }
 
 // decide reads the rows of epic in one read, and then the epic's stall mark, which conclude compares with each gap's last

@@ -191,7 +191,7 @@ func (r *Runner) stallOf(ctx context.Context, flow store.EpicFlow) error {
 			"the last stall, %d at %s, changed nothing: no task, node run or planner action came since it",
 			latest.Seq, latest.At.UTC().Format(time.RFC3339)))
 	}
-	cause, err := r.stallCause(ctx, flow, "")
+	cause, err := r.stallText(ctx, flow, mark, "")
 	if err != nil {
 		return err
 	}
@@ -226,7 +226,7 @@ func (r *Runner) parkedStall(ctx context.Context, flow store.EpicFlow, mark stor
 		}
 	}
 	if earlier == nil {
-		cause, causeErr := r.stallCause(ctx, flow, "")
+		cause, causeErr := r.stallText(ctx, flow, mark, "")
 		if causeErr != nil {
 			return causeErr
 		}
@@ -261,7 +261,7 @@ func haltText(epic store.EpicRow, earlier store.EpicStall) string {
 func (r *Runner) parkStall(
 	ctx context.Context, epic string, flow store.EpicFlow, mark store.StallMark, why string,
 ) error {
-	reason, err := r.stallCause(ctx, flow, why)
+	reason, err := r.stallText(ctx, flow, mark, why)
 	if err != nil {
 		return err
 	}
@@ -470,7 +470,7 @@ func waitingLines(runs []store.UnservedRun) []string {
 	for _, run := range runs {
 		lines = append(lines, fmt.Sprintf("- %s (%s, %s, at %s): the start failed at %s: %s",
 			run.ID, run.Item, run.Phase, run.Revision, run.StartFailed.UTC().Format(time.RFC3339),
-			firstLine(run.StartFailure)))
+			startFailureLine(run.StartFailure)))
 	}
 	return lines
 }
