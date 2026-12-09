@@ -493,16 +493,14 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if modelLimit == 0 {
 		modelLimit = stepDefaultModelLimit
 	}
-	size := promptsize.Measure(start.Prompt)
-	add := store.StepAdd{
+	add := withPromptRow(store.StepAdd{
 		ID: id, Agent: start.Agent, Agents: start.Agents, Prompt: start.Prompt, Schema: start.Schema,
 		Workspace: start.Workspace, Revision: commit, DoneValue: doneValue, ReadOnly: start.ReadOnly,
 		Owned: start.Owned, Unowned: start.Unowned, Gate: gate.argv, GateName: gate.name, GateSource: gate.source,
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
 		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
-		TriageGate: start.TriageGate, Role: start.Role, PromptBytes: size.Bytes,
-		PromptSections: promptSectionsOf(size),
-	}
+		TriageGate: start.TriageGate,
+	}, start)
 	cfg := stepRunConfig{
 		id: id, schema: start.Schema, doneValue: doneValue, sessions: s.sessions, store: s.store, writer: s.writer,
 		logger: s.logger, host: host, writing: !start.ReadOnly, start: commit, owned: start.Owned,
@@ -564,13 +562,28 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 // promptSectionCount is how many of a step's prompt's largest sections its row stores.
 const promptSectionCount = 12
 
-// promptSectionsOf returns the promptSectionCount largest sections of size, by bytes, as a step row stores them.
+// promptSectionsOf returns the promptSectionCount largest sections of size, by bytes, as a step row stores them, nil
+// when the prompt has none.
 func promptSectionsOf(size promptsize.Size) []store.PromptSection {
-	var out []store.PromptSection
-	for _, sec := range size.Largest(promptSectionCount) {
-		out = append(out, store.PromptSection{Name: sec.Name, Bytes: sec.Bytes})
+	largest := size.Largest(promptSectionCount)
+	if len(largest) == 0 {
+		return nil
+	}
+	out := make([]store.PromptSection, len(largest))
+	for i, sec := range largest {
+		out[i] = store.PromptSection{Name: sec.Name, Bytes: sec.Bytes}
 	}
 	return out
+}
+
+// withPromptRow returns add with the role, the bytes and the largest sections of start.Prompt, as a step row stores
+// them, set on it.
+func withPromptRow(add store.StepAdd, start StepStart) store.StepAdd {
+	size := promptsize.Measure(start.Prompt)
+	add.Role = start.Role
+	add.PromptBytes = size.Bytes
+	add.PromptSections = promptSectionsOf(size)
+	return add
 }
 
 // addReadOnlyStep adds the detached worktree of the read-only step id on host at commit, under the worktrees directory.

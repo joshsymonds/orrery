@@ -15,12 +15,14 @@ import (
 // labeled list Steps under it, then a heading Rules. It is 76 bytes long.
 const promptSizePrompt = "Review the change.\n## Plan\nSteps:\n1. build\n2. test\n\n## Rules\nKeep it small.\n"
 
-// promptSizeSections are promptSizePrompt's sections, largest first by bytes and then by name, as a step row stores
+// promptSizeSections returns promptSizePrompt's sections, largest first by bytes and then by name, as a step row stores
 // them: the heading Plan with its list's bytes included, the list Plan / Steps, and the heading Rules.
-var promptSizeSections = []store.PromptSection{
-	{Name: "Plan", Bytes: 33},
-	{Name: "Plan / Steps", Bytes: 24},
-	{Name: "Rules", Bytes: 24},
+func promptSizeSections() []store.PromptSection {
+	return []store.PromptSection{
+		{Name: "Plan", Bytes: 33},
+		{Name: "Plan / Steps", Bytes: 24},
+		{Name: "Rules", Bytes: 24},
+	}
 }
 
 // TestPromptSizeStartStoresRoleBytesAndLargestSections starts a step with a role and promptSizePrompt, and checks that
@@ -41,9 +43,9 @@ func TestPromptSizeStartStoresRoleBytesAndLargestSections(t *testing.T) {
 		t.Fatalf("Step: %v", err)
 	}
 	if row.Role != "example-builder" || row.PromptBytes != int64(len(promptSizePrompt)) ||
-		!reflect.DeepEqual(row.PromptSections, promptSizeSections) {
+		!reflect.DeepEqual(row.PromptSections, promptSizeSections()) {
 		t.Fatalf("prompt size: got role %q bytes %d sections %+v, want example-builder %d %+v",
-			row.Role, row.PromptBytes, row.PromptSections, len(promptSizePrompt), promptSizeSections)
+			row.Role, row.PromptBytes, row.PromptSections, len(promptSizePrompt), promptSizeSections())
 	}
 }
 
@@ -76,8 +78,8 @@ func TestPromptSizeServiceStartStoresEmptyRoleWithBytesAndSections(t *testing.T)
 		t.Fatalf("Step: %v", err)
 	}
 	if row.Role != "" || row.PromptBytes != int64(len(promptSizePrompt)) ||
-		!reflect.DeepEqual(row.PromptSections, promptSizeSections) {
+		!reflect.DeepEqual(row.PromptSections, promptSizeSections()) {
 		t.Fatalf("prompt size of a service start: got role %q bytes %d sections %+v, want empty role, %d and %+v",
-			row.Role, row.PromptBytes, row.PromptSections, len(promptSizePrompt), promptSizeSections)
+			row.Role, row.PromptBytes, row.PromptSections, len(promptSizePrompt), promptSizeSections())
 	}
 }
