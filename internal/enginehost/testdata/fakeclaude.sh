@@ -38,9 +38,10 @@
 # $FAKE_GRADLE in its directory, as a build a tool call runs, and answers "fake gradle ok n" when it exits 0 and "fake
 # gradle failed n" otherwise, LIMIT plays a usage-limit turn (a
 # rejected seven_day rate_limit_event, an assistant line that carries the rate_limit error, then an error result, all
-# saying "You've hit your limit"), LIMITNORESET plays that turn without the rate_limit_event, and any other prompt
-# streams "fake reply n". The turns reproduce the stream lines captured from the real CLI, with only text, ids and the
-# session id changed. Each turn lists in user_message_uuids the uuids of the prompts it answers: the uuid of the prompt
+# saying "You've hit your limit"), LIMITNORESET plays that turn without the rate_limit_event, APIERROR plays an error
+# turn with no structured return and ERRORRETURN an error turn whose structured output is a done return (see apierror
+# and errorreturn), and any other prompt streams "fake reply n". The turns reproduce the stream lines captured from the
+# real CLI, with only text, ids and the session id changed. Each turn lists in user_message_uuids the uuids of the prompts it answers: the uuid of the prompt
 # that opened it, and for FOLD, MIDTURN and BGSELFMID the uuid of the folded message too, a turn claude starts by itself
 # listing only the messages it folds. Every line it reads from stdin, prompts
 # and answers alike, is appended to fakeclaude.stdin as it is read. It exits at stdin EOF.
@@ -223,7 +224,8 @@ turn_open() {
 # the success result. The result carries structured_output set to the JSON in structured when structured is set and
 # structured_tool is set, which it is only when StructuredOutput is among the listed tools, and origin set to the JSON
 # in origin when origin is set. Its result_index is result_index, 0 by default. Its is_error and result come from the
-# variables is_error and result_text, which each prompt sets to false and redacted by default.
+# variables is_error and result_text, which each prompt sets to false and redacted by default, and its terminal_reason
+# from the variable terminal_reason, which each prompt sets to completed by default.
 turn_close() {
 	printf '%s\n' '{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"iterations":[{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"type":"redacted"}]},"context_management":{"applied_edits":[]}},"session_id":"session_1","parent_tool_use_id":null,"uuid":"uuid_11","api_message_id":"redacted"}'
 	printf '%s\n' '{"type":"stream_event","event":{"type":"message_stop"},"session_id":"session_1","parent_tool_use_id":null,"uuid":"uuid_12","api_message_id":"redacted"}'
@@ -237,7 +239,7 @@ turn_close() {
 	if [ -n "$origin" ]; then
 		printf '%s' '"origin":'"$origin"','
 	fi
-	printf '%s\n' '"duration_api_ms":0,"stop_reason":"end_turn","session_id":"session_1","total_cost_usd":0,"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"redacted","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"redacted","iterations":[{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"type":"redacted"}],"speed":"redacted","fallback_credit":null},"modelUsage":{"key_1":{"inputTokens":0,"outputTokens":0,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"webSearchRequests":0,"costUSD":0,"contextWindow":0,"maxOutputTokens":0,"thinkingTokens":0,"cacheCreationEphemeral5mInputTokens":0,"cacheCreationEphemeral1hInputTokens":0,"canonicalModel":"redacted","provider":"redacted","costBasis":"redacted"}},"permission_denials":[],"terminal_reason":"completed","fast_mode_state":"redacted","fast_mode_disabled_reason":"redacted","subagent_stats":{"spawned":0,"requested":{"background":0,"foreground":0,"unset":0},"started_in_background":0,"max_depth":0,"spawned_by_subagents":0,"completed":0,"failed":0,"killed":{"parent":0,"user":0,"system":0},"refused":{"depth_limit":0,"concurrency_limit":0,"budget":0},"by_type":{}},"safety_stops":0,"is_error":'"$is_error"',"num_turns":1,"subtype":"success","api_error_status":null,"result":"'"$result_text"'","ttft_ms":0,"type":"result","duration_ms":0,"uuid":"uuid_13","ttft_stream_ms":0,"time_to_request_ms":0,"first_content_frame_ms":0,"user_message_uuid":"uuid_1","user_message_uuids":'"$answered"',"request_sent_wall_ms":0,"first_request_input_tokens":0,"first_request_cache_read_input_tokens":0,"queued_turn_count":0,"result_index":'"$result_index"',"model_usage_since_last_result":{"key_1":{"inputTokens":0,"outputTokens":0,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"webSearchRequests":0,"costUSD":0,"contextWindow":0,"maxOutputTokens":0,"thinkingTokens":0,"cacheCreationEphemeral5mInputTokens":0,"cacheCreationEphemeral1hInputTokens":0,"canonicalModel":"redacted","provider":"redacted","costBasis":"redacted"}}}'
+	printf '%s\n' '"duration_api_ms":0,"stop_reason":"end_turn","session_id":"session_1","total_cost_usd":0,"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"redacted","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"redacted","iterations":[{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"type":"redacted"}],"speed":"redacted","fallback_credit":null},"modelUsage":{"key_1":{"inputTokens":0,"outputTokens":0,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"webSearchRequests":0,"costUSD":0,"contextWindow":0,"maxOutputTokens":0,"thinkingTokens":0,"cacheCreationEphemeral5mInputTokens":0,"cacheCreationEphemeral1hInputTokens":0,"canonicalModel":"redacted","provider":"redacted","costBasis":"redacted"}},"permission_denials":[],"terminal_reason":"'"$terminal_reason"'","fast_mode_state":"redacted","fast_mode_disabled_reason":"redacted","subagent_stats":{"spawned":0,"requested":{"background":0,"foreground":0,"unset":0},"started_in_background":0,"max_depth":0,"spawned_by_subagents":0,"completed":0,"failed":0,"killed":{"parent":0,"user":0,"system":0},"refused":{"depth_limit":0,"concurrency_limit":0,"budget":0},"by_type":{}},"safety_stops":0,"is_error":'"$is_error"',"num_turns":1,"subtype":"success","api_error_status":null,"result":"'"$result_text"'","ttft_ms":0,"type":"result","duration_ms":0,"uuid":"uuid_13","ttft_stream_ms":0,"time_to_request_ms":0,"first_content_frame_ms":0,"user_message_uuid":"uuid_1","user_message_uuids":'"$answered"',"request_sent_wall_ms":0,"first_request_input_tokens":0,"first_request_cache_read_input_tokens":0,"queued_turn_count":0,"result_index":'"$result_index"',"model_usage_since_last_result":{"key_1":{"inputTokens":0,"outputTokens":0,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"webSearchRequests":0,"costUSD":0,"contextWindow":0,"maxOutputTokens":0,"thinkingTokens":0,"cacheCreationEphemeral5mInputTokens":0,"cacheCreationEphemeral1hInputTokens":0,"canonicalModel":"redacted","provider":"redacted","costBasis":"redacted"}}}'
 }
 
 # reply streams "fake reply n" in two deltas and ends the turn.
@@ -257,6 +259,32 @@ limit() {
 	assistant_line '{"type":"text","text":"You'\''ve hit your limit"}' rate_limit
 	is_error=true
 	result_text="You've hit your limit"
+	turn_close
+}
+
+# apierror plays an error turn with no structured return, as an API error ends a turn: it streams one text block, then
+# ends the turn with a success result that is_error sets, whose terminal reason is api_error and whose result text is
+# "API Error: APIERROR fake overloaded". The result text names the mode, so a send-back that quotes the failed check
+# plays the mode again.
+apierror() {
+	turn_open
+	text_block 0 "fake api error $n" "fake api error $n"
+	is_error=true
+	terminal_reason=api_error
+	result_text="API Error: APIERROR fake overloaded"
+	turn_close
+}
+
+# errorreturn plays an error turn that carries a return: it streams one text block, then ends the turn with a success
+# result that is_error sets, whose terminal reason is max_turns and whose structured output is a done return with no
+# commit, as readdone's is.
+errorreturn() {
+	turn_open
+	text_block 0 "fake error return $n" "fake error return $n"
+	is_error=true
+	terminal_reason=max_turns
+	result_text="fake error return"
+	structured='{"status":"done","summary":"fake done"}'
 	turn_close
 }
 
@@ -835,6 +863,7 @@ while next; do
 			result_index=0
 			is_error=false
 			result_text=redacted
+			terminal_reason=completed
 			case $prompt in
 				*LEFTOVERHOLD:*) mode=leftoverhold ;;
 				*LEFTOVER:*) mode=leftover ;;
@@ -872,6 +901,8 @@ while next; do
 				*FOLD*) mode=fold ;;
 				*MIDTURN*) mode=midturn ;;
 				*WAITOPEN*) mode=waitopen ;;
+				*APIERROR*) mode=apierror ;;
+				*ERRORRETURN*) mode=errorreturn ;;
 				*LIMITNORESET*) mode=limitnoreset ;;
 				*LIMIT*) mode=limit ;;
 				*DAEMON*) mode=daemon ;;
@@ -919,6 +950,8 @@ while next; do
 				fold) fold ;;
 				midturn) midturn ;;
 				waitopen) waitopen ;;
+				apierror) apierror ;;
+				errorreturn) errorreturn ;;
 				limitnoreset) limit noreset ;;
 				limit) limit ;;
 				daemon) daemon ;;
