@@ -448,6 +448,16 @@ func (s *Steps) escalationOf(id, epic, task string) func(ctx context.Context) (S
 	}
 }
 
+// stepSessionHost returns the host name a step's session is started under, given the host the step runs on, hostName, and
+// the Steps' own host, own. The Steps' own host is the controller, whose name the manager stores under its own HostName,
+// which need not equal the Steps' name, so such a step passes no host, and the manager runs it on the controller's Local.
+func stepSessionHost(hostName, own string) string {
+	if hostName == own {
+		return ""
+	}
+	return hostName
+}
+
 // Start checks start and its caller, resolves its host (see startHost), takes the step's id (see startID), then resolves
 // its gate on that host, which an agent gate turns into the step's agent, schema and prompt, and checks the schema. Its
 // gate's grant names the step's epic and id. It then resolves its revision on that host, and starts the step under that
@@ -532,18 +542,9 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		hostLoad:   s.hostLoad,
 		live:       s.live,
 		hosts:      s.hosts, roots: s.roots,
-
-		role:           start.Role,
-		promptBytes:    add.PromptBytes,
-		promptSections: add.PromptSections,
-		metrics:        s.metrics,
+		role: start.Role, promptBytes: add.PromptBytes, promptSections: add.PromptSections, metrics: s.metrics,
 	}
-	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
-	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.
-	sessionHost := hostName
-	if hostName == s.host {
-		sessionHost = ""
-	}
+	sessionHost := stepSessionHost(hostName, s.host)
 	step := StepSession{
 		ID: id, Dir: start.Workspace, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
 		Schema: offered, Host: sessionHost, Files: host,
