@@ -281,6 +281,70 @@ func TestClockDriverAwaitWaitSeesAnArmedWait(t *testing.T) {
 	t.Logf("the 11h wait ended after Advance to %v", drv.Now())
 }
 
+func TestClockDriverAwaitWaitOfMatchesExactLength(t *testing.T) {
+	t.Parallel()
+	drv := newDriver(t)
+	d := openDriven(t, drv)
+
+	// A 60s wait armed first does not satisfy a call for exactly 15s: with only the 60s wait armed, the call ends with
+	// its context.
+	long := d.After(time.Minute)
+	canceled, cancelNow := context.WithCancel(context.Background())
+	cancelNow()
+	if err := drv.AwaitWaitOf(canceled, 15*time.Second); !errors.Is(err, context.Canceled) {
+		t.Fatalf("AwaitWaitOf(15s) with only a 60s wait armed returned %v, want %v", err, context.Canceled)
+	}
+
+	// A 15s wait armed after the call starts satisfies it.
+	awaited := make(chan error, 1)
+	go func() { awaited <- drv.AwaitWaitOf(context.Background(), 15*time.Second) }()
+	short := d.After(15 * time.Second)
+	if err := <-awaited; err != nil {
+		t.Fatalf("AwaitWaitOf(15s) for a later 15s wait: %v", err)
+	}
+	t.Logf("AwaitWaitOf(15s) returned once the 15s wait was armed, with the 60s wait still open at %v", drv.Now())
+
+	advance(t, drv, 15*time.Second)
+	<-short
+	select {
+	case <-long:
+		t.Fatal("the 60s wait ended before its deadline")
+	default:
+	}
+	advance(t, drv, 45*time.Second)
+	<-long
+}
+
+func TestClockDriverFollowAdvancesWithTheWallClock(t *testing.T) {
+	t.Parallel()
+	drv := newDriver(t)
+	d := openDriven(t, drv)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	followed := make(chan error, 1)
+	go func() { followed <- drv.Follow(ctx) }()
+
+	// A wait armed while the driver follows ends once about its delay of wall time has passed.
+	<-d.After(200 * time.Millisecond)
+	t.Logf("the 200ms wait ended while the driver followed the wall clock, at %v", drv.Now())
+
+	cancel()
+	if err := <-followed; err != nil {
+		t.Fatalf("Follow ended with %v, want nil once its context ends", err)
+	}
+	// Follow returns only after its last advance. A wait armed after the return, with the clock where Follow left it,
+	// does not end, and the clock still reads what Follow left.
+	atEnd := drv.Now()
+	select {
+	case got := <-d.After(time.Millisecond):
+		t.Fatalf("a wait armed after Follow returned ended at %v with no advance", got)
+	default:
+	}
+	if now := drv.Now(); !now.Equal(atEnd) {
+		t.Fatalf("the clock moved from %v to %v after Follow returned", atEnd, now)
+	}
+}
+
 // TestClockDrivenAcrossProcesses runs the test binary again as a child that opens the clock through FromEnv and
 // waits. The parent ends that wait only by advancing the clock.
 func TestClockDrivenAcrossProcesses(t *testing.T) {

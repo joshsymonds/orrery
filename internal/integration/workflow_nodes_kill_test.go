@@ -18,6 +18,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -185,6 +186,17 @@ func (r *buildRig) startPassDaemon(t *testing.T, name string) (*orreryProcess, s
 	t.Helper()
 	ack := filepath.Join(r.f.root, name+".passes")
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope, "--flow-ticks", ack)
+	waitUntil(t, func() bool { return passCount(t, ack) > 0 })
+	return daemon, ack
+}
+
+// startDrivenPassDaemon is startPassDaemon for an orreryd that restarts over a store a SIGKILL left with grants. It
+// starts orreryd on the driven clock of driver (see restartOrrerydOnClock), so the ask of the grant's host ends when the
+// test advances that clock, then waits for its first pass as startPassDaemon does.
+func (r *buildRig) startDrivenPassDaemon(t *testing.T, name string, driver *clock.Driver) (*orreryProcess, string) {
+	t.Helper()
+	ack := filepath.Join(r.f.root, name+".passes")
+	daemon := restartOrrerydOnClock(t, r.f, driver, "--holder-scope", r.scope, "--flow-ticks", ack)
 	waitUntil(t, func() bool { return passCount(t, ack) > 0 })
 	return daemon, ack
 }
@@ -359,7 +371,7 @@ func TestWorkflowNodesSigkillCommandRunsOnce(t *testing.T) {
 	}
 
 	killOrreryd(t, daemon)
-	restarted, restartedAck := r.startPassDaemon(t, "restarted")
+	restarted, restartedAck := r.startDrivenPassDaemon(t, "restarted", newClockDriver(t))
 	if run := r.nodeRun(t, nodesCommandNode); run.State != store.NodeRunning {
 		t.Fatalf("command node after the restart is %q, want running", run.State)
 	}
@@ -414,7 +426,7 @@ func TestWorkflowNodesGateRetryAfterRestartRunsEachAttemptOnce(t *testing.T) {
 	}
 
 	killOrreryd(t, daemon)
-	restarted, restartedAck := r.startPassDaemon(t, "restarted")
+	restarted, restartedAck := r.startDrivenPassDaemon(t, "restarted", newClockDriver(t))
 	if run := r.nodeRun(t, nodesGateNode); run.State != store.NodeParked {
 		t.Fatalf("gate node after the restart is %q, want parked", run.State)
 	}
