@@ -63,7 +63,9 @@ func nodeRestartClaude(t *testing.T) string {
 // nodeRestartStart launches the session through a first agent over a state directory of its own, and attaches to it at
 // offset 0. Its agent lists panes on server. It returns the state directory, the first agent, the session's process and
 // the reader of its stdout. The session's holder is ended when the test ends.
-func nodeRestartStart(t *testing.T, server tmuxctl.Server) (string, nodeAgentRun, holderhost.Process, *nodeRestartStdout) {
+func nodeRestartStart(
+	t *testing.T, server tmuxctl.Server,
+) (string, nodeAgentRun, holderhost.Process, *nodeRestartStdout) {
 	t.Helper()
 	stateDir := shortStateDir(t)
 	dir := sessionDirOf(t, stateDir, nodeRestartSession)
