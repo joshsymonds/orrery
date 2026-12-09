@@ -83,7 +83,7 @@ func assembleTable(
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
-	evidenceList, err := evidenceTools(evidence)
+	evidenceList, err := evidenceTools(evidence, clock)
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}

@@ -9,6 +9,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
 
 // evidenceRunArgs is the arguments of evidence_run, described for its input schema. The handler decodes the arguments
@@ -71,8 +72,8 @@ const CaptureNext = "The capture runs in the background, and orrery attaches it 
 	"it ends, so do not wait for it or attach it. Its end arrives in this conversation as an orrery-event; do not " +
 	"poll for it."
 
-// evidenceTools returns the evidence tools, each calling evidence.
-func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
+// evidenceTools returns the evidence tools, each calling evidence and timing its retries on clock.
+func evidenceTools(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ([]Tool, error) {
 	runInput, err := argumentSchema[evidenceRunArgs](nil)
 	if err != nil {
 		return nil, err
@@ -107,14 +108,14 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 			Description: "Run an item's evidence at a revision for one phase, red or green. Returns the evidence run. " +
 				"A refusal names the field that failed.",
 			InputSchema: runInput,
-			Handler:     evidenceRunHandler(evidence),
+			Handler:     evidenceRunHandler(evidence, clock),
 		},
 		{
 			Name:        "evidence_list",
 			Step:        true,
 			Description: "List an epic's evidence runs.",
 			InputSchema: listInput,
-			Handler:     evidenceListHandler(evidence),
+			Handler:     evidenceListHandler(evidence, clock),
 		},
 		{
 			Name: "evidence_get",
@@ -124,7 +125,7 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 				"40 by default; before pages backward to lines numbered below it; match keeps only lines that contain it. " +
 				"Other bytes come back as base64.",
 			InputSchema: getInput,
-			Handler:     evidenceGetHandler(evidence),
+			Handler:     evidenceGetHandler(evidence, clock),
 		},
 		{
 			Name: "evidence_capture",
@@ -132,14 +133,14 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 			Description: "Run a command at a commit under a project runner, as a capture of the evidence runs in briefs. " +
 				"Returns the capture id and says its end arrives as an event.",
 			InputSchema: captureInput,
-			Handler:     evidenceCaptureHandler(evidence),
+			Handler:     evidenceCaptureHandler(evidence, clock),
 		},
 		{
 			Name:        "evidence_attach",
 			Step:        true,
 			Description: "Attach a capture to the evidence runs in briefs. Returns the runs it moved.",
 			InputSchema: attachInput,
-			Handler:     evidenceAttachHandler(evidence),
+			Handler:     evidenceAttachHandler(evidence, clock),
 		},
 		{
 			Name: "evidence_captures",
@@ -147,7 +148,7 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 			Description: "List the captures at a commit for this session, one line per capture as orrery renders it. " +
 				"No lines come back when the commit has none.",
 			InputSchema: capturesInput,
-			Handler:     evidenceCapturesHandler(evidence),
+			Handler:     evidenceCapturesHandler(evidence, clock),
 		},
 		{
 			Name: "evidence_leave",
@@ -155,18 +156,40 @@ func evidenceTools(evidence enginev1connect.EvidenceClient) ([]Tool, error) {
 			Description: "Leave evidence runs unattached for the reason given, instead of attaching a capture to them. " +
 				"Returns the runs left, one line each: id, item, phase and state.",
 			InputSchema: leaveInput,
-			Handler:     evidenceLeaveHandler(evidence),
+			Handler:     evidenceLeaveHandler(evidence, clock),
 		},
 	}, nil
 }
 
-func evidenceRunHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
+// evidenceCall calls call and retries it while retryable accepts its error and rpcretry.Window has not passed on clock.
+// It returns the response of the call that succeeded, or the error of the last one.
+func evidenceCall[Reply any](
+	ctx context.Context,
+	clock rpcretry.Clock,
+	retryable func(error) bool,
+	call func(context.Context) (*connect.Response[Reply], error),
+) (*connect.Response[Reply], error) {
+	var res *connect.Response[Reply]
+	err := rpcretry.Do(ctx, clock, retryable, func(callCtx context.Context) error {
+		var callErr error
+		res, callErr = call(callCtx)
+		return callErr
+	})
+	return res, errors.Join(err)
+}
+
+// evidenceRunHandler answers evidence_run. A run is not idempotent: orreryd may have stored and started it before a
+// call that answered, so only a call that never connected is sent again.
+func evidenceRunHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var req v1.RunEvidenceRequest
 		if err := decodeProto(call.Arguments, &req); err != nil {
 			return ToolResult{}, err
 		}
-		ran, err := evidence.RunEvidence(ctx, connect.NewRequest(&req))
+		ran, err := evidenceCall(ctx, clock, rpcretry.NeverConnected,
+			func(callCtx context.Context) (*connect.Response[v1.RunEvidenceResponse], error) {
+				return evidence.RunEvidence(callCtx, connect.NewRequest(&req))
+			})
 		if err != nil {
 			return toolFailure(err), nil
 		}
@@ -174,13 +197,18 @@ func evidenceRunHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
 	}
 }
 
-func evidenceListHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
+// evidenceListHandler answers evidence_list. A read is sent again when orreryd answers Unavailable or a restart cuts the
+// call.
+func evidenceListHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var req v1.ListEvidenceRequest
 		if err := decodeProto(call.Arguments, &req); err != nil {
 			return ToolResult{}, err
 		}
-		listed, err := evidence.ListEvidence(ctx, connect.NewRequest(&req))
+		listed, err := evidenceCall(ctx, clock, rpcretry.Unavailable,
+			func(callCtx context.Context) (*connect.Response[v1.ListEvidenceResponse], error) {
+				return evidence.ListEvidence(callCtx, connect.NewRequest(&req))
+			})
 		if err != nil {
 			return toolFailure(err), nil
 		}
@@ -190,7 +218,7 @@ func evidenceListHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
 
 // evidenceGetHandler answers evidence_get. Its negative lines or before is refused before the artifact is read, and the
 // answer is the text evidenceGetText renders.
-func evidenceGetHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
+func evidenceGetHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var args evidenceGetArgs
 		if err := decodeArguments(call.Arguments, &args); err != nil {
@@ -202,11 +230,11 @@ func evidenceGetHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
 		if args.Before < 0 {
 			return ToolResult{}, errors.New("before: must not be negative")
 		}
-		got, err := evidence.GetEvidenceArtifact(ctx, connect.NewRequest(&v1.GetEvidenceArtifactRequest{
-			Run:    args.Run,
-			Name:   args.Name,
-			Stderr: args.Stderr,
-		}))
+		request := &v1.GetEvidenceArtifactRequest{Run: args.Run, Name: args.Name, Stderr: args.Stderr}
+		got, err := evidenceCall(ctx, clock, rpcretry.Unavailable,
+			func(callCtx context.Context) (*connect.Response[v1.GetEvidenceArtifactResponse], error) {
+				return evidence.GetEvidenceArtifact(callCtx, connect.NewRequest(request))
+			})
 		if err != nil {
 			return toolFailure(err), nil
 		}
@@ -216,7 +244,7 @@ func evidenceGetHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
 
 // evidenceCaptureHandler answers evidence_capture. It refuses a missing commit, argv or briefs before the capture is
 // asked for, and answers with the capture id and CaptureNext.
-func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
+func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var req v1.CaptureEvidenceRequest
 		if err := decodeProto(call.Arguments, &req); err != nil {
@@ -231,7 +259,10 @@ func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient) ToolHandler
 		if err := requireList("briefs", req.GetBriefs()); err != nil {
 			return ToolResult{}, err
 		}
-		captured, err := evidence.CaptureEvidence(ctx, connect.NewRequest(&req))
+		captured, err := evidenceCall(ctx, clock, rpcretry.NeverConnected,
+			func(callCtx context.Context) (*connect.Response[v1.CaptureEvidenceResponse], error) {
+				return evidence.CaptureEvidence(callCtx, connect.NewRequest(&req))
+			})
 		if err != nil {
 			return toolFailure(err), nil
 		}
@@ -241,7 +272,7 @@ func evidenceCaptureHandler(evidence enginev1connect.EvidenceClient) ToolHandler
 
 // evidenceAttachHandler answers evidence_attach. It refuses a missing capture or briefs before the attach is asked for,
 // and answers with the runs the attach moved.
-func evidenceAttachHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
+func evidenceAttachHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var req v1.AttachEvidenceRequest
 		if err := decodeProto(call.Arguments, &req); err != nil {
@@ -253,7 +284,10 @@ func evidenceAttachHandler(evidence enginev1connect.EvidenceClient) ToolHandler 
 		if err := requireList("briefs", req.GetBriefs()); err != nil {
 			return ToolResult{}, err
 		}
-		attached, err := evidence.AttachEvidence(ctx, connect.NewRequest(&req))
+		attached, err := evidenceCall(ctx, clock, rpcretry.NeverConnected,
+			func(callCtx context.Context) (*connect.Response[v1.AttachEvidenceResponse], error) {
+				return evidence.AttachEvidence(callCtx, connect.NewRequest(&req))
+			})
 		if err != nil {
 			return toolFailure(err), nil
 		}
@@ -263,7 +297,7 @@ func evidenceAttachHandler(evidence enginev1connect.EvidenceClient) ToolHandler 
 
 // evidenceCapturesHandler answers evidence_captures. It refuses a missing commit before the listing is asked for, and
 // answers with each capture's line as orreryd renders it, one per line.
-func evidenceCapturesHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
+func evidenceCapturesHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var req v1.ListCapturesRequest
 		if err := decodeProto(call.Arguments, &req); err != nil {
@@ -272,7 +306,10 @@ func evidenceCapturesHandler(evidence enginev1connect.EvidenceClient) ToolHandle
 		if err := requireString("commit", req.GetCommit()); err != nil {
 			return ToolResult{}, err
 		}
-		listed, err := evidence.ListCaptures(ctx, connect.NewRequest(&req))
+		listed, err := evidenceCall(ctx, clock, rpcretry.NeverConnected,
+			func(callCtx context.Context) (*connect.Response[v1.ListCapturesResponse], error) {
+				return evidence.ListCaptures(callCtx, connect.NewRequest(&req))
+			})
 		if err != nil {
 			return toolFailure(err), nil
 		}
@@ -283,7 +320,7 @@ func evidenceCapturesHandler(evidence enginev1connect.EvidenceClient) ToolHandle
 // evidenceLeaveHandler answers evidence_leave. It refuses missing briefs before the leave is asked for, and answers
 // with one line per run it left: its id, item, phase and state. The reason may be empty, since orreryd decides whether
 // it is acceptable.
-func evidenceLeaveHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
+func evidenceLeaveHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var req v1.LeaveEvidenceRequest
 		if err := decodeProto(call.Arguments, &req); err != nil {
@@ -292,7 +329,10 @@ func evidenceLeaveHandler(evidence enginev1connect.EvidenceClient) ToolHandler {
 		if err := requireList("briefs", req.GetBriefs()); err != nil {
 			return ToolResult{}, err
 		}
-		left, err := evidence.LeaveEvidence(ctx, connect.NewRequest(&req))
+		left, err := evidenceCall(ctx, clock, rpcretry.NeverConnected,
+			func(callCtx context.Context) (*connect.Response[v1.LeaveEvidenceResponse], error) {
+				return evidence.LeaveEvidence(callCtx, connect.NewRequest(&req))
+			})
 		if err != nil {
 			return toolFailure(err), nil
 		}

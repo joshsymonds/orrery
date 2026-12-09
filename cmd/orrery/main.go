@@ -1,6 +1,6 @@
 // Command orrery is the orrery CLI. It owns the command line: the global flags before the subcommand, the exit codes,
-// and the dispatch of each subcommand. It handles serve, node, desk, mcp, tool, epic, contract, run, gate, evidence,
-// hold, holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
+// and the dispatch of each subcommand. It handles serve, node, desk, mcp, tool, epic, contract, run, gate, hold,
+// holder, help, blueprint and tmux-conf itself, and the tmux commands open, debug, shell and tree, which
 // act on the tmux server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and
 // send run their handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's,
 // not the owner's: it runs internal/releasestep, which carries out a release step of a kind under a holder.
@@ -42,6 +42,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/releasestep"
+	"github.com/joshsymonds/orrery/internal/rpcretry"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/shell"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
@@ -169,15 +170,6 @@ subcommands:
   gate [--gates FILE] NAME                      run a named gate under a grant from orreryd
   hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
                                                 orreryd, or free it with --off
-  evidence run EPIC ITEM REVISION PHASE         run an item's evidence at a revision for one phase, red or green
-  evidence list EPIC                            list an epic's evidence runs and the artifacts each kept
-  evidence get RUN [NAME]                       write an artifact's bytes to stdout, or the run's log without NAME
-  evidence capture --commit SHA --brief RUN [--brief RUN]... [--runner NAME] [--file PATH]... -- ARGV...
-                                                as an epic's evidence gatherer, run ARGV at SHA as a capture of
-                                                the briefs; print its id, and attach it to them when it ends
-  evidence attach CAPTURE RUN...                as an epic's evidence gatherer, attach a capture to its briefs
-  evidence captures --commit SHA                list the captures at a commit, one rendered line each
-  evidence leave RUN... --reason TEXT           leave evidence runs unattached for the reason; print each run left
   runs [--repository PATH]                      list the process runs, newest first, each under its repository, or only
                                                 the runs of the repository PATH
   runs show ID                                  print a process run's fields, then its tests, longest first
@@ -247,11 +239,12 @@ func orDash(text string) string {
 	return text
 }
 
-// routesName, stepName and toolName are the names of the routes, step and tool subcommands.
+// evidenceName, routesName, stepName and toolName are the names of the evidence, routes, step and tool subcommands.
 const (
-	routesName = "routes"
-	stepName   = "step"
-	toolName   = "tool"
+	evidenceName = "evidence"
+	routesName   = "routes"
+	stepName     = "step"
+	toolName     = "tool"
 )
 
 // cronVerb is the name of the subcommand `orrery cron`, a form the tool table replaced.
@@ -361,7 +354,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract":
 		return runContract(ctx, opts, args, stdout, getenv)
-	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", runsName, toolName:
+	case "run", "gate", evidenceName, routesName, "gateway", "node", "pools", runsName, toolName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stderr, getenv)
@@ -424,9 +417,10 @@ func dispatchLocal(
 // for one among them. hook reads none, since a hook prints nothing, and tool answers its own help flags, since its
 // --help lists the tools and its NAME --help describes one. A removed form reads none either, since it is refused with
 // any argument, a help flag included. step is no longer a subcommand, so a help flag after it is one of the arguments
-// it refuses.
+// it refuses, and evidence, whose forms are gone, answers every argument with the usage error that names the tools.
 func asksHelp(rest []string) bool {
-	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName || isRemovedForm(rest[0]) || rest[0] == stepName {
+	if len(rest) < 2 || rest[0] == "hook" || rest[0] == toolName || isRemovedForm(rest[0]) || rest[0] == stepName ||
+		rest[0] == evidenceName {
 		return false
 	}
 	return isHelpFlag(rest[1]) || len(rest) > 2 && takesVerb(rest[0]) && isHelpFlag(rest[2])
@@ -445,7 +439,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", "session", routesName, "evidence", runsName, "debug", "blueprint":
+	case "epic", "contract", "session", routesName, runsName, "debug", "blueprint":
 		return true
 	}
 	return false
@@ -536,10 +530,9 @@ func (c unreachableCrons) CronCall(
 }
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// pools reads orreryd's pool status, routes imports a routes file, runs reads the process run record, and evidence runs
-// an item's evidence or reads it back, and tool runs a tool of the tool table. gateway and node are not among those:
-// gateway serves the Claude traffic gateway itself, and node runs the host itself. Both are dispatched here only to
-// keep dispatch under its complexity limit.
+// pools reads orreryd's pool status, routes imports a routes file, runs reads the process run record, and tool runs a
+// tool of the tool table. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and
+// node runs the host itself. Both are dispatched here only to keep dispatch under its complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,
@@ -552,6 +545,8 @@ func orreryCommand(
 	switch name {
 	case "run":
 		return runCommand(ctx, opts, args, stdin, stdout, stderr, getenv)
+	case evidenceName:
+		return evidenceGone()
 	case toolName:
 		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "gate":
@@ -567,8 +562,33 @@ func orreryCommand(
 	case runsName:
 		return runRuns(ctx, opts, args, stdout, stderr, getenv)
 	default:
-		return runEvidence(ctx, opts, args, stdout, stderr, getenv)
+		return fmt.Errorf("orrery: %s is not a command orreryCommand runs", name)
 	}
+}
+
+// evidenceGone answers `orrery evidence` with any arguments, bare included. Its forms are gone: each of its tools is
+// reached as an MCP tool or as `orrery tool NAME` with its arguments as JSON on stdin, and the usage error says where
+// the tools are listed.
+func evidenceGone() error {
+	return toolUsagef("evidence: its forms are gone; its tools are reached as MCP tools or as `orrery tool NAME` " +
+		"with JSON on stdin")
+}
+
+// evidenceCall calls call and retries it while retryable accepts its error and rpcretry.Window has not passed on
+// clock. It returns the response of the call that succeeded. The process run record calls through it as well.
+func evidenceCall[Reply any](
+	ctx context.Context,
+	clock rpcretry.Clock,
+	retryable func(error) bool,
+	call func(context.Context) (*connect.Response[Reply], error),
+) (*connect.Response[Reply], error) {
+	var res *connect.Response[Reply]
+	err := rpcretry.Do(ctx, clock, retryable, func(callCtx context.Context) error {
+		var callErr error
+		res, callErr = call(callCtx)
+		return callErr
+	})
+	return res, errors.Join(err)
 }
 
 // tmuxCommand runs a subcommand that talks to the tmux server named by opts: open, or one of runTmux's commands.
