@@ -116,9 +116,16 @@ func TestQueuedAtRecord(t *testing.T) {
 			t.Fatalf("resume holder of %s: %v", id, err)
 		}
 		awaitHoldersLive(t, rig, second, id)
-		waitHistory(t, engineOf(second), rig.path, id, "the reply to the queued message", func(h store.EngineHistory) bool {
-			return hasBlock(t, h, "fake reply 2")
-		})
+		waitHistory(
+			t,
+			engineOf(second),
+			rig.path,
+			id,
+			"the reply to the queued message",
+			func(h store.EngineHistory) bool {
+				return hasBlock(t, h, "fake reply 2")
+			},
+		)
 	})
 
 	t.Run("resume", func(t *testing.T) {
