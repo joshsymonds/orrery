@@ -556,13 +556,15 @@ func hwlEndedPID(t *testing.T) int {
 	return cmd.Process.Pid
 }
 
-// hwlGrantRow stores a grant of hwlHost that the broker restores, held by member, with its client and holder.
+// hwlGrantRow stores a grant of hwlHost that the broker restores, held by member, with its client and holder. Its
+// client runs on hwlHost too, so the broker asks the host about it.
 func hwlGrantRow(id string, client int, holderDir, member string) store.GrantRow {
 	return store.GrantRow{
 		ID:          id,
 		Project:     "hwl",
 		Holder:      holderDir,
 		Host:        hwlHost,
+		ClientHost:  hwlHost,
 		ClientPID:   client,
 		ClientStart: 0,
 		Pools:       `[{"name":"gate","host":"` + hwlHost + `","cap":3,"members":["gate-1","gate-2","gate-3"]}]`,
