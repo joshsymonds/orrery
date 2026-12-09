@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/pools"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -474,6 +475,23 @@ func (b *Broker) lastsOf(ctx context.Context, host, clientHost string, pid int, 
 	return !known || held
 }
 
+// deadOnController reports whether a stored grant ends at Restore: every fact it lasts by is read on this controller, and
+// none keeps it alive. The client is read here when it runs on this broker's host (see clientRemote), and the holder when
+// the grant's host is not followed (see remoteHost). A fact only a host can give keeps the grant, so Restore asks no host:
+// the grant is kept, and its exit watch asks the host once it runs.
+func (b *Broker) deadOnController(host, clientHost string, pid int, start int64, holder string) bool {
+	if b.clientRemote(clientHost) || b.alive(pid, start) {
+		return false
+	}
+	if holder == "" {
+		return true
+	}
+	if b.remoteHost(host) {
+		return false
+	}
+	return !b.holderAlive(holder)
+}
+
 // askProcessAlive asks the processes of clientHost whether the process with pid lives under start. It reports whether
 // the process lives and whether the host answered. A host that Config.Hosts does not name is not known, and neither is
 // one that fails to answer within remoteAskBound, whose error is logged.
@@ -593,8 +611,10 @@ func parseStartTime(stat string) (int64, error) {
 
 // watchLocked starts the exit watch of entry, a detached grant or a requeued request. It watches the client entry's
 // request names, and its holder when one is named. A signal from either makes awaitExit check entry, until
-// unwatchLocked stops it.
+// unwatchLocked stops it. The watch runs on startctx.Leave of ctx, so the asks it makes of a host wait for that host as
+// they do outside orreryd's start, and are not refused under the start context.
 func (b *Broker) watchLocked(ctx context.Context, entry *waiter) {
+	ctx = startctx.Leave(ctx)
 	clientExited, stopClient := b.clientWatchOf(ctx, entry)
 	var holderExited <-chan struct{}
 	stopHolder := func() {}
@@ -698,13 +718,15 @@ func (b *Broker) endIfDeadLocked(ctx context.Context, entry *waiter) bool {
 }
 
 // Restore brings back the holds and the grants an earlier broker stored, before this broker serves. The holds come back
-// first, before any grant. A stored grant that neither its client nor its holder keeps alive ends in the store at once,
-// and one whose removal the store refuses keeps its members, its pools in use, until a settle removes it. Each other
-// grant's pools come back into use and its members are held again, and the grant waits detached until its client
-// reclaims it by id and pid, or its holder by id and holder. A grant with a held member is stopping, so its reclaim is
-// sent the stop. A detached grant is watched until its client reclaims it or the grant ends, and it ends once neither
-// its client nor its holder keeps it alive. Restore starts no member command: a member's status runs once a request
-// waits on its pool.
+// first, before any grant. Restore asks no host. A stored grant whose every fact is read on this controller, a client on
+// this broker's host and a holder this broker reads itself, and which neither keeps alive, ends in the store at once, and
+// one whose removal the store refuses keeps its members, its pools in use, until a settle removes it. Each other grant,
+// one whose remaining fact only a host can give (a client on another host, or a holder on a host that is followed), has
+// its pools come back into use and its members held again, and waits detached until its client reclaims it by id and
+// pid, or its holder by id and holder. A grant with a held member is stopping, so its reclaim is sent the stop. A
+// detached grant is watched until its client reclaims it or the grant ends: its watch asks the host of each fact only
+// the host can give, and it ends once neither its client nor its holder keeps it alive. Restore starts no member
+// command: a member's status runs once a request waits on its pool.
 //
 // A hold stored before holds named a host held its member in every host's pool. Restore stores it as a hold on that
 // member for this broker's host and for each host Config.Hosts names, so it keeps holding the member wherever this
@@ -731,7 +753,7 @@ func (b *Broker) Restore(ctx context.Context) error {
 		b.holds[memberKey{host: hold.Host, name: hold.Member}] = hold.Since
 	}
 	for _, row := range rows {
-		if !b.lastsOf(ctx, row.Host, b.storedClientHost(row), row.ClientPID, row.ClientStart, row.Holder) {
+		if b.deadOnController(row.Host, b.storedClientHost(row), row.ClientPID, row.ClientStart, row.Holder) {
 			if deadErr := b.restoreDeadLocked(storeCtx, row); deadErr != nil {
 				return deadErr
 			}
@@ -783,8 +805,8 @@ func (b *Broker) restoreDeadLocked(ctx context.Context, row store.GrantRow) erro
 	return nil
 }
 
-// restoreLocked keeps a stored grant whose client is alive: it brings each pool the grant names into use, marks each of
-// its members granted, and records the grant as detached.
+// restoreLocked keeps a stored grant that does not end at Restore, one whose client or holder a host must be asked of:
+// it brings each pool the grant names into use, marks each of its members granted, and records the grant as detached.
 func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 	kept, defs, err := b.holdRowLocked(row)
 	if err != nil {
