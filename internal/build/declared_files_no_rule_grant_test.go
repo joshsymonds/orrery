@@ -13,7 +13,7 @@ func TestDeclaredFilesNoRuleGrant(t *testing.T) {
 	t.Run("a needs_context return declaring a file the task does not own is a request", func(t *testing.T) {
 		t.Parallel()
 		f := newPassFixture(t)
-		f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
+		f.writeRoles(orchAgent)
 		guardStartImplementer(f)
 		before := f.task()
 		f.returnRequest(0, "needs_context", "the spec is short", "internal/other/a.go")

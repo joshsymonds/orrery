@@ -20,8 +20,8 @@ func TestBuildImplementerStartsWithItsBrief(t *testing.T) {
 
 	r.awaitStep(t, daemon, ack, id)
 	row := r.stepRow(t, id)
-	if got := row.GetAgent(); got != buildRigAgent {
-		t.Errorf("agent of %s = %q, want %q from the roles file", id, got, buildRigAgent)
+	if got := row.GetAgent(); got != buildRigRole {
+		t.Errorf("agent of %s = %q, want the implementer role %q", id, got, buildRigRole)
 	}
 	if got := row.GetWorkspace(); got != dir {
 		t.Errorf("workspace of %s = %q, want %q", id, got, dir)
@@ -44,8 +44,8 @@ func TestBuildImplementerStartsWithItsBrief(t *testing.T) {
 		return fileContains(t, stdin, "Owned files (change only these):")
 	})
 
-	if !fileContains(t, filepath.Join(dir, "fakeclaude.args"), "--agent "+buildRigAgent) {
-		t.Errorf("fake claude was not started with --agent %s", buildRigAgent)
+	if !fileContains(t, filepath.Join(dir, "fakeclaude.args"), "--agent "+buildRigRole) {
+		t.Errorf("fake claude was not started with --agent %s", buildRigRole)
 	}
 	wantBrief := []string{
 		"Task: " + buildRigTitle,

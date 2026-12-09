@@ -14,16 +14,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// orchAgent and plannerAgent are the agents the role files of the orchestrate pass tests name.
+// orchAgent and plannerAgent are the roles the role files of the orchestrate pass tests define, and the agents their
+// steps run under.
 const (
-	orchAgent    = "claude-orchestrator"
-	plannerAgent = "claude-planner"
+	orchAgent    = "orchestrator"
+	plannerAgent = "planner"
 )
 
-// writeRoles writes the fixture's role file with the implementer and verifier of newStartSetup and the lines given.
-func (f *passFixture) writeRoles(lines string) {
+// writeRoles writes the fixture's role file with the implementer and verifier of newStartSetup and the roles named.
+func (f *passFixture) writeRoles(names ...string) {
 	f.t.Helper()
-	writeReadoptFile(f.t, f.rolesPath, "implementer = \"claude-impl\"\nverifier = \"claude-verify\"\n"+lines)
+	writeTestRoles(f.t, f.getenv("XDG_CONFIG_HOME"), names...)
 }
 
 // orchID returns the derived id of task 1's orchestrator step at attempt 1, rerun and decisions.
@@ -89,7 +90,7 @@ func (f *passFixture) startCount(id string) int {
 func newRequestFixture(t *testing.T) *passFixture {
 	t.Helper()
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	guardStartImplementer(f)
 	f.returnRequest(0, "blocked", "the spec does not say which field")
 	f.pass()
@@ -132,7 +133,7 @@ func TestOrchestratePassStartsAReadOnlyStepAtTheBaseThatReadsTheWorktree(t *test
 func TestOrchestratePassFallsBackToThePlannerAgent(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("planner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(plannerAgent)
 	guardStartImplementer(f)
 	f.returnRequest(0, "blocked", "stuck")
 	f.pass()
@@ -152,7 +153,7 @@ func TestOrchestratePassWithNoAgentParksOnTheRoleError(t *testing.T) {
 		t.Fatalf("build held %q at %q, want parked at orchestrate", build.Held, build.Stage)
 	}
 	epic := f.epic()
-	if !strings.Contains(epic.Parked, "names no planner agent") || epic.ParkClass != store.ParkClassOrchestrator {
+	if !strings.Contains(epic.Parked, "no such role \"planner\"") || epic.ParkClass != store.ParkClassOrchestrator {
 		t.Errorf("epic parked %q as %q, want the role error as %q", epic.Parked, epic.ParkClass,
 			store.ParkClassOrchestrator)
 	}
@@ -462,7 +463,7 @@ func newWaitFixture(t *testing.T) *passFixture {
 	t.Helper()
 	const file = waitFile
 	f := newOwnerFixture(t, file)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
+	f.writeRoles(orchAgent)
 	first := []int64{1}
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)

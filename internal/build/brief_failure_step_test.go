@@ -32,7 +32,7 @@ func gateTailReason() string {
 func TestClimbOffALongGateFailureBriefsItsEndAndItsStep(t *testing.T) {
 	t.Parallel()
 	f := newImplementerFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	failed := passStep(StageImplement, 1, 0)
 	f.steps.rows[failed] = store.StepRow{
 		ID: failed, End: endChecksFailed, Reason: gateTailReason(), Workspace: f.steps.rows[failed].Workspace,

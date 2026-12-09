@@ -130,7 +130,7 @@ func repeatCause(reason string) string {
 
 // repeatRoles writes the orchestrator and planner the repeat tests' turns and parks name.
 func repeatRoles(f *passFixture) {
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 }
 
 func TestFailureRepeatHandsOffChecksRepeatParksForPlanner(t *testing.T) {

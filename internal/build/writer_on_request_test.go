@@ -22,8 +22,7 @@ func writerOnRequestDecide(f *passFixture, writer string) {
 func TestWriterOnRequestOrchestratorStartsAnOrchestratorTry(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
-	f.writeRoles("attempt = \"" + ladderInfoAttemptAgent + "\"\norchestrator = \"" + orchAgent + "\"\nplanner = \"" +
-		plannerAgent + "\"\n")
+	f.writeRoles(ladderInfoAttemptAgent, orchAgent, plannerAgent)
 	writerOnRequestDecide(f, writerOrchestrator)
 
 	task := f.task()
@@ -67,7 +66,7 @@ func TestWriterOnRequestImplementerDecidesAsToday(t *testing.T) {
 	if got := len(task.Rungs); got != before {
 		t.Errorf("rungs = %d, want %d: the request's try stays open", got, before)
 	}
-	if start := f.lastStart(); start.ID != passStep(StageImplement, 1, 1) || start.Agent != "claude-impl" {
+	if start := f.lastStart(); start.ID != passStep(StageImplement, 1, 1) || start.Agent != "implementer" {
 		t.Errorf("last start %s under %q, want the implementer on try 1 at rerun 1 under its own agent",
 			start.ID, start.Agent)
 	}

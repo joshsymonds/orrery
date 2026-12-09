@@ -16,8 +16,8 @@ import (
 // ends it: a task is never set to a gap or held for its try number, and each turn sees every earlier try in order. The
 // epic, task, steps and tries they use are invented: each failure has its own cause, gate, step and tree.
 
-// ladderInfoAttemptAgent is the attempt agent the role file of the writer tests names.
-const ladderInfoAttemptAgent = "claude-attempt"
+// ladderInfoAttemptAgent is the attempt role the writer tests define, which their attempt steps run under.
+const ladderInfoAttemptAgent = "attempt"
 
 // ladderInfoCause returns the cause of failure i of the invented epic's task: each failure has its own.
 func ladderInfoCause(i int) string {
@@ -125,7 +125,7 @@ func ladderInfoRunTries(t *testing.T) {
 	t.Helper()
 	const failures = 10
 	f := newPassFixture(t)
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.writeRoles(orchAgent, plannerAgent)
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 	for i := 1; i <= failures; i++ {
 		stored := f.task().Build
@@ -217,8 +217,7 @@ func TestLadderIsInformationFailAndCannotMeetParkForThePlanner(t *testing.T) {
 func TestLadderIsInformationWriterOrchestratorRunsAttemptAgent(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.writeRoles("attempt = \"" + ladderInfoAttemptAgent + "\"\norchestrator = \"" + orchAgent + "\"\nplanner = \"" +
-		plannerAgent + "\"\n")
+	f.writeRoles(ladderInfoAttemptAgent, orchAgent, plannerAgent)
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: ladderInfoCause(1)})
 	ladderInfoTurn(f)

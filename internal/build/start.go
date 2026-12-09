@@ -94,13 +94,13 @@ func (r *Runner) implementerStart(
 	ctx context.Context, epic store.EpicRow, task store.EpicTask, id string,
 ) (enginehost.StepStart, error) {
 	var (
-		agent string
-		err   error
+		role roles.Role
+		err  error
 	)
 	if tryKind(task) == store.RungOrchestrator {
-		agent, err = roles.AgentOr(r.getenv, roleAttempt, roleImplementer)
+		role, err = roles.GetOr(r.getenv, roleAttempt, roleImplementer)
 	} else {
-		agent, err = roles.Agent(r.getenv, roleImplementer)
+		role, err = roles.Get(r.getenv, roleImplementer)
 	}
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
@@ -131,7 +131,7 @@ func (r *Runner) implementerStart(
 		knownFailuresBlock(known, knownErr)
 	return enginehost.StepStart{
 		ID:          id,
-		Agent:       agent,
+		Agent:       role.Name,
 		Prompt:      prompt,
 		Schema:      ImplementerSchema,
 		Workspace:   path,
@@ -386,7 +386,7 @@ func checkRuns(checks []store.NodeCheck) []reviewers.GateRun {
 func (r *Runner) verifierStart(
 	ctx context.Context, epic store.EpicRow, view View, id string,
 ) (enginehost.StepStart, error) {
-	agent, err := roles.Agent(r.getenv, roleVerifier)
+	role, err := roles.Get(r.getenv, roleVerifier)
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
@@ -401,21 +401,21 @@ func (r *Runner) verifierStart(
 	}
 	task := view.Task
 	subject := Subject{Epic: epic, Task: &task, Base: task.Build.Base, Revision: task.Build.Revision}
-	return VerifierStart(subject, review.Findings[pos], runs, id, agent), nil
+	return VerifierStart(subject, review.Findings[pos], runs, id, role.Name), nil
 }
 
 // designJudgeStart returns the start of the design judge step id for the design task of view in epic. The step runs the
 // roles file's verifier agent read-only at the revision the task's build reached, in the epic's repository, with the
 // design judge's prompt, schema and return check.
 func (r *Runner) designJudgeStart(epic store.EpicRow, view View, id string) (enginehost.StepStart, error) {
-	agent, err := roles.Agent(r.getenv, roleVerifier)
+	role, err := roles.Get(r.getenv, roleVerifier)
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
 	task := view.Task
 	return enginehost.StepStart{
 		ID:          id,
-		Agent:       agent,
+		Agent:       role.Name,
 		ReadOnly:    true,
 		Workspace:   epic.Repository,
 		Revision:    task.Build.Revision,
@@ -436,7 +436,7 @@ func (r *Runner) designJudgeStart(epic store.EpicRow, view View, id string) (eng
 func (r *Runner) orchestratorStart(
 	ctx context.Context, epic store.EpicRow, view View, id string,
 ) (enginehost.StepStart, error) {
-	agent, err := roles.AgentOr(r.getenv, roleOrchestrator, rolePlanner)
+	role, err := roles.GetOr(r.getenv, roleOrchestrator, rolePlanner)
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
@@ -455,7 +455,7 @@ func (r *Runner) orchestratorStart(
 	task := view.Task
 	return enginehost.StepStart{
 		ID:          id,
-		Agent:       agent,
+		Agent:       role.Name,
 		ReadOnly:    true,
 		Workspace:   epic.Repository,
 		Revision:    task.Build.Base,
