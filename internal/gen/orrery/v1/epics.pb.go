@@ -180,6 +180,9 @@ type EpicsGetResponse struct {
 	Paused bool `protobuf:"varint,10,opt,name=paused,proto3" json:"paused,omitempty"`
 	// Why the epic is parked; empty when it is not parked.
 	Parked string `protobuf:"bytes,11,opt,name=parked,proto3" json:"parked,omitempty"`
+	// The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+	// parked.
+	ParkClass string `protobuf:"bytes,25,opt,name=park_class,json=parkClass,proto3" json:"park_class,omitempty"`
 	// The epic's summary paragraph, written once from its contract; empty until it is written.
 	Summary string `protobuf:"bytes,12,opt,name=summary,proto3" json:"summary,omitempty"`
 	// The epic's end-of-epic review ledger in ledger order; empty before its review freezes.
@@ -305,6 +308,13 @@ func (x *EpicsGetResponse) GetPaused() bool {
 func (x *EpicsGetResponse) GetParked() string {
 	if x != nil {
 		return x.Parked
+	}
+	return ""
+}
+
+func (x *EpicsGetResponse) GetParkClass() string {
+	if x != nil {
+		return x.ParkClass
 	}
 	return ""
 }
@@ -3327,6 +3337,9 @@ type Epic struct {
 	PauseSource string `protobuf:"bytes,20,opt,name=pause_source,json=pauseSource,proto3" json:"pause_source,omitempty"`
 	// Why the epic is parked, empty when it is not parked.
 	Parked string `protobuf:"bytes,21,opt,name=parked,proto3" json:"parked,omitempty"`
+	// The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+	// parked.
+	ParkClass string `protobuf:"bytes,34,opt,name=park_class,json=parkClass,proto3" json:"park_class,omitempty"`
 	// How many of the epic's questions are open.
 	OpenQuestions int32 `protobuf:"varint,22,opt,name=open_questions,json=openQuestions,proto3" json:"open_questions,omitempty"`
 	// Whether a steering session hears the orreryd epic: it has a steerer whose session row exists and is not stopped.
@@ -3508,6 +3521,13 @@ func (x *Epic) GetPauseSource() string {
 func (x *Epic) GetParked() string {
 	if x != nil {
 		return x.Parked
+	}
+	return ""
+}
+
+func (x *Epic) GetParkClass() string {
+	if x != nil {
+		return x.ParkClass
 	}
 	return ""
 }
@@ -6129,7 +6149,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x05epics\x18\x01 \x03(\v2\x0f.orrery.v1.EpicR\x05epics\x12+\n" +
 	"\adesigns\x18\x02 \x03(\v2\x11.orrery.v1.DesignR\adesigns\"!\n" +
 	"\x0fEpicsGetRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xe6\a\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x85\b\n" +
 	"\x10EpicsGetResponse\x12#\n" +
 	"\x04epic\x18\x01 \x01(\v2\x0f.orrery.v1.EpicR\x04epic\x12)\n" +
 	"\x05steps\x18\x03 \x03(\v2\x13.orrery.v1.EpicStepR\x05steps\x12>\n" +
@@ -6141,7 +6161,9 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\bcontract\x18\t \x01(\v2\x17.orrery.v1.EpicContractR\bcontract\x12\x16\n" +
 	"\x06paused\x18\n" +
 	" \x01(\bR\x06paused\x12\x16\n" +
-	"\x06parked\x18\v \x01(\tR\x06parked\x12\x18\n" +
+	"\x06parked\x18\v \x01(\tR\x06parked\x12\x1d\n" +
+	"\n" +
+	"park_class\x18\x19 \x01(\tR\tparkClass\x12\x18\n" +
 	"\asummary\x18\f \x01(\tR\asummary\x124\n" +
 	"\x06ledger\x18\r \x03(\v2\x1c.orrery.v1.EpicLedgerFindingR\x06ledger\x125\n" +
 	"\breleases\x18\x0e \x03(\v2\x19.orrery.v1.EpicReleaseRunR\breleases\x126\n" +
@@ -6350,7 +6372,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02by\x18\x03 \x01(\tR\x02by\"\x14\n" +
-	"\x12EpicsCloseResponse\"\xfa\x06\n" +
+	"\x12EpicsCloseResponse\"\x99\a\n" +
 	"\x04Epic\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -6373,7 +6395,9 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x04path\x18\x12 \x01(\tR\x04path\x12\x16\n" +
 	"\x06paused\x18\x13 \x01(\bR\x06paused\x12!\n" +
 	"\fpause_source\x18\x14 \x01(\tR\vpauseSource\x12\x16\n" +
-	"\x06parked\x18\x15 \x01(\tR\x06parked\x12%\n" +
+	"\x06parked\x18\x15 \x01(\tR\x06parked\x12\x1d\n" +
+	"\n" +
+	"park_class\x18\" \x01(\tR\tparkClass\x12%\n" +
 	"\x0eopen_questions\x18\x16 \x01(\x05R\ropenQuestions\x12#\n" +
 	"\rsteerer_heard\x18\x17 \x01(\bR\fsteererHeard\x12\x12\n" +
 	"\x04host\x18\x18 \x01(\tR\x04host\x12\x18\n" +
