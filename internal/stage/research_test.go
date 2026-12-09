@@ -138,6 +138,7 @@ func TestStageResearchStartsScoutForDesign(t *testing.T) {
 	wantStart := enginehost.StepStart{
 		Agent: "scout-agent", Prompt: scoutContract + question, Schema: scoutSchema, Workspace: "/repo",
 		Revision: "abc1234", ReadOnly: true, DoneValue: "done", Caller: store.EpicCaller{Session: "session-one"},
+		Role: "scout",
 	}
 	if len(fx.starter.starts) != 1 || !reflect.DeepEqual(fx.starter.starts[0], wantStart) {
 		t.Fatalf("starts = %+v, want one start %+v", fx.starter.starts, wantStart)

@@ -323,6 +323,7 @@ func TestEvidenceJudgeStartFields(t *testing.T) {
 		Epic:      "epic-1",
 		Task:      "evidence-run-1",
 		Purpose:   "Judge item-1's green evidence at head",
+		Role:      "evidence-judge",
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Errorf("StepStart = %+v, want %+v", start, want)
