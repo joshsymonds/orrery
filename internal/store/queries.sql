@@ -294,6 +294,11 @@ SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
 WHERE session_id = ? AND seq < ?
 ORDER BY seq DESC LIMIT ?;
 
+-- name: SessionTurnEnds :many
+SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
+WHERE session_id = ? AND kind = 'engine_turn_ended'
+ORDER BY seq;
+
 -- name: LastTurnEnds :many
 SELECT events.session_id, CAST(MAX(events.at) AS INTEGER) AS at FROM events
 WHERE events.kind = 'session_changed' AND json_extract(events.payload, '$.fields.state') = 'done'

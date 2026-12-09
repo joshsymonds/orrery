@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
@@ -95,15 +96,36 @@ func (s sessionsServer) List(
 	return connect.NewResponse(&orreryv1.ListResponse{Sessions: sessions, Seq: snap.Seq}), nil
 }
 
-// Blocking answers unimplemented until its task serves the turns of a session.
+// Blocking answers the turns of the engine or step session the request names, oldest first: each turn's end, blocked
+// seconds and longest call, and whether the longest call was long, with the total of the blocked seconds. A turn stored
+// before blocking was recorded has no blocked seconds and no longest call. It answers not_found for an id with no
+// session row, and no store detail reaches the client.
 func (s sessionsServer) Blocking(
-	context.Context,
-	*connect.Request[orreryv1.SessionsBlockingRequest],
+	ctx context.Context,
+	req *connect.Request[orreryv1.SessionsBlockingRequest],
 ) (*connect.Response[orreryv1.SessionsBlockingResponse], error) {
-	return nil, errors.Join(connect.NewError(
-		connect.CodeUnimplemented,
-		errors.New("Sessions.Blocking is not served yet"),
-	))
+	if s.reader == nil {
+		return nil, listError(connect.CodeUnavailable, "store unavailable")
+	}
+	events, err := s.reader.EngineTurnEnds(ctx, req.Msg.GetId())
+	if err != nil {
+		return nil, sessionReadError(err)
+	}
+	resp := &orreryv1.SessionsBlockingResponse{Turns: make([]*orreryv1.BlockingTurn, 0, len(events))}
+	for _, event := range events {
+		body := &orreryv1.EngineTurnEnded{}
+		if err = protojson.Unmarshal([]byte(event.Payload), body); err != nil {
+			return nil, listError(connect.CodeInternal, "read sessions")
+		}
+		resp.Turns = append(resp.Turns, &orreryv1.BlockingTurn{
+			Ended:          event.At,
+			BlockedSeconds: body.GetBlockedSeconds(),
+			Longest:        body.GetLongest(),
+			Long:           body.GetLong(),
+		})
+		resp.BlockedSeconds += body.GetBlockedSeconds()
+	}
+	return connect.NewResponse(resp), nil
 }
 
 // listError returns a Connect error with a fixed message. The store's own error never reaches the client.

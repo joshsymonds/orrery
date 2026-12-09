@@ -33,6 +33,7 @@ func TestReaderQueryPlans(t *testing.T) {
 		"Snapshot":           {"ListSessions", "NewestEventSeq"},
 		"EngineHistory":      {"GetEngineSession", "GetEngineFirstPrompt", "SessionEventsAfter", "ListEngineText"},
 		"EngineEventsBefore": {"GetEngineSession", "SessionEventsBefore"},
+		"EngineTurnEnds":     {"GetEngineSession", "SessionTurnEnds"},
 		"HeadlessSessions":   {"ListHeadlessSessions"},
 		"LastTurnEnds":       {"LastTurnEnds"},
 		"Dirs":               {"ListKnownDirs"},
