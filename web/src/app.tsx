@@ -602,7 +602,7 @@ export function App({
     [clients],
   );
   // The messages each row's composer sent that the row's stored conversation does not hold yet, by row key. Each shows
-  // as sending in its row's reader until its stored prompt arrives.
+  // as sending in its row's reader until its delivered receipt and a later delta arrive, or its stored prompt does.
   const [sendingByRow, setSendingByRow] = useState<Map<string, Sending[]>>(() => new Map());
   const seenWatch = useRef<ReturnType<typeof watchSeen>>();
   // The row or ended epic the seen watch last rested on, which its write marks seen.
@@ -952,9 +952,12 @@ export function App({
     const followed = follow(
       clients,
       target,
-      (conversation) => {
+      (conversation, fromDelta) => {
         setStream({ key: readerKey, conversation });
         setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
+        if (fromDelta) {
+          setSendingByRow((previous) => afterDelta(previous, readerKey));
+        }
       },
       { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(readerKey, reason)) },
     );
@@ -1024,9 +1027,12 @@ export function App({
     const followed = follow(
       clients,
       { kind: pinned.kind, id: pinned.id, host: pinned.host },
-      (conversation) => {
+      (conversation, fromDelta) => {
         setPinStream({ key: pinned.key, conversation });
         setInterrupts((previous) => withoutTakenOver(previous, pinned.key, conversation));
+        if (fromDelta) {
+          setSendingByRow((previous) => afterDelta(previous, pinned.key));
+        }
       },
       { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(pinned.key, reason)) },
     );
@@ -1544,8 +1550,8 @@ export function App({
   // addSending records a message a row's composer sent as it starts.
   const addSending = (rowKey: string, sent: SentText) =>
     setSendingByRow((previous) => new Map(previous).set(rowKey, [...(previous.get(rowKey) ?? []), sendingEntry(sent)]));
-  // deliverSending marks a message delivered: its row draws as the owner's own, no longer as sending, until its prompt
-  // arrives.
+  // deliverSending marks a message delivered: its row draws as the owner's own, no longer as sending. The entry leaves
+  // once a delta of its row arrives after this mark, or once its prompt arrives, by afterDelta and pruneSent.
   const deliverSending = (rowKey: string, promptId: string) =>
     setSendingByRow((previous) => {
       const entries = previous.get(rowKey);
@@ -4623,6 +4629,27 @@ function pruneSent(
     } else {
       next.set(key, kept);
     }
+  }
+  return next;
+}
+
+// afterDelta drops the delivered sent entries of one row: a delta that a row's stream applies after a message's delivered
+// receipt ends that message's sending, since the page then holds the conversation as it stands past the send. An entry
+// whose receipt has not arrived stays. It returns previous itself when none is dropped.
+function afterDelta(previous: Map<string, Sending[]>, key: string): Map<string, Sending[]> {
+  const entries = previous.get(key);
+  if (entries === undefined) {
+    return previous;
+  }
+  const kept = entries.filter((entry) => !entry.delivered);
+  if (kept.length === entries.length) {
+    return previous;
+  }
+  const next = new Map(previous);
+  if (kept.length === 0) {
+    next.delete(key);
+  } else {
+    next.set(key, kept);
   }
   return next;
 }
