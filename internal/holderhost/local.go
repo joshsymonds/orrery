@@ -73,7 +73,7 @@ func (l *Local) SetAttachTimeout(d time.Duration) {
 // does with the claude, shell, environment and state directory of the Local's configuration. claude is resolved with
 // exec.LookPath at each launch. A step's settings carry the stamp's env and exclude the owner's CLAUDE.md; any other
 // session's settings carry the cron hook only when the Local's CronHook is set. Settings that cannot be read fail the
-// launch before claude runs.
+// launch before claude runs. spec's Effort, AppendSystemPrompt, Tools and DisallowedTools go to claude as its flags.
 func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Session, error) {
 	claude, err := exec.LookPath(l.cfg.Claude)
 	if err != nil {
@@ -84,20 +84,24 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Session, error)
 		return nil, err
 	}
 	sess, err := session.Start(ctx, session.Config{
-		Shell:          l.cfg.Shell,
-		Claude:         claude,
-		Dir:            spec.Dir,
-		PermissionMode: PermissionMode,
-		Settings:       settings,
-		Resume:         spec.Resume,
-		Model:          spec.Model,
-		Agent:          spec.Agent,
-		Agents:         spec.Agents,
-		Schema:         spec.Schema,
-		Name:           spec.Session,
-		HolderScope:    l.cfg.Scope,
-		StateDir:       l.cfg.StateDir,
-		Environ:        l.cfg.Environ,
+		Shell:              l.cfg.Shell,
+		Claude:             claude,
+		Dir:                spec.Dir,
+		PermissionMode:     PermissionMode,
+		Settings:           settings,
+		Resume:             spec.Resume,
+		Model:              spec.Model,
+		Agent:              spec.Agent,
+		Agents:             spec.Agents,
+		Schema:             spec.Schema,
+		Effort:             spec.Effort,
+		AppendSystemPrompt: spec.AppendSystemPrompt,
+		Tools:              spec.Tools,
+		DisallowedTools:    spec.DisallowedTools,
+		Name:               spec.Session,
+		HolderScope:        l.cfg.Scope,
+		StateDir:           l.cfg.StateDir,
+		Environ:            l.cfg.Environ,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start session: %w", err)

@@ -143,10 +143,11 @@ func (a *Agent) sessions(ctx context.Context, result *fleetv1.Result) error {
 }
 
 // launch starts the session that launch names under a holder on this machine, and then detaches the launch's own
-// process. The launch's step flag and its claude agent, agents and schema options pass to
-// the holder unchanged, so a step or a session that names those options runs on this machine too. A launch that names
-// no spec is refused. A session whose holder is live fails with HOLDER_LIVE, and so does a holder launch that reports
-// the session's lock held, since the launch does not start a second holder over a live one.
+// process. The launch's step flag, its claude agent, agents and schema options, and its effort, append-system-prompt,
+// tools and disallowed-tools flags pass to the holder unchanged, so a step or a session that names those options runs on
+// this machine too. A launch that names no spec is refused. A session whose holder is live fails with HOLDER_LIVE, and so
+// does a holder launch that reports the session's lock held, since the launch does not start a second holder over a live
+// one.
 func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 	spec := launch.GetLaunch()
 	if spec == nil {
@@ -165,14 +166,18 @@ func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 		return holderLive(session)
 	}
 	sess, err := a.cfg.Holders.Launch(ctx, holderhost.Spec{
-		Session: session,
-		Dir:     spec.GetDir(),
-		Resume:  spec.GetResume(),
-		Model:   spec.GetModel(),
-		Agent:   spec.GetAgent(),
-		Agents:  spec.GetAgents(),
-		Schema:  spec.GetSchema(),
-		Step:    spec.GetStep(),
+		Session:            session,
+		Dir:                spec.GetDir(),
+		Resume:             spec.GetResume(),
+		Model:              spec.GetModel(),
+		Agent:              spec.GetAgent(),
+		Agents:             spec.GetAgents(),
+		Schema:             spec.GetSchema(),
+		Effort:             spec.GetEffort(),
+		AppendSystemPrompt: spec.GetAppendSystemPrompt(),
+		Tools:              toolNames(spec.GetTools()),
+		DisallowedTools:    spec.GetDisallowedTools(),
+		Step:               spec.GetStep(),
 	})
 	if err != nil {
 		if errors.Is(err, holder.ErrLocked) {
@@ -184,6 +189,15 @@ func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 		a.cfg.Logger.WarnContext(ctx, "node: detach a launched session", "session", session, "err", err)
 	}
 	return nil
+}
+
+// toolNames returns the names of list as a slice, which is non-nil whenever list is set, even when it names none, so that
+// an empty allow list reaches the holder as a set list. It is nil when list is unset.
+func toolNames(list *fleetv1.ToolList) []string {
+	if list == nil {
+		return nil
+	}
+	return append([]string{}, list.GetNames()...)
 }
 
 // holderLive returns the error that a launch of session fails with when a live holder already holds it. Its result_code
