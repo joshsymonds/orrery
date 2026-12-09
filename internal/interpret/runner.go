@@ -324,6 +324,12 @@ type Runner struct {
 	// heldFailed is, for each held epic whose start failed since its last start or success, what that failure was and
 	// whether its steering conversation was told it (heldStartFailed). heldMu guards it.
 	heldFailed map[string]heldFailure
+
+	// startMu guards startFailed, the triage starts whose last try failed (recordTriageStart), and startRetry, the epics
+	// whose triage start retry is armed (armTriageRetry).
+	startMu     sync.Mutex
+	startFailed map[triageStartKey]triageStartFailure
+	startRetry  map[string]struct{}
 }
 
 // maxSteps is how many structural actions one pass carries out for an epic before the next pass continues from the
@@ -355,6 +361,8 @@ func New(cfg Config) *Runner {
 		waitRefs:    cfg.WaitRefs,
 		refChecks:   make(map[refKey]int64),
 		heldFailed:  make(map[string]heldFailure),
+		startFailed: make(map[triageStartKey]triageStartFailure),
+		startRetry:  make(map[string]struct{}),
 	}
 	if cfg.Reviewers != nil && cfg.Ending != nil {
 		runner.kinds[reviewNodeKind] = kinds.Review{}
@@ -662,8 +670,10 @@ type flowWalk struct {
 // such as a batch's prepare, ends the epic's running runs, and the walk would read the plan run it ended as a node that
 // ended and start the node after it. A walk that fails has not decided the epic, so it counts as started, and the stall
 // check leaves the epic to a later pass. So does a walk whose decision waits on a host read (see decide): the read's
-// drive is started, and the epic waits undecided for the pass. The walk also returns the rows its last decision read, so
-// the stall check judges the epic on the rows the walk left it as it was on, as well as on the rows it reads itself.
+// drive is started, and the epic waits undecided for the pass. A triage start that failed the same way again with the
+// epic unchanged starts nothing, so its walk counts as started nothing and the stall check judges the epic (see
+// repeatedTriageStart). The walk also returns the rows its last decision read, so the stall check judges the epic on the
+// rows the walk left it as it was on, as well as on the rows it reads itself.
 func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow.Workflow) flowWalk {
 	var done flowWalk
 	for range maxSteps {
@@ -687,6 +697,16 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow
 				return flowWalk{planTurn: planTurn, started: true}
 			}
 			done.planTurn, done.started = planTurn, done.started || started
+			return done
+		}
+		// A triage start whose last try failed the same way again, with nothing in the epic moved since, starts nothing: the
+		// walk ends with nothing started, so the stall check judges the epic (see repeatedTriageStart).
+		repeated, repeatErr := r.repeatedTriageStart(ctx, read.Epic.ID, act)
+		if repeatErr != nil {
+			r.logger.ErrorContext(ctx, "read a failed triage start", "epic", epic.ID, "action", act.Kind, "err", repeatErr)
+			return flowWalk{started: true}
+		}
+		if repeated {
 			return done
 		}
 		if hostWork(act) {

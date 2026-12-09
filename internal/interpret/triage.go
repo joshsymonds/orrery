@@ -90,7 +90,9 @@ func (r *Runner) triage(ctx context.Context, epic store.EpicRow, act Action, at 
 // kinds.TriageFailures, so a quote the check's output does not hold is sent back to be fixed. A role that does not
 // resolve, and a start refused for good, would be refused the same way on every later try, so nothing can judge the
 // failure: the triage is recorded change at once with why, the check fails as it would with no triage, and the planner
-// reads why. Any other start error is returned, and the start is tried again on the next pass.
+// reads why. Any other start error is recorded (recordTriageStart) and returned: the start is tried again on a later pass,
+// and once it fails the same way again with the epic unchanged, the walk starts nothing and the stall check judges the
+// epic, so the planner reads the failure.
 func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if r.steps == nil {
 		return missingService("steps")
@@ -121,10 +123,13 @@ func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action
 	}
 	if _, err = r.steps.Start(ctx, start); err != nil {
 		if !refusedForGood(err) {
+			r.recordTriageStart(ctx, epic.ID, act.Path, start.ID, err)
 			return fmt.Errorf("start triage %s: %w", start.ID, err)
 		}
+		r.clearTriageStart(epic.ID, start.ID)
 		return r.refuseTriage(ctx, epic, act, "the triage did not start: "+err.Error(), at)
 	}
+	r.clearTriageStart(epic.ID, start.ID)
 	return nil
 }
 
