@@ -185,6 +185,37 @@ func TestPaneWorkHostsSendAnswers(t *testing.T) {
 	}
 }
 
+// TestPaneWorkHostsWatchFailedEndsWithItsCode checks that a host watch that fails ends the Hosts Watch with the Connect
+// code its failed Result names and the Result's detail as the message, after the deltas the host gave before it, so the
+// caller sees why the host's stream ended.
+func TestPaneWorkHostsWatchFailedEndsWithItsCode(t *testing.T) {
+	t.Parallel()
+	failed := &fleetv1.Result{ResultCode: fleetv1.ResultCode_RESULT_CODE_INTERNAL, Detail: "internal server error"}
+	pane := &fakePaneWork{
+		watchDeltas: []*orreryv1.WatchConversationResponse{{Seq: 1}},
+		watchErr:    &fleetctl.WatchFailedError{Host: "b", Result: failed},
+	}
+	hosts := paneWorkHosts(t, &Fleet{Work: pane})
+
+	request := &orreryv1.WatchConversationRequest{Pane: "%1"}
+	stream, err := hosts.Watch(t.Context(), connect.NewRequest(&fleetv1.HostsWatchRequest{Host: "b", Request: request}))
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := stream.Close(); err != nil {
+			t.Errorf("Close watch stream: %v", err)
+		}
+	})
+	if !stream.Receive() || stream.Msg().GetDelta().GetSeq() != 1 {
+		t.Fatalf("Watch streamed %v (%v), want the host's delta before its failure", stream.Msg(), stream.Err())
+	}
+	if stream.Receive() {
+		t.Fatalf("Watch streamed %v after the host failed, want none", stream.Msg())
+	}
+	wantConnectError(t, stream.Err(), connect.CodeInternal, "internal server error")
+}
+
 // TestPaneWorkHostsWatchStreams checks that the Hosts Watch passes the request to the host the request names, and streams
 // each delta the host gives, in order, until the watch ends cleanly.
 func TestPaneWorkHostsWatchStreams(t *testing.T) {
