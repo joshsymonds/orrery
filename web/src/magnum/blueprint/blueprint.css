@@ -1,6 +1,6 @@
 /* The blueprint renderer's styles: its sheets, regions, pins and title block. style.css imports this file, so the page and the
-   catalog both bundle it. It holds the rules of the parts that have landed: the sheet's head, the pins, the title block and the
-   regions. A region wears its state's look from INTERACTIONS.md 14.4: stone for what stays or was there at the
+   catalog both bundle it. It holds the rules of the parts that have landed: the sheet's head, the pins, the title block, the
+   regions and a scenario's zones, nodes and barriers. A region wears its state's look from INTERACTIONS.md 14.4: stone for what stays or was there at the
    start, chalk dashed with no fill for what the goal adds, a part's colour for what it adds (dashed over a hatch while to come,
    a wash while built, solid once landed, striped for two parts), grey dots for what varies, and red for what won't be built.
    A part's number stands in a tab on its colour. The drawing is scaled to its room; the pins and the title block are not. */
@@ -253,3 +253,54 @@
 .bp-line.bp-unchecked { color: rgba(255, 170, 170, 0.75); border-left: 3px dashed var(--o-blueprint-red); }
 .bp-line.bp-unchecked .bp-sign { color: var(--o-blueprint-red); }
 .bp-line.bp-stippled.bp-landed { background-image: radial-gradient(rgba(11, 13, 16, 0.5) 1px, transparent 1.4px); background-size: 6px 6px; }
+
+/* ---- a scenario to run: the zones it runs through behind, its nodes, and each path from its node with its barrier */
+.bp-scenario { position: absolute; inset: 0; }
+.bp-zone {
+  position: absolute; box-sizing: border-box; border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--o-blueprint-today) 60%, transparent);
+  background: color-mix(in srgb, var(--o-blueprint-today) 4%, transparent);
+}
+.bp-zone-name {
+  position: absolute; left: 12px; top: 8px; white-space: nowrap;
+  font: 700 10px/12px var(--o-font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--o-blueprint-today);
+}
+.bp-way { position: absolute; inset: 0; pointer-events: none; }
+.bp-way-line { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.bp-way-line path { fill: none; stroke: #e9dfc8; stroke-width: 2; stroke-dasharray: 2 5; stroke-linecap: round; }
+.bp-way-line circle { fill: #e9dfc8; }
+.bp-way-goes .bp-way-line path { stroke: var(--o-blueprint-today); stroke-dasharray: 1 4; }
+.bp-way-varies .bp-way-line path { stroke: var(--o-blueprint-ghost); stroke-dasharray: 1 3; }
+.bp-way-sealed .bp-way-line path { stroke: var(--o-blueprint-ghost); opacity: 0.45; }
+.bp-way-sealed .bp-way-line circle { fill: var(--o-blueprint-ghost); }
+.bp-way-unchecked .bp-way-line path { stroke: var(--o-blueprint-ghost); stroke-dasharray: 1 6; }
+.bp-way-unchecked .bp-way-line circle { fill: var(--o-blueprint-ghost); }
+.bp-barrier { position: absolute; box-sizing: border-box; width: 10px; height: 32px; border-radius: 2px; }
+.bp-barrier-chalk { border: 1.5px dashed var(--o-blueprint-goal); background: none; }
+.bp-barrier-plan {
+  border: 1.5px dashed var(--t);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--t) 45%, transparent) 0 2px, transparent 2px 6px);
+}
+.bp-barrier-sealed { border: 2px solid var(--t); background: color-mix(in srgb, var(--t) 45%, var(--o-blueprint-ground)); }
+.bp-barrier-sealed.bp-skeleton { background: none; }
+.bp-barrier-sealed.bp-two-parts { background: repeating-linear-gradient(135deg, var(--t) 0 3px, var(--t2) 3px 6px); }
+.bp-barrier-wont {
+  border: 1.5px solid var(--o-blueprint-red);
+  background: repeating-linear-gradient(135deg, rgba(255, 90, 90, 0.5) 0 3px, rgba(255, 90, 90, 0.06) 3px 6px);
+}
+.bp-barrier-wont.bp-unchecked { border-style: dashed; }
+.bp-node {
+  position: absolute; box-sizing: border-box; overflow: hidden; padding: 6px 10px; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--o-blueprint-today) 70%, transparent);
+  background: color-mix(in srgb, var(--o-blueprint-goal) 6%, var(--o-blueprint-ground));
+  font: 400 11px/14px var(--o-font-inter); color: var(--o-ink-2);
+}
+.bp-node-label { display: block; text-align: center; font: 600 12.5px/16px var(--o-font-inter); color: var(--o-ink-1); }
+.bp-said { margin: 3px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; color: var(--o-ink-3); }
+.bp-said .bp-tabs { position: static; display: inline-flex; }
+.bp-said .bp-tag { position: static; }
+.bp-said-plan { color: color-mix(in srgb, var(--t) 62%, #fff); }
+.bp-said-sealed { color: var(--t); font-weight: 600; }
+.bp-said-chalk { color: var(--o-blueprint-goal); }
+.bp-said-unchecked, .bp-said-varies { color: var(--o-blueprint-ghost); }
+.bp-said-wont { color: #ffb0b0; }
