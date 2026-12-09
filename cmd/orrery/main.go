@@ -356,9 +356,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract", cronVerb:
 		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "evidence":
-		return evidenceGone()
-	case "run", "gate", routesName, "gateway", "node", "pools", failuresName, runsName, toolName:
+	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName, runsName, toolName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
@@ -535,6 +533,8 @@ func orreryCommand(
 	switch name {
 	case "run":
 		return runCommand(ctx, opts, args, stdin, stdout, stderr, getenv)
+	case "evidence":
+		return evidenceGone()
 	case toolName:
 		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "gate":

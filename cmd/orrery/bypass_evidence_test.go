@@ -192,7 +192,12 @@ func TestEvidenceCapturesToolRefusalsExitOne(t *testing.T) {
 		refusal string
 		sent    int
 	}{
-		{name: "unresolved commit", stdin: `{"commit":"invented-commit"}`, refusal: "commit: does not resolve", sent: 1},
+		{
+			name:    "unresolved commit",
+			stdin:   `{"commit":"invented-commit"}`,
+			refusal: "commit: does not resolve",
+			sent:    1,
+		},
 		{name: "no commit", stdin: `{}`, refusal: "commit is required"},
 	}
 	for _, tc := range cases {

@@ -175,7 +175,7 @@ func evidenceCall[Reply any](
 		res, callErr = call(callCtx)
 		return callErr
 	})
-	return res, err
+	return res, errors.Join(err)
 }
 
 // evidenceRunHandler answers evidence_run. A run is not idempotent: orreryd may have stored and started it before a
