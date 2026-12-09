@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -53,7 +54,8 @@ func newCleanWorld(t *testing.T, requirements ...store.EpicRequirement) conflict
 	return conflictWorld{releaseWorld: w, tip: tip, origin: origin}
 }
 
-// integratorRoles returns a getenv whose role file names releaseAgent, judgeAgent and integratorAgent.
+// integratorRoles returns a getenv whose role file names releaseAgent, judgeAgent and integratorAgent, and whose role
+// definitions file gives the judge role a table, so the verification and triage steps of a round fall back to it.
 func integratorRoles(t *testing.T) func(string) string {
 	t.Helper()
 	config := t.TempDir()
@@ -65,6 +67,7 @@ func integratorRoles(t *testing.T) func(string) string {
 	if err := os.WriteFile(filepath.Join(dir, "roles.toml"), []byte(roles), 0o600); err != nil {
 		t.Fatalf("write role file: %v", err)
 	}
+	rolestest.Write(t, config, claudeRole(roleJudge))
 	return func(key string) string {
 		if key == "XDG_CONFIG_HOME" {
 			return config

@@ -120,16 +120,16 @@ func onlyStepGateStart(t *testing.T, steps *stepGateFakeSteps) enginehost.StepSt
 // ended it, the change from the step's base and the gate's tails, and its return check holds a quote to the gate's output.
 func TestStepGateTriageWiredStartsATriageThatStatesTheGate(t *testing.T) {
 	t.Parallel()
-	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", stepGateFlake)
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done", stepGateFlake)
 	if _, err := rig.triage.TriageStepGate(context.Background(), rig.failure()); err != nil {
 		t.Fatalf("TriageStepGate = %v, want the verdict its triage gave", err)
 	}
 	start := onlyStepGateStart(t, rig.steps)
-	if start.Agent != triageAgent || !start.ReadOnly || start.Schema != TriageSchema || start.Workspace != rig.repo ||
+	if start.Agent != roleTriage || !start.ReadOnly || start.Schema != TriageSchema || start.Workspace != rig.repo ||
 		start.Revision != rig.commit || start.Epic != stepGateEpic || start.Task != stepGateTask ||
 		start.ReturnCheck == nil {
 		t.Errorf("start = %+v, want a read-only triage step at %s under %s labeled %s with a return check",
-			start, rig.commit, triageAgent, stepGateTask)
+			start, rig.commit, roleTriage, stepGateTask)
 	}
 	for _, want := range []string{
 		"The gate check ran at commit " + rig.commit + ", in step " + stepGateStep + ".\n",
@@ -163,7 +163,7 @@ func TestStepGateTriageWiredStartsATriageThatStatesTheGate(t *testing.T) {
 // are the verdict and reason the gate's failure is ruled by.
 func TestStepGateTriageWiredReturnsTheVerdictAndReasonOfTheTriage(t *testing.T) {
 	t.Parallel()
-	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", stepGateFlake)
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done", stepGateFlake)
 	got, err := rig.triage.TriageStepGate(context.Background(), rig.failure())
 	if err != nil {
 		t.Fatalf("TriageStepGate = %v, want the verdict its triage gave", err)
@@ -179,7 +179,7 @@ func TestStepGateTriageWiredChangeVerdictIsReturned(t *testing.T) {
 	t.Parallel()
 	result := `{"status":"done","verdict":"change","evidence":"","citation":"--- FAIL: TestGate (0.01s)",` +
 		`"reason":"the test fails on the change"}`
-	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", result)
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done", result)
 	got, err := rig.triage.TriageStepGate(context.Background(), rig.failure())
 	if err != nil {
 		t.Fatalf("TriageStepGate = %v, want the verdict its triage gave", err)
@@ -194,7 +194,7 @@ func TestStepGateTriageWiredChangeVerdictIsReturned(t *testing.T) {
 func TestStepGateTriageWiredNamedOpenItemIsReturned(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", "")
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done", "")
 	if err := rig.s.RecordFailure(ctx, store.FailureRecord{
 		Epic:   stepGateEpic,
 		Source: "earlier-gate",
@@ -230,7 +230,7 @@ func TestStepGateTriageWiredNamedOpenItemIsReturned(t *testing.T) {
 // an error, so the round is sent back as it would be with no triage.
 func TestStepGateTriageWiredNoDoneReturnIsAnError(t *testing.T) {
 	t.Parallel()
-	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "failed", "")
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "failed", "")
 	if _, err := rig.triage.TriageStepGate(context.Background(), rig.failure()); err == nil {
 		t.Fatal("TriageStepGate = nil error, want an error for a triage step that gave no verdict")
 	}
@@ -239,7 +239,7 @@ func TestStepGateTriageWiredNoDoneReturnIsAnError(t *testing.T) {
 // TestStepGateTriageWiredRefusedStartIsAnError: a triage that does not start gives no verdict, which is an error.
 func TestStepGateTriageWiredRefusedStartIsAnError(t *testing.T) {
 	t.Parallel()
-	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", stepGateFlake)
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done", stepGateFlake)
 	rig.steps.err = errors.New("the steps refuse the start")
 	if _, err := rig.triage.TriageStepGate(context.Background(), rig.failure()); err == nil {
 		t.Fatal("TriageStepGate = nil error, want an error for a triage that did not start")
@@ -264,7 +264,7 @@ func TestStepGateTriageWiredUnresolvedRoleIsAnError(t *testing.T) {
 // return check holds to the gate's output.
 func TestGateSendBackKeyLinesReachTheTriage(t *testing.T) {
 	t.Parallel()
-	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", stepGateFlake)
+	rig := newStepGateRig(t, roleFile(t, claudeRole(roleTriage)), "done", stepGateFlake)
 	failure := rig.failure()
 	failure.Check = store.StepCheck{
 		Name: "gate", Detail: "gate exited 2", Stderr: stepGateStderr,

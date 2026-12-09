@@ -2,47 +2,15 @@ package interpret
 
 import (
 	"encoding/json"
-	"fmt"
-	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// The agents the verification tests' role files name for the verify and judge roles.
-const (
-	verifyAgent      = "verify-agent"
-	verifyJudgeAgent = "judge-agent"
-)
-
-// verifyRoles writes a role file whose keys and agents are roles, and returns a getenv that points the runner at it.
-func verifyRoles(t *testing.T, roles map[string]string) func(string) string {
-	t.Helper()
-	config := t.TempDir()
-	dir := filepath.Join(config, "orrery")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatalf("make role directory: %v", err)
-	}
-	var text strings.Builder
-	for _, role := range slices.Sorted(maps.Keys(roles)) {
-		fmt.Fprintf(&text, "%s = %q\n", role, roles[role])
-	}
-	if err := os.WriteFile(filepath.Join(dir, "roles.toml"), []byte(text.String()), 0o600); err != nil {
-		t.Fatalf("write role file: %v", err)
-	}
-	return func(key string) string {
-		if key == "XDG_CONFIG_HOME" {
-			return config
-		}
-		return ""
-	}
-}
 
 // verifyGates are the gates of the verification tests' epic: lint, a command gate with a note, and check, a command
 // gate declared always, which the Done gates run in that order.
@@ -59,12 +27,13 @@ func verifyGates() []store.EpicGate {
 	}
 }
 
-// newVerifyWorld returns an integrate world over the verification tests' epic, whose runner reads roles, with its
-// verification steps left running for the test to end. Its batch is claimed, so its verification step has started.
-func newVerifyWorld(t *testing.T, roles map[string]string) *integrateWorld {
+// newVerifyWorld returns an integrate world over the verification tests' epic, whose runner reads a role file holding
+// the tables of tables, with its verification steps left running for the test to end. Its batch is claimed, so its
+// verification step has started.
+func newVerifyWorld(t *testing.T, tables ...roles.Role) *integrateWorld {
 	t.Helper()
 	w := newIntegrateWorld(t, gatedBy(verifyGates(), "lint", "check"))
-	w.runner.getenv = verifyRoles(t, roles)
+	w.runner.getenv = roleFile(t, tables...)
 	w.fakes.steps.verified = ""
 	w.toGate()
 	return w
@@ -119,14 +88,14 @@ func verifyReturn(gates, requirements [][3]string) map[string]any {
 // argv, limit, needs, always and note, the Requirements, and the floor.
 func TestVerifyStartsUnderTheVerifyRoleAtTheCandidate(t *testing.T) {
 	t.Parallel()
-	w := newVerifyWorld(t, map[string]string{roleVerify: verifyAgent, roleJudge: verifyJudgeAgent})
+	w := newVerifyWorld(t, claudeRole(roleVerify), claudeRole(roleJudge))
 	run := runAt(t, w.s, integrateBatch)
 	start := verifyStart(t, w, kinds.VerifyID(run, 0, 0))
-	if start.Agent != verifyAgent || !start.ReadOnly || start.Revision != run.Revision ||
+	if start.Agent != roleVerify || !start.ReadOnly || start.Revision != run.Revision ||
 		start.Workspace != w.repo || start.Task != integrateBatch || start.Epic != runEpic ||
 		start.Schema != VerifySchema {
 		t.Errorf("start = %+v, want a read-only %s step at %s in %s labeled %s with the verification schema",
-			start, verifyAgent, run.Revision, w.repo, integrateBatch)
+			start, roleVerify, run.Revision, w.repo, integrateBatch)
 	}
 	if len(w.fakes.checks.calls) != 0 {
 		t.Errorf("checks = %+v, want no Done gate started before the choice is recorded", w.fakes.checks.calls)
@@ -160,10 +129,10 @@ func TestVerifyStartsUnderTheVerifyRoleAtTheCandidate(t *testing.T) {
 // TestVerifyFallsBackToTheJudgeRole: a role file with no verify key runs the verification step under the judge role.
 func TestVerifyFallsBackToTheJudgeRole(t *testing.T) {
 	t.Parallel()
-	w := newVerifyWorld(t, map[string]string{roleJudge: verifyJudgeAgent})
+	w := newVerifyWorld(t, claudeRole(roleJudge))
 	start := verifyStart(t, w, kinds.VerifyID(runAt(t, w.s, integrateBatch), 0, 0))
-	if start.Agent != verifyJudgeAgent {
-		t.Errorf("agent = %q, want the judge role's %q", start.Agent, verifyJudgeAgent)
+	if start.Agent != roleJudge {
+		t.Errorf("agent = %q, want the judge role %q", start.Agent, roleJudge)
 	}
 }
 
@@ -173,7 +142,7 @@ func TestVerifyFallsBackToTheJudgeRole(t *testing.T) {
 // Test cost reads only the check that ran.
 func TestVerifyChoiceSkipsAGateAndKeepsTheFloors(t *testing.T) {
 	t.Parallel()
-	w := newVerifyWorld(t, map[string]string{roleVerify: verifyAgent})
+	w := newVerifyWorld(t, claudeRole(roleVerify))
 	run := runAt(t, w.s, integrateBatch)
 	id := kinds.VerifyID(run, 0, 0)
 	endTaskStep(t, w.s, id, "done", "done", verifyReturn(
@@ -250,7 +219,7 @@ func TestVerifyFallsBack(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			w := newVerifyWorld(t, map[string]string{roleVerify: verifyAgent})
+			w := newVerifyWorld(t, claudeRole(roleVerify))
 			id := kinds.VerifyID(runAt(t, w.s, integrateBatch), 0, 0)
 			tc.end(t, w, id)
 			w.pass()
@@ -266,7 +235,7 @@ func TestVerifyFallsBack(t *testing.T) {
 	t.Run("a start refused for good", func(t *testing.T) {
 		t.Parallel()
 		w := newIntegrateWorld(t, gatedBy(verifyGates(), "lint", "check"))
-		w.runner.getenv = verifyRoles(t, map[string]string{roleVerify: verifyAgent})
+		w.runner.getenv = roleFile(t, claudeRole(roleVerify))
 		w.fakes.steps.refuse = enginehost.ErrBadAgent
 		w.toGate()
 		chosen := recordedVerification(t, w, integrateBatch)
