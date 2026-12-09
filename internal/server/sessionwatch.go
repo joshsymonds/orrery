@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -735,7 +736,7 @@ func (w *sessionWatch) finishRead(
 	if err := withStepFacts(ctx, w.reader, items); err != nil {
 		return nil, 0, store.EngineHistory{}, sessionReadError(err)
 	}
-	if err := withClientMessages(ctx, w.reader, w.id, items); err != nil {
+	if err := withClientMessages(ctx, w.reader, clientsend.SessionTarget(w.id), items); err != nil {
 		return nil, 0, store.EngineHistory{}, sessionReadError(err)
 	}
 	return items, oldest, page, nil
