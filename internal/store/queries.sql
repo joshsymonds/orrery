@@ -374,9 +374,10 @@ SELECT reason FROM engine_prompt_failed WHERE session_id = ? AND prompt_id = ?;
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, checkout_head, checkout_hash,
                    done_value, read_only, owned, unowned, gate, gate_name, gate_source, gate_needs, gate_limit,
                    model_limit, started, checks, result, status, end_value, reason, ended, doing, verdicts, epic, task,
-                   loop_stage, loop_stage_from, agents, caller, host, purpose, unjudged, triage_gate)
+                   loop_stage, loop_stage_from, agents, caller, host, purpose, unjudged, triage_gate, role,
+                   prompt_bytes, prompt_sections)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '', '', 0, '', '[]', ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?);
+        ?, ?, ?, ?, ?);
 
 -- name: GetStep :one
 SELECT * FROM steps WHERE id = ?;
@@ -491,7 +492,9 @@ UPDATE steps SET gate_grant = ?, gate_holder = ?, gate_round = ? WHERE id = ?;
 
 -- name: GetStepTurnEnd :one
 SELECT events.seq, CAST(json_extract(events.payload, '$.isError') AS INTEGER) AS is_error, sessions.turn_output,
-       sessions.awaited, steps.loop_seq
+       sessions.awaited, steps.loop_seq,
+       CAST(COALESCE(json_extract(events.payload, '$.terminalReason'), '') AS TEXT) AS terminal_reason,
+       CAST(COALESCE(json_extract(events.payload, '$.result'), '') AS TEXT) AS turn_result
 FROM events
 JOIN sessions ON sessions.id = events.session_id
 JOIN steps ON steps.id = events.session_id
