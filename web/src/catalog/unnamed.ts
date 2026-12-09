@@ -143,6 +143,21 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // SheetHead draws a sheet's head in a design's blueprints: its kind and name, its revisions, its check and its Picture, and the
   // lines under it (round 11, section 14.2). Round 6 draws a held thing as a Sheet panel, which stands nearest.
   "sheet-head": { replacement: "Sheet", epic: "F4" },
+  // Sheet draws a sheet whole at a revision and a column: its head, its regions in their states, its pins and its title block
+  // (round 11, section 14.2). Round 6 draws a held thing as a Sheet panel, which stands nearest. Its three stories are listed by
+  // name, since Sheet is itself a round-6 component.
+  "sheet/round-9-head-mid": { replacement: "Sheet", epic: "F4" },
+  "sheet/round-9-head-done": { replacement: "Sheet", epic: "F4" },
+  "sheet/round-9-store-done": { replacement: "Sheet", epic: "F4" },
+  // SheetSmall draws a sheet small, for a track or a transcript card (round 11, section 14.2). Round 6 draws a held thing as a Sheet
+  // panel, which stands nearest.
+  "sheet-small/round-9-head-small": { replacement: "Sheet", epic: "F4" },
+  // SheetCloseUp draws the regions a named epic changed at half size or more, with the rest of the sheet faint around them (round
+  // 11, section 14.4). Round 6 draws a held thing as a Sheet panel, which stands nearest.
+  "sheet-close-up/round-9-head-changed": { replacement: "Sheet", epic: "F4" },
+  // DesignSheets draws a design's sheets, a tab for each, the chosen sheet whole, and new on a sheet that gained a pin or a
+  // revision since the viewer last looked (round 11, section 14.2). Round 6 draws no design's sheets, and Sheet stands nearest.
+  "design-sheets/round-9": { replacement: "Sheet", epic: "F4" },
 
   // Pins draws a sheet's pins, each a numbered balloon on its region, its look the standing it has at the moment (round 11,
   // INTERACTIONS 14.5). Round 6 draws an epic's pin over a task's record, and EpicPin stands nearest.

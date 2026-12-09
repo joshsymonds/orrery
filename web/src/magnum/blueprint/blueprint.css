@@ -209,7 +209,7 @@
 .bp-check { font-style: italic; color: var(--o-blueprint-ghost); }
 .bp-region > .bp-wont-words { position: absolute; left: 0; top: calc(100% + 5px); width: max(100%, 200px); }
 
-.bp-region.bp-stays { color: #756e61; border-color: color-mix(in srgb, var(--o-blueprint-today) 40%, transparent); background: color-mix(in srgb, var(--o-blueprint-today) 5%, transparent); }
+.bp-region.bp-stays { color: #756e61; border-width: 1px; border-color: color-mix(in srgb, var(--o-blueprint-today) 40%, transparent); background: color-mix(in srgb, var(--o-blueprint-today) 5%, transparent); }
 .bp-region.bp-at-start { color: var(--o-blueprint-today); border: 1px solid var(--o-blueprint-today); background: color-mix(in srgb, var(--o-blueprint-today) 7%, transparent); }
 .bp-region.bp-goes { color: var(--o-blueprint-today); border: 1.5px dotted var(--o-blueprint-today); }
 .bp-region.bp-goes .bp-in { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--o-blueprint-today) 80%, transparent); }
@@ -409,3 +409,24 @@
 .bp-node .bp-said-chalk { color: var(--o-blueprint-goal); }
 .bp-node .bp-said-unchecked, .bp-node .bp-said-varies { color: var(--o-blueprint-ghost); }
 .bp-node .bp-said-wont { color: #ffb0b0; }
+
+/* ---- a sheet whole, small and as a close-up: the stage the drawing and its pins share, the pins no region places under the
+   drawing, the close-up's rest faint around its changed regions */
+.sheet-stage { position: relative; }
+.pins-unplaced { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pins-unplaced .pin { position: static; translate: none; }
+.sheet-close-up { position: relative; }
+.sheet-close-up > div { position: absolute; left: 0; top: 0; }
+.bp-faint { opacity: 0.28; }
+
+/* ---- a design's sheets: a tab for each, the chosen one lit, and new on a sheet that gained a pin or a revision */
+.design-sheets { color: var(--o-ink-1); }
+.sheets-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sheets-tab {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 4px; cursor: pointer;
+  border: 1px solid var(--o-blueprint-edge); background: none; color: var(--o-ink-2); font: 500 12px/16px var(--o-font-inter);
+}
+.sheets-tab[aria-selected="true"] { color: var(--o-ink-1); border-color: var(--o-blueprint-pin); }
+.sheets-new {
+  font: 700 9.5px/12px var(--o-font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--o-blueprint-pin);
+}

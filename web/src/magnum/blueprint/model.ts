@@ -107,7 +107,7 @@ export function inkOf(part: BlueprintPart): PartInk {
 }
 
 // roomAtOne is the width of the room a sheet is drawn at 1.0 in: two thirds of 1440.
-const roomAtOne = 960;
+export const roomAtOne = 960;
 
 // scaleFor gives the scale a sheet is drawn at in a room of roomWidth. A sheet is drawn at its own width, in its units, and
 // scaled to the room: 1.0 at roomAtOne, about 0.9 in a room 60% of 1440 wide. A sheet wider than roomAtOne is scaled down
