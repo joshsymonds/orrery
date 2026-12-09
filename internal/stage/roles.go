@@ -39,19 +39,19 @@ var steelmanContract string
 //go:embed steelman.json
 var steelmanSchema string
 
-// roleAgent returns the agent role runs under, as the role file names it. There is no fallback: a role file without
-// the role's key is an error. The error is wrapped with the role's name.
+// roleAgent returns the agent role runs under: the name of the role the role file defines under role. There is no
+// fallback: a role file without the role's table is an error. The error is wrapped with the role's name.
 func roleAgent(getenv func(string) string, role string) (string, error) {
-	agent, err := roles.Agent(getenv, role)
+	r, err := roles.Get(getenv, role)
 	if err != nil {
 		return "", fmt.Errorf("%s role: %w", role, err)
 	}
-	return agent, nil
+	return r.Name, nil
 }
 
 // ScoutStart returns the start of a scout step that answers question about repository at revision. The step is
 // read-only and not scratch, with the scout schema and the done value "done". Its prompt is the scout contract, then
-// the question. It runs under the agent the role file names for scout.
+// the question. It runs under the scout role, as the role file defines it.
 func ScoutStart(getenv func(string) string, repository, revision, question string) (enginehost.StepStart, error) {
 	agent, err := roleAgent(getenv, scoutRole)
 	if err != nil {
@@ -70,7 +70,7 @@ func ScoutStart(getenv func(string) string, repository, revision, question strin
 
 // SteelmanStart returns the start of a steelman step that tests the draft contract in prompt against repository. The
 // step is read-only, with the steelman schema and the done value "done". Its prompt is the steelman contract, then
-// prompt. It runs under the agent the role file names for steelman.
+// prompt. It runs under the steelman role, as the role file defines it.
 func SteelmanStart(getenv func(string) string, repository, prompt string) (enginehost.StepStart, error) {
 	agent, err := roleAgent(getenv, steelmanRole)
 	if err != nil {

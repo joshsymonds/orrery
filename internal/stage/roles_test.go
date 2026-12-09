@@ -3,28 +3,26 @@ package stage
 import (
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 )
 
-// stageRoleHome returns a getenv whose HOME and XDG_CONFIG_HOME are one temp dir holding only orrery/roles.toml, with
-// text as its contents.
-func stageRoleHome(t *testing.T, text string) func(string) string {
+// stageRoleHome returns a getenv whose HOME and XDG_CONFIG_HOME are one temp dir holding the role file, with a table
+// for each role named in names, each under the claude harness.
+func stageRoleHome(t *testing.T, names ...string) func(string) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "orrery", "roles.toml")
-	if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
-		t.Fatal(err)
+	rs := make([]roles.Role, 0, len(names))
+	for _, name := range names {
+		rs = append(rs, roles.Role{Name: name, Harness: roles.HarnessClaude})
 	}
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	rolestest.Write(t, dir, rs...)
 	return func(name string) string {
 		if name == "HOME" || name == "XDG_CONFIG_HOME" {
 			return dir
@@ -35,14 +33,14 @@ func stageRoleHome(t *testing.T, text string) func(string) string {
 
 func TestStageRolesScoutStartsUnderItsRoleAgent(t *testing.T) {
 	t.Parallel()
-	getenv := stageRoleHome(t, `scout = "scout-agent"`+"\n"+`steelman = "steelman-agent"`+"\n")
+	getenv := stageRoleHome(t, "scout", "steelman")
 	const question = "Does Foo call Bar?"
 	start, err := ScoutStart(getenv, "/repo", "abc1234", question)
 	if err != nil {
 		t.Fatalf("ScoutStart: %v", err)
 	}
 	want := enginehost.StepStart{
-		Agent:     "scout-agent",
+		Agent:     "scout",
 		Prompt:    scoutContract + question,
 		Schema:    scoutSchema,
 		Workspace: "/repo",
@@ -60,14 +58,14 @@ func TestStageRolesScoutStartsUnderItsRoleAgent(t *testing.T) {
 
 func TestStageRolesSteelmanStartsUnderItsRoleAgent(t *testing.T) {
 	t.Parallel()
-	getenv := stageRoleHome(t, `scout = "scout-agent"`+"\n"+`steelman = "steelman-agent"`+"\n")
+	getenv := stageRoleHome(t, "scout", "steelman")
 	const packet = "Draft contract: Intent, R1, P1."
 	start, err := SteelmanStart(getenv, "/repo", packet)
 	if err != nil {
 		t.Fatalf("SteelmanStart: %v", err)
 	}
 	want := enginehost.StepStart{
-		Agent:     "steelman-agent",
+		Agent:     "steelman",
 		Prompt:    steelmanContract + packet,
 		Schema:    steelmanSchema,
 		Workspace: "/repo",
@@ -84,16 +82,16 @@ func TestStageRolesSteelmanStartsUnderItsRoleAgent(t *testing.T) {
 
 func TestStageRolesRefusesRoleWithoutItsKey(t *testing.T) {
 	t.Parallel()
-	_, err := ScoutStart(stageRoleHome(t, `steelman = "steelman-agent"`+"\n"), "/repo", "abc1234", "q")
+	_, err := ScoutStart(stageRoleHome(t, "steelman"), "/repo", "abc1234", "q")
 	if err == nil || !strings.Contains(err.Error(), "scout role") {
-		t.Fatalf("ScoutStart without a scout key: error %v, want a scout role error", err)
+		t.Fatalf("ScoutStart without a scout table: error %v, want a scout role error", err)
 	}
 	if errors.Unwrap(err) == nil {
 		t.Fatalf("ScoutStart error %v wraps no cause", err)
 	}
-	_, err = SteelmanStart(stageRoleHome(t, `scout = "scout-agent"`+"\n"), "/repo", "packet")
+	_, err = SteelmanStart(stageRoleHome(t, "scout"), "/repo", "packet")
 	if err == nil || !strings.Contains(err.Error(), "steelman role") {
-		t.Fatalf("SteelmanStart without a steelman key: error %v, want a steelman role error", err)
+		t.Fatalf("SteelmanStart without a steelman table: error %v, want a steelman role error", err)
 	}
 	if errors.Unwrap(err) == nil {
 		t.Fatalf("SteelmanStart error %v wraps no cause", err)

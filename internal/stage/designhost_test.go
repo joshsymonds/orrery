@@ -27,10 +27,6 @@ import (
 // designHostID is the id of the design the design host tests store their steps on.
 const designHostID = "design-host"
 
-// designHostRoles is the role file the design host tests run their scout, test runner and steelman under.
-const designHostRoles = `scout = "scout-agent"` + "\n" + `test_runner = "runner-agent"` + "\n" +
-	`steelman = "steelman-agent"` + "\n"
-
 // hostStarter is a StepStarter that records each start it is given and stores a step row for it, as Steps.Start does:
 // the row holds the start's host, under an id it counts up from.
 type hostStarter struct {
@@ -92,7 +88,7 @@ func newDesignHostFixture(t *testing.T, agents ...string) designHostFixture {
 	}
 	starter := &hostStarter{store: s}
 	service := NewService(Config{
-		Store: s, Steps: starter, Now: stageResearchNow, Getenv: stageRoleHome(t, designHostRoles),
+		Store: s, Steps: starter, Now: stageResearchNow, Getenv: stageRoleHome(t, "scout", "test_runner", "steelman"),
 		Hosts: fleet.Hosts, Controller: fleet.Controller, Roots: roots,
 	})
 	return designHostFixture{fleet: fleet, store: s, starter: starter, service: service, repo: repo}

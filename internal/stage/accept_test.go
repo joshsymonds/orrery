@@ -42,7 +42,7 @@ func newStageAcceptFixture(t *testing.T) (stageResearchFixture, string) {
 	}); err != nil {
 		t.Fatalf("CreateDesign: %v", err)
 	}
-	getenv := stageRoleHome(t, stageSteelmanRoles)
+	getenv := stageRoleHome(t, "steelman")
 	starter := &fakeStarter{store: s}
 	service := NewService(Config{Store: s, Steps: starter, Now: stageResearchNow, Getenv: getenv})
 	fx := stageResearchFixture{service: service, store: s, starter: starter, getenv: getenv}

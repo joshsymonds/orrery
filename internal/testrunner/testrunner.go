@@ -47,14 +47,14 @@ func Prompt(req Request) string {
 	return Contract + "\nCommand: " + req.Command + "\nRevision: " + req.Revision + "\n"
 }
 
-// Agent returns the agent the test runner role runs under: the agent the role file names for Role, or the agent it
-// names for the implementer when the role file has no Role key.
+// Agent returns the agent the test runner role runs under: the name of the role the role file defines for Role, or the
+// name of the implementer's role when the role file has no Role table.
 func Agent(getenv func(string) string) (string, error) {
-	agent, err := roles.AgentOr(getenv, Role, fallbackRole)
+	r, err := roles.GetOr(getenv, Role, fallbackRole)
 	if err != nil {
 		return "", fmt.Errorf("test runner role: %w", err)
 	}
-	return agent, nil
+	return r.Name, nil
 }
 
 // Start returns the start of a test runner step that runs req in repository, under a fresh id and with no labels. The
