@@ -76,34 +76,54 @@ func TestCarriedToNextProcess(t *testing.T) {
 	})
 
 	before := len(stdinLines(t, dir))
-	if err := m.Say(t.Context(), SayRequest{ID: id, Text: "after the resume", PromptID: "p-resume"}); err != nil {
+	if err := m.Say(
+		t.Context(),
+		SayRequest{ID: id, Text: "after the resume", PromptID: "p-resume"},
+	); err != nil {
 		t.Fatalf("Say that resumes the session: %v", err)
 	}
 	resume := writeIDOf(t, path, id, "after the resume")
-	waitUntil(t, engineOf(m), "the carried messages and the resume prompt to be answered", func() bool {
-		return carriedStateOf(t, path, id, "owed one") == store.PromptCompleted &&
-			carriedStateOf(t, path, id, "owed two") == store.PromptCompleted &&
-			carriedStateOf(t, path, id, "after the resume") == store.PromptCompleted
-	})
+	waitUntil(
+		t,
+		engineOf(m),
+		"the carried messages and the resume prompt to be answered",
+		func() bool {
+			return carriedStateOf(t, path, id, "owed one") == store.PromptCompleted &&
+				carriedStateOf(t, path, id, "owed two") == store.PromptCompleted &&
+				carriedStateOf(t, path, id, "after the resume") == store.PromptCompleted
+		},
+	)
 
 	lines := stdinLines(t, dir)[before:]
-	t.Run("each owed message is written once, oldest first, before the resume prompt", func(t *testing.T) {
-		for name, writeID := range map[string]string{"owed one": owedOne, "owed two": owedTwo, "after the resume": resume} {
-			if n := len(indexesWith(lines, writeID)); n != 1 {
-				t.Fatalf("the new process read %q %d times, want once", name, n)
+	t.Run(
+		"each owed message is written once, oldest first, before the resume prompt",
+		func(t *testing.T) {
+			t.Parallel()
+			for name, writeID := range map[string]string{"owed one": owedOne, "owed two": owedTwo, "after the resume": resume} {
+				if n := len(indexesWith(lines, writeID)); n != 1 {
+					t.Fatalf("the new process read %q %d times, want once", name, n)
+				}
 			}
-		}
-		first := indexesWith(lines, owedOne)[0]
-		second := indexesWith(lines, owedTwo)[0]
-		last := indexesWith(lines, resume)[0]
-		if first >= second || second >= last {
-			t.Fatalf("the new process read owed one at %d, owed two at %d and the resume prompt at %d, want them in that order",
-				first, second, last)
-		}
-	})
+			first := indexesWith(lines, owedOne)[0]
+			second := indexesWith(lines, owedTwo)[0]
+			last := indexesWith(lines, resume)[0]
+			if first >= second || second >= last {
+				t.Fatalf(
+					"owed one at %d, owed two at %d and the resume at %d in the new process, want that order",
+					first,
+					second,
+					last,
+				)
+			}
+		},
+	)
 	t.Run("a message the dead process started is not written again", func(t *testing.T) {
+		t.Parallel()
 		if n := len(indexesWith(lines, hung)); n != 0 {
-			t.Fatalf("the new process read the prompt its dead process started %d times, want none", n)
+			t.Fatalf(
+				"the new process read the prompt its dead process started %d times, want none",
+				n,
+			)
 		}
 	})
 }
@@ -122,7 +142,10 @@ func TestCarriedAcrossReadopt(t *testing.T) {
 	waitUntil(t, engineOf(rig.manager), "the hanging turn to start", func() bool {
 		return carriedStateOf(t, rig.path, id, "HANG first") == store.PromptStarted
 	})
-	if err := rig.manager.Say(t.Context(), SayRequest{ID: id, Text: "WAITOPEN owed", PromptID: "p-owed"}); err != nil {
+	if err := rig.manager.Say(
+		t.Context(),
+		SayRequest{ID: id, Text: "WAITOPEN owed", PromptID: "p-owed"},
+	); err != nil {
 		t.Fatalf("Say during the hanging turn: %v", err)
 	}
 	waitUntil(t, engineOf(rig.manager), "the fake to read the queued message", func() bool {
@@ -140,7 +163,10 @@ func TestCarriedAcrossReadopt(t *testing.T) {
 	})
 
 	before := len(stdinLines(t, dir))
-	if err := rig.manager.Say(t.Context(), SayRequest{ID: id, Text: "after the resume", PromptID: "p-resume"}); err != nil {
+	if err := rig.manager.Say(
+		t.Context(),
+		SayRequest{ID: id, Text: "after the resume", PromptID: "p-resume"},
+	); err != nil {
 		t.Fatalf("Say that resumes the session: %v", err)
 	}
 	// The new process reads the carried message, and its turn holds until fakeclaude.open exists.
@@ -154,22 +180,42 @@ func TestCarriedAcrossReadopt(t *testing.T) {
 	if !slices.Contains(restarted.Live(), id) {
 		t.Fatalf("session %s is not live after the restart: live %v", id, restarted.Live())
 	}
-	t.Run("the session reads done only after the turn that answers it", func(t *testing.T) {
-		if h := historyOf(t, rig.path, id); h.State == "done" {
-			t.Fatalf("state after the restart = done, want working while the carried message's turn is held")
-		}
-		openHeldTurn(t, dir)
-		waitUntil(t, engineOf(restarted), "the carried message to be answered", func() bool {
-			return carriedStateOf(t, rig.path, id, "WAITOPEN owed") == store.PromptCompleted
-		})
-		waitHistory(t, engineOf(restarted), rig.path, id, "the session done", func(h store.EngineHistory) bool {
+	// The session's state is read while the carried message's turn is held, then after that turn is answered.
+	doneWhileHeld := historyOf(t, rig.path, id).State == "done"
+	openHeldTurn(t, dir)
+	waitUntil(t, engineOf(restarted), "the carried message to be answered", func() bool {
+		return carriedStateOf(t, rig.path, id, "WAITOPEN owed") == store.PromptCompleted
+	})
+	waitHistory(
+		t,
+		engineOf(restarted),
+		rig.path,
+		id,
+		"the session done",
+		func(h store.EngineHistory) bool {
 			return h.State == "done"
-		})
+		},
+	)
+	doneAfterAnswer := historyOf(t, rig.path, id).State == "done"
+	written := len(indexesWith(stdinLines(t, dir)[before:], owed))
+
+	t.Run("the session reads done only after the turn that answers it", func(t *testing.T) {
+		t.Parallel()
+		if doneWhileHeld || !doneAfterAnswer {
+			t.Fatalf(
+				"done while the carried message's turn is held = %t, after its answer = %t, want false then true",
+				doneWhileHeld,
+				doneAfterAnswer,
+			)
+		}
 	})
 	t.Run("the carried message is written once across a restart", func(t *testing.T) {
-		lines := stdinLines(t, dir)[before:]
-		if n := len(indexesWith(lines, owed)); n != 1 {
-			t.Fatalf("the carried message was written %d times across the restart, want once", n)
+		t.Parallel()
+		if written != 1 {
+			t.Fatalf(
+				"the carried message was written %d times across the restart, want once",
+				written,
+			)
 		}
 	})
 }
