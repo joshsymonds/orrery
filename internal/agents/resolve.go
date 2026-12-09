@@ -39,12 +39,61 @@ const webFetch = "web-fetch"
 // agent resolves. Otherwise the agent folders of the project, the user and the managed root are searched, then the
 // agents of the enabled plugins. A name that none of them defines returns an error wrapping ErrUnresolved that names
 // the agent and each place checked. A file or settings file that cannot be read or parsed returns its own error. The
-// reads are made through where.Files under ctx, and a where with no Files is refused.
+// reads are made through where.Files under ctx, and a where with no Files is refused. When where.Files offers
+// hostexec.AgentFolders, the name is resolved by one AgentFolder call under ctx, and no file is read unless the host
+// does not know that call.
 func Resolve(ctx context.Context, name string, where Where) error {
-	files := where.Files
-	if files == nil {
+	if where.Files == nil {
 		return errors.New("agents: where names no files to read agents through")
 	}
+	if err := checkAbsolute(where); err != nil {
+		return err
+	}
+	if folders, ok := where.Files.(hostexec.AgentFolders); ok {
+		answer, err := folders.AgentFolder(ctx, hostexec.AgentFolderCall{
+			Name: name, Dir: where.Dir, Home: where.Home, ConfigDir: where.ConfigDir, Managed: where.Managed,
+		})
+		if !errors.Is(err, hostexec.ErrCallUnknown) {
+			return answeredError(name, answer, err)
+		}
+	}
+	return resolveByWalk(ctx, name, where)
+}
+
+// checkAbsolute returns an error unless where's Home and Dir are absolute, and its ConfigDir and Managed are too when
+// they are set.
+func checkAbsolute(where Where) error {
+	if !filepath.IsAbs(where.Home) || !filepath.IsAbs(where.Dir) {
+		return fmt.Errorf("agents: home %q and dir %q must be absolute", where.Home, where.Dir)
+	}
+	for _, optional := range []string{where.ConfigDir, where.Managed} {
+		if optional != "" && !filepath.IsAbs(optional) {
+			return fmt.Errorf("agents: %q must be absolute", optional)
+		}
+	}
+	return nil
+}
+
+// answeredError returns what Resolve returns for the answer of the AgentFolder call it made for name: nil when the name
+// resolves, an error that names the agent and the host's read error when a read or parse failed, and an UnresolvedError
+// naming the places the host checked otherwise. A call that failed is returned wrapped, with its cause.
+func answeredError(name string, answer hostexec.AgentFolderAnswer, err error) error {
+	if err != nil {
+		return fmt.Errorf("agents: resolve %q on its host: %w", name, err)
+	}
+	if answer.ReadError != "" {
+		return fmt.Errorf("agents: resolve %q on its host: %s", name, answer.ReadError)
+	}
+	if answer.Resolves {
+		return nil
+	}
+	return &UnresolvedError{Name: name, Checked: answer.Checked}
+}
+
+// resolveByWalk resolves name as Resolve does for a host that does not know the AgentFolder call: it reads the agent
+// folders, the settings and the plugins through where.Files under ctx. where's paths are checked by Resolve first.
+func resolveByWalk(ctx context.Context, name string, where Where) error {
+	files := where.Files
 	places, err := locate(ctx, files, where)
 	if err != nil {
 		return err
@@ -87,16 +136,8 @@ type locations struct {
 }
 
 // locate returns the locations of where, reading through files. Home and dir are resolved through their symlinks, so
-// both must exist.
+// both must exist, and where's paths must be absolute, as checkAbsolute checks.
 func locate(ctx context.Context, files hostexec.Files, where Where) (locations, error) {
-	if !filepath.IsAbs(where.Home) || !filepath.IsAbs(where.Dir) {
-		return locations{}, fmt.Errorf("agents: home %q and dir %q must be absolute", where.Home, where.Dir)
-	}
-	for _, optional := range []string{where.ConfigDir, where.Managed} {
-		if optional != "" && !filepath.IsAbs(optional) {
-			return locations{}, fmt.Errorf("agents: %q must be absolute", optional)
-		}
-	}
 	home, err := files.EvalSymlinks(ctx, where.Home)
 	if err != nil {
 		return locations{}, fmt.Errorf("agents: resolve %s: %w", where.Home, err)
