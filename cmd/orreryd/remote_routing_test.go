@@ -250,7 +250,7 @@ func (h routingHolders) Launch(ctx context.Context, spec holderhost.Spec) (*sess
 		return nil, err
 	}
 	h.log.add(routingEvent{kind: "launch", host: h.host, session: spec.Session, agent: spec.Agent})
-	if spec.Agent == routingPlanner && h.planned != nil {
+	if spec.Agent == "planner" && h.planned != nil {
 		if err = h.planned(ctx); err != nil {
 			return nil, fmt.Errorf("answer the planner of %s: %w", spec.Session, err)
 		}

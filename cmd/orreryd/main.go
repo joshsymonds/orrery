@@ -2172,9 +2172,15 @@ func (h *sessionHost) startFlow(
 		plannerStore = plannerWrap(st, hosts)
 	}
 	plannerRun := planner.New(planner.Config{
-		Store:      plannerStore,
-		Steps:      h.steps,
-		Agent:      func() (string, error) { return roles.Agent(getenv, "planner") },
+		Store: plannerStore,
+		Steps: h.steps,
+		Agent: func() (string, error) {
+			role, err := roles.Get(getenv, "planner")
+			if err != nil {
+				return "", fmt.Errorf("planner role: %w", err)
+			}
+			return role.Name, nil
+		},
 		Logger:     logger,
 		Resolve:    resolve,
 		OriginHead: enginehost.FetchOriginHead,
