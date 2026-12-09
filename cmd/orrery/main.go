@@ -158,6 +158,9 @@ subcommands:
                                                 every stored route; print the seat and context counts it stores
   blueprint check FILE                          exit 0 and print nothing for a valid outline; otherwise name each
                                                 fault with its line, FILE:LINE: REASON, and exit 1
+  roles [--file PATH]                           print each role of the role file, sorted by name, with its harness,
+                                                model, effort, prompt, tools, and the arguments its step and its
+                                                Director run with
   cron list                                     print this session's orrery cron jobs
   cron delete ID                                cancel the orrery cron job ID of this session
   run --needs POOL=N [--needs POOL=N]... -- CMD [ARGS]
@@ -373,8 +376,8 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 	}
 }
 
-// dispatchLocal runs the subcommands that work on no tmux server and no daemon: blueprint, which checks a file. Any other
-// name goes on to dispatchTmux.
+// dispatchLocal runs the subcommands that work on no tmux server and no daemon: blueprint, which checks a file, and
+// roles, which prints the role file. Any other name goes on to dispatchTmux.
 func dispatchLocal(
 	ctx context.Context,
 	opts globals,
@@ -387,6 +390,8 @@ func dispatchLocal(
 	switch name {
 	case "blueprint":
 		return blueprintCommand(args, stderr)
+	case "roles":
+		return rolesCommand(args, stdout, getenv)
 	case "usage":
 		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
 	}
