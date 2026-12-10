@@ -242,10 +242,7 @@ func newRestartFixture(t *testing.T) *restartFixture {
 		"GIT_CONFIG_GLOBAL":   "/dev/null",
 		"GIT_CONFIG_NOSYSTEM": "1",
 	}
-	for key, value := range stateEnv {
-		t.Setenv(key, value)
-	}
-	env.environ = os.Environ()
+	env.environ = routingEnviron(stateEnv)
 	f.env = env
 	f.getenv = func(key string) string { return stateEnv[key] }
 	f.agentDir = filepath.Join(root, "agent-"+routingHostB)
@@ -262,7 +259,7 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	))
 	writeRoutingFile(t, filepath.Join(env.claudeDir, "agents", routingImplementer+".md"),
 		"---\nname: "+routingImplementer+"\ndescription: A synthetic agent\n---\n")
-	f.repo, f.base = restartRepo(t, filepath.Join(env.home, "repo"))
+	f.repo, f.base = restartRepoIn(t, env.environ, filepath.Join(env.home, "repo"))
 	f.storePath = mustStorePath(t, f.getenv)
 	storetest.Seed(t, f.storePath)
 	f.relay = reserveAddr(t)
@@ -277,22 +274,29 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	return f
 }
 
-// restartRepo makes a repository at dir with one commit, and returns its path and that commit. The fake claude writes
-// its release file into the worktree, so the repository excludes it.
+// restartRepo makes a repository at dir with one commit, as restartRepoIn does in the process's own environment, and
+// returns its path and that commit.
 func restartRepo(t *testing.T, dir string) (string, string) {
+	t.Helper()
+	return restartRepoIn(t, nil, dir)
+}
+
+// restartRepoIn makes a repository at dir with one commit, whose git runs in environ, and returns its path and that
+// commit. The fake claude writes its release file into the worktree, so the repository excludes it.
+func restartRepoIn(t *testing.T, environ []string, dir string) (string, string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("make repository: %v", err)
 	}
-	buildWiringGit(t, dir, "init", "-q", "-b", "main")
-	buildWiringGit(t, dir, "config", "user.name", "Test")
-	buildWiringGit(t, dir, "config", "user.email", "test@example.invalid")
-	buildWiringGit(t, dir, "config", "commit.gpgsign", "false")
+	fixtureGit(t, environ, dir, "init", "-q", "-b", "main")
+	fixtureGit(t, environ, dir, "config", "user.name", "Test")
+	fixtureGit(t, environ, dir, "config", "user.email", "test@example.invalid")
+	fixtureGit(t, environ, dir, "config", "commit.gpgsign", "false")
 	writeRoutingFile(t, filepath.Join(dir, ".git", "info", "exclude"), "fakeclaude.*\n")
 	writeRoutingFile(t, filepath.Join(dir, "README"), "base\n")
-	buildWiringGit(t, dir, "add", "-A")
-	buildWiringGit(t, dir, "commit", "-q", "-m", "base")
-	return dir, buildWiringGit(t, dir, "rev-parse", "HEAD")
+	fixtureGit(t, environ, dir, "add", "-A")
+	fixtureGit(t, environ, dir, "commit", "-q", "-m", "base")
+	return dir, fixtureGit(t, environ, dir, "rev-parse", "HEAD")
 }
 
 // startAgent starts agent b, whose Take and Report dial the relay from b's loopback address. Its holders are under the
@@ -305,7 +309,7 @@ func (f *restartFixture) startAgent(t *testing.T) {
 		name: routingHostB, relay: f.relay, bind: routingAddrB, secret: f.env.secret,
 		holders: restartHolders{Local: f.holders, log: f.log}, stateDir: f.agentDir,
 		roots: []string{f.env.root}, configDir: f.env.config, claudeDir: f.env.claudeDir,
-		clock: f.agentClock,
+		clock: f.agentClock, environ: f.env.environ,
 	}}
 	f.agent.start(t)
 }
@@ -363,6 +367,7 @@ func (f *restartFixture) startController(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	opts.orrery = routingController
+	opts.environ = f.env.environ
 	opts.relayWhoIs = routingWhoIs{}
 	opts.nodeClock = f.clock
 	keeper := newTestKeeper(st, []string{routingHostB, routingController}, f.now, f.clock.After)
@@ -543,6 +548,7 @@ func (f *restartFixture) awaitStepEnds(t *testing.T, sub *enginehost.StepSubscri
 // answers, the step whose holder is still there resumes and ends once with its return stored, and the step whose holder
 // is gone ends failed.
 func TestRemoteRestart(t *testing.T) {
+	t.Parallel()
 	f := newRestartFixture(t)
 	steps := []string{restartStepID, restartLostStepID}
 	t.Run("a controller restart re-attaches the steps on b, which keep running", func(t *testing.T) {
@@ -635,6 +641,8 @@ func TestRemoteRestart(t *testing.T) {
 		}
 	})
 	t.Run("b answering resumes the step with its holder, and fails the step whose holder is gone", func(t *testing.T) {
+		// The last subtest: the ones above share f and run in order, so this one runs after they have all ended.
+		t.Parallel()
 		f.startAgent(t)
 		f.awaitTake(t)
 		f.beat(t)

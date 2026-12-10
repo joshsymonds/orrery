@@ -54,7 +54,8 @@ func controllerNodeFleet(
 // start the claude and the shell opts names, and keep their sessions under the state directory getenv names.
 func runNodeOn(t *testing.T, keeper *fleetctl.Keeper, name string, opts options, getenv func(string) string) {
 	t.Helper()
-	runAgentOn(t, keeper, name, newNodeAgent(t, opts.sessionShell, opts.claude, opts.holderScope, getenv))
+	agent := newNodeAgentIn(t, opts.sessionShell, opts.claude, opts.holderScope, getenv, opts.environ, nil)
+	runAgentOn(t, keeper, name, agent)
 }
 
 // newNodeAgent returns the node agent of a test node. Its holders start the claude and the shell named, under the holder
@@ -72,6 +73,16 @@ func newNodeAgentWakes(
 	wake func(ctx context.Context, server, pane, text string) (bool, error),
 ) *node.Agent {
 	t.Helper()
+	return newNodeAgentIn(t, shell, claude, scope, getenv, nil, wake)
+}
+
+// newNodeAgentIn is newNodeAgentWakes over the base environment environ, which the node's holders start their sessions
+// from and its git runs in (see baseEnviron): nil is the process's own environment, as newNodeAgentWakes has it.
+func newNodeAgentIn(
+	t *testing.T, shell, claude, scope string, getenv func(string) string, environ []string,
+	wake func(ctx context.Context, server, pane, text string) (bool, error),
+) *node.Agent {
+	t.Helper()
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
 		t.Fatalf("state directory: %v", err)
@@ -79,7 +90,7 @@ func newNodeAgentWakes(
 	holders := holderhost.NewLocal(holderhost.LocalConfig{
 		Shell:    shell,
 		Claude:   claude,
-		Environ:  os.Environ(),
+		Environ:  baseEnviron(environ),
 		StateDir: stateDir,
 		Scope:    scope,
 		CronHook: true,
@@ -96,6 +107,7 @@ func newNodeAgentWakes(
 		Holders:  holders,
 		StateDir: stateDir,
 		Roots:    []string{string(filepath.Separator)},
+		Local:    &hostexec.Local{Environ: environ},
 		WakePane: wake,
 	})
 	if err != nil {
