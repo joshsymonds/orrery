@@ -105,14 +105,14 @@ func (s *Service) contractPassesOfDesign(
 ) ([]*v1.StageContractPasses, error) {
 	record, err := s.cfg.Store.Design(ctx, design)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read design %s: %w", design, err)
 	}
 	members := designMembers(record)
 	passes := make([]*v1.StageContractPasses, 0, len(members))
 	for _, member := range members {
-		found, err := contractPassesOf(ctx, s.cfg.Store, steps, member)
-		if err != nil {
-			return nil, err
+		found, passErr := contractPassesOf(ctx, s.cfg.Store, steps, member)
+		if passErr != nil {
+			return nil, passErr
 		}
 		passes = append(passes, &v1.StageContractPasses{
 			Contract: member, Discoveries: found.discovery, Closures: found.closure,
