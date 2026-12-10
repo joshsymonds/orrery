@@ -1474,16 +1474,18 @@ func (m *Manager) transmit(live *liveSession, text, writeID string) error {
 	return nil
 }
 
-// failSend records the session failed with err, the error of a transmit, and returns the error to report. A step sends no
-// notice, so its failed send is recorded without one. The failure stores no marker for its prompt, so a Say with that
-// prompt id is not refused by it.
+// failSend records the session failed with err, the error of a transmit, and returns the error to report. The same write
+// discards each prompt the process had not started (see store.EngineUnstartedDiscard), so an owner message stays owed and a
+// caller event is owed to its caller again. A step sends no notice, so its failed send is recorded without one. The failure
+// stores no marker for its prompt, so a Say with that prompt id is not refused by it.
 func (m *Manager) failSend(ctx context.Context, live *liveSession, err error) error {
 	m.setTurning(live, false)
+	discard := store.EngineUnstartedDiscard{ID: live.id}
 	var recordErr error
 	if live.step {
-		recordErr = m.writeFailed(ctx, live.id, err)
+		recordErr = m.writeFailed(ctx, live.id, err, discard)
 	} else {
-		recordErr = m.recordFailed(ctx, live.id, live.dir, err)
+		recordErr = m.recordFailed(ctx, live.id, live.dir, err, discard)
 	}
 	return fmt.Errorf("send prompt to session %s: %w", live.id, errors.Join(err, recordErr))
 }
@@ -3583,23 +3585,23 @@ func (m *Manager) abandon(ctx context.Context, live *liveSession, cause error) e
 	return m.recordFailed(ctx, live.id, live.dir, errors.Join(cause, stopErr))
 }
 
-// recordFailed writes the failed state of session id in dir with the reason err, then notifies the owner of it. It
-// returns only an error that the write hit, and then notifies nothing.
-func (m *Manager) recordFailed(ctx context.Context, id, dir string, err error) error {
-	if writeErr := m.writeFailed(ctx, id, err); writeErr != nil {
+// recordFailed writes the failed state of session id in dir with the reason err, and ops in the same write, then notifies
+// the owner of it. It returns only an error that the write hit, and then notifies nothing.
+func (m *Manager) recordFailed(ctx context.Context, id, dir string, err error, ops ...store.EngineOp) error {
+	if writeErr := m.writeFailed(ctx, id, err, ops...); writeErr != nil {
 		return writeErr
 	}
 	m.notify(ctx, id, dir, stateFailed, err.Error())
 	return nil
 }
 
-// writeFailed writes the failed state of session id with the reason err. It sends no notice. It returns only an error that
-// the write hit.
-func (m *Manager) writeFailed(ctx context.Context, id string, err error) error {
+// writeFailed writes the failed state of session id with the reason err, after ops in the same write. It sends no notice. It
+// returns only an error that the write hit.
+func (m *Manager) writeFailed(ctx context.Context, id string, err error, ops ...store.EngineOp) error {
 	failed := stateFailed
 	reason := err.Error()
 	set := store.EngineSet{ID: id, Changes: store.EngineChanges{State: &failed, Reason: &reason}}
-	if writeErr := m.writer.Commit(ctx, id, set); writeErr != nil {
+	if writeErr := m.writer.Commit(ctx, id, append(ops, set)...); writeErr != nil {
 		return fmt.Errorf("record session %s failed: %w", id, writeErr)
 	}
 	return nil

@@ -74,11 +74,11 @@ func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow, holderEr
 	return true
 }
 
-// writeLost writes the loss of the session of row as class says: its unfinished text is cleared, its state and reason are
-// set with no question unless class is quiet, and its row is untracked, since its holder is gone (see store.EngineUntrack).
-// It returns the error of the write.
+// writeLost writes the loss of the session of row as class says: its unfinished text is cleared, each prompt its holder had
+// not started is discarded (see store.EngineUnstartedDiscard), its state and reason are set with no question unless class is
+// quiet, and its row is untracked, since its holder is gone (see store.EngineUntrack). It returns the error of the write.
 func (m *Manager) writeLost(ctx context.Context, row store.EngineRow, class lossClass) error {
-	ops := []store.EngineOp{store.EngineTextClear{ID: row.ID}}
+	ops := []store.EngineOp{store.EngineTextClear{ID: row.ID}, store.EngineUnstartedDiscard{ID: row.ID}}
 	if !class.quiet {
 		state, reason, question := class.state, class.reason, ""
 		ops = append(ops, store.EngineSet{ID: row.ID,
