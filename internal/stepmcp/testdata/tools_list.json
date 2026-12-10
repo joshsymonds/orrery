@@ -782,6 +782,10 @@
         "id": {
           "description": "the id of the stored contract to read",
           "type": "string"
+        },
+        "newest": {
+          "description": "print the contract at its newest version, or the draft, as the steelman packet renders it",
+          "type": "boolean"
         }
       },
       "required": [
