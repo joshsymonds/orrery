@@ -2,17 +2,20 @@
 #
 # Tests scripts/check-changed.sh without running a check: a scratch git repository holds a small Go module (base; mid,
 # which imports base; top, which imports mid; and other, which is unrelated), a commit that changes proto/, a later
-# commit that changes internal/base, a copy of check-changed.sh, a stub of this test and fakes of test-budget.sh and
-# test-deadline.sh. The copy runs with fake just, golangci-lint and go first on PATH. The fake go passes every command
+# commit that changes internal/base, a copy of check-changed.sh and of lint.sh, a stub of this test and fakes of
+# test-budget.sh and test-deadline.sh. The copy runs with fake just, golangci-lint and go first on PATH, and the copy of
+# lint.sh runs the fake golangci-lint, so the lint call shows as a line of the run. The fake go passes every command
 # but `go test` through to the real go, and prints the `go test` call instead of running it. Covers the base each source
 # selects (argument, ORRERY_GATE_BASE, the merge base with origin/main) and the first line that names it, a non-ancestor
-# ORRERY_GATE_BASE failing, and a change to check-changed.sh selecting this test.
+# ORRERY_GATE_BASE failing, the lint call on ./... and on the selected packages, and a change to check-changed.sh
+# selecting this test.
 #
 # Usage: scripts/check-changed-test.sh   (exits 0 when every case passes)
 
 set -euo pipefail
 
 checked="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-changed.sh"
+lint="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lint.sh"
 root="$(mktemp -d)"
 trap 'rm -rf -- "$root"' EXIT
 
@@ -82,6 +85,7 @@ package other
 func Other() int { return 2 }
 EOF
 cp "$checked" scripts/check-changed.sh
+cp "$lint" scripts/lint.sh
 cat >scripts/check-changed-test.sh <<'EOF'
 #!/usr/bin/env bash
 # A stand-in for the self-test in this tree: the copied check-changed.sh runs it, and it prints that it ran.
@@ -192,6 +196,18 @@ if contains_line "$out_merge" "check-changed: Go packages: ./..." && [ "$rc_merg
     pass "no argument and no ORRERY_GATE_BASE diff from the merge base with origin/main and select ./..."
 else
     fail "no argument and no ORRERY_GATE_BASE does not select ./... from the merge base" "$out_merge"
+fi
+
+if contains_line "$out_merge" "golangci-lint run"; then
+    pass "the whole-tree case runs the lint call, with no package argument, through scripts/lint.sh"
+else
+    fail "the whole-tree case does not run the lint call through scripts/lint.sh" "$out_merge"
+fi
+
+if contains_line "$out_gate" "golangci-lint run ./internal/base ./internal/mid ./internal/top"; then
+    pass "the per-package case lints the selected packages through scripts/lint.sh"
+else
+    fail "the per-package case does not lint the selected packages through scripts/lint.sh" "$out_gate"
 fi
 
 if contains_line "$out_empty" "check-changed: Go packages: ./..." && [ "$rc_empty" -eq 0 ]; then
