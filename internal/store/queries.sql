@@ -65,16 +65,6 @@ WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
       AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
   );
 
--- name: DeleteStaleEnginePromptFailures :exec
-DELETE FROM engine_prompt_failed
-WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
-  AND session_id IN (
-    SELECT sessions.id FROM sessions
-    WHERE sessions.kind = 'engine'
-      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
-      AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
-  );
-
 -- name: DeleteStaleEngineSessions :exec
 DELETE FROM sessions
 WHERE sessions.id IN (SELECT value FROM json_each(sqlc.arg(ids)))
@@ -387,13 +377,6 @@ WHERE sessions.kind = 'engine' AND EXISTS (
       ), 0)
 )
 ORDER BY sessions.id;
-
--- name: InsertEnginePromptFailed :exec
-INSERT INTO engine_prompt_failed (session_id, prompt_id, reason) VALUES (?, ?, ?)
-ON CONFLICT (session_id, prompt_id) DO NOTHING;
-
--- name: GetEnginePromptFailure :one
-SELECT reason FROM engine_prompt_failed WHERE session_id = ? AND prompt_id = ?;
 
 -- name: InsertStep :exec
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, checkout_head, checkout_hash,

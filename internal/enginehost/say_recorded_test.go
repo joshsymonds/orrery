@@ -111,9 +111,6 @@ func TestSaySucceedsWhenRecorded(t *testing.T) {
 			if len(owed) != 1 || owed[0].PromptID != "p1" || owed[0].Text != "again" {
 				t.Fatalf("owed prompts of %s = %+v, want the message p1 again", id, owed)
 			}
-			if _, marked, err := s.EnginePromptFailure(t.Context(), id, "p1"); err != nil || marked {
-				t.Fatalf("failure marker of p1 = %v, %v, want none", marked, err)
-			}
 
 			// The next launch, a Say with a new prompt id, starts the process, which writes the owed message first.
 			if err := m.Say(t.Context(), SayRequest{ID: id, Text: "third", PromptID: "p2"}); err != nil {

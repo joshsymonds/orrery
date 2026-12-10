@@ -1547,28 +1547,6 @@ func (q *Queries) DeleteSessionCronJobs(ctx context.Context, session string) (in
 	return result.RowsAffected()
 }
 
-const deleteStaleEnginePromptFailures = `-- name: DeleteStaleEnginePromptFailures :exec
-DELETE FROM engine_prompt_failed
-WHERE session_id IN (SELECT value FROM json_each(?1))
-  AND session_id IN (
-    SELECT sessions.id FROM sessions
-    WHERE sessions.kind = 'engine'
-      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?2)
-      AND sessions.id NOT IN (SELECT value FROM json_each(?3))
-  )
-`
-
-type DeleteStaleEnginePromptFailuresParams struct {
-	Ids    interface{}
-	Cutoff int64
-	Live   interface{}
-}
-
-func (q *Queries) DeleteStaleEnginePromptFailures(ctx context.Context, arg DeleteStaleEnginePromptFailuresParams) error {
-	_, err := q.db.ExecContext(ctx, deleteStaleEnginePromptFailures, arg.Ids, arg.Cutoff, arg.Live)
-	return err
-}
-
 const deleteStaleEngineSessions = `-- name: DeleteStaleEngineSessions :exec
 DELETE FROM sessions
 WHERE sessions.id IN (SELECT value FROM json_each(?1))
@@ -2850,22 +2828,6 @@ func (q *Queries) GetEngineFirstPrompt(ctx context.Context, id string) (string, 
 	var first_prompt string
 	err := row.Scan(&first_prompt)
 	return first_prompt, err
-}
-
-const getEnginePromptFailure = `-- name: GetEnginePromptFailure :one
-SELECT reason FROM engine_prompt_failed WHERE session_id = ? AND prompt_id = ?
-`
-
-type GetEnginePromptFailureParams struct {
-	SessionID string
-	PromptID  string
-}
-
-func (q *Queries) GetEnginePromptFailure(ctx context.Context, arg GetEnginePromptFailureParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getEnginePromptFailure, arg.SessionID, arg.PromptID)
-	var reason string
-	err := row.Scan(&reason)
-	return reason, err
 }
 
 const getEngineRateLimit = `-- name: GetEngineRateLimit :one
@@ -5465,22 +5427,6 @@ func (q *Queries) InsertEnginePromptEvent(ctx context.Context, arg InsertEngineP
 		arg.Payload,
 		arg.WriteID,
 	)
-	return err
-}
-
-const insertEnginePromptFailed = `-- name: InsertEnginePromptFailed :exec
-INSERT INTO engine_prompt_failed (session_id, prompt_id, reason) VALUES (?, ?, ?)
-ON CONFLICT (session_id, prompt_id) DO NOTHING
-`
-
-type InsertEnginePromptFailedParams struct {
-	SessionID string
-	PromptID  string
-	Reason    string
-}
-
-func (q *Queries) InsertEnginePromptFailed(ctx context.Context, arg InsertEnginePromptFailedParams) error {
-	_, err := q.db.ExecContext(ctx, insertEnginePromptFailed, arg.SessionID, arg.PromptID, arg.Reason)
 	return err
 }
 
