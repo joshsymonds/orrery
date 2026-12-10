@@ -20,5 +20,20 @@ INSERT INTO pending_work (session, kind, work, event, started, ended)
 SELECT step, 'capture', id, 'capture:' || id, created, CASE WHEN ended != 0 AND settled = 1 THEN ended ELSE 0 END
 FROM evidence_captures WHERE delivered = 0;
 
+-- A step with a caller that has a sessions row is work the caller waits on, so the steps in flight when this migration
+-- runs get a row each, in the same form a step's start writes. ended is the step's end time once it has ended, and 0
+-- while it runs. A step whose end its caller already has (a caller_events mark of its step event under the caller) gets
+-- none.
+INSERT INTO pending_work (session, kind, work, event, started, ended)
+SELECT steps.caller, 'step', steps.id, 'step:' || steps.id, steps.started,
+       CASE WHEN steps.end_value <> '' THEN steps.ended ELSE 0 END
+FROM steps
+WHERE steps.caller <> ''
+  AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id = steps.caller)
+  AND NOT EXISTS (
+      SELECT 1 FROM caller_events
+      WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
+  );
+
 -- +goose Down
 DROP TABLE pending_work;
