@@ -286,7 +286,8 @@ func nohostSeedSteps(t *testing.T, st *store.Store) {
 	}
 	gated := func(id, host string) store.EngineOp {
 		return store.StepAdd{
-			ID: id, Agent: "implementer", Prompt: "synthetic gated step " + id, Workspace: nohostRepo, Revision: nohostRev,
+			ID: id, Agent: "implementer", Prompt: "synthetic gated step " + id,
+			Workspace: nohostRepo, Revision: nohostRev,
 			ReadOnly: true, Host: host, GateName: "check", Gate: []string{"just", "check"},
 		}
 	}
@@ -296,7 +297,12 @@ func nohostSeedSteps(t *testing.T, st *store.Store) {
 		gated(nohostStepGated, nohostController),
 		gated(nohostStepGatedRemote, nohostRemote),
 		store.StepGate{ID: nohostStepGated, Grant: nohostGrantGate, Holder: nohostGateHolder, Round: 1},
-		store.StepGate{ID: nohostStepGatedRemote, Grant: nohostGrantRemoteCall, Holder: nohostRemoteGateHolder, Round: 1},
+		store.StepGate{
+			ID:     nohostStepGatedRemote,
+			Grant:  nohostGrantRemoteCall,
+			Holder: nohostRemoteGateHolder,
+			Round:  1,
+		},
 		store.StepLoop{
 			ID: nohostStepLocal, Round: 1, Limited: true, LimitKind: "usage",
 			LimitResets: time.Unix(nohostDueStamp, 0),
@@ -329,7 +335,13 @@ func nohostSeedCaptures(t *testing.T, st *store.Store) {
 			t.Fatalf("add capture %s: %v", id, err)
 		}
 	}
-	if err := st.SetCaptureGrant(ctx, nohostCaptureGranted, nohostGrantCapture, nohostCaptureHolder, stamp); err != nil {
+	if err := st.SetCaptureGrant(
+		ctx,
+		nohostCaptureGranted,
+		nohostGrantCapture,
+		nohostCaptureHolder,
+		stamp,
+	); err != nil {
 		t.Fatalf("grant capture %s: %v", nohostCaptureGranted, err)
 	}
 }
@@ -356,10 +368,21 @@ func nohostSeedGatherer(t *testing.T, st *store.Store) {
 	ctx := t.Context()
 	stamp := time.Unix(nohostStamp, 0)
 	if err := st.CreateEpic(ctx, store.EpicRow{
-		ID: nohostEpic, Repository: nohostRepo, Title: "Synthetic epic", Approved: "approved text",
-		Intent: "synthetic intent", Care: "serious", Approach: "synthetic approach", ReleaseThen: "release it",
-		Checks: "just check", Phase: "accepted", Created: stamp, Changed: stamp,
-		Requirements: []store.EpicRequirement{{ID: "R1", Text: "the synthetic run", Evidence: "await test", Kind: "test"}},
+		ID:          nohostEpic,
+		Repository:  nohostRepo,
+		Title:       "Synthetic epic",
+		Approved:    "approved text",
+		Intent:      "synthetic intent",
+		Care:        "serious",
+		Approach:    "synthetic approach",
+		ReleaseThen: "release it",
+		Checks:      "just check",
+		Phase:       "accepted",
+		Created:     stamp,
+		Changed:     stamp,
+		Requirements: []store.EpicRequirement{
+			{ID: "R1", Text: "the synthetic run", Evidence: "await test", Kind: "test"},
+		},
 	}); err != nil {
 		t.Fatalf("create epic: %v", err)
 	}
@@ -400,7 +423,14 @@ func nohostSeedWarden(t *testing.T, st *store.Store) {
 // a session of the controller. Neither is told to the device.
 func nohostSeedMessages(t *testing.T, st *store.Store) {
 	t.Helper()
-	if _, err := st.RegisterDevice(t.Context(), nohostDevice, nohostLogin, "web", "laptop", time.Unix(nohostStamp, 0)); err != nil {
+	if _, err := st.RegisterDevice(
+		t.Context(),
+		nohostDevice,
+		nohostLogin,
+		"web",
+		"laptop",
+		time.Unix(nohostStamp, 0),
+	); err != nil {
 		t.Fatalf("register device %s: %v", nohostDevice, err)
 	}
 	messages := []store.ClientMessage{
