@@ -29,11 +29,11 @@ func TestEpicsGetOrchestratorParkGivesNeedsYouNoQuestionAndThePlannerMarkForAPla
 			wantQuestions: 0,
 		},
 		{
-			name:          "a branch park keeps its open question and is not planner_parked",
+			name:          "a branch park has no open question and is planner_parked",
 			class:         store.ParkClassBranch,
 			reason:        "epic branch is gone",
-			wantPlanner:   false,
-			wantQuestions: 1,
+			wantPlanner:   true,
+			wantQuestions: 0,
 		},
 	}
 	for _, tt := range tests {

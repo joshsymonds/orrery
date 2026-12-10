@@ -4811,6 +4811,9 @@ type EpicSummary struct {
 	PauseSource string `protobuf:"bytes,12,opt,name=pause_source,json=pauseSource,proto3" json:"pause_source,omitempty"`
 	// Why the epic is parked, empty when it is not parked.
 	Parked string `protobuf:"bytes,13,opt,name=parked,proto3" json:"parked,omitempty"`
+	// The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+	// parked.
+	ParkClass string `protobuf:"bytes,19,opt,name=park_class,json=parkClass,proto3" json:"park_class,omitempty"`
 	// How many of the epic's questions are open.
 	OpenQuestions int32 `protobuf:"varint,14,opt,name=open_questions,json=openQuestions,proto3" json:"open_questions,omitempty"`
 	// Whether a steering session hears the epic: it has a steerer whose session row exists and is not stopped. While one
@@ -4942,6 +4945,13 @@ func (x *EpicSummary) GetPauseSource() string {
 func (x *EpicSummary) GetParked() string {
 	if x != nil {
 		return x.Parked
+	}
+	return ""
+}
+
+func (x *EpicSummary) GetParkClass() string {
+	if x != nil {
+		return x.ParkClass
 	}
 	return ""
 }
@@ -8395,7 +8405,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\ashipped\x18\x02 \x03(\tR\ashipped\x12\x1f\n" +
 	"\vnot_shipped\x18\x03 \x03(\tR\n" +
 	"notShipped\x12\x10\n" +
-	"\x03why\x18\x04 \x01(\tR\x03why\"\xe4\x03\n" +
+	"\x03why\x18\x04 \x01(\tR\x03why\"\x83\x04\n" +
 	"\vEpicSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -8412,7 +8422,9 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	" \x01(\tR\asteerer\x12\x16\n" +
 	"\x06paused\x18\v \x01(\bR\x06paused\x12!\n" +
 	"\fpause_source\x18\f \x01(\tR\vpauseSource\x12\x16\n" +
-	"\x06parked\x18\r \x01(\tR\x06parked\x12%\n" +
+	"\x06parked\x18\r \x01(\tR\x06parked\x12\x1d\n" +
+	"\n" +
+	"park_class\x18\x13 \x01(\tR\tparkClass\x12%\n" +
 	"\x0eopen_questions\x18\x0e \x01(\x05R\ropenQuestions\x12#\n" +
 	"\rsteerer_heard\x18\x0f \x01(\bR\fsteererHeard\x12\x12\n" +
 	"\x04host\x18\x10 \x01(\tR\x04host\x12\x1f\n" +

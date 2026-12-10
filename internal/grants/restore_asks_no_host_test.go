@@ -58,8 +58,8 @@ func (h *restoreHost) count() int {
 	return h.calls
 }
 
-// restoreClock is the broker's AfterFunc in the restore test. Each armed poll is sent on armed, and the test fires it, so
-// no poll waits on time.
+// restoreClock is the broker's AfterFunc in the restore test. Each poll a watch arms, a wait of remotePoll, is sent on
+// armed, and the test fires it, so no poll waits on time. No other timer of the broker fires.
 type restoreClock struct {
 	armed chan *restoreArm
 }
@@ -72,9 +72,11 @@ type restoreArm struct {
 }
 
 // afterFunc arms a poll that runs f when the test fires it, and returns the stop that ends it, as time.Timer's Stop does.
-func (c *restoreClock) afterFunc(_ time.Duration, f func()) func() bool {
+func (c *restoreClock) afterFunc(d time.Duration, f func()) func() bool {
 	arm := &restoreArm{run: f}
-	c.armed <- arm
+	if d == remotePoll {
+		c.armed <- arm
+	}
 	return arm.stop
 }
 
@@ -160,8 +162,8 @@ func watchedDetached(b *Broker, id string) bool {
 // TestRestoreAsksNoHost checks that a restart asks no other host before it serves. Nine grants of otherHost are stored:
 // the first has a client and a holder that are gone, the second a client that is gone and a holder that lives, and the
 // other seven clients that live. Restore makes no host call, and each grant comes back held on its member, detached and
-// watched. Then the test fires the watches' first polls, and the host answers: the first grant ends, and the second is
-// kept.
+// watched. Then the test fires the watches' first polls, and the host answers: the first grant ends, its member going to
+// the request that waits for it, and the second is kept.
 func TestRestoreAsksNoHost(t *testing.T) {
 	s := openStore(t)
 	specs := []struct {
@@ -172,14 +174,11 @@ func TestRestoreAsksNoHost(t *testing.T) {
 		{pid: 7002, holder: restoreLiveHolder},
 		{pid: 7003}, {pid: 7004}, {pid: 7005}, {pid: 7006}, {pid: 7007}, {pid: 7008}, {pid: 7009},
 	}
-	// Each grant's client is watched, and each named holder too, so each watch arms one poll.
+	// Each grant has one watch, which asks its host about the grant's client and then its holder, so each arms one poll.
 	watches := len(specs)
 	names := make([]string, 0, len(specs))
-	for i, spec := range specs {
+	for i := range specs {
 		names = append(names, fmt.Sprintf("m%d", i+1))
-		if spec.holder != "" {
-			watches++
-		}
 	}
 	def := onHost(awakePool(t, "p", len(specs), names...), otherHost)
 	defsJSON, err := encodePools([]pools.Pool{def})
@@ -245,17 +244,29 @@ func TestRestoreAsksNoHost(t *testing.T) {
 				t.Fatalf("%d polls armed by Restore, want %d", len(armed), watches)
 			}
 			// The polls are fired under the broker's lock, so no decision can end a grant until every poll has been fired.
-			// Each poll then makes its ask, which keeps the count below exact.
 			b.mu.Lock()
 			for _, arm := range armed {
 				arm.fire()
 			}
 			b.mu.Unlock()
-			// The host is asked 15 times in all. Each of the two grants whose client is gone makes 4 calls: its client poll, its
-			// holder poll, and the decision under the broker's lock, which asks its client and then its holder. Each of the
-			// seven grants whose clients live makes one, its client poll. Once all 15 have begun, every decision has made its
-			// last call under the lock, so detachedIDs, which takes the lock, returns only after the decisions have ended.
-			awaitAsks(t, host, 4+4+7)
+			// The host is asked 11 times in all. Each of the two grants whose client is gone makes 2 calls, its client and
+			// then its holder. Each of the seven grants whose clients live makes one, its client. Each of the eight grants
+			// the host keeps then arms its next poll, so once those are armed their decisions have been made.
+			awaitAsks(t, host, 2+2+7)
+			awaitArms(t, clock, len(rows)-1)
+			if n := host.count(); n != 2+2+7 {
+				t.Fatalf("the polls made %d host calls, want %d", n, 2+2+7)
+			}
+			// The grant whose client and holder are gone ends, so its member goes to the request waiting for it.
+			waiter := start(t.Context(), b, fromHost("waiter", def, otherHost))
+			var granted *Grant
+			for granted == nil {
+				granted = waiter.next(t).Grant
+			}
+			if want := []Member{{Host: otherHost, Pool: "p", Name: names[0]}}; !slices.Equal(granted.Members, want) {
+				t.Fatalf("waiter granted %+v, want %+v, the member of the grant whose client and holder are gone",
+					granted.Members, want)
+			}
 			kept := make([]string, 0, len(rows)-1)
 			for _, row := range rows[1:] {
 				kept = append(kept, row.ID)
@@ -265,12 +276,13 @@ func TestRestoreAsksNoHost(t *testing.T) {
 			}
 			stored := storedGrants(t, s)
 			firstStored := slices.ContainsFunc(stored, func(r store.GrantRow) bool { return r.ID == rows[0].ID })
-			if len(stored) != len(kept) || firstStored {
-				t.Fatalf("stored grants after the polls = %d, want the %d kept grants and not %s",
+			if len(stored) != len(kept)+1 || firstStored {
+				t.Fatalf("stored grants after the polls = %d, want the %d kept grants and the waiter's, and not %s",
 					len(stored), len(kept), rows[0].ID)
 			}
-			if got := hostMemberGrant(b, otherHost, "p", names[0]); got != "" {
-				t.Fatalf("member %s held by %q after its client and holder are gone, want it free", names[0], got)
+			if got := hostMemberGrant(b, otherHost, "p", names[0]); got != granted.ID {
+				t.Fatalf("member %s held by %q after its client and holder are gone, want the waiter's grant %s",
+					names[0], got, granted.ID)
 			}
 			for i := 1; i < len(rows); i++ {
 				if got := hostMemberGrant(b, otherHost, "p", names[i]); got != rows[i].ID {

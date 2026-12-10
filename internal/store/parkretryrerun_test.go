@@ -6,14 +6,15 @@ import (
 	"time"
 )
 
-// The integrate run a branch park parks in the tests of this file, and the reason it parks with.
+// The integrate run a question park parks in the tests of this file, and the reason it parks with.
 const (
 	parkRetryRunPath = "plan/S1/integrate"
 	parkRetryRunPark = "epic/epic moved: at bbb, not the stored base aaa"
 )
 
-// branchRunParked starts the integrate run at parkRetryRunPath of a new claimEpic and parks it as a branch park, as the
-// integrate node does when the epic's branch moved. The park opens the epic's park question, which names the run.
+// branchRunParked starts the integrate run at parkRetryRunPath of a new claimEpic and parks it as a handed-over
+// question park, with the reason the integrate node gives when the epic's branch moved. The park opens the epic's park
+// question, which names the run.
 func branchRunParked(t *testing.T, s *Store) {
 	t.Helper()
 	branchRunParkedAfter(t, s)
@@ -30,7 +31,8 @@ func branchRunParkedAfter(t *testing.T, s *Store, before ...NodeRun) {
 		t.Fatalf("StartNodes: %v", err)
 	}
 	if err := s.ParkNode(
-		ctx, claimEpic, parkRetryRunPath, 1, "failed", parkRetryRunPark, ParkClassBranch, parkRetryRunPark, claimedAt(),
+		ctx, claimEpic, parkRetryRunPath, 1, "failed", parkRetryRunPark, ParkClassHandedOver, parkRetryRunPark,
+		claimedAt(),
 	); err != nil {
 		t.Fatalf("ParkNode: %v", err)
 	}
@@ -52,8 +54,8 @@ func runAtPath(t *testing.T, s *Store, path string) NodeRun {
 	return NodeRun{}
 }
 
-// TestParkRetryRerunAnswerRetryRerunsTheParkedRunOfItsQuestion checks that answering retry to the park question of a
-// branch park reruns the parked run the question names, at its next attempt, and ends the epic's park.
+// TestParkRetryRerunAnswerRetryRerunsTheParkedRunOfItsQuestion checks that answering retry to the park question reruns
+// the parked run the question names, at its next attempt, and ends the epic's park.
 func TestParkRetryRerunAnswerRetryRerunsTheParkedRunOfItsQuestion(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)

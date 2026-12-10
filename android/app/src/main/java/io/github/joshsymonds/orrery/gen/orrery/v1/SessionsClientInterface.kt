@@ -35,4 +35,10 @@ public interface SessionsClientInterface {
    *  Older returns the main-thread items of one headless session older than a seq, the newest page first.
    */
   public suspend fun older(request: SessionsOlderRequest, headers: Headers = emptyMap()): ResponseMessage<SessionsOlderResponse>
+
+  /**
+   *  Blocking returns the turns of one engine session, a conversation's or a step's, that blocked the owner's
+   *  conversation, oldest first, with the total of their blocked seconds.
+   */
+  public suspend fun blocking(request: SessionsBlockingRequest, headers: Headers = emptyMap()): ResponseMessage<SessionsBlockingResponse>
 }

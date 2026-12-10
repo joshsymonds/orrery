@@ -21,6 +21,10 @@ service Sessions {
 
   // Older returns the main-thread items of one headless session older than a seq, the newest page first.
   rpc Older(SessionsOlderRequest) returns (SessionsOlderResponse);
+
+  // Blocking returns the turns of one engine session, a conversation's or a step's, that blocked the owner's
+  // conversation, oldest first, with the total of their blocked seconds.
+  rpc Blocking(SessionsBlockingRequest) returns (SessionsBlockingResponse);
 }
 
 // Events streams the changes to the tracked sessions, panes and headless sessions alike, in seq order.
@@ -347,6 +351,57 @@ message SessionsOlderResponse {
   bool more = 3;
 }
 
+// SessionsBlockingRequest asks for the blocking of one engine session, a conversation's or a step's.
+message SessionsBlockingRequest {
+  // The engine session's id.
+  string id = 1;
+}
+
+// SessionsBlockingResponse carries the turns of one engine session that blocked the owner's conversation.
+message SessionsBlockingResponse {
+  // The turns, oldest first.
+  repeated BlockingTurn turns = 1;
+
+  // The total of the turns' blocked seconds.
+  int64 blocked_seconds = 2;
+}
+
+// BlockingTurn is one turn of an engine session that blocked the owner's conversation.
+message BlockingTurn {
+  // The unix seconds the turn ended.
+  int64 ended = 1;
+
+  // The wall seconds in which at least one main-conversation call of the turn was open.
+  int64 blocked_seconds = 2;
+
+  // The turn's longest main-conversation call.
+  BlockingCall longest = 3;
+
+  // Whether the longest call ran at least as long as a tool may run before the engine calls it stuck.
+  bool long = 4;
+}
+
+// BlockingCall is one tool call of a main conversation that blocked the owner's conversation while it was open.
+message BlockingCall {
+  // The tool use id of the call.
+  string tool_use_id = 1;
+
+  // The call's tool name.
+  string tool = 2;
+
+  // The call's label: what the call runs or reads.
+  string label = 3;
+
+  // The unix seconds the call opened.
+  int64 start = 4;
+
+  // The call's counted seconds, request-waiting time excluded.
+  int64 seconds = 5;
+
+  // How the call ended: succeeded, failed or interrupted. Empty for a call still open.
+  string end = 6;
+}
+
 // OpenRequest is the request a headless session waits on.
 message OpenRequest {
   // The request's id, which an Answer names.
@@ -425,6 +480,9 @@ message WatchResponse {
 
     // A background task that a headless session reported.
     EngineTask engine_task = 16;
+
+    // A main-conversation call of a headless session ran long, as the engine judged it.
+    EngineCallLong engine_call_long = 17;
   }
 }
 
@@ -843,6 +901,30 @@ message EngineTurnEnded {
 
   // Whether the owner's Interrupt ended the turn.
   bool owner_interrupted = 6;
+
+  // The wall seconds in which at least one main-conversation call of the turn was open, 0 when none was.
+  int64 blocked_seconds = 7;
+
+  // The turn's longest main-conversation call, unset when the turn had none.
+  BlockingCall longest = 8;
+
+  // Whether the longest call ran at least as long as a tool may run before the engine calls it stuck.
+  bool long = 9;
+}
+
+// EngineCallLong records a main-conversation call of a headless session that ran long, as the engine judged it.
+message EngineCallLong {
+  // The tool use id of the call.
+  string tool_use_id = 1;
+
+  // The call's tool name.
+  string tool = 2;
+
+  // The call's label: what the call runs or reads.
+  string label = 3;
+
+  // The unix seconds the call opened.
+  int64 start = 4;
 }
 
 // EngineInterrupt records the owner's Interrupt of a headless session.
@@ -1163,7 +1245,9 @@ message ConversationResponse {
 message ConversationItem {
   // The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
   // the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-  // check of its own drawing; or pin, a reference to a pin on a blueprint.
+  // check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+  // turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+  // blocked_seconds the turn's blocked seconds.
   string kind = 1;
 
   // The unix seconds of the item.
@@ -1234,6 +1318,13 @@ message ConversationItem {
 
   // The id of the ClientMessage that sent a prompt item, or empty for none.
   string message = 22;
+
+  // The counted seconds of a blocked item's longest call, or 0 when the item is not a blocked item.
+  int64 seconds = 23;
+
+  // The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
+  // is not a blocked item.
+  int64 blocked_seconds = 24;
 }
 
 // ConversationContext is the context figure of a conversation: its tokens out of the window they are measured
@@ -1403,6 +1494,10 @@ message ConversationState {
 
   // The unix seconds the running turn started while the session is working, and 0 otherwise. Pane streams never set it.
   int64 turn_since = 12;
+
+  // The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+  // never set it.
+  BlockingCall blocking = 13;
 }
 
 // PendingEvent is a caller event held for a headless session: one that the session has not yet taken, or that waits

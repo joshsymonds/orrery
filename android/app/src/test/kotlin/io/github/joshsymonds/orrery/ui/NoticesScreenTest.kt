@@ -1,6 +1,8 @@
 package io.github.joshsymonds.orrery.ui
 
+import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -15,25 +17,28 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.AlertBook
+import io.github.joshsymonds.orrery.api.AlertShade
+import io.github.joshsymonds.orrery.api.DeviceIdentity
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.LiveStreams
+import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.NoticeRow
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListedNotice
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeBlock
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesReadAllResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
@@ -52,6 +57,7 @@ import org.robolectric.annotation.Config
 class NoticesScreenTest {
     private companion object {
         val NOW: Long = LocalDateTime.of(2026, 11, 20, 14, 0).toEpochSecond(ZoneOffset.UTC)
+        const val HOST = "example-host"
         const val ALPHA = "/home/user/alpha"
         const val BETA = "/home/user/beta"
         const val PANE_ID = "%7"
@@ -60,9 +66,8 @@ class NoticesScreenTest {
         const val ALERT_KEY = "disk-full"
         const val ACCOUNT_KEY = "work-account@1700000000"
         const val ACCOUNT_TITLE = "Work account"
-        const val NOTICES_LIST = "/orrery.v1.Notices/List"
-        const val NOTICES_SEEN = "/orrery.v1.Notices/Seen"
-        const val NOTICES_READ_ALL = "/orrery.v1.Notices/ReadAll"
+        const val NOTICES_PREFIX = "/orrery.v1.Notices/"
+        const val INBOX_LIST = "/orrery.v1.Inbox/List"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val EPICS_LIST = "/orrery.v1.Epics/List"
@@ -70,9 +75,15 @@ class NoticesScreenTest {
         const val DESIGN_ID = "example-repo/tide-alerts"
         const val UNREAD_WORDS = "unread"
         const val SIXTY_SECONDS = 60_000L
+        const val ALERT_PREFERENCES = "orrery-alerts"
         const val NO_NOTICES = "No notices."
         const val NOTHING_COLLECTS = "Questions, endings and failures from sessions and epics you are not looking at collect here."
         const val FAILED = "The notices could not be read."
+    }
+
+    /** An alert that posts nothing, so every alert stays as the server or the take made it. */
+    private object UnpostedShade : AlertShade {
+        override fun cancel(id: String) = Unit
     }
 
     @get:Rule
@@ -82,51 +93,61 @@ class NoticesScreenTest {
     private val landed = mutableListOf<DesignLanding>()
     private var backed = 0
 
-    private fun notice(
-        keyOf: (NoticeKey.Builder) -> Unit,
+    /** An alert of the client inbox, keyed [key] as the server keys it, and read when it is seen at [NOW] when [read] says. */
+    private fun alert(
+        id: String,
+        key: String,
         state: String,
         title: String,
         time: Long,
         read: Boolean,
-        blockKind: String = "",
-    ): ListedNotice {
-        val key = NoticeKey.newBuilder().also(keyOf).build()
-        return ListedNotice.newBuilder()
-            .setKey(key)
-            .setState(state)
-            .setTitle(title)
-            .setBody("")
-            .setBlock(NoticeBlock.newBuilder().setKind(blockKind))
-            .setTime(time)
-            .setRead(read)
-            .build()
-    }
-
-    /** The history: a waiting pane and an alert today, an epic yesterday, a session on Monday 16 November. */
-    private fun noticesBody(allRead: Boolean = false): NoticesListResponse = NoticesListResponse.newBuilder()
-        .addNotices(
-            notice({ it.setPane(PANE_ID) }, "waiting", "$ALPHA · $PANE_ID", NOW - 600, allRead, blockKind = "question"),
-        )
-        .addNotices(notice({ it.setAlert(ALERT_KEY) }, "firing", "Disk nearly full", NOW - 1200, read = true))
-        .addNotices(
-            notice({ it.setEpic(EPIC_ID) }, "waiting", "example-repo · example-epic", NOW - 86_400 - 60, allRead, "question"),
-        )
-        .addNotices(
-            notice(
-                { it.setSession(SESSION_ID) },
-                "done",
-                "$BETA · $SESSION_ID",
-                LocalDateTime.of(2026, 11, 16, 14, 31).toEpochSecond(ZoneOffset.UTC),
-                read = true,
-            ),
-        )
+        block: String = "",
+        body: String = "",
+    ): Alert = Alert.newBuilder()
+        .setId(id)
+        .setKey(key)
+        .setState(state)
+        .setTitle(title)
+        .setBody(body)
+        .setBlock(block)
+        .setMessage(0L)
+        .setTime(time)
+        .setQuiet(false)
+        .setSeen(if (read) NOW else 0L)
         .build()
+
+    /** The alerts the inbox lists: a waiting pane and an alert today, an epic yesterday, read when [allRead] says. */
+    private fun listedHistory(allRead: Boolean = false): List<Alert> = listOf(
+        alert("pane-alpha", "pane:$HOST:$PANE_ID", "waiting", "$ALPHA · $PANE_ID", NOW - 600, read = allRead, block = "question"),
+        alert("alert-disk", "alert:$ALERT_KEY", "firing", "Disk nearly full", NOW - 1200, read = true),
+        alert(
+            "epic-example",
+            "epic:$EPIC_ID",
+            "waiting",
+            "example-repo · example-epic",
+            NOW - 86_400 - 60,
+            read = allRead,
+            block = "question",
+        ),
+    )
+
+    /** The alert the inbox takes: a session done on Monday 16 November, seen. */
+    private fun takenHistory(): List<Alert> = listOf(
+        alert(
+            "session-beta",
+            "session:$SESSION_ID",
+            "done",
+            "$BETA · $SESSION_ID",
+            LocalDateTime.of(2026, 11, 16, 14, 31).toEpochSecond(ZoneOffset.UTC),
+            read = true,
+        ),
+    )
 
     private fun panesBody(): PanesListResponse = PanesListResponse.newBuilder()
         .addPanes(
             PaneProto.newBuilder()
                 .setId(PANE_ID)
-                .setHost("example-host")
+                .setHost(HOST)
                 .setCwd(ALPHA)
                 .setState("waiting")
                 .setChanged(NOW - 600),
@@ -156,21 +177,41 @@ class NoticesScreenTest {
         )
         .build()
 
-    /** Serves the history and the tree it leads from. Procedures not served answer not found, which the tree reads as none. */
-    private fun serve(server: FakeOrreryServer, notices: NoticesListResponse = noticesBody()) {
-        server.respond(NOTICES_LIST, notices)
-        server.respond(NOTICES_SEEN, NoticesSeenResponse.getDefaultInstance())
-        server.respond(NOTICES_READ_ALL, NoticesReadAllResponse.getDefaultInstance())
+    /**
+     * Serves the tree the rows lead from, and the alerts the inbox lists and takes: [listed] by Inbox.List, then each of
+     * [taken] at its seq by Inbox.Take. Procedures not served answer not found, which the tree reads as none.
+     */
+    private fun serve(
+        server: FakeOrreryServer,
+        listed: List<Alert> = listedHistory(),
+        taken: List<Alert> = takenHistory(),
+    ): FakeInbox {
         server.respond(PANES_LIST, panesBody())
         server.respond(LIST_HEADLESS, headlessBody())
         server.respond(EPICS_LIST, epicsBody())
+        val inbox = FakeInbox(server)
+        inbox.listAlerts(*listed.toTypedArray())
+        taken.forEachIndexed { index, alert -> inbox.pushAlert(index + 1L, alert) }
+        return inbox
     }
 
+    /**
+     * Shows the Notices screen with its live streams run while the lifecycle of [owner] (the composition's, by default) is
+     * started, as the activity runs them. The rows are the alert book the streams keep, timed against [NOW].
+     */
     private fun setScreen(server: FakeOrreryServer, owner: LifecycleOwner? = null) {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences(ALERT_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
-        val client = OrreryClient(server.baseUrl)
+        val identity = DeviceIdentity(context)
+        val client = OrreryClient(server.baseUrl, device = identity)
+        val streams = LiveStreams(client, identity, AlertBook(context) { NOW }, UnpostedShade)
         composeRule.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides (owner ?: LocalLifecycleOwner.current)) {
+            val lifecycleOwner = owner ?: LocalLifecycleOwner.current
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner, LocalLiveStreams provides streams) {
+                LaunchedEffect(streams, lifecycleOwner) {
+                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { streams.run() }
+                }
                 NoticesScreen(
                     client = client,
                     onBack = { backed++ },
@@ -188,13 +229,19 @@ class NoticesScreenTest {
 
     private fun requestsTo(server: FakeOrreryServer, path: String) = server.requests.filter { it.rawPath == path }
 
+    /** The ids of the alerts the server has been acked seen, in the order the acks came. */
+    private fun FakeInbox.seenIds(): List<String> = acked
+        .flatMap { it.alertsList }
+        .filter { it.state == AlertAckStateProto.ALERT_ACK_STATE_SEEN }
+        .map { it.alertId }
+
     private fun topOf(text: String): Float = composeRule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
 
     private fun awaitText(text: String) {
         composeRule.awaitUntil("$text is shown") { countNodes(hasText(text)) > 0 }
     }
 
-    /** Lets the main thread and every request it started finish, so a Seen or ReadAll the screen sent is on the server. */
+    /** Lets the main thread and every request it started finish, so an ack the screen sent is on the server. */
     private fun settle() {
         Quiescence.awaitUntil("the screen's work settles", step = { composeRule.waitForIdle() }) {
             Quiescence.inFlight() == null
@@ -221,13 +268,13 @@ class NoticesScreenTest {
 
     @Test
     fun aKeyListedTwiceShowsBothRows() {
-        // The history keeps a row per delivery: a pane that asks again after its first notice was read lists twice.
-        val twice = NoticesListResponse.newBuilder()
-            .addNotices(notice({ it.setPane(PANE_ID) }, "waiting", "$ALPHA · $PANE_ID", NOW - 600, read = false))
-            .addNotices(notice({ it.setPane(PANE_ID) }, "done", "$ALPHA · $PANE_ID", NOW - 1200, read = true))
-            .build()
+        // The inbox keeps a row per alert: a pane that asks again after its first alert was read lists twice.
+        val twice = listOf(
+            alert("pane-waiting", "pane:$HOST:$PANE_ID", "waiting", "$ALPHA · $PANE_ID", NOW - 600, read = false),
+            alert("pane-done", "pane:$HOST:$PANE_ID", "done", "$ALPHA · $PANE_ID", NOW - 1200, read = true),
+        )
         FakeOrreryServer().use { server ->
-            serve(server, twice)
+            serve(server, listed = twice, taken = emptyList())
             setScreen(server)
             awaitText("alpha waiting on you")
 
@@ -281,29 +328,36 @@ class NoticesScreenTest {
     }
 
     @Test
-    fun aTapSendsSeenForTheRowAndOpensIt() {
+    fun aTapAcksTheRowSeenAndOpensIt() {
         FakeOrreryServer().use { server ->
-            serve(server)
+            val inbox = serve(server)
             setScreen(server)
             awaitText("alpha waiting on you")
 
             composeRule.onNodeWithText("alpha waiting on you").performClick()
-            composeRule.awaitUntil("the pane is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
+            composeRule.awaitUntil("the pane's alert is acked seen") { inbox.seenIds().contains("pane-alpha") }
             settle()
 
-            assertEquals(PANE_ID, NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key.pane)
+            assertEquals(listOf("pane-alpha"), inbox.seenIds())
             assertEquals(listOf(PANE_ID), opened.map { it.pane })
         }
     }
 
     // Round 8 (audit 1 N5): a design's notice is led and worded as the page's other notices, naming the directory of the
-    // conversation that works the design; a tap sends Seen under the design's key and lands where the notice is about,
-    // here the question in that conversation.
+    // conversation that works the design; a tap acks it seen and lands where the notice is about, here the question in that
+    // conversation.
     @Test
-    fun aDesignsQuestionReadsItsTitleAndATapSendsSeenUnderItsKeyAndLandsAtTheQuestion() {
+    fun aDesignsQuestionReadsItsTitleAndATapAcksItSeenAndLandsAtTheQuestion() {
         FakeOrreryServer().use { server ->
-            val question = notice({ it.setDesign(DESIGN_ID).setDesignQuestion("Q1") }, "waiting", "tide-alerts · Q1", NOW - 60, read = false)
-            serve(server, NoticesListResponse.newBuilder().addNotices(question).build())
+            val question = alert(
+                "design-question",
+                "design:$DESIGN_ID:question:Q1",
+                "waiting",
+                "tide-alerts · Q1",
+                NOW - 60,
+                read = false,
+            )
+            val inbox = serve(server, listed = listOf(question), taken = emptyList())
             server.respond(
                 DESIGNS_LIST,
                 DesignsListResponse.newBuilder()
@@ -314,12 +368,10 @@ class NoticesScreenTest {
             awaitText("beta tide-alerts · Q1")
 
             composeRule.onNodeWithText("beta tide-alerts · Q1").performClick()
-            composeRule.awaitUntil("the design's question is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
+            composeRule.awaitUntil("the design's question is acked seen") { inbox.seenIds().contains("design-question") }
             settle()
 
-            val key = NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key
-            assertEquals(DESIGN_ID to "Q1", key.design to key.designQuestion)
-            assertEquals(listOf("", "", "", ""), listOf(key.pane, key.session, key.epic, key.alert))
+            assertEquals(listOf("design-question"), inbox.seenIds())
             assertEquals(0, opened.size)
             val landing = landed.single() as DesignLanding.Conversation
             assertEquals(SESSION_ID, landing.pane.id)
@@ -328,30 +380,36 @@ class NoticesScreenTest {
     }
 
     @Test
-    fun aTapOnAnAlertRowSendsSeenAndOpensNothing() {
+    fun aTapOnAnAlertRowAcksItSeenAndOpensNothing() {
         FakeOrreryServer().use { server ->
-            serve(server)
+            val inbox = serve(server)
             setScreen(server)
             awaitText("Disk nearly full")
 
             composeRule.onNodeWithText("Disk nearly full").performClick()
-            composeRule.awaitUntil("the alert is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
+            composeRule.awaitUntil("the alert is acked seen") { inbox.seenIds().contains("alert-disk") }
             settle()
 
-            assertEquals(ALERT_KEY, NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key.alert)
+            assertEquals(listOf("alert-disk"), inbox.seenIds())
             assertEquals(0, opened.size)
         }
     }
 
     @Test
     fun `an account question notice draws as a limit notice with no control`() {
-        val question = NoticesListResponse.newBuilder()
-            .addNotices(
-                notice({ it.setAccount(ACCOUNT_KEY) }, "waiting", ACCOUNT_TITLE, NOW - 600, read = false, blockKind = "question"),
-            )
-            .build()
+        val question = listOf(
+            alert(
+                "account-work",
+                "account:$ACCOUNT_KEY",
+                "waiting",
+                ACCOUNT_TITLE,
+                NOW - 600,
+                read = false,
+                block = "question",
+            ),
+        )
         FakeOrreryServer().use { server ->
-            serve(server, question)
+            val inbox = serve(server, listed = question, taken = emptyList())
             setScreen(server)
             awaitText(ACCOUNT_TITLE)
 
@@ -360,35 +418,37 @@ class NoticesScreenTest {
             assertEquals(0, countNodes(hasText("waiting on you", substring = true)))
             assertEquals(0, countNodes(hasText("asks you a question", substring = true)))
 
-            // Its one action is the tap a limit takes: Seen for the account, and nothing opened to answer it from.
+            // Its one action is the tap a limit takes: the account's alert acked seen, and nothing opened to answer it from.
             composeRule.onNodeWithText(ACCOUNT_TITLE).performClick()
-            composeRule.awaitUntil("the account is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
+            composeRule.awaitUntil("the account's alert is acked seen") { inbox.seenIds().contains("account-work") }
             settle()
 
-            assertEquals(ACCOUNT_KEY, NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key.account)
+            assertEquals(listOf("account-work"), inbox.seenIds())
             assertEquals(0, opened.size)
         }
     }
 
     @Test
-    fun markAllReadIsShownWhileARowIsUnreadAndSendsReadAll() {
+    fun markAllReadIsShownWhileARowIsUnreadAndAcksEachUnreadRowSeen() {
         FakeOrreryServer().use { server ->
-            serve(server)
+            val inbox = serve(server)
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
 
             composeRule.onNodeWithText("Mark all read").performClick()
-            composeRule.awaitUntil("ReadAll is sent") { requestsTo(server, NOTICES_READ_ALL).isNotEmpty() }
+            composeRule.awaitUntil("the unread rows are acked seen") {
+                inbox.seenIds().toSet() == setOf("pane-alpha", "epic-example")
+            }
             settle()
 
-            assertEquals(1, requestsTo(server, NOTICES_READ_ALL).size)
+            assertEquals(setOf("pane-alpha", "epic-example"), inbox.seenIds().toSet())
         }
     }
 
     @Test
     fun markAllReadIsNotShownWhenEveryRowIsRead() {
         FakeOrreryServer().use { server ->
-            serve(server, noticesBody(allRead = true))
+            serve(server, listed = listedHistory(allRead = true))
             setScreen(server)
             awaitText("MONDAY 16 NOVEMBER")
 
@@ -396,67 +456,73 @@ class NoticesScreenTest {
         }
     }
 
+    /**
+     * The Notices screen reads its rows from the alert book and never on a timer: while its lifecycle is stopped, as a
+     * minute and more pass, the inbox is not listed again and no Notices procedure is called.
+     */
     @Test
-    fun theListIsReadOnStartAndEverySixtySecondsOnlyWhileStarted() {
+    fun theListIsReadOnceAndNotAgainOnATimerWhileTheScreenIsStopped() {
         val owner = HandLifecycleOwner()
         owner.lifecycle.currentState = Lifecycle.State.STARTED
         FakeOrreryServer().use { server ->
-            serve(server)
+            val inbox = serve(server)
             composeRule.mainClock.autoAdvance = false
             setScreen(server, owner = owner)
-            // The clock stands still, so no frame draws the rows: the read is awaited on the server, then settled.
-            composeRule.awaitUntil("the list is read") { requestsTo(server, NOTICES_LIST).size == 1 }
-            settle()
-            assertEquals(1, requestsTo(server, NOTICES_LIST).size)
-
-            // Frames would step past the minute, so the clock moves by the exact span.
-            composeRule.mainClock.advanceTimeBy(SIXTY_SECONDS - 1, ignoreFrameDuration = true)
-            settle()
-            assertEquals(1, requestsTo(server, NOTICES_LIST).size)
-            composeRule.mainClock.advanceTimeBy(1, ignoreFrameDuration = true)
-            composeRule.awaitUntil("the list is read again") { requestsTo(server, NOTICES_LIST).size == 2 }
+            composeRule.awaitUntil("the alerts are listed") { requestsTo(server, INBOX_LIST).size == 1 }
             settle()
 
             composeRule.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
-            composeRule.mainClock.advanceTimeBy(SIXTY_SECONDS * 3, ignoreFrameDuration = true)
+            composeRule.mainClock.autoAdvance = true
+            composeRule.awaitUntil("the foreground is reported out") { inbox.reported.any { !it.foreground } }
             settle()
-            assertEquals(2, requestsTo(server, NOTICES_LIST).size)
+
+            // Frames would step past the minute, so the clock moves by the exact span.
+            composeRule.mainClock.autoAdvance = false
+            composeRule.mainClock.advanceTimeBy(3 * SIXTY_SECONDS, ignoreFrameDuration = true)
+            settle()
+            assertEquals(1, requestsTo(server, INBOX_LIST).size)
+            assertEquals(0, server.requests.count { it.rawPath.startsWith(NOTICES_PREFIX) })
         }
     }
 
     @Test
-    fun aSeenAndAReadAllReadTheListAgain() {
+    fun aSeenAndAReadAllAckEachRowAndTheListIsNotReadAgain() {
         FakeOrreryServer().use { server ->
-            serve(server)
+            val inbox = serve(server)
             setScreen(server)
             awaitText("alpha waiting on you")
-            assertEquals(1, requestsTo(server, NOTICES_LIST).size)
+            assertEquals(1, requestsTo(server, INBOX_LIST).size)
 
             composeRule.onNodeWithText("alpha waiting on you").performClick()
-            composeRule.awaitUntil("the list is read after Seen") { requestsTo(server, NOTICES_LIST).size == 2 }
+            composeRule.awaitUntil("the pane's alert is acked seen") { inbox.seenIds().contains("pane-alpha") }
             settle()
 
             composeRule.onNodeWithText("Mark all read").performClick()
-            composeRule.awaitUntil("the list is read after ReadAll") { requestsTo(server, NOTICES_LIST).size == 3 }
+            composeRule.awaitUntil("the epic's alert is acked seen") { inbox.seenIds().contains("epic-example") }
             settle()
+
+            assertEquals(1, requestsTo(server, INBOX_LIST).size)
         }
     }
 
+    /** A failed Inbox.List shows no failed line, and keeps the rows the take gave: the book always answers. */
     @Test
-    fun aFailedReadSaysTheNoticesCouldNotBeRead() {
+    fun aFailedInboxListShowsNoFailedLineAndKeepsTheRowsItTook() {
         FakeOrreryServer().use { server ->
-            server.fail(NOTICES_LIST, Code.UNAVAILABLE, "synthetic outage")
+            serve(server)
+            server.fail(INBOX_LIST, Code.UNAVAILABLE, "synthetic outage")
             setScreen(server)
-            awaitText(FAILED)
+            awaitText("MONDAY 16 NOVEMBER")
 
-            assertEquals(0, countNodes(hasText(NO_NOTICES)))
+            assertEquals(0, countNodes(hasText(FAILED)))
+            assertEquals(1, countNodes(hasText("beta done")))
         }
     }
 
     @Test
     fun anEmptyHistorySaysWhatCollectsThere() {
         FakeOrreryServer().use { server ->
-            serve(server, NoticesListResponse.getDefaultInstance())
+            serve(server, listed = emptyList(), taken = emptyList())
             setScreen(server)
             awaitText(NO_NOTICES)
 
@@ -509,16 +575,19 @@ class NoticesScreenTest {
     // Round 8 (audit 1 N2): the line under a row's words is the first line of the notice's body.
     @Test
     fun aRowsSecondLineIsTheFirstLineOfItsBody() {
-        val withBody = NoticesListResponse.newBuilder()
-            .addNotices(
-                notice({ it.setPane(PANE_ID) }, "waiting", "$ALPHA · $PANE_ID", NOW - 600, read = false)
-                    .toBuilder()
-                    .setBody("Which fix should I make?\nThe rest of the question.")
-                    .build(),
-            )
-            .build()
+        val withBody = listOf(
+            alert(
+                "pane-alpha",
+                "pane:$HOST:$PANE_ID",
+                "waiting",
+                "$ALPHA · $PANE_ID",
+                NOW - 600,
+                read = false,
+                body = "Which fix should I make?\nThe rest of the question.",
+            ),
+        )
         FakeOrreryServer().use { server ->
-            serve(server, withBody)
+            serve(server, listed = withBody, taken = emptyList())
             setScreen(server)
             awaitText("alpha waiting on you")
 

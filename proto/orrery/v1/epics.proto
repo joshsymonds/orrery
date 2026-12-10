@@ -132,6 +132,10 @@ message EpicsGetResponse {
   // Why the epic is parked; empty when it is not parked.
   string parked = 11;
 
+  // The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+  // parked.
+  string park_class = 25;
+
   // The epic's summary paragraph, written once from its contract; empty until it is written.
   string summary = 12;
 
@@ -791,6 +795,10 @@ message Epic {
 
   // Why the epic is parked, empty when it is not parked.
   string parked = 21;
+
+  // The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+  // parked.
+  string park_class = 34;
 
   // How many of the epic's questions are open.
   int32 open_questions = 22;

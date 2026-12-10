@@ -38,7 +38,7 @@ func newUnreadRig(t *testing.T) *unreadRig {
 	b := NewBroker(Config{
 		Host: testHost, Store: openStore(t), Environ: commandEnv(), Now: clock.Now,
 		Logger: slog.New(slog.DiscardHandler), AfterFunc: clock.AfterFunc, Sample: hosts.sample, Wake: wake,
-		Expect: func(context.Context, string, Kind, []string) (Expectation, error) {
+		Expect: func(context.Context, string, string, string, Kind, []string) (Expectation, error) {
 			return Expectation{PeakBytes: admitPeak, Measured: true}, nil
 		},
 	})
