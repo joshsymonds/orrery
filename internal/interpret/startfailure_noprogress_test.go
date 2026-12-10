@@ -309,7 +309,7 @@ func TestStartFailureNoProgressGathererAlreadyExistsReachesThePlanner(t *testing
 		},
 	})
 	t.Cleanup(gatherers.Close)
-	rig.store.OnEpicsChanged(func(epics []string) { rig.runner.Wake(epics) })
+	rig.store.ListenEpicsChanged(func(epics []string) { rig.runner.Wake(epics) })
 	rig.runner.gatherers = gatherers
 
 	gatherers.Wake(ctx, runEpic)

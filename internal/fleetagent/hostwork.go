@@ -34,7 +34,7 @@ func isHostWork(work *fleetv1.Work) bool {
 		*fleetv1.Work_GateLaunch, *fleetv1.Work_GateStop, *fleetv1.Work_GateClear, *fleetv1.Work_ExitRecord,
 		*fleetv1.Work_KillLeftovers, *fleetv1.Work_ProcessAlive, *fleetv1.Work_HolderAlive, *fleetv1.Work_WakePane,
 		*fleetv1.Work_DeclinePane, *fleetv1.Work_Follow, *fleetv1.Work_Write, *fleetv1.Work_Cursor,
-		*fleetv1.Work_OpenPane:
+		*fleetv1.Work_OpenPane, *fleetv1.Work_AgentFolder:
 		return true
 	default:
 		return false

@@ -190,6 +190,7 @@ func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (s
 	if err != nil {
 		return "", fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
+	k.callQueued(host, id)
 	k.signalTakeLocked(host)
 	return strconv.FormatInt(id, 10), nil
 }

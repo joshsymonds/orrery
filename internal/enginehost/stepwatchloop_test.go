@@ -569,7 +569,7 @@ func TestWatchLoopFailedInterruptDropsNudge(t *testing.T) {
 
 	f.turnEnd(10*time.Minute, session.TurnEnded{IsError: true, Subtype: "error_during_execution"})
 	text := f.waitContinue(t)
-	watchLoopWantContains(t, text, "schema:")
+	watchLoopWantContains(t, text, stepLoopTurnName+":")
 	if strings.Contains(text, "watchdog") {
 		t.Fatalf("continue %q carries the dropped nudge", text)
 	}
@@ -675,12 +675,14 @@ func TestWatchLoopNonErrorTurnEndDropsTheNudge(t *testing.T) {
 	watchLoopWantContains(t, f.waitContinue(t), "schema:")
 	f.turnEnd(11*time.Minute, session.TurnEnded{IsError: true, Subtype: "error_during_execution"})
 	watchLoopWait(t, f.done, "a second continue", func() bool { return len(sessions.continuedTexts()) >= 2 })
-	for i, text := range sessions.continuedTexts() {
+	continued := sessions.continuedTexts()
+	for i, text := range continued {
 		if strings.Contains(text, "watchdog") {
 			t.Fatalf("continue %d %q carries the dropped nudge", i, text)
 		}
-		watchLoopWantContains(t, text, "schema:")
 	}
+	watchLoopWantContains(t, continued[0], "schema:")
+	watchLoopWantContains(t, continued[1], stepLoopTurnName+":")
 	watchLoopWait(t, f.done, "the second round's checks", func() bool {
 		checks := f.row(t).Checks
 		return len(checks) == 2 && checks[1].Round == 2

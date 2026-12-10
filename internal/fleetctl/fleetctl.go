@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -43,8 +44,10 @@ func Online(heard, now time.Time) bool {
 // process waits on the Work: the host, the Owner the Work was queued under, and the Work and the Result the host gave
 // it. A nil Owned calls nothing. PaneResult receives each Result that settles a pane message's Work, which SendMessage
 // queued: the host, the item's id and the Result the host gave it, whether the controller that queued it is still running
-// or has restarted since. A nil PaneResult calls nothing. After is the timer of CallTimeout, and a nil After is time.After.
-// Logger receives what the Keeper logs.
+// or has restarted since. A nil PaneResult calls nothing. StartAwait receives each await the Keeper refuses under the
+// start context (see internal/startctx): the host and the kind of the Work it would have waited on, once per refusal. A
+// nil StartAwait calls nothing. After is the timer of CallTimeout, and a nil After is time.After. Logger receives what
+// the Keeper logs.
 type Config struct {
 	Store       *store.Store
 	Hosts       []string
@@ -53,6 +56,7 @@ type Config struct {
 	Undelivered func(host string, work *fleetv1.Work, result *fleetv1.Result)
 	Owned       func(host string, owner Owner, work *fleetv1.Work, result *fleetv1.Result)
 	PaneResult  func(host string, id int64, result *fleetv1.Result)
+	StartAwait  func(host, kind string)
 	After       func(time.Duration) <-chan time.Time
 	Logger      *slog.Logger
 }
@@ -102,6 +106,8 @@ type Keeper struct {
 	// into its elements, so a caller that took it under readyMu calls the hooks it took.
 	readyMu    sync.Mutex
 	readyHooks []func(host string)
+	// queuedHook is the hook OnQueued sets, nil when none is set.
+	queuedHook atomic.Pointer[func(host string, id int64)]
 }
 
 // OnReady adds fn as a hook that the Keeper calls with a host when the host becomes ready to take work: each time a Take
@@ -125,6 +131,26 @@ func (k *Keeper) callReady(host string) {
 	k.readyMu.Unlock()
 	for _, fn := range hooks {
 		fn(host)
+	}
+}
+
+// OnQueued sets fn as the hook that the Keeper calls with the host and the store id of each item it queues in a host's inbox:
+// once for each item, after the store write that queues the item has returned without error. Some queue paths hold the
+// Keeper's lock across their store write, so fn must return at once and must not call the Keeper. A nil fn clears the hook.
+// It is safe to call while the Keeper runs.
+func (k *Keeper) OnQueued(fn func(host string, id int64)) {
+	if fn == nil {
+		k.queuedHook.Store(nil)
+		return
+	}
+	k.queuedHook.Store(&fn)
+}
+
+// callQueued calls the hook OnQueued sets, if any, with host and the id of the item it queued. The caller may hold the
+// Keeper's lock, which the hook does not take.
+func (k *Keeper) callQueued(host string, id int64) {
+	if fn := k.queuedHook.Load(); fn != nil {
+		(*fn)(host, id)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -320,14 +321,15 @@ func deferResumes(ctx context.Context) (context.Context, *resumeQueue) {
 // the pass does not wait for. changed closes at the next change of the host's reach, as the Reach that read the host
 // unreachable or unlisted returned it. A host has one watcher, and no watcher starts once Close has begun. Close cancels
 // each watcher, and so each reconcile it runs. The watcher keeps ctx's values, not its cancellation, since it outlives
-// the call that starts it.
+// the call that starts it. It is not under the start context (see startctx.Leave), so its host work waits for the host
+// as it does outside the start.
 func (m *Manager) watchHostAdopting(ctx context.Context, held placedHost, changed <-chan struct{}) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, watched := m.watching[held.name]; m.closed || watched {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	ctx, cancel := context.WithCancel(startctx.Leave(context.WithoutCancel(ctx)))
 	m.watching[held.name] = cancel
 	m.watchers.Add(1)
 	go m.watchReach(ctx, held, changed)
@@ -701,7 +703,9 @@ func (m *Manager) readoptHolder(ctx context.Context, row store.EngineRow, listed
 	ado.mu.Lock()
 	ado.timer = time.AfterFunc(clearTimeout, func() { m.holdAdoption(ado) })
 	ado.mu.Unlock()
-	go m.adopt(ctx, runCtx, ado, row, listed)
+	// The re-adoption outlives this call, so it runs outside the start context (see startctx.Leave), and its host work
+	// waits for the host as it does outside the start.
+	go m.adopt(startctx.Leave(ctx), startctx.Leave(runCtx), ado, row, listed)
 	select {
 	case <-ado.heldCh:
 	case <-ado.doneCh:
@@ -947,7 +951,7 @@ func (m *Manager) attached(ctx context.Context, ado *adoption, process holderhos
 	ado.process = process
 	ado.mu.Unlock()
 	if waiter, ok := process.(hostexec.AttachWaiter); ok {
-		go m.watchWait(context.WithoutCancel(ctx), ado, waiter)
+		go m.watchWait(startctx.Leave(context.WithoutCancel(ctx)), ado, waiter)
 	}
 }
 
@@ -1558,7 +1562,10 @@ func (m *Manager) endFollowed(
 	live := &liveSession{id: row.ID, dir: row.Dir, sess: sess, requests: map[string]struct{}{}}
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
-	reply := m.replay(live, rec, lines)
+	reply, err := m.replayCalls(recordCtx, live, rec, row.ID, lines)
+	if err != nil {
+		return errors.Join(err, registerErr(row.ID, process, cause), sess.Detach())
+	}
 	for line := range sess.Lines() {
 		if !exitLine(line) {
 			reply = m.recordLine(recordCtx, live, rec, line, reply)

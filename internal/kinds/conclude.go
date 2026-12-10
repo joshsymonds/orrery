@@ -217,41 +217,47 @@ func costRulingLines(review store.Review) []string {
 	return append([]string{"Cost rulings released open:"}, lines...)
 }
 
-// LedgerCause returns the cause the ledger trigger of a correction round gives the planner. Its first line names the
-// round. Each line after it is an open finding the round corrects, with its fields, and a cost ruling's line ends with
-// costRulingOffer. Then each review gap of GapList that is not an open one follows as `gap <key>: <reason>`. A round
-// with no open finding but a gap says that the gaps are to reconcile. A round with neither says that no finding was
-// confirmed in round 1, and that none is open in a later round.
-func LedgerCause(review store.Review, round int64) string {
-	open := OpenFindings(review, round)
+// RoundHasWork reports whether a correction round of review has work for its plan to correct: an open finding that
+// OpenFindings gives for round, or a gap that ledgerGaps lists. A round with no work starts no plan, so its loop ends
+// (interpret.pass.loop).
+func RoundHasWork(review store.Review, round int64) bool {
+	return len(OpenFindings(review, round)) > 0 || len(ledgerGaps(review)) > 0
+}
+
+// ledgerGaps returns the gaps of GapList that a correction round's ledger lists: each gap whose key does not start with
+// open:, since an open finding is listed by its own line.
+func ledgerGaps(review store.Review) []Gap {
 	var gaps []Gap
 	for _, gap := range GapList(review, nil) {
 		if !strings.HasPrefix(gap.Key, "open:") {
 			gaps = append(gaps, gap)
 		}
 	}
-	if len(open) == 0 && len(gaps) == 0 {
-		if round == 1 {
-			return "ledger round 1: no confirmed findings; nothing to correct"
-		}
-		return fmt.Sprintf("ledger round %d: no open findings; nothing to correct", round)
+	return gaps
+}
+
+// LedgerCause returns the cause the ledger trigger of a correction round gives the planner. It is called only for a
+// round RoundHasWork reports work for. Its first line names the round. Each line after it is an open finding the round
+// corrects, with its fields, and a cost ruling's line ends with costRulingOffer. Then each gap of ledgerGaps follows as
+// `gap <key>: <reason>`. A round with no open finding says that the gaps are to reconcile.
+func LedgerCause(review store.Review, round int64) string {
+	open, gaps := OpenFindings(review, round), ledgerGaps(review)
+	headline := fmt.Sprintf("ledger round %d: no open findings; gaps to reconcile", round)
+	if len(open) > 0 {
+		headline = fmt.Sprintf("ledger round %d: open findings to correct", round)
 	}
-	var lines []string
-	if len(open) == 0 {
-		lines = []string{fmt.Sprintf("ledger round %d: no open findings; gaps to reconcile", round)}
-	} else {
-		lines = []string{fmt.Sprintf("ledger round %d: open findings to correct", round)}
-		for _, finding := range open {
-			line := fmt.Sprintf(
-				"%s (%s): claim: %s; citation: %s; location: %s; evidence: %s; reason: %s",
-				finding.ID, finding.Reviewer, finding.Claim, finding.Citation, finding.Location, finding.Evidence,
-				finding.Reason,
-			)
-			if finding.Reviewer == runcost.ReviewerName {
-				line += costRulingOffer
-			}
-			lines = append(lines, line)
+	lines := make([]string, 0, len(open)+len(gaps)+1)
+	lines = append(lines, headline)
+	for _, finding := range open {
+		line := fmt.Sprintf(
+			"%s (%s): claim: %s; citation: %s; location: %s; evidence: %s; reason: %s",
+			finding.ID, finding.Reviewer, finding.Claim, finding.Citation, finding.Location, finding.Evidence,
+			finding.Reason,
+		)
+		if finding.Reviewer == runcost.ReviewerName {
+			line += costRulingOffer
 		}
+		lines = append(lines, line)
 	}
 	for _, gap := range gaps {
 		lines = append(lines, fmt.Sprintf("gap %s: %s", gap.Key, gap.Reason))

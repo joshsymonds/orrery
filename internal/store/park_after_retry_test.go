@@ -170,8 +170,8 @@ func TestFreeTurnParkAfterARetrySinceTheClaimLeavesTheEpicUnparked(t *testing.T)
 			t.Errorf("park after FreeTurn = %q class %q, want %q class %q", parked, class, noRoleFile,
 				store.ParkClassOrchestrator)
 		}
-		if open := openParkQuestions(t, raw, workEpic); len(open) != 1 {
-			t.Errorf("open park questions = %v, want the orchestrator park's one", open)
+		if open := openParkQuestions(t, raw, workEpic); len(open) != 0 {
+			t.Errorf("open park questions = %v, want none: an orchestrator park opens no question", open)
 		}
 	})
 }

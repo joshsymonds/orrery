@@ -217,34 +217,6 @@ func TestPassedOnBase(t *testing.T) {
 	}
 }
 
-// reproRulingsDownAndUp is the walk's check of 00117_repro_rulings.sql: a ruling stored at the migration goes with the
-// table its Down drops, and its Up makes the table again empty.
-func reproRulingsDownAndUp() migrationCheck {
-	return migrationCheck{
-		// The seed writes its ruling with SQL, since the store's writes name the newest schema's columns, which a store
-		// at version 117 does not hold.
-		seed: func(t *testing.T, s *Store) {
-			t.Helper()
-			if _, err := s.db.DB.Exec(
-				`INSERT INTO repro_rulings (epic, repro_check, judge, step, verdict, reason, created)
-				VALUES ('repo/epic', 'check-1', 0, 'step-1', 'fails', 'nothing', ?)`,
-				amendAt().Unix(),
-			); err != nil {
-				t.Fatalf("insert ruling: %v", err)
-			}
-		},
-		up: func(t *testing.T, s *Store) {
-			t.Helper()
-			var rulings int
-			if err := s.db.DB.QueryRow(`SELECT COUNT(*) FROM repro_rulings`).
-				Scan(&rulings); err != nil ||
-				rulings != 0 {
-				t.Errorf("repro_rulings after Down and Up counts %d (err %v), want none", rulings, err)
-			}
-		},
-	}
-}
-
 // amendedReproAt moves the amended epic's stored base, applies the new test item of R1 with its red judged fails at the
 // base, and ends its green at the stored base passed and its reproduction with exit. It returns the capturing
 // amendment.

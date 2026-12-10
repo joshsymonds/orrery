@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/promptsize"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -72,6 +73,8 @@ func TestStepsStartDataAgentGateRunsItsAgentSchemaAndPrompt(t *testing.T) {
 	if got.CheckoutHash == "" {
 		t.Fatal("StepAdd CheckoutHash is empty, want the fingerprint of the read-only checkout")
 	}
+	want.PromptBytes = int64(len(prompt))
+	want.PromptSections = promptSectionsOf(promptsize.Measure(prompt))
 	want.CheckoutHead = commit
 	want.CheckoutHash = got.CheckoutHash
 	if !reflect.DeepEqual(got, want) {

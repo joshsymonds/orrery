@@ -265,7 +265,7 @@ message PoolWaiter {
   // The unix seconds the request began waiting.
   int64 since = 5;
 
-  // Why the request waits: memory, cap, settling, members, or host unread.
+  // Why the request waits: memory, cores, cap, settling, members, or host unread.
   string reason = 6;
 
   // The peak memory in bytes the request's command is expected to use.

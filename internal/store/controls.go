@@ -294,10 +294,10 @@ func EndedPhase(phase string) bool {
 // maker they are `kick:<seq>` and `kick by <maker.Phrase()>: <text>`. The seq is the decision's, which the store
 // assigns, and the trigger has the decision's id, so the planner claims it at the epic's next plan run and its turn
 // prompt shows text. An unknown epic is ErrNoEpic. An epic in an ended phase, a paused epic and an epic whose park is
-// held for the owner (a question class or release_owner_stop) are refused and write nothing; the refusal for such a
-// park names what ends it: answering its question, or orrery epic retry. A planner-class park takes the kick, since the
-// planner answers that park and claims the kick's trigger with the park's own. The decision records maker as who made
-// it.
+// held for the owner or the steerer (a question class, release_owner_stop or orchestrator) are refused and write
+// nothing; the refusal for such a park names what ends it: answering its question, or orrery epic retry for a park
+// that opens none. A planner-class park takes the kick, since the planner answers that park and claims the kick's
+// trigger with the park's own. The decision records maker as who made it.
 func (s *Store) KickEpic(ctx context.Context, epic, text string, maker Maker, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		head, err := epicHead(ctx, queries, epic)
@@ -309,10 +309,16 @@ func (s *Store) KickEpic(ctx context.Context, epic, text string, maker Maker, at
 			return RefusalError(fmt.Sprintf("epic %s is %s, an ended phase, and takes no kick", epic, head.Phase))
 		case head.Paused != 0:
 			return RefusalError(fmt.Sprintf("epic %s is paused; resume it before kicking it", epic))
-		case questionPark(head.Parked, head.ParkClass) != "":
+		case questionPark(head.Parked, head.ParkClass) != "" && ParkClass(head.ParkClass).OpensQuestion():
 			return RefusalError(fmt.Sprintf(
 				"epic %s is parked on a question the planner does not answer, so no turn claims a kick until the park "+
 					"ends; answer the park question with epic_answer, or end the park with orrery epic retry %s, then kick it",
+				epic, epic,
+			))
+		case questionPark(head.Parked, head.ParkClass) != "":
+			return RefusalError(fmt.Sprintf(
+				"epic %s is parked, so no turn claims a kick until the park ends; end the park with orrery epic "+
+					"retry %s, then kick it",
 				epic, epic,
 			))
 		}

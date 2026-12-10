@@ -211,4 +211,30 @@ public interface BlueprintRecordOrBuilder extends
    * <code>repeated .orrery.v1.Stray strays = 8 [json_name = "strays"];</code>
    */
   int getStraysCount();
+
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart> 
+      getPartsList();
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart getParts(int index);
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  int getPartsCount();
 }

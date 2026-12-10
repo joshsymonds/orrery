@@ -240,4 +240,25 @@ public interface ConversationStateOrBuilder extends
    * @return The turnSince.
    */
   long getTurnSince();
+
+  /**
+   * <pre>
+   * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+   * never set it.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+   * @return Whether the blocking field is set.
+   */
+  boolean hasBlocking();
+  /**
+   * <pre>
+   * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+   * never set it.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+   * @return The blocking.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall getBlocking();
 }

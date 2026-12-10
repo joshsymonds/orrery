@@ -20,8 +20,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/pools"
+	"github.com/joshsymonds/orrery/internal/promptsize"
 	"github.com/joshsymonds/orrery/internal/stamp"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
 // ErrBadOwned reports a step whose owned paths are refused: an owned path that is absolute or reaches outside the
@@ -120,6 +122,9 @@ const stepDefaultModelLimit = 60 * time.Minute
 // Carry names files on this controller that the step's prompt names by their absolute paths. A step that runs on
 // another host has each copied to the same path there before its session starts, so it reads what the prompt names; a
 // file that cannot be copied refuses the start, and nothing is stored. A step on the controller reads them in place.
+//
+// Role is the stable name of the builder that wrote Prompt, stored with the step; a step started from a session has
+// none, so its Role is "". The row also stores the prompt's bytes and its largest sections (see Steps.Start).
 type StepStart struct {
 	ID          string
 	Agent       string
@@ -139,12 +144,13 @@ type StepStart struct {
 	Epic        string
 	Task        string
 	Purpose     string
+	Role        string
 	Caller      store.EpicCaller
 	Host        string
 	Arrived     string // the orrery name of the host the start call arrived as, or "" when it arrived as none
 	AgentGate   *gates.Gate
 	CommandGate *gates.Gate
-	ReturnCheck func(value json.RawMessage) []string
+	ReturnCheck func(ctx context.Context, value json.RawMessage) []string
 	Unjudged    bool
 	TriageGate  bool
 	Carry       []string
@@ -179,12 +185,12 @@ type StepGateVerdict struct {
 	Item    int64
 }
 
-// StepStore reads the step rows and listings Steps reports, the turn ends and finished blocks their sessions stored and
-// the rate limits their sessions were rejected with, the running steps a caller started, the listings of the steps a
-// caller started, the sessions row a caller names, which Start checks a caller against before it stores a step, and the
-// host the stored epic a step starts under lives on. It also stores a step's purpose once, when the step has none (see
-// SetStepPurpose), and reads the newest runs of a command in a repository, which the step watch shows its monitor (see
-// watchJudge). *store.Store satisfies it.
+// StepStore reads the step rows and listings Steps reports, the turn ends and finished blocks their sessions stored,
+// whether their sessions did work (see store.Store.StepWorked), and the rate limits their sessions were rejected with,
+// the running steps a caller started, the listings of the steps a caller started, the sessions row a caller names,
+// which Start checks a caller against before it stores a step, and the host the stored epic a step starts under lives
+// on. It also stores a step's purpose once, when the step has none (see SetStepPurpose), and reads the newest runs of a
+// command in a repository, which the step watch shows its monitor (see watchJudge). *store.Store satisfies it.
 type StepStore interface {
 	GateCostLedger
 	Step(ctx context.Context, id string) (store.StepRow, error)
@@ -194,6 +200,7 @@ type StepStore interface {
 	StepListings(ctx context.Context, epic, task string) ([]store.StepListing, error)
 	RunningStepListings(ctx context.Context, epic, task string) ([]store.StepListing, map[string]int, error)
 	StepTurn(ctx context.Context, id string) (store.StepTurnEnd, bool, error)
+	StepWorked(ctx context.Context, id string) (bool, error)
 	StepBlocks(ctx context.Context, id string, limit int) ([]store.StepBlock, error)
 	StepRateLimit(ctx context.Context, id string) (store.RateLimit, bool, error)
 	RunningCallerSteps(ctx context.Context, caller string) ([]store.StepRow, error)
@@ -238,6 +245,11 @@ type StepEscalation struct {
 // engine holds that show the step's work is not done, which the judge's reason then names (see stepRun.judgeReturn). It
 // is asked for every judged return, of a started step and of a re-adopted one alike, so it reads what it needs from the
 // store. No lines leave the verdict to the judge, and a nil JudgeBar bars nothing.
+// JudgeNotes returns, for a step by its id and task label, the lines its judge is told of the captures the step waits
+// on, which go into the judge's input as a part of their own (see stepRun.judgeCall). It is asked for every judged
+// return, of a started step and of a re-adopted one alike, so it reads what it needs from the store. The lines never
+// bar a verdict, and a read that fails ends the step as a failed judge call does. A nil JudgeNotes tells the judge
+// nothing.
 // Escalation returns, for a step by its id, its epic, task label and id, the escalation the step's watch offers its
 // monitor and the rulings it tells it (see StepEscalation). It is asked for every started step and every re-adopted one
 // alike, so it reads what it needs from the store. A nil Escalation offers nothing and gives no rulings.
@@ -267,15 +279,19 @@ type StepsConfig struct {
 	NewTimer     func(time.Duration) (<-chan time.Time, func() bool)
 	GateStateDir string
 	GateScope    string
-	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
+	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error)
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	JudgeBar     func(ctx context.Context, step, task string) ([]string, error)
+	JudgeNotes   func(ctx context.Context, step, task string) ([]string, error)
 	Escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
 	Stored       func()
 	EpicWake     func(epic string)
 	Checks       *NodeChecks
 	Upkeep       UpkeepRecorder
 	GateTriage   StepGateTriage
+	// Metrics is the telemetry Daemon the Steps counts a refused prompt in, as the manager's Metrics is. A nil Metrics
+	// counts none.
+	Metrics *telemetry.Daemon
 	// Host is the Steps' own host name, which a start runs on when no epic, host, default or arrived host names another.
 	Host  string
 	Hosts hostexec.Hosts
@@ -319,15 +335,17 @@ type Steps struct {
 	newTimer     func(time.Duration) (<-chan time.Time, func() bool)
 	gateStateDir string
 	gateScope    string
-	readoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
+	readoptCheck func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error)
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
+	judgeNotes   func(ctx context.Context, step, task string) ([]string, error)
 	escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
 	stored       func()
 	epicWake     func(epic string)
 	checks       stepTestRuns
 	upkeep       UpkeepRecorder
 	gateTriage   StepGateTriage
+	metrics      *telemetry.Daemon
 	host         string
 	hosts        hostexec.Hosts
 	placement    HostPlacer
@@ -388,6 +406,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		readoptCheck: cfg.ReadoptCheck,
 		readoptGate:  cfg.ReadoptGate,
 		judgeBar:     cfg.JudgeBar,
+		judgeNotes:   cfg.JudgeNotes,
 		escalation:   cfg.Escalation,
 		stored:       cfg.Stored,
 		epicWake:     cfg.EpicWake,
@@ -409,6 +428,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		steps.checks = cfg.Checks
 	}
 	steps.upkeep = cfg.Upkeep
+	steps.metrics = cfg.Metrics
 	steps.idle = sync.NewCond(&steps.mu)
 	steps.closing = make(chan struct{})
 	return steps
@@ -425,6 +445,17 @@ func (s *Steps) judgeBarOf(id, task string) func(ctx context.Context) ([]string,
 	}
 }
 
+// judgeNotesOf returns the judge notes of the step with id and task label: the Steps' JudgeNotes asked for that step,
+// or nil when the Steps has none.
+func (s *Steps) judgeNotesOf(id, task string) func(ctx context.Context) ([]string, error) {
+	if s.judgeNotes == nil {
+		return nil
+	}
+	return func(ctx context.Context) ([]string, error) {
+		return s.judgeNotes(ctx, id, task)
+	}
+}
+
 // escalationOf returns the escalation of the step with id, epic and task label: the Steps' Escalation asked for that step,
 // or nil when the Steps has none. A step's monitor is given its rulings through it at each monitor call.
 func (s *Steps) escalationOf(id, epic, task string) func(ctx context.Context) (StepEscalation, error) {
@@ -434,6 +465,16 @@ func (s *Steps) escalationOf(id, epic, task string) func(ctx context.Context) (S
 	return func(ctx context.Context) (StepEscalation, error) {
 		return s.escalation(ctx, epic, task, id)
 	}
+}
+
+// stepSessionHost returns the host name a step's session is started under, given the host the step runs on, hostName, and
+// the Steps' own host, own. The Steps' own host is the controller, whose name the manager stores under its own HostName,
+// which need not equal the Steps' name, so such a step passes no host, and the manager runs it on the controller's Local.
+func stepSessionHost(hostName, own string) string {
+	if hostName == own {
+		return ""
+	}
+	return hostName
 }
 
 // Start checks start and its caller, resolves its host (see startHost), takes the step's id (see startID), then resolves
@@ -447,7 +488,9 @@ func (s *Steps) escalationOf(id, epic, task string) func(ctx context.Context) (S
 // cannot be read refuses the start the same way. The step's monitor and judge calls carry the env of the stamp in
 // effect for its folder. Any other StartStep error, after the row is written, ends the step failed with the start fault
 // and returns its id with the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
-// the start does not wait for; a failed call or write is only logged.
+// the start does not wait for; a failed call or write is only logged. The row stores start.Role, the bytes of the
+// prompt the session is started with, and its largest sections (see promptSectionsOf). The session's StepSession
+// carries start.Role and the prompt's section (see promptSection).
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
 	if err := s.checkStart(ctx, start); err != nil {
@@ -487,14 +530,14 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if modelLimit == 0 {
 		modelLimit = stepDefaultModelLimit
 	}
-	add := store.StepAdd{
+	add := withPromptRow(store.StepAdd{
 		ID: id, Agent: start.Agent, Agents: start.Agents, Prompt: start.Prompt, Schema: start.Schema,
 		Workspace: start.Workspace, Revision: commit, DoneValue: doneValue, ReadOnly: start.ReadOnly,
 		Owned: start.Owned, Unowned: start.Unowned, Gate: gate.argv, GateName: gate.name, GateSource: gate.source,
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
 		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
 		TriageGate: start.TriageGate,
-	}
+	}, start)
 	cfg := stepRunConfig{
 		id: id, schema: start.Schema, doneValue: doneValue, sessions: s.sessions, store: s.store, writer: s.writer,
 		logger: s.logger, host: host, writing: !start.ReadOnly, start: commit, owned: start.Owned,
@@ -504,7 +547,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		environ: s.environ, prompt: start.Prompt, now: s.now, modelLimit: modelLimit, agentGate: gate.agent,
 		checks:   s.checks,
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
-		judgeBar:   s.judgeBarOf(id, start.Task),
+		judgeBar: s.judgeBarOf(id, start.Task), judgeNotes: s.judgeNotesOf(id, start.Task),
 		escalation: s.escalationOf(id, start.Epic, start.Task),
 		publish:    s.publish,
 		wake:       s.stored,
@@ -519,16 +562,12 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		hostLoad:   s.hostLoad,
 		live:       s.live,
 		hosts:      s.hosts, roots: s.roots,
+		role: start.Role, promptBytes: add.PromptBytes, promptSections: add.PromptSections, metrics: s.metrics,
 	}
-	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
-	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.
-	sessionHost := hostName
-	if hostName == s.host {
-		sessionHost = ""
-	}
+	sessionHost := stepSessionHost(hostName, s.host)
 	step := StepSession{
 		ID: id, Dir: start.Workspace, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
-		Schema: offered, Host: sessionHost, Files: host,
+		Schema: offered, Host: sessionHost, Files: host, Role: start.Role, Section: promptSection(start),
 	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
@@ -551,6 +590,43 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	s.askStepPurpose(ctx, id, start, cfg.haiku)
 	s.runLoop(ctx, id, run)
 	return id, nil
+}
+
+// promptSectionCount is how many of a step's prompt's largest sections its row stores.
+const promptSectionCount = 12
+
+// promptSectionsOf returns the promptSectionCount largest sections of size, by bytes, as a step row stores them, nil
+// when the prompt has none.
+func promptSectionsOf(size promptsize.Size) []store.PromptSection {
+	largest := size.Largest(promptSectionCount)
+	if len(largest) == 0 {
+		return nil
+	}
+	out := make([]store.PromptSection, len(largest))
+	for i, sec := range largest {
+		out[i] = store.PromptSection{Name: sec.Name, Bytes: sec.Bytes}
+	}
+	return out
+}
+
+// withPromptRow returns add with the role, the bytes and the largest sections of start.Prompt, as a step row stores
+// them, set on it.
+func withPromptRow(add store.StepAdd, start StepStart) store.StepAdd {
+	size := promptsize.Measure(start.Prompt)
+	add.Role = start.Role
+	add.PromptBytes = size.Bytes
+	add.PromptSections = promptSectionsOf(size)
+	return add
+}
+
+// promptSection returns the section a step start observes its prompt's bytes under: the folded name of the largest
+// top-level `## ` heading of start.Prompt. A step a session started has no role, so it has no section either, and so
+// does a prompt with no such heading.
+func promptSection(start StepStart) string {
+	if start.Role == "" {
+		return ""
+	}
+	return promptsize.Measure(start.Prompt).Heading()
 }
 
 // addReadOnlyStep adds the detached worktree of the read-only step id on host at commit, under the worktrees directory.

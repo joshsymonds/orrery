@@ -257,9 +257,11 @@ func isListed(ctx context.Context, host hostexec.Host, path string, listed []str
 
 // ClearWorktreeLeftover clears path on host, a path orrery names for a worktree under an id, so that the worktree can
 // be added there again. A sound leftover and a gone registration are removed from the repository with git worktree
-// remove --force, and a half-made directory is removed whole. Nothing at path is left as it is. A foreign path is
-// refused with the *ForeignWorktreeError that InspectWorktreePath returns, and neither it nor what a symbolic link
-// points to is touched.
+// remove forced twice, so a locked one is removed too: a start stopped inside git worktree add leaves its worktree
+// registered with git's own lock, reason initializing, which git removes only when told to force twice, and orrery
+// locks none of its worktrees itself. A half-made directory is removed whole. Nothing at path is left as it is. A
+// foreign path is refused with the *ForeignWorktreeError that InspectWorktreePath returns, and neither it nor what a
+// symbolic link points to is touched.
 func ClearWorktreeLeftover(ctx context.Context, host hostexec.Host, repoDir, path string) error {
 	leftover, err := InspectWorktreePath(ctx, host, repoDir, path)
 	if err != nil && leftover != WorktreeLeftoverForeign {
@@ -271,7 +273,7 @@ func ClearWorktreeLeftover(ctx context.Context, host hostexec.Host, repoDir, pat
 	case WorktreeLeftoverForeign:
 		return err
 	case WorktreeLeftoverSound, WorktreeLeftoverGone:
-		if _, err = stepGit(ctx, host, repoDir, "worktree", "remove", "--force", path); err != nil {
+		if _, err = stepGit(ctx, host, repoDir, "worktree", "remove", "--force", "--force", path); err != nil {
 			return fmt.Errorf("remove worktree %s: %w", path, err)
 		}
 	case WorktreeLeftoverHalfMade:

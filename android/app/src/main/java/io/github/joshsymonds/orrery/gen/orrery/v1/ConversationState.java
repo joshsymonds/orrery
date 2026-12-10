@@ -978,6 +978,78 @@ public  final class ConversationState extends
     turnSince_ = 0L;
   }
 
+  public static final int BLOCKING_FIELD_NUMBER = 13;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall blocking_;
+  /**
+   * <pre>
+   * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+   * never set it.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+   */
+  @java.lang.Override
+  public boolean hasBlocking() {
+    return ((bitField0_ & 0x00000010) != 0);
+  }
+  /**
+   * <pre>
+   * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+   * never set it.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall getBlocking() {
+    return blocking_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall.getDefaultInstance() : blocking_;
+  }
+  /**
+   * <pre>
+   * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+   * never set it.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+   */
+  private void setBlocking(io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall value) {
+    java.util.Objects.requireNonNull(value);
+    blocking_ = value;
+    bitField0_ |= 0x00000010;
+  }
+  /**
+   * <pre>
+   * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+   * never set it.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeBlocking(io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall value) {
+    java.util.Objects.requireNonNull(value);
+    if (blocking_ != null &&
+        blocking_ != io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall.getDefaultInstance()) {
+      blocking_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall.newBuilder(blocking_).mergeFrom(value).buildPartial();
+    } else {
+      blocking_ = value;
+    }
+    bitField0_ |= 0x00000010;
+  }
+  /**
+   * <pre>
+   * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+   * never set it.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+   */
+  private void clearBlocking() {
+    blocking_ = null;
+    bitField0_ = (bitField0_ & ~0x00000010);
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -2095,6 +2167,83 @@ public  final class ConversationState extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+     * never set it.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+     */
+    @java.lang.Override
+    public boolean hasBlocking() {
+      return instance.hasBlocking();
+    }
+    /**
+     * <pre>
+     * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+     * never set it.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall getBlocking() {
+      return instance.getBlocking();
+    }
+    /**
+     * <pre>
+     * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+     * never set it.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+     */
+    public Builder setBlocking(io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall value) {
+      copyOnWrite();
+      instance.setBlocking(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+     * never set it.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+     */
+    public Builder setBlocking(
+        io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall.Builder builderForValue) {
+      copyOnWrite();
+      instance.setBlocking(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+     * never set it.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+     */
+    public Builder mergeBlocking(io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall value) {
+      copyOnWrite();
+      instance.mergeBlocking(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The main-conversation call the session noticed as long and that is still open, unset when none is. Pane streams
+     * never set it.
+     * </pre>
+     *
+     * <code>.orrery.v1.BlockingCall blocking = 13 [json_name = "blocking"];</code>
+     */
+    public Builder clearBlocking() {  copyOnWrite();
+      instance.clearBlocking();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.ConversationState)
   }
   @java.lang.Override
@@ -2127,11 +2276,12 @@ public  final class ConversationState extends
             io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask.class,
             "interruptingSince_",
             "turnSince_",
+            "blocking_",
           };
           java.lang.String info =
-              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u001b" +
+              "\u0000\r\u0000\u0001\u0001\r\r\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u001b" +
               "\u0004\u1009\u0000\u0005\u1009\u0001\u0006\u1009\u0002\u0007\u1009\u0003\b\u0007" +
-              "\t\u001b\n\u001b\u000b\u0002\f\u0002";
+              "\t\u001b\n\u001b\u000b\u0002\f\u0002\r\u1009\u0004";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

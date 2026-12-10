@@ -59,7 +59,7 @@ func Agent(getenv func(string) string) (string, error) {
 
 // Start returns the start of a test runner step that runs req in repository, under a fresh id and with no labels. The
 // step is read-only and scratch, at req.Revision, with Schema and the done value "done", and runs under the agent Agent
-// resolves. A role error is returned wrapped, as Agent wraps it.
+// resolves. Its role is test-runner. A role error is returned wrapped, as Agent wraps it.
 func Start(getenv func(string) string, repository string, req Request) (enginehost.StepStart, error) {
 	agent, err := Agent(getenv)
 	if err != nil {
@@ -74,6 +74,7 @@ func Start(getenv func(string) string, repository string, req Request) (engineho
 		ReadOnly:  true,
 		Scratch:   true,
 		DoneValue: "done",
+		Role:      "test-runner",
 	}, nil
 }
 

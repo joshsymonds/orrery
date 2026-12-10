@@ -346,7 +346,7 @@ func taskParked(task store.EpicTask) bool {
 // it, wakes nothing more, so such an epic is read for a stall too. A pass reads an epic for a stall only when mayStall
 // holds, so no epic in a phase that ends or stops, and none whose park waits on a question, is read for one.
 func mayStall(epic store.EpicRow) bool {
-	return store.LivePhase(epic.Phase) && !epic.Paused && (epic.Parked == "" || !epic.ParkClass.OpensQuestion())
+	return store.LivePhase(epic.Phase) && !epic.Paused && (epic.Parked == "" || !epic.ParkClass.HeldFromPlanner())
 }
 
 // stepRunning reports whether step has not ended.
@@ -583,7 +583,7 @@ func holdText(epic store.EpicRow, task store.EpicTask) string {
 				task.Park.Class, firstLine(task.Park.Reason),
 			)
 		}
-		if epic.Parked != "" && !epic.ParkClass.OpensQuestion() {
+		if epic.Parked != "" && !epic.ParkClass.HeldFromPlanner() {
 			return "held parked: its build parked the epic, whose " + string(
 				epic.ParkClass,
 			) + " park the planner answers"

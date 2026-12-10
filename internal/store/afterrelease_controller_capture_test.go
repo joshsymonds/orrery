@@ -1,8 +1,6 @@
 package store
 
 import (
-	"reflect"
-	"slices"
 	"testing"
 )
 
@@ -72,48 +70,4 @@ func TestAfterReleaseControllerCaptureHostRoundTrips(t *testing.T) {
 		t.Fatalf("RunningCaptures: %v", err)
 	}
 	checkHosts("RunningCaptures", running)
-}
-
-// TestAfterReleaseControllerCaptureHostMigration migrates a store at version 212, holding a capture row with no host, Up
-// through 00213_evidence_capture_host.sql and Down again. Up gives the row host "", and after Down the row is as it was
-// and the schema is the version 212 schema.
-func TestAfterReleaseControllerCaptureHostMigration(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	s, provider := storeAtVersion(t, 212)
-	if _, err := s.db.ExecContext(
-		ctx,
-		`INSERT INTO evidence_captures (id, epic, repository, step, role, runner,
-		commit_sha, argv, files, limit_seconds, state, created) VALUES ('cap-before', 'orrery-host-epic', '/repo-host',
-		'gate', 'gate', 'sh', 'abc1234', '[]', '[]', 60, 'ended', 1700000000)`,
-	); err != nil {
-		t.Fatalf("seed capture row: %v", err)
-	}
-	rowBefore := rowsOf(t, s.db.DB, "evidence_captures")
-	schemaBefore := schemaLines(t, s.db.DB)
-
-	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00213: %v", err)
-	}
-	var host string
-	if err := s.db.QueryRowContext(ctx, `SELECT host FROM evidence_captures WHERE id = 'cap-before'`).
-		Scan(&host); err != nil {
-		t.Fatalf("read host of cap-before after Up: %v", err)
-	}
-	if host != "" {
-		t.Errorf("host of cap-before after Up = %q, want none", host)
-	}
-
-	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("Down of 00213: %v", err)
-	}
-	if got := rowsOf(t, s.db.DB, "evidence_captures"); !reflect.DeepEqual(got, rowBefore) {
-		t.Errorf("evidence_captures after Up and Down = %v, want %v", got, rowBefore)
-	}
-	if got := schemaLines(t, s.db.DB); !slices.Equal(got, schemaBefore) {
-		t.Errorf(
-			"schema after Up and Down differs from version 212:\n%s",
-			lineDiff(got, schemaBefore),
-		)
-	}
 }

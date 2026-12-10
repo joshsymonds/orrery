@@ -90,6 +90,24 @@ func (r *Reader) EngineEventsBefore(ctx context.Context, id string, before int64
 	return page, nil
 }
 
+// EngineTurnEnds reads the engine_turn_ended events of the engine or step session id, oldest first, with their raw
+// payloads. Every turn the store keeps is read, so the answer covers as long as the store keeps the events. It does
+// both in one read transaction on a connection it opens and closes. It returns the errors EngineHistory returns: one
+// that matches ErrNoEngineSession when no engine session has the id, and one that matches ErrUnavailable when the file
+// is missing or the database is busy.
+func (r *Reader) EngineTurnEnds(ctx context.Context, id string) ([]EngineEvent, error) {
+	var turns []EngineEvent
+	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+		var err error
+		turns, err = readEngineTurnEnds(ctx, queries, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return turns, nil
+}
+
 // readEngine opens a read-only connection to the store, runs read in one read transaction on it, and closes the
 // connection. It never creates the file and never writes the database. An error that read returns matches
 // ErrUnavailable when the file is missing or the database is busy.
@@ -197,6 +215,18 @@ func readEngineEventsBefore(
 		return EngineEventPage{}, fmt.Errorf("read events of engine session %s before seq %d: %w", id, before, err)
 	}
 	return EngineEventPage{Kind: session.Kind, Events: engineEvents(rows)}, nil
+}
+
+// readEngineTurnEnds reads the engine_turn_ended events of the engine or step session id, oldest first.
+func readEngineTurnEnds(ctx context.Context, queries *sqlcgen.Queries, id string) ([]EngineEvent, error) {
+	if _, err := engineSession(ctx, queries, id); err != nil {
+		return nil, err
+	}
+	rows, err := queries.SessionTurnEnds(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read turn ends of engine session %s: %w", id, err)
+	}
+	return engineEvents(rows), nil
 }
 
 // engineEvents converts the event rows of an engine session to EngineEvents, in the order of rows.

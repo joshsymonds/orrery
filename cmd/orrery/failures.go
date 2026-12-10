@@ -34,15 +34,17 @@ const failuresName = "failures"
 
 // failuresCommand is a parsed `orrery failures` command line.
 type failuresCommand struct {
-	verb       string                // "" for the listing, failuresVerbShow or failuresVerbSet
-	repository string                // the absolute path the listing is limited to, or "" for every repository
-	item       int64                 // the ledger item a show names
-	set        *v1.SetFailureRequest // the request a set sends
+	verb string                  // "" for the listing, failuresVerbShow or failuresVerbSet
+	list *v1.ListFailuresRequest // the request the listing sends
+	item int64                   // the ledger item a show names
+	set  *v1.SetFailureRequest   // the request a set sends
 }
 
-// runFailures runs `orrery failures [--repository PATH]`, `orrery failures show ITEM` or `orrery failures set [FLAGS]
-// ITEM STATE WORDS...` through orreryd's Failures service on the session socket beside the daemon socket. The listing
-// prints each item on one line, and when --repository does not limit it, under its repository's path. show prints the
+// runFailures runs `orrery failures [--repository PATH] [--open] [--search WORD]`, `orrery failures show ITEM` or
+// `orrery failures set [FLAGS] ITEM STATE WORDS...` through orreryd's Failures service on the session socket beside the
+// daemon socket. The listing prints each item on one line, with its description on the line under it, and when
+// --repository does not limit it, under its repository's path; --open lists only open items, and --search only the
+// items whose package, test, file, sign, kind or description holds WORD, compared without case. show prints the
 // item's identity, description, state, words and maker, then each of its occurrences. set prints the item's new state,
 // its fixing epic and its maker. A read is sent again when orreryd answers Unavailable or a restart cuts the call. A
 // set is recorded by orreryd, so only a call that never connected is sent again. A refusal by orreryd, or orreryd
@@ -71,7 +73,7 @@ func runFailures(
 	case failuresVerbSet:
 		err = setFailure(ctx, ledger, stdout, cmd.set)
 	default:
-		err = listFailures(ctx, ledger, stdout, cmd.repository)
+		err = listFailures(ctx, ledger, stdout, cmd.list)
 	}
 	if err != nil {
 		return refuseFailures(stderr, cmd.verb, err)
@@ -80,7 +82,8 @@ func runFailures(
 }
 
 // parseFailures reads the arguments of `orrery failures`: show ITEM, set [FLAGS] ITEM STATE WORDS..., or, for the
-// listing, none or --repository PATH. An ITEM is a number. Any other arguments are a usage error.
+// listing, none or its flags --repository PATH, --open and --search WORD. An ITEM is a number. Any other arguments are a
+// usage error.
 func parseFailures(args []string) (failuresCommand, error) {
 	switch {
 	case len(args) > 0 && args[0] == failuresVerbShow:
@@ -92,27 +95,29 @@ func parseFailures(args []string) (failuresCommand, error) {
 	}
 }
 
-// parseFailuresList reads the arguments of the listing: none, or --repository PATH once. The path is made absolute,
-// since orreryd resolves no path a caller gives relative to the caller's directory.
+// parseFailuresList reads the arguments of the listing: its flags, --repository PATH, --open and --search WORD, each
+// optional. The path is made absolute, since orreryd resolves no path a caller gives relative to the caller's directory.
 func parseFailuresList(args []string) (failuresCommand, error) {
 	flags := flag.NewFlagSet("orrery failures", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	repository := flags.String("repository", "", "the repository whose items are listed")
+	open := flags.Bool("open", false, "list only the open items")
+	search := flags.String("search", "", "list only the items whose fields or description hold this text")
 	if err := flags.Parse(args); err != nil {
 		return failuresCommand{}, usagef("failures: %w", err)
 	}
 	if flags.NArg() != 0 {
-		return failuresCommand{}, usagef("failures: want [--repository PATH]")
+		return failuresCommand{}, usagef("failures: want [--repository PATH] [--open] [--search WORD]")
 	}
-	cmd := failuresCommand{}
+	list := &v1.ListFailuresRequest{Open: *open, Search: *search}
 	if *repository != "" {
 		abs, err := filepath.Abs(*repository)
 		if err != nil {
 			return failuresCommand{}, fmt.Errorf("failures: %w", err)
 		}
-		cmd.repository = abs
+		list.Repository = abs
 	}
-	return cmd, nil
+	return failuresCommand{list: list}, nil
 }
 
 // parseFailuresShow reads the arguments of `orrery failures show`: exactly one ITEM.
@@ -262,27 +267,28 @@ func writeFailureMaker(text *strings.Builder, item *v1.FailureItem) {
 	}
 }
 
-// listFailures calls ListFailures for repository, or for every repository when it is empty, and writes the items. A
-// read is sent again when orreryd answers Unavailable or a restart cuts the call.
+// listFailures calls ListFailures with req, for every repository when it names none, and writes the items. A read is
+// sent again when orreryd answers Unavailable or a restart cuts the call.
 func listFailures(
 	ctx context.Context,
 	ledger enginev1connect.FailuresClient,
 	stdout io.Writer,
-	repository string,
+	req *v1.ListFailuresRequest,
 ) error {
 	listed, err := evidenceCall(ctx, rpcretry.SystemClock{}, rpcretry.Unavailable,
 		func(callCtx context.Context) (*connect.Response[v1.ListFailuresResponse], error) {
-			return ledger.ListFailures(callCtx, connect.NewRequest(&v1.ListFailuresRequest{Repository: repository}))
+			return ledger.ListFailures(callCtx, connect.NewRequest(req))
 		})
 	if err != nil {
 		return err
 	}
-	return writeFailureList(stdout, listed.Msg.GetItems(), repository == "")
+	return writeFailureList(stdout, listed.Msg.GetItems(), req.GetRepository() == "")
 }
 
-// writeFailureList writes each item on one line. When headers is set, the items are grouped under their repository's
-// path, which is written on a line of its own: the repositories come in the order their first items come, and each
-// repository's items keep the order orreryd gives.
+// writeFailureList writes each item on one line, with its description, when it has one, on the line under it,
+// indented (failureDescriptionLine). When headers is set, the items are grouped under their repository's path, which is
+// written on a line of its own: the repositories come in the order their first items come, and each repository's items
+// keep the order orreryd gives.
 func writeFailureList(stdout io.Writer, items []*v1.FailureItem, headers bool) error {
 	repositories := make([]string, 0, len(items))
 	byRepository := make(map[string][]*v1.FailureItem, len(items))
@@ -300,6 +306,9 @@ func writeFailureList(stdout io.Writer, items []*v1.FailureItem, headers bool) e
 		}
 		for _, item := range byRepository[repository] {
 			fmt.Fprintln(&text, failureLine(item))
+			if line := failureDescriptionLine(item); line != "" {
+				fmt.Fprintln(&text, line)
+			}
 		}
 	}
 	_, err := io.WriteString(stdout, text.String())
@@ -321,6 +330,16 @@ func failureLine(item *v1.FailureItem) string {
 			failureTime(newest.GetCreated()),
 		},
 	), " ")
+}
+
+// failureDescriptionLine returns the line the listing prints under item: its description, with each run of white
+// space made one space, after two spaces and "description ", or "" when it has none.
+func failureDescriptionLine(item *v1.FailureItem) string {
+	description := strings.Join(strings.Fields(item.GetIdentity().GetDescription()), " ")
+	if description == "" {
+		return ""
+	}
+	return "  description " + description
 }
 
 // identityFields returns the package, test, file or sign, and kind of identity, each as the listing prints it. The file

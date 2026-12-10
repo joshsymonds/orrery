@@ -39,6 +39,20 @@ const (
 	classOther     = "other"
 )
 
+// The explicit bucket bounds, in bytes, of orrery_prompt_bytes.
+const (
+	promptBucket16KiB   = 16 << 10
+	promptBucket64KiB   = 64 << 10
+	promptBucket256KiB  = 256 << 10
+	promptBucket512KiB  = 512 << 10
+	promptBucket1MiB    = 1 << 20
+	promptBucket1536KiB = 1536 << 10
+	promptBucket2MiB    = 2 << 20
+	promptBucket3MiB    = 3 << 20
+	promptBucket4MiB    = 4 << 20
+	promptBucket8MiB    = 8 << 20
+)
+
 // Provider owns the process's meter provider and the private registry its metrics are exposed on.
 type Provider struct {
 	registry      *prometheus.Registry
@@ -137,6 +151,8 @@ type Daemon struct {
 	writerWait       metric.Float64Counter
 	writerBacklogAge metric.Float64Gauge
 	storeSlowCalls   metric.Int64Counter
+	promptBytes      metric.Int64Histogram
+	promptRefused    metric.Int64Counter
 }
 
 // DaemonOption adds to the series NewDaemon registers.
@@ -158,7 +174,8 @@ func WithInbox(reader *store.Reader, now func() time.Time) DaemonOption {
 }
 
 // NewDaemon registers the orreryd series on p and records start as the start timestamp. Every other series is present
-// at 0 until its method moves it. The options add the series they name.
+// at 0 until its method moves it. The prompt series have open labels, so neither is recorded here: each is absent until
+// its first observation. The options add the series they name.
 func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...DaemonOption) (*Daemon, error) {
 	var cfg daemonConfig
 	for _, opt := range opts {
@@ -214,6 +231,24 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 	if err != nil {
 		return nil, fmt.Errorf("create store slow calls counter: %w", err)
 	}
+	promptBytes, err := meter.Int64Histogram(
+		"orrery_prompt_bytes",
+		metric.WithDescription("Bytes of each prompt sent, by role and section."),
+		metric.WithExplicitBucketBoundaries(
+			promptBucket16KiB, promptBucket64KiB, promptBucket256KiB, promptBucket512KiB, promptBucket1MiB,
+			promptBucket1536KiB, promptBucket2MiB, promptBucket3MiB, promptBucket4MiB, promptBucket8MiB,
+		),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create prompt bytes histogram: %w", err)
+	}
+	promptRefused, err := meter.Int64Counter(
+		"orrery_prompt_refused_total",
+		metric.WithDescription("Prompts refused for size, by role, section and reason."),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create prompt refused counter: %w", err)
+	}
 	if cfg.inbox != nil {
 		err = registerInboxGauge(meter, cfg.inbox, cfg.inboxNow)
 		if err != nil {
@@ -237,6 +272,8 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 		writerWait:       writerWait,
 		writerBacklogAge: writerBacklogAge,
 		storeSlowCalls:   storeSlowCalls,
+		promptBytes:      promptBytes,
+		promptRefused:    promptRefused,
 	}, nil
 }
 
@@ -287,6 +324,29 @@ func (d *Daemon) WriterBacklog(ctx context.Context, age time.Duration) {
 		return
 	}
 	d.writerBacklogAge.Record(ctx, age.Seconds())
+}
+
+// PromptSent records one prompt of bytes bytes sent by role, from section.
+func (d *Daemon) PromptSent(ctx context.Context, role, section string, bytes int64) {
+	if d == nil {
+		return
+	}
+	d.promptBytes.Record(ctx, bytes, metric.WithAttributes(
+		attribute.String("role", role),
+		attribute.String("section", section),
+	))
+}
+
+// PromptRefused counts one prompt, from role and section, that was refused for reason.
+func (d *Daemon) PromptRefused(ctx context.Context, role, section, reason string) {
+	if d == nil {
+		return
+	}
+	d.promptRefused.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("role", role),
+		attribute.String("section", section),
+		attribute.String("reason", reason),
+	))
 }
 
 // registerInboxGauge registers orrery_host_inbox_oldest_age_seconds on meter. Each collection reads reader and observes

@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -70,7 +71,7 @@ func DesignJudgePrompt(epic store.EpicRow, task store.EpicTask) string {
 
 // DesignJudgeCheck is the return check of a design judge step. It refuses a value that does not decode, and a fail with
 // no reasons, since a fail the judge gives no reason for says nothing the owner can act on.
-func DesignJudgeCheck(value json.RawMessage) []string {
+func DesignJudgeCheck(_ context.Context, value json.RawMessage) []string {
 	var ret designJudgeReturn
 	if err := json.Unmarshal(value, &ret); err != nil {
 		return []string{"design judge return: " + err.Error()}

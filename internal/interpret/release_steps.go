@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -342,9 +344,10 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act A
 		return r.failReleaseStep(ctx, epic, act, position, step, at, err)
 	}
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
-		ID: id, Agent: agent, Prompt: releaseStepPrompt(step, start, epic.ReleaseThen), Schema: releaseStepSchema,
+		ID: id, Agent: agent, Prompt: releaseStepPrompt(step, start, epic), Schema: releaseStepSchema,
 		Workspace: wt, Revision: start, Unowned: true, DoneValue: releaseDone, Epic: epic.ID,
 		Task: releaseStepTask(act, position, id), Purpose: fmt.Sprintf("Release step %d: %s.", position, step.Step),
+		Role: "release-step",
 	})
 	if err == nil {
 		return nil
@@ -466,9 +469,10 @@ func (r *Runner) recordStepFailure(
 
 // releaseStepPrompt returns the prompt of a release step: the one step, its target and undo, the release's
 // postconditions then, the commit it starts at, what it may not do, that it never moves a target back past the commit
-// (releaseHeldRule), and how a judge decides the postconditions from the evidence the step returns.
-func releaseStepPrompt(step store.EpicReleaseStep, start, then string) string {
-	return fmt.Sprintf("Carry out this one release step and no other: %s.\n\n"+
+// (releaseHeldRule), how a judge decides the postconditions from the evidence the step returns, and the epic's
+// Decisions section (withDecisions).
+func releaseStepPrompt(step store.EpicReleaseStep, start string, epic store.EpicRow) string {
+	return withDecisions(fmt.Sprintf("Carry out this one release step and no other: %s.\n\n"+
 		"Its target is %s, and its undo is %s.\n\n"+
 		"The release promises: %s\n\n"+
 		"This worktree is checked out detached at %s, the commit the step starts from.\n\n"+
@@ -484,7 +488,19 @@ func releaseStepPrompt(step store.EpicReleaseStep, start, then string) string {
 		"A judge then decides whether the release met its postconditions from the evidence its steps return and "+
 		"read-only checks of its own. So the evidence this step returns should show each postcondition this step "+
 		"affects, with the output that proves it, such as the command this step ran and that command's output.",
-		step.Step, step.Target, step.Undo, then, start, start)
+		step.Step, step.Target, step.Undo, epic.ReleaseThen, start, start), epic)
+}
+
+// withDecisions returns text with the epic's Decisions section after it: a line break, then a blank line, then the
+// `## Decisions` heading and each line planner.DecisionsSummary gives of epic, or None. when there is none. It is the
+// section the release integrator's prompt has (release_integrator_prompt.go), and a release prompt holds it from the
+// decisions the epic has when the prompt is made, so a decision made after a step started does not reach that step.
+func withDecisions(text string, epic store.EpicRow) string {
+	var out strings.Builder
+	out.WriteString(text)
+	out.WriteString("\n")
+	planner.WriteSection(&out, "Decisions", planner.DecisionsSummary(epic, math.MaxInt64, ""))
+	return out.String()
 }
 
 // releaseHeldRule is how a release step and the judge read a postcondition that names the released commit: a target
@@ -754,9 +770,9 @@ func (r *Runner) startJudge(ctx context.Context, epic store.EpicRow, act Action,
 		return fmt.Errorf("read epic %s: %w", epic.ID, err)
 	}
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
-		ID: id, Agent: agent, Prompt: releaseJudgePrompt(epic.ReleaseThen, epic.ReleaseSteps, flow.Releases),
+		ID: id, Agent: agent, Prompt: releaseJudgePrompt(epic, flow.Releases),
 		Schema: releaseJudgeSchema, Workspace: epic.Repository, Revision: candidate, ReadOnly: true, Epic: epic.ID,
-		Purpose: fmt.Sprintf("Judge %s's release.", build.Slug(epic.ID)),
+		Purpose: fmt.Sprintf("Judge %s's release.", build.Slug(epic.ID)), Role: "release-judge",
 	})
 	if err == nil {
 		return nil
@@ -782,19 +798,20 @@ func (r *Runner) failJudge(ctx context.Context, epic store.EpicRow, act Action, 
 }
 
 // releaseJudgePrompt returns the prompt of a release judge: the release's promise, how a postcondition that names the
-// released commit is read (releaseHeldRule), the step, commits and evidence of each agent step of steps that passed
-// after the last replan, and the step and evidence of each such step that names a kind, whose postcondition code
-// checked and found held, so the judge takes it as met. The judge decides from that and from read-only checks of the
-// repository.
-func releaseJudgePrompt(then string, steps []store.EpicReleaseStep, runs []store.ReleaseRun) string {
+// released commit is read (releaseHeldRule), the step, commits and evidence of each agent step of epic's release steps
+// that passed after the last replan, and the step and evidence of each such step that names a kind, whose
+// postcondition code checked and found held, so the judge takes it as met. The judge decides from that and from
+// read-only checks of the repository, and the epic's Decisions section follows (withDecisions).
+func releaseJudgePrompt(epic store.EpicRow, runs []store.ReleaseRun) string {
 	var prompt strings.Builder
 	prompt.WriteString(
 		"Judge whether this release met its postconditions, from the evidence below and read-only checks of the " +
 			"repository.\n\n",
 	)
-	fmt.Fprintf(&prompt, "The release promised:\n%s\n\n%s\n\n", then, releaseHeldRule)
+	fmt.Fprintf(&prompt, "The release promised:\n%s\n\n%s\n\n", epic.ReleaseThen, releaseHeldRule)
 	var agentRuns, kindRuns []store.ReleaseRun
 	since := store.LastReplan(runs)
+	steps := epic.ReleaseSteps
 	for _, run := range runs {
 		if run.Part != store.ReleasePartStep || !run.Passed || run.Attempt <= since {
 			continue
@@ -827,7 +844,7 @@ func releaseJudgePrompt(then string, steps []store.EpicReleaseStep, runs []store
 	prompt.WriteString("Return status done. Return released true only when the evidence covers every postcondition, " +
 		"and then uncovered is empty. Return released false otherwise, with uncovered naming each postcondition the " +
 		"evidence does not cover.")
-	return prompt.String()
+	return withDecisions(prompt.String(), epic)
 }
 
 // recordJudge records the release judge act names once its end is stored. The judge passes only when it ended done,

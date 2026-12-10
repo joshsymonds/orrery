@@ -89,7 +89,9 @@ type gateRun struct {
 // the id of the process run the gate's end entered, and zero when none was: the gate did not end on its own, or its write
 // failed. hostLoadStart is the engine host's load read just before the gate launched, nil when it was not read. report
 // is the test report the gate's declaration names, and the zero Declaration when the gate declares none. Reason says why a
-// ruling ended the gate, as "killed by a ruling: <the ruling's reason>", and is empty for any other end.
+// ruling ended the gate, as "killed by a ruling: <the ruling's reason>", and is empty for any other end. queued and granted
+// are when the grant the gate ran under was queued and when it was granted, as the grant gives them, zero when not known. A
+// re-adopted gate has no queued time, and its granted time is the start its grant was stored with (see readoptStarted).
 type gateResult struct {
 	Exit          int
 	TimedOut      bool
@@ -103,6 +105,8 @@ type gateResult struct {
 	Run           int64
 	Reason        string
 	started       time.Time
+	queued        time.Time
+	granted       time.Time
 	hostLoadStart *float64
 	report        testreport.Declaration
 }
@@ -164,9 +168,10 @@ func gateRunUsec(started, ended time.Time) int64 {
 // The entry is run.Run completed with what the gate knows: its kind, which is a release step when its argv is one, and
 // otherwise req's kind; req's project, its epic when run.Run names none, its host and its argv; the gate's directory as
 // its workspace; the start under its grant and the end, which the ledger's clock gives, with the run time between them;
-// the exit; whether the gate was killed at its limit or its scope's memory cap killed any of its processes; the cost,
-// nil when the record measured none; and the engine host's load at the start and at the end. The machine is the one the
-// run reported in its run-info file (see reportedMachine), and the engine host when it reported none. A failed write is
+// the exit; the queued and granted times of the grant; whether the gate was killed at its limit or its scope's memory cap
+// killed any of its processes; the cost, nil when the record measured none; and the engine host's load at the start and
+// at the end. The machine is the one the run reported in its run-info file, and the engine host when it reported none,
+// and the run-info file may also replace the cost and set the work the run did (see reportedMachine). A failed write is
 // logged and changes nothing about the gate's outcome. It returns the id of the run entered, or zero when none was.
 func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request, result gateResult) int64 {
 	if l.ledger == nil {
@@ -189,6 +194,8 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	entry.Started = result.started
 	entry.Ended = ended
 	entry.RunUsec = gateRunUsec(result.started, ended)
+	entry.QueuedAt = result.queued
+	entry.GrantedAt = result.granted
 	exit := result.Exit
 	entry.Exit = &exit
 	killed := result.TimedOut || result.MemoryKills > 0
@@ -197,7 +204,7 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	entry.HostLoadStart = result.hostLoadStart
 	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
 	entry.Machine = req.Host
-	l.reportedMachine(ctx, run.Host, result.Holder, &entry)
+	l.reportedMachine(ctx, run.Host, result.Holder, req.Host, &entry)
 	id, err := l.ledger.RecordProcessRun(ctx, entry)
 	if err != nil {
 		l.log().WarnContext(ctx, "gate run not recorded", "project", req.Project, "kind", entry.Kind, "err", err)
@@ -207,12 +214,22 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 }
 
 // reportedMachine sets entry's machine from the run-info file the gate's run wrote in its holder directory dir on host.
-// The file names the machine, its instance and the machine's loads at the start and at the end. A missing file, or one
-// that names no machine, leaves entry as it is: the engine host the run ran on, with no instance and no loads. A file
-// that does not parse is logged and read the same way, and a failed read of it is logged too, unless the file is missing.
-// An empty dir names no holder directory, as a gate a ruling ended has once its holder directory is cleared, and it
-// leaves entry as it is too.
-func (l gateLedger) reportedMachine(ctx context.Context, host hostexec.Host, dir string, entry *store.ProcessRun) {
+// The file names the machine, its instance, the machine's loads at the start and at the end, and the machine's CPUs and
+// memory. A missing file, or one that names no machine, leaves entry's machine as it is: the engine host the run ran on,
+// with no instance and no loads. A file that does not parse is logged and read the same way, and a failed read of it is
+// logged too, unless the file is missing. An empty dir names no holder directory, as a gate a ruling ended has once its
+// holder directory is cleared, and it leaves entry as it is too.
+//
+// The file's cost and work are the run's own, and they replace the holder scope's cost: a file that gives both cpu_usec
+// and peak_bytes records that cost, and its run_usec as the work the run did (WorkUsec). A file that names a machine
+// other than engineHost, the host the run was requested on, and gives no cost records no cost, since the holder scope's
+// cost was measured on the engine host, not on that machine. The machine's name is the part before its first slash.
+func (l gateLedger) reportedMachine(
+	ctx context.Context,
+	host hostexec.Host,
+	dir, engineHost string,
+	entry *store.ProcessRun,
+) {
 	if dir == "" {
 		return
 	}
@@ -230,13 +247,28 @@ func (l gateLedger) reportedMachine(ctx context.Context, host hostexec.Host, dir
 		l.log().WarnContext(ctx, "gate run info not parsed", "dir", dir, "err", err)
 		return
 	}
-	if info.Machine == "" {
-		return
+	if info.Machine != "" {
+		entry.Machine = info.Machine
+		entry.MachineInstance = info.Instance
+		entry.MachineLoadStart = info.LoadStart
+		entry.MachineLoadEnd = info.LoadEnd
+		entry.MachineCPUs = int(info.CPUs)
+		entry.MachineMemBytes = info.MemBytes
 	}
-	entry.Machine = info.Machine
-	entry.MachineInstance = info.Instance
-	entry.MachineLoadStart = info.LoadStart
-	entry.MachineLoadEnd = info.LoadEnd
+	switch {
+	case info.HasCost:
+		entry.Cost = &store.GateCost{CPUUsec: info.CPUUsec, PeakBytes: info.PeakBytes}
+		entry.WorkUsec = info.RunUsec
+	case info.Machine != "" && machineHost(info.Machine) != engineHost:
+		entry.Cost = nil
+	}
+}
+
+// machineHost returns the host part of a machine's name: the name before its first slash, as a box's machine is
+// orrery-gate/<cpus>.
+func machineHost(machine string) string {
+	host, _, _ := strings.Cut(machine, "/")
+	return host
 }
 
 // hostLoad reads the one-minute load of host through the ledger's load func, as a percent of its CPUs. It returns nil when
@@ -462,6 +494,8 @@ func gateKilledResult(stop gateStop) gateResult {
 		Reason:        "killed by a ruling: " + stop.ruling.Reason,
 		Members:       stop.grant.Members,
 		started:       stop.plan.started,
+		queued:        stop.plan.queued,
+		granted:       stop.plan.granted,
 		hostLoadStart: stop.plan.hostLoadStart,
 		report:        stop.plan.report,
 	}
@@ -470,9 +504,10 @@ func gateKilledResult(stop gateStop) gateResult {
 // gatePlan is where an attempt's gate runs: the Host it runs on, its session, the holder directory that serves the
 // session, the state directory that holds the holder directory, the absolute path of the program, the directory the
 // child runs in, and the number of newest bytes the gate keeps of each of its stdout and stderr. started is when the gate
-// launched under its grant, and it is zero until gateHeld launches the gate. hostLoadStart is the engine host's load read
-// just before the launch, and nil when it was not read. report is the test report the gate declares, read before the
-// launch (see prepareGateReport).
+// launched under its grant, and it is zero until gateHeld launches the gate. queued and granted are the queued and granted
+// times of the grant the gate runs under, as the grant gives them (see gateResult). hostLoadStart is the engine host's
+// load read just before the launch, and nil when it was not read. report is the test report the gate declares, read
+// before the launch (see prepareGateReport).
 type gatePlan struct {
 	host          hostexec.Host
 	stateDir      string
@@ -482,6 +517,8 @@ type gatePlan struct {
 	workdir       string
 	tail          int
 	started       time.Time
+	queued        time.Time
+	granted       time.Time
 	hostLoadStart *float64
 	report        testreport.Declaration
 }
@@ -608,6 +645,7 @@ func gateAttempt(
 	if err != nil {
 		return gateResult{}, nil, err
 	}
+	plan.queued, plan.granted = held.QueuedAt, held.GrantedAt
 	if err = gateGrantGone(ctx, call); err != nil {
 		return gateResult{}, nil, errors.Join(err, call.release())
 	}
@@ -748,8 +786,10 @@ func readoptGrantedGateEnd(
 	if err != nil {
 		return gateResult{}, err
 	}
-	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below.
-	plan.started = readoptStarted(ctx, course.run.Ledger, grantID)
+	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below. It is
+	// also the granted time: a re-adopted gate has no queued time.
+	granted := readoptStarted(ctx, course.run.Ledger, grantID)
+	plan.started, plan.granted = granted, granted
 	defer course.run.watchLive(ctx, grantID, course.req.Host, plan.host, plan.dir)()
 	plan.report = gateDeclared(ctx, course.run)
 	process, err := plan.host.Reattach(ctx, plan.dir, course.run.Scope)
@@ -941,6 +981,8 @@ func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateRe
 		Members:       held.Members,
 		Holder:        plan.dir,
 		started:       plan.started,
+		queued:        plan.queued,
+		granted:       plan.granted,
 		hostLoadStart: plan.hostLoadStart,
 		report:        plan.report,
 	}

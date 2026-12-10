@@ -51,7 +51,7 @@ func roleAgent(getenv func(string) string, role string) (string, error) {
 
 // ScoutStart returns the start of a scout step that answers question about repository at revision. The step is
 // read-only and not scratch, with the scout schema and the done value "done". Its prompt is the scout contract, then
-// the question. It runs under the agent the role file names for scout.
+// the question. It runs under the agent the role file names for scout, and its role is scout.
 func ScoutStart(getenv func(string) string, repository, revision, question string) (enginehost.StepStart, error) {
 	agent, err := roleAgent(getenv, scoutRole)
 	if err != nil {
@@ -65,12 +65,13 @@ func ScoutStart(getenv func(string) string, repository, revision, question strin
 		Revision:  revision,
 		ReadOnly:  true,
 		DoneValue: "done",
+		Role:      "scout",
 	}, nil
 }
 
 // SteelmanStart returns the start of a steelman step that tests the draft contract in prompt against repository. The
 // step is read-only, with the steelman schema and the done value "done". Its prompt is the steelman contract, then
-// prompt. It runs under the agent the role file names for steelman.
+// prompt. It runs under the agent the role file names for steelman, and its role is steelman.
 func SteelmanStart(getenv func(string) string, repository, prompt string) (enginehost.StepStart, error) {
 	agent, err := roleAgent(getenv, steelmanRole)
 	if err != nil {
@@ -83,6 +84,7 @@ func SteelmanStart(getenv func(string) string, repository, prompt string) (engin
 		Workspace: repository,
 		ReadOnly:  true,
 		DoneValue: "done",
+		Role:      "steelman",
 	}, nil
 }
 

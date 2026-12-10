@@ -49,6 +49,7 @@ func TestStageRolesScoutStartsUnderItsRoleAgent(t *testing.T) {
 		Revision:  "abc1234",
 		ReadOnly:  true,
 		DoneValue: "done",
+		Role:      "scout",
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("ScoutStart = %+v, want %+v", start, want)
@@ -73,6 +74,7 @@ func TestStageRolesSteelmanStartsUnderItsRoleAgent(t *testing.T) {
 		Workspace: "/repo",
 		ReadOnly:  true,
 		DoneValue: "done",
+		Role:      "steelman",
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("SteelmanStart = %+v, want %+v", start, want)
