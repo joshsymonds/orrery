@@ -148,3 +148,39 @@ func TestUnreadHostWaitBoardShowsAdmitRuling(t *testing.T) {
 		}
 	}
 }
+
+// TestWardenBoardSaysTheMachineARequestIsJudgedOn checks that a request judged on another machine than the board's
+// host, such as a gate box, says so on its board line, with its cores when it is sized, so the warden reads that it
+// waits for that machine and not for this host. A request judged on the board's own host says nothing more.
+func TestWardenBoardSaysTheMachineARequestIsJudgedOn(t *testing.T) {
+	t.Parallel()
+	in := wardenTestInput("")
+	sized := grants.Expectation{
+		PeakBytes: 8 << 30, CPUUsec: 480_000_000, RunUsec: 60_000_000, WorkUsec: 20_000_000, Measured: true,
+		Machine: "orrery-gate",
+	}
+	in.Board.Running[0].Expected = sized
+	in.Board.Waiting[0].Expected = sized
+	in.Board.Waiting[0].Reason = grants.WaitCores
+	in.Board.Waiting = append(in.Board.Waiting, grants.BoardWait{
+		Request: "req-3", Epic: "epic-b", Ref: "cap-3", Project: "/b", Kind: grants.KindCapture,
+		Command: []string{"sleep", "9"}, Since: in.Board.At.Add(-30 * time.Second), Reason: grants.WaitSettling,
+		Expected: grants.Expectation{Machine: "orrery-gate"},
+	}, grants.BoardWait{
+		Request: "req-4", Epic: "epic-b", Ref: "cap-4", Project: "/b", Kind: grants.KindCapture,
+		Command: []string{"sleep", "9"}, Since: in.Board.At.Add(-10 * time.Second), Reason: grants.WaitSettling,
+		Expected: grants.Expectation{Machine: "box"},
+	})
+	prompt := WardenPrompt(in)
+	const judged = "peak 8.0 GiB, 480.0 CPU-s, run 1m0s, 24.0 cores, judged on machine orrery-gate, not this host"
+	for _, want := range []string{
+		"Expected " + judged + "; memory now 2.0 GiB; running 2m30s.\n",
+		"Expected " + judged + "; waited 1m30s; reason cores.\n",
+		"Expected unmeasured, judged on machine orrery-gate, not this host; waited 30s; reason settling.\n",
+		"Expected unmeasured; waited 10s; reason settling.\n",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+}

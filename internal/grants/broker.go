@@ -70,9 +70,12 @@ type HostProcesses interface {
 // the same way. A nil WatchClient or WatchHolder means the process or holder is watched through the OS. AfterFunc arms
 // the retry of store writes the store refused and the status deadline of each member a request waits on, to run its
 // function after the given delay, and nil means time.AfterFunc. Its stop ends an armed timer, as time.Timer.Stop does.
-// Expect reports what the command argv of a request of kind from project is expected to cost, and nil means the
-// broker asks for no expectation. Sample reads the state of host, which the broker reads for each host a request with a Kind
-// waits on or a settling run is on; nil means the broker reads no host state, and then it admits by the pool rules alone.
+// Expect reports what the command argv of a request of kind from project, for task of epic, is expected to cost and
+// the machine it is judged on, and nil means the broker asks for no expectation. The broker reads it as a request
+// queues, again for each waiting request of a command when a run of that command is recorded (see CommandRecorded), and
+// for a restored grant once its reclaim names its request. Sample reads the state of host, which the broker reads for
+// each host a request with a Kind waits on or a settling run is on; nil means the broker reads no host state, and then
+// it admits by the pool rules alone.
 // Hosts holds the hosts other than Host whose pools and processes the broker follows, by host name: a request from one of
 // them may use the pools that name it, and a grant of one of them follows its processes (see watchRemoteLocked). Wake
 // is called with each warden wake, outside the broker's lock, and nil means there is no warden. Normal reads the normal
@@ -90,7 +93,7 @@ type Config struct {
 	WatchClient func(pid int, start int64) (exited <-chan struct{}, stop func())
 	WatchHolder func(dir string) (exited <-chan struct{}, stop func())
 	AfterFunc   func(d time.Duration, f func()) (stop func() bool)
-	Expect      func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
+	Expect      func(ctx context.Context, project, epic, task string, kind Kind, argv []string) (Expectation, error)
 	Sample      func(ctx context.Context, host string) (HostState, error)
 	Wake        func(WardenWake)
 	Normal      func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
@@ -142,7 +145,7 @@ type Request struct {
 }
 
 // Grant holds Members until the Acquire that granted it returns. Expected is what the request's command was expected to
-// cost when the request queued, and it is unmeasured when there was no expectation. QueuedAt is the request's arrival
+// cost when the request was granted, and it is unmeasured when there was no expectation. QueuedAt is the request's arrival
 // in the queue and GrantedAt is the time of the grant, so a caller can tell how long the request waited.
 type Grant struct {
 	ID        string
@@ -183,8 +186,8 @@ type Broker struct {
 	watchHolder func(dir string) (exited <-chan struct{}, stop func())
 	// afterFunc arms the retry of refused store writes and the status deadlines, and is never nil.
 	afterFunc func(d time.Duration, f func()) (stop func() bool)
-	// expect reads the expectation of a request as it queues, and nil means no request has one.
-	expect func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
+	// expect reads the expectation of a request, and nil means no request has one (see expectLocked).
+	expect func(ctx context.Context, project, epic, task string, kind Kind, argv []string) (Expectation, error)
 	// sampleHost reads the state of a host, and nil means the broker reads no host state (see admitKind).
 	sampleHost func(ctx context.Context, host string) (HostState, error)
 	// normal reads the normal run time of a run, and nil means no run is watched (see exceptional.go).
@@ -228,6 +231,9 @@ type Broker struct {
 	sampling map[string]bool
 	// sampleTimer is the armed sample of the host states, nil when none is armed.
 	sampleTimer *sampleArm
+	// machines holds the size of each machine the store's fleet_machines keeps, as Restore and CommandRecorded last read
+	// them. Plan judges a sized request by them on a machine no node agent reads, such as a gate box.
+	machines []MachineSize
 	// ended, when set, runs under mu after each member command or host sample ends and the broker settles. Production
 	// leaves it nil; the tests set it to wait for a command or a sample to end.
 	ended func()
@@ -324,7 +330,9 @@ type waiter struct {
 	seq       uint64
 	req       Request
 	poolsJSON string
-	// expected is what the request's command was expected to cost when it queued, read once then (see expectLocked).
+	// expected is what the request's command is expected to cost and the machine it is judged on: read as it queues
+	// (see expectLocked), read again while it waits each time a run of its command is recorded (see CommandRecorded),
+	// and kept as it was at the grant from then on. A restored grant's is read once its reclaim names its request.
 	expected Expectation
 	// reason is why the last Plan decision left the request waiting, empty when that decision granted it or gave it no
 	// wait (see recordReasonsLocked).
@@ -672,6 +680,9 @@ func (b *Broker) endUnclaimedLocked(ctx context.Context, entry *waiter) {
 // A hold stored before holds named a host held its member in every host's pool. Restore stores it as a hold on that
 // member for this broker's host and for each host Config.Hosts names, so it keeps holding the member wherever this
 // broker grants it (see nameUnhostedHolds). A broker with no host of its own reads such a hold as its own.
+//
+// Restore also reads the machine sizes the store keeps (see readMachines), which Plan judges sized requests by on a
+// machine no node agent reads.
 func (b *Broker) Restore(ctx context.Context) error {
 	holds, err := b.store.Holds(ctx)
 	if err != nil {
@@ -685,11 +696,16 @@ func (b *Broker) Restore(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read stored grants: %w", err)
 	}
+	machines, err := b.readMachines(ctx)
+	if err != nil {
+		return err
+	}
 	// Member commands run on a context that never ends, as Acquire's do.
 	storeCtx := context.WithoutCancel(ctx)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	defer b.armEndingRetryLocked()
+	b.machines = machines
 	for _, hold := range holds {
 		b.holds[memberKey{host: hold.Host, name: hold.Member}] = hold.Since
 	}
@@ -706,6 +722,20 @@ func (b *Broker) Restore(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// readMachines returns the size of each machine the store's fleet_machines keeps, as Plan reads them: the CPUs and
+// memory the latest run on each machine reported of it.
+func (b *Broker) readMachines(ctx context.Context) ([]MachineSize, error) {
+	rows, err := b.store.FleetMachines(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read fleet machines: %w", err)
+	}
+	machines := make([]MachineSize, 0, len(rows))
+	for _, row := range rows {
+		machines = append(machines, MachineSize{Machine: row.Machine, CPUs: row.CPUs, MemBytes: row.MemBytes})
+	}
+	return machines, nil
 }
 
 // nameUnhostedHolds returns holds, the stored holds, once each hold of no host among them holds its member on this
@@ -907,8 +937,10 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 
 // adoptLocked gives the restored grant held, which a reclaim req names, the labels req names: what it runs for, its unit,
 // its task and repository, the directory it runs in and its limit. A store row keeps none of them, so a restored grant
-// has none until a reclaim names them. A grant that now has a Kind reads its normal run time, as a grant granted with a
-// Kind does (see grantLocked), since its board and its exceptional points need it. The caller holds the lock.
+// has none until a reclaim names them. A grant whose row kept no command takes the reclaim's. A grant that now has a Kind
+// reads its expectation, which a store row does not keep either, so the run counts on the machine it is judged on, at
+// its size, as a grant granted with a Kind does. It reads its normal run time too (see grantLocked), since its board
+// and its exceptional points need it. The caller holds the lock.
 func (b *Broker) adoptLocked(ctx context.Context, held *waiter, req Request) {
 	held.req.Kind = req.Kind
 	held.req.Epic = req.Epic
@@ -917,6 +949,13 @@ func (b *Broker) adoptLocked(ctx context.Context, held *waiter, req Request) {
 	held.req.Repository = req.Repository
 	held.req.Workspace = req.Workspace
 	held.req.Limit = req.Limit
+	if len(held.req.Command) == 0 {
+		held.req.Command = req.Command
+	}
+	if held.req.Kind != "" {
+		held.expected = b.expectLocked(ctx, held.req)
+		held.grant.Expected = held.expected
+	}
 	if b.normal != nil && held.req.Kind != "" {
 		b.readNormalLocked(ctx, held)
 	}
@@ -1275,19 +1314,62 @@ func fleetWaitKey(req Request) string {
 	return strings.Join(quoted, " ")
 }
 
-// expectLocked returns what req's command is expected to cost, read once as req queues. A request with no Kind is
-// unmeasured, and so is one whose expectation cannot be read: its error is logged, and the request queues anyway.
+// expectLocked returns what req's command is expected to cost and the machine it is judged on, as req queues or as a
+// reclaim names the request of a restored grant. A request with no Kind is unmeasured, and so is one whose expectation
+// cannot be read: its error is logged, and the request queues anyway.
 func (b *Broker) expectLocked(ctx context.Context, req Request) Expectation {
-	if b.expect == nil || req.Kind == "" {
-		return Expectation{}
-	}
-	expected, err := b.expect(ctx, req.Project, req.Kind, req.Command)
+	expected, err := b.readExpectation(ctx, req)
 	if err != nil {
 		b.logger.WarnContext(ctx, "expected cost unread; request queues unmeasured", "project", req.Project,
 			"kind", req.Kind, "err", err)
 		return Expectation{}
 	}
 	return expected
+}
+
+// readExpectation reads, through Config.Expect, what req's command is expected to cost for its task of its epic. A
+// request with no Kind, and every request of a broker with no Expect, is unmeasured.
+func (b *Broker) readExpectation(ctx context.Context, req Request) (Expectation, error) {
+	if b.expect == nil || req.Kind == "" {
+		return Expectation{}, nil
+	}
+	return b.expect(ctx, req.Project, req.Epic, req.Task, req.Kind, req.Command)
+}
+
+// CommandRecorded tells the broker that a run of the command argv of project was recorded in the store. The broker
+// reads again, through Config.Expect, the expectation of each waiting request with a Kind of that project whose command
+// is argv, so a request that queued before its command was measured is sized by the new run, and one whose command grew
+// or shrank is sized afresh. It reads the machine sizes again too, since a run that reports its machine's size is
+// recorded with it, and then it settles, so a request that now fits is granted. A request whose expectation cannot be
+// read again keeps the one it has, and machine sizes that cannot be read again stay as they were; both are logged. A
+// granted run keeps the expectation it was granted with. It does nothing after Close.
+func (b *Broker) CommandRecorded(project string, argv []string) {
+	// The store writes and the member commands a settle starts run on a context that never ends, as Acquire's do.
+	ctx := context.Background()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	for _, entry := range b.waiting {
+		if entry.req.Kind == "" || entry.req.Project != project || !slices.Equal(entry.req.Command, argv) {
+			continue
+		}
+		expected, err := b.readExpectation(ctx, entry.req)
+		if err != nil {
+			b.logger.WarnContext(ctx, "expected cost unread; waiting request keeps its size", "project", project,
+				"kind", entry.req.Kind, "err", err)
+			continue
+		}
+		entry.expected = expected
+	}
+	machines, err := b.readMachines(ctx)
+	if err != nil {
+		b.logger.WarnContext(ctx, "machine sizes unread; the sizes read before stand", "err", err)
+	} else {
+		b.machines = machines
+	}
+	b.settleLocked(ctx)
 }
 
 // encodePools returns the JSON that a grant row records for the pool definitions defs.
@@ -1396,9 +1478,10 @@ func (b *Broker) useLocked(def pools.Pool) {
 // settleLocked runs after every change to the broker: it removes the ended grants the store still holds, starts the
 // statuses that waiting requests need, then grants the requests Plan grants, prepares the members Plan reserves, sets
 // the status deadlines the waiting requests need, and forgets the pools nothing uses. Plan judges the requests on the
-// host samples, the settling runs and the granted runs. It arms a retry when a grant is left ending, then wakes the
-// warden for the facts that hold (see wardenLocked), judges the granted runs at their exceptional points (see
-// judgeExceptionalLocked), and then samples the hosts (see sampleLocked). It does nothing once the broker is closed.
+// host samples, the settling runs, the granted runs and the machine sizes. It arms a retry when a grant is left ending,
+// then wakes the warden for the facts that hold (see wardenLocked), judges the granted runs at their exceptional points
+// (see judgeExceptionalLocked), and then samples the hosts (see sampleLocked). It does nothing once the broker is
+// closed.
 func (b *Broker) settleLocked(ctx context.Context) {
 	if b.closed {
 		return
@@ -1406,7 +1489,8 @@ func (b *Broker) settleLocked(ctx context.Context) {
 	b.endPendingLocked(ctx)
 	b.startStatusesLocked(ctx)
 	decision := Plan(
-		b.poolViewsLocked(), b.waitingViewsLocked(), b.hostViewsLocked(), b.settlingLocked(), b.runningLocked(), nil,
+		b.poolViewsLocked(), b.waitingViewsLocked(), b.hostViewsLocked(), b.settlingLocked(), b.runningLocked(),
+		b.machines,
 	)
 	b.recordReasonsLocked(decision.Waits)
 	for _, assignment := range decision.Grants {
@@ -1540,15 +1624,15 @@ func (b *Broker) sampleLocked(ctx context.Context) {
 	b.armSampleLocked(ctx)
 }
 
-// unsampledHostsLocked returns the hosts that the waiting requests with a Kind need and that no sample of yet, each once,
-// in queue order.
+// unsampledHostsLocked returns the hosts that the waiting requests with a Kind are read on (see readHostsLocked) and
+// that have no sample yet, in queue order.
 func (b *Broker) unsampledHostsLocked() []string {
 	var hosts []string
 	for _, entry := range b.waiting {
 		if b.admitKind(entry.req) == "" {
 			continue
 		}
-		for _, host := range hostsOf(entry.req.Needs) {
+		for _, host := range b.readHostsLocked(entry) {
 			if _, ok := b.samples[host]; !ok {
 				hosts = append(hosts, host)
 			}
@@ -1557,14 +1641,31 @@ func (b *Broker) unsampledHostsLocked() []string {
 	return hosts
 }
 
-// sampledHostsLocked returns the hosts the armed sample reads, sorted and each once: the hosts the waiting requests with a
-// Kind need, and the hosts of the settling runs. Every request with a Kind needs a host, so the list is empty only when
-// nothing with a Kind waits or settles.
+// readHostsLocked returns the hosts whose state the broker reads for the waiting request entry: each host its needs
+// name, and the machine it is judged on when that machine is this broker's own host or one Config.Hosts names. Only such
+// a machine has a node agent to read, and a sized request judged on it waits until its state is read. A machine with no
+// agent, such as a gate box, is never sampled: a failed sample would read it as unread, and it is judged by its stored
+// size (see Plan).
+func (b *Broker) readHostsLocked(entry *waiter) []string {
+	hosts := hostsOf(entry.req.Needs)
+	machine := entry.expected.Machine
+	if machine == "" || slices.Contains(hosts, machine) {
+		return hosts
+	}
+	if _, followed := b.hosts[machine]; followed || machine == b.host {
+		hosts = append(hosts, machine)
+	}
+	return hosts
+}
+
+// sampledHostsLocked returns the hosts the armed sample reads, sorted and each once: the hosts the waiting requests
+// with a Kind are read on (see readHostsLocked), and the hosts of the settling runs. Every request with a Kind needs a
+// host, so the list is empty only when nothing with a Kind waits or settles.
 func (b *Broker) sampledHostsLocked() []string {
 	var hosts []string
 	for _, entry := range b.waiting {
 		if b.admitKind(entry.req) != "" {
-			hosts = append(hosts, hostsOf(entry.req.Needs)...)
+			hosts = append(hosts, b.readHostsLocked(entry)...)
 		}
 	}
 	for _, run := range b.settlingLocked() {
@@ -1690,8 +1791,9 @@ func (b *Broker) hostViewsLocked() []HostView {
 // settlingLocked returns the granted runs with a Kind that are settling, as Plan reads them, in grant id order. A run
 // with no Kind for admission is not judged. A measured run settles until its scope's memory reaches its expected peak,
 // and an unmeasured run until it ends, so each unmeasured run with a Kind is settling while it is granted. A run that
-// reported it runs on another machine than its host, such as a gate box, does not settle on the host: what it uses there
-// is its scope's memory, which the host's available memory already counts.
+// was judged on another machine than its host, or that reported it runs on one, such as a gate box, does not settle on
+// the host: its expected peak is that machine's to hold, from its grant on, and what it uses on the host is its scope's
+// memory, which the host's available memory already counts.
 func (b *Broker) settlingLocked() []Settling {
 	var settling []Settling
 	for _, id := range slices.Sorted(maps.Keys(b.attached)) {
@@ -1700,7 +1802,7 @@ func (b *Broker) settlingLocked() []Settling {
 			continue
 		}
 		host := b.hostOr(run.req.Host)
-		if runsElsewhere(run.watch.machine, host) {
+		if runsElsewhere(run.expected.Machine, host) || runsElsewhere(run.watch.machine, host) {
 			continue
 		}
 		current, seen := b.scopeMemoryLocked(host, run.req.Holder)
@@ -1733,8 +1835,9 @@ func (b *Broker) runningLocked() []Running {
 	return running
 }
 
-// runsElsewhere reports whether machine, the machine a run reported as name/cpus (see gate-remote.sh's run info), names
-// another machine than host. A run that reported no machine runs on its host.
+// runsElsewhere reports whether machine names another machine than host. machine is the machine a run reported as
+// name/cpus (see gate-remote.sh's run info), or the name of the machine a run was judged on. A run that reported no
+// machine, or was judged on none, runs on its host.
 func runsElsewhere(machine, host string) bool {
 	if machine == "" {
 		return false

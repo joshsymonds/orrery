@@ -1703,7 +1703,8 @@ func (h *sessionHost) reconcile(
 // cancels each held Acquire, and an Acquire canceled while the broker is open ends its grant. The broker's warden wakes
 // go to h.wardenWake, which holds them until startWarden sets the warden they reach. The broker's normal run times are
 // read from st (see normalRunTime), and h.live, which reports each registered run's machine to the broker, is built
-// with it.
+// with it. The broker sizes each gate from st's process runs (see gateExpect), and st tells it of each run it records,
+// so the gates waiting on that run's command are sized again (see grants.Broker.CommandRecorded).
 //
 // The restore asks no host, and so waits on none: it runs before the session socket and the relay serve (see
 // listenSessions), and a host of h.grantHosts answers only through those. Each stored grant of such a host is kept, and
@@ -1722,21 +1723,12 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 			}
 			return remote.HostState(ctx)
 		},
-		Expect: func(ctx context.Context, project string, _ grants.Kind, argv []string) (grants.Expectation, error) {
-			size, err := st.CommandSize(ctx, project, "", "", argv)
-			if err != nil {
-				return grants.Expectation{}, fmt.Errorf("read expected cost: %w", err)
-			}
-			if !size.Measured {
-				return grants.Expectation{}, nil
-			}
-			return grants.Expectation{
-				PeakBytes: size.PeakBytes, CPUUsec: size.CPUUsec, RunUsec: size.RunUsec, Measured: true,
-			}, nil
-		},
+		Expect: gateExpect(st),
 		Wake:   func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
 		Normal: normalRunTime(st),
 	})
+	broker := h.broker
+	st.OnProcessRunRecorded(func(run store.ProcessRun) { broker.CommandRecorded(run.Repository, run.Argv) })
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {

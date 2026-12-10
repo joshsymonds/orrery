@@ -52,10 +52,11 @@ type CommandSize struct {
 // of kind capture, node check or step gate, of the same project and argv, that was not killed, that measured a cost, and
 // whose machine is empty, names its host, or reported work_usec. A run that reported a machine other than its host and no
 // work_usec, as a box run recorded before work_usec was kept does, is no measurement, so it gives no size. When task is
-// set the measurement is the latest of that task of epic; else it is the latest in the project. The latest is by ended and
-// then by id. Measured is then set, with the measurement's cost, run_usec and work_usec, and Machine is the name of the
-// run's machine, or its host when the machine is empty. With no measurement, Machine is the name of the machine the
-// command's latest run of any outcome reported, in the task when the task has one, else in the project, or empty.
+// set the measurement is the latest of that task of epic, and the latest in the project when that task has none; with no
+// task it is the latest in the project. The latest is by ended and then by id. Measured is then set, with the
+// measurement's cost, run_usec and work_usec, and Machine is the name of the run's machine, or its host when the machine
+// is empty. With no measurement, Machine is the name of the machine the command's latest run of any outcome reported, in
+// the task when the task has one, else in the project, or empty.
 func (s *Store) CommandSize(ctx context.Context, project, epic, task string, argv []string) (CommandSize, error) {
 	encoded, err := encodeList(argv)
 	if err != nil {
@@ -65,6 +66,11 @@ func (s *Store) CommandSize(ctx context.Context, project, epic, task string, arg
 	measured, err := queries.MeasuredCommandSize(ctx, sqlcgen.MeasuredCommandSizeParams{
 		Repository: project, Argv: encoded, Epic: epic, Task: task,
 	})
+	if errors.Is(err, sql.ErrNoRows) && task != "" {
+		measured, err = queries.MeasuredCommandSize(ctx, sqlcgen.MeasuredCommandSizeParams{
+			Repository: project, Argv: encoded,
+		})
+	}
 	if err == nil {
 		return CommandSize{
 			PeakBytes: measured.PeakBytes.Int64,

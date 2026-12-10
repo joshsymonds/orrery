@@ -135,26 +135,43 @@ func TestSizeOfTwoTasksOneArgv(t *testing.T) {
 	})
 }
 
-// TestSizeOfFallsBackToProject: a task with no run of a command has no size of its own, and it reads the machine the
-// command's latest run in the project reported, so the project's measured run gives the machine and not the task's size.
+// TestSizeOfFallsBackToProject: a task with no measured run of a command is sized from the command's latest measured run
+// in the project, with that run's machine. A task whose only run of the command was killed has no measurement of its
+// own, so it reads the project's too. A task with a measured run of its own keeps its own size, though the project's run
+// is later.
 func TestSizeOfFallsBackToProject(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	argv := []string{"make", "check"}
 	recordSizedRun(t, s, ProcessRun{
+		Kind: ProcessRunStepGate, Repository: "orrery", Epic: "e1", Task: "t2", Argv: argv, Host: "vermissian",
+		RunUsec: 2_000_000, Cost: &GateCost{CPUUsec: 1_000_000, PeakBytes: 100}, Killed: ptrTo(false),
+		Ended: ledgerTime(50),
+	})
+	recordSizedRun(t, s, ProcessRun{
+		Kind: ProcessRunStepGate, Repository: "orrery", Epic: "e1", Task: "t3", Argv: argv, Host: "vermissian",
+		RunUsec: 9_000_000, Cost: &GateCost{CPUUsec: 9_000_000, PeakBytes: 900}, Killed: ptrTo(true),
+		Ended: ledgerTime(60),
+	})
+	recordSizedRun(t, s, ProcessRun{
 		Kind: ProcessRunCapture, Repository: "orrery", Argv: argv, Host: "vermissian", Machine: "orrery-gate/64",
 		WorkUsec: 3_000_000, RunUsec: 6_000_000, Cost: &GateCost{CPUUsec: 4_000_000, PeakBytes: 400},
 		Killed: ptrTo(false), Ended: ledgerTime(100),
 	})
-	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
+	project := CommandSize{
 		CPUUsec:   4_000_000,
 		PeakBytes: 400,
 		RunUsec:   6_000_000,
 		WorkUsec:  3_000_000,
 		Measured:  true,
 		Machine:   "orrery-gate",
+	}
+	requireCommandSize(t, s, "orrery", "", "", argv, project)
+	requireCommandSize(t, s, "orrery", "e1", "t1", argv, project)
+	requireCommandSize(t, s, "orrery", "e1", "t3", argv, project)
+	requireCommandSize(t, s, "orrery", "e1", "t2", argv, CommandSize{
+		CPUUsec: 1_000_000, PeakBytes: 100, RunUsec: 2_000_000, Measured: true, Machine: "vermissian",
 	})
-	requireCommandSize(t, s, "orrery", "e1", "t1", argv, CommandSize{Machine: "orrery-gate"})
 }
 
 // TestSizeOfBoxRunBeforeReleaseGivesNoSize: a run on a machine other than its host, with a cost and no work_usec, is no
