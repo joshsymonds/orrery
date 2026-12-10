@@ -88,14 +88,16 @@ func nextLedgerStepTime(t *testing.T, fx stageResearchFixture) time.Time {
 func seedLedgerStep(t *testing.T, fx stageResearchFixture, step, kind, result string) {
 	t.Helper()
 	created := nextLedgerStepTime(t, fx)
-	applyStageSteps(t, fx.store,
+	if err := fx.store.ApplyEngine(t.Context(), []store.EngineOp{
 		store.StepAdd{
 			ID: step, Agent: "steelman-agent", Prompt: "steelman packet", Workspace: "/repo", ReadOnly: true,
 			DoneValue: "done",
 		},
 		store.StepReturn{ID: step, Result: result},
 		store.StepEnd{ID: step, End: "done", Status: "done", Reason: "returned"},
-	)
+	}, created); err != nil {
+		t.Fatalf("ApplyEngine: %v", err)
+	}
 	if err := fx.store.AddDesignStep(t.Context(), store.DesignStep{
 		Step: step, Design: stageDesign, Kind: kind, Subject: "steelman packet", Repository: "/repo",
 		Revision: "abc1234", Created: created,
