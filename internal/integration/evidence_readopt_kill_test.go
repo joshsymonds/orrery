@@ -40,8 +40,8 @@ const evidenceKillAt = 1700000000
 // JUDGEHOLDS case answers it, and the judge's prompt names it.
 const evidenceKillConclusion = "JUDGEHOLDS"
 
-// evidenceKillAgent is the agent the judge runs as. It is the built-in general-purpose agent, which needs no definition
-// in the repository: a read-only step runs in a worktree under the state directory, where a project agent is not read.
+// evidenceKillAgent is the agent the judge runs as. The role file of the rig defines it, as a step's agent is a role the
+// role file defines, so the judge's step starts.
 const evidenceKillAgent = "general-purpose"
 
 // evidenceKillWorkflow is the repository workflow the epic names, and evidenceKillWorkflowText its canonical text: a
@@ -68,7 +68,7 @@ type evidenceKillRig struct {
 func newEvidenceKillRig(t *testing.T) *evidenceKillRig {
 	t.Helper()
 	f, scope, _ := scopedFixture(t)
-	// The agent resolution reads HOME, so it must exist even though the judge's agent is built in.
+	// The judge's claude runs with this HOME, so it must exist.
 	if err := os.Mkdir(filepath.Join(f.root, "home"), 0o700); err != nil {
 		t.Fatalf("make home: %v", err)
 	}
@@ -76,6 +76,8 @@ func newEvidenceKillRig(t *testing.T) *evidenceKillRig {
 	// config directory does not exist, so the project file alone defines the pools.
 	f.env = append(f.env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"XDG_CONFIG_HOME="+filepath.Join(f.root, "config"))
+	stepReadoptWrite(t, filepath.Join(f.root, "config", "orrery", "role-definitions.toml"),
+		roleDefinitionsText(evidenceKillAgent))
 	host := testHost
 
 	repo := filepath.Join(f.root, "repo")

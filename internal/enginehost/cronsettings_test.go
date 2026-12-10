@@ -175,7 +175,8 @@ func TestCronTakeoverStepGetsNoHook(t *testing.T) {
 	t.Parallel()
 	home, dir := stepMemoryHome(t)
 	writeStepAgents(t, home)
-	line := stepMemoryRun(t, []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}, dir)
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
+	line := stepMemoryRun(t, environ, dir)
 
 	var settings map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(cronSettingsArg(t, line)), &settings); err != nil {

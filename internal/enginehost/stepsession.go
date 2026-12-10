@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -30,8 +29,8 @@ type StepObserver interface {
 
 // StepSession is one step session: its id, its directory, the prompt it starts with, the claude agent it runs, the JSON
 // object of inline agent definitions claude is started with, the JSON schema its result must match, the engine ops
-// written with its row, and the observer of its hand-offs. A nil Observer receives nothing. Host and Files are the host
-// the step runs on and that host's file system, which its agent is resolved through.
+// written with its row, and the observer of its hand-offs. A nil Observer receives nothing. Host is the host the step
+// runs on, and Files is that host's file system, which the step's directory is checked through.
 type StepSession struct {
 	ID       string
 	Dir      string
@@ -43,8 +42,8 @@ type StepSession struct {
 	Observer StepObserver
 	// Host is the orrery name of the host the step runs on, where empty means the controller.
 	Host string
-	// Files is the file system of the step's host, the host its epic runs on, which the step's agent folders, settings
-	// and plugin files are read through. Nil reads none, so only an agent its Agents defines resolves.
+	// Files is the file system of the step's host, the host its epic runs on, which the step's directory is checked
+	// through. Nil checks the directory on this machine.
 	Files hostexec.Files
 }
 
@@ -63,21 +62,21 @@ func (r stepRefusedError) Error() string { return r.err.Error() }
 
 func (r stepRefusedError) Unwrap() error { return r.err }
 
-// StartStep starts the step session step as step describes. It checks step, that claude would resolve its agent and
-// that the manager is open, records the row as working with its Ops in one write, spawns claude with its agent, inline
-// agents and schema, then records and sends its prompt. A step runs on the host step.Host names (see resolveHost): an
-// empty name, or the controller's own, runs it on the controller. Its process is launched through that host's
-// holderhost.Host, its row stores that host's name, and its agent is resolved through step.Files. A step whose host is
-// unknown is refused before anything is stored. A step is listed as a step, never as a session, and sends no notice. A
-// step refused before anything is stored, for a bad step, an unknown host, an agent that does not resolve or a closed
-// manager, returns its error and stores nothing. A failure after the row is written, a record, spawn or send failure,
-// records the row failed and returns the error.
+// StartStep starts the step session step as step describes. It checks step, that its agent is defined and that the
+// manager is open, records the row as working with its Ops in one write, spawns claude with its agent, inline agents
+// and schema, then records and sends its prompt. A step runs on the host step.Host names (see resolveHost): an empty
+// name, or the controller's own, runs it on the controller. Its process is launched through that host's
+// holderhost.Host, and its row stores that host's name. A step whose host is unknown is refused before anything is
+// stored. A step is listed as a step, never as a session, and sends no notice. A step refused before anything is
+// stored, for a bad step, an unknown host, an agent that is not defined or a closed manager, returns its error and
+// stores nothing. A failure after the row is written, a record, spawn or send failure, records the row failed and
+// returns the error.
 func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	defer m.calls.enter()()
 	if err := checkStep(ctx, step); err != nil {
 		return stepRefusedError{err}
 	}
-	agent, launchAgents, err := m.resolveStepAgent(ctx, step)
+	agent, launchAgents, err := m.resolveStepAgent(step)
 	if err != nil {
 		return stepRefusedError{err}
 	}
@@ -175,19 +174,14 @@ func checkStep(ctx context.Context, step StepSession) error {
 	return nil
 }
 
-// resolveStepAgent returns an error unless claude would resolve the agent of step for its directory under the manager's
-// environment. An agent that step's Agents defines resolves, except web-fetch, which claude never runs as a step's
-// agent. Any other agent is resolved as claude reads agents under the HOME and CLAUDE_CONFIG_DIR of that environment and
-// under the managed root, through step.Files, the file system of the step's host. An unset CLAUDE_CONFIG_DIR is "" and
-// takes the default, and an unset HOME is "", which Resolve refuses. The error names the agent and each place checked,
-// and an Agents that is not a JSON object of definitions is refused with an error matching ErrBadAgents.
+// resolveStepAgent returns an error unless the agent of step is defined, by its inline Agents or by the role file. An
+// inline definition runs as it is given. A role runs as the role's name and its rendering (see roleLaunch). An agent
+// that neither defines wraps roles.ErrNoRole, and so does a role file that is absent or does not read, so the step is
+// refused before anything is stored. An Agents that is not a JSON object of definitions is refused with an error
+// matching ErrBadAgents.
 //
-// It returns the claude agent the step is launched with and the JSON object of agents it is launched with: an inline
-// definition runs as it is given, and a role runs as the role's name and its rendering (see fileRoleLaunch).
-//
-// TRANSITIONAL: the agent files fallback below is removed by a later task of epic orrery-roles, which then refuses an agent
-// the role file does not define. Until then such an agent resolves through step.Files as it always has.
-func (m *Manager) resolveStepAgent(ctx context.Context, step StepSession) (string, string, error) {
+// It returns the claude agent the step is launched with and the JSON object of agents it is launched with.
+func (m *Manager) resolveStepAgent(step StepSession) (string, string, error) {
 	inline, err := definedInline(step.Agent, step.Agents)
 	if err != nil {
 		return "", "", fmt.Errorf("resolve agent of step %s: %w", step.ID, err)
@@ -195,20 +189,11 @@ func (m *Manager) resolveStepAgent(ctx context.Context, step StepSession) (strin
 	if inline {
 		return step.Agent, step.Agents, nil
 	}
-	launch, launchAgents, ok, err := m.fileRoleLaunch(step.Agent, step.Schema)
+	launch, launchAgents, err := m.roleLaunch(step.Agent, step.Schema)
 	if err != nil {
 		return "", "", fmt.Errorf("resolve agent of step %s: %w", step.ID, err)
 	}
-	if ok {
-		return launch, launchAgents, nil
-	}
-	home, _ := environValue(m.environ, "HOME")
-	configDir, _ := environValue(m.environ, "CLAUDE_CONFIG_DIR")
-	where := agents.Where{Dir: step.Dir, Home: home, ConfigDir: configDir, Managed: m.managedDir, Files: step.Files}
-	if err = agents.Resolve(ctx, step.Agent, where); err != nil {
-		return "", "", fmt.Errorf("resolve agent of step %s: %w", step.ID, err)
-	}
-	return step.Agent, step.Agents, nil
+	return launch, launchAgents, nil
 }
 
 // definedInline reports whether agents, a step's inline agent definitions, defines agent, which the step then runs. web-fetch
@@ -223,29 +208,51 @@ func definedInline(agent, agents string) (bool, error) {
 	return ok && agent != "web-fetch", nil
 }
 
-// fileRoleLaunch returns the claude agent and the agents JSON that a step whose agent is agent, with schema, runs as the role
-// the role file defines under agent: the role's name and its rendering (see session.StepAgents). ok is false when the role
-// file gives no role for agent (see fileRole). The rendering is read from the file as it is at each call.
-func (m *Manager) fileRoleLaunch(agent, schema string) (string, string, bool, error) {
-	role, ok := m.fileRole(agent)
-	if !ok {
-		return "", "", false, nil
+// roleLaunch returns the claude agent and the agents JSON that a step whose agent is agent, with schema, runs as: the
+// role the role file defines under agent, as its name and its rendering (see session.StepAgents). The rendering is read
+// from the file as it is at each call. Its error wraps roles.ErrNoRole when the role file gives no role for agent (see
+// fileRole).
+func (m *Manager) roleLaunch(agent, schema string) (string, string, error) {
+	role, err := m.fileRole(agent)
+	if err != nil {
+		return "", "", err
 	}
 	launch, launchAgents, err := session.StepAgents(role, schema != "")
 	if err != nil {
-		return "", "", false, fmt.Errorf("role %s: %w", agent, err)
+		return "", "", fmt.Errorf("role %s: %w", agent, err)
+	}
+	return launch, launchAgents, nil
+}
+
+// fileRoleLaunch is roleLaunch for a re-adopted step, which is registered under the agent it names when the role file
+// gives no role for it. ok is false in that case.
+func (m *Manager) fileRoleLaunch(agent, schema string) (string, string, bool, error) {
+	launch, launchAgents, err := m.roleLaunch(agent, schema)
+	switch {
+	case errors.Is(err, roles.ErrNoRole):
+		return "", "", false, nil
+	case err != nil:
+		return "", "", false, err
 	}
 	return launch, launchAgents, true, nil
 }
 
-// fileRole returns the role the role file defines under agent, read through the manager's environment on every call. ok is
-// false when the file is absent, unreadable or lacks agent.
-func (m *Manager) fileRole(agent string) (roles.Role, bool) {
+// fileRole returns the role the role file defines under agent, read through the manager's environment on every call. An
+// error wraps roles.ErrNoRole: for a role the file does not define, which names the file and the roles it defines, and
+// for a file that is absent or does not read, which names the file.
+func (m *Manager) fileRole(agent string) (roles.Role, error) {
 	role, err := roles.Get(func(name string) string {
 		value, _ := environValue(m.environ, name)
 		return value
 	}, agent)
-	return role, err == nil
+	switch {
+	case err == nil:
+		return role, nil
+	case errors.Is(err, roles.ErrNoRole):
+		return roles.Role{}, fmt.Errorf("role %s: %w", agent, err)
+	default:
+		return roles.Role{}, fmt.Errorf("role %s: %w: %w", agent, roles.ErrNoRole, err)
+	}
 }
 
 // inlineAgents returns the agent definitions of agents, the JSON object a step's Agents holds, keyed by agent name. Empty

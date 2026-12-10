@@ -32,11 +32,11 @@ func newStepStageRig(t *testing.T) *stepStageRig {
 	})
 	home := t.TempDir()
 	writeStepAgents(t, home)
-	stepGateMachinePoolsFile(t, home, gates.DefaultPool)
+	stepGateMachinePoolsFile(t, stepConfigHome(home), gates.DefaultPool)
 	rig := &stepStageRig{
 		stepsRig: stepsRig{
 			store: s, path: path, root: root, gateRoot: gateRoot, worktrees: t.TempDir(),
-			environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home},
+			environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
 			applier: &crashApplier{inner: s},
 		},
 		clock: &watchLoopClock{at: watchEpoch()},

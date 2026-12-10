@@ -324,9 +324,8 @@ func TestDirectorRoleRemoteHostArgvMatchesController(t *testing.T) {
 func TestDirectorRoleStepNeverGetsRole(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	writeStepAgents(t, home)
 	configHome := t.TempDir()
-	rolestest.Write(t, configHome, fullDirectorRole())
+	rolestest.Write(t, configHome, append(stepRoles(), fullDirectorRole())...)
 	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + configHome}
 	m := newDirectorManager(t, environ, newDirectorSink(), "", nil)
 	dir := t.TempDir()

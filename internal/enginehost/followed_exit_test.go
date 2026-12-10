@@ -138,7 +138,7 @@ func TestFollowedHolderReleasedExitAfterResumeKeepsStep(t *testing.T) {
 	}
 	worktrees, home := t.TempDir(), t.TempDir()
 	writeStepAgents(t, home)
-	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
 	clock := &watchLoopClock{at: watchEpoch()}
 	timers := &stepDeadlineTimers{}
 
@@ -213,7 +213,7 @@ func TestFollowedHolderReleasedReconciledBeforeResumeKeepsStep(t *testing.T) {
 	}
 	worktrees, home := t.TempDir(), t.TempDir()
 	writeStepAgents(t, home)
-	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
 	clock := &watchLoopClock{at: watchEpoch()}
 	timers := &stepDeadlineTimers{}
 

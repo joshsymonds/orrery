@@ -40,7 +40,7 @@ func newStepJudgeRig(t *testing.T) *stepJudgeRig {
 	rig := &stepJudgeRig{
 		stepsRig: stepsRig{
 			store: s, path: path, root: root, gateRoot: gateRoot, worktrees: t.TempDir(),
-			environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
+			environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
 			haiku: NewHaiku(HaikuConfig{
 				Claude:  haikuWriteFake(t, judgeDir, haikuFake{extra: stepJudgeHold}),
 				Environ: haikuEnviron(),

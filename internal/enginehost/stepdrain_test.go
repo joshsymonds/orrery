@@ -32,7 +32,7 @@ func restartStepDrain(t *testing.T, rig crashRig, version int) (*Manager, *fakeS
 	m := newHostedManager(t, Config{
 		Shell:         sh,
 		Claude:        fakeClaudePath(t),
-		Environ:       []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
+		Environ:       []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
 		Writer:        writer,
 		Now:           fixedClock,
 		Notifier:      sink,
