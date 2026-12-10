@@ -1928,33 +1928,6 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 	return items, nil
 }
 
-const expectedGateCost = `-- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes, run_usec FROM process_runs
-WHERE repository = ?1 AND killed = 0 AND cpu_usec IS NOT NULL AND kind IN ('capture', 'node check', 'step gate')
-    AND (argv = ?2 OR kind = ?3)
-ORDER BY argv = ?2 DESC, ended DESC, id DESC
-LIMIT 1
-`
-
-type ExpectedGateCostParams struct {
-	Repository string
-	Argv       string
-	Kind       string
-}
-
-type ExpectedGateCostRow struct {
-	CpuUsec   sql.NullInt64
-	PeakBytes sql.NullInt64
-	RunUsec   int64
-}
-
-func (q *Queries) ExpectedGateCost(ctx context.Context, arg ExpectedGateCostParams) (ExpectedGateCostRow, error) {
-	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Repository, arg.Argv, arg.Kind)
-	var i ExpectedGateCostRow
-	err := row.Scan(&i.CpuUsec, &i.PeakBytes, &i.RunUsec)
-	return i, err
-}
-
 const failIntegrateRound = `-- name: FailIntegrateRound :execrows
 UPDATE integrate_rounds SET outcome = 'failed', failure = ?1, signature = ?2
 WHERE epic = ?3 AND path = ?4 AND attempt = ?5
@@ -2013,7 +1986,7 @@ func (q *Queries) FreezeEpicNodeRun(ctx context.Context, arg FreezeEpicNodeRunPa
 }
 
 const gateHistory = `-- name: GateHistory :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec FROM process_runs
 WHERE repository = ?1 AND kind IN ('step gate', 'node check') AND exit = 0
     AND COALESCE(killed, 0) = 0 AND epic <> ?2 AND command_key = ?3
     AND CASE WHEN machine <> '' THEN machine ELSE host END = ?4
@@ -2073,6 +2046,9 @@ func (q *Queries) GateHistory(ctx context.Context, arg GateHistoryParams) ([]Pro
 			&i.MachineLoadStart,
 			&i.MachineLoadEnd,
 			&i.Output,
+			&i.QueuedAt,
+			&i.GrantedAt,
+			&i.WorkUsec,
 		); err != nil {
 			return nil, err
 		}
@@ -2256,7 +2232,7 @@ func (q *Queries) GetAlertNoticeHistory(ctx context.Context, alertID string) (No
 }
 
 const getCheckRun = `-- name: GetCheckRun :one
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE output = ?1
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec FROM process_runs WHERE output = ?1
 ORDER BY COALESCE(ended, started) DESC, id DESC
 LIMIT 1
 `
@@ -2293,6 +2269,9 @@ func (q *Queries) GetCheckRun(ctx context.Context, output string) (ProcessRun, e
 		&i.MachineLoadStart,
 		&i.MachineLoadEnd,
 		&i.Output,
+		&i.QueuedAt,
+		&i.GrantedAt,
+		&i.WorkUsec,
 	)
 	return i, err
 }
@@ -3987,7 +3966,7 @@ func (q *Queries) GetPlannerActionPark(ctx context.Context, arg GetPlannerAction
 }
 
 const getProcessRun = `-- name: GetProcessRun :one
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE id = ?
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec FROM process_runs WHERE id = ?
 `
 
 func (q *Queries) GetProcessRun(ctx context.Context, id int64) (ProcessRun, error) {
@@ -4022,6 +4001,9 @@ func (q *Queries) GetProcessRun(ctx context.Context, id int64) (ProcessRun, erro
 		&i.MachineLoadStart,
 		&i.MachineLoadEnd,
 		&i.Output,
+		&i.QueuedAt,
+		&i.GrantedAt,
+		&i.WorkUsec,
 	)
 	return i, err
 }
@@ -7733,8 +7715,8 @@ func (q *Queries) InsertProbeDueResume(ctx context.Context, arg InsertProbeDueRe
 const insertProcessRun = `-- name: InsertProcessRun :one
 INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
     revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
-    machine_instance, machine_load_start, machine_load_end, output)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -7766,6 +7748,9 @@ type InsertProcessRunParams struct {
 	MachineLoadStart sql.NullFloat64
 	MachineLoadEnd   sql.NullFloat64
 	Output           string
+	QueuedAt         sql.NullInt64
+	GrantedAt        sql.NullInt64
+	WorkUsec         sql.NullInt64
 }
 
 func (q *Queries) InsertProcessRun(ctx context.Context, arg InsertProcessRunParams) (int64, error) {
@@ -7797,6 +7782,9 @@ func (q *Queries) InsertProcessRun(ctx context.Context, arg InsertProcessRunPara
 		arg.MachineLoadStart,
 		arg.MachineLoadEnd,
 		arg.Output,
+		arg.QueuedAt,
+		arg.GrantedAt,
+		arg.WorkUsec,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -8211,6 +8199,24 @@ func (q *Queries) LastTurnEnds(ctx context.Context) ([]LastTurnEndsRow, error) {
 	return items, nil
 }
 
+const latestCommandMachine = `-- name: LatestCommandMachine :one
+SELECT machine FROM process_runs WHERE repository = ?1 AND argv = ?2
+ORDER BY ended DESC, id DESC
+LIMIT 1
+`
+
+type LatestCommandMachineParams struct {
+	Repository string
+	Argv       string
+}
+
+func (q *Queries) LatestCommandMachine(ctx context.Context, arg LatestCommandMachineParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestCommandMachine, arg.Repository, arg.Argv)
+	var machine string
+	err := row.Scan(&machine)
+	return machine, err
+}
+
 const latestEpicPass = `-- name: LatestEpicPass :one
 SELECT CAST(MAX(
     COALESCE((SELECT MAX(runs.ended) FROM epic_node_runs AS runs
@@ -8249,6 +8255,32 @@ func (q *Queries) LatestEpicStall(ctx context.Context, epic string) (EpicStall, 
 		&i.Halted,
 	)
 	return i, err
+}
+
+const latestTaskCommandMachine = `-- name: LatestTaskCommandMachine :one
+SELECT machine FROM process_runs
+WHERE repository = ?1 AND argv = ?2 AND epic = ?3 AND task = ?4
+ORDER BY ended DESC, id DESC
+LIMIT 1
+`
+
+type LatestTaskCommandMachineParams struct {
+	Repository string
+	Argv       string
+	Epic       string
+	Task       string
+}
+
+func (q *Queries) LatestTaskCommandMachine(ctx context.Context, arg LatestTaskCommandMachineParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestTaskCommandMachine,
+		arg.Repository,
+		arg.Argv,
+		arg.Epic,
+		arg.Task,
+	)
+	var machine string
+	err := row.Scan(&machine)
+	return machine, err
 }
 
 const linkPlannerActionPark = `-- name: LinkPlannerActionPark :exec
@@ -9087,7 +9119,7 @@ func (q *Queries) ListClosureVerdicts(ctx context.Context) ([]ClosureVerdict, er
 }
 
 const listCommandRuns = `-- name: ListCommandRuns :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE repository = ?1 AND command_key = ?2
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec FROM process_runs WHERE repository = ?1 AND command_key = ?2
 ORDER BY ended DESC, id DESC
 LIMIT ?3
 `
@@ -9136,6 +9168,9 @@ func (q *Queries) ListCommandRuns(ctx context.Context, arg ListCommandRunsParams
 			&i.MachineLoadStart,
 			&i.MachineLoadEnd,
 			&i.Output,
+			&i.QueuedAt,
+			&i.GrantedAt,
+			&i.WorkUsec,
 		); err != nil {
 			return nil, err
 		}
@@ -11151,7 +11186,7 @@ func (q *Queries) ListEpicLedger(ctx context.Context, epic string) ([]EpicLedger
 
 const listEpicListings = `-- name: ListEpicListings :many
 SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.phase_at, epics.created, epics.changed,
-    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.release_tag,
+    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.park_class, epics.release_tag,
     CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision, epic_seen.at AS seen_at,
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
@@ -11176,6 +11211,7 @@ type ListEpicListingsRow struct {
 	Paused        int64
 	PauseSource   string
 	Parked        string
+	ParkClass     string
 	ReleaseTag    string
 	Revision      int64
 	SeenAt        sql.NullInt64
@@ -11205,6 +11241,7 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 			&i.Paused,
 			&i.PauseSource,
 			&i.Parked,
+			&i.ParkClass,
 			&i.ReleaseTag,
 			&i.Revision,
 			&i.SeenAt,
@@ -16162,7 +16199,7 @@ func (q *Queries) ListProcessRunTests(ctx context.Context, run int64) ([]Process
 }
 
 const listProcessRuns = `-- name: ListProcessRuns :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE ?1 = '' OR repository = ?1
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec FROM process_runs WHERE ?1 = '' OR repository = ?1
 ORDER BY COALESCE(ended, started) DESC, id DESC
 `
 
@@ -16204,6 +16241,9 @@ func (q *Queries) ListProcessRuns(ctx context.Context, dollar_1 interface{}) ([]
 			&i.MachineLoadStart,
 			&i.MachineLoadEnd,
 			&i.Output,
+			&i.QueuedAt,
+			&i.GrantedAt,
+			&i.WorkUsec,
 		); err != nil {
 			return nil, err
 		}
@@ -19080,13 +19120,60 @@ func (q *Queries) MaxTurnActionPark(ctx context.Context, arg MaxTurnActionParkPa
 	return column_1, err
 }
 
+const measuredCommandSize = `-- name: MeasuredCommandSize :one
+SELECT cpu_usec, peak_bytes, run_usec, work_usec, machine, host FROM process_runs
+WHERE repository = ?1 AND argv = ?2 AND killed = 0
+    AND kind IN ('capture', 'node check', 'step gate') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
+    AND (CAST(?3 AS TEXT) = '' OR (epic = CAST(?4 AS TEXT) AND task = CAST(?3 AS TEXT)))
+    AND (machine = '' OR work_usec IS NOT NULL
+        OR CASE WHEN instr(machine, '/') = 0 THEN machine ELSE substr(machine, 1, instr(machine, '/') - 1) END = host)
+ORDER BY ended DESC, id DESC
+LIMIT 1
+`
+
+type MeasuredCommandSizeParams struct {
+	Repository string
+	Argv       string
+	Task       string
+	Epic       string
+}
+
+type MeasuredCommandSizeRow struct {
+	CpuUsec   sql.NullInt64
+	PeakBytes sql.NullInt64
+	RunUsec   int64
+	WorkUsec  sql.NullInt64
+	Machine   string
+	Host      string
+}
+
+func (q *Queries) MeasuredCommandSize(ctx context.Context, arg MeasuredCommandSizeParams) (MeasuredCommandSizeRow, error) {
+	row := q.db.QueryRowContext(ctx, measuredCommandSize,
+		arg.Repository,
+		arg.Argv,
+		arg.Task,
+		arg.Epic,
+	)
+	var i MeasuredCommandSizeRow
+	err := row.Scan(
+		&i.CpuUsec,
+		&i.PeakBytes,
+		&i.RunUsec,
+		&i.WorkUsec,
+		&i.Machine,
+		&i.Host,
+	)
+	return i, err
+}
+
 const measuredDurations = `-- name: MeasuredDurations :many
 SELECT g.kind, g.argv, g.run_usec FROM process_runs g
 WHERE g.repository = ?1 AND g.killed = 0 AND g.run_usec > 0
   AND g.kind IN ('capture', 'node check', 'step gate', 'release step')
   AND g.id = (
     SELECT l.id FROM process_runs l
-    WHERE l.repository = g.repository AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
+    WHERE l.repository = g.repository AND l.kind = g.kind AND l.command_key = g.command_key AND l.killed = 0
+      AND l.run_usec > 0
     ORDER BY l.ended DESC, l.id DESC
     LIMIT 1
   )
@@ -22130,6 +22217,20 @@ func (q *Queries) UpdateEngineSession(ctx context.Context, arg UpdateEngineSessi
 		arg.Held,
 		arg.ID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateEngineUntrack = `-- name: UpdateEngineUntrack :execrows
+UPDATE sessions
+SET consumed = NULL, replay_from = 0
+WHERE id = ?1 AND kind IN ('engine', 'step')
+`
+
+func (q *Queries) UpdateEngineUntrack(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateEngineUntrack, id)
 	if err != nil {
 		return 0, err
 	}

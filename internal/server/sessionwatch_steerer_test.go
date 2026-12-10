@@ -67,7 +67,7 @@ func addSteeredEpics(t *testing.T, s *store.Store) {
 	if err = s.CompleteTurn(ctx, steerQuestionEpic, turn.Seq, plan, at); err != nil {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
-	if err = s.ParkEpic(ctx, steerParkEpic, store.ParkClassBranch, "Synthetic park.", at); err != nil {
+	if err = s.ParkEpic(ctx, steerParkEpic, store.ParkClassHandedOver, "Synthetic park.", at); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 }

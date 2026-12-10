@@ -64,7 +64,7 @@ func hostCallsOfCheck(
 	recorder := hostexectest.NewRecorder(hostexec.NewLocal())
 	resolve := NewResolver(environ, "", hostexec.Map{"remote": recorder})
 	check := returnCheck(context.Background(), epic, store.Review{}, resolve, false, nil)
-	return check(plan), recorder.Calls()
+	return check(t.Context(), plan), recorder.Calls()
 }
 
 // A planner's return is checked in its step's loop, and every read of the check is a call to the epic's host. The
@@ -112,7 +112,7 @@ func (r countingResolver) Gate(_ context.Context, _ store.EpicRow, name string) 
 }
 
 // Judge counts the ask of name and refuses it as an unresolved agent.
-func (r countingResolver) Judge(_ store.EpicRow, name string) error {
+func (r countingResolver) Judge(_ context.Context, _ store.EpicRow, name string) error {
 	r.judges[name]++
 	return fmt.Errorf("resolve judge: %w: %q", agents.ErrUnresolved, name)
 }
@@ -124,7 +124,7 @@ func TestReturnCheckAsksEachNameOnceAndRefusesEveryTaskThatNamesIt(t *testing.T)
 	resolve := countingResolver{gates: map[string]int{}, judges: map[string]int{}}
 	epic := store.EpicRow{ID: "orrery-1234567/demo", Requirements: []store.EpicRequirement{{ID: "R1"}}}
 	check := returnCheck(context.Background(), epic, store.Review{}, resolve, false, nil)
-	got := check(returnOfTasks(3, "missing", "nobody"))
+	got := check(t.Context(), returnOfTasks(3, "missing", "nobody"))
 	var want []string
 	for i := range 3 {
 		want = append(
@@ -147,7 +147,7 @@ func TestReturnCheckAsksEachNameOnceAndRefusesEveryTaskThatNamesIt(t *testing.T)
 		t.Errorf("judge asks = %v, want %v", resolve.judges, want)
 	}
 	// The next return is a new check: the names are asked again, so a file changed between two returns is read.
-	check(returnOfTasks(2, "missing", "nobody"))
+	check(t.Context(), returnOfTasks(2, "missing", "nobody"))
 	if resolve.gates["missing"] != 2 || resolve.judges["nobody"] != 2 {
 		t.Errorf("after a second return, gate asks = %v and judge asks = %v, want 2 of each",
 			resolve.gates, resolve.judges)

@@ -5,11 +5,19 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.connectrpc.Code
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.ServerSettings
+import io.github.joshsymonds.orrery.api.AlertBook
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.InboxAlert
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.RecordedRequest
+import io.github.joshsymonds.orrery.api.Reply
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
@@ -45,6 +53,7 @@ class OrreryPushServiceTest {
     private val application = ApplicationProvider.getApplicationContext<Context>()
     private val manager = application.getSystemService(NotificationManager::class.java)
     private val server = FakeOrreryServer()
+    private val inbox = FakeInbox(server)
     private val service: OrreryPushService =
         Robolectric.buildService(OrreryPushService::class.java).create().get()
 
@@ -59,6 +68,12 @@ class OrreryPushServiceTest {
     private val registerPath = "/orrery.v1.Push/Register"
     private val syntheticAlert = "synthetic-alert"
     private val otherAlert = "other-alert"
+    private val alertId = "alert-7"
+    private val otherAlertId = "alert-8"
+
+    // The book stamps its writes with the phone's own clock, which these tests do not set. An alert timed far ahead
+    // stays in the book's history whenever the service writes it, so the seeded rows survive.
+    private val farFuture = 4_102_444_800L
 
     @Before
     fun setUp() {
@@ -104,6 +119,7 @@ class OrreryPushServiceTest {
         alert: String = syntheticAlert,
         summary: String = "Synthetic alert summary.",
         time: String = noticeTime,
+        id: String? = null,
     ): ByteArray = JSONObject()
         .put("pane", "")
         .put("host", "synthetic-host")
@@ -115,6 +131,7 @@ class OrreryPushServiceTest {
         .put("question_hash", "qh-synthetic-alert")
         .put("time", time)
         .put("alert", alert)
+        .apply { id?.let { put("id", it) } }
         .toString()
         .toByteArray(Charsets.UTF_8)
 
@@ -124,6 +141,7 @@ class OrreryPushServiceTest {
         session: String? = null,
         seen: String? = null,
         alert: String? = null,
+        id: String? = null,
     ): ByteArray = JSONObject()
         .put("kind", "clear")
         .apply {
@@ -132,6 +150,7 @@ class OrreryPushServiceTest {
             session?.let { put("session", it) }
             seen?.let { put("seen", it) }
             alert?.let { put("alert", it) }
+            id?.let { put("id", it) }
         }
         .toString()
         .toByteArray(Charsets.UTF_8)
@@ -156,6 +175,30 @@ class OrreryPushServiceTest {
         assertNotNull("expected a notification for pane $pane", notification)
         return notification
     }
+
+    private fun alertOf(id: String, alert: String): InboxAlert = InboxAlert(
+        id = id,
+        key = "alert:$alert",
+        state = "firing",
+        title = alert,
+        body = "Synthetic alert summary.",
+        block = "",
+        message = 0L,
+        time = farFuture,
+        quiet = false,
+        seen = 0L,
+    )
+
+    private fun book(): AlertBook = AlertBook(application) { farFuture }
+
+    /** Waits until the fake server has [count] Inbox.Ack requests and the push service's ack work has finished. */
+    private fun awaitAcks(count: Int) {
+        Quiescence.awaitUntil("$count ack(s) to the fake server") { inbox.acked.size >= count }
+        Quiescence.awaitUntil("the ack work to finish") { Quiescence.backgroundWorkRunning() == 0 }
+    }
+
+    private fun ackedAlerts(request: InboxAckRequest): List<Pair<String, AlertAckStateProto>> =
+        request.alertsList.map { it.alertId to it.state }
 
     @Test
     fun newEndpointPostsOneRegisterWithEndpointAndKeys() {
@@ -428,5 +471,84 @@ class OrreryPushServiceTest {
         service.onMessage(PushMessage(clearPayload(alert = otherAlert, seen = noticeTime), decrypted = true), instance)
 
         assertNotNull(postedAlert())
+    }
+
+    @Test
+    fun pushWithIdPostsItsNotificationAndSendsOneDeliveredAckForThatId() {
+        service.onMessage(PushMessage(alertPayload(id = alertId), decrypted = true), instance)
+
+        assertNotNull(postedAlert())
+        awaitAcks(1)
+        assertEquals(1, inbox.acked.size)
+        assertEquals(
+            listOf(alertId to AlertAckStateProto.ALERT_ACK_STATE_DELIVERED),
+            ackedAlerts(inbox.acked.single()),
+        )
+    }
+
+    @Test
+    fun aSecondPushOfTheSameIdPostsNothingAndSendsNoAck() {
+        service.onMessage(PushMessage(alertPayload(id = alertId), decrypted = true), instance)
+        awaitAcks(1)
+
+        service.onMessage(PushMessage(alertPayload(id = alertId, summary = "Second."), decrypted = true), instance)
+        Quiescence.awaitUntil("the second push's work to finish") { Quiescence.backgroundWorkRunning() == 0 }
+
+        assertEquals(
+            "Synthetic alert summary.",
+            checkNotNull(postedAlert()).extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertEquals(1, inbox.acked.size)
+    }
+
+    @Test
+    fun pushOfAnIdTheAppAlreadyPostedPostsNothingAndSendsNoAck() {
+        book().showOnce(alertId) { true }
+
+        service.onMessage(PushMessage(alertPayload(id = alertId), decrypted = true), instance)
+        Quiescence.awaitUntil("the push's work to finish") { Quiescence.backgroundWorkRunning() == 0 }
+
+        assertNull(postedAlert())
+        assertTrue(inbox.acked.isEmpty())
+    }
+
+    @Test
+    fun aFailedAckIsSentWithTheNextPushsCall() {
+        inbox.replyAcks { Reply.Failure(Code.UNAVAILABLE, "synthetic failure", 0L) }
+        service.onMessage(PushMessage(alertPayload(id = alertId), decrypted = true), instance)
+        awaitAcks(1)
+        assertEquals(listOf(alertId), book().pendingAcks().map { it.alertId })
+
+        inbox.replyAcks { Reply.Message(InboxAckResponse.getDefaultInstance(), 0L) }
+        service.onMessage(
+            PushMessage(alertPayload(alert = otherAlert, id = otherAlertId), decrypted = true),
+            instance,
+        )
+        awaitAcks(2)
+
+        val delivered = AlertAckStateProto.ALERT_ACK_STATE_DELIVERED
+        assertEquals(listOf(alertId to delivered, otherAlertId to delivered), ackedAlerts(inbox.acked.last()))
+        assertTrue(book().pendingAcks().isEmpty())
+    }
+
+    @Test
+    fun clearWithIdCancelsOnlyThatAlertsNotificationAndMarksItsRowRead() {
+        book().taken(alertOf(alertId, syntheticAlert), seq = 1L)
+        book().taken(alertOf(otherAlertId, otherAlert), seq = 2L)
+        service.onMessage(PushMessage(alertPayload(id = alertId), decrypted = true), instance)
+        awaitAcks(1)
+        service.onMessage(PushMessage(alertPayload(alert = otherAlert, id = otherAlertId), decrypted = true), instance)
+        awaitAcks(2)
+        assertNotNull(postedAlert())
+        assertNotNull(postedAlert(otherAlert))
+
+        service.onMessage(
+            PushMessage(clearPayload(alert = syntheticAlert, id = alertId, seen = noticeTime), decrypted = true),
+            instance,
+        )
+
+        assertNull(postedAlert())
+        assertNotNull(postedAlert(otherAlert))
+        assertEquals(mapOf(alertId to true, otherAlertId to false), book().rows.value.associate { it.id to it.read })
     }
 }

@@ -62,7 +62,13 @@ func deskWatch(t *testing.T, socket string) *connect.ServerStreamForClient[fleet
 // error.
 func cutoverServe(t *testing.T, home string) string {
 	t.Helper()
-	getenv := cutoverEnv(t, home)
+	return cutoverServeEnv(t, cutoverEnv(t, home), "")
+}
+
+// cutoverServeEnv runs serve as cutoverServe does, with getenv as its environment, and with host as the machine's host
+// name in place of os.Hostname when it is not "".
+func cutoverServeEnv(t *testing.T, getenv func(string) string, host string) string {
+	t.Helper()
 	socket := filepath.Join(t.TempDir(), "orreryd.sock")
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", "/bin/sh",
@@ -71,6 +77,7 @@ func cutoverServe(t *testing.T, home string) string {
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
 	}
+	opts.host = host
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() { served <- serve(ctx, opts, slog.New(slog.DiscardHandler), getenv) }()

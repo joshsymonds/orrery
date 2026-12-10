@@ -153,11 +153,11 @@ func TestParkHistoryNoPlannerParkHasNone(t *testing.T) {
 	if err := s.ParkEpic(
 		context.Background(),
 		claimEpic,
-		ParkClassBranch,
-		"the branch moved",
+		ParkClassHandedOver,
+		"the owner's question waits",
 		parkChainAt(2),
 	); err != nil {
-		t.Fatalf("ParkEpic branch: %v", err)
+		t.Fatalf("ParkEpic handed_over: %v", err)
 	}
 	if got := parkHistoryOf(t, s); !reflect.DeepEqual(got, ParkHistory{}) {
 		t.Errorf("park history of a question park = %+v, want none", got)

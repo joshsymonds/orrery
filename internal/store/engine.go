@@ -108,6 +108,13 @@ type EngineLaunch struct {
 	ID string
 }
 
+// EngineUntrack stops tracking an engine session's consumed offset, once its holder is gone: it sets consumed to NULL and
+// replay_from to 0, so the row is no longer one a restart re-adopts a holder for (see EngineRow.Tracked). The session's
+// next launch tracks it again (see EngineLaunch). It appends no event.
+type EngineUntrack struct {
+	ID string
+}
+
 // EngineConsumed sets the consumed offset of an engine session. ReplayFrom, Output, Background and Awaited are each
 // stored only when non-nil, and the other columns are left as they are. Background is whether the session's last
 // background-task report lists a task, and Awaited whether it lists one that runs a model. It appends no event.
@@ -566,6 +573,14 @@ func (op EngineLaunch) applyEngine(ctx context.Context, queries *sqlcgen.Queries
 	})
 	if err != nil {
 		return fmt.Errorf("launch engine session %s: %w", op.ID, err)
+	}
+	return engineRowAffected(op.ID, affected)
+}
+
+func (op EngineUntrack) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
+	affected, err := queries.UpdateEngineUntrack(ctx, op.ID)
+	if err != nil {
+		return fmt.Errorf("untrack engine session %s: %w", op.ID, err)
 	}
 	return engineRowAffected(op.ID, affected)
 }

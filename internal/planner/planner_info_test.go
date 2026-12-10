@@ -25,7 +25,7 @@ func TestPlannerInfoAcceptsAReturnThatLeavesARequirementUnclaimed(t *testing.T) 
 	epic := store.EpicRow{Requirements: []store.EpicRequirement{{ID: "R1"}, {ID: "R2"}}}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
 	for _, outcome := range []string{"work", "complete"} {
-		if got := check(json.RawMessage(claimPlan(outcome, "R1"))); got != nil {
+		if got := check(t.Context(), json.RawMessage(claimPlan(outcome, "R1"))); got != nil {
 			t.Errorf("returnCheck of a %s return leaving R2 unclaimed = %q, want none", outcome, got)
 		}
 	}
@@ -57,7 +57,7 @@ func TestPlannerInfoStillRefusesAnUnknownRequirementWithAnOpenTasksFile(t *testi
 	}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
 	want := []string{`tasks[0] "Touch a" requirements[0]: not a Requirement of the epic`}
-	if got := check(json.RawMessage(claimPlan("work", "R9"))); !reflect.DeepEqual(got, want) {
+	if got := check(t.Context(), json.RawMessage(claimPlan("work", "R9"))); !reflect.DeepEqual(got, want) {
 		t.Errorf("returnCheck of an unknown Requirement and an open task's file = %q, want %q", got, want)
 	}
 }
@@ -75,7 +75,7 @@ func TestPlannerInfoStillRefusesAnUnknownContribution(t *testing.T) {
 		1,
 	)
 	want := []string{`tasks[0] "Touch a" contributes[0]: not a Requirement of the epic`}
-	if got := check(json.RawMessage(plan)); !reflect.DeepEqual(got, want) {
+	if got := check(t.Context(), json.RawMessage(plan)); !reflect.DeepEqual(got, want) {
 		t.Errorf("returnCheck of a contribution to R9 = %q, want %q", got, want)
 	}
 }

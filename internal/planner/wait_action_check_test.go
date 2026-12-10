@@ -177,11 +177,11 @@ func TestWaitActionHoldsCheck(t *testing.T) {
 				"return an action for the park, a wait, or a catastrophe question",
 		}
 		waiting := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, true, nil)
-		if got := waiting(bare); len(got) != 0 {
+		if got := waiting(t.Context(), bare); len(got) != 0 {
 			t.Errorf("ReturnCheck of a return with no action or question under a standing wait = %q, want none", got)
 		}
 		unwaited := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, false, nil)
-		if got := unwaited(bare); !reflect.DeepEqual(got, want) {
+		if got := unwaited(t.Context(), bare); !reflect.DeepEqual(got, want) {
 			t.Errorf("ReturnCheck of a return with no action or question and no wait = %q, want %q", got, want)
 		}
 	})
@@ -221,14 +221,14 @@ func TestReadoptCheckKeepsTheStandingWaitsPark(t *testing.T) {
 	if err != nil || waited == nil {
 		t.Fatalf("ReadoptCheck under a standing wait = nil check %v, error %v, want the plan check", waited == nil, err)
 	}
-	if got := waited(bare); len(got) != 0 {
+	if got := waited(t.Context(), bare); len(got) != 0 {
 		t.Errorf("check of a bare return under a standing wait = %q, want none", got)
 	}
 	unwaited, err := ReadoptCheck(s, testResolver{})(ctx, store.StepRow{ID: "step-1"})
 	if err != nil || unwaited == nil {
 		t.Fatalf("ReadoptCheck = nil check %v, error %v, want the plan check", unwaited == nil, err)
 	}
-	if got := unwaited(bare); !reflect.DeepEqual(got, want) {
+	if got := unwaited(t.Context(), bare); !reflect.DeepEqual(got, want) {
 		t.Errorf("check of a bare return with no wait = %q, want %q", got, want)
 	}
 }

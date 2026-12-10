@@ -180,7 +180,7 @@ func TestOrchestratePassAfterARestartFindsTheStepByItsDerivedID(t *testing.T) {
 	if err != nil || check == nil {
 		t.Fatalf("ReadoptCheck nil = %v, error %v, want the orchestrator's check", check == nil, err)
 	}
-	got := check(
+	got := check(t.Context(),
 		json.RawMessage(orchReturn(t, map[string]any{"decision": "rerun", "after_tasks": []int64{1}})),
 	)
 	if want := []string{"after_tasks[0]: T1 is this task"}; !slices.Equal(got, want) {
@@ -511,7 +511,7 @@ func TestOrchestratePassGrantOfAHeldFileIsStoredWhenItsHolderReopens(t *testing.
 	// store grants the file anyway, since tasks may share a file.
 	peers := []Peer{{Task: f.task()}}
 	ret := orchReturn(t, map[string]any{"decision": "grant", "version": filesVersion("internal/c.go", file)})
-	if got := OrchestratorCheck(f.task(), peers)(json.RawMessage(ret)); len(got) != 0 {
+	if got := OrchestratorCheck(f.task(), peers)(t.Context(), json.RawMessage(ret)); len(got) != 0 {
 		t.Fatalf("check with T2 unseen = %q, want none", got)
 	}
 	view := View{Epic: passEpic, Task: f.task(), Returned: &store.StepRow{

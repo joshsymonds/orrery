@@ -115,7 +115,7 @@ func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action
 		ID: act.IDs[0], Agent: agent, Prompt: triagePrompt(facts), Schema: TriageSchema, Workspace: epic.Repository,
 		Revision: check.Revision, ReadOnly: true, Epic: epic.ID, Task: act.Path,
 		Purpose: fmt.Sprintf("Triage the failed %s of %s.", facts.what(), build.Slug(epic.ID)),
-		ReturnCheck: func(value json.RawMessage) []string {
+		ReturnCheck: func(_ context.Context, value json.RawMessage) []string {
 			return kinds.TriageFailures(check, value)
 		},
 	}
@@ -139,7 +139,7 @@ func readoptTriageCheck(
 		EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
 	},
 	row store.StepRow,
-) (func(json.RawMessage) []string, error) {
+) (func(context.Context, json.RawMessage) []string, error) {
 	flow, err := epics.EpicFlow(ctx, row.Epic)
 	if err != nil {
 		return nil, fmt.Errorf("read epic %s: %w", row.Epic, err)
@@ -149,7 +149,7 @@ func readoptTriageCheck(
 		return nil, fmt.Errorf("triage step %s of epic %s triages no check of node run %s", row.ID, row.Epic, row.Task)
 	}
 	check, _ := checkOf(flow.Checks, id)
-	return func(value json.RawMessage) []string {
+	return func(_ context.Context, value json.RawMessage) []string {
 		return kinds.TriageFailures(check, value)
 	}, nil
 }

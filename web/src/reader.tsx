@@ -12,6 +12,7 @@ import { stepOfRecords } from "./designrows";
 import { designToolLine, startedStepOf } from "./designtools";
 import { elapsed } from "./dockwords";
 import type { Match } from "./find";
+import { noTrouble, type Trouble } from "./follow";
 import { EventRing, epicEventOf, StepCard, stepEventOf } from "./eventring";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { EpicStep } from "./gen/orrery/v1/epics_pb";
@@ -150,6 +151,9 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // bottom keeps it as a new row arrives.
 // A reader with nothing to draw says that nothing has been said yet, and then asks for something below, or says its
 // hint in place of that, in place of its rows.
+// trouble is what keeps the conversation from being current. Before a conversation is held, the reader says the stream's
+// refusal or its failing reason in place of loading. While one is held, a failing stream is a line after the rows, and a
+// page before the oldest item that failed is a line before them, with a Try again that calls onOlder.
 export function Reader({
   conversation,
   seenAt,
@@ -168,12 +172,10 @@ export function Reader({
   contractCalls,
   now,
   hint = "Say something below to begin.",
-  refused = "",
+  trouble = noTrouble,
 }: {
   conversation: Conversation | null;
-  // refused is the server's reason when it refused the conversation's stream, or "" when it did not. A refused
-  // conversation is never held, so the reader says why in place of loading it.
-  refused?: string;
+  trouble?: Trouble;
   seenAt: number;
   now?: number; // unix seconds: the day a leading day rule is judged against; no now draws no leading day rule
   open: boolean;
@@ -362,7 +364,7 @@ export function Reader({
   if (conversation === null) {
     return (
       <div class="reader" ref={root}>
-        <p class="reader-loading">{refused === "" ? "loading the conversation…" : `could not load the conversation: ${refused}`}</p>
+        <p class="reader-loading">{loadingText(trouble)}</p>
         {sendingRows}
       </div>
     );
@@ -433,6 +435,14 @@ export function Reader({
     answered === undefined;
   return (
     <div class="reader" ref={root} onScroll={followScroll}>
+      {trouble.older !== "" && more && (
+        <p class="reader-loading reader-older-failed">
+          {`could not load earlier messages: ${trouble.older} `}
+          <button type="button" class="link" onClick={() => onOlder?.()}>
+            Try again
+          </button>
+        </p>
+      )}
       {nothingYet && (
         <div class="blank">
           <span class="t-body">Nothing has been said yet.</span>
@@ -443,8 +453,23 @@ export function Reader({
       {ask}
       {live}
       {sendingRows}
+      {trouble.failing !== "" && (
+        <p class="reader-loading reader-failing">{`not updating: ${trouble.failing}. Trying again.`}</p>
+      )}
     </div>
   );
+}
+
+// loadingText is what a reader that holds no conversation yet says: why its stream was refused, why its last attempt
+// failed while it is tried again, or that it is loading.
+function loadingText(trouble: Trouble): string {
+  if (trouble.refused !== "") {
+    return `could not load the conversation: ${trouble.refused}`;
+  }
+  if (trouble.failing !== "") {
+    return `could not load the conversation: ${trouble.failing}. Trying again.`;
+  }
+  return "loading the conversation…";
 }
 
 // ReaderHead names the conversation the reader draws and what it is doing: its label as the heading, which is text or a

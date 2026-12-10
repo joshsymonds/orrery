@@ -236,13 +236,13 @@ func TestDesignJudgeStoppedEndHoldsBuild(t *testing.T) {
 // a pass and a fail that gives one.
 func TestDesignJudgeReturnCheckRefusesFailWithNoReasons(t *testing.T) {
 	t.Parallel()
-	if msgs := DesignJudgeCheck(json.RawMessage(`{"verdict":"fail","reasons":[]}`)); len(msgs) == 0 {
+	if msgs := DesignJudgeCheck(t.Context(), json.RawMessage(`{"verdict":"fail","reasons":[]}`)); len(msgs) == 0 {
 		t.Error("DesignJudgeCheck on a fail with no reasons = none, want a refusal")
 	}
-	if msgs := DesignJudgeCheck(json.RawMessage(designPassReturn)); len(msgs) != 0 {
+	if msgs := DesignJudgeCheck(t.Context(), json.RawMessage(designPassReturn)); len(msgs) != 0 {
 		t.Errorf("DesignJudgeCheck on a pass = %v, want none", msgs)
 	}
-	if msgs := DesignJudgeCheck(json.RawMessage(designFailReturn)); len(msgs) != 0 {
+	if msgs := DesignJudgeCheck(t.Context(), json.RawMessage(designFailReturn)); len(msgs) != 0 {
 		t.Errorf("DesignJudgeCheck on a fail with reasons = %v, want none", msgs)
 	}
 }

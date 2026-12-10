@@ -161,9 +161,6 @@ func TestLedgerCauseListsReviewGaps(t *testing.T) {
 	gapOnly := store.Review{Frozen: testRev, Verdicts: []store.ReviewVerdict{{
 		Position: 1, Reviewer: "test_parsimony", Verdict: "gap", Reason: "gave no verdict twice",
 	}}}
-	holdsOnly := store.Review{Frozen: testRev, Verdicts: []store.ReviewVerdict{{
-		Position: 1, Reviewer: "security", Verdict: "holds",
-	}}}
 
 	tests := []struct {
 		name   string
@@ -178,18 +175,39 @@ func TestLedgerCauseListsReviewGaps(t *testing.T) {
 			want: "ledger round 1: no open findings; gaps to reconcile\n" +
 				"gap reviewer:test_parsimony: reviewer test_parsimony: gave no verdict twice",
 		},
-		{
-			name:   "round 1 with no finding and no gap names nothing to correct",
-			review: holdsOnly,
-			round:  1,
-			want:   "ledger round 1: no confirmed findings; nothing to correct",
-		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if got := LedgerCause(tc.review, tc.round); got != tc.want {
 				t.Errorf("LedgerCause() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRoundHasWorkCountsReviewGaps(t *testing.T) {
+	t.Parallel()
+	gapOnly := store.Review{Frozen: testRev, Verdicts: []store.ReviewVerdict{{
+		Position: 1, Reviewer: "test_parsimony", Verdict: "gap", Reason: "gave no verdict twice",
+	}}}
+	holdsOnly := store.Review{Frozen: testRev, Verdicts: []store.ReviewVerdict{{
+		Position: 1, Reviewer: "security", Verdict: "holds",
+	}}}
+
+	tests := []struct {
+		name   string
+		review store.Review
+		want   bool
+	}{
+		{name: "round 1 with only a reviewer gap has work", review: gapOnly, want: true},
+		{name: "round 1 with no finding and no gap has no work", review: holdsOnly, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := RoundHasWork(tc.review, 1); got != tc.want {
+				t.Errorf("RoundHasWork() = %t, want %t", got, tc.want)
 			}
 		})
 	}

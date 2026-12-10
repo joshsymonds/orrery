@@ -3,7 +3,6 @@ package planner
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -193,23 +192,18 @@ func TestRunnerRetryLetsRunnerStartStepForPendingTriggersOfParkedEpic(t *testing
 	})
 }
 
-// runnerParkedByRole runs a runner over s and steps whose planner role fails while broken is set. It waits until the
-// runner parks the epic with the role error, which opens the park question, and clearing broken makes the role resolve
-// again, so the next pass after the park ends claims a turn. It returns the runner, which the test passes again.
-func runnerParkedByRole(t *testing.T, s *store.Store, steps *fakeSteps, broken *atomic.Bool) *Runner {
+// runnerParkedByHandOver parks the runner epic of s as a planner park the planner hands to the owner, which opens the
+// park question Q1 the owner answers, and then runs a runner over s and steps. It returns the runner, which the test
+// passes again.
+func runnerParkedByHandOver(t *testing.T, s *store.Store, steps *fakeSteps) *Runner {
 	t.Helper()
-	roleErr := errors.New("planner role: no agent")
-	agent := func() (string, error) {
-		if broken.Load() {
-			return "", roleErr
-		}
-		return runnerAgent, nil
+	if err := s.ParkEpic(
+		t.Context(), runnerEpicID, store.ParkClassHandedOver, "planner role: no agent", claimedAt(),
+	); err != nil {
+		t.Fatalf("ParkEpic: %v", err)
 	}
-	runner := runRunner(t, runnerConfig(s, steps, agent))
-	waitFor(t, &steps.changeNotice, "the epic to be parked with the role error", func() bool {
-		return epicOf(t, s).Parked == roleErr.Error()
-	})
-	return runner
+	var reads atomic.Int64
+	return runRunner(t, runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
 }
 
 // TestRunnerAnswerRetryWithWordsToParkQuestionHoldsWordsInNextPrompt checks that the words of an answer to the park
@@ -221,10 +215,7 @@ func TestRunnerAnswerRetryWithWordsToParkQuestionHoldsWordsInNextPrompt(t *testi
 	createRunnerEpic(t, s)
 	steps := newFakeSteps()
 	steps.watchStore(s)
-	var broken atomic.Bool
-	broken.Store(true)
-	runner := runnerParkedByRole(t, s, steps, &broken)
-	broken.Store(false)
+	runner := runnerParkedByHandOver(t, s, steps)
 
 	const words = "use the files store"
 	if _, err := s.AnswerQuestion(
@@ -261,10 +252,7 @@ func TestRunnerRetryEpicClosesParkQuestionAsRetry(t *testing.T) {
 	createRunnerEpic(t, s)
 	steps := newFakeSteps()
 	steps.watchStore(s)
-	var broken atomic.Bool
-	broken.Store(true)
-	runner := runnerParkedByRole(t, s, steps, &broken)
-	broken.Store(false)
+	runner := runnerParkedByHandOver(t, s, steps)
 
 	if err := s.RetryEpic(
 		context.Background(),
