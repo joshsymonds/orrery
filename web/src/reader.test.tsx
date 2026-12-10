@@ -28,6 +28,7 @@ import {
 import type { Conversation } from "./conversation";
 import { findMatches, type Match } from "./find";
 import { flashMillis } from "./flash";
+import { noTrouble, type Trouble } from "./follow";
 import { clock, type ContractCalls, newestItemKey, Reader, ReaderHead, type ReaderHandle } from "./reader";
 import type { Sending } from "./sending";
 import { mockTimers } from "./testclock";
@@ -84,7 +85,7 @@ interface Props {
   contractCalls?: ContractCalls;
   answered?: { after: string | null; line: ComponentChildren };
   hint?: string;
-  refused?: string;
+  trouble?: Trouble;
 }
 
 async function withReader(props: Props, check: (container: HTMLElement) => void | Promise<void>): Promise<void> {
@@ -3547,12 +3548,92 @@ test("Shapes: a null conversation's reader says it is loading the conversation",
   }));
 
 test("Shapes: a refused conversation's reader says why it could not load, in place of loading", () =>
-  withReader({ conversation: null, refused: "pane call names no host", seenAt: 0, open: false }, (container) => {
-    assert.equal(
-      container.querySelector(".reader-loading")?.textContent,
-      "could not load the conversation: pane call names no host",
-    );
-  }));
+  withReader(
+    { conversation: null, trouble: { ...noTrouble, refused: "pane call names no host" }, seenAt: 0, open: false },
+    (container) => {
+      assert.equal(
+        container.querySelector(".reader-loading")?.textContent,
+        "could not load the conversation: pane call names no host",
+      );
+    },
+  ));
+
+test("Shapes: a reader whose first stream is failing says why in place of loading, and that it is trying again", () =>
+  withReader(
+    { conversation: null, trouble: { ...noTrouble, failing: "pane sends unreadable" }, seenAt: 0, open: false },
+    (container) => {
+      assert.equal(
+        container.querySelector(".reader-loading")?.textContent,
+        "could not load the conversation: pane sends unreadable. Trying again.",
+      );
+    },
+  ));
+
+test("Shapes: a held conversation whose stream is failing keeps its rows and says why after them", () =>
+  withReader(
+    {
+      conversation: conversation({ items: [callItem("c1", "ls")] }),
+      trouble: { ...noTrouble, failing: "host vermissian unreachable" },
+      seenAt: 100,
+      open: false,
+    },
+    (container) => {
+      assert.equal(rowTexts(container).length, 1, "the held row is still drawn");
+      const reader = readerOf(container);
+      const last = reader.lastElementChild;
+      assert.ok(last?.classList.contains("reader-failing"), "the failing line is the reader's last child");
+      assert.equal(last?.textContent, "not updating: host vermissian unreachable. Trying again.");
+    },
+  ));
+
+test("Shapes: a held conversation with no trouble draws no failing or earlier-page line", () =>
+  withReader(
+    { conversation: conversation({ items: [item({ kind: "assistant", text: "one" })], more: true }), seenAt: 0, open: false },
+    (container) => {
+      assertNone(container.querySelector(".reader-failing"), "no failing line");
+      assertNone(container.querySelector(".reader-older-failed"), "no earlier-page line");
+    },
+  ));
+
+test("Shapes: an earlier page that failed is a line above the rows, and its Try again asks for the page", async () => {
+  let asked = 0;
+  await withReader(
+    {
+      conversation: conversation({ items: [item({ kind: "assistant", text: "one" })], more: true }),
+      trouble: { ...noTrouble, older: "pane sends unreadable" },
+      seenAt: 0,
+      open: false,
+      onOlder: () => {
+        asked++;
+      },
+    },
+    async (container) => {
+      const reader = readerOf(container);
+      const first = reader.firstElementChild;
+      assert.ok(first?.classList.contains("reader-older-failed"), "the earlier-page line is the reader's first child");
+      assert.equal(first?.textContent, "could not load earlier messages: pane sends unreadable Try again");
+      const retry = first?.querySelector<HTMLButtonElement>("button");
+      assert.ok(retry !== null && retry !== undefined, "the line has a Try again");
+      // A reader at its top asks for the earlier page as it draws, so the click is counted from what it asked before.
+      const before = asked;
+      await clickControl(retry);
+      assert.equal(asked, before + 1, "Try again asks for the earlier page");
+    },
+  );
+});
+
+test("Shapes: an earlier-page failure draws nothing once the conversation holds no older items", () =>
+  withReader(
+    {
+      conversation: conversation({ items: [item({ kind: "assistant", text: "one" })], more: false }),
+      trouble: { ...noTrouble, older: "pane sends unreadable" },
+      seenAt: 0,
+      open: false,
+    },
+    (container) => {
+      assertNone(container.querySelector(".reader-older-failed"), "no earlier-page line without older items");
+    },
+  ));
 
 test("Shapes: a sending entry draws one YouBlock marked SENDING, with no time", () =>
   withReader(
