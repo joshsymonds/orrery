@@ -245,12 +245,6 @@ func (m *Manager) fileRole(agent string) (roles.Role, bool) {
 	return role, err == nil
 }
 
-// getenv returns the value of name in the manager's environment, or "" when it is not set.
-func (m *Manager) getenv(name string) string {
-	value, _ := environValue(m.environ, name)
-	return value
-}
-
 // inlineAgents returns the agent definitions of agents, the JSON object a step's Agents holds, keyed by agent name. Empty
 // agents defines none. It returns an error matching ErrBadAgents unless agents is a JSON object whose every member is a
 // JSON object.

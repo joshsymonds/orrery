@@ -56,8 +56,7 @@ func newCleanWorld(t *testing.T, requirements ...store.EpicRequirement) conflict
 }
 
 // integratorRoles returns a getenv whose role file defines the release, judge and integrator roles. The triage and
-// verification steps a test of the integrator reaches still read their agent from roles.toml, which names the judge
-// for them.
+// verification steps a test of the integrator reaches have no table of their own, so they fall back to the judge role.
 func integratorRoles(t *testing.T) func(string) string {
 	t.Helper()
 	config := t.TempDir()
@@ -66,10 +65,6 @@ func integratorRoles(t *testing.T) func(string) string {
 		roles.Role{Name: judgeAgent, Harness: roles.HarnessClaude},
 		roles.Role{Name: integratorAgent, Harness: roles.HarnessClaude},
 	)
-	legacy := filepath.Join(config, "orrery", "roles.toml")
-	if err := os.WriteFile(legacy, []byte(fmt.Sprintf("judge = %q\n", judgeAgent)), 0o600); err != nil {
-		t.Fatalf("write role file: %v", err)
-	}
 	return func(key string) string {
 		if key == "XDG_CONFIG_HOME" {
 			return config

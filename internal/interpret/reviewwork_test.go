@@ -3,8 +3,6 @@ package interpret
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -16,11 +14,11 @@ import (
 )
 
 // The revisions the review tests run at: the revision a review freezes at, which is not the epic's base, and the stored
-// base the review and closure prepares take. The agent is the one the verifier role names in the role file the tests write.
+// base the review and closure prepares take. The verifier steps start under the verifier role, whose table the role file
+// the tests write holds.
 const (
-	reviewWorkFrozen        = "frozen-rev"
-	reviewWorkStored        = "stored-rev"
-	reviewWorkVerifierAgent = "claude-verify"
+	reviewWorkFrozen = "frozen-rev"
+	reviewWorkStored = "stored-rev"
 )
 
 // reviewWorkCall is one Start a reviewWorkReviewers received: the reviewer's name, the base, the revision, the Done
@@ -72,24 +70,11 @@ func (f *reviewWorkSteps) Start(ctx context.Context, start enginehost.StepStart)
 	return f.fakeSteps.Start(ctx, start)
 }
 
-// reviewWorkGetenv returns an environment whose role file, in a config directory of its own, names the verifier role's
-// agent, so the tests read no machine's roles.
+// reviewWorkGetenv returns an environment whose role file, in a config directory of its own, has the verifier role's
+// table, so the tests read no machine's roles.
 func reviewWorkGetenv(t *testing.T) func(string) string {
 	t.Helper()
-	config := t.TempDir()
-	path := filepath.Join(config, "orrery", "roles.toml")
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		t.Fatalf("make role directory: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("verifier = \""+reviewWorkVerifierAgent+"\"\n"), 0o600); err != nil {
-		t.Fatalf("write role file: %v", err)
-	}
-	return func(name string) string {
-		if name == "XDG_CONFIG_HOME" {
-			return config
-		}
-		return ""
-	}
+	return roleFile(t, claudeRole(reviewVerifierRole))
 }
 
 // reviewWorkRunner returns a runner over s with the steps, reviewers and environment given, and the clock at runClock.
@@ -277,7 +262,7 @@ func TestReviewStartStartsReviewerAndVerifierUnits(t *testing.T) {
 	if steps.calls[1].ReturnCheck == nil {
 		t.Error("verifier step has no return check")
 	}
-	verify := epicVerifierStart(epic, runBase, reviewWorkFrozen, finding, runs, verifyID, reviewWorkVerifierAgent)
+	verify := epicVerifierStart(epic, runBase, reviewWorkFrozen, finding, runs, verifyID, reviewVerifierRole)
 	verify.Task = "review"
 	if !strings.Contains(steps.calls[1].Prompt, "go test ./internal/thing") {
 		t.Errorf("verifier prompt lacks the reviewer's test run:\n%s", steps.calls[1].Prompt)
@@ -452,7 +437,7 @@ func TestClosureStartStartsCloseUnitAtStoredBaseWithFrozenReview(t *testing.T) {
 	if steps.calls[0].ReturnCheck == nil {
 		t.Error("closure verifier step has no return check")
 	}
-	closure := closureStart(epic, reviewWorkFrozen, runBase, finding, closeID, reviewWorkVerifierAgent)
+	closure := closureStart(epic, reviewWorkFrozen, runBase, finding, closeID, reviewVerifierRole)
 	closure.Task = "closure"
 	want := []enginehost.StepStart{closure}
 	if got := reviewWorkComparable(steps.calls); !reflect.DeepEqual(got, reviewWorkComparable(want)) {
@@ -532,7 +517,7 @@ func TestReviewStartReadsTheChangeFromTheEpicsBase(t *testing.T) {
 	if len(steps.calls) != 2 {
 		t.Fatalf("step starts = %d, want 2", len(steps.calls))
 	}
-	verify := epicVerifierStart(epic, runBase, reviewWorkFrozen, finding, runs, verifyID, reviewWorkVerifierAgent)
+	verify := epicVerifierStart(epic, runBase, reviewWorkFrozen, finding, runs, verifyID, reviewVerifierRole)
 	verify.Task = "review"
 	if !strings.Contains(steps.calls[1].Prompt, "go test ./internal/thing") {
 		t.Errorf("verifier prompt lacks the reviewer's test run:\n%s", steps.calls[1].Prompt)

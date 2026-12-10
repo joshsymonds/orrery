@@ -192,7 +192,9 @@ func newStepRoleRig(t *testing.T, hosts map[string]holderhost.Host) stepRoleRig 
 	startRun(t, writer)
 	home := t.TempDir()
 	m := newHostedManager(t, Config{
-		Shell: sh, Claude: claude, Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
+		Shell: sh, Claude: claude, Environ: []string{
+			"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		},
 		Hosts: hosts, Writer: writer, Now: fixedClock, AfterFunc: stepHostNoTimer, Notifier: &fakeSink{}, Store: st,
 	})
 	t.Cleanup(m.Close)

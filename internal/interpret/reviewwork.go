@@ -141,7 +141,7 @@ func (r *Runner) reviewUnitStart(
 		}
 		return start, nil
 	case strings.HasPrefix(unit.Part, verifyPart):
-		agent, err := r.verifierAgent()
+		role, err := r.verifierRole()
 		if err != nil {
 			return enginehost.StepStart{}, err
 		}
@@ -149,7 +149,7 @@ func (r *Runner) reviewUnitStart(
 		if err != nil {
 			return enginehost.StepStart{}, fmt.Errorf("test runs of reviewer step %s: %w", unit.RaisedBy, err)
 		}
-		return epicVerifierStart(epic, epic.Base, act.Run.Revision, unit.Finding, runs, unit.ID, agent), nil
+		return epicVerifierStart(epic, epic.Base, act.Run.Revision, unit.Finding, runs, unit.ID, role.Name), nil
 	case strings.HasPrefix(unit.Part, closePart):
 		return r.closureUnitStart(ctx, epic, act, unit)
 	default:
@@ -167,7 +167,7 @@ func (r *Runner) closureUnitStart(
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
-	agent, err := r.verifierAgent()
+	role, err := r.verifierRole()
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
@@ -177,7 +177,7 @@ func (r *Runner) closureUnitStart(
 			return enginehost.StepStart{}, fmt.Errorf("slowdowns of epic %s at %s: %w", epic.ID, act.Run.Revision, err)
 		}
 	}
-	return closureStart(epic, frozen, act.Run.Revision, unit.Finding, unit.ID, agent, slowdowns...), nil
+	return closureStart(epic, frozen, act.Run.Revision, unit.Finding, unit.ID, role.Name, slowdowns...), nil
 }
 
 // setsGateOutput reports whether the reviewer named name among epic's reviewers sets gate_output. A name epic does not
@@ -223,13 +223,13 @@ func (r *Runner) doneGateChecks(
 	return decided, store.CostChecks(read.Checks), nil
 }
 
-// verifierAgent returns the agent the verifier role runs under, from the machine's role file.
-func (r *Runner) verifierAgent() (string, error) {
-	agent, err := roles.Agent(r.getenv, reviewVerifierRole)
+// verifierRole returns the verifier role, from the machine's role file, whose name is the agent its steps start under.
+func (r *Runner) verifierRole() (roles.Role, error) {
+	role, err := roles.Get(r.getenv, reviewVerifierRole)
 	if err != nil {
-		return "", fmt.Errorf("verifier agent: %w", err)
+		return roles.Role{}, fmt.Errorf("verifier role: %w", err)
 	}
-	return agent, nil
+	return role, nil
 }
 
 // frozenRevision returns the revision the review of epic froze at. A closure verifier checks the change from that
