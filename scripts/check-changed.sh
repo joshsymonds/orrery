@@ -41,6 +41,7 @@
 #     android/ (gen-diff keeps it committed), so it selects android-test too; one that does not reach it selects nothing.
 #   - gate-remote-test when scripts/gate-remote.sh or its test changed.
 #   - box-cache-test when scripts/box-cache.sh or its test changed.
+#   - lint-test when scripts/lint.sh or its test changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
 #   - check-changed-test when scripts/check-changed.sh or its test changed.
@@ -174,11 +175,11 @@ fi
 if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     if [ "$pkgs" = "./..." ]; then
         echo "check-changed: Go packages: $pkgs"
-        golangci-lint run
+        scripts/lint.sh
     elif [ -n "$pkgs" ]; then
         echo "check-changed: Go packages: $pkgs"
         # shellcheck disable=SC2086 # word splitting is the package list
-        golangci-lint run $pkgs
+        scripts/lint.sh $pkgs
     fi
     dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
@@ -226,6 +227,7 @@ if printf '%s\n' "$changed" | grep -E '^(web/|android/app/src/main/kotlin/io/git
 if has '^observability/'; then just alert-check; fi
 if has '^scripts/gate-remote(-test)?\.sh$'; then just gate-remote-test; fi
 if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
+if has '^scripts/lint(-test)?\.sh$'; then just lint-test; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
 if has '^scripts/check-changed(-test)?\.sh$'; then bash scripts/check-changed-test.sh; fi
