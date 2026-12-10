@@ -233,7 +233,9 @@ message StageLedgerItem {
   // The item's id, counted from 1 within its design.
   string id = 1;
 
-  // The id of the contract the item concerns, empty when it concerns none.
+  // The id of the contract, or of the contract element (an F, R, P or D row or a section), that the item concerns, as
+  // the pass gave it; empty when it concerns none. A ledger item from a pass that tested one contract names that
+  // contract when the pass gave something that is not the id of a contract or draft of the design.
   string contract = 2;
 
   // Where the item came from: discovery for the steelman's discovery pass, or closure for its closure pass.
@@ -353,7 +355,9 @@ message StageSteelmanFinding {
   // The finding's id, as the pass gave it.
   string id = 1;
 
-  // The id of the contract element the finding concerns.
+  // The id of the contract, or of the contract element (an F, R, P or D row or a section), that the finding concerns, as
+  // the pass gave it. A ledger item from a pass that tested one contract names that contract when the pass gave
+  // something that is not the id of a contract or draft of the design.
   string contract = 2;
 
   // What the finding would change if it held.
@@ -375,7 +379,9 @@ message StageSteelmanConcern {
   // The concern's id, as the pass gave it.
   string id = 1;
 
-  // The id of the contract element the concern concerns.
+  // The id of the contract, or of the contract element (an F, R, P or D row or a section), that the concern concerns, as
+  // the pass gave it. A ledger item from a pass that tested one contract names that contract when the pass gave
+  // something that is not the id of a contract or draft of the design.
   string contract = 2;
 
   // The text of the concern.
@@ -561,6 +567,18 @@ message StageRowWrite {
   string step = 10;
 }
 
+// StageContractPasses is what a design's counted passes read of one contract of the design, or of one of its drafts.
+message StageContractPasses {
+  // The id of the contract or draft of the design.
+  string contract = 1;
+
+  // The ids of the counted discovery steps whose recorded reads name the contract, in step order.
+  repeated string discoveries = 2;
+
+  // The ids of the counted closure steps whose recorded reads name the contract, in step order.
+  repeated string closures = 3;
+}
+
 // DesignStage is the stage of one design: the steps it started, the questions it asked, the ledger of its findings and
 // the counts of its passes.
 message DesignStage {
@@ -599,6 +617,9 @@ message DesignStage {
 
   // The owner's delegations of the design's decisions to the conversation, oldest first.
   repeated StageDelegation delegations = 12;
+
+  // One entry per contract of the design in position order, then per draft in created order.
+  repeated StageContractPasses contract_passes = 13;
 }
 
 // ResearchRequest asks for a scout step on a design.
@@ -656,6 +677,10 @@ message SteelmanRequest {
 
   // When true, the pass is a new discovery pass whose findings join the ledger open.
   bool fresh = 6;
+
+  // The id of the contract or draft of the design the pass tests; required when the design holds more than one
+  // contract and draft, and may be empty for a design of one.
+  string contract = 7;
 }
 
 // SteelmanResponse carries the step SteelmanRequest started and whether the pass counted.
