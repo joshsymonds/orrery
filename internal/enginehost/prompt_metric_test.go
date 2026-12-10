@@ -147,18 +147,29 @@ func promptMetricStepStart(t *testing.T, role, prompt string) StepStart {
 	return start
 }
 
-// TestPromptMetricStepStartObservesRoleAndLargestHeading starts a step under role planner whose prompt has two
-// top-level headings. The prompt is observed under planner and Evidence, the heading that takes the most bytes.
-func TestPromptMetricStepStartObservesRoleAndLargestHeading(t *testing.T) {
+// TestPromptMetricStepStartObservesRoleAndFoldedLargestHeadingNotAColonList starts a step under role planner whose
+// prompt opens with a labeled list, Inputs:, that takes more bytes than any heading, then has a short heading, Brief,
+// and a largest heading, Attempt 12: review 3. It covers three things: the prompt is observed under the role and the
+// largest heading's label with its digit runs folded, the labeled list adds no section label, and the prompt is
+// observed once with its full bytes.
+func TestPromptMetricStepStartObservesRoleAndFoldedLargestHeadingNotAColonList(t *testing.T) {
 	t.Parallel()
 	provider, daemon := newMetrics(t, fixedClock())
 	steps := newPromptMetricRig(t, daemon).steps(t)
-	prompt := "## Brief\nshort\n## Evidence\n" + strings.Repeat("finding\n", 200)
+	prompt := "Inputs:\n" + strings.Repeat("- an input line\n", 100) +
+		"## Brief\nshort\n" +
+		"## Attempt 12: review 3\n" + strings.Repeat("review line\n", 80)
 
 	if _, err := steps.Start(t.Context(), promptMetricStepStart(t, "planner", prompt)); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	checkPromptBytes(t, provider, "planner", "Evidence", len(prompt))
+	checkPromptBytes(t, provider, "planner", "Attempt #: review #", len(prompt))
+	for _, series := range promptBytesOf(t, provider) {
+		if strings.Contains(series.section, "Inputs") {
+			t.Fatalf("%s has a section label %q from a line ending in a colon, want none",
+				promptBytesFamily, series.section)
+		}
+	}
 }
 
 // TestPromptMetricSessionStartedStepHasNoRoleOrSection starts a step a session started, which has no role, with a
@@ -173,41 +184,6 @@ func TestPromptMetricSessionStartedStepHasNoRoleOrSection(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	checkPromptBytes(t, provider, "", "", len(prompt))
-}
-
-// TestPromptMetricEmbeddedColonLinesAddNoSection starts a step under role planner whose prompt opens with a labeled
-// list, Inputs:, that takes more bytes than its only heading, Brief. The prompt is observed under the heading alone,
-// not under the list's label.
-func TestPromptMetricEmbeddedColonLinesAddNoSection(t *testing.T) {
-	t.Parallel()
-	provider, daemon := newMetrics(t, fixedClock())
-	steps := newPromptMetricRig(t, daemon).steps(t)
-	prompt := "Inputs:\n" + strings.Repeat("- an input line\n", 100) + "## Brief\nshort\n"
-
-	if _, err := steps.Start(t.Context(), promptMetricStepStart(t, "planner", prompt)); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	checkPromptBytes(t, provider, "planner", "Brief", len(prompt))
-	for _, series := range promptBytesOf(t, provider) {
-		if strings.Contains(series.section, "Inputs") {
-			t.Fatalf("%s has a section label %q from a line ending in a colon, want none",
-				promptBytesFamily, series.section)
-		}
-	}
-}
-
-// TestPromptMetricHeadingDigitRunsAreFolded starts a step under role planner whose largest heading holds digit runs.
-// The section label folds each run to one #.
-func TestPromptMetricHeadingDigitRunsAreFolded(t *testing.T) {
-	t.Parallel()
-	provider, daemon := newMetrics(t, fixedClock())
-	steps := newPromptMetricRig(t, daemon).steps(t)
-	prompt := "## Attempt 12: review 3\n" + strings.Repeat("review line\n", 80)
-
-	if _, err := steps.Start(t.Context(), promptMetricStepStart(t, "planner", prompt)); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	checkPromptBytes(t, provider, "planner", "Attempt #: review #", len(prompt))
 }
 
 // TestPromptMetricContinueObservesRoleContinue hands a step its turn end and continues it. The continuation is
