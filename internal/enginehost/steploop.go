@@ -142,8 +142,9 @@ const apiErrorRateLimit = "rate_limit"
 // none. returnCheck, when set, checks every schema-valid return: its failure lines are stored as the return check and
 // sent back, and a step with one is never judged. An unjudged step is never judged either: its done return that passes
 // its checks ends done, since its caller's own gates judge its work. judgeBar, when set, gives the lines that keep a
-// judged return from a met verdict (see judgeReturn); a nil judgeBar bars nothing. publish is called with the step's id
-// once the
+// judged return from a met verdict (see judgeReturn); a nil judgeBar bars nothing. judgeNotes, when set, gives the
+// lines the judge is told of the captures the step waits on (see judgeCall); a nil judgeNotes tells it nothing. publish
+// is called with the step's id once the
 // run's end or hold is stored, and a nil publish, which newStepRun makes a no-op, reports nothing. wake is called after
 // each prompt the run sends its session and after each resume of a limited run, so a caller event that waited on the
 // step is offered again, and a nil wake does nothing.
@@ -170,6 +171,7 @@ type stepRunConfig struct {
 	returnCheck func(ctx context.Context, value json.RawMessage) []string
 	unjudged    bool
 	judgeBar    func(ctx context.Context) ([]string, error)
+	judgeNotes  func(ctx context.Context) ([]string, error)
 	// escalation is asked at each monitor call for the escalation the step's watch offers and the rulings it shows the
 	// monitor on the step's task (see StepEscalation). A nil escalation gives no rulings.
 	escalation func(ctx context.Context) (StepEscalation, error)

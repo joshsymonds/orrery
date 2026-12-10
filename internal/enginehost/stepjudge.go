@@ -48,8 +48,10 @@ var errStepJudgeReason = errors.New("enginehost: judge reason is empty")
 // stepJudgeInput builds the judge's stdin from the step's first prompt, its return, and, when non-empty, the diff stat
 // and the gate's stdout and stderr tails, each in its own tag, laid out by haikuprompt.Input. The prompt and the return keep both ends of a long
 // text, as stepJudgeEnds describes. The diff stat keeps its head and each gate tail keeps its last bytes, since the
-// failure a judge needs sits at the end of the output. The diff stat and each gate tail are omitted when blank.
-func stepJudgeInput(prompt, result, diffStat, gateStdout, gateStderr string) string {
+// failure a judge needs sits at the end of the output. The diff stat and each gate tail are omitted when blank. The
+// captures are the lines the judge is told of the step's captures, in a part tagged captures, omitted when there
+// are none.
+func stepJudgeInput(prompt, result, diffStat, gateStdout, gateStderr string, captures ...string) string {
 	parts := []haikuprompt.Part{
 		{Tag: "task", Text: stepJudgeEnds(prompt)},
 		{Tag: "return", Text: stepJudgeEnds(result)},
@@ -62,6 +64,9 @@ func stepJudgeInput(prompt, result, diffStat, gateStdout, gateStderr string) str
 	}
 	if strings.TrimSpace(gateStderr) != "" {
 		parts = append(parts, haikuprompt.Part{Tag: "gate_stderr_tail", Text: stepJudgeTail(gateStderr)})
+	}
+	if text := strings.Join(captures, "\n"); strings.TrimSpace(text) != "" {
+		parts = append(parts, haikuprompt.Part{Tag: "captures", Text: stepJudgeEnds(text)})
 	}
 	return haikuprompt.Input(stepJudgeInstruction, parts...)
 }

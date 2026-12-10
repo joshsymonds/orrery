@@ -2072,7 +2072,8 @@ func (h *sessionHost) resumeCaptures(ctx context.Context, logger *slog.Logger) {
 // newSteps builds the steps over st, h's manager, writer and pools, with read-only steps' worktrees under stateDir and
 // their gates' holders under stateDir/gates, under the holder scope opts names. Gates run in environ, and haiku makes
 // each step's monitor and judge calls. A re-adopted step gets its return check (readoptCheck) and its agent gate
-// (readoptGate) back, and every judged return reads the gatherer's judge bar (enginehost.GathererJudgeBar). Steps run on
+// (readoptGate) back, and every judged return reads the gatherer's judge bar (enginehost.GathererJudgeBar) and the
+// state of its captures (enginehost.GathererJudgeNotes). Steps run on
 // hostName, the controller's own, unless an epic, a start or placement names another, which hosts resolves; getenv
 // resolves the Done gates a re-adopted integrator step's check reads. Each stored end or hold wakes h's caller events
 // and its step's epic. The loads a task's implementer's process runs record are read through hostLoadOf over remotes.
@@ -2105,6 +2106,7 @@ func (h *sessionHost) newSteps(
 		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
+		JudgeNotes:   enginehost.GathererJudgeNotes(st),
 		Escalation:   build.WatchEscalation(st, build.EpicProject(hosts, getenv)),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep:     st,
@@ -2139,6 +2141,7 @@ func (h *sessionHost) newNodeChecks(
 		Store:        st,
 		Hosts:        hosts,
 		Controller:   hostName,
+		Build:        orreryBuild(logger),
 		Sandbox:      opts.holderScope,
 		Pools:        h.pools,
 		Environ:      environ,
@@ -2150,6 +2153,21 @@ func (h *sessionHost) newNodeChecks(
 		Live:         h.live,
 		Roots:        roots,
 	})
+}
+
+// orreryBuild returns the build of the running orreryd: the path of its executable with symlinks resolved, which is the
+// nix store path of this build, so a build that update installs reads differently. When the path cannot be read it logs
+// a warning and returns "unknown".
+func orreryBuild(logger *slog.Logger) string {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		logger.Warn("build of orreryd unknown", "err", err)
+		return "unknown"
+	}
+	return exe
 }
 
 // resumeNodeChecks takes up the open checks a previous run left on the node checks runner. A failure to take them up is
