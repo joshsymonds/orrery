@@ -120,11 +120,15 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 		}},
 		{name: "steelman passes", phrases: []string{
 			"design_steelman runs one steelman pass",
+			"design_steelman runs one steelman pass on one contract or draft of a design, named by contract",
+			"Discovery and closure are decided per contract",
 			"Passes have no budget: each call runs a pass",
 			"With no counted discovery, or with fresh, the pass is the discovery pass",
 			"The delta is required: what the revision changed since the last pass",
 			"A BLOCKED return, or a step that ends with no return, does not count",
 			"A closure freezes the items that joined before it",
+			"A closure's frozen ledger holds the items that name its contract or none, and freezes only those",
+			"Ids do not change once their pass returns",
 			"No pass starts while another pass of the same contract is still running; design_stage shows it",
 		}},
 		{name: "steelman without a pass", phrases: []string{
@@ -164,6 +168,8 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 		{name: "accept refusals", phrases: []string{
 			"The refusal lists everything open together, each with the tool that settles it",
 			"no counted discovery",
+			"no counted discovery pass read it",
+			"a pass stored before passes counted per contract counts for every contract it read",
 			"design_steelman runs the discovery pass",
 			"design_dispose stores its disposition",
 			"design_answer answers it",
