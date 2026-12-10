@@ -189,6 +189,10 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // a landing crosses them with a sheen (round 11, INTERACTIONS 14.10). Round 6 draws a contract as a block in the transcript, and the
   // contract block stands nearest, as it does for Regions.
   arriving: { replacement: "ContractBlock", epic: "F3" },
+  // BlockedGoal draws a goal with nothing to show it is done: a sheet with a dashed grey edge, the goal in the owner's words, the
+  // conversation's question, and each offer, which the owner presses to answer (round 11, INTERACTIONS 14.6). Round 6 draws no goal with
+  // nothing to show it, and Sheet stands nearest, for the sheet it is drawn in.
+  "blocked-goal": { replacement: "Sheet", epic: "F4" },
 
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 

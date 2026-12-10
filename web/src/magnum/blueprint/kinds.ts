@@ -1,9 +1,9 @@
 import { beats } from "./beats";
+import { blocked } from "./blocked";
 import { boxes } from "./boxes";
 import { calls } from "./calls";
 import { lines } from "./lines";
 import { measure } from "./measure";
-import { none } from "./none";
 import type { Drawing } from "./model";
 import { scenario } from "./scenario";
 import { talk } from "./talk";
@@ -28,7 +28,7 @@ export type SheetKind =
   | "none";
 
 // drawings gives the drawing function of each kind. A web page and a phone screen are boxes; the six text kinds are lines;
-// a sheet of kind none is the goal with nothing yet to show it is done.
+// a sheet of kind none is the goal with nothing yet to show it is done, drawn as BlockedGoal draws it.
 export const drawings: Readonly<Record<SheetKind, Drawing>> = {
   web: boxes,
   phone: boxes,
@@ -44,5 +44,5 @@ export const drawings: Readonly<Record<SheetKind, Drawing>> = {
   world,
   measure,
   scenario,
-  none,
+  none: blocked,
 };

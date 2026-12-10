@@ -2,6 +2,8 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 
 import type { BlueprintRecord, Sheet as SheetRecord } from "../../gen/orrery/v1/blueprint_pb";
+import { commit, type ShellState, startShell } from "../state";
+import { type OfferAnswer, type OfferClient, offerContext, type OfferSink } from "./blocked";
 import type { SheetHeadClient } from "./head";
 import type { Moment } from "./model";
 import { Sheet } from "./sheet";
@@ -14,54 +16,76 @@ export interface SheetLook {
 }
 
 // DesignSheetsProps are a design's sheets to draw: the record, what he last looked at of each sheet by its id, the room a sheet
-// is drawn in, and the client Picture is fetched through.
+// is drawn in, and the clients Picture and the owner's call on a goal are made through.
 export interface DesignSheetsProps {
   record: BlueprintRecord;
   looked: Readonly<Record<string, SheetLook>>;
   roomWidth: number;
-  blueprints: SheetHeadClient;
+  blueprints: SheetHeadClient & OfferClient;
 }
 
 // DesignSheets draws a design's sheets: a tab for each, and the sheet of the chosen tab drawn whole at its goal. The first sheet
 // is chosen first. A tab says new on a sheet that gained a pin or a revision since he last looked at it; a sheet he has not looked
-// at yet has nothing to be new against, and says nothing.
-export function DesignSheets({ record, looked, roomWidth, blueprints }: DesignSheetsProps): JSX.Element {
-  const [chosen, setChosen] = useState(record.sheets[0]?.id);
+// at yet has nothing to be new against, and says nothing. A goal with nothing to show it answers its owner's call with the record
+// the call returned, which is drawn in place of the record it was asked of. The answer is an engine action, so the shell keeps it for
+// no undo and its toast says what it did.
+export function DesignSheets({ record: given, looked, roomWidth, blueprints }: DesignSheetsProps): JSX.Element {
+  const [chosen, setChosen] = useState(given.sheets[0]?.id);
+  const [answer, setAnswer] = useState<{ base: BlueprintRecord; record: BlueprintRecord } | null>(null);
+  const [shell, setShell] = useState<ShellState>(startShell);
+  // An answer stands only while the record it was asked of is the one given: a record the model sends after it is the newer.
+  const record = answer !== null && answer.base === given ? answer.record : given;
   const sheet = record.sheets.find((listed) => listed.id === chosen) ?? record.sheets[0];
   if (sheet === undefined) {
     throw new Error(`DesignSheets(${record.design}): the design has no sheets to draw`);
   }
+  const sink: OfferSink = {
+    design: record.design,
+    blueprints,
+    answered: (result: OfferAnswer) => {
+      setAnswer({ base: given, record: result.record });
+      if (result.gained !== null) {
+        setChosen(result.gained);
+      }
+      // An engine action is not kept for undo, so commit refuses it and its toast offers no Undo. Only the toast is drawn.
+      const action = "Answering a goal with nothing to show it";
+      setShell((before) => commit(before, result.toast, { kind: "engine", action }).shell);
+    },
+  };
   return (
-    <section class="design-sheets" data-design-sheets data-design={record.design}>
-      <div class="sheets-tabs" role="tablist">
-        {record.sheets.map((listed) => {
-          const fresh = isNew(record, listed, looked);
-          return (
-            <button
-              key={listed.id}
-              type="button"
-              role="tab"
-              class="sheets-tab"
-              data-tab={listed.id}
-              data-new={fresh ? "true" : "false"}
-              aria-selected={listed.id === sheet.id ? "true" : "false"}
-              onClick={() => setChosen(listed.id)}
-            >
-              {listed.name}
-              {fresh && <span class="sheets-new">new</span>}
-            </button>
-          );
-        })}
-      </div>
-      <Sheet
-        key={sheet.id}
-        record={record}
-        sheet={sheet}
-        moment={goalOf(record, sheet)}
-        view={{ proposal: false, pickedPin: null, openedPart: null, roomWidth }}
-        blueprints={blueprints}
-      />
-    </section>
+    <offerContext.Provider value={sink}>
+      <section class="design-sheets" data-design-sheets data-design={record.design}>
+        <div class="sheets-tabs" role="tablist">
+          {record.sheets.map((listed) => {
+            const fresh = isNew(record, listed, looked);
+            return (
+              <button
+                key={listed.id}
+                type="button"
+                role="tab"
+                class="sheets-tab"
+                data-tab={listed.id}
+                data-new={fresh ? "true" : "false"}
+                aria-selected={listed.id === sheet.id ? "true" : "false"}
+                onClick={() => setChosen(listed.id)}
+              >
+                {listed.name}
+                {fresh && <span class="sheets-new">new</span>}
+              </button>
+            );
+          })}
+        </div>
+        <Sheet
+          key={sheet.id}
+          record={record}
+          sheet={sheet}
+          moment={goalOf(record, sheet)}
+          view={{ proposal: false, pickedPin: null, openedPart: null, roomWidth }}
+          blueprints={blueprints}
+        />
+        {shell.toast !== null && <p class="sheets-toast" role="status">{shell.toast.text}</p>}
+      </section>
+    </offerContext.Provider>
   );
 }
 
