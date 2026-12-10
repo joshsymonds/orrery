@@ -8,28 +8,10 @@ import (
 	"testing"
 )
 
-// builtInEpicText is the canonical text of the built-in workflow `epic`, the workflow every epic stored before
-// migration 00022 pins.
-const builtInEpicText = "name: epic\nnodes:\n  - id: plan\n    kind: plan\n    body:\n      - id: build\n        kind: build\n"
-
 // textSHA256 returns the lowercase hex sha256 of text.
 func textSHA256(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
-}
-
-// builtInEpicWorkflow returns the workflow every epic stored before migration 00022 pins: the built-in epic, its text,
-// the sha256 of that text, and its two nodes.
-func builtInEpicWorkflow() EpicWorkflow {
-	return EpicWorkflow{
-		Name:   "epic",
-		Text:   builtInEpicText,
-		SHA256: textSHA256(builtInEpicText),
-		Nodes: []EpicWorkflowNode{
-			{ID: "plan", Parent: "", Kind: "plan"},
-			{ID: "build", Parent: "plan", Kind: "build"},
-		},
-	}
 }
 
 func TestCreatedEpicReadsBackWorkflowNodesInOrder(t *testing.T) {

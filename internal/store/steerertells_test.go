@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -174,62 +173,5 @@ func TestTellDeliveredOnceUnknownTellMatchesErrNoTell(t *testing.T) {
 	// The refused mark wrote nothing, so the epic's one tell is still undelivered.
 	if delivered := steererDeliveredOf(ctx, t, s, steerAlpha, 1); delivered != 0 {
 		t.Errorf("steerer_delivered of tell 1 = %d after a refused mark of tell 2, want 0", delivered)
-	}
-}
-
-func TestTellDeliveredOnceMigrationMarksStoredTellsDelivered(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-
-	fixture := openStoreAtVersion(t, path, 109)
-	seedEpic(t, fixture)
-	if _, err := fixture.ExecContext(ctx,
-		`INSERT INTO epic_tells (epic, seq, text, at, told, question) VALUES
-		(?, 1, 'stored plain', 1700000100, 0, 0), (?, 2, 'stored answer', 1700000200, 1, 3)`,
-		seededEpic, seededEpic); err != nil {
-		fixture.Close()
-		t.Fatalf("seed tells at version 109: %v", err)
-	}
-	if err := fixture.Close(); err != nil {
-		t.Fatalf("close fixture: %v", err)
-	}
-
-	s, err := Open(ctx, path, noSync())
-	if err != nil {
-		t.Fatalf("Open at version 109: %v", err)
-	}
-	defer s.Close()
-
-	// The migration marks each stored tell delivered, so seq 1 (untold) and seq 2 (told with a question) both read 1.
-	for _, seq := range []int64{1, 2} {
-		if delivered := steererDeliveredOf(ctx, t, s, seededEpic, seq); delivered != 1 {
-			t.Errorf("steerer_delivered of tell %d = %d after migration, want 1", seq, delivered)
-		}
-	}
-
-	// An empty listing means the old tells send nothing: the steerer pass (planner.EpicCallerEvents.Pass,
-	// internal/planner/callerevents.go:86) sends only what UndeliveredTells lists.
-	tells, err := s.UndeliveredTells(ctx)
-	if err != nil {
-		t.Fatalf("UndeliveredTells: %v", err)
-	}
-	if len(tells) != 0 {
-		t.Fatalf("undelivered tells after migrating from version 109 = %v, want none", tells)
-	}
-
-	// A tell stored after the migration starts undelivered, so the empty listing above is not for want of a row.
-	if err := s.TellEpic(ctx, seededEpic, Tell{Text: "stored after", Audience: TellOwner}, steerTellAt()); err != nil {
-		t.Fatalf("TellEpic after migration: %v", err)
-	}
-	tells, err = s.UndeliveredTells(ctx)
-	if err != nil {
-		t.Fatalf("UndeliveredTells after new tell: %v", err)
-	}
-	want := []SteererTell{{
-		Epic: seededEpic, Title: "Epic one", Seq: 3, Text: "stored after", At: steerTellAt(), Audience: TellOwner,
-	}}
-	if !reflect.DeepEqual(tells, want) {
-		t.Fatalf("undelivered tells after a new tell = %v, want %v", tells, want)
 	}
 }

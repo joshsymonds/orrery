@@ -243,28 +243,3 @@ func TestEngineReadoptOpsFailOnMissingRow(t *testing.T) {
 		})
 	}
 }
-
-func hasAny(cols []string, names ...string) bool {
-	for _, name := range names {
-		if hasAll(cols, name) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasAll(cols []string, names ...string) bool {
-	for _, name := range names {
-		found := false
-		for _, col := range cols {
-			if col == name {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
-}

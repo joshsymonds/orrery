@@ -2,20 +2,9 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"reflect"
 	"testing"
 )
-
-// textOf returns the text the query returns as its only value.
-func textOf(t *testing.T, db *sql.DB, query string, args ...any) string {
-	t.Helper()
-	var text string
-	if err := db.QueryRowContext(context.Background(), query, args...).Scan(&text); err != nil {
-		t.Fatalf("query %q: %v", query, err)
-	}
-	return text
-}
 
 // TestEpicTaskContributesReadBackInOrder stores two tasks with contributions and reads them back: each task keeps its
 // Requirements apart from its contributions, and the contributions come back in the order the plan gave them.
