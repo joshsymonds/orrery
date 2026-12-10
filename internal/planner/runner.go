@@ -52,7 +52,7 @@ type Store interface {
 	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
 	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
-	KnownFailures(ctx context.Context, q store.KnownFailureQuery) ([]store.KnownFailure, error)
+	KnownFailures(ctx context.Context, q store.KnownFailureQuery) (store.LedgerSlice, error)
 }
 
 // Steps starts planner steps, subscribes to their ends and holds, and stops them. *enginehost.Steps satisfies it.
@@ -391,9 +391,9 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	return id, nil
 }
 
-// knownFailures returns the known failures planner turn seq of row is shown, as the store chooses them. A failed read is
-// logged and returned, and the turn goes on with the failure stated in its Known failures section.
-func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64) ([]store.KnownFailure, error) {
+// knownFailures returns the slice of the failure ledger planner turn seq of row is shown, as the store chooses it. A
+// failed read is logged and returned, and the turn goes on with the failure stated in its Known failures section.
+func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64) (store.LedgerSlice, error) {
 	known, err := r.store.KnownFailures(ctx, knownFailureQuery(row))
 	if err != nil {
 		err = fmt.Errorf("read known failures of epic %s: %w", row.ID, err)
@@ -403,8 +403,8 @@ func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64
 }
 
 // knownFailureQuery returns the query of the known failures a planner turn of row is shown. Its directories are the
-// directories of the files of the epic's tasks that are not failed or split, each once, and it is a first turn when the
-// epic has no task.
+// directories of the files of the epic's tasks that are not failed or split, each once, so an epic with no task yet
+// names none and is shown only the items it reported.
 func knownFailureQuery(row store.EpicRow) store.KnownFailureQuery {
 	var dirs []string
 	for _, task := range row.Tasks {
@@ -416,7 +416,7 @@ func knownFailureQuery(row store.EpicRow) store.KnownFailureQuery {
 		}
 	}
 	slices.Sort(dirs)
-	return store.KnownFailureQuery{Epic: row.ID, Dirs: slices.Compact(dirs), FirstTurn: len(row.Tasks) == 0}
+	return store.KnownFailureQuery{Epic: row.ID, Dirs: slices.Compact(dirs)}
 }
 
 // recordStep records step id on turn seq of epic. A record the store refuses as busy is tried again stepRecordRetry

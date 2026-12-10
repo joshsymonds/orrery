@@ -859,6 +859,17 @@ func (q *Queries) CountOpenEvidenceBriefsAt(ctx context.Context, arg CountOpenEv
 	return count, err
 }
 
+const countOpenFailureItems = `-- name: CountOpenFailureItems :one
+SELECT COUNT(*) FROM failure_items WHERE repository = ?1 AND state = 'open'
+`
+
+func (q *Queries) CountOpenFailureItems(ctx context.Context, repository string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOpenFailureItems, repository)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOpenRequirementAmendments = `-- name: CountOpenRequirementAmendments :one
 SELECT COUNT(*) FROM epic_amendments
 WHERE epic = ? AND requirement = ? AND state IN ('checking', 'capturing')
@@ -13767,12 +13778,18 @@ func (q *Queries) ListEvidenceRuns(ctx context.Context, epic string) ([]Evidence
 
 const listFailureItems = `-- name: ListFailureItems :many
 SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed, fixing_epic, maker, maker_quote, maker_reason, maker_session, maker_design, maker_delegation FROM failure_items
-WHERE CAST(?1 AS TEXT) = '' OR repository = CAST(?1 AS TEXT)
+WHERE (CAST(?1 AS TEXT) = '' OR repository = CAST(?1 AS TEXT))
+  AND (CAST(?2 AS TEXT) = '' OR state = CAST(?2 AS TEXT))
 ORDER BY changed DESC, id DESC
 `
 
-func (q *Queries) ListFailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
-	rows, err := q.db.QueryContext(ctx, listFailureItems, repository)
+type ListFailureItemsParams struct {
+	Repository string
+	State      string
+}
+
+func (q *Queries) ListFailureItems(ctx context.Context, arg ListFailureItemsParams) ([]FailureItem, error) {
+	rows, err := q.db.QueryContext(ctx, listFailureItems, arg.Repository, arg.State)
 	if err != nil {
 		return nil, err
 	}
@@ -15433,53 +15450,6 @@ func (q *Queries) ListOpenEvidenceRuns(ctx context.Context) ([]EvidenceRun, erro
 			&i.Capture,
 			&i.Gatherer,
 			&i.Retried,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOpenFailureItems = `-- name: ListOpenFailureItems :many
-SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed, fixing_epic, maker, maker_quote, maker_reason, maker_session, maker_design, maker_delegation FROM failure_items WHERE repository = ?1 AND state = 'open' ORDER BY changed DESC, id DESC
-`
-
-func (q *Queries) ListOpenFailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenFailureItems, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []FailureItem
-	for rows.Next() {
-		var i FailureItem
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.Package,
-			&i.Test,
-			&i.File,
-			&i.Sign,
-			&i.Kind,
-			&i.Description,
-			&i.State,
-			&i.Words,
-			&i.Created,
-			&i.Changed,
-			&i.FixingEpic,
-			&i.Maker,
-			&i.MakerQuote,
-			&i.MakerReason,
-			&i.MakerSession,
-			&i.MakerDesign,
-			&i.MakerDelegation,
 		); err != nil {
 			return nil, err
 		}

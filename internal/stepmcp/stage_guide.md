@@ -125,7 +125,7 @@ Items and questions that name another contract of the design do not refuse this 
 
 The failure ledger holds the gate failures an epic did not cause, each as an item with a state: open, fixing, closed or set_aside. A Director works the ledger on the owner's delegation. No work starts from an item by itself: the Director or the owner starts it.
 
-- failure_list reads the items, most recently changed first, and takes repository to read one repository's items. failure_get reads one item with its occurrences, oldest first.
+- failure_list reads the items, most recently changed first, and takes repository to read one repository's items, open to read only open items, and search to read only the items whose package, test, file, sign, kind or description holds its text. failure_get reads one item with its occurrences, oldest first.
 - For each open item that no live epic covers, draft a contract for it through the ordinary stage, as this guide describes for any contract. A live epic is one that is not yet released, done, verifying or closed. An item in state fixing names the epic fixing it, and a live epic covers the item.
 - Mark an item fixing with failure_set: give state fixing, epic naming the epic that fixes it, words, and the maker. The epic must exist, and only fixing names one.
 - When that epic releases, mark the item closed with failure_set. When the epic closes as superseded or abandoned, mark the item open again with failure_set, since nothing fixes it.

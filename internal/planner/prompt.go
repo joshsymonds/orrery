@@ -33,9 +33,9 @@ const (
 // when it holds one. At is the time the turn is prompted, from which the Wait section gives the time left to the next
 // check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them. TaskChains
 // is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it.
-// ImplementTimes is the wall time each task's implementer steps took, by task number, as the runner sums them. Known are
-// the known failures the turn is shown, as Store.KnownFailures chose them, and KnownErr is set when that read failed, so
-// the Known failures section states the failure in their place.
+// ImplementTimes is the wall time each task's implementer steps took, by task number, as the runner sums them. Known is
+// the slice of the failure ledger the turn is shown, as Store.KnownFailures chose it, and KnownErr is set when that read
+// failed, so the Known failures section states the failure in its place.
 type Held struct {
 	Wait           store.Wait
 	Waiting        bool
@@ -43,7 +43,7 @@ type Held struct {
 	Gaps           []string
 	TaskChains     map[int64]store.ParkHistory
 	ImplementTimes map[int64]time.Duration
-	Known          []store.KnownFailure
+	Known          store.LedgerSlice
 	KnownErr       error
 }
 
@@ -1005,17 +1005,22 @@ func timeLeft(when, now time.Time) string {
 }
 
 // knownFailureLines returns the lines of the Known failures section of a turn holding held: one line per known failure,
-// in the order the store chose them, or, when the read of them failed, that failure in their place.
+// in the order the store chose them, then how many other items of the repository are open and the commands that
+// search them (store.LedgerSlice.OthersLine), or, when the read of them failed, that failure in their place. A ledger
+// with no open item gives no line.
 func knownFailureLines(held Held) []string {
 	if held.KnownErr != nil {
 		return []string{"The known failures could not be read, so none is listed this turn: " +
 			oneLine(held.KnownErr.Error())}
 	}
-	lines := make([]string, 0, len(held.Known))
-	for _, failure := range held.Known {
+	if len(held.Known.Items) == 0 && held.Known.Others == 0 {
+		return nil
+	}
+	lines := make([]string, 0, len(held.Known.Items)+1)
+	for _, failure := range held.Known.Items {
 		lines = append(lines, knownFailureLine(failure))
 	}
-	return lines
+	return append(lines, held.Known.OthersLine())
 }
 
 // knownFailureLine returns a known failure on one line, as `- item <id>: package <package>, test <test>, file <file>,
@@ -1027,17 +1032,13 @@ func knownFailureLine(failure store.KnownFailure) string {
 		occurrenceWords(failure.Occurrences), knownReasonWords(failure.Why), orNone(oneLine(identity.Description)))
 }
 
-// knownReasonWords returns the words for why a known failure was chosen: reported by the epic, in a directory of the
-// plan's files, or else as an open item of the repository, which a first turn with no directory is shown.
+// knownReasonWords returns the words for why a known failure was chosen: reported by the epic, or else in a directory
+// of the plan's files.
 func knownReasonWords(why string) string {
-	switch why {
-	case store.KnownFailureReported:
+	if why == store.KnownFailureReported {
 		return "reported by this epic"
-	case store.KnownFailureDirectory:
-		return "in a directory of the plan's files"
-	default:
-		return "an open item of the repository"
 	}
+	return "in a directory of the plan's files"
 }
 
 // occurrenceWords returns n occurrences as words, in the singular when n is one.

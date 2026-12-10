@@ -206,7 +206,7 @@ func TestFailureLedgerRecordsAndJoins_ServiceSetKeepsWords(t *testing.T) {
 	identity := failureTestIdentity("TestSynthetic", "boom")
 	recordFailureTest(t, st, failureTestEpicA, "gate:one", identity, 1_700_006_100)
 	recordFailureTest(t, st, failureTestEpicA, "gate:two", identity, 1_700_006_200)
-	listed, err := st.FailureItems(ctx, failureTestRepoA)
+	listed, err := st.FailureItems(ctx, store.FailureFilter{Repository: failureTestRepoA})
 	if err != nil || len(listed) != 1 || listed[0].Occurrences != 2 {
 		t.Fatalf("FailureItems of %s = %d items, %v, want one item with 2 occurrences",
 			failureTestRepoA, len(listed), err)
@@ -224,7 +224,7 @@ func TestFailureLedgerRecordsAndJoins_ServiceSetKeepsWords(t *testing.T) {
 		Item: id, State: store.FailureOpen, Words: " \t", Maker: owner,
 	}))
 	wantFailureCode(t, "SetFailure with blank words", err, connect.CodeInvalidArgument)
-	stillClosed, err := st.FailureItems(ctx, failureTestRepoA)
+	stillClosed, err := st.FailureItems(ctx, store.FailureFilter{Repository: failureTestRepoA})
 	if err != nil || stillClosed[0].State != store.FailureClosed || stillClosed[0].Words != "Closed by the owner." {
 		t.Fatalf("after a refused set the item is %q with words %q, %v, want closed", stillClosed[0].State,
 			stillClosed[0].Words, err)
@@ -279,7 +279,7 @@ func setFailureFixture(t *testing.T) (*store.Store, *failureService, int64) {
 	createFailureTestEpic(t, st, failureTestEpicA, failureTestRepoA)
 	createFailureTestEpic(t, st, failureTestEpicB, failureTestRepoA)
 	recordFailureTest(t, st, failureTestEpicA, "gate:set", failureTestIdentity("TestSetFailure", "boom"), 1_700_006_100)
-	items, err := st.FailureItems(ctx, failureTestRepoA)
+	items, err := st.FailureItems(ctx, store.FailureFilter{Repository: failureTestRepoA})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("FailureItems of %s = %d items, %v, want one", failureTestRepoA, len(items), err)
 	}
@@ -357,7 +357,7 @@ func TestSetFailureState_FixingByEpic(t *testing.T) {
 		got.GetReason() != "The owner asked for the fix." {
 		t.Errorf("maker = %v, want the conversation's reason", got)
 	}
-	stored, err := st.FailureItems(t.Context(), failureTestRepoA)
+	stored, err := st.FailureItems(t.Context(), store.FailureFilter{Repository: failureTestRepoA})
 	if err != nil || len(stored) != 1 || stored[0].Maker.Session != failureTestSession {
 		t.Errorf("stored maker of the item = %+v, %v, want the session %s", stored, err, failureTestSession)
 	}
@@ -450,7 +450,7 @@ func TestSetFailureState_RefusesRequests(t *testing.T) {
 		_, err := setFailureCall(t, svc, "", refusal.msg)
 		wantFailureCode(t, "SetFailure with "+refusal.name, err, refusal.code)
 	}
-	items, err := st.FailureItems(t.Context(), failureTestRepoA)
+	items, err := st.FailureItems(t.Context(), store.FailureFilter{Repository: failureTestRepoA})
 	if err != nil || len(items) != 1 || items[0].State != store.FailureOpen || items[0].Words != "" {
 		t.Fatalf("item after the refusals = %+v, %v, want open with no words", items, err)
 	}
@@ -492,7 +492,7 @@ func TestSetFailureState_RefusesMakerOfWrongKind(t *testing.T) {
 		})
 		wantFailureCode(t, "SetFailure with "+refusal.name, err, refusal.code)
 	}
-	items, err := st.FailureItems(t.Context(), failureTestRepoA)
+	items, err := st.FailureItems(t.Context(), store.FailureFilter{Repository: failureTestRepoA})
 	if err != nil || len(items) != 1 || items[0].State != store.FailureOpen {
 		t.Fatalf("item after the refused makers = %+v, %v, want open", items, err)
 	}
@@ -536,8 +536,53 @@ func TestSetFailureState_RefusesSetAsideUnlessDelegated(t *testing.T) {
 	})
 	wantFailureCode(t, "closed by a design named with no delegation", err, connect.CodeFailedPrecondition)
 
-	items, err := st.FailureItems(t.Context(), failureTestRepoA)
+	items, err := st.FailureItems(t.Context(), store.FailureFilter{Repository: failureTestRepoA})
 	if err != nil || len(items) != 1 || items[0].State != store.FailureOpen {
 		t.Fatalf("item after the refusals = %+v, %v, want open", items, err)
+	}
+}
+
+// TestTriageLedgerSlice_ListFailuresOpenAndSearch: ListFailures with open set and a search returns only the open items
+// of the repository it names whose package, test, file, sign, kind or description holds the search, compared without
+// case, each with its description. A closed item that matches, an open item that does not and a matching item of
+// another repository are left out.
+func TestTriageLedgerSlice_ListFailuresOpenAndSearch(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	st := epicTestStore(t)
+	createFailureTestEpic(t, st, failureTestEpicA, failureTestRepoA)
+	createFailureTestEpic(t, st, failureTestEpicB, failureTestRepoB)
+	recordFailureTest(
+		t,
+		st,
+		failureTestEpicA,
+		"gate:1",
+		failureTestIdentity("TestOne", "the Socket hung"),
+		1_700_006_100,
+	)
+	recordFailureTest(t, st, failureTestEpicA, "gate:2", failureTestIdentity("TestTwo", "a wrong count"), 1_700_006_200)
+	recordFailureTest(t, st, failureTestEpicA, "gate:3", failureTestIdentity("TestThree", "socket shut"), 1_700_006_300)
+	recordFailureTest(t, st, failureTestEpicB, "gate:4", failureTestIdentity("TestFour", "socket elsewhere"),
+		1_700_006_400)
+	closed, err := st.FailureItems(ctx, store.FailureFilter{Repository: failureTestRepoA, Search: "TestThree"})
+	if err != nil || len(closed) != 1 {
+		t.Fatalf("items of TestThree = %+v, %v; want one", closed, err)
+	}
+	if err = st.SetFailure(ctx, closed[0].ID, store.FailureStateChange{State: store.FailureClosed, Words: "fixed"},
+		time.Unix(1_700_006_500, 0)); err != nil {
+		t.Fatalf("SetFailure: %v", err)
+	}
+
+	client := startFailureServer(t, st)
+	listed, err := client.ListFailures(ctx, connect.NewRequest(&v1.ListFailuresRequest{
+		Repository: failureTestRepoA, Open: true, Search: "SOCKET",
+	}))
+	if err != nil {
+		t.Fatalf("ListFailures: %v", err)
+	}
+	items := listed.Msg.GetItems()
+	if len(items) != 1 || items[0].GetIdentity().GetTest() != "TestOne" || items[0].GetState() != store.FailureOpen ||
+		items[0].GetIdentity().GetDescription() != "the Socket hung" {
+		t.Errorf("ListFailures(open, search SOCKET) = %v, want only TestOne, open, with its description", items)
 	}
 }
