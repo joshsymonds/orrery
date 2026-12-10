@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -25,14 +26,17 @@ type passes struct {
 	running, discoveryCounted bool
 }
 
-// runningRefusal is the message a steelman pass is refused with while another pass of the design runs. It names
-// design_stage, which shows the step that runs.
-const runningRefusal = "steelman: another pass of the design is still running; design_stage shows it"
+// runningRefusal is the message a steelman pass on contract is refused with while another pass whose reads name it
+// runs. It names design_stage, which shows the step that runs.
+func runningRefusal(contract string) string {
+	return fmt.Sprintf("steelman: another pass of the design is still running on %s; design_stage shows it", contract)
+}
 
-// Steelman starts a steelman pass on the design and answers with the step it started and whether the pass counted. A
-// pass is refused only while another discovery or closure step of the design runs. Otherwise it is a discovery pass
-// when the design has no counted discovery or the request sets fresh, and a closure pass on the design's packet, the
-// frozen ledger and the delta, which is required, in every other case. Passes have no budget: each call starts one.
+// Steelman starts a steelman pass on the one contract or draft of the design its request names (testedContractOf) and
+// answers with the step it started and whether the pass counted. A pass is refused only while another discovery or
+// closure step whose reads name that contract runs. Otherwise it is a discovery pass when that contract has no counted
+// discovery or the request sets fresh, and a closure pass on the contract's packet, the frozen ledger's items shown to
+// it and the delta, which is required, in every other case. Passes have no budget: each call starts one.
 func (s *Service) Steelman(
 	ctx context.Context,
 	req *connect.Request[v1.SteelmanRequest],
@@ -42,17 +46,62 @@ func (s *Service) Steelman(
 	if err != nil {
 		return nil, err
 	}
-	state, err := s.passesOf(ctx, design)
+	contract, err := testedContractOf(record, req.Msg.GetContract())
+	if err != nil {
+		return nil, err
+	}
+	steps, err := s.cfg.Store.DesignSteps(ctx, design)
+	if err != nil {
+		return nil, internalError(fmt.Errorf("list steps of design %s: %w", design, err))
+	}
+	state, err := contractPassesOf(ctx, s.cfg.Store, steps, contract)
 	if err != nil {
 		return nil, internalError(err)
 	}
 	if state.running {
-		return nil, refuse(connect.CodeFailedPrecondition, runningRefusal)
+		return nil, refuse(connect.CodeFailedPrecondition, runningRefusal(contract))
 	}
-	if !state.discoveryCounted || req.Msg.GetFresh() {
-		return s.startDiscovery(ctx, req, record)
+	if len(state.discovery) == 0 || req.Msg.GetFresh() {
+		return s.startDiscovery(ctx, req, record, contract)
 	}
-	return s.startClosure(ctx, req, record)
+	return s.startClosure(ctx, req, record, contract)
+}
+
+// testedContractOf returns the contract or draft of record that a pass tests: requested when it names one of the design's
+// contracts and drafts, and the design's one when requested is empty and the design holds exactly one. A design of more
+// than one is refused without a requested contract, and any requested contract the design does not hold is refused too,
+// each refusal naming the design's contracts and drafts. A design holding neither is refused as a failed precondition.
+func testedContractOf(record store.DesignRecord, requested string) (string, error) {
+	members := designMembers(record)
+	switch {
+	case len(members) == 0:
+		return "", refuse(connect.CodeFailedPrecondition,
+			fmt.Sprintf("steelman: design %s holds no contract or draft to steelman", record.ID))
+	case requested == "" && len(members) == 1:
+		return members[0], nil
+	case requested == "":
+		return "", refuse(connect.CodeInvalidArgument, fmt.Sprintf(
+			"contract: design %s holds more than one contract or draft, so the pass names the one it tests; "+
+				"the design holds %s", record.ID, strings.Join(members, ", ")))
+	case !slices.Contains(members, requested):
+		return "", refuse(connect.CodeInvalidArgument, fmt.Sprintf(
+			"contract: %s is not a contract or draft of design %s; the design holds %s",
+			requested, record.ID, strings.Join(members, ", ")))
+	}
+	return requested, nil
+}
+
+// designMembers returns the ids of the contracts of record in position order, then the ids of its drafts in created
+// order: the contracts and drafts a steelman pass may test.
+func designMembers(record store.DesignRecord) []string {
+	members := make([]string, 0, len(record.Contracts)+len(record.Drafts))
+	for _, contract := range record.Contracts {
+		members = append(members, contract.ID)
+	}
+	for _, draft := range record.Drafts {
+		members = append(members, draft.ID)
+	}
+	return members
 }
 
 // passesOf returns what the steps of the design show of its steelman passes. A kept return that does not decode is an
@@ -99,13 +148,13 @@ func passOf(step store.StepRow) (string, bool, error) {
 	return ret.Verdict, step.End != "" && ret.Verdict != blockedVerdict, nil
 }
 
-// startDiscovery starts the discovery pass on the design's packet, under the steelman role's agent, in the repository
-// of the packet's first contract or draft that has a checkout, with every repository of the packet named
-// (packetCheckouts).
+// startDiscovery starts the discovery pass on contract's packet, under the steelman role's agent, in the repository of
+// the packet's first repository that has a checkout, the contract's own repository first, with every repository of the
+// packet named (packetCheckouts). The step's subject is contract.
 func (s *Service) startDiscovery(
-	ctx context.Context, req *connect.Request[v1.SteelmanRequest], record store.DesignRecord,
+	ctx context.Context, req *connect.Request[v1.SteelmanRequest], record store.DesignRecord, contract string,
 ) (*connect.Response[v1.SteelmanResponse], error) {
-	read, err := s.designPacket(ctx, record)
+	read, err := s.packetOf(ctx, record, contract)
 	if err != nil {
 		return nil, err
 	}
@@ -121,21 +170,21 @@ func (s *Service) startDiscovery(
 	start.Host = host
 	start.Caller = callerOf(req.Header())
 	return s.answerPass(ctx, start, store.DesignStep{
-		Design: record.ID, Kind: store.StepDiscovery, Subject: record.ID, Repository: repository,
+		Design: record.ID, Kind: store.StepDiscovery, Subject: contract, Repository: repository,
 	}, read.reads)
 }
 
-// startClosure starts the closure pass on the design's packet, its frozen ledger and the delta, which is required,
-// under the steelman role's agent, in the repository of the packet's first contract or draft that has a checkout, with
-// every repository of the packet named (packetCheckouts).
+// startClosure starts the closure pass on contract's packet, the frozen ledger's items shown to contract and the delta,
+// which is required, under the steelman role's agent, in the repository packetCheckouts gives the packet's checkout.
+// The step's subject is contract.
 func (s *Service) startClosure(
-	ctx context.Context, req *connect.Request[v1.SteelmanRequest], record store.DesignRecord,
+	ctx context.Context, req *connect.Request[v1.SteelmanRequest], record store.DesignRecord, contract string,
 ) (*connect.Response[v1.SteelmanResponse], error) {
 	delta := req.Msg.GetDelta()
 	if err := requireField("delta", delta); err != nil {
 		return nil, err
 	}
-	read, err := s.designPacket(ctx, record)
+	read, err := s.packetOf(ctx, record, contract)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +200,7 @@ func (s *Service) startClosure(
 	start, err := SteelmanStart(
 		s.cfg.Getenv,
 		workspace,
-		closurePrompt(opening+read.text, frozenLedgerText(ledger), delta),
+		closurePrompt(opening+read.text, frozenLedgerText(itemsShownTo(ledger, contract)), delta),
 	)
 	if err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))
@@ -159,7 +208,7 @@ func (s *Service) startClosure(
 	start.Host = host
 	start.Caller = callerOf(req.Header())
 	return s.answerPass(ctx, start, store.DesignStep{
-		Design: record.ID, Kind: store.StepClosure, Subject: record.ID, Repository: repository,
+		Design: record.ID, Kind: store.StepClosure, Subject: contract, Repository: repository,
 		Delta: delta,
 	}, read.reads)
 }

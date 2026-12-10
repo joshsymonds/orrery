@@ -125,7 +125,7 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"The delta is required: what the revision changed since the last pass",
 			"A BLOCKED return, or a step that ends with no return, does not count",
 			"A closure freezes the items that joined before it",
-			"No pass starts while another pass of the design is still running; design_stage shows it",
+			"No pass starts while another pass of the same contract is still running; design_stage shows it",
 		}},
 		{name: "steelman without a pass", phrases: []string{
 			"design_dispose settles each open item as revised_after_closure or accepted_as_risk",

@@ -137,7 +137,7 @@ func TestStageAcceptRefusesWhileDiscoveryHasNotCounted(t *testing.T) {
 	requireAcceptRefusal(t, fx, acceptContract, noDiscovery)
 	requireAcceptRefusal(t, fx, acceptContract, "design_steelman runs the discovery pass")
 
-	running, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{})
+	running, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: acceptContract})
 	if err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestStageAcceptRefusesWhileDiscoveryHasNotCounted(t *testing.T) {
 	returnSteelmanStep(t, fx, running.GetStep().GetStep(), blocked)
 	requireAcceptRefusal(t, fx, acceptContract, noDiscovery)
 
-	second, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{})
+	second, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: acceptContract})
 	if err != nil {
 		t.Fatalf("Steelman after a BLOCKED pass: %v", err)
 	}
