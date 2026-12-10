@@ -199,6 +199,23 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // FormingSheets draws a design's sheets as he presses a pin on them and a revision arrives: beside the field, in work, and the
   // revision wiped in on the clock or cut (round 11, INTERACTIONS 14.8). Round 6 draws no design's sheets, and Sheet stands nearest.
   "forming-sheets": { replacement: "Sheet", epic: "F4" },
+  // AccountsRound9, HostsPush, HostCapacity, CfPlanet, CfFlight, CfMoons and ScLink draw each sheet of a design's blueprints at its
+  // start, at each capture of its record's series and at its goal, from the fixtures (round 11, INTERACTIONS 14.4). Round 6 draws no
+  // design's sheets, and Sheet stands nearest.
+  "accounts-round9": { replacement: "Sheet", epic: "F4" },
+  "hosts-push": { replacement: "Sheet", epic: "F4" },
+  "host-capacity": { replacement: "Sheet", epic: "F4" },
+  "cf-planet": { replacement: "Sheet", epic: "F4" },
+  "cf-flight": { replacement: "Sheet", epic: "F4" },
+  "cf-moons": { replacement: "Sheet", epic: "F4" },
+  "sc-link": { replacement: "Sheet", epic: "F4" },
+  // Scenes draws the sheets of a design together at a moment the contract cites: round 9's #mid, #pour and #done, hosts push's #hmid,
+  // and each design's #planet, #flight, #ato and #backend with its -mid (round 11, INTERACTIONS 14.4). Round 6 draws no scene of a
+  // design, and Sheet stands nearest.
+  scenes: { replacement: "Sheet", epic: "F4" },
+  // Frames draws Common Frame's planet once its offer is accepted, the sheet the offer's pin lands on saying new (round 11,
+  // INTERACTIONS 14.6). Round 6 draws no design's sheets, and Sheet stands nearest.
+  frames: { replacement: "Sheet", epic: "F4" },
 
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 
