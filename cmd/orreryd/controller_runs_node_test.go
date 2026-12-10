@@ -378,6 +378,7 @@ func controllerNodeHost(keeper *fleetctl.Keeper, name string) *fleethost.Host {
 // relay, under the controller's name. The session the controller starts is taken by that node through the socket: its inbox
 // item is taken and settled.
 func TestControllerRunsNodeAdmittedByName(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "")
 	path, err := store.Path(getenv)
 	if err != nil {
@@ -428,6 +429,7 @@ func TestControllerRunsNodeAdmittedByName(t *testing.T) {
 // reads from the store. A git run and a file read clear their rows when their Results settle them, so the test checks that
 // each was queued while its call ran and that no row of either is left. The pane call reaches the node's pane wake.
 func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
+	t.Parallel()
 	getenv, _ := hostMigrationEnv(t, "")
 	option, counter := storetest.Counting()
 	st := countedControllerStore(t, option)
@@ -575,6 +577,7 @@ func countedControllerStore(t *testing.T, option store.Option) *store.Store {
 // TestControllerRunsNodeNoLocalRouting checks that the controller's routing and the session manager's hosts hold no local host:
 // the controller's name routes to its fleet host's Exec, and the manager runs its sessions on its fleet host, as every host does.
 func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "")
 	keeper := newTestKeeper(remoteGrantStore(t), []string{controllerNodeName}, routingNow, idleClock{}.After)
 	opts, err := parseFlags(
@@ -609,6 +612,7 @@ func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 // session's holder keeps running on the machine while the node is gone. Once a node for the controller's name is heard again,
 // the session's holder answers through it, so the session resumes through the node.
 func TestControllerRunsNodeStoppedKeepsSessions(t *testing.T) {
+	t.Parallel()
 	getenv, _ := hostMigrationEnv(t, "")
 	st := remoteGrantStore(t)
 	shell, claude := eventWakeShell(t), eventWakeClaude(t)

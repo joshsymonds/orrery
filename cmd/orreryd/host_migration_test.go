@@ -205,6 +205,7 @@ func startHostMigrationSession(t *testing.T, daemonSocket string) string {
 // TestHostMigrationServeNamesPreMigrationRows runs orreryd in-process with --host over a store holding rows from before
 // the host column, and reads every session's host once it has shut down: each reads the name the seam gives.
 func TestHostMigrationServeNamesPreMigrationRows(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "")
 	path, err := store.Path(getenv)
 	if err != nil {
@@ -231,6 +232,7 @@ func TestHostMigrationServeNamesPreMigrationRows(t *testing.T) {
 // with no host named, and reads the host of every row: the pre-migration rows and the new one all read the name --host
 // gives.
 func TestHostMigrationHeadlessStartCarriesHostName(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "")
 	path, err := store.Path(getenv)
 	if err != nil {
@@ -259,6 +261,7 @@ func TestHostMigrationHeadlessStartCarriesHostName(t *testing.T) {
 // TestHostMigrationHostsFileNameIsTheOrreryName runs a --sessions orreryd whose hosts file sets the top-level name, and
 // reads the host of every row: each reads that name, not the --host name.
 func TestHostMigrationHostsFileNameIsTheOrreryName(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "name = \""+hostMigrationFileName+"\"\n")
 	path, err := store.Path(getenv)
 	if err != nil {
@@ -289,6 +292,7 @@ func TestHostMigrationHostsFileNameIsTheOrreryName(t *testing.T) {
 // TestHostMigrationHostsFileErrorFailsStartup runs orreryd with a hosts file that breaks a rule of hosts.Load. The run
 // exits with a failure that reports the file, and before the store is named: the pre-migration rows still have the
 // empty host.
+// It stays serial: run unsets the process's notify socket variable with os.Unsetenv.
 func TestHostMigrationHostsFileErrorFailsStartup(t *testing.T) {
 	getenv, root := hostMigrationEnv(t, "name = \"Desktop\"\n")
 	path, err := store.Path(getenv)
