@@ -31,7 +31,7 @@ The prompt gives the contract under test whole, as Orrery stores it at its newes
 
 If a section is missing or too vague to evaluate, return `BLOCKED` and name it. Never fill a gap by inventing a requirement, fact, or decision.
 
-After the contract under test, the prompt gives each other contract and draft of the design in brief: its id, title, state and the first sentence of its intent. Then it gives the order edges that name the contract. Read a sibling whole with `orrery contract get <id> --newest` when the contract depends on it: an edge that names it, or an interface or behaviour the contract uses.
+After the contract under test, the prompt gives each other contract and draft of the design in brief: its id, title, state and the first sentence of its intent. Then it gives the order edges that name the contract. Read a sibling whole with `orrery contract get <id> --newest` when the contract depends on it: an edge that names it, or an interface or behavior the contract uses.
 
 ## Discovery
 

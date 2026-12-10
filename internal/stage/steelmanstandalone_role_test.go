@@ -13,7 +13,7 @@ func TestSteelmanStandaloneRoleTextAllowsSiblingRead(t *testing.T) {
 	for _, phrase := range []string{
 		"running `orrery contract get <id> --newest` from your shell, to read a sibling whole",
 		"Read a sibling whole with `orrery contract get <id> --newest` when the contract depends on it: " +
-			"an edge that names it, or an interface or behaviour the contract uses.",
+			"an edge that names it, or an interface or behavior the contract uses.",
 		"- `READY`: the contract is internally coherent and implementation-ready within its stated boundary.",
 		"- `REVISE`: concrete contract changes are required, but no choice from the person is needed.",
 		"- `NEEDS_DECISION`: at least one named choice requires the person's decision " +
