@@ -245,10 +245,14 @@ func (m *Manager) fileRole(agent string) (roles.Role, error) {
 		value, _ := environValue(m.environ, name)
 		return value
 	}, agent)
-	if err != nil && !errors.Is(err, roles.ErrNoRole) {
-		return roles.Role{}, fmt.Errorf("%w: %w", roles.ErrNoRole, err)
+	switch {
+	case err == nil:
+		return role, nil
+	case errors.Is(err, roles.ErrNoRole):
+		return roles.Role{}, fmt.Errorf("role %s: %w", agent, err)
+	default:
+		return roles.Role{}, fmt.Errorf("role %s: %w: %w", agent, roles.ErrNoRole, err)
 	}
-	return role, err
 }
 
 // inlineAgents returns the agent definitions of agents, the JSON object a step's Agents holds, keyed by agent name. Empty
