@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 
 import { createClient } from "@connectrpc/connect";
-import { render } from "preact";
-import { act } from "preact/test-utils";
 
 import { catalogStories } from "../../catalog/catalog";
 import { storyModules } from "../../catalog/registry.gen";
-import { type Story, storyName } from "../../catalog/story";
+import { storyName } from "../../catalog/story";
 import { blueprintRecordOf } from "../../fixtures/magnum";
 import { createFixtureTransport } from "../../fixtures/transport";
 import { Blueprints } from "../../gen/orrery/v1/blueprints_pb";
-import { mockTimers } from "../../testclock";
-import { installTestDom, removeTestDom, teardownOnce } from "../../testdom";
-import { turn, until } from "../../testwait";
 
 // designs are the seven designs with blueprints. Each one's record is the fixtures' answer to Blueprints.Get for it.
 const designs = ["accounts-round9", "hosts-push", "host-capacity", "cf-planet", "cf-flight", "cf-moons", "sc-link"];
@@ -80,17 +75,9 @@ for (const [file, exports] of Object.entries(storyModules)) {
   }
 }
 
-// catalog is the story the catalog holds under each name. catalogStories throws when the registry is malformed.
+// catalog holds the name of each story the catalog lists, the list the catalog's StoryRenders test renders and settles one by one.
+// catalogStories throws when the registry is malformed.
 const catalog = new Map(catalogStories(storyModules).map((entry) => [entry.name, entry.story] as const));
-
-// storyOf is the story the catalog holds under name, and it throws naming the name when the catalog holds none.
-function storyOf(name: string): Story {
-  const story = catalog.get(name);
-  if (story === undefined) {
-    throw new Error(`the catalog holds no story ${name}`);
-  }
-  return story;
-}
 
 // underMagnum says whether the catalog holds the story under name in a module under web/src/magnum.
 function underMagnum(name: string): boolean {
@@ -105,79 +92,15 @@ function sheetNamesOf(design: string): string[] {
   return record.sheets.flatMap((sheet) => states.map((state) => `${design}/${sheet.id}-${state}`));
 }
 
-// settleTurns is how many turns in a row the root's innerHTML must hold still before a story counts as settled, as the catalog's
-// stories test counts them.
-const settleTurns = 5;
-
-// wideWidth is the window width the stories draw at, as the catalog's stories test sets it.
-const wideWidth = 1280;
-
-// settled returns a check that holds once the root has drawn and its innerHTML has been unchanged for settleTurns checks in a row.
-// until calls the check once per turn, so each call counts one turn.
-function settled(root: HTMLElement): () => boolean {
-  let last: string | null = null;
-  let still = 0;
-  return () => {
-    const html = root.innerHTML;
-    still = html === last ? still + 1 : 0;
-    last = html;
-    return root.querySelector("*") !== null && still >= settleTurns;
-  };
-}
-
-// problemOf names what keeps the story drawn into root from working, or returns null when it draws and reports nothing. errors holds
-// the arguments of each console.error call.
-function problemOf(root: HTMLElement, errors: readonly (readonly unknown[])[]): string | null {
-  if (root.querySelector("*") === null) {
-    return "the story drew no element";
-  }
-  const failure = root.querySelector("[data-story-failure]");
-  if (failure !== null) {
-    return `the story drew a failure: ${failure.textContent ?? ""}`;
-  }
-  if (errors.length > 0) {
-    return `console.error was called: ${errors.map((args) => args.map(String).join(" ")).join("; ")}`;
-  }
-  return null;
-}
-
-// mountSettled mounts story in a fresh DOM at the wide width, with console.error recorded, waits until it has drawn and settled, and
-// fails the test, naming the story, when it draws a problem. The DOM is removed when the test ends or as soon as its signal aborts.
-// The test must call mockTimers first.
-async function mountSettled(t: TestContext, name: string, story: Story): Promise<void> {
-  const errors: unknown[][] = [];
-  t.mock.method(console, "error", (...args: unknown[]) => {
-    errors.push(args);
-  });
-  const window = installTestDom();
-  window.innerWidth = wideWidth;
-  const root = document.createElement("div");
-  document.body.append(root);
-  const teardown = teardownOnce(t.signal, async () => {
-    await act(() => {
-      render(null, root);
-    });
-    root.remove();
-    await removeTestDom(window);
-  });
-  try {
-    await act(() => {
-      render(story(), root);
-    });
-    await until(t.signal, settled(root), `${name}'s drawing`, { step: () => act(turn) });
-    assert.equal(problemOf(root, errors), null, `${name} draws a problem`);
-  } finally {
-    await teardown();
-  }
-}
-
-test("MagnumSheetStories: the registry holds under web/src/magnum a story for each sheet of the seven designs at its start, at each capture of its series and at its goal", () => {
-  const missing = designs.flatMap(sheetNamesOf).filter((name) => !underMagnum(name));
+test("MagnumSheetStories: the registry holds under web/src/magnum, among the stories the catalog's StoryRenders test renders and settles, a story for each sheet of the seven designs at its start, at each capture of its series and at its goal", () => {
+  const missing = designs.flatMap(sheetNamesOf).filter((name) => !catalog.has(name) || !underMagnum(name));
   assert.deepEqual(missing, []);
 });
 
-test("MagnumSheetStories: the registry holds under web/src/magnum a story for each scene and frame the requirements cite", () => {
-  const missing = frames.filter(({ story }) => !underMagnum(story)).map(({ cite, story }) => `${cite}: ${story}`);
+test("MagnumSheetStories: the registry holds under web/src/magnum, among the stories the catalog's StoryRenders test renders and settles, a story for each scene and frame the requirements cite", () => {
+  const missing = frames
+    .filter(({ story }) => !catalog.has(story) || !underMagnum(story))
+    .map(({ cite, story }) => `${cite}: ${story}`);
   assert.deepEqual(missing, []);
 });
 
@@ -188,13 +111,3 @@ test("MagnumSheetStories: each design's record is the one the fixture transport 
     assert.deepEqual(answer.record, blueprintRecordOf(design), `${design}: the fixture transport answers another record`);
   }
 });
-
-// rendered is each story the file checks draws and settles: each sheet story of the seven designs, and each scene and frame named.
-const rendered = [...new Set([...designs.flatMap(sheetNamesOf), ...frames.map((frame) => frame.story)])];
-
-for (const name of rendered) {
-  test(`MagnumSheetStories: ${name} renders and settles`, (t) => {
-    mockTimers(t, ["setTimeout"]);
-    return mountSettled(t, name, storyOf(name));
-  });
-}
