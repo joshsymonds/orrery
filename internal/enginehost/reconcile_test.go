@@ -227,6 +227,10 @@ func (f failingStore) HolderPromptsUnanswered(context.Context, string) (int, err
 	return 0, f.err
 }
 
+func (f failingStore) OwedPrompts(context.Context, string) ([]store.OwedPrompt, error) {
+	return nil, f.err
+}
+
 func (f failingStore) RenameSession(context.Context, string, string) error {
 	return f.err
 }

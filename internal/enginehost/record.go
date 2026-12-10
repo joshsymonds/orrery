@@ -231,13 +231,14 @@ func (r *recorder) ops(event session.Event) []store.EngineOp {
 }
 
 // exitedOps returns the store ops that record an exit with changes: the session's unfinished text is removed, each
-// task it still ran is recorded stopped, each prompt it had not started is discarded, and the row is untracked, since
-// the exit ended its holder (see store.EngineUntrack). Changes that set no field write no state change, as a quiet loss
-// gives them (see lossClass).
+// task it still ran is recorded stopped, the prompts it had not started are discarded, and the row is untracked, since
+// the exit ended its holder (see store.EngineUntrack). The discard is store.EngineUnstartedDiscard for every exit, so an
+// owner message the process had not started stays owed to the process that next launches the session. Changes that set no
+// field write no state change, as a quiet loss gives them (see lossClass).
 func (r *recorder) exitedOps(changes store.EngineChanges) []store.EngineOp {
 	clear(r.texts)
 	ops := r.stoppedTasks()
-	ops = append(ops, store.EngineTextClear{ID: r.id}, store.EnginePromptsDiscard{ID: r.id})
+	ops = append(ops, store.EngineTextClear{ID: r.id}, store.EngineUnstartedDiscard{ID: r.id})
 	if changes != (store.EngineChanges{}) {
 		ops = append(ops, store.EngineSet{ID: r.id, Changes: changes})
 	}

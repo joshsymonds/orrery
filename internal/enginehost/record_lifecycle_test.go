@@ -41,15 +41,15 @@ func TestQueueLifecycleOpsRecordEachStateUnderItsWriteID(t *testing.T) {
 	}
 }
 
-// TestQueueLifecycleExitDiscardsThePromptsClaudeDidNotStart checks that a clean exit's ops discard the prompts claude
-// had not started, with EnginePromptsDiscard ahead of the exit's state set, and untrack the row, since the exit ended its
-// holder.
-func TestQueueLifecycleExitDiscardsThePromptsClaudeDidNotStart(t *testing.T) {
+// TestQueueLifecycleExitWritesTheUnstartedDiscard checks that a clean exit's ops discard the prompts claude had not started
+// with EngineUnstartedDiscard, which leaves the owner messages owed, ahead of the exit's state set, and untrack the row,
+// since the exit ended its holder.
+func TestQueueLifecycleExitWritesTheUnstartedDiscard(t *testing.T) {
 	t.Parallel()
 	r := newRecorder(recorderID)
 	want := []store.EngineOp{
 		store.EngineTextClear{ID: recorderID},
-		store.EnginePromptsDiscard{ID: recorderID},
+		store.EngineUnstartedDiscard{ID: recorderID},
 		store.EngineSet{ID: recorderID, Changes: store.EngineChanges{State: new(stateStopped)}},
 		store.EngineUntrack{ID: recorderID},
 	}
