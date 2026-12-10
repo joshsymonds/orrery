@@ -517,8 +517,8 @@ func unitOf(task store.EpicTask) string {
 // OrchestratorCheck returns the return check of an orchestrator step deciding a request or a failed try of task, with
 // peers the epic's tasks when the step started: the shape of the return, then, for a rerun or a grant, the state it
 // names. A value that does not decode is refused with its decode error.
-func OrchestratorCheck(task store.EpicTask, peers []Peer) func(json.RawMessage) []string {
-	return func(value json.RawMessage) []string {
+func OrchestratorCheck(task store.EpicTask, peers []Peer) func(context.Context, json.RawMessage) []string {
+	return func(_ context.Context, value json.RawMessage) []string {
 		ret, err := decodeOrchestratorReturn(value)
 		if err != nil {
 			return []string{err.Error()}

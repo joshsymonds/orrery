@@ -145,7 +145,7 @@ func TestResolverGateNamesEpicGateThatFailsDefine(t *testing.T) {
 func TestResolverJudgeResolvesBuiltInAgent(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
-	if err := NewResolver(environ, "", nil).Judge(epic, "general-purpose"); err != nil {
+	if err := NewResolver(environ, "", nil).Judge(t.Context(), epic, "general-purpose"); err != nil {
 		t.Fatalf("Judge(general-purpose) = %v, want nil", err)
 	}
 }
@@ -154,7 +154,7 @@ func TestResolverJudgeResolvesProjectAgent(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
 	writeScratchFile(t, filepath.Join(epic.Repository, ".claude", "agents", "reviewer.md"), agentDefinition("reviewer"))
-	if err := NewResolver(environ, "", nil).Judge(epic, "reviewer"); err != nil {
+	if err := NewResolver(environ, "", nil).Judge(t.Context(), epic, "reviewer"); err != nil {
 		t.Fatalf("Judge(reviewer) = %v, want nil", err)
 	}
 }
@@ -162,7 +162,7 @@ func TestResolverJudgeResolvesProjectAgent(t *testing.T) {
 func TestResolverJudgeUnknownWrapsErrUnresolved(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
-	err := NewResolver(environ, "", nil).Judge(epic, "nobody")
+	err := NewResolver(environ, "", nil).Judge(t.Context(), epic, "nobody")
 	if !errors.Is(err, agents.ErrUnresolved) {
 		t.Fatalf("Judge(nobody) = %v, want an error wrapping agents.ErrUnresolved", err)
 	}
@@ -176,7 +176,7 @@ func TestResolverJudgeReadsAgentsThroughEpicHost(t *testing.T) {
 	writeScratchFile(t, agentFile, agentDefinition("reviewer"))
 	recorder := hostexectest.NewRecorder(hostexec.NewLocal())
 	hosts := hostexec.Map{"remote": recorder}
-	if err := NewResolver(environ, "", hosts).Judge(epic, "reviewer"); err != nil {
+	if err := NewResolver(environ, "", hosts).Judge(t.Context(), epic, "reviewer"); err != nil {
 		t.Fatalf("Judge(reviewer) = %v, want nil", err)
 	}
 	for _, call := range recorder.Calls() {
@@ -191,7 +191,7 @@ func TestResolverJudgeUnknownHostWrapsErrUnknownHost(t *testing.T) {
 	t.Parallel()
 	epic, environ := scratchEpic(t)
 	epic.Host = "missing"
-	err := NewResolver(environ, "", hostexec.Map{}).Judge(epic, "general-purpose")
+	err := NewResolver(environ, "", hostexec.Map{}).Judge(t.Context(), epic, "general-purpose")
 	if !errors.Is(err, hostexec.ErrUnknownHost) {
 		t.Fatalf("Judge(general-purpose) = %v, want an error wrapping hostexec.ErrUnknownHost", err)
 	}

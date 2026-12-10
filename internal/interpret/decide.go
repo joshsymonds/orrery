@@ -697,12 +697,16 @@ func (p pass) work(def workflow.Node, run store.NodeRun, act kinds.Action) Actio
 	return out
 }
 
-// loop decides a running loop by its current round. The round's body walks first, and the round ends once every node
-// of the body has ended. The loop then ends when its until node ended with the until outcome. A loop that names no max
-// moves to the next round while the round's plan planned a task, and otherwise ends with no outcome. A loop with a max
-// moves to the next round while rounds remain, and otherwise ends when spent is continue and parks when it is park.
+// loop decides a running loop by its current round. A correction round with nothing to correct ends the loop before its
+// plan starts (idleCorrection). Otherwise the round's body walks first, and the round ends once every node of the body
+// has ended. The loop then ends when its until node ended with the until outcome. A loop that names no max moves to the
+// next round while the round's plan planned a task, and otherwise ends with no outcome. A loop with a max moves to the
+// next round while rounds remain, and otherwise ends when spent is continue and parks when it is park.
 func (p pass) loop(def workflow.Node, run store.NodeRun) []Action {
 	body := scope{prefix: fmt.Sprintf("%s@%d/", run.Path, run.LoopRound), round: run.LoopRound, where: loopBody}
+	if p.idleCorrection(def, run, body) {
+		return []Action{{Kind: ActEnd, Ends: p.endsUnder(run.Path, "", "")}}
+	}
 	acts, done := p.walk(def.Body, body)
 	if !done {
 		return acts
@@ -726,6 +730,18 @@ func (p pass) loop(def workflow.Node, run store.NodeRun) []Action {
 	}
 	reason := fmt.Sprintf("loop %s spent its %d rounds without %s.%s", def.ID, rounds, until.Node, until.Name)
 	return []Action{{Kind: ActPark, Path: run.Path, Round: run.LoopRound, Reason: reason}}
+}
+
+// idleCorrection reports whether the round of the loop run def at body is a correction round with nothing to correct,
+// whose plan has not started. The epic is correcting, the body's walk stops at an unstarted plan node, and the review
+// leaves the round no work (kinds.RoundHasWork). Such a round ends the loop, so no plan runs and no planner turn is
+// woken. A round with work, and a round whose plan already started, are decided as they were.
+func (p pass) idleCorrection(def workflow.Node, run store.NodeRun, body scope) bool {
+	if p.rows.Epic.Phase != ledgerPhase {
+		return false
+	}
+	node, _, stop := p.frontier(def.Body, body)
+	return stop == haltUnstarted && node.Kind == kindPlan && !kinds.RoundHasWork(p.rows.Review, run.LoopRound)
 }
 
 // planned reports whether a plan node of a loop body planned a task in the round at prefix: its run holds a task of its

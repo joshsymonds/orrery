@@ -1,0 +1,1656 @@
+{
+  "design": "sc-link",
+  "sheets": [
+    {
+      "id": "paths",
+      "kind": "scenario",
+      "family": "SHEET_FAMILY_SCENARIO",
+      "name": "Every way a stranger takes a player’s saves",
+      "sideEffect": false,
+      "captured": true,
+      "width": 900,
+      "height": 316,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "as first drawn, with 5 paths",
+          "artifactHash": "e628a0edf8f8dcac8a5db142ef8bf0119f1d87f8e7489658f6fede0e08de3623",
+          "firstPictureHash": "cfa48473542e164a3f93c642a19ddb20910db81a8f1afdfc06546bee1e8968aa",
+          "finalPictureHash": "cfa48473542e164a3f93c642a19ddb20910db81a8f1afdfc06546bee1e8968aa",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "p.guess",
+              "path": {
+                "points": [
+                  {
+                    "x": 258,
+                    "y": 63
+                  },
+                  {
+                    "x": 330,
+                    "y": 78
+                  }
+                ],
+                "barrier": {
+                  "x": 294,
+                  "y": 70.5
+                },
+                "barrierAngle": 12,
+                "from": "a1",
+                "open": "no limit on tries today",
+                "probe": "2,000 link calls from one login in a minute, expecting 429 after 5"
+              }
+            },
+            {
+              "key": "p.old",
+              "path": {
+                "points": [
+                  {
+                    "x": 258,
+                    "y": 129
+                  },
+                  {
+                    "x": 330,
+                    "y": 100
+                  }
+                ],
+                "barrier": {
+                  "x": 294,
+                  "y": 114.5
+                },
+                "barrierAngle": -22,
+                "from": "a2",
+                "open": "still links today",
+                "probe": "a code 6 minutes old, expecting 404"
+              }
+            },
+            {
+              "key": "p.token",
+              "path": {
+                "points": [
+                  {
+                    "x": 258,
+                    "y": 195
+                  },
+                  {
+                    "x": 330,
+                    "y": 112
+                  }
+                ],
+                "barrier": {
+                  "x": 0,
+                  "y": 0
+                },
+                "barrierAngle": 0,
+                "from": "a3",
+                "open": "",
+                "probe": ""
+              }
+            },
+            {
+              "key": "p.silent",
+              "path": {
+                "points": [
+                  {
+                    "x": 480,
+                    "y": 90
+                  },
+                  {
+                    "x": 664,
+                    "y": 89
+                  }
+                ],
+                "barrier": {
+                  "x": 572,
+                  "y": 89.5
+                },
+                "barrierAngle": 0,
+                "from": "dev",
+                "open": "linked without a word today",
+                "probe": "link a waiting daemon, expecting it to ask first"
+              }
+            },
+            {
+              "key": "p.orph",
+              "path": {
+                "points": [
+                  {
+                    "x": 405,
+                    "y": 118
+                  },
+                  {
+                    "x": 405,
+                    "y": 216
+                  }
+                ],
+                "barrier": {
+                  "x": 405,
+                  "y": 167
+                },
+                "barrierAngle": 90,
+                "from": "orph",
+                "open": "handed over with the link today",
+                "probe": "link a source that pushed 3 saves, expecting none to move before the yes"
+              }
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "sentence": "Added a sixth path: a code read off a stream links nothing until the machine says yes.",
+          "artifactHash": "98216726455829661826c0616064052483512de3711add0ac5861a1aa38f6514",
+          "firstPictureHash": "d66537d1e4854047d74488c43c9ecb9fffc29f390cddf95f7a8ceb113209ff2f",
+          "finalPictureHash": "d66537d1e4854047d74488c43c9ecb9fffc29f390cddf95f7a8ceb113209ff2f",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "p.guess",
+              "path": {
+                "points": [
+                  {
+                    "x": 258,
+                    "y": 63
+                  },
+                  {
+                    "x": 330,
+                    "y": 78
+                  }
+                ],
+                "barrier": {
+                  "x": 294,
+                  "y": 70.5
+                },
+                "barrierAngle": 12,
+                "from": "a1",
+                "open": "no limit on tries today",
+                "probe": "2,000 link calls from one login in a minute, expecting 429 after 5"
+              }
+            },
+            {
+              "key": "p.old",
+              "path": {
+                "points": [
+                  {
+                    "x": 258,
+                    "y": 129
+                  },
+                  {
+                    "x": 330,
+                    "y": 100
+                  }
+                ],
+                "barrier": {
+                  "x": 294,
+                  "y": 114.5
+                },
+                "barrierAngle": -22,
+                "from": "a2",
+                "open": "still links today",
+                "probe": "a code 6 minutes old, expecting 404"
+              }
+            },
+            {
+              "key": "p.token",
+              "path": {
+                "points": [
+                  {
+                    "x": 258,
+                    "y": 195
+                  },
+                  {
+                    "x": 330,
+                    "y": 112
+                  }
+                ],
+                "barrier": {
+                  "x": 0,
+                  "y": 0
+                },
+                "barrierAngle": 0,
+                "from": "a3",
+                "open": "",
+                "probe": ""
+              }
+            },
+            {
+              "key": "p.stream",
+              "path": {
+                "points": [
+                  {
+                    "x": 258,
+                    "y": 261
+                  },
+                  {
+                    "x": 344,
+                    "y": 118
+                  }
+                ],
+                "barrier": {
+                  "x": 301,
+                  "y": 189.5
+                },
+                "barrierAngle": -59,
+                "from": "a4",
+                "open": "links with no one at the machine",
+                "probe": "the right code and no yes on the machine, expecting 202 pending"
+              }
+            },
+            {
+              "key": "p.silent",
+              "path": {
+                "points": [
+                  {
+                    "x": 480,
+                    "y": 90
+                  },
+                  {
+                    "x": 664,
+                    "y": 89
+                  }
+                ],
+                "barrier": {
+                  "x": 572,
+                  "y": 89.5
+                },
+                "barrierAngle": 0,
+                "from": "dev",
+                "open": "linked without a word today",
+                "probe": "link a waiting daemon, expecting it to ask first"
+              }
+            },
+            {
+              "key": "p.orph",
+              "path": {
+                "points": [
+                  {
+                    "x": 405,
+                    "y": 118
+                  },
+                  {
+                    "x": 405,
+                    "y": 216
+                  }
+                ],
+                "barrier": {
+                  "x": 405,
+                  "y": 167
+                },
+                "barrierAngle": 90,
+                "from": "orph",
+                "open": "handed over with the link today",
+                "probe": "link a source that pushed 3 saves, expecting none to move before the yes"
+              }
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "p.guess",
+          "path": {
+            "points": [
+              {
+                "x": 258,
+                "y": 63
+              },
+              {
+                "x": 330,
+                "y": 78
+              }
+            ],
+            "barrier": {
+              "x": 294,
+              "y": 70.5
+            },
+            "barrierAngle": 12,
+            "from": "a1",
+            "open": "no limit on tries today",
+            "probe": "2,000 link calls from one login in a minute, expecting 429 after 5"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "p.old",
+          "path": {
+            "points": [
+              {
+                "x": 258,
+                "y": 129
+              },
+              {
+                "x": 330,
+                "y": 100
+              }
+            ],
+            "barrier": {
+              "x": 294,
+              "y": 114.5
+            },
+            "barrierAngle": -22,
+            "from": "a2",
+            "open": "still links today",
+            "probe": "a code 6 minutes old, expecting 404"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "p.token",
+          "path": {
+            "points": [
+              {
+                "x": 258,
+                "y": 195
+              },
+              {
+                "x": 330,
+                "y": 112
+              }
+            ],
+            "barrier": {
+              "x": 0,
+              "y": 0
+            },
+            "barrierAngle": 0,
+            "from": "a3",
+            "open": "",
+            "probe": ""
+          },
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": true,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "p.silent",
+          "path": {
+            "points": [
+              {
+                "x": 480,
+                "y": 90
+              },
+              {
+                "x": 664,
+                "y": 89
+              }
+            ],
+            "barrier": {
+              "x": 572,
+              "y": 89.5
+            },
+            "barrierAngle": 0,
+            "from": "dev",
+            "open": "linked without a word today",
+            "probe": "link a waiting daemon, expecting it to ask first"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "p.orph",
+          "path": {
+            "points": [
+              {
+                "x": 405,
+                "y": 118
+              },
+              {
+                "x": 405,
+                "y": 216
+              }
+            ],
+            "barrier": {
+              "x": 405,
+              "y": 167
+            },
+            "barrierAngle": 90,
+            "from": "orph",
+            "open": "handed over with the link today",
+            "probe": "link a source that pushed 3 saves, expecting none to move before the yes"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-orphans"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "p.stream",
+          "path": {
+            "points": [
+              {
+                "x": 258,
+                "y": 261
+              },
+              {
+                "x": 344,
+                "y": 118
+              }
+            ],
+            "barrier": {
+              "x": 301,
+              "y": 189.5
+            },
+            "barrierAngle": -59,
+            "from": "a4",
+            "open": "links with no one at the machine",
+            "probe": "the right code and no yes on the machine, expecting 202 pending"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "scenario": {
+        "zones": [
+          {
+            "x": 20,
+            "y": 12,
+            "width": 250,
+            "height": 292,
+            "name": "Anyone signed in"
+          },
+          {
+            "x": 296,
+            "y": 12,
+            "width": 330,
+            "height": 292,
+            "name": "Savecraft’s worker"
+          },
+          {
+            "x": 652,
+            "y": 12,
+            "width": 228,
+            "height": 292,
+            "name": "The player’s machine"
+          }
+        ],
+        "nodes": [
+          {
+            "key": "a1",
+            "x": 32,
+            "y": 34,
+            "width": 226,
+            "height": 58,
+            "label": "2,000 guessed codes a minute",
+            "firstRevision": 1
+          },
+          {
+            "key": "a2",
+            "x": 32,
+            "y": 100,
+            "width": 226,
+            "height": 58,
+            "label": "A code 19 minutes old",
+            "firstRevision": 1
+          },
+          {
+            "key": "a3",
+            "x": 32,
+            "y": 166,
+            "width": 226,
+            "height": 58,
+            "label": "A stolen source token",
+            "firstRevision": 1
+          },
+          {
+            "key": "a4",
+            "x": 32,
+            "y": 232,
+            "width": 226,
+            "height": 58,
+            "label": "A code read off a stream",
+            "firstRevision": 2
+          },
+          {
+            "key": "link",
+            "x": 330,
+            "y": 62,
+            "width": 150,
+            "height": 56,
+            "label": "the link call",
+            "firstRevision": 1
+          },
+          {
+            "key": "orph",
+            "x": 330,
+            "y": 216,
+            "width": 262,
+            "height": 58,
+            "label": "Saves pushed before linking",
+            "firstRevision": 1
+          },
+          {
+            "key": "dev",
+            "x": 664,
+            "y": 60,
+            "width": 204,
+            "height": 58,
+            "label": "The daemon, waiting",
+            "firstRevision": 1
+          }
+        ]
+      },
+      "captureRef": {
+        "artifactKind": "scenario",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "link",
+      "kind": "seq",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "Who calls whom, to link a machine",
+      "sideEffect": false,
+      "captured": true,
+      "width": 900,
+      "height": 372,
+      "lanes": [
+        "The browser",
+        "The worker",
+        "The store",
+        "The daemon"
+      ],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "Who calls whom, to link a machine",
+          "artifactHash": "4e99a91f8245d63818556d53157ef2a2b7d75e34c8c2c96a2b97ea2b7b937d7f",
+          "firstPictureHash": "78e74ab371fb080c58710fcaeea84d03bc1383be5743b386c0f728c946e936cd",
+          "finalPictureHash": "78e74ab371fb080c58710fcaeea84d03bc1383be5743b386c0f728c946e936cd",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "reg",
+              "text": "register: I’m new here",
+              "fromLane": 3,
+              "toLane": 1
+            },
+            {
+              "key": "code",
+              "text": "your code is 482 913, good for 20 minutes",
+              "fromLane": 1,
+              "toLane": 3
+            },
+            {
+              "key": "code5",
+              "text": "your code is 482 913, good for 5 minutes",
+              "fromLane": 1,
+              "toLane": 3
+            },
+            {
+              "key": "post",
+              "text": "link this code to me",
+              "fromLane": 0,
+              "toLane": 1
+            },
+            {
+              "key": "count",
+              "text": "count the try; after 5 the code is dead",
+              "fromLane": 1,
+              "toLane": 2
+            },
+            {
+              "key": "set",
+              "text": "make them the owner, at once",
+              "fromLane": 1,
+              "toLane": 2
+            },
+            {
+              "key": "ask",
+              "text": "“josh” wants to link this machine. Yes?",
+              "fromLane": 1,
+              "toLane": 3
+            },
+            {
+              "key": "yes",
+              "text": "yes",
+              "fromLane": 3,
+              "toLane": 1
+            },
+            {
+              "key": "set2",
+              "text": "make them the owner, after the yes",
+              "fromLane": 1,
+              "toLane": 2
+            },
+            {
+              "key": "adopt",
+              "text": "hand over its earlier saves, after the yes",
+              "fromLane": 1,
+              "toLane": 2
+            },
+            {
+              "key": "mail",
+              "text": "",
+              "fromLane": 1,
+              "toLane": 0
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "reg",
+          "text": "register: I’m new here",
+          "fromLane": 3,
+          "toLane": 1,
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "code",
+          "text": "your code is 482 913, good for 20 minutes",
+          "fromLane": 1,
+          "toLane": 3,
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": "becomes 5 minutes"
+        },
+        {
+          "key": "code5",
+          "text": "your code is 482 913, good for 5 minutes",
+          "fromLane": 1,
+          "toLane": 3,
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "post",
+          "text": "link this code to me",
+          "fromLane": 0,
+          "toLane": 1,
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "count",
+          "text": "count the try; after 5 the code is dead",
+          "fromLane": 1,
+          "toLane": 2,
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "set",
+          "text": "make them the owner, at once",
+          "fromLane": 1,
+          "toLane": 2,
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": "goes"
+        },
+        {
+          "key": "ask",
+          "text": "“josh” wants to link this machine. Yes?",
+          "fromLane": 1,
+          "toLane": 3,
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "yes",
+          "text": "yes",
+          "fromLane": 3,
+          "toLane": 1,
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "set2",
+          "text": "make them the owner, after the yes",
+          "fromLane": 1,
+          "toLane": 2,
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "adopt",
+          "text": "hand over its earlier saves, after the yes",
+          "fromLane": 1,
+          "toLane": 2,
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-orphans"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "mail",
+          "text": "",
+          "fromLane": 1,
+          "toLane": 0,
+          "disposition": "REGION_DISPOSITION_WONT_BUILD",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "a confirmation by email",
+          "check": "checked: not seen in the captured runs",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "seq",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "answer",
+      "kind": "api",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "What the link call answers",
+      "sideEffect": true,
+      "captured": true,
+      "width": 640,
+      "height": 232,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "What the link call answers",
+          "artifactHash": "1560201e6bc95251294db86357bdc1934d72830ee740f0ec138c1010472a08b5",
+          "firstPictureHash": "3f4bc1a4d30635b412521315d7374dec8a66f3c67dc4a27bc5bcf45a11534ae1",
+          "finalPictureHash": "3f4bc1a4d30635b412521315d7374dec8a66f3c67dc4a27bc5bcf45a11534ae1",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "req",
+              "text": "POST /api/v1/source/link { \"code\": \"482913\" }"
+            },
+            {
+              "key": "ok",
+              "text": "200 { \"source_uuid\": \"…\" }"
+            },
+            {
+              "key": "pending",
+              "text": "202 { \"pending\": \"waiting for the machine\" }"
+            },
+            {
+              "key": "404",
+              "text": "404 { \"error\": \"Invalid or expired code\" }"
+            },
+            {
+              "key": "429",
+              "text": "429 { \"error\": \"Too many tries\" }"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "req",
+          "text": "POST /api/v1/source/link { \"code\": \"482913\" }",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "ok",
+          "text": "200 { \"source_uuid\": \"…\" }",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": "goes"
+        },
+        {
+          "key": "pending",
+          "text": "202 { \"pending\": \"waiting for the machine\" }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "404",
+          "text": "404 { \"error\": \"Invalid or expired code\" }",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "429",
+          "text": "429 { \"error\": \"Too many tries\" }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "api",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "store",
+      "kind": "schema",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "What the store keeps for a link",
+      "sideEffect": true,
+      "captured": true,
+      "width": 640,
+      "height": 204,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "What the store keeps for a link",
+          "artifactHash": "1907be892a28197102a908e94fbe317b22ffa0602070ccf12d87e82203c12d00",
+          "firstPictureHash": "5f14c7965e9f2fdb45082a82b31e7d33e4ae310ba9b5f9ff0cc2e6a2528905bb",
+          "finalPictureHash": "5f14c7965e9f2fdb45082a82b31e7d33e4ae310ba9b5f9ff0cc2e6a2528905bb",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "ids",
+              "text": "source_uuid, token_hash, user_uuid"
+            },
+            {
+              "key": "code",
+              "text": "link_code, link_code_expires_at"
+            },
+            {
+              "key": "tries",
+              "text": "link_tries 0 to 5"
+            },
+            {
+              "key": "pending",
+              "text": "link_pending_user the account waiting for a yes"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "ids",
+          "text": "source_uuid, token_hash, user_uuid",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "code",
+          "text": "link_code, link_code_expires_at",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "tries",
+          "text": "link_tries 0 to 5",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "pending",
+          "text": "link_pending_user the account waiting for a yes",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "schema",
+        "harnessPaths": [],
+        "argv": []
+      }
+    }
+  ],
+  "pins": [
+    {
+      "number": 1,
+      "sheet": "paths",
+      "region": "p.silent",
+      "words": "No one links a machine they aren’t sitting at",
+      "requirement": "R2",
+      "epic": "sc-link-confirm",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 2,
+      "sheet": "paths",
+      "region": "p.guess",
+      "words": "Five wrong tries end a code",
+      "requirement": "R1",
+      "epic": "sc-link-limit",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 3,
+      "sheet": "paths",
+      "region": "p.orph",
+      "words": "Saves change hands only after the yes",
+      "requirement": "R3",
+      "epic": "sc-link-orphans",
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 4,
+      "sheet": "link",
+      "region": "set",
+      "words": "The machine shows who is asking before anything changes",
+      "requirement": "R2",
+      "epic": "sc-link-confirm",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 5,
+      "sheet": "answer",
+      "region": "ok",
+      "words": "A right code alone answers pending, not linked",
+      "requirement": "R2",
+      "epic": "sc-link-confirm",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    }
+  ],
+  "captures": [
+    {
+      "id": "c1",
+      "kind": "CAPTURE_KIND_BASE",
+      "epic": "",
+      "ordinal": 1,
+      "commit": "358022ab66d40e9b67b276a90e33733712509a59",
+      "time": 1796256000
+    },
+    {
+      "id": "c2",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "sc-link-limit",
+      "ordinal": 2,
+      "commit": "5574d1f7d29207a19c0189bcf3f2d9e5fcd40cd1",
+      "time": 1796342400
+    },
+    {
+      "id": "c3",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "sc-link-limit",
+      "ordinal": 3,
+      "commit": "27351977dc47dee187a00eebaa5851a566716a92",
+      "time": 1796342400
+    },
+    {
+      "id": "c4",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "sc-link-confirm",
+      "ordinal": 4,
+      "commit": "9fdf5d8d5e39b02ccdfe72236da86081e9c95866",
+      "time": 1796428800
+    },
+    {
+      "id": "c5",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "sc-link-confirm",
+      "ordinal": 5,
+      "commit": "db66d7217dcd287ea5ac2fad11386f9b5534b62e",
+      "time": 1796428800
+    },
+    {
+      "id": "c6",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "sc-link-orphans",
+      "ordinal": 6,
+      "commit": "b2cac651b1375990eb88bc731ec980b29ec48858",
+      "time": 1796428800
+    }
+  ],
+  "diffs": [
+    {
+      "capture": "c2",
+      "sheet": "paths",
+      "changes": [
+        {
+          "region": "p.guess",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "p.old",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c2",
+      "sheet": "link",
+      "changes": [
+        {
+          "region": "code",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "code5",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "count",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c2",
+      "sheet": "answer",
+      "changes": [
+        {
+          "region": "429",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c2",
+      "sheet": "store",
+      "changes": [
+        {
+          "region": "tries",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "paths",
+      "changes": [
+        {
+          "region": "p.guess",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "p.old",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "link",
+      "changes": [
+        {
+          "region": "code",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "code5",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "count",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "answer",
+      "changes": [
+        {
+          "region": "429",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "store",
+      "changes": [
+        {
+          "region": "tries",
+          "epics": [
+            "sc-link-limit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "paths",
+      "changes": [
+        {
+          "region": "p.silent",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "p.stream",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "link",
+      "changes": [
+        {
+          "region": "set",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ask",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "yes",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "set2",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "answer",
+      "changes": [
+        {
+          "region": "ok",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "pending",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "store",
+      "changes": [
+        {
+          "region": "pending",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "paths",
+      "changes": [
+        {
+          "region": "p.silent",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "p.stream",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "link",
+      "changes": [
+        {
+          "region": "set",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "ask",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "yes",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "set2",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "answer",
+      "changes": [
+        {
+          "region": "ok",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        },
+        {
+          "region": "pending",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "store",
+      "changes": [
+        {
+          "region": "pending",
+          "epics": [
+            "sc-link-confirm"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "paths",
+      "changes": [
+        {
+          "region": "p.orph",
+          "epics": [
+            "sc-link-orphans"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "link",
+      "changes": [
+        {
+          "region": "adopt",
+          "epics": [
+            "sc-link-orphans"
+          ],
+          "merged": false
+        }
+      ]
+    }
+  ],
+  "verdicts": [
+    {
+      "pin": 2,
+      "capture": "c3",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    }
+  ],
+  "landingSentences": [
+    {
+      "epic": "sc-link-limit",
+      "sheet": "paths",
+      "will": "seal guessing, and old codes",
+      "did": "sealed guessing, and old codes"
+    },
+    {
+      "epic": "sc-link-confirm",
+      "sheet": "paths",
+      "will": "seal linking with no one at the machine",
+      "did": "sealed linking with no one at the machine"
+    },
+    {
+      "epic": "sc-link-orphans",
+      "sheet": "paths",
+      "will": "seal the hand-over of earlier saves",
+      "did": "sealed the hand-over of earlier saves"
+    },
+    {
+      "epic": "sc-link-limit",
+      "sheet": "link",
+      "will": "count tries; a code lasts 5 minutes",
+      "did": "counted tries; a code lasts 5 minutes"
+    },
+    {
+      "epic": "sc-link-confirm",
+      "sheet": "link",
+      "will": "ask the machine before linking",
+      "did": "asked the machine before linking"
+    },
+    {
+      "epic": "sc-link-orphans",
+      "sheet": "link",
+      "will": "hand saves over only after the yes",
+      "did": "handed saves over only after the yes"
+    },
+    {
+      "epic": "sc-link-limit",
+      "sheet": "answer",
+      "will": "add “too many tries”",
+      "did": "added “too many tries”"
+    },
+    {
+      "epic": "sc-link-confirm",
+      "sheet": "answer",
+      "will": "answer pending, not linked",
+      "did": "answered pending, not linked"
+    },
+    {
+      "epic": "sc-link-limit",
+      "sheet": "store",
+      "will": "add a count of tries",
+      "did": "added a count of tries"
+    },
+    {
+      "epic": "sc-link-confirm",
+      "sheet": "store",
+      "will": "add who is waiting for a yes",
+      "did": "added who is waiting for a yes"
+    }
+  ],
+  "strays": [],
+  "parts": [
+    {
+      "epic": "sc-link-limit",
+      "number": 1,
+      "title": "Link tries are counted, then refused",
+      "shortTitle": "Tries counted",
+      "interface": false
+    },
+    {
+      "epic": "sc-link-confirm",
+      "number": 2,
+      "title": "The machine confirms who links it",
+      "shortTitle": "Machine confirms",
+      "interface": false
+    },
+    {
+      "epic": "sc-link-orphans",
+      "number": 3,
+      "title": "Saves wait for the machine’s yes",
+      "shortTitle": "Saves wait",
+      "interface": false
+    }
+  ]
+}

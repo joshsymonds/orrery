@@ -225,7 +225,7 @@ func TestParkTaskParksEpicWithReasonAndAddsTell(t *testing.T) {
 		1,
 		store.TaskBuild{},
 		to,
-		store.ParkClassRefMove,
+		store.ParkClassHandedOver,
 		reason,
 		writtenAt(),
 	); err != nil {
@@ -248,9 +248,9 @@ func TestParkEpicParksWithReasonAndAddsTell(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, raw := openBuildStore(ctx, t)
-	const reason = "the branch exists"
+	const reason = "the owner's question waits"
 
-	if err := s.ParkEpic(ctx, buildEpic, store.ParkClassBranch, reason, writtenAt()); err != nil {
+	if err := s.ParkEpic(ctx, buildEpic, store.ParkClassHandedOver, reason, writtenAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 
@@ -269,7 +269,7 @@ func TestParkEpicOfUnknownEpicIsErrNoEpicAndWritesNothing(t *testing.T) {
 	s, raw := openBuildStore(ctx, t)
 	before := storedState(t, raw)
 
-	err := s.ParkEpic(ctx, "orrery-1a2b3c4/epic-missing", store.ParkClassBranch, "no such epic", writtenAt())
+	err := s.ParkEpic(ctx, "orrery-1a2b3c4/epic-missing", store.ParkClassHandedOver, "no such epic", writtenAt())
 	if !errors.Is(err, store.ErrNoEpic) {
 		t.Fatalf("ParkEpic of unknown epic err = %v, want ErrNoEpic", err)
 	}

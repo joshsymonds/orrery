@@ -120,6 +120,30 @@ message Sheet {
 
   // The sheet's regions, each with a stable key a capture can name.
   repeated Region regions = 9;
+
+  // The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+  double width = 10;
+
+  // The height of the sheet's drawing, in its units.
+  double height = 11;
+
+  // The lanes of a who-calls-whom or fault sheet, in order.
+  repeated string lanes = 12;
+
+  // The number of steps a fault sheet shows.
+  int32 columns = 13;
+
+  // What a measure measures: its scene, its machine and its runs, in a line.
+  string how = 14;
+
+  // The measure a measure sheet is drawn from.
+  SheetMeasure measure = 15;
+
+  // The scenario a scenario sheet runs.
+  SheetScenario scenario = 16;
+
+  // The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+  BlueprintGoal goal = 17;
 }
 
 // Revision is one numbered revision of a sheet: what the drafter made it say, and the pictures and checks it passed.
@@ -147,6 +171,9 @@ message Revision {
 
   // The drafter's own check of this revision, in a sentence.
   string self_check = 8;
+
+  // The regions the revision draws, as the revision draws them.
+  repeated Region regions = 9;
 
   // One note the judge made on a revision.
   message JudgeNote {
@@ -198,6 +225,219 @@ message Region {
     // The height of the place.
     double height = 4;
   }
+
+  // The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+  string goes_to = 9;
+
+  // The words a placed region shows, the page's own words.
+  string words = 10;
+
+  // Who speaks a turn in a conversation.
+  string speaker = 11;
+
+  // The lane a call starts in, for a who-calls-whom sheet.
+  int32 from_lane = 12;
+
+  // The lane a call ends in, for a who-calls-whom sheet.
+  int32 to_lane = 13;
+
+  // The lane a fault beat is in.
+  int32 lane = 14;
+
+  // The first step a fault beat is at.
+  int32 step = 15;
+
+  // The number of steps a fault beat spans.
+  int32 span = 16;
+
+  // The shape of a world's region.
+  RegionShape shape = 17;
+
+  // The path a scenario's region follows.
+  RegionPath path = 18;
+
+  // For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+  repeated int32 at = 19;
+}
+
+// SheetPoint is a point on a sheet, in the sheet's own units.
+message SheetPoint {
+  // The distance of the point from the sheet's left edge.
+  double x = 1;
+
+  // The distance of the point from the sheet's top edge.
+  double y = 2;
+}
+
+// RegionShape is the outline a world's region is drawn with, and where its label sits.
+message RegionShape {
+  // The elements that draw the region's outline, in the order they are drawn.
+  repeated Outline outlines = 1;
+
+  // Where the region's label sits.
+  SheetPoint label = 2;
+
+  // The anchor the region's label is set on.
+  string anchor = 3;
+
+  // The name the region is known by.
+  string name = 4;
+
+  // The line the region's label is set on.
+  string line = 5;
+
+  // One element of an outline: a shape drawn on the sheet.
+  message Outline {
+    // The element drawn: an ellipse, a circle or a path.
+    string element = 1;
+
+    // The element's attributes, only cx, cy, rx, ry, r and d.
+    map<string, string> attributes = 2;
+
+    // The style the element is drawn in, such as nofill, thick or leader.
+    string style = 3;
+  }
+}
+
+// RegionPath is the path a scenario's region follows, where its probe starts and what stays open along it.
+message RegionPath {
+  // The points the path runs through, in order.
+  repeated SheetPoint points = 1;
+
+  // The barrier the path stops at.
+  SheetPoint barrier = 2;
+
+  // The angle the barrier is drawn at.
+  double barrier_angle = 3;
+
+  // The node the probe starts at.
+  string from = 4;
+
+  // What stays open today.
+  string open = 5;
+
+  // The probe that checks the path. Empty when nothing probes it.
+  string probe = 6;
+}
+
+// SheetMeasure is the axis a measure sheet draws its number on, with its base, its band, its histogram and its steps.
+message SheetMeasure {
+  // The low end of the axis.
+  double low = 1;
+
+  // The high end of the axis.
+  double high = 2;
+
+  // The distance between two ticks on the axis.
+  double tick = 3;
+
+  // The width of one histogram bin, in the axis's units.
+  double bin = 4;
+
+  // The unit the axis is measured in.
+  string unit = 5;
+
+  // The number of decimals the axis's numbers are shown with.
+  int32 decimals = 6;
+
+  // Whether a smaller number is the better one.
+  bool less_is_better = 7;
+
+  // The base number the measure is compared with.
+  double base = 8;
+
+  // What the base is, in a line.
+  string base_say = 9;
+
+  // The low end of the band.
+  double band_low = 10;
+
+  // The high end of the band.
+  double band_high = 11;
+
+  // What the band is, in a line.
+  string band_say = 12;
+
+  // The histogram's bins, in order along the axis.
+  repeated Bin histogram = 13;
+
+  // The steps the measure took, one for each epic that moved it.
+  repeated Step steps = 14;
+
+  // One bin of a histogram.
+  message Bin {
+    // The value at the bin's place on the axis.
+    double value = 1;
+
+    // The number of runs in the bin.
+    int32 count = 2;
+  }
+
+  // One step the measure took: an epic's change, and the spread of the runs at it.
+  message Step {
+    // The epic that made the step, by id.
+    string epic = 1;
+
+    // The number of the epic's own captures that first shows the step, from 1.
+    int32 at = 2;
+
+    // How far the step moved the measure.
+    double delta = 3;
+
+    // The spread of the runs at the step.
+    double spread = 4;
+  }
+}
+
+// SheetScenario is the scenario a scenario sheet runs: the zones it is drawn in and the nodes it runs through.
+message SheetScenario {
+  // The zones drawn behind the nodes.
+  repeated Zone zones = 1;
+
+  // The nodes the scenario runs through.
+  repeated Node nodes = 2;
+
+  // One zone of a scenario: an area drawn behind the nodes, with its name.
+  message Zone {
+    // The distance of the zone's left edge from the sheet's left edge.
+    double x = 1;
+
+    // The distance of the zone's top edge from the sheet's top edge.
+    double y = 2;
+
+    // The width of the zone.
+    double width = 3;
+
+    // The height of the zone.
+    double height = 4;
+
+    // The zone's name.
+    string name = 5;
+  }
+
+  // One node of a scenario: a place the scenario runs through.
+  message Node {
+    // The node's key, stable across revisions.
+    string key = 1;
+
+    // The distance of the node's left edge from the sheet's left edge.
+    double x = 2;
+
+    // The distance of the node's top edge from the sheet's top edge.
+    double y = 3;
+
+    // The width of the node.
+    double width = 4;
+
+    // The height of the node.
+    double height = 5;
+
+    // The words the node shows.
+    string label = 6;
+
+    // The revision that first shows the node, from 1.
+    int32 first_revision = 7;
+  }
 }
 
 // BlueprintPin is one thing that must be true, placed on a region of a sheet and numbered on it.
@@ -222,6 +462,18 @@ message BlueprintPin {
 
   // The revision the pin moved at, or 0 when it has not moved since it was first drawn.
   int32 moved_at_revision = 7;
+
+  // Whether the pin is large, so it is seen in the way seen says.
+  bool large = 8;
+
+  // How a large pin will be seen, in a line.
+  string seen = 9;
+
+  // The revision the pin was first drawn at, from 1.
+  int32 first_revision = 10;
+
+  // Whether the pin is one an accepted offer added.
+  bool offered = 11;
 }
 
 // Capture is one capture in a design's series: the base, a batch or a landing, or a gap or recut in it.
@@ -338,6 +590,51 @@ message Stray {
   string planner_reason = 4;
 }
 
+// BlueprintPart is one epic of a design, in start order, with the names it is known by.
+message BlueprintPart {
+  // The epic, by id.
+  string epic = 1;
+
+  // The epic's place in start order, from 1.
+  int32 number = 2;
+
+  // The epic's title.
+  string title = 3;
+
+  // The name the epic is known by on the sheets.
+  string short_title = 4;
+
+  // Whether the epic is an interface epic, whose changes are a skeleton.
+  bool interface = 5;
+}
+
+// BlueprintGoal is the goal a design sets out to reach, in the owner's words, with the question the conversation asks.
+message BlueprintGoal {
+  // The goal in the owner's words.
+  string words = 1;
+
+  // The question the conversation asks.
+  string question = 2;
+
+  // The offers the conversation makes, in the order they were made.
+  repeated Offer offers = 3;
+
+  // One offer the conversation makes: a pin it adds when accepted.
+  message Offer {
+    // The offer's number, from 1.
+    int32 number = 1;
+
+    // The offer's words.
+    string words = 2;
+
+    // Where the offer lands, such as 'a pin on the conversation'.
+    string where = 3;
+
+    // The sheet that gains the pin, by id.
+    string sheet = 4;
+  }
+}
+
 // BlueprintRecord is a design's blueprints: its sheets, pins, captures, diffs, verdicts, landing sentences and strays.
 message BlueprintRecord {
   // The design, by id.
@@ -363,4 +660,7 @@ message BlueprintRecord {
 
   // The changes made outside the contract.
   repeated Stray strays = 8;
+
+  // The design's epics in start order, each with the names it is known by.
+  repeated BlueprintPart parts = 9;
 }

@@ -63,12 +63,6 @@ in
   # each worktree's packages are cached under that worktree's path, and every new worktree (a task's, an evidence
   # capture's, a node check's) compiles the whole module again, however warm the shared cache is. With it, worktrees at
   # the same source share each compiled package.
-  #
-  # The exception is the lint: scripts/lint.sh runs golangci-lint with GOFLAGS minus -trimpath. golangci-lint reads
-  # a cgo package's cgo-generated files through the shared cache, and under -trimpath those carry //line paths to the
-  # directory of whichever checkout compiled the package first. Once that checkout is removed, a lint in another one
-  # fails with "parse input file". Without -trimpath the cache keys hold the directory, so each checkout's lint reads
-  # its own files. Tests and builds keep -trimpath.
   env.GOFLAGS = "-trimpath -tags=sqlite_preupdate_hook,libsqlite3";
   env.CGO_CFLAGS = "-O2 -g -I${pkgs.sqlite.dev}/include";
   env.CGO_LDFLAGS = "-L${pkgs.sqlite.out}/lib -Wl,-rpath,${pkgs.sqlite.out}/lib";

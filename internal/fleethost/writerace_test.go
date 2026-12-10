@@ -1,32 +1,79 @@
 package fleethost_test
 
 import (
-	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"runtime"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/fleettest"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// awaitRecordsRemoved waits until the agent of host has removed the started and done files of the Work id, which it does once the
-// controller has stored the Work's Result. The agent removes them after the Report of the Result returns, which the test cannot see,
-// so the test looks at the files until they are gone, and yields between looks.
-func awaitRecordsRemoved(t *testing.T, fleet *fleettest.Fleet, host, id string) {
+// removal is a (host, id) pair: the agent of host has removed the records of the Work id.
+type removal struct {
+	host, id string
+}
+
+// removalRecorder keeps each removal that its fleet's agents tell it, and wakes a waiter whenever one is told.
+type removalRecorder struct {
+	mu   sync.Mutex
+	told []removal
+	// wake holds one token from a tell until a waiter takes it, so a waiter that checks the recorder and then waits never misses a
+	// removal told in between.
+	wake chan struct{}
+}
+
+// newRemovalRecorder returns a recorder that has been told of no removal.
+func newRemovalRecorder() *removalRecorder {
+	return &removalRecorder{wake: make(chan struct{}, 1)}
+}
+
+// tell keeps the removal of the Work id on host, and wakes a waiter without blocking.
+func (r *removalRecorder) tell(host, id string) {
+	r.mu.Lock()
+	r.told = append(r.told, removal{host: host, id: id})
+	r.mu.Unlock()
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// has reports whether the recorder has been told of want.
+func (r *removalRecorder) has(want removal) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Contains(r.told, want)
+}
+
+// snapshot returns the removals the recorder has been told of, in the order it was told them.
+func (r *removalRecorder) snapshot() []removal {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.told)
+}
+
+// startRecorded starts the fleet that opts configures, as fleettest.StartWith does, with each agent's removals told to rec.
+func startRecorded(tb testing.TB, rec *removalRecorder, opts fleettest.Options, agents ...string) *fleettest.Fleet {
+	tb.Helper()
+	opts.RecordsRemoved = rec.tell
+	return fleettest.StartWith(tb, opts, agents...)
+}
+
+// awaitRecordsRemoved waits until the agent of host has removed the records of the Work id, which it does once the controller has
+// stored the Work's Result: the agent tells rec so once the Report of the Result returns. It fails t at the guard, naming the host,
+// the id and the removals told so far.
+func awaitRecordsRemoved(t *testing.T, rec *removalRecorder, host, id string) {
 	t.Helper()
-	for _, dir := range []string{"started", "done"} {
-		path := filepath.Join(fleet.StateDirs[host], "fleet", dir, id)
-		for {
-			_, err := os.Stat(path)
-			if errors.Is(err, fs.ErrNotExist) {
-				break
-			}
-			if err != nil {
-				t.Fatalf("stat the record %s: %v", path, err)
-			}
-			runtime.Gosched()
+	want := removal{host: host, id: id}
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	for !rec.has(want) {
+		select {
+		case <-rec.wake:
+		case <-guard:
+			t.Fatalf("the agent of host %s never removed the records of work %s; the removals told so far: %+v",
+				host, id, rec.snapshot())
 		}
 	}
 }
@@ -39,7 +86,8 @@ func awaitRecordsRemoved(t *testing.T, fleet *fleettest.Fleet, host, id string) 
 // after any line that was read twice.
 func TestStdinWriteOnceControllerRestartRace(t *testing.T) {
 	t.Parallel()
-	fleet, stdin := writeFleet(t)
+	rec := newRemovalRecorder()
+	fleet, stdin := stdinFleetRecorded(t, rec, writeChildScript)
 	const id = "controller-restart-race"
 	sess := launchFollowed(t, fleet, id)
 	prompt(t, sess, 1)
@@ -49,7 +97,7 @@ func TestStdinWriteOnceControllerRestartRace(t *testing.T) {
 	if settled == nil {
 		t.Fatal("the controller handed no write to the agent")
 	}
-	awaitRecordsRemoved(t, fleet, "b", settled.GetId())
+	awaitRecordsRemoved(t, rec, "b", settled.GetId())
 	carried := fleet.CarryOuts(t, "b", "write")
 
 	fleet.Redeliver(t, "b", settled)
@@ -71,7 +119,8 @@ func TestStdinWriteOnceControllerRestartRace(t *testing.T) {
 // write to the agent again, and checks that the agent carries it out no more and that the child reads each write once, in order.
 func TestStdinWriteOnceControllerRestartRaceResent(t *testing.T) {
 	t.Parallel()
-	fleet, stdin := writeFleet(t)
+	rec := newRemovalRecorder()
+	fleet, stdin := stdinFleetRecorded(t, rec, writeChildScript)
 	const id = "controller-restart-race-resent"
 	sess := launchFollowed(t, fleet, id)
 	prompt(t, sess, 1)
@@ -88,7 +137,7 @@ func TestStdinWriteOnceControllerRestartRaceResent(t *testing.T) {
 	fleet.ReleaseResults(t, "b")
 	fleet.DropTake(t, "b")
 	awaitPrompts(t, sent)
-	awaitRecordsRemoved(t, fleet, "b", settled.GetId())
+	awaitRecordsRemoved(t, rec, "b", settled.GetId())
 	carried := fleet.CarryOuts(t, "b", "write")
 	readLines(t, sess, 1)
 

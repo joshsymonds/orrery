@@ -261,7 +261,7 @@ func TestParkNodeParksRunAndEpicWithOneTell(t *testing.T) {
 		2,
 		"failed",
 		"wrong attempt",
-		store.ParkClassBranch,
+		store.ParkClassHandedOver,
 		reason,
 		loopParkedAt(),
 	); err != nil {
@@ -274,7 +274,7 @@ func TestParkNodeParksRunAndEpicWithOneTell(t *testing.T) {
 		1,
 		"failed",
 		"gate output",
-		store.ParkClassBranch,
+		store.ParkClassHandedOver,
 		reason,
 		loopParkedAt(),
 	); err != nil {
@@ -287,7 +287,7 @@ func TestParkNodeParksRunAndEpicWithOneTell(t *testing.T) {
 		1,
 		"passed",
 		"second",
-		store.ParkClassBranch,
+		store.ParkClassHandedOver,
 		"second reason",
 		nodeEndedAt(),
 	); err != nil {
@@ -300,7 +300,7 @@ func TestParkNodeParksRunAndEpicWithOneTell(t *testing.T) {
 		1,
 		"failed",
 		"ended",
-		store.ParkClassBranch,
+		store.ParkClassHandedOver,
 		"ended reason",
 		nodeEndedAt(),
 	); err != nil {

@@ -119,7 +119,7 @@ func TestEpicListSteeringParkIsListedWithItsReason(t *testing.T) {
 	createEpicOK(t, st, client, fullEpicRequest(repo, epicServiceID))
 	const reason = "Synthetic park reason."
 	if err := st.ParkEpic(
-		t.Context(), epicServiceID, store.ParkClassOrchestrator, reason, time.Unix(turnFreed, 0),
+		t.Context(), epicServiceID, store.ParkClassHandedOver, reason, time.Unix(turnFreed, 0),
 	); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}

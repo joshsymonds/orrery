@@ -3,6 +3,11 @@ package store
 /*
 #cgo libsqlite3 LDFLAGS: -lsqlite3
 
+// The next line keeps this package's cgo output per checkout. Under -trimpath the shared build cache keys the generated
+// //line directives without the checkout's directory, so lint could open a deleted checkout's file. cgo already passes
+// -I${SRCDIR}, so the flag compiles nothing new.
+#cgo CFLAGS: -I${SRCDIR}
+
 // SQLite's own declarations of the two calls this file makes. The driver's bundled sqlite3.h is not on this package's
 // include path, and a system header may be absent, so they are declared here. They are weak, so this package links
 // alone, where neither the driver's amalgamation nor a system library is present, and resolve in the linked binary,

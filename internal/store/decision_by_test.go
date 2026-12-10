@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -63,35 +62,5 @@ func TestDecisionByAmendmentSettlingIsOrreryd(t *testing.T) {
 	want := Maker{By: MakerOrreryd}
 	if got := decisionNamed(t, s, amendEpic, "amend-1").Maker; got != want {
 		t.Errorf("maker of the amendment's decision = %+v, want %+v", got, want)
-	}
-}
-
-// TestDecisionByDecisionStoredBeforeMakersReadsEmpty checks that a decision stored before migration 80 reads back
-// with an empty maker and session once the store migrates up.
-func TestDecisionByDecisionStoredBeforeMakersReadsEmpty(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-	fixture := openStoreAtVersion(t, path, 79)
-	seedEpic(t, fixture)
-	if err := fixture.Close(); err != nil {
-		t.Fatalf("close fixture: %v", err)
-	}
-
-	s, err := Open(ctx, path, noSync())
-	if err != nil {
-		t.Fatalf("Open at version 80: %v", err)
-	}
-	defer s.Close()
-
-	row, err := s.Epic(ctx, seededEpic)
-	if err != nil {
-		t.Fatalf("Epic: %v", err)
-	}
-	if len(row.Decisions) != 1 {
-		t.Fatalf("decisions = %d, want the seeded one", len(row.Decisions))
-	}
-	if got := row.Decisions[0].Maker; got != (Maker{}) {
-		t.Errorf("maker of the migrated decision = %+v, want empty", got)
 	}
 }

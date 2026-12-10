@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -467,19 +466,26 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 	go func() {
 		watch <- routedWatchError(ctx, client, routingHost)
 	}()
-	// Each call must be queued in the host's inbox, and neither may answer before its caller leaves. The loop ends once
-	// the inbox holds both items, or fails at the first answer.
+	// Each call must be queued in the host's inbox, and neither may answer before its caller leaves. The loop reads the
+	// inbox once per signal of a queued item, and it ends once the inbox holds both items, or fails at the first answer or
+	// at the guard.
 	want := map[string]int{"screen": 1, "watch_conversation": 1}
-	for !maps.Equal(rig.inboxKinds(t, routingHost), want) {
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	kinds := rig.inboxKinds(t, routingHost)
+	for !maps.Equal(kinds, want) {
 		select {
 		case err := <-screen:
 			t.Fatalf("Screen naming %s answered (error %v) before its caller left, want it to wait", routingHost, err)
 		case err := <-watch:
 			t.Fatalf("WatchConversation naming %s answered (error %v) before its caller left, want it to wait",
 				routingHost, err)
-		default:
+		case <-rig.queued:
+		case <-guard:
+			t.Fatalf("calls naming %s queued %v in the inbox, want %v before their callers left",
+				routingHost, kinds, want)
 		}
-		runtime.Gosched()
+		kinds = rig.inboxKinds(t, routingHost)
 	}
 	leave()
 	if code := connect.CodeOf(<-screen); code != connect.CodeCanceled {

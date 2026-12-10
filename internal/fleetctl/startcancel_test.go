@@ -44,6 +44,8 @@ func TestFleetWorkDurableStartCancelsOrphanedWork(t *testing.T) {
 	t.Parallel()
 	rig := newDurableRig(t)
 	first := rig.newKeeper()
+	queued := make(chan struct{}, 1)
+	first.OnQueued(signalQueued(queued))
 	takeCtx, cancelTake := context.WithCancel(t.Context())
 	works, takeDone := runTake(takeCtx, first)
 	// The first Take sends the call and the host work, so they are taken. Their callers are the first controller's, and nothing
@@ -56,9 +58,9 @@ func TestFleetWorkDurableStartCancelsOrphanedWork(t *testing.T) {
 
 	// With no Take open, the watch and the command are queued and stay untaken. The watch is queued first, so its id is the lower.
 	startWatch(context.Background(), first, func(*orreryv1.WatchConversationResponse) error { return nil })
-	awaitUnsettled(t, rig.store, 3)
+	awaitUnsettled(t, rig.store, queued, 3)
 	startCallHost(context.Background(), first, commandWork())
-	ids := awaitUnsettled(t, rig.store, 4)
+	ids := awaitUnsettled(t, rig.store, queued, 4)
 	taken := []string{takenCall.GetId(), takenSessions.GetId()}
 	untaken := ids[2:]
 
@@ -191,8 +193,10 @@ func TestFleetWorkDurableStartPrunesWithEvents(t *testing.T) {
 	t.Parallel()
 	rig := newDurableRig(t)
 	first := rig.newKeeper()
+	queued := make(chan struct{}, 1)
+	first.OnQueued(signalQueued(queued))
 	startCallHost(context.Background(), first, sessionsWork())
-	id := awaitUnsettled(t, rig.store, 1)[0]
+	id := awaitUnsettled(t, rig.store, queued, 1)[0]
 
 	second := rig.newKeeper()
 	if err := second.CancelOrphans(t.Context()); err != nil {

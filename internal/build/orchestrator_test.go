@@ -257,7 +257,7 @@ func TestOrchestratorCheckShape(t *testing.T) {
 		{"a return that does not decode is refused", `{"status":7}`, nil},
 	}
 	for _, tc := range cases {
-		got := check(json.RawMessage(tc.ret))
+		got := check(t.Context(), json.RawMessage(tc.ret))
 		if tc.name == "a return that does not decode is refused" {
 			if len(got) != 1 || !strings.HasPrefix(got[0], "orchestrator return: ") {
 				t.Errorf("%s: check = %q, want one decode refusal", tc.name, got)
@@ -342,7 +342,7 @@ func TestOrchestratorCheckRefusesStateTheEngineCannotCarryOut(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		if got := check(json.RawMessage(orchReturn(t, tc.ret))); !slices.Equal(got, tc.want) {
+		if got := check(t.Context(), json.RawMessage(orchReturn(t, tc.ret))); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: check = %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -973,7 +973,7 @@ func TestOrchestratorCheckGrantsAHeldFileWithOrWithoutItsHolders(t *testing.T) {
 	}
 	check := OrchestratorCheck(task, peers)
 	grant := func(after ...int64) []string {
-		return check(json.RawMessage(orchReturn(t, map[string]any{
+		return check(t.Context(), json.RawMessage(orchReturn(t, map[string]any{
 			"decision": "grant", "version": filesVersion("shared.go"), "after_tasks": after,
 		})))
 	}
@@ -989,7 +989,7 @@ func TestOrchestratorCheckAcceptsAnAskAfterAnyNumberOfDecisions(t *testing.T) {
 	ask := json.RawMessage(orchReturn(t, map[string]any{"decision": "ask", "question": askQuestion()}))
 	for _, decisions := range []int64{0, 2, 3, 9} {
 		task := store.EpicTask{Seq: 3, Status: taskOpen, Build: store.TaskBuild{Decisions: decisions}}
-		if got := OrchestratorCheck(task, []Peer{{Task: task}})(ask); len(got) != 0 {
+		if got := OrchestratorCheck(task, []Peer{{Task: task}})(t.Context(), ask); len(got) != 0 {
 			t.Errorf("ask after %d decisions: check = %q, want none", decisions, got)
 		}
 	}

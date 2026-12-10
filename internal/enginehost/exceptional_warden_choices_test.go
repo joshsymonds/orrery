@@ -133,7 +133,7 @@ func TestExceptionalRunChoicesWardenMove(t *testing.T) {
 		{name: "an unknown host", host: "elsewhere", want: "move names host elsewhere, which orreryd does not resolve"},
 	} {
 		result := `{"status":"done","choice":"move","run":"g-warden","host":"` + refused.host + `","reason":"r"}`
-		if failures := check(json.RawMessage(result)); !slices.Contains(failures, refused.want) {
+		if failures := check(t.Context(), json.RawMessage(result)); !slices.Contains(failures, refused.want) {
 			t.Errorf("return check of a move to %s = %v, want %q", refused.name, failures, refused.want)
 		}
 	}
@@ -164,7 +164,7 @@ func TestExceptionalRunChoicesReleaseStepOnlyLetRunOrRerun(t *testing.T) {
 	}
 	move := `{"status":"done","choice":"move","run":"g-release","host":"other","reason":"move it"}`
 	want := "move is refused for run g-release, a release step, which runs on the controller"
-	if failures := started[0].ReturnCheck(json.RawMessage(move)); !slices.Equal(failures, []string{want}) {
+	if failures := started[0].ReturnCheck(t.Context(), json.RawMessage(move)); !slices.Equal(failures, []string{want}) {
 		t.Errorf("return check of a move of a release step = %v, want [%q]", failures, want)
 	}
 
@@ -213,11 +213,11 @@ func TestExceptionalRunChoicesWardenRefusesRunWithTask(t *testing.T) {
 		`{"status":"done","choice":"move","run":"g-task","host":"other","reason":"r"}`,
 	} {
 		want := "run g-task names task T2, so it is ruled by its task's orchestrator"
-		if failures := check(json.RawMessage(result)); !slices.Contains(failures, want) {
+		if failures := check(t.Context(), json.RawMessage(result)); !slices.Contains(failures, want) {
 			t.Errorf("return check of %s = %v, want a line with %q", result, failures, want)
 		}
 	}
-	if failures := check(json.RawMessage(
+	if failures := check(t.Context(), json.RawMessage(
 		`{"status":"done","choice":"rerun","run":"g-warden","reason":"r"}`)); len(failures) != 0 {
 		t.Errorf("return check refuses a rerun of the warden's own run: %v", failures)
 	}
@@ -285,7 +285,7 @@ func TestExceptionalRunChoicesReturnRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			failures := check(json.RawMessage(tt.result))
+			failures := check(t.Context(), json.RawMessage(tt.result))
 			if tt.want == "" {
 				if len(failures) != 0 {
 					t.Errorf("return check refuses %s: %v", tt.result, failures)

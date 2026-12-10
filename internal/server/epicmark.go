@@ -185,13 +185,15 @@ func orreryRequirements(
 func asksOwner(resp *orreryv1.EpicsGetResponse, stored *enginev1.StoredEpic) bool {
 	epic := resp.GetEpic()
 	endedWithGaps := epic.GetSource() == epicSourceOrreryd && epic.GetOutcome() == phaseEndedWithGaps
+	class := store.ParkClass(stored.GetParkClass())
+	ownerParked := stored.GetParked() != "" && (class.OpensQuestion() || class == store.ParkClassReleaseOwnerStop)
 	return slices.ContainsFunc(resp.GetQuestions(), func(question *orreryv1.EpicQuestion) bool {
 		return !question.GetSteererHeld()
 	}) ||
 		slices.ContainsFunc(resp.GetReleaseSteps(), func(step *orreryv1.EpicReleaseProof) bool {
 			return step.GetState() == releaseStepFailed
 		}) ||
-		(stored.GetParked() != "" && store.ParkClass(stored.GetParkClass()).OpensQuestion() && !steererParked(stored)) ||
+		(ownerParked && !steererParked(stored)) ||
 		slices.ContainsFunc(resp.GetSteps(), func(step *orreryv1.EpicStep) bool {
 			return step.GetEnd() == "" && step.GetHeld()
 		}) ||

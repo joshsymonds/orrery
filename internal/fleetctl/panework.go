@@ -180,6 +180,7 @@ func (k *Keeper) SendMessage(
 		return 0, false, fmt.Errorf("send message %s to %s: %w", message, host, err)
 	}
 	if queued {
+		k.callQueued(host, id)
 		k.signalTakeLocked(host)
 	}
 	return id, k.takes[host] != nil, nil
@@ -362,6 +363,7 @@ func (k *Keeper) queuePane(
 	if err != nil {
 		return 0, false, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
+	k.callQueued(host, id)
 	k.waiters[id] = waiting
 	k.signalTakeLocked(host)
 	return id, k.takes[host] != nil, nil

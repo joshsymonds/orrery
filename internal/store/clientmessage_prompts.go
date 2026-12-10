@@ -13,13 +13,14 @@ import (
 const clientMessageSay = "say"
 
 // ClientMessagePrompts returns the set of the prompt ids among promptIDs that are client messages of kind say whose
-// target is session. A session message uses its id as its prompt id, so an id in the set is the id of the client
-// message that made the prompt. A prompt id that is not such a message, such as a Control.Say prompt id or a step
-// brief, is not in the set. An empty promptIDs makes no read. It does the reads in one read transaction on a
-// connection it opens and closes. A store that is unavailable (see ErrUnavailable) yields an empty set and no error.
+// target is target, the client-message target of a session (as clientsend.SessionTarget builds it). A session message
+// uses its id as its prompt id, so an id in the set is the id of the client message that made the prompt. A prompt id
+// that is not such a message, such as a Control.Say prompt id or a step brief, is not in the set. An empty promptIDs
+// makes no read. It does the reads in one read transaction on a connection it opens and closes. A store that is
+// unavailable (see ErrUnavailable) yields an empty set and no error.
 func (r *Reader) ClientMessagePrompts(
 	ctx context.Context,
-	session string,
+	target string,
 	promptIDs []string,
 ) (map[string]bool, error) {
 	if len(promptIDs) == 0 {
@@ -29,7 +30,7 @@ func (r *Reader) ClientMessagePrompts(
 	if err != nil {
 		return nil, err
 	}
-	found, err := readClientMessagePrompts(ctx, db, session, promptIDs)
+	found, err := readClientMessagePrompts(ctx, db, target, promptIDs)
 	if closeErr := closeDB(); closeErr != nil {
 		err = errors.Join(err, fmt.Errorf("close store reader: %w", closeErr))
 	}

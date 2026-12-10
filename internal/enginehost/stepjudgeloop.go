@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -39,17 +40,19 @@ const (
 
 // judgeReturn judges a done return whose checks all passed and stores the verdict. The step's judge bar is read first
 // (barLines): lines it gives are an unmet verdict whose reason is those lines joined, with no call, since facts the
-// engine holds show the work is not done, so the judge never reaches met while they stand. With no lines, a nil haiku
-// makes no call and ends done. The loop is stored in judge before the judge is called. A met verdict ends done. An
-// unmet verdict is compared, by its key (judgedKey), with the done returns the judge found unmet before (judgedBefore):
-// one that is no progress ends goal_unmet with the return kept, and any other sends the session back with its reason,
-// its key added to the loop's judged keys, and the loop stored in turn before that Continue is sent. A failed call, a
-// reply that does not parse, a diff stat that cannot be read or a judge bar that cannot be read stores its error with
-// no verdict and ends done. It reports whether the run goes on.
+// engine holds show the work is not done, so the judge never reaches met while they stand. The judge notes are read
+// alongside it (noteLines), and they are only what the judge is told, so they never bar a verdict. With no lines, a nil
+// haiku makes no call and ends done. The loop is stored in judge before the judge is called. A met verdict ends done.
+// An unmet verdict is compared, by its key (judgedKey), with the done returns the judge found unmet before
+// (judgedBefore): one that is no progress ends goal_unmet with the return kept, and any other sends the session back
+// with its reason, its key added to the loop's judged keys, and the loop stored in turn before that Continue is sent. A
+// failed call, a reply that does not parse, a diff stat that cannot be read or a judge bar or notes that cannot be read
+// stores its error with no verdict and ends done. It reports whether the run goes on.
 func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMessage, commit, status string,
 	checks []store.StepCheck) bool {
 	bar, barErr := r.barLines(ctx)
-	if r.haiku == nil && len(bar) == 0 && barErr == nil {
+	notes, notesErr := r.noteLines(ctx)
+	if r.haiku == nil && len(bar) == 0 && barErr == nil && notesErr == nil {
 		r.finish(ctx, stepLoopEndDone, status, "")
 		return false
 	}
@@ -60,14 +63,14 @@ func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMess
 	var (
 		met    bool
 		reason string
-		err    = barErr
+		err    = errors.Join(barErr, notesErr)
 	)
 	switch {
-	case barErr != nil:
+	case err != nil:
 	case len(bar) > 0:
 		reason = strings.Join(bar, "\n")
 	default:
-		met, reason, err = r.judgeCall(ctx, value, commit, checks)
+		met, reason, err = r.judgeCall(ctx, value, commit, checks, notes)
 	}
 	if err != nil {
 		verdict.Error = err.Error()
@@ -194,11 +197,25 @@ func (r *stepRun) enterJudge(ctx context.Context) bool {
 	return true
 }
 
+// noteLines returns the lines the judge is told of the step's captures, or none when it has no notes. Notes that cannot
+// be read are an error.
+func (r *stepRun) noteLines(ctx context.Context) ([]string, error) {
+	if r.judgeNotes == nil {
+		return nil, nil
+	}
+	lines, err := r.judgeNotes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("judge notes of step %s: %w", r.id, err)
+	}
+	return lines, nil
+}
+
 // judgeCall asks the judge about a done return. A writing step's input carries the diff stat from start to commit and
-// the gate check's stdout and stderr tails from checks, and a read-only step's input carries the return alone. It
-// returns the verdict and its reason, or an error when the diff stat, the call or the reply fails.
+// the gate check's stdout and stderr tails from checks, and a read-only step's input carries the return alone. Its
+// notes are the lines of the step's captures the judge is told in a part of its own. It returns the verdict and its
+// reason, or an error when the diff stat, the call or the reply fails.
 func (r *stepRun) judgeCall(ctx context.Context, value json.RawMessage, commit string,
-	checks []store.StepCheck) (met bool, reason string, err error) {
+	checks []store.StepCheck, notes []string) (met bool, reason string, err error) {
 	var diffStat string
 	if r.writing {
 		diffStat, err = r.judgeDiffStat(ctx, commit)
@@ -207,7 +224,7 @@ func (r *stepRun) judgeCall(ctx context.Context, value json.RawMessage, commit s
 		}
 	}
 	gateStdout, gateStderr := judgeGateTails(checks)
-	input := stepJudgeInput(r.prompt, string(value), diffStat, gateStdout, gateStderr)
+	input := stepJudgeInput(r.prompt, string(value), diffStat, gateStdout, gateStderr, notes...)
 	raw, err := r.haiku.Call(ctx, stepJudgeSchema, input)
 	if err != nil {
 		return false, "", fmt.Errorf("judge call: %w", err)
