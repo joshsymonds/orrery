@@ -192,28 +192,28 @@ func TestBriefLeftByJudgement(t *testing.T) {
 	}
 
 	first := r.steps.startedSteps()[0].Prompt
-	if !strings.Contains(first, "  earlier gatherers that held it, oldest first:\n    none\n"+
-		"  earlier captures of it that captured nothing, oldest first:\n    none\n") {
+	if !strings.Contains(first, "    earlier gatherers that held it, oldest first:\n      none\n"+
+		"    earlier captures of it that captured nothing, oldest first:\n      none\n") {
 		t.Fatalf("first gatherer's block lists history, want none for each list:\n%s", first)
 	}
 	sixth := briefOpenAwaitStart(t, r.steps, gatherers+1).ID
 	leaveWantOpenAt(t, r.steps, gatherers+1)
 	prompt := r.steps.startedSteps()[gatherers].Prompt
 	history := make([]string, 0, 1+len(steps))
-	history = append(history, "  earlier gatherers that held it, oldest first:")
+	history = append(history, "    earlier gatherers that held it, oldest first:")
 	for n, step := range steps {
 		history = append(
 			history,
-			fmt.Sprintf("    %s ended: done; its note says: attempt %d could not start", step, n+1),
+			fmt.Sprintf("      %s ended: done; its note says: attempt %d could not start", step, n+1),
 		)
 	}
 	if !strings.Contains(prompt, strings.Join(history, "\n")+"\n") {
 		t.Fatalf("sixth gatherer's block lacks the five gatherers, each with how it ended:\n%s", prompt)
 	}
 	for _, capture := range failed {
-		reason := strings.ReplaceAll(capture.NotCaptured, "\n", "\n      ")
+		reason := strings.ReplaceAll(capture.NotCaptured, "\n", "\n        ")
 		line := fmt.Sprintf(
-			"    %s by %s, argv [\"/bin/sh\",\"-c\",\"cat marker\"]: %s", capture.ID, capture.Step, reason,
+			"      %s by %s, argv [\"/bin/sh\",\"-c\",\"cat marker\"]: %s", capture.ID, capture.Step, reason,
 		)
 		if !strings.Contains(prompt, line+"\n") {
 			t.Fatalf("sixth gatherer's block lacks capture %s with its reason %q:\n%s",
