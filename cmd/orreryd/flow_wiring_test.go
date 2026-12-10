@@ -25,6 +25,7 @@ const (
 // every epic is decided, so the control's park shows the pass covered the synthetic epic too. The host then stops
 // without error.
 func TestSessionsHostLeavesCompletedEpicUnparked(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	env := map[string]string{
 		"XDG_STATE_HOME":  t.TempDir(),
