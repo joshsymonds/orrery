@@ -57,7 +57,7 @@ func recordLedger(t *testing.T, s *Store, epic, source string, identity FailureI
 // ledgerItems returns the items of repository, failing the test unless there are want of them.
 func ledgerItems(t *testing.T, s *Store, repository string, want int) []FailureItem {
 	t.Helper()
-	items, err := s.FailureItems(context.Background(), repository)
+	items, err := s.FailureItems(context.Background(), FailureFilter{Repository: repository})
 	if err != nil {
 		t.Fatalf("FailureItems(%q): %v", repository, err)
 	}
@@ -278,12 +278,12 @@ func TestFailureLedgerRecordsAndJoins_ClosedItemReopens(t *testing.T) {
 		t.Errorf("item after the reopen changed %v with %d occurrences, want 200 with 2",
 			reopened.Changed, reopened.Occurrences)
 	}
-	open, err := s.OpenFailureItems(ctx, ledgerRepo)
+	open, err := s.FailureItems(ctx, FailureFilter{Repository: ledgerRepo, Open: true})
 	if err != nil {
-		t.Fatalf("OpenFailureItems: %v", err)
+		t.Fatalf("open FailureItems: %v", err)
 	}
 	if len(open) != 1 || open[0].ID != item.ID {
-		t.Fatalf("OpenFailureItems after the reopen = %+v, want the reopened item", open)
+		t.Fatalf("open FailureItems after the reopen = %+v, want the reopened item", open)
 	}
 }
 
@@ -315,12 +315,12 @@ func TestFailureLedgerRecordsAndJoins_SetAsideStaysSetAside(t *testing.T) {
 				t.Fatalf("item after the record = state %q, words %q, %d occurrences; want %q, the owner's words, 2",
 					held.State, held.Words, held.Occurrences, state)
 			}
-			open, err := s.OpenFailureItems(ctx, ledgerRepo)
+			open, err := s.FailureItems(ctx, FailureFilter{Repository: ledgerRepo, Open: true})
 			if err != nil {
-				t.Fatalf("OpenFailureItems: %v", err)
+				t.Fatalf("open FailureItems: %v", err)
 			}
 			if len(open) != 0 {
-				t.Fatalf("OpenFailureItems = %+v, want none while the item is %s", open, state)
+				t.Fatalf("open FailureItems = %+v, want none while the item is %s", open, state)
 			}
 		})
 	}
@@ -476,12 +476,12 @@ func TestFailureLedgerReads_ItemsAndOccurrences(t *testing.T) {
 	if err := s.SetFailure(ctx, y.ID, change, time.Unix(400, 0)); err != nil {
 		t.Fatalf("SetFailure: %v", err)
 	}
-	open, err := s.OpenFailureItems(ctx, ledgerRepo)
+	open, err := s.FailureItems(ctx, FailureFilter{Repository: ledgerRepo, Open: true})
 	if err != nil {
-		t.Fatalf("OpenFailureItems: %v", err)
+		t.Fatalf("open FailureItems: %v", err)
 	}
 	if len(open) != 1 || open[0].ID != x.ID {
-		t.Fatalf("OpenFailureItems = %+v, want only item X", open)
+		t.Fatalf("open FailureItems = %+v, want only item X", open)
 	}
 
 	item, occurrences, err := s.FailureItemOccurrences(ctx, x.ID)

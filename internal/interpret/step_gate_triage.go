@@ -18,7 +18,7 @@ import (
 const stepDone = "done"
 
 // StepGateStore reads what a failed step gate's triage states: the epic, the implementer step whose gate failed, whose
-// start revision is the task's base, and the open items of the epic's failure ledger. *store.Store satisfies it.
+// start revision is the task's base, and the epic's failure ledger. *store.Store satisfies it.
 type StepGateStore interface {
 	ledgerStore
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
@@ -58,9 +58,10 @@ func (t *StepGateTriage) SetSteps(steps StepGateSteps) {
 // commit, under the triage role's agent (roles.AgentOr), labeled with the failure's task. Its prompt states the facts of the
 // failure (triagePrompt), and its return check is kinds.TriageFailures, so a quote the gate's output does not hold is sent
 // back to be fixed. The verdict and reason are what the step's done return gives, as kinds.JudgeTriage reads a node check's
-// triage, and the item is the open ledger item the return names, if any (kinds.TriageIdentity). A triage that does not
-// start, or whose step ends without a done return, gives no verdict, and that is an error, so the round is sent back as
-// it is with no triage.
+// triage, and the item is the open ledger item the return names, if any, any open item of the repository whether or not
+// the prompt listed it (kinds.TriageIdentity). A ledger whose open items cannot be read names no item. A triage that
+// does not start, or whose step ends without a done return, gives no verdict, and that is an error, so the round is sent
+// back as it is with no triage.
 func (t *StepGateTriage) TriageStepGate(
 	ctx context.Context, failure enginehost.StepGateFailure,
 ) (enginehost.StepGateVerdict, error) {
@@ -103,15 +104,21 @@ func (t *StepGateTriage) TriageStepGate(
 		return enginehost.StepGateVerdict{}, fmt.Errorf("the triage step %s ended %s and gave no verdict", id, row.End)
 	}
 	ruling := kinds.JudgeTriage(check, row)
+	// A ledger whose open items cannot be read names no item, and the verdict stands without one.
+	open, err := openLedgerItems(ctx, t.store, epic.ID)
+	if err != nil {
+		open = nil
+	}
 	// The identity the return names is not carried: the step loop keys the occurrence by the gate's sign.
-	item, _ := kinds.TriageIdentity(check, row, facts.open, failure.Gate)
+	item, _ := kinds.TriageIdentity(check, row, open, failure.Gate)
 	return enginehost.StepGateVerdict{Verdict: ruling.Verdict, Reason: ruling.Reason, Item: item}, nil
 }
 
 // facts gathers the facts of failure, a failed gate that ran in step on the commit failure names: the change from the
-// step's start revision, the task's base, to that commit, read with git in the epic's repository on its host, the open
-// items of the epic's failure ledger, and the gate's detail and output tails. A diff git cannot read is stated in place
-// of the diff, as the node check's triage states it.
+// step's start revision, the task's base, to that commit, read with git in the epic's repository on its host, the slice
+// of the epic's failure ledger related to the failure (relatedItems), whose sign is the gate's name and failure.Sign as
+// the step loop records it, and the gate's detail and output tails. A diff git cannot read is stated in place of the
+// diff, as the node check's triage states it.
 func (t *StepGateTriage) facts(
 	ctx context.Context, epic store.EpicRow, step store.StepRow, failure enginehost.StepGateFailure,
 ) (triageFacts, error) {
@@ -119,7 +126,7 @@ func (t *StepGateTriage) facts(
 		gate: failure.Gate, path: failure.Step, host: epic.Host, base: step.Revision, step: true,
 		detail: failure.Check.Detail, check: stepGateCheck(failure.Check, failure.Commit),
 	}
-	facts.open, facts.openErr = ledgerOpenItems(ctx, t.store, epic.ID)
+	facts.ledger, facts.ledgerErr = relatedItems(ctx, t.store, epic.ID, facts.check, failure.Gate+" "+failure.Sign)
 	if facts.base == "" {
 		facts.diffErr = "the step has no base to measure the change from"
 		return facts, nil

@@ -119,7 +119,7 @@ func passCostOccurrences(t *testing.T, st *store.Store, epic string) []store.Fai
 	if err != nil {
 		t.Fatalf("ledger repository of %s: %v", epic, err)
 	}
-	items, err := st.FailureItems(ctx, repository)
+	items, err := st.FailureItems(ctx, store.FailureFilter{Repository: repository})
 	if err != nil {
 		t.Fatalf("failure items of %s: %v", repository, err)
 	}

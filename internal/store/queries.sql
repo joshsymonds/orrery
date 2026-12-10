@@ -3131,11 +3131,12 @@ SELECT * FROM failure_items WHERE id = sqlc.arg(id);
 
 -- name: ListFailureItems :many
 SELECT * FROM failure_items
-WHERE CAST(sqlc.arg(repository) AS TEXT) = '' OR repository = CAST(sqlc.arg(repository) AS TEXT)
+WHERE (CAST(sqlc.arg(repository) AS TEXT) = '' OR repository = CAST(sqlc.arg(repository) AS TEXT))
+  AND (CAST(sqlc.arg(state) AS TEXT) = '' OR state = CAST(sqlc.arg(state) AS TEXT))
 ORDER BY changed DESC, id DESC;
 
--- name: ListOpenFailureItems :many
-SELECT * FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open' ORDER BY changed DESC, id DESC;
+-- name: CountOpenFailureItems :one
+SELECT COUNT(*) FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open';
 
 -- name: CountFailureOccurrences :one
 SELECT COUNT(*) FROM failure_occurrences WHERE item = sqlc.arg(item);

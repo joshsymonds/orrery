@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -431,15 +432,34 @@ func findFailureItemID(
 	return id, nil
 }
 
-// OpenFailureItems returns the items of repository that are in state FailureOpen, most recently changed first, each
-// with
-// its occurrence count and newest occurrence.
-func (s *Store) OpenFailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
+// FailureFilter names the ledger items FailureItems lists: those of Repository, or of every repository when it is
+// empty; only those in state FailureOpen when Open is set; and, when Search is not empty, only those whose package,
+// test, file, sign, kind or description holds it, compared without case.
+type FailureFilter struct {
+	Repository string
+	Open       bool
+	Search     string
+}
+
+// FailureItems returns the items filter names, most recently changed first, each with its occurrence count and newest
+// occurrence.
+func (s *Store) FailureItems(ctx context.Context, filter FailureFilter) ([]FailureItem, error) {
+	state := ""
+	if filter.Open {
+		state = FailureOpen
+	}
 	var items []FailureItem
 	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
-		rows, err := queries.ListOpenFailureItems(ctx, repository)
+		rows, err := queries.ListFailureItems(ctx, sqlcgen.ListFailureItemsParams{
+			Repository: filter.Repository, State: state,
+		})
 		if err != nil {
-			return fmt.Errorf("list open failure items of %s: %w", repository, err)
+			return fmt.Errorf("list failure items of %s: %w", filter.Repository, err)
+		}
+		if filter.Search != "" {
+			rows = slices.DeleteFunc(rows, func(row sqlcgen.FailureItem) bool {
+				return !failureHolds(row, filter.Search)
+			})
 		}
 		items, err = failureItemsOf(ctx, queries, rows)
 		return err
@@ -447,64 +467,99 @@ func (s *Store) OpenFailureItems(ctx context.Context, repository string) ([]Fail
 	return items, err
 }
 
-// FailureItems returns the items of repository, most recently changed first, or of every repository when repository is
-// empty, each with its occurrence count and newest occurrence.
-func (s *Store) FailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
-	var items []FailureItem
-	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
-		rows, err := queries.ListFailureItems(ctx, repository)
-		if err != nil {
-			return fmt.Errorf("list failure items of %s: %w", repository, err)
+// failureHolds reports whether row's package, test, file, sign, kind or description holds search, compared without
+// case.
+func failureHolds(row sqlcgen.FailureItem, search string) bool {
+	search = strings.ToLower(search)
+	for _, field := range []string{row.Package, row.Test, row.File, row.Sign, row.Kind, row.Description} {
+		if strings.Contains(strings.ToLower(field), search) {
+			return true
 		}
-		items, err = failureItemsOf(ctx, queries, rows)
-		return err
-	})
-	return items, err
+	}
+	return false
 }
 
-// The reasons a known failure is chosen for, in the order a selection tries them. KnownFailureReported is an open item
-// an occurrence of the epic reported, KnownFailureDirectory an open item whose package is one of the query's
-// directories, and KnownFailureRepository an open item of the repository, chosen on an epic's first turn with no
-// directory.
+// The reasons an open ledger item is listed whole in a step's prompt. A planner turn and an implementer are shown the
+// items their epic reported (KnownFailureReported) and those whose package is one of the directories they work in
+// (KnownFailureDirectory), as KnownFailures chooses them. A gate's triage is shown the items its epic reported, those
+// whose package or test the failed gate's output names (KnownFailureOutput) and those whose sign is the failure's sign
+// (KnownFailureSign), as RelatedFailures chooses them.
 const (
-	KnownFailureReported   = "reported"
-	KnownFailureDirectory  = "directory"
-	KnownFailureRepository = "repository"
+	KnownFailureReported  = "reported"
+	KnownFailureDirectory = "directory"
+	KnownFailureOutput    = "output"
+	KnownFailureSign      = "sign"
 )
 
-// KnownFailureQuery names the known failures an epic's turn is shown. Epic is the epic, Dirs the repository-relative
-// directories the turn works in, and FirstTurn says the epic has no task yet, which with no directory asks for every
-// open item of the repository.
+// KnownFailureQuery names the known failures an epic's turn or task is shown. Epic is the epic, and Dirs the
+// repository-relative directories the turn or task works in.
 type KnownFailureQuery struct {
-	Epic      string
-	Dirs      []string
-	FirstTurn bool
+	Epic string
+	Dirs []string
 }
 
-// KnownFailure is an open ledger item a KnownFailureQuery chose, and Why, the reason it was chosen:
-// KnownFailureReported, KnownFailureDirectory or KnownFailureRepository.
+// KnownFailure is an open ledger item a selection chose, and Why, the reason it was chosen: one of the KnownFailure
+// reasons.
 type KnownFailure struct {
 	FailureItem
 	Why string
 }
 
-// KnownFailures returns the open items a query chooses, each once under its first reason, in the order those reasons
-// are tried: the items an occurrence of q.Epic reported, items with no package included; the items whose package is one
-// of q.Dirs; and, when q.FirstTurn and no directory is named, every open item of the repository LedgerRepository gives
-// for q.Epic. Within each reason the items are ordered by occurrence count, most first, then most recently changed. A
-// directory is compared as the ledger keys packages, with a leading "./" and a trailing "/" trimmed, and a directory
-// that is empty once trimmed names no package. It returns an error that matches ErrNoEpic when no epic has q.Epic.
-func (s *Store) KnownFailures(ctx context.Context, q KnownFailureQuery) ([]KnownFailure, error) {
-	var out []KnownFailure
+// LedgerSlice is the part of the failure ledger a step's prompt lists whole: Repository, the repository whose ledger it
+// is cut from; Items, the open items chosen for the step, each once under the first reason that chose it; and Others,
+// the number of the repository's other open items, which the prompt counts and names the commands that read
+// (OthersLine).
+type LedgerSlice struct {
+	Repository string
+	Items      []KnownFailure
+	Others     int
+}
+
+// OthersLine returns the line a ledger section ends with: how many open items of the repository it leaves out, and the
+// commands of the orrery CLI that search them and read one whole, or that no other item is open.
+func (s LedgerSlice) OthersLine() string {
+	if s.Others == 0 {
+		return "No other item of the failure ledger of " + s.Repository + " is open."
+	}
+	count := fmt.Sprintf("%d other open items of the failure ledger of %s are not listed here.", s.Others, s.Repository)
+	if s.Others == 1 {
+		count = "1 other open item of the failure ledger of " + s.Repository + " is not listed here."
+	}
+	return count + " To search them, `orrery failures --repository " + shellWord(s.Repository) +
+		" --open --search <word>` prints each open item whose package, test, file, sign, kind or description holds the " +
+		"word, with its description, and `orrery failures show <item>` prints one item whole, with its occurrences."
+}
+
+// shellPlain is the characters a word of a shell line may hold unquoted: letters, digits and the characters a path
+// needs.
+const shellPlain = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+:@,="
+
+// shellWord returns word as one word of a shell line: as it is when it holds only shellPlain characters, and
+// single-quoted otherwise.
+func shellWord(word string) string {
+	if word != "" && strings.Trim(word, shellPlain) == "" {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+}
+
+// KnownFailures returns the slice of the ledger a query chooses: the open items an occurrence of q.Epic reported, items
+// with no package included, then the open items whose package is one of q.Dirs, each once under its first reason,
+// with the number of the other open items of the repository LedgerRepository gives for q.Epic. Within each reason the
+// items are ordered by occurrence count, most first, then most recently changed. A directory is compared as the ledger
+// keys packages, with a leading "./" and a trailing "/" trimmed, and a directory that is empty once trimmed names no
+// package. It returns an error that matches ErrNoEpic when no epic has q.Epic.
+func (s *Store) KnownFailures(ctx context.Context, q KnownFailureQuery) (LedgerSlice, error) {
+	var slice LedgerSlice
 	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
 		var err error
-		out, err = knownFailuresOf(ctx, queries, q)
+		slice, err = knownFailuresOf(ctx, queries, q)
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return LedgerSlice{}, err
 	}
-	return out, nil
+	return slice, nil
 }
 
 // knownGroup is the open items one reason chose, in the order the reads return them.
@@ -513,32 +568,38 @@ type knownGroup struct {
 	rows []sqlcgen.FailureItem
 }
 
-// knownFailuresOf returns the known failures query chooses, as queries reads them: each item of the groups knownGroupsOf
-// gives once, under the first reason that chose it.
-func knownFailuresOf(ctx context.Context, queries *sqlcgen.Queries, query KnownFailureQuery) ([]KnownFailure, error) {
+// knownFailuresOf returns the slice of the ledger query chooses, as queries reads it: each item of the groups
+// knownGroupsOf gives once, under the first reason that chose it, and the count of the repository's other open items.
+func knownFailuresOf(ctx context.Context, queries *sqlcgen.Queries, query KnownFailureQuery) (LedgerSlice, error) {
 	repository, err := ledgerRepository(ctx, queries, query.Epic)
 	if err != nil {
-		return nil, err
+		return LedgerSlice{}, err
 	}
 	groups, err := knownGroupsOf(ctx, queries, query, repository)
 	if err != nil {
-		return nil, err
+		return LedgerSlice{}, err
 	}
-	return knownItemsOf(ctx, queries, groups)
+	items, err := knownItemsOf(ctx, queries, groups)
+	if err != nil {
+		return LedgerSlice{}, err
+	}
+	open, err := queries.CountOpenFailureItems(ctx, repository)
+	if err != nil {
+		return LedgerSlice{}, fmt.Errorf("count open failure items of %s: %w", repository, err)
+	}
+	return LedgerSlice{Repository: repository, Items: items, Others: int(open) - len(items)}, nil
 }
 
 // knownGroupsOf returns the groups of open items query chooses in repository, in the order their reasons are tried: the
-// items query.Epic reported, the items in query.Dirs, and on a first turn with no directory every open item.
+// items query.Epic reported, then the items in query.Dirs.
 func knownGroupsOf(
 	ctx context.Context, queries *sqlcgen.Queries, query KnownFailureQuery, repository string,
 ) ([]knownGroup, error) {
-	reported, err := queries.ListEpicReportedOpenFailureItems(ctx, sqlcgen.ListEpicReportedOpenFailureItemsParams{
-		Repository: repository, Epic: query.Epic,
-	})
+	reported, err := reportedGroup(ctx, queries, repository, query.Epic)
 	if err != nil {
-		return nil, fmt.Errorf("list open failure items reported by epic %s: %w", query.Epic, err)
+		return nil, err
 	}
-	groups := []knownGroup{{why: KnownFailureReported, rows: reported}}
+	groups := []knownGroup{reported}
 	packages := knownPackages(query.Dirs)
 	if len(packages) > 0 {
 		var inDirs []sqlcgen.FailureItem
@@ -550,15 +611,81 @@ func knownGroupsOf(
 		}
 		groups = append(groups, knownGroup{why: KnownFailureDirectory, rows: inDirs})
 	}
-	if query.FirstTurn && len(packages) == 0 {
-		var all []sqlcgen.FailureItem
-		all, err = queries.ListOpenFailureItemsByOccurrences(ctx, repository)
-		if err != nil {
-			return nil, fmt.Errorf("list open failure items of %s: %w", repository, err)
-		}
-		groups = append(groups, knownGroup{why: KnownFailureRepository, rows: all})
-	}
 	return groups, nil
+}
+
+// reportedGroup returns the group of the open items of repository an occurrence of epic reported, as queries reads
+// them.
+func reportedGroup(ctx context.Context, queries *sqlcgen.Queries, repository, epic string) (knownGroup, error) {
+	reported, err := queries.ListEpicReportedOpenFailureItems(ctx, sqlcgen.ListEpicReportedOpenFailureItemsParams{
+		Repository: repository, Epic: epic,
+	})
+	if err != nil {
+		return knownGroup{}, fmt.Errorf("list open failure items reported by epic %s: %w", epic, err)
+	}
+	return knownGroup{why: KnownFailureReported, rows: reported}, nil
+}
+
+// RelatedFailureQuery names a failure of an epic's gate whose related open items a triage is shown. Epic is the epic,
+// Names reports whether the failed gate's output names a text, a package or a test, as a triage's named identity is
+// held to it (kinds.OutputNames), and Sign is the sign the failure is keyed by when nothing names it.
+type RelatedFailureQuery struct {
+	Epic  string
+	Names func(text string) bool
+	Sign  string
+}
+
+// RelatedFailures returns the slice of the ledger related to the failure query names, in the repository
+// LedgerRepository gives for query.Epic: the open items an occurrence of query.Epic reported; then those whose package
+// or test query.Names holds, a package of "." left out, since the root of a module is keyed by a name nearly every line
+// holds, so only its test names such an item; then those whose sign is query.Sign, when it is not empty. Each is chosen
+// once under its first reason, and within each reason the items are ordered by occurrence count, most first, then most
+// recently changed. The slice counts the repository's other open items. It returns an error that matches ErrNoEpic
+// when no epic has query.Epic.
+func (s *Store) RelatedFailures(ctx context.Context, query RelatedFailureQuery) (LedgerSlice, error) {
+	var slice LedgerSlice
+	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
+		repository, err := ledgerRepository(ctx, queries, query.Epic)
+		if err != nil {
+			return err
+		}
+		reported, err := reportedGroup(ctx, queries, repository, query.Epic)
+		if err != nil {
+			return err
+		}
+		open, err := queries.ListOpenFailureItemsByOccurrences(ctx, repository)
+		if err != nil {
+			return fmt.Errorf("list open failure items of %s: %w", repository, err)
+		}
+		named, signed := relatedGroups(open, query)
+		items, err := knownItemsOf(ctx, queries, []knownGroup{reported, named, signed})
+		if err != nil {
+			return err
+		}
+		slice = LedgerSlice{Repository: repository, Items: items, Others: len(open) - len(items)}
+		return nil
+	})
+	if err != nil {
+		return LedgerSlice{}, err
+	}
+	return slice, nil
+}
+
+// relatedGroups returns the groups of the open rows related to the failure query names, each in the order of rows:
+// those whose package, other than ".", or test query.Names holds, and those whose sign is query.Sign when it is not
+// empty.
+func relatedGroups(rows []sqlcgen.FailureItem, query RelatedFailureQuery) (named, signed knownGroup) {
+	named, signed = knownGroup{why: KnownFailureOutput}, knownGroup{why: KnownFailureSign}
+	for _, row := range rows {
+		byPackage := row.Package != "" && row.Package != "." && query.Names(row.Package)
+		if byPackage || (row.Test != "" && query.Names(row.Test)) {
+			named.rows = append(named.rows, row)
+		}
+		if query.Sign != "" && row.Sign == query.Sign {
+			signed.rows = append(signed.rows, row)
+		}
+	}
+	return named, signed
 }
 
 // knownItemsOf returns the items of groups as known failures, each once, under the reason of the first group that
