@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -68,6 +69,59 @@ func (s *Store) HolderPromptsUnanswered(ctx context.Context, id string) (int, er
 		return 0, fmt.Errorf("count holder prompts no turn end answers of engine session %s: %w", id, err)
 	}
 	return int(count), nil
+}
+
+// TurnCall is a main-conversation tool call whose block a session stored: the call's tool use id, and the time its block
+// was stored.
+type TurnCall struct {
+	ToolUseID string
+	At        time.Time
+}
+
+// TurnRequest is a request a session stored that its host did not refuse: its request id, the tool use id it waits on,
+// and the time it was stored.
+type TurnRequest struct {
+	RequestID string
+	ToolUseID string
+	At        time.Time
+}
+
+// TurnBlocking is what the events of an engine session since its newest engine_turn_ended hold for the blocking of the
+// turn that runs: the main-conversation tool calls whose blocks are stored, the requests it stored that its host did not
+// refuse, and the tool use ids of the calls that have an engine_call_long stored. Each list is in seq order.
+type TurnBlocking struct {
+	Calls    []TurnCall
+	Requests []TurnRequest
+	Long     []string
+}
+
+// StoredBlocking returns the blocking state of the turn that engine session id runs, as its events since its newest
+// engine_turn_ended hold it (see TurnBlocking). It returns an empty state for an id that names no engine session.
+func (s *Store) StoredBlocking(ctx context.Context, id string) (TurnBlocking, error) {
+	queries := sqlcgen.New(s.read)
+	blocks, err := queries.ListTurnCallBlocks(ctx, id)
+	if err != nil {
+		return TurnBlocking{}, fmt.Errorf("list tool call blocks of engine session %s: %w", id, err)
+	}
+	requests, err := queries.ListTurnRequests(ctx, id)
+	if err != nil {
+		return TurnBlocking{}, fmt.Errorf("list requests of engine session %s: %w", id, err)
+	}
+	longs, err := queries.ListTurnCallLongs(ctx, id)
+	if err != nil {
+		return TurnBlocking{}, fmt.Errorf("list long calls of engine session %s: %w", id, err)
+	}
+	var state TurnBlocking
+	for _, block := range blocks {
+		state.Calls = append(state.Calls, TurnCall{ToolUseID: block.ToolUseID, At: time.Unix(block.At, 0)})
+	}
+	for _, request := range requests {
+		state.Requests = append(state.Requests, TurnRequest{
+			RequestID: request.RequestID, ToolUseID: request.ToolUseID, At: time.Unix(request.At, 0),
+		})
+	}
+	state.Long = longs
+	return state, nil
 }
 
 // EngineSessions returns every engine and step session row, ordered by id.

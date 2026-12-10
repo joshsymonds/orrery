@@ -788,6 +788,8 @@ function itemBody({
       return <Compaction item={item} open={open} onToggleOpen={onToggleOpen} query={query} current={current} />;
     case "interrupted":
       return <Rule kind="interrupted" label="Interrupted by you" detail={clock(item.time)} />;
+    case "blocked":
+      return <BlockedLine item={item} />;
     case "reply":
       return <Reply text={item.text} query={query} current={current} />;
     case "agent_finished":
@@ -887,6 +889,21 @@ function RecordLine({ look, contractCalls }: { look: RecordLook; contractCalls?:
   };
   const opens = openDesign !== undefined || (look.link.kind === "contract" && contractCalls !== undefined);
   return <DesignBlock look={look} onOpen={opens ? open : undefined} />;
+}
+
+// BlockedLine draws a turn that blocked the conversation as one line, with no press: the word blocked and the turn's blocked
+// time, then the longest call's tool, its label in full (machine text for a Bash call) and the call's time. Both times are
+// the item's seconds, so the line reads the same at any clock.
+export function BlockedLine({ item }: { item: ConversationItem }): JSX.Element {
+  return (
+    <div class="line blocked" data-shape="line">
+      <b>blocked</b>
+      <span class="turn">{elapsed(Number(item.blockedSeconds))}</span>
+      <span class="name">{item.tool}</span>
+      {item.tool === "Bash" ? <code class="arg">{item.input}</code> : <span class="arg">{item.input}</span>}
+      <span class="end">{elapsed(Number(item.seconds))}</span>
+    </div>
+  );
 }
 
 // ownersTurn is whether an item is the owner's turn, YOU: a prompt the owner sent, or one stored with no sender. Its row

@@ -299,6 +299,11 @@ SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
 WHERE session_id = ? AND seq < ?
 ORDER BY seq DESC LIMIT ?;
 
+-- name: SessionTurnEnds :many
+SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
+WHERE session_id = ? AND kind = 'engine_turn_ended'
+ORDER BY seq;
+
 -- name: LastTurnEnds :many
 SELECT events.session_id, CAST(MAX(events.at) AS INTEGER) AS at FROM events
 WHERE events.kind = 'session_changed' AND json_extract(events.payload, '$.fields.state') = 'done'
@@ -349,6 +354,37 @@ WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND p
         AND states.seq = (SELECT MAX(newest.seq) FROM prompt_states AS newest
                           WHERE newest.session_id = states.session_id AND newest.write_id = states.write_id)
   );
+
+-- name: ListTurnCallBlocks :many
+SELECT CAST(json_extract(events.payload, '$.toolUseId') AS TEXT) AS tool_use_id, events.at FROM events
+WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_block' AND json_extract(events.payload, '$.kind') = 'tool_call'
+  AND IFNULL(json_extract(events.payload, '$.parentToolUseId'), '') = ''
+  AND events.seq > (
+      SELECT CAST(COALESCE(MAX(turns.seq), 0) AS INTEGER) FROM events AS turns
+      WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended'
+  )
+ORDER BY events.seq;
+
+-- name: ListTurnRequests :many
+SELECT CAST(json_extract(events.payload, '$.requestId') AS TEXT) AS request_id,
+       CAST(json_extract(events.payload, '$.toolUseId') AS TEXT) AS tool_use_id, events.at
+FROM events
+WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_request'
+  AND IFNULL(json_extract(events.payload, '$.refused'), 0) = 0
+  AND events.seq > (
+      SELECT CAST(COALESCE(MAX(turns.seq), 0) AS INTEGER) FROM events AS turns
+      WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended'
+  )
+ORDER BY events.seq;
+
+-- name: ListTurnCallLongs :many
+SELECT CAST(json_extract(events.payload, '$.toolUseId') AS TEXT) AS tool_use_id FROM events
+WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_call_long'
+  AND events.seq > (
+      SELECT CAST(COALESCE(MAX(turns.seq), 0) AS INTEGER) FROM events AS turns
+      WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended'
+  )
+ORDER BY events.seq;
 
 -- name: ListQuietSessions :many
 SELECT sessions.id FROM sessions

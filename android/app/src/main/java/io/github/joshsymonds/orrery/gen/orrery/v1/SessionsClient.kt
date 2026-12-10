@@ -79,4 +79,20 @@ public class SessionsClient(
     ),
   )
 
+
+  /**
+   *  Blocking returns the turns of one engine session, a conversation's or a step's, that blocked the owner's
+   *  conversation, oldest first, with the total of their blocked seconds.
+   */
+  override suspend fun blocking(request: SessionsBlockingRequest, headers: Headers): ResponseMessage<SessionsBlockingResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Sessions/Blocking",
+      io.github.joshsymonds.orrery.gen.orrery.v1.SessionsBlockingRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.SessionsBlockingResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

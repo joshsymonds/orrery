@@ -421,6 +421,7 @@ internal fun SessionScreen(
         pane,
         background,
         conversation?.items.orEmpty(),
+        held?.blocking,
     )
     // The entry a design's thread asked the conversation to bring into view, each ask a step of its own.
     var convoReveal by remember(sessionId) { mutableStateOf<ConvoReveal?>(null) }
