@@ -3541,21 +3541,21 @@ func (m *Manager) abandon(ctx context.Context, live *liveSession, cause error) e
 
 // recordFailed writes the failed state of session id in dir with the reason err, then notifies the owner of it. It
 // returns only an error that the write hit, and then notifies nothing.
-func (m *Manager) recordFailed(ctx context.Context, id, dir string, err error, marks ...store.EngineOp) error {
-	if writeErr := m.writeFailed(ctx, id, err, marks...); writeErr != nil {
+func (m *Manager) recordFailed(ctx context.Context, id, dir string, err error) error {
+	if writeErr := m.writeFailed(ctx, id, err); writeErr != nil {
 		return writeErr
 	}
 	m.notify(ctx, id, dir, stateFailed, err.Error())
 	return nil
 }
 
-// writeFailed writes the failed state of session id with the reason err, after marks in the same write. It sends no
-// notice. It returns only an error that the write hit.
-func (m *Manager) writeFailed(ctx context.Context, id string, err error, marks ...store.EngineOp) error {
+// writeFailed writes the failed state of session id with the reason err. It sends no notice. It returns only an error that
+// the write hit.
+func (m *Manager) writeFailed(ctx context.Context, id string, err error) error {
 	failed := stateFailed
 	reason := err.Error()
 	set := store.EngineSet{ID: id, Changes: store.EngineChanges{State: &failed, Reason: &reason}}
-	if writeErr := m.writer.Commit(ctx, id, append(marks, set)...); writeErr != nil {
+	if writeErr := m.writer.Commit(ctx, id, set); writeErr != nil {
 		return fmt.Errorf("record session %s failed: %w", id, writeErr)
 	}
 	return nil
