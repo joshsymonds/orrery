@@ -58,7 +58,7 @@ func TestOrchestratorParkPlannerParkStartsATurnAndRoutesNoNotice(t *testing.T) {
 	if !ok {
 		t.Fatalf("claim of the planner-parked epic %s = none, want a turn", runnerEpicID)
 	}
-	if _, err = runner.startStep(ctx, runnerEpicID, turn, runnerAgent); err != nil {
+	if _, err = runner.startStep(ctx, runnerEpicID, turn, runnerAgent, originRead{}); err != nil {
 		t.Fatalf("startStep: %v", err)
 	}
 	if n := len(steps.started()); n != 1 {

@@ -51,6 +51,7 @@ type Store interface {
 	LabelledSteps(ctx context.Context, epic, task string) ([]store.StepRow, error)
 	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
+	EpicsTakingMain(ctx context.Context) (map[string]bool, error)
 	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
 	KnownFailures(ctx context.Context, q store.KnownFailureQuery) ([]store.KnownFailure, error)
 }
@@ -63,14 +64,15 @@ type Steps interface {
 	Stop(ctx context.Context, id string) error
 }
 
-// Config configures a Runner. Retry is how long a failed turn write, or a failed stop of a limited step, waits before it
-// is tried again; a Retry that is not positive means five seconds. A nil Now means time.Now. A nil Logger discards.
+// Config configures a Runner. Retry is how long a failed turn write, or a failed stop of a limited step, waits before
+// it is tried again; a Retry that is not positive means five seconds. A nil Now means time.Now. A nil Logger discards.
 // Resolve answers whether the gates and judges of a planned task resolve for its epic. NewTimer arms a timer that sends
-// on its channel once, after a duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. After returns
-// the channel a record of a turn's step that the store refused as busy waits on before it is tried again, and nil is
-// time.After. OriginHead returns the commit origin's default branch names in repository, and a nil OriginHead disables
-// moving the base of an epic with no task and no branch to it. FetchLimit bounds each call of OriginHead; a FetchLimit
-// that is not positive means one minute.
+// on its channel once, after a duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. After
+// returns the channel a record of a turn's step that the store refused as busy waits on before it is tried again, and
+// nil is time.After. OriginHead returns the commit origin's default branch names in repository, and a nil OriginHead
+// disables the read of it before each turn, and so the Origin section of the turn's prompt and the move of the base of
+// an epic with no task and no branch to it. FetchLimit bounds each call of OriginHead; a FetchLimit that is not
+// positive means one minute.
 type Config struct {
 	Store      Store
 	Steps      Steps
@@ -285,17 +287,17 @@ func (r *Runner) parkTurn(ctx context.Context, epic, reason, held string) {
 	r.release(ctx, epic, turn.Seq, store.TurnFree{Reason: reason, Park: reason, DecidedUnder: &held})
 }
 
-// runTurn claims a turn for epic, moves the base of an epic with no task and no branch to origin's default branch
-// before the turn starts its step, runs the step to an end and settles the turn. A turn whose context ends is left running for the
-// next start.
+// runTurn claims a turn for epic, reads origin's default branch and moves the base of an epic with no task and no branch
+// to it before the turn starts its step (moveEpicBase), runs the step to an end and settles the turn. A turn whose
+// context ends is left running for the next start.
 func (r *Runner) runTurn(ctx context.Context, epic, agent string) {
 	defer r.turns.Done()
 	turn, ok := r.claim(ctx, epic)
 	if !ok {
 		return
 	}
-	r.moveEpicBase(ctx, epic)
-	id, err := r.startStep(ctx, epic, turn, agent)
+	origin := r.moveEpicBase(ctx, epic)
+	id, err := r.startStep(ctx, epic, turn, agent, origin)
 	if err != nil {
 		r.refuse(ctx, epic, turn.Seq, err)
 		return
@@ -317,13 +319,20 @@ func epicSlug(id string) string {
 	return slug
 }
 
-// startStep reads the claimed turn's epic and triggers and starts its read-only planner step under turnStepID. It
-// returns the step's id. A start that returns an id with an error still has its id recorded on the turn (see
+// startStep reads the claimed turn's epic and triggers and starts its read-only planner step under turnStepID. origin
+// is what the turn read of origin's default branch, which its prompt counts the epic's base against. It returns the
+// step's id. A start that returns an id with an error still has its id recorded on the turn (see
 // recordStep), and a step whose turn was flagged to stop before it had one is stopped as soon as its id is recorded.
-func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn, agent string) (string, error) {
+func (r *Runner) startStep(
+	ctx context.Context, epic string, turn store.EpicTurn, agent string, origin originRead,
+) (string, error) {
 	row, err := r.store.Epic(ctx, epic)
 	if err != nil {
 		return "", fmt.Errorf("read epic %s: %w", epic, err)
+	}
+	taking, err := r.store.EpicsTakingMain(ctx)
+	if err != nil {
+		return "", fmt.Errorf("read the epics taking main: %w", err)
 	}
 	review, err := r.store.EpicReview(ctx, epic)
 	if err != nil {
@@ -356,6 +365,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	held.At = r.now()
 	held.Gaps = gaps
 	held.Known, held.KnownErr = r.knownFailures(ctx, row, turn.Seq)
+	held.Origin = originLines(ctx, row, origin, taking[epic])
 	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, held, history)
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
@@ -508,8 +518,8 @@ func (r *Runner) recoverTurn(ctx context.Context, turn store.EpicTurn) {
 
 // restart starts the planner step of a running turn that has no step and no step stored under its derived id, which a
 // previous orreryd was killed before starting. The agent is read as a pass reads it: a role error parks the epic with
-// its text, as a pass parks it. Otherwise the start settles the turn as runTurn's does, a refused start by refuse and a
-// started step by resume.
+// its text, as a pass parks it. Otherwise origin's default branch is read and the step started as runTurn does both, and
+// the start settles the turn as runTurn's does, a refused start by refuse and a started step by resume.
 func (r *Runner) restart(ctx context.Context, turn store.EpicTurn) {
 	agent, roleErr := r.agent()
 	if roleErr != nil {
@@ -517,7 +527,8 @@ func (r *Runner) restart(ctx context.Context, turn store.EpicTurn) {
 		r.release(ctx, turn.Epic, turn.Seq, store.TurnFree{Reason: reason, Park: reason})
 		return
 	}
-	id, err := r.startStep(ctx, turn.Epic, turn, agent)
+	origin := r.moveEpicBase(ctx, turn.Epic)
+	id, err := r.startStep(ctx, turn.Epic, turn, agent, origin)
 	if err != nil {
 		r.refuse(ctx, turn.Epic, turn.Seq, err)
 		return
