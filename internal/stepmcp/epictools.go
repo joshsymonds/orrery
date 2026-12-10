@@ -255,6 +255,16 @@ const epicTakeMainDescription = "Ask an epic that is still being built, by id, t
 const takeMainChange = "asked to take origin's default branch; the merge starts once no batch is being integrated, " +
 	"and the epic's steerer is told how it ends"
 
+// epicTakeMainTool returns the epic_take_main tool, which calls epics with its input schema from in.
+func epicTakeMainTool(epics enginev1connect.EpicsClient, in epicInputs) Tool {
+	return Tool{
+		Name:        "epic_take_main",
+		Description: epicTakeMainDescription,
+		InputSchema: in.takeMain,
+		Handler:     epicTakeMainHandler(epics),
+	}
+}
+
 // epicControlTools returns the epic tools that pause, resume, stop, retry, kick, take main, release, close and amend
 // epics, each calling epics with its input schema from in.
 func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
@@ -303,12 +313,7 @@ func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 			InputSchema: in.kick,
 			Handler:     epicKickHandler(epics),
 		},
-		{
-			Name:        "epic_take_main",
-			Description: epicTakeMainDescription,
-			InputSchema: in.takeMain,
-			Handler:     epicTakeMainHandler(epics),
-		},
+		epicTakeMainTool(epics, in),
 		{
 			Name: "epic_release",
 			Description: "Release an epic by id. A stopped release resumes at its first unfinished step. " +

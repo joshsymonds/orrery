@@ -61,7 +61,12 @@ func TestEpicTakeMainRecordsTheRequestAndADecisionByEachCaller(t *testing.T) {
 		}
 		last := row.Decisions[len(row.Decisions)-1]
 		if last.Text != "take main: "+takeMainReason || last.Maker != caller.maker {
-			t.Errorf("decision after the call by %s = %+v, want the reason made by %+v", caller.name, last, caller.maker)
+			t.Errorf(
+				"decision after the call by %s = %+v, want the reason made by %+v",
+				caller.name,
+				last,
+				caller.maker,
+			)
 		}
 		takes, err := st.MainTakes(ctx, epicServiceID)
 		if err != nil {

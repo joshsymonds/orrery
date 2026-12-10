@@ -109,8 +109,10 @@ func originPastLine(ctx context.Context, row store.EpicRow, origin originRead) s
 	}
 	count, err := commitsPast(ctx, row.Repository, row.Base, origin.commit)
 	if err != nil {
-		return fmt.Sprintf("Origin's default branch is at %s. How far that is past the epic's base %s is not known: %v.",
-			origin.commit, row.Base, err)
+		return fmt.Sprintf(
+			"Origin's default branch is at %s. How far that is past the epic's base %s is not known: %v.",
+			origin.commit, row.Base, err,
+		)
 	}
 	noun := "commits"
 	if count == 1 {

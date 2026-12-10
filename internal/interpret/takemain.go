@@ -577,7 +577,8 @@ func (r *Runner) recordResolver(
 		return fmt.Errorf("pin the merge of take main %s: %w", act.Path, err)
 	}
 	result.Merge, result.Account = head, cutText(ret.Explanation, store.TurnReasonMax)
-	if err = r.claimTakeMain(ctx, epic, act, result); err != nil {
+	err = r.claimTakeMain(ctx, epic, act, result)
+	if err != nil {
 		return err
 	}
 	return r.removeResolver(ctx, epic, act, dir)

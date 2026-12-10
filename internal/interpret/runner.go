@@ -538,6 +538,39 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.EpicRow 
 	return open
 }
 
+// restRead is what a pass reads once, for all its epics, to tell which of them are at rest: the states of the open node
+// runs by epic, and the epics that hold a request to take origin's default branch that is not settled. known is false
+// when either was not read, and then no epic is taken to be at rest.
+type restRead struct {
+	states map[string][]store.NodeRun
+	taking map[string]bool
+	known  bool
+}
+
+// readRests reads what tells the epics at rest apart (restRead). A read that fails is logged, and leaves every epic of
+// the pass to be walked.
+func (r *Runner) readRests(ctx context.Context) restRead {
+	states, err := r.store.OpenNodeRunStates(ctx)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "list node run states", "err", err)
+		return restRead{}
+	}
+	taking, err := r.store.EpicsTakingMain(ctx)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "list epics taking main", "err", err)
+		return restRead{}
+	}
+	return restRead{states: states, taking: taking, known: true}
+}
+
+// resting reports whether epic, whose workflow is flow, is at rest by its open node runs (Rests). An epic with a
+// request to take origin's default branch that is not settled is not at rest: the request starts its run at the epic's
+// next quiet point, which the rows of a rest do not show.
+func (read restRead) resting(epic store.EpicRow, flow workflow.Workflow, reg map[string]kinds.Kind) bool {
+	return read.known && !read.taking[epic.ID] &&
+		Rests(flow, kinds.Rows{Epic: epic, Runs: read.states[epic.ID]}, reg)
+}
+
 // passEpics runs one pass over epics: the held pass first (see passHeld), then the standing waits of every epic (see
 // passWaits), then their amendments, their flows, and the planner for those given a plan turn or planner-parked. Pass
 // passes every listed epic, and a wake passes the open epics it names. The standing waits are judged whatever epics the
@@ -553,14 +586,7 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	r.passHeld(ctx)
 	r.passWaits(ctx)
 	r.passAmendments(ctx, epics)
-	states, statesErr := r.store.OpenNodeRunStates(ctx)
-	if statesErr != nil {
-		r.logger.ErrorContext(ctx, "list node run states", "err", statesErr)
-	}
-	taking, takingErr := r.store.EpicsTakingMain(ctx)
-	if takingErr != nil {
-		r.logger.ErrorContext(ctx, "list epics taking main", "err", takingErr)
-	}
+	rests := r.readRests(ctx)
 	taskWoken := r.taskParkWakes(ctx)
 	planned := make(map[string]bool)
 	var candidates []stallable
@@ -576,12 +602,8 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 		// A planner park wakes the planner even when no plan run was given its turn, since no node runs on a parked epic.
 		// So does a task park whose wake trigger is pending (see taskParkWakes).
 		plannerParked := (epic.Parked != "" && !epic.ParkClass.HeldFromPlanner()) || taskWoken[epic.ID]
-		// An epic with a request to take origin's default branch that is not settled is not at rest: the request starts
-		// its run at the epic's next quiet point, which the rows of a rest do not show.
-		resting := statesErr == nil && takingErr == nil && !taking[epic.ID] &&
-			Rests(flow, kinds.Rows{Epic: epic, Runs: states[epic.ID]}, r.kinds)
 		var walked flowWalk
-		if !resting {
+		if !rests.resting(epic, flow, r.kinds) {
 			walked = r.walkFlow(ctx, epic, flow)
 		}
 		if walked.planTurn || plannerParked {

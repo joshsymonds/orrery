@@ -47,15 +47,27 @@ func TestTakeMainDecidesARunWithNoMergeCommit(t *testing.T) {
 		{"no result, releasing", "", Rows{Epic: releasing}, Action{
 			Kind: ActEnd, Outcome: outcomeFailed, Output: store.TakeMainRefusal("epic-take", store.PhaseReleasing),
 		}},
-		{"unresolved", takeUnresolved, Rows{Epic: epic}, Action{
-			Kind: ActEnd, Outcome: outcomeFailed,
-			Output: "the resolver could not finish the merge: both sides rewrite a.go; the merge conflicts at a.go, b.go",
-		}},
-		{"contained", takeContained, Rows{Epic: epic}, Action{
-			Kind: ActEnd, Outcome: outcomePassed,
-			Output: "origin's main at origin-1 is already in the stored base base-1, so there was nothing to merge and " +
-				"nothing moved",
-		}},
+		{
+			"unresolved",
+			takeUnresolved,
+			Rows{Epic: epic},
+			Action{
+				Kind:    ActEnd,
+				Outcome: outcomeFailed,
+				Output:  "the resolver could not finish the merge: both sides rewrite a.go; the merge conflicts at a.go, b.go",
+			},
+		},
+		{
+			"contained",
+			takeContained,
+			Rows{Epic: epic},
+			Action{
+				Kind:    ActEnd,
+				Outcome: outcomePassed,
+				Output: "origin's main at origin-1 is already in the stored base base-1, so there was nothing to merge and " +
+					"nothing moved",
+			},
+		},
 		{"conflicted", takeConflicted, Rows{Epic: epic}, Action{
 			Kind: ActResolve, IDs: []string{step}, Items: []string{ResolveStart},
 		}},
@@ -77,15 +89,17 @@ func TestTakeMainDecidesARunWithNoMergeCommit(t *testing.T) {
 // TestTakingMainReadsARunningTakeMainRun: only a running take main run counts, whatever the epic's other runs are.
 func TestTakingMainReadsARunningTakeMainRun(t *testing.T) {
 	t.Parallel()
-	runs := []store.NodeRun{
+	ended := []store.NodeRun{
 		{Path: "plan", Kind: "plan", State: store.NodeRunning},
 		{Path: store.TakeMainPath(1), Kind: kindTakeMain, State: store.NodeEnded},
 	}
-	if TakingMain(runs) {
+	if TakingMain(ended) {
 		t.Errorf("TakingMain = true with the take main run ended")
 	}
-	runs = append(runs, store.NodeRun{Path: store.TakeMainPath(2), Kind: kindTakeMain, State: store.NodeRunning})
-	if !TakingMain(runs) {
+	running := []store.NodeRun{
+		ended[0], ended[1], {Path: store.TakeMainPath(2), Kind: kindTakeMain, State: store.NodeRunning},
+	}
+	if !TakingMain(running) {
 		t.Errorf("TakingMain = false with a take main run running")
 	}
 }

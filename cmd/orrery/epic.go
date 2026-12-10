@@ -141,10 +141,7 @@ func epicCommand(
 	case "get":
 		return epicGet(ctx, epics, rest, stdout)
 	case "pause", "resume", "stop", "steer":
-		if len(rest) != 1 {
-			return epicForm(verb + " ID")
-		}
-		return epicInvoke(ctx, epics, "epic_"+verb, epicIDArgs{ID: rest[0]}, stdout)
+		return epicByID(ctx, epics, verb, rest, stdout)
 	case "kick":
 		return epicKick(ctx, epics, rest, stdout)
 	case "take-main":
@@ -162,6 +159,17 @@ func epicCommand(
 	default:
 		return epicForm(epicForms)
 	}
+}
+
+// epicByID implements a form of verb that takes the epic's id alone, `pause ID`, `resume ID`, `stop ID` or `steer ID`:
+// it calls the tool epic_<verb> with the id, or returns the usage error of verb when rest is not one argument.
+func epicByID(
+	ctx context.Context, epics enginev1connect.EpicsClient, verb string, rest []string, stdout io.Writer,
+) error {
+	if len(rest) != 1 {
+		return epicForm(verb + " ID")
+	}
+	return epicInvoke(ctx, epics, "epic_"+verb, epicIDArgs{ID: rest[0]}, stdout)
 }
 
 // epicNoArgs implements a form of verb that takes no arguments: it calls tool with value, or returns the usage error of

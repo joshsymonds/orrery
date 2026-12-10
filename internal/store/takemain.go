@@ -185,7 +185,8 @@ func (s *Store) EndTakeMain(ctx context.Context, epic string, end TakeMainEnd, a
 			}
 		}
 		if end.Tell != "" {
-			if err = insertTellTo(ctx, queries, epic, end.Tell, TellSteerer, at); err != nil {
+			err = insertTellTo(ctx, queries, epic, end.Tell, TellSteerer, at)
+			if err != nil {
 				return err
 			}
 		}

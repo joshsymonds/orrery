@@ -56,15 +56,7 @@ func (r *Runner) work(ctx context.Context, epic store.EpicRow, act Action, at ti
 	}
 	switch act.Work {
 	case kinds.ActPrepare:
-		switch act.NodeKind {
-		case kindIntegrate:
-			return r.prepareBatch(ctx, epic, act)
-		case reviewNodeKind:
-			return r.prepareReview(ctx, epic, act, at)
-		case closureNodeKind, kindRerun:
-			return r.prepareClosure(ctx, epic, act)
-		}
-		return r.prepare(ctx, epic, act)
+		return r.prepareWork(ctx, epic, act, at)
 	case kinds.ActStart:
 		return r.start(ctx, epic, act)
 	case kinds.ActCapture:
@@ -86,6 +78,20 @@ func (r *Runner) work(ctx context.Context, epic store.EpicRow, act Action, at ti
 	default:
 		return fmt.Errorf("work %s is not one the executor carries out", act.Work)
 	}
+}
+
+// prepareWork carries out the prepare of a check node run as its kind's is: an integrate run's claims its batch, a
+// review run's and a closure or rerun run's are their own, and any other run's records its revision (prepare).
+func (r *Runner) prepareWork(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+	switch act.NodeKind {
+	case kindIntegrate:
+		return r.prepareBatch(ctx, epic, act)
+	case reviewNodeKind:
+		return r.prepareReview(ctx, epic, act, at)
+	case closureNodeKind, kindRerun:
+		return r.prepareClosure(ctx, epic, act)
+	}
+	return r.prepare(ctx, epic, act)
 }
 
 // prepare records the revision a check node run's work runs at. A gate, command or evidence run also records the refs it
