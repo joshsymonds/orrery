@@ -98,7 +98,7 @@ func requireRetryStands(t *testing.T, s *store.Store, reason string) {
 // yields to a retry that lands between its decision and its claim.
 func TestRunnerParkTurnYieldsToARetrySinceItsClaim(t *testing.T) {
 	t.Parallel()
-	roleErr := errors.New("no role file /home/user/.config/orrery/roles.toml")
+	roleErr := errors.New("no role file /home/user/.config/orrery/role-definitions.toml")
 	unresolved := fmt.Errorf("resolve agent %q: %w", runnerAgent, agents.ErrUnresolved)
 
 	for _, beforeClaim := range []bool{false, true} {

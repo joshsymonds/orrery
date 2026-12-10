@@ -29,13 +29,9 @@ import (
 // buildRigEpic is the epic the build tests run. Its repository id and slug are synthetic.
 const buildRigEpic = "build-0123456/implement-e2e"
 
-// buildRigRole is the role the roles file names the implementer under, and buildRigAgent is the agent the file names
-// for it. The agent is not the role's name, so a start that ignored the roles file would run an agent the file does
-// not name.
-const (
-	buildRigRole  = "implementer"
-	buildRigAgent = "orrery-implementer"
-)
+// buildRigRole is the role the role file defines for the implementer. The implementer starts under this name, so a role
+// file that does not define it leaves the start without a role.
+const buildRigRole = "implementer"
 
 // buildRigMarker is the word the fake claude answers with a done return. The task's deliverable carries it, so the
 // implementer's brief is the prompt the fake answers.
@@ -86,12 +82,8 @@ func newBuildRig(t *testing.T) *buildRig {
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"XDG_CONFIG_HOME="+config, "CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"),
 	)
-	stepReadoptWrite(t, filepath.Join(config, "orrery", "roles.toml"),
-		fmt.Sprintf("%s = %q\n", buildRigRole, buildRigAgent))
 	stepReadoptWrite(t, filepath.Join(config, "orrery", "role-definitions.toml"),
-		roleDefinitionsText(buildRigRole, buildRigAgent))
-	stepReadoptWrite(t, filepath.Join(home, ".claude", "agents", buildRigAgent+".md"),
-		"---\nname: "+buildRigAgent+"\ndescription: Implements a task\n---\n")
+		roleDefinitionsText(buildRigRole))
 
 	repo := filepath.Join(home, "repo")
 	stepReadoptGit(t, home, "init", "-q", "-b", "main", repo)

@@ -7,7 +7,7 @@ import (
 
 func TestDecide(t *testing.T) {
 	t.Parallel()
-	roleErr := errors.New(`no role file: "planner" is not defined in roles.toml`)
+	roleErr := errors.New(`no role file: "planner" is not defined in role-definitions.toml`)
 	cases := []struct {
 		name    string
 		state   State

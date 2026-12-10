@@ -70,7 +70,7 @@ role reviewer
 // name, with its fields, its step rendering and its Director rendering.
 func TestRoleFileRendersEachRoleFromFlag(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "roles.toml")
+	path := filepath.Join(t.TempDir(), "role-definitions.toml")
 	writeFile(t, path, rolesFileText)
 
 	var stdout, stderr bytes.Buffer
