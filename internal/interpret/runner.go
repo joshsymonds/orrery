@@ -151,7 +151,7 @@ type Store interface {
 	EndOpenHostCalls(ctx context.Context, reason string, at time.Time) error
 	LedgerRepository(ctx context.Context, epic string) (string, error)
 	FailureItems(ctx context.Context, filter store.FailureFilter) ([]store.FailureItem, error)
-	RelatedFailures(ctx context.Context, q store.RelatedFailureQuery) (store.LedgerSlice, error)
+	KnownFailures(ctx context.Context, epic string) (store.LedgerSlice, error)
 	ReleaseOrphanedBriefs(ctx context.Context, epic string) ([]store.EvidenceRun, error)
 }
 

@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// This file checks the slices of the failure ledger a step's prompt lists whole: the open items related to a failed
-// gate a triage is shown (RelatedFailures), the known failures a planner turn or an implementer is shown on a large
-// ledger (KnownFailures), the count of the open items each leaves out and the commands it names for them (OthersLine),
-// and the listing's open and search filters (FailureItems). The records are invented, and their times are unix seconds
+// This file checks the slice of the failure ledger a step's prompt lists whole: the known failures a planner turn, an
+// implementer or a triage is shown on a large ledger (KnownFailures), the count of the open items it leaves out and the
+// commands it names for them (OthersLine), and the listing's open and search filters (FailureItems). The records are invented, and their times are unix seconds
 // the test gives the store, so no test reads a clock.
 
 // sliceLedgerSize is the number of open items the large ledger holds.
@@ -57,91 +56,13 @@ func sliceLedger(t *testing.T, related []sliceRecord) *Store {
 	return s
 }
 
-// sliceTests returns the test and reason of each item of slice, as "test reason", in its order.
+// sliceTests returns the test of each item of slice, in its order.
 func sliceTests(slice LedgerSlice) []string {
 	got := make([]string, 0, len(slice.Items))
 	for _, item := range slice.Items {
-		got = append(got, item.Identity.Test+" "+item.Why)
+		got = append(got, item.Identity.Test)
 	}
 	return got
-}
-
-// sliceOutput is the output of the failed gate the RelatedFailures tests triage: a failing test in a package of the
-// module, whose import path holds the package internal/hot as the ledger keys it.
-const sliceOutput = "--- FAIL: TestOther (0.01s)\nFAIL github.com/x/orrery/internal/hot 0.2s\n"
-
-// sliceNames reports whether sliceOutput names text, as kinds.OutputNames holds a triage's identity to its output.
-func sliceNames(text string) bool {
-	text = strings.Join(strings.Fields(text), " ")
-	return text != "" && strings.Contains(strings.Join(strings.Fields(sliceOutput), " "), text)
-}
-
-// TestTriageLedgerSlice_RelatedFailures checks the slice a triage is shown on a ledger of 1,000 open items of which
-// three relate to the failure: one the epic reported, one whose package the gate's output names and one whose sign is
-// the failure's sign. The slice lists exactly those three, in that order of reasons, and counts the 997 others.
-func TestTriageLedgerSlice_RelatedFailures(t *testing.T) {
-	t.Parallel()
-	s := sliceLedger(t, []sliceRecord{
-		{epic: sliceEpic, identity: FailureIdentity{
-			Package: "internal/cold", Test: "TestReported", Kind: FailureKindHang, Description: "the epic reported it",
-		}},
-		{epic: sliceEpicNoise, identity: FailureIdentity{
-			Package: "internal/hot", Test: "TestInPackage", Kind: FailureKindAssertion, Description: "its package",
-		}},
-		{epic: sliceEpicNoise, identity: FailureIdentity{
-			Sign: "check exit 1", Kind: FailureKindOther, Description: "check exit 1",
-		}},
-	})
-	slice, err := s.RelatedFailures(context.Background(), RelatedFailureQuery{
-		Epic: sliceEpic, Names: sliceNames, Sign: "check exit 1",
-	})
-	if err != nil {
-		t.Fatalf("RelatedFailures: %v", err)
-	}
-	want := []string{"TestReported reported", "TestInPackage output", " sign"}
-	if got := sliceTests(slice); !slices.Equal(got, want) {
-		t.Errorf("related items = %q, want %q", got, want)
-	}
-	if slice.Repository != ledgerRepo || slice.Others != sliceLedgerSize-3 {
-		t.Errorf("slice = repository %q with %d others, want %q with %d", slice.Repository, slice.Others, ledgerRepo,
-			sliceLedgerSize-3)
-	}
-	for _, item := range slice.Items {
-		if item.Occurrences != 1 || item.Identity.Description == "" {
-			t.Errorf("related item %+v, want it whole, with its one occurrence and its description", item)
-		}
-	}
-}
-
-// TestTriageLedgerSlice_RelatedByTestAndRootPackage checks that an item whose test the output names is related, that
-// an item of the module's root package, keyed ".", is related only by its test, since the dot is in nearly every line,
-// and that an item the output names twice is listed once, under its first reason.
-func TestTriageLedgerSlice_RelatedByTestAndRootPackage(t *testing.T) {
-	t.Parallel()
-	s := openEpicStore(t)
-	createLedgerEpic(t, s, sliceEpic, ledgerRepo)
-	createLedgerEpic(t, s, sliceEpicNoise, ledgerRepo)
-	recordLedger(t, s, sliceEpicNoise, "test", FailureIdentity{
-		Package: "internal/elsewhere", Test: "TestOther", Kind: FailureKindAssertion, Description: "named by test",
-	}, 1_700_000_100)
-	recordLedger(t, s, sliceEpicNoise, "root", FailureIdentity{
-		Package: ".", Test: "TestRootOnly", Kind: FailureKindAssertion, Description: "a root test the output lacks",
-	}, 1_700_000_200)
-	recordLedger(t, s, sliceEpic, "both", FailureIdentity{
-		Package: "internal/hot", Test: "TestBoth", Sign: "check exit 1", Kind: FailureKindOther, Description: "both",
-	}, 1_700_000_300)
-	slice, err := s.RelatedFailures(context.Background(), RelatedFailureQuery{
-		Epic: sliceEpic, Names: sliceNames, Sign: "check exit 1",
-	})
-	if err != nil {
-		t.Fatalf("RelatedFailures: %v", err)
-	}
-	if got, want := sliceTests(slice), []string{"TestBoth reported", "TestOther output"}; !slices.Equal(got, want) {
-		t.Errorf("related items = %q, want %q", got, want)
-	}
-	if slice.Others != 1 {
-		t.Errorf("others = %d, want the root item counted", slice.Others)
-	}
 }
 
 // TestTriageLedgerSlice_OthersLine checks the line a ledger section ends with: the count of the open items it leaves
@@ -240,50 +161,39 @@ func TestTriageLedgerSlice_OpenAndSearchFilter(t *testing.T) {
 	}
 }
 
-// TestKnownFailuresSlice_LargeLedger checks the known failures on a ledger of 1,000 open items: a turn with no task,
-// whose query names no directory, lists none of them whole and counts all 1,000; a later turn lists whole the items the
-// epic reported and those in its tasks' directories, and counts the rest.
+// TestKnownFailuresSlice_LargeLedger checks the known failures on a ledger of 1,000 open items: an epic that reported
+// one of them is shown that one whole, with its occurrence and description, and the 999 others counted; an epic that
+// reported none is shown none and all 1,000 counted. Items in the same package as the reported one, or with the same
+// sign, are not listed: no item is chosen by matching.
 func TestKnownFailuresSlice_LargeLedger(t *testing.T) {
 	t.Parallel()
 	s := sliceLedger(t, []sliceRecord{{epic: sliceEpic, identity: FailureIdentity{
-		Package: "internal/cold", Test: "TestReported", Kind: FailureKindHang, Description: "the epic reported it",
+		Package: "internal/noise/p3", Test: "TestReported", Sign: "noise-sign-0003", Kind: FailureKindHang,
+		Description: "the epic reported it",
 	}}})
-	first, err := s.KnownFailures(context.Background(), KnownFailureQuery{Epic: sliceEpic})
+	reported, err := s.KnownFailures(context.Background(), sliceEpic)
 	if err != nil {
-		t.Fatalf("KnownFailures of a first turn: %v", err)
+		t.Fatalf("KnownFailures of the reporting epic: %v", err)
 	}
-	if got := sliceTests(first); !slices.Equal(got, []string{"TestReported reported"}) ||
-		first.Others != sliceLedgerSize-1 || first.Repository != ledgerRepo {
-		t.Errorf("first turn slice = %q with %d others in %q, want only the reported item and %d others in %q",
-			got, first.Others, first.Repository, sliceLedgerSize-1, ledgerRepo)
+	if got := sliceTests(reported); !slices.Equal(got, []string{"TestReported"}) ||
+		reported.Others != sliceLedgerSize-1 || reported.Repository != ledgerRepo {
+		t.Errorf("reporting epic's slice = %q with %d others in %q, want only the reported item and %d others in %q",
+			got, reported.Others, reported.Repository, sliceLedgerSize-1, ledgerRepo)
+	}
+	for _, item := range reported.Items {
+		if item.Occurrences != 1 || item.Identity.Description == "" {
+			t.Errorf("known item %+v, want it whole, with its one occurrence and its description", item)
+		}
 	}
 
 	fresh := "orrery-6a7b8c9/slice-fresh"
 	createLedgerEpic(t, s, fresh, ledgerRepo)
-	none, err := s.KnownFailures(context.Background(), KnownFailureQuery{Epic: fresh})
+	none, err := s.KnownFailures(context.Background(), fresh)
 	if err != nil {
-		t.Fatalf("KnownFailures of a fresh epic's first turn: %v", err)
+		t.Fatalf("KnownFailures of a fresh epic: %v", err)
 	}
 	if len(none.Items) != 0 || none.Others != sliceLedgerSize {
-		t.Errorf("fresh first turn slice = %d items with %d others, want none listed and %d others",
+		t.Errorf("fresh epic's slice = %d items with %d others, want none listed and %d others",
 			len(none.Items), none.Others, sliceLedgerSize)
-	}
-
-	later, err := s.KnownFailures(context.Background(), KnownFailureQuery{
-		Epic: sliceEpic, Dirs: []string{"internal/noise/p3"},
-	})
-	if err != nil {
-		t.Fatalf("KnownFailures of a later turn: %v", err)
-	}
-	inDir := sliceLedgerSize / 10
-	if len(later.Items) != 1+inDir || later.Items[0].Why != KnownFailureReported ||
-		later.Others != sliceLedgerSize-1-inDir {
-		t.Fatalf("later slice = %d items with %d others, want the reported item, the %d in internal/noise/p3, and %d "+
-			"others", len(later.Items), later.Others, inDir, sliceLedgerSize-1-inDir)
-	}
-	for _, item := range later.Items[1:] {
-		if item.Why != KnownFailureDirectory || item.Identity.Package != "internal/noise/p3" {
-			t.Errorf("later slice item %+v, want an item of internal/noise/p3 chosen by its directory", item)
-		}
 	}
 }

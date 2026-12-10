@@ -39,14 +39,14 @@ type unreadItems struct {
 	Store
 }
 
-// RelatedFailures fails, as a read of a ledger that cannot be read does.
-func (unreadItems) RelatedFailures(context.Context, store.RelatedFailureQuery) (store.LedgerSlice, error) {
+// KnownFailures fails, as a read of a ledger that cannot be read does.
+func (unreadItems) KnownFailures(context.Context, string) (store.LedgerSlice, error) {
 	return store.LedgerSlice{}, errors.New("the ledger is shut")
 }
 
 // TestFailureLedgerTriageNamesWhatFailed_PromptListsOpenItems: a triage's prompt lists each open item of the epic's
-// repository the epic reported with its id, why it is listed, its identity and its description, and leaves out an item
-// that is closed.
+// repository the epic reported with its id, its identity, its occurrence count and its description, and leaves out an
+// item that is closed.
 func TestFailureLedgerTriageNamesWhatFailed_PromptListsOpenItems(t *testing.T) {
 	t.Parallel()
 	w, candidate := triageWorld(t)
@@ -86,10 +86,10 @@ func TestFailureLedgerTriageNamesWhatFailed_PromptListsOpenItems(t *testing.T) {
 	prompt := w.triageAt(candidate).Prompt
 	section := ledgerSection(t, prompt)
 	for _, want := range []string{
-		fmt.Sprintf("- item %d, reported by this epic: package github.com/x/y, test TestSlow, file (none), sign (none), "+
-			"kind assertion. Said: TestSlow ran past its budget\n", itemIDOf(t, open, "TestSlow ran past its budget")),
-		fmt.Sprintf("- item %d, reported by this epic: package (none), test (none), file (none), sign lint exit 2, "+
-			"kind lint. Said: vet: unreachable code\n", itemIDOf(t, open, "vet: unreachable code")),
+		fmt.Sprintf("- item %d: package github.com/x/y, test TestSlow, file (none), sign (none), kind assertion, "+
+			"1 occurrence. Said: TestSlow ran past its budget\n", itemIDOf(t, open, "TestSlow ran past its budget")),
+		fmt.Sprintf("- item %d: package (none), test (none), file (none), sign lint exit 2, kind lint, 1 occurrence. "+
+			"Said: vet: unreachable code\n", itemIDOf(t, open, "vet: unreachable code")),
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("Open ledger items section lacks %q:\n%s", want, section)

@@ -24,12 +24,12 @@ func newestBytes(text string, n int) string {
 	return text[len(text)-n:]
 }
 
-// checkLargeLedgerSection fails the test unless prompt's Open ledger items section lists whole the 200 open items of
-// the failing package and the 20 the epic reported, and counts the other 780.
+// checkLargeLedgerSection fails the test unless prompt's Open ledger items section lists whole the 20 open items the
+// epic reported, none of the 200 of the failing package, and counts the other 980.
 func checkLargeLedgerSection(t *testing.T, prompt, repository string) {
 	t.Helper()
 	section := ledgerSection(t, prompt)
-	related := largeepictest.LedgerInPackage + largeepictest.LedgerReported
+	related := largeepictest.LedgerReported
 	if n := strings.Count(section, "\n- item "); n != related {
 		t.Errorf("Open ledger items section lists %d items, want %d", n, related)
 	}
@@ -42,7 +42,7 @@ func checkLargeLedgerSection(t *testing.T, prompt, repository string) {
 
 // TestLargeEpicPromptsNodeCheckTriage triages a failed Done gate of the large epic's ledger: 1,000 open items of which
 // 200 are in the package the gate fails in and 20 the epic reported, and a gate output longer than the tails and key
-// lines keep. The triage's prompt lists those 220 whole and stays under 256 KiB, counted in bytes.
+// lines keep. The triage's prompt lists the 20 whole and stays under 256 KiB, counted in bytes.
 func TestLargeEpicPromptsNodeCheckTriage(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -64,7 +64,7 @@ func TestLargeEpicPromptsNodeCheckTriage(t *testing.T) {
 }
 
 // TestLargeEpicPromptsStepGateTriage triages a failed step gate of the large epic's ledger, whose tails hold the newest
-// 8 KiB the step loop keeps of each stream. The triage's prompt lists the 220 related items whole and stays under 256
+// 8 KiB the step loop keeps of each stream. The triage's prompt lists the 20 reported items whole and stays under 256
 // KiB, counted in bytes.
 func TestLargeEpicPromptsStepGateTriage(t *testing.T) {
 	t.Parallel()

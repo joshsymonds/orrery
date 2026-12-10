@@ -36,7 +36,7 @@ var (
 // a command, the run's path, the host the epic lives on as the store names it, the base the change under test is
 // measured from, the check, the runs of the same gate before it, the change's diff stat or why it could not be read,
 // the paths the change touches, the same gate's last run at the base, when one is recorded, and the slice of the failure
-// ledger of the epic's repository related to the failure (store.Store.RelatedFailures), or why it could not be read.
+// ledger of the epic's repository the epic reported (store.Store.KnownFailures), or why it could not be read.
 //
 // A failed gate of a writing step (StepGateTriage) has step set: its path is the step's id, its check's detail says how
 // the gate ended, in place of a node run's exit, and it has no runs before it or at the base to state.
@@ -86,8 +86,7 @@ func (r *Runner) triageFacts(
 	if facts.base == "" {
 		facts.base = epic.Base
 	}
-	facts.ledger, facts.ledgerErr = relatedItems(ctx, r.store, epic.ID, check,
-		kinds.SignIdentity(check, ledgerGate(act, check)).Sign)
+	facts.ledger, facts.ledgerErr = reportedItems(ctx, r.store, epic.ID)
 	for _, id := range act.IDs[2:] {
 		earlier, found := checkOf(flow.Checks, id)
 		if !found {
@@ -116,7 +115,7 @@ func (r *Runner) triageFacts(
 type ledgerStore interface {
 	LedgerRepository(ctx context.Context, epic string) (string, error)
 	FailureItems(ctx context.Context, filter store.FailureFilter) ([]store.FailureItem, error)
-	RelatedFailures(ctx context.Context, q store.RelatedFailureQuery) (store.LedgerSlice, error)
+	KnownFailures(ctx context.Context, epic string) (store.LedgerSlice, error)
 }
 
 // ledgerGate returns the name a failed check of act's run is recorded under in the failure ledger: the run's gate, or
@@ -128,17 +127,13 @@ func ledgerGate(act Action, check store.NodeCheck) string {
 	return strings.Join(check.Argv, " ")
 }
 
-// relatedItems returns the slice of the failure ledger of the repository epic's failures are recorded under that a
-// triage of check, a failed check whose failure is keyed by sign when nothing names it, lists whole: the open items the
-// epic reported, those whose package or test the check's output names (kinds.OutputNames), and those whose sign is
-// sign, with the count of the others (store.Store.RelatedFailures). A read that fails returns why in their place, which
-// the prompt states, and the triage goes on. A step gate's triage, which has no Runner, reads the same slice.
-func relatedItems(
-	ctx context.Context, ledger ledgerStore, epic string, check store.NodeCheck, sign string,
-) (store.LedgerSlice, string) {
-	slice, err := ledger.RelatedFailures(ctx, store.RelatedFailureQuery{
-		Epic: epic, Names: kinds.OutputNames(check), Sign: sign,
-	})
+// reportedItems returns the slice of the failure ledger of the repository epic's failures are recorded under that a
+// triage lists whole: the open items the epic reported, with the count of the others (store.Store.KnownFailures).
+// Whether the failure is any other open item is the triage's to find with the commands the section names. A read that
+// fails returns why in its place, which the prompt states, and the triage goes on. A step gate's triage, which has no
+// Runner, reads the same slice.
+func reportedItems(ctx context.Context, ledger ledgerStore, epic string) (store.LedgerSlice, string) {
+	slice, err := ledger.KnownFailures(ctx, epic)
 	if err != nil {
 		return store.LedgerSlice{}, err.Error()
 	}
@@ -422,9 +417,10 @@ func (f triageFacts) writeBase(prompt *strings.Builder) {
 }
 
 // writeItems writes the Open ledger items section: the open items of the failure ledger of the epic's repository that
-// relate to the failure, each whole, with its id, why it is listed, its identity and its description; how many other
-// items are open and the commands that search them (store.LedgerSlice.OthersLine); or why they could not be read in
-// their place; and how the triage names the failure against them.
+// the epic reported, each whole, with its id, its identity and its description; how many other items are open and the
+// commands that search them (store.LedgerSlice.OthersLine); or why they could not be read in their place; and how the
+// triage names the failure against them. Whether the failure is one of the other open items is the triage's to find
+// with those commands: no item is listed because its package, test or sign matches the failure.
 func (f triageFacts) writeItems(prompt *strings.Builder) {
 	prompt.WriteString("## Open ledger items\nThe failure ledger of the epic's repository keeps one item for each " +
 		"failure its gates reported that no epic caused. ")
@@ -432,14 +428,12 @@ func (f triageFacts) writeItems(prompt *strings.Builder) {
 	case f.ledgerErr != "":
 		fmt.Fprintf(prompt, "Its open items could not be read, so none is listed here: %s\n", f.ledgerErr)
 	case len(f.ledger.Items) == 0:
-		prompt.WriteString("None of its open items relates to this failure: none was reported by this epic, has a " +
-			"package or test the gate's output names, or has this failure's sign.\n")
+		prompt.WriteString("This epic reported none of its open items.\n")
 	default:
-		prompt.WriteString("Its open items that relate to this failure, each whole: those this epic reported, those " +
-			"whose package or test the gate's output names, and those whose sign is this failure's sign:\n")
+		prompt.WriteString("Its open items this epic reported, each whole:\n")
 		for _, item := range f.ledger.Items {
-			fmt.Fprintf(prompt, "- item %d, %s: %s. Said: %s\n", item.ID, relatedWords(item.Why),
-				identityLine(item.Identity), orNone(oneLine(item.Identity.Description)))
+			fmt.Fprintf(prompt, "- item %d: %s, %s. Said: %s\n", item.ID, identityLine(item.Identity),
+				occurrenceWords(item.Occurrences), orNone(oneLine(item.Identity.Description)))
 		}
 	}
 	if f.ledgerErr == "" {
@@ -449,17 +443,12 @@ func (f triageFacts) writeItems(prompt *strings.Builder) {
 	prompt.WriteString("\n")
 }
 
-// relatedWords returns the words for why an open item relates to the failure a triage judges: this epic reported it,
-// the gate's output names its package or test, or its sign is the failure's.
-func relatedWords(why string) string {
-	switch why {
-	case store.KnownFailureReported:
-		return "reported by this epic"
-	case store.KnownFailureOutput:
-		return "its package or test is in the gate's output"
-	default:
-		return "its sign is this failure's"
+// occurrenceWords returns n occurrences as words, in the singular when n is one.
+func occurrenceWords(n int) string {
+	if n == 1 {
+		return "1 occurrence"
 	}
+	return fmt.Sprintf("%d occurrences", n)
 }
 
 // identityLine returns the identity of a ledger item as the Open ledger items section names it: its package, test,
@@ -490,7 +479,9 @@ func orNone(text string) string {
 // its sign.
 const triageNamingGuide = `Whatever your verdict, name what failed in your return:
 - item: when the failure is one of the repository's open items, listed above or found with the commands above, that
-  item's id, as an integer. Any open item of the repository is used, listed here or not.
+  item's id, as an integer. Any open item of the repository is used, listed here or not. Before you give an identity,
+  search the open items with the commands above for this failure, since a failure given a new identity when an item
+  already holds it becomes a second item.
 - identity: when it is none of them, the failure's identity: package, as the output's failure lines print it; test, as
   the output prints it, where a subtest may be named by itself, or empty when the failure is in no test; file, the file
   the failure names, or empty when it names none; kind, one of %s, other when no other kind fits; and description,

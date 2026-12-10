@@ -3241,15 +3241,6 @@ WHERE repository = sqlc.arg(repository) AND state = 'open'
   AND id IN (SELECT item FROM failure_occurrences WHERE epic = sqlc.arg(epic))
 ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
 
--- name: ListOpenFailureItemsInPackages :many
-SELECT * FROM failure_items
-WHERE repository = sqlc.arg(repository) AND state = 'open' AND package IN (sqlc.slice(packages))
-ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
-
--- name: ListOpenFailureItemsByOccurrences :many
-SELECT * FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open'
-ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
-
 -- name: RenameEpicHosts :execrows
 UPDATE epics SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
 

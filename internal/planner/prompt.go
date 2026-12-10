@@ -1035,7 +1035,7 @@ func timeLeft(when, now time.Time) string {
 }
 
 // knownFailureLines returns the lines of the Known failures section of a turn holding held: one line per known failure,
-// in the order the store chose them, then how many other items of the repository are open and the commands that
+// an open item the epic reported, in the order the store gives them, then how many other items of the repository are open and the commands that
 // search them (store.LedgerSlice.OthersLine), or, when the read of them failed, that failure in their place. A ledger
 // with no open item gives no line.
 func knownFailureLines(held Held) []string {
@@ -1053,22 +1053,13 @@ func knownFailureLines(held Held) []string {
 	return append(lines, held.Known.OthersLine())
 }
 
-// knownFailureLine returns a known failure on one line, as `- item <id>: package <package>, test <test>, file <file>,
-// kind <kind>, <n> occurrences, <reason>: <description>`, with (none) for each empty field.
-func knownFailureLine(failure store.KnownFailure) string {
+// knownFailureLine returns a known failure, an open item the epic reported, on one line, as `- item <id>: package
+// <package>, test <test>, file <file>, kind <kind>, <n> occurrences: <description>`, with (none) for each empty field.
+func knownFailureLine(failure store.FailureItem) string {
 	identity := failure.Identity
-	return fmt.Sprintf("- item %d: package %s, test %s, file %s, kind %s, %s, %s: %s",
+	return fmt.Sprintf("- item %d: package %s, test %s, file %s, kind %s, %s: %s",
 		failure.ID, orNone(identity.Package), orNone(identity.Test), orNone(identity.File), orNone(identity.Kind),
-		occurrenceWords(failure.Occurrences), knownReasonWords(failure.Why), orNone(oneLine(identity.Description)))
-}
-
-// knownReasonWords returns the words for why a known failure was chosen: reported by the epic, or else in a directory
-// of the plan's files.
-func knownReasonWords(why string) string {
-	if why == store.KnownFailureReported {
-		return "reported by this epic"
-	}
-	return "in a directory of the plan's files"
+		occurrenceWords(failure.Occurrences), orNone(oneLine(identity.Description)))
 }
 
 // occurrenceWords returns n occurrences as words, in the singular when n is one.

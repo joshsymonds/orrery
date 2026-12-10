@@ -210,7 +210,7 @@ const unlistedFailureRule = "A failure that fails alike at the commit the task s
 	"diagnose or fix. Run it once at the base to confirm, then report it in upkeep with no item, and go on with the task."
 
 // knownFailuresBlock returns the known failures block an implementer's prompt ends with, after Brief's text. When
-// known holds items, it gives one line to each with its id, package, test, file, kind and description, how many other
+// known holds items, the open items the epic reported, it gives one line to each with its id, package, test, file, kind and description, how many other
 // items of the repository are open and the commands that search them (store.LedgerSlice.OthersLine), and the rule on a
 // listed failure. When none is listed it says so, counts the open items with the same commands, and keeps the rule on an
 // unlisted failure. A read that failed, readErr, is stated in the block, and the step starts with no item listed.
@@ -225,14 +225,15 @@ func knownFailuresBlock(known store.LedgerSlice, readErr error) string {
 	if len(known.Items) == 0 {
 		return strings.Join([]string{
 			knownFailuresHeading,
-			"No known failure is listed for this task.",
+			"This epic reported no open item of the failure ledger.",
 			known.OthersLine(),
 			searchedFailureRule,
 		}, "\n")
 	}
 	lines := []string{
 		knownFailuresHeading,
-		"These failures are known, one line each with its item's id, package, test, file, kind and description:",
+		"This epic reported these failures, one line each with its item's id, package, test, file, kind and " +
+			"description:",
 	}
 	for _, failure := range known.Items {
 		lines = append(lines, knownFailureLine(failure))
@@ -242,7 +243,7 @@ func knownFailuresBlock(known store.LedgerSlice, readErr error) string {
 
 // knownFailureLine returns the line of a known failure in the known failures block: its item's id, package, test, file,
 // kind and description, with each empty field read as none and the description kept on one line.
-func knownFailureLine(failure store.KnownFailure) string {
+func knownFailureLine(failure store.FailureItem) string {
 	id := failure.Identity
 	return fmt.Sprintf("- item %d: package %s, test %s, file %s, kind %s: %s",
 		failure.ID, orNone(id.Package), orNone(id.Test), orNone(id.File), orNone(id.Kind),

@@ -12,9 +12,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// largeEpicKnown returns the known failures an implementer of task in epic is shown over the large epic's ledger,
+// largeEpicKnown returns the known failures an implementer of a task in epic is shown over the large epic's ledger,
 // read from a store that holds the epic and the ledger under its repository.
-func largeEpicKnown(t *testing.T, epic store.EpicRow, task store.EpicTask) store.LedgerSlice {
+func largeEpicKnown(t *testing.T, epic store.EpicRow) store.LedgerSlice {
 	t.Helper()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "orrery.db")
@@ -36,19 +36,20 @@ func largeEpicKnown(t *testing.T, epic store.EpicRow, task store.EpicTask) store
 		t.Fatalf("CreateEpic: %v", err)
 	}
 	largeepictest.RecordLedger(t, s, epic.ID, epic.Repository)
-	known, err := s.KnownFailures(ctx, knownFailureQuery(epic, task))
+	known, err := s.KnownFailures(ctx, epic.ID)
 	if err != nil {
 		t.Fatalf("KnownFailures: %v", err)
 	}
-	if want := largeepictest.LedgerInPackage + largeepictest.LedgerReported; len(known.Items) != want {
+	if want := largeepictest.LedgerReported; len(known.Items) != want {
 		t.Fatalf("known failures = %d listed, want %d", len(known.Items), want)
 	}
 	return known
 }
 
 // TestLargeEpicPromptsImplementerBrief starts the implementer of a task of the large epic whose files are in the
-// failing package, at a red run whose stdout and stderr logs are longer than the brief keeps. Its brief lists the 200
-// open items of that package and the 20 the epic reported whole, and the prompt stays under 256 KiB, counted in bytes.
+// failing package, at a red run whose stdout and stderr logs are longer than the brief keeps. Its brief lists the 20
+// open items the epic reported whole, none of the 200 of that package, and the prompt stays under 256 KiB, counted in
+// bytes.
 func TestLargeEpicPromptsImplementerBrief(t *testing.T) {
 	t.Parallel()
 	setup := newStartSetup(t, readoptCommandGate("check"))
@@ -59,7 +60,7 @@ func TestLargeEpicPromptsImplementerBrief(t *testing.T) {
 	stdout, stderr, _ := largeepictest.GateOutput()
 	steps := &startSteps{}
 	runner := New(Config{
-		Store: &knownFailureStore{known: largeEpicKnown(t, epic, task)}, Steps: steps,
+		Store: &knownFailureStore{known: largeEpicKnown(t, epic)}, Steps: steps,
 		Evidence: &startEvidence{log: []byte(stdout), stderr: []byte(stderr)}, Getenv: setup.getenv,
 		StateDir: setup.stateDir,
 	})

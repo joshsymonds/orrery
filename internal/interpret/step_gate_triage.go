@@ -117,9 +117,8 @@ func (t *StepGateTriage) TriageStepGate(
 
 // facts gathers the facts of failure, a failed gate that ran in step on the commit failure names: the change from the
 // step's start revision, the task's base, to that commit, read with git in the epic's repository on its host, the slice
-// of the epic's failure ledger related to the failure (relatedItems), whose sign is the gate's name and failure.Sign as
-// the step loop records it, and the gate's detail and output tails. A diff git cannot read is stated in place of the
-// diff, as the node check's triage states it.
+// of the epic's failure ledger the epic reported (reportedItems), and the gate's detail and output tails. A diff git
+// cannot read is stated in place of the diff, as the node check's triage states it.
 func (t *StepGateTriage) facts(
 	ctx context.Context, epic store.EpicRow, step store.StepRow, failure enginehost.StepGateFailure,
 ) (triageFacts, error) {
@@ -127,7 +126,7 @@ func (t *StepGateTriage) facts(
 		gate: failure.Gate, path: failure.Step, host: epic.Host, base: step.Revision, step: true,
 		detail: failure.Check.Detail, check: stepGateCheck(failure.Check, failure.Commit),
 	}
-	facts.ledger, facts.ledgerErr = relatedItems(ctx, t.store, epic.ID, facts.check, failure.Gate+" "+failure.Sign)
+	facts.ledger, facts.ledgerErr = reportedItems(ctx, t.store, epic.ID)
 	if facts.base == "" {
 		facts.diffErr = "the step has no base to measure the change from"
 		return facts, nil

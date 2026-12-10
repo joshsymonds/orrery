@@ -229,11 +229,11 @@ func TestTriageKindOffered_OtherKeepsTheIdentity(t *testing.T) {
 	}
 }
 
-// TestTriageLedgerSlice_OutputNames: OutputNames holds a text the check's stdout, stderr or key lines hold, with runs of
+// TestTriageIdentity_OutputNames: outputNames holds a text the check's stdout, stderr or key lines hold, with runs of
 // white space read as one space, and holds no empty text and no text the output lacks.
-func TestTriageLedgerSlice_OutputNames(t *testing.T) {
+func TestTriageIdentity_OutputNames(t *testing.T) {
 	t.Parallel()
-	names := OutputNames(identityOutput())
+	names := outputNames(identityOutput())
 	for text, want := range map[string]bool{
 		"github.com/x/y":      true,
 		"x/y":                 true,
@@ -246,7 +246,7 @@ func TestTriageLedgerSlice_OutputNames(t *testing.T) {
 		"   ":                 false,
 	} {
 		if got := names(text); got != want {
-			t.Errorf("OutputNames()(%q) = %t, want %t", text, got, want)
+			t.Errorf("outputNames()(%q) = %t, want %t", text, got, want)
 		}
 	}
 }

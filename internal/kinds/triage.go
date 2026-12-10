@@ -467,7 +467,7 @@ type triageIdentity struct {
 // triage's prompt listed it, so an item the triage found by searching the ledger is used as one it was shown. It returns
 // the id and identity of the item among open that the return names. Otherwise it returns the identity the return
 // gives, with item zero, when that stands: its kind is one of store.FailureKinds, its package is non-empty and the
-// check's output names it, and its test, when it gives one, is named too (OutputNames). Otherwise the failure is named
+// check's output names it, and its test, when it gives one, is named too (outputNames). Otherwise the failure is named
 // by its signature (SignIdentity), with item zero, as is a return that names nothing it can read. An item not among
 // open is not used.
 func TriageIdentity(
@@ -482,17 +482,16 @@ func TriageIdentity(
 	}); i >= 0 {
 		return open[i].ID, open[i].Identity
 	}
-	if identity, ok := namedIdentity(OutputNames(check), named.Identity); ok {
+	if identity, ok := namedIdentity(outputNames(check), named.Identity); ok {
 		return 0, identity
 	}
 	return 0, SignIdentity(check, gate)
 }
 
-// OutputNames returns the test of whether the output of check, a failed check (checkOutput), names a text, such as a
+// outputNames returns the test of whether the output of check, a failed check (checkOutput), names a text, such as a
 // package or a test: the text, with each run of white space made one space, is not empty and the output holds it. A
-// triage's named identity is held to it (namedIdentity), and a triage's prompt lists whole the open ledger items whose
-// package or test it holds (store.Store.RelatedFailures).
-func OutputNames(check store.NodeCheck) func(text string) bool {
+// triage's named identity is held to it (namedIdentity).
+func outputNames(check store.NodeCheck) func(text string) bool {
 	output := checkOutput(check)
 	return func(text string) bool {
 		text = spaced(text)
@@ -501,7 +500,7 @@ func OutputNames(check store.NodeCheck) func(text string) bool {
 }
 
 // namedIdentity returns the identity a triage's return gives, named, and whether it stands against names, the test of
-// whether the failed check's output names a text (OutputNames): its kind is one of store.FailureKinds, its package is
+// whether the failed check's output names a text (outputNames): its kind is one of store.FailureKinds, its package is
 // named, and its test, when it gives one, is named too.
 func namedIdentity(names func(string) bool, named *triageIdentity) (store.FailureIdentity, bool) {
 	if named == nil {

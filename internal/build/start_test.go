@@ -142,7 +142,7 @@ type startStore struct{ Store }
 func (startStore) StepNodeChecks(context.Context, string) ([]store.NodeCheck, error) { return nil, nil }
 
 // KnownFailures returns no known failure, so the implementer's prompt ends with the block that names none.
-func (startStore) KnownFailures(context.Context, store.KnownFailureQuery) (store.LedgerSlice, error) {
+func (startStore) KnownFailures(context.Context, string) (store.LedgerSlice, error) {
 	return store.LedgerSlice{}, nil
 }
 
@@ -740,31 +740,30 @@ func TestStartImplementerLaterAttemptKeepsTheEarlierWork(t *testing.T) {
 	}
 }
 
-// knownFailureStore is the store a start test's Runner reads for the known failures of a task: it answers each query
-// with known, or with err when it is set, and records the queries it is asked.
+// knownFailureStore is the store a start test's Runner reads for the known failures of a task: it answers each read
+// with known, or with err when it is set, and records the epics it is asked for.
 type knownFailureStore struct {
 	startStore
-	known   store.LedgerSlice
-	err     error
-	queries []store.KnownFailureQuery
+	known store.LedgerSlice
+	err   error
+	epics []string
 }
 
-// KnownFailures records q, and returns the slice the store holds, or its error.
-func (f *knownFailureStore) KnownFailures(_ context.Context, q store.KnownFailureQuery) (store.LedgerSlice, error) {
-	f.queries = append(f.queries, q)
+// KnownFailures records epic, and returns the slice the store holds, or its error.
+func (f *knownFailureStore) KnownFailures(_ context.Context, epic string) (store.LedgerSlice, error) {
+	f.epics = append(f.epics, epic)
 	return f.known, f.err
 }
 
 // TestBriefKnownFailuresStartAppendsBlockAfterBrief checks the implementer's prompt: the brief is followed by the known
-// failures block of what the store returns, the query names the epic and the directory of the task's files, and a
-// failed read is stated in the block while the step still starts.
+// failures block of what the store returns for the task's epic, and a failed read is stated in the block while the step
+// still starts.
 func TestBriefKnownFailuresStartAppendsBlockAfterBrief(t *testing.T) {
 	t.Parallel()
-	listed := store.LedgerSlice{Repository: "/repo/start", Others: 3, Items: []store.KnownFailure{{
-		FailureItem: store.FailureItem{ID: 4, Identity: store.FailureIdentity{
+	listed := store.LedgerSlice{Repository: "/repo/start", Others: 3, Items: []store.FailureItem{{
+		ID: 4, Identity: store.FailureIdentity{
 			Package: "internal/build", Test: "TestKnownElsewhere", Kind: store.FailureKindHang, Description: "hangs",
-		}},
-		Why: store.KnownFailureDirectory,
+		},
 	}}}
 	readErr := errors.New("store is closed")
 	for _, tc := range []struct {
@@ -795,11 +794,8 @@ func TestBriefKnownFailuresStartAppendsBlockAfterBrief(t *testing.T) {
 				t.Errorf("prompt does not end with the known failures block:\n%s\nwant it to end with:\n%s",
 					start.Prompt, block)
 			}
-			if len(known.queries) != 1 {
-				t.Fatalf("KnownFailures calls = %d, want 1", len(known.queries))
-			}
-			if q := known.queries[0]; q.Epic != setup.epic.ID || !slices.Equal(q.Dirs, []string{"internal/build"}) {
-				t.Errorf("KnownFailures query = %+v, want epic %s in the directory internal/build", q, setup.epic.ID)
+			if !slices.Equal(known.epics, []string{setup.epic.ID}) {
+				t.Errorf("KnownFailures reads = %q, want one of epic %s", known.epics, setup.epic.ID)
 			}
 		})
 	}

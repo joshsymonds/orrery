@@ -13,13 +13,17 @@ import (
 )
 
 // These tests check the Open ledger items section of a gate triage's prompt over a large ledger: it lists whole only
-// the open items related to the failure, counts the others and names the commands that search them and read one, for a
-// node check and a step gate alike, and a triage that names an open item the section did not list is recorded against
-// it. They also check that the triage's prompt and schema offer no empty kind. The records are invented, and every
+// the open items the epic reported, never an item because its package, test or sign matches the failure, counts the
+// others and names the commands that search them and read one, for a node check and a step gate alike, and a triage
+// that names an open item the section did not list is recorded against it. They also check that the triage's prompt and schema offer no empty kind. The records are invented, and every
 // time is the test runner's fixed clock.
 
 // sliceNoise is the number of open items of the large ledger that do not relate to the failure.
 const sliceNoise = 997
+
+// sliceMatched is the number of open items of the large ledger the epic did not report that a matcher would relate to
+// the failure: one whose package the gate's output names and one whose sign is the failure's.
+const sliceMatched = 2
 
 // recordSliceNoise records sliceNoise open items under repository, as upkeep with no epic, so the epic under test
 // reported none of them: each a test of its own in one of ten packages under internal/noise, with no sign, none of which
@@ -63,10 +67,10 @@ func sliceItemID(t *testing.T, s *store.Store, repository, description string) i
 	return items[0].ID
 }
 
-// checkRelatedSection fails the test unless section, an Open ledger items section, lists exactly the items want names,
-// as "id reason" lines, whole with their descriptions, then says sliceNoise others are open in repository and names
-// both commands.
-func checkRelatedSection(t *testing.T, section, repository string, want map[int64]string) {
+// checkReportedSection fails the test unless section, an Open ledger items section, lists exactly the items want
+// names, whole with their occurrence counts and descriptions, then says others are open in repository, names both
+// commands and tells the triage to search before it gives a new identity. No noise item is listed.
+func checkReportedSection(t *testing.T, section, repository string, want []int64, others int) {
 	t.Helper()
 	var listed []string
 	for line := range strings.Lines(section) {
@@ -77,19 +81,21 @@ func checkRelatedSection(t *testing.T, section, repository string, want map[int6
 	if len(listed) != len(want) {
 		t.Errorf("section lists %d items, want %d:\n%s", len(listed), len(want), section)
 	}
-	for id, reason := range want {
-		prefix := fmt.Sprintf("- item %d, %s: package ", id, reason)
+	for _, id := range want {
+		prefix := fmt.Sprintf("- item %d: package ", id)
 		if !slices.ContainsFunc(listed, func(line string) bool {
-			return strings.HasPrefix(line, prefix) && strings.Contains(line, ". Said: ")
+			return strings.HasPrefix(line, prefix) && strings.Contains(line, " occurrence") &&
+				strings.Contains(line, ". Said: ")
 		}) {
 			t.Errorf("section lacks the line of item %d starting %q:\n%s", id, prefix, section)
 		}
 	}
 	for _, phrase := range []string{
-		fmt.Sprintf("%d other open items of the failure ledger of %s are not listed here.", sliceNoise, repository),
+		fmt.Sprintf("%d other open items of the failure ledger of %s are not listed here.", others, repository),
 		"`orrery failures --repository " + repository + " --open --search <word>` prints each open item",
 		"`orrery failures show <item>` prints one item whole",
 		"listed above or found with the commands above",
+		"Before you give an identity,",
 	} {
 		if !strings.Contains(section, phrase) {
 			t.Errorf("section lacks %q:\n%s", phrase, section)
@@ -103,11 +109,12 @@ func checkRelatedSection(t *testing.T, section, repository string, want map[int6
 // sliceGateOutput is the output of the failed Done gate the node check tests triage.
 const sliceGateOutput = "--- FAIL: TestX (0.10s)\n    b_test.go:12: boom\nFAIL\tgithub.com/x/b\t0.2s\n"
 
-// TestTriageLedgerSlice_NodeCheckListsRelatedAndCountsOthers: a failed Done gate over a ledger of 1,000 open items, of
+// TestTriageLedgerSlice_NodeCheckListsReportedAndCountsOthers: a failed Done gate over a ledger of 1,000 open items, of
 // which the epic reported one, the gate's output names the package of one and one has the failure's sign, starts a
-// triage whose Open ledger items section lists exactly those three whole, says 997 others are open, and names the
-// search and show commands. A triage that names one of the 997, which the section did not list, is recorded against it.
-func TestTriageLedgerSlice_NodeCheckListsRelatedAndCountsOthers(t *testing.T) {
+// triage whose Open ledger items section lists only the reported one whole, says 999 others are open, and names the
+// search and show commands: the items a matcher would relate are counted, not listed. A triage that names one of the
+// 999, which the section did not list, is recorded against it.
+func TestTriageLedgerSlice_NodeCheckListsReportedAndCountsOthers(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	w, candidate := triageWorld(t)
@@ -135,11 +142,8 @@ func TestTriageLedgerSlice_NodeCheckListsRelatedAndCountsOthers(t *testing.T) {
 	w.pass()
 
 	start := w.triageAt(candidate)
-	checkRelatedSection(t, ledgerSection(t, start.Prompt), repository, map[int64]string{
-		sliceItemID(t, w.s, repository, "reported here"): "reported by this epic",
-		sliceItemID(t, w.s, repository, "in b"):          "its package or test is in the gate's output",
-		sliceItemID(t, w.s, repository, "the same sign"): "its sign is this failure's",
-	})
+	checkReportedSection(t, ledgerSection(t, start.Prompt), repository,
+		[]int64{sliceItemID(t, w.s, repository, "reported here")}, sliceNoise+sliceMatched)
 
 	unlisted := sliceItemID(t, w.s, repository, "noise failure 0500")
 	endTaskStep(t, w.s, start.ID, "done", "done", map[string]any{
@@ -156,11 +160,11 @@ func TestTriageLedgerSlice_NodeCheckListsRelatedAndCountsOthers(t *testing.T) {
 	}
 }
 
-// TestTriageLedgerSlice_StepGateListsRelatedAndCountsOthers: a failed step gate over a ledger of 1,000 open items, of
+// TestTriageLedgerSlice_StepGateListsReportedAndCountsOthers: a failed step gate over a ledger of 1,000 open items, of
 // which the epic reported one, the gate's output names the package of one and one has the gate's sign as the step loop
-// records it, starts a triage whose Open ledger items section lists exactly those three whole, says 997 others are
-// open and names the search and show commands. A triage that names one of the 997 returns that item.
-func TestTriageLedgerSlice_StepGateListsRelatedAndCountsOthers(t *testing.T) {
+// records it, starts a triage whose Open ledger items section lists only the reported one whole, says 999 others are
+// open and names the search and show commands. A triage that names one of the 999 returns that item.
+func TestTriageLedgerSlice_StepGateListsReportedAndCountsOthers(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", "")
@@ -185,19 +189,16 @@ func TestTriageLedgerSlice_StepGateListsRelatedAndCountsOthers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TriageStepGate = %v, want the verdict its triage gave", err)
 	}
-	checkRelatedSection(t, ledgerSection(t, onlyStepGateStart(t, rig.steps).Prompt), rig.repo, map[int64]string{
-		sliceItemID(t, rig.s, rig.repo, "reported here"): "reported by this epic",
-		sliceItemID(t, rig.s, rig.repo, "in gatepkg"):    "its package or test is in the gate's output",
-		sliceItemID(t, rig.s, rig.repo, "the same sign"): "its sign is this failure's",
-	})
+	checkReportedSection(t, ledgerSection(t, onlyStepGateStart(t, rig.steps).Prompt), rig.repo,
+		[]int64{sliceItemID(t, rig.s, rig.repo, "reported here")}, sliceNoise+sliceMatched)
 	if got.Item != unlisted {
 		t.Errorf("verdict item = %d, want the unlisted open item %d the triage named", got.Item, unlisted)
 	}
 }
 
-// TestTriageLedgerSlice_NoRelatedItem: a triage of a failure none of the open items relates to says so, and still
+// TestTriageLedgerSlice_NothingReported: a triage for an epic that reported none of the open items says so, and still
 // counts the others and names the commands.
-func TestTriageLedgerSlice_NoRelatedItem(t *testing.T) {
+func TestTriageLedgerSlice_NothingReported(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	w, candidate := triageWorld(t)
@@ -211,9 +212,9 @@ func TestTriageLedgerSlice_NoRelatedItem(t *testing.T) {
 	w.pass()
 
 	section := ledgerSection(t, w.triageAt(candidate).Prompt)
-	checkRelatedSection(t, section, repository, nil)
-	if !strings.Contains(section, "None of its open items relates to this failure") {
-		t.Errorf("section does not say no item relates:\n%s", section)
+	checkReportedSection(t, section, repository, nil, sliceNoise)
+	if !strings.Contains(section, "This epic reported none of its open items.") {
+		t.Errorf("section does not say the epic reported no item:\n%s", section)
 	}
 }
 
