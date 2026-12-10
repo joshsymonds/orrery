@@ -174,10 +174,12 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 func TestControllerOneNameDefault(t *testing.T) {
 	t.Parallel()
 	t.Run("no hosts file", func(t *testing.T) {
+		t.Parallel()
 		getenv, _ := hostMigrationEnv(t, "")
 		assertOneNameIsHost(t, options{host: hostMigrationName}, getenv)
 	})
 	t.Run("a hosts file with no name", func(t *testing.T) {
+		t.Parallel()
 		getenv, _ := hostMigrationEnv(t,
 			"default = \""+fleetSecretAgentName+"\"\n"+fleetSecretHostsFile("synthetic-agent.example:7443"))
 		opts := options{host: hostMigrationName, fleetSecret: fleetSecretFileWith(t, fleetSecretText)}
