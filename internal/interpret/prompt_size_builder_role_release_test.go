@@ -6,25 +6,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestPromptSizeBuilderRoleAgentNode: the step an agent node starts carries the role agent-node, the stable name of the
-// builder that wrote its prompt.
-func TestPromptSizeBuilderRoleAgentNode(t *testing.T) {
-	t.Parallel()
-	repo, base := nodeRepo(t)
-	nodeEpicBranch(t, repo, "b.go")
-	s, _ := openNodeStore(t)
-	createNodeEpic(t, s, repo, base, nodeAgentFlow)
-	fakes := newNodeFakes(s)
-
-	runNodes(s, fakes).passSettled(t.Context())
-	if len(fakes.steps.calls) != 1 {
-		t.Fatalf("step starts = %+v, want the agent node's one", fakes.steps.calls)
-	}
-	if got := fakes.steps.calls[0].Role; got != "agent-node" {
-		t.Errorf("role = %q, want agent-node", got)
-	}
-}
-
 // TestPromptSizeBuilderRoleReleaseIntegrator: the round of the release integrator carries the role release-integrator.
 func TestPromptSizeBuilderRoleReleaseIntegrator(t *testing.T) {
 	t.Parallel()

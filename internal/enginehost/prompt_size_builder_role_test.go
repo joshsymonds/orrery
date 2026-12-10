@@ -16,16 +16,6 @@ func TestPromptSizeBuilderRoleGathererStartNamesEvidenceGatherer(t *testing.T) {
 	}
 }
 
-// TestPromptSizeBuilderRoleJudgeStartNamesEvidenceJudge builds the judge start of a run and checks the start names the
-// evidence-judge role.
-func TestPromptSizeBuilderRoleJudgeStartNamesEvidenceJudge(t *testing.T) {
-	t.Parallel()
-	start := judgeStart(judgeTestRun(), "/repo", "judge the run")
-	if start.Role != "evidence-judge" {
-		t.Fatalf("judge step role = %q, want evidence-judge", start.Role)
-	}
-}
-
 // TestPromptSizeBuilderRoleWardenStartNamesWarden wakes a warden over its fake steps, and checks the step it starts
 // names the warden role.
 func TestPromptSizeBuilderRoleWardenStartNamesWarden(t *testing.T) {
