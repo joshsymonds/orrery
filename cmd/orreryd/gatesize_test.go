@@ -13,6 +13,9 @@ import (
 // gateSizeProject is the project the gate size tests record their runs in and size their gates for.
 const gateSizeProject = "orrery"
 
+// gateSizeEpic is the epic whose gates the gate size tests size.
+const gateSizeEpic = "orrery-1/fit"
+
 // gateSizeStore returns a new store under t.TempDir(), closed when the test ends.
 func gateSizeStore(t *testing.T) *store.Store {
 	t.Helper()
@@ -42,10 +45,11 @@ func gateSizeRun(t *testing.T, st *store.Store, run store.ProcessRun, offset int
 	}
 }
 
-// wantGateSize fails the test unless the broker's Expect over st expects want of the step gate argv of task in epic.
-func wantGateSize(t *testing.T, st *store.Store, epic, task string, argv []string, want grants.Expectation) {
+// wantGateSize fails the test unless the broker's Expect over st expects want of the step gate argv of task in
+// gateSizeEpic.
+func wantGateSize(t *testing.T, st *store.Store, task string, argv []string, want grants.Expectation) {
 	t.Helper()
-	got, err := gateExpect(st)(t.Context(), gateSizeProject, epic, task, grants.KindStepGate, argv)
+	got, err := gateExpect(st)(t.Context(), gateSizeProject, gateSizeEpic, task, grants.KindStepGate, argv)
 	if err != nil {
 		t.Fatalf("expectation of %v for task %q: %v", argv, task, err)
 	}
@@ -57,24 +61,22 @@ func wantGateSize(t *testing.T, st *store.Store, epic, task string, argv []strin
 // TestSizeOfGateFromItsTaskRun checks the size orreryd gives the broker for a gate, read from the store's process runs.
 func TestSizeOfGateFromItsTaskRun(t *testing.T) {
 	t.Parallel()
-	const epic = "orrery-1/fit"
-
 	t.Run("two tasks running one argv are each sized from their own run", func(t *testing.T) {
 		t.Parallel()
 		st := gateSizeStore(t)
 		argv := []string{"just", "check-changed"}
 		gateSizeRun(t, st, store.ProcessRun{
-			Epic: epic, Task: "T1", Argv: argv, RunUsec: 3_000_000,
+			Epic: gateSizeEpic, Task: "T1", Argv: argv, RunUsec: 3_000_000,
 			Cost: &store.GateCost{CPUUsec: 2_000_000, PeakBytes: 200},
 		}, 100)
 		gateSizeRun(t, st, store.ProcessRun{
-			Epic: epic, Task: "T2", Argv: argv, RunUsec: 8_000_000,
+			Epic: gateSizeEpic, Task: "T2", Argv: argv, RunUsec: 8_000_000,
 			Cost: &store.GateCost{CPUUsec: 9_000_000, PeakBytes: 900},
 		}, 200)
-		wantGateSize(t, st, epic, "T1", argv, grants.Expectation{
+		wantGateSize(t, st, "T1", argv, grants.Expectation{
 			PeakBytes: 200, CPUUsec: 2_000_000, RunUsec: 3_000_000, Measured: true, Machine: "vermissian",
 		})
-		wantGateSize(t, st, epic, "T2", argv, grants.Expectation{
+		wantGateSize(t, st, "T2", argv, grants.Expectation{
 			PeakBytes: 900, CPUUsec: 9_000_000, RunUsec: 8_000_000, Measured: true, Machine: "vermissian",
 		})
 	})
@@ -84,11 +86,11 @@ func TestSizeOfGateFromItsTaskRun(t *testing.T) {
 		st := gateSizeStore(t)
 		argv := []string{"just", "remote-check"}
 		gateSizeRun(t, st, store.ProcessRun{
-			Epic: epic, Task: "T1", Argv: argv, Machine: "orrery-gate/64", RunUsec: 6_000_000,
+			Epic: gateSizeEpic, Task: "T1", Argv: argv, Machine: "orrery-gate/64", RunUsec: 6_000_000,
 			Cost: &store.GateCost{CPUUsec: 4_000_000, PeakBytes: 400},
 		}, 100)
-		wantGateSize(t, st, epic, "T1", argv, grants.Expectation{Machine: "orrery-gate"})
-		wantGateSize(t, st, epic, "T2", argv, grants.Expectation{Machine: "orrery-gate"})
+		wantGateSize(t, st, "T1", argv, grants.Expectation{Machine: "orrery-gate"})
+		wantGateSize(t, st, "T2", argv, grants.Expectation{Machine: "orrery-gate"})
 	})
 
 	t.Run("a box run's work and machine are mapped, and its cores are its CPU time over its work", func(t *testing.T) {
@@ -96,14 +98,14 @@ func TestSizeOfGateFromItsTaskRun(t *testing.T) {
 		st := gateSizeStore(t)
 		argv := []string{"just", "remote-check"}
 		gateSizeRun(t, st, store.ProcessRun{
-			Epic: epic, Task: "T1", Argv: argv, Machine: "orrery-gate/64", RunUsec: 60_000_000,
+			Epic: gateSizeEpic, Task: "T1", Argv: argv, Machine: "orrery-gate/64", RunUsec: 60_000_000,
 			WorkUsec: 20_000_000, Cost: &store.GateCost{CPUUsec: 480_000_000, PeakBytes: 400},
 		}, 100)
 		want := grants.Expectation{
 			PeakBytes: 400, CPUUsec: 480_000_000, RunUsec: 60_000_000, WorkUsec: 20_000_000, Measured: true,
 			Machine: "orrery-gate",
 		}
-		wantGateSize(t, st, epic, "T1", argv, want)
+		wantGateSize(t, st, "T1", argv, want)
 		if got := want.Cores(); got != 24 {
 			t.Errorf("cores of %+v = %v, want 24", want, got)
 		}
@@ -117,7 +119,7 @@ func TestSizeOfGateFromItsTaskRun(t *testing.T) {
 			Epic: "orrery-1/earlier", Task: "T4", Argv: argv, Machine: "orrery-gate/64", RunUsec: 60_000_000,
 			WorkUsec: 20_000_000, Cost: &store.GateCost{CPUUsec: 480_000_000, PeakBytes: 400},
 		}, 100)
-		wantGateSize(t, st, epic, "T1", argv, grants.Expectation{
+		wantGateSize(t, st, "T1", argv, grants.Expectation{
 			PeakBytes: 400, CPUUsec: 480_000_000, RunUsec: 60_000_000, WorkUsec: 20_000_000, Measured: true,
 			Machine: "orrery-gate",
 		})
@@ -126,6 +128,6 @@ func TestSizeOfGateFromItsTaskRun(t *testing.T) {
 	t.Run("a command never run has no size and no machine", func(t *testing.T) {
 		t.Parallel()
 		st := gateSizeStore(t)
-		wantGateSize(t, st, epic, "T1", []string{"just", "check"}, grants.Expectation{})
+		wantGateSize(t, st, "T1", []string{"just", "check"}, grants.Expectation{})
 	})
 }
