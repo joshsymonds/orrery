@@ -409,7 +409,8 @@ func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool,
 }
 
 // move moves the gate to host, as a ruling names it. Move readies the gate's place on host, and the next attempt queues on
-// that host's pools with the request gateGrant builds there, so its pools and needs are that host's. The place's remove
+// that host's pools with the request gateGrant builds there for the request's own command, so its pools and needs are
+// that host's and it is priced and recorded as the same command. The place's remove
 // runs once the gate ends. A gate with no Move, a Move that fails, or a request that cannot be built there, ends as not
 // run: the error names host and the cause.
 func (c *gateCourse) move(ctx context.Context, host string) error {
@@ -427,7 +428,7 @@ func (c *gateCourse) move(ctx context.Context, host string) error {
 		c.moved = append(c.moved, gateMovedPlace{host: moved.Name, remove: moved.Remove})
 	}
 	req, err := gateGrant(
-		ctx, c.req.Kind, moved.Name, moved.Host, moved.Dir, c.run.Gate, c.run.Argv,
+		ctx, c.req.Kind, moved.Name, moved.Host, moved.Dir, c.run.Gate, c.req.Command,
 		c.req.Needs, stepGetenv(c.run.Environ),
 	)
 	if err != nil {

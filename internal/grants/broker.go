@@ -74,10 +74,10 @@ type HostProcesses interface {
 // broker asks for no expectation. Sample reads the state of host, which the broker reads for each host a request with a Kind
 // waits on or a settling run is on; nil means the broker reads no host state, and then it admits by the pool rules alone.
 // Hosts holds the hosts other than Host whose pools and processes the broker follows, by host name: a request from one of
-// them may use the pools that name it, and a grant of one of them follows its processes (see lastsOf). Wake is called
-// with each warden wake, outside the broker's lock, and nil means there is no warden. Normal reads the normal run time
-// of a NormalQuery: the median run time of its past runs and how many runs that median is read from. A nil Normal
-// watches no run for exceeding its exceptional points.
+// them may use the pools that name it, and a grant of one of them follows its processes (see watchRemoteLocked). Wake
+// is called with each warden wake, outside the broker's lock, and nil means there is no warden. Normal reads the normal
+// run time of a NormalQuery: the median run time of its past runs and how many runs that median is read from. A nil
+// Normal watches no run for exceeding its exceptional points.
 type Config struct {
 	Host        string
 	Hosts       map[string]HostProcesses
@@ -110,11 +110,6 @@ const sampleInterval = 5 * time.Second
 // holdScopePrefix starts the unit name of the scope a holder's run lives in. holder.scopeUnit names it with the base name
 // of the holder directory after the prefix.
 const holdScopePrefix = "orrery-hold-"
-
-// remoteAskBound bounds one ask of another host's processes. The node client retries an ask of a host it cannot
-// reach until the ask's context ends, so an unbounded ask would hold the broker's lock, or a watch, for as long as
-// the host is down. A bounded ask that fails keeps the grant it asks about.
-const remoteAskBound = 15 * time.Second
 
 // Request asks for members of pools for Project. Pools holds the pool definitions the client's merged files give,
 // and every needed pool must be among them. A need names its pool by name alone: it is the pool of that name in Pools,
@@ -454,43 +449,14 @@ func (b *Broker) lasts(pid int, start int64, holder string) bool {
 	return holder != "" && b.holderAlive(holder)
 }
 
-// lastsOf reports whether a grant of host lasts with its client and holder, as lasts does. A grant of this broker's host,
-// or of no host, asks the local processes. A grant of another host asks that host's processes instead, and lasts while the
-// host reports its client or its holder alive. A host that does not answer keeps the grant, and so does a host that
-// Config.Hosts does not name.
-func (b *Broker) lastsOf(ctx context.Context, host string, pid int, start int64, holder string) bool {
-	if !b.remoteHost(host) {
-		return b.lasts(pid, start, holder)
-	}
-	processes := b.hosts[b.hostOr(host)]
-	if processes == nil {
-		return true
-	}
-	askCtx, cancelAsk := context.WithTimeout(ctx, remoteAskBound)
-	alive, err := processes.ProcessAlive(askCtx, pid, start)
-	cancelAsk()
-	if err != nil {
-		b.logger.WarnContext(ctx, "host did not answer for client; grant kept", "host", host, "client", pid, "err", err)
-		return true
-	}
-	if alive || holder == "" {
-		return alive
-	}
-	askCtx, cancelAsk = context.WithTimeout(ctx, remoteAskBound)
-	held, err := processes.HolderAlive(askCtx, holder)
-	cancelAsk()
-	if err != nil {
-		b.logger.WarnContext(ctx, "host did not answer for holder; grant kept",
-			"host", host, "holder", holder, "err", err)
-		return true
-	}
-	return held
-}
-
 // remoteHost reports whether a grant of host follows that host's processes, which the broker asks through b.hosts. A grant
 // of another host does. A grant of this broker's own host, or of no host, follows its processes too once Config.Hosts
 // names that host, as a controller whose node runs on this machine does: its processes are then asked through its node,
 // never read from this machine. Without such a name, the grant of the broker's own host is local.
+//
+// The broker asks a host only from the watch of one of its grants (see watchRemoteLocked), which holds no lock while it
+// asks. No ask is made under the broker's lock and Restore makes none, so a host that is slow, away or not yet able to
+// answer holds up nothing but the end of its own grants.
 func (b *Broker) remoteHost(host string) bool {
 	host = b.hostOr(host)
 	if host != b.host {
@@ -548,15 +514,20 @@ func parseStartTime(stat string) (int64, error) {
 	return start, nil
 }
 
-// watchLocked starts the exit watch of entry, a detached grant or a requeued request. It watches the client entry's
-// request names, and its holder when one is named. A signal from either makes awaitExit check entry, until
-// unwatchLocked stops it.
+// watchLocked starts the exit watch of entry, a detached grant or a requeued request, until unwatchLocked stops it. An
+// entry whose processes another host answers for is watched by asking that host (see watchRemoteLocked). Any other
+// entry is watched through the OS: the client its request names, and its holder when one is named. A signal from either
+// makes awaitExit check entry.
 func (b *Broker) watchLocked(ctx context.Context, entry *waiter) {
-	clientExited, stopClient := b.clientWatchOf(ctx, entry)
+	if b.remoteHost(entry.req.Host) {
+		b.watchRemoteLocked(ctx, entry)
+		return
+	}
+	clientExited, stopClient := b.watchClient(entry.req.ClientPID, entry.clientStart)
 	var holderExited <-chan struct{}
 	stopHolder := func() {}
 	if entry.req.Holder != "" {
-		holderExited, stopHolder = b.holderWatchOf(ctx, entry)
+		holderExited, stopHolder = b.watchHolder(entry.req.Holder)
 	}
 	stopped := make(chan struct{})
 	entry.watchStop = func() {
@@ -567,30 +538,26 @@ func (b *Broker) watchLocked(ctx context.Context, entry *waiter) {
 	go b.awaitExit(ctx, entry, clientExited, holderExited, stopped)
 }
 
-// clientWatchOf starts the exit watch of entry's client, and returns its exited channel and its stop. A grant of this
-// broker's host, or of no host, watches the client through the OS. A grant of another host polls that host's processes,
-// and a host that Config.Hosts does not name is not watched.
-func (b *Broker) clientWatchOf(ctx context.Context, entry *waiter) (<-chan struct{}, func()) {
-	if !b.remoteHost(entry.req.Host) {
-		return b.watchClient(entry.req.ClientPID, entry.clientStart)
-	}
-	processes := b.hosts[b.hostOr(entry.req.Host)]
+// watchRemoteLocked starts the exit watch of entry, whose client and holder are processes of a host the broker follows
+// (see remoteHost). The watch asks that host whether either lives, on its own goroutine and under no lock (see
+// remoteWatch), and entry ends once the host answers that neither does (see awaitGone). Nothing else asks the host, so
+// its answer is all that ends such an entry: until the host answers, entry is kept. A host that Config.Hosts does not
+// name, or names with no processes, is not watched, and its entry is kept until it is reclaimed.
+func (b *Broker) watchRemoteLocked(ctx context.Context, entry *waiter) {
+	host := b.hostOr(entry.req.Host)
+	processes := b.hosts[host]
 	if processes == nil {
-		return nil, func() {}
+		return
 	}
-	return remoteClientWatch(ctx, b.logger, b.afterFunc, processes, entry.req.ClientPID, entry.clientStart)
-}
-
-// holderWatchOf starts the exit watch of entry's holder, the same way clientWatchOf starts its client's.
-func (b *Broker) holderWatchOf(ctx context.Context, entry *waiter) (<-chan struct{}, func()) {
-	if !b.remoteHost(entry.req.Host) {
-		return b.watchHolder(entry.req.Holder)
+	gone, stopWatch := remoteWatch(ctx, b.logger, b.afterFunc, remoteExit{
+		host: host, processes: processes, pid: entry.req.ClientPID, start: entry.clientStart, holder: entry.req.Holder,
+	})
+	stopped := make(chan struct{})
+	entry.watchStop = func() {
+		close(stopped)
+		stopWatch()
 	}
-	processes := b.hosts[b.hostOr(entry.req.Host)]
-	if processes == nil {
-		return nil, func() {}
-	}
-	return remoteHolderWatch(ctx, b.logger, b.afterFunc, processes, entry.req.Holder)
+	go b.awaitGone(ctx, entry, gone, stopped)
 }
 
 // unwatchLocked stops the exit watch of entry, if one runs.
@@ -625,22 +592,54 @@ func (b *Broker) awaitExit(
 	}
 }
 
-// endIfDeadLocked ends entry, a detached grant or a requeued request, when neither its client nor its holder keeps it
-// alive, then settles the broker. It reports whether it ended entry. An entry that waits in neither state is left
+// awaitGone ends entry once gone closes: its host has answered that neither entry's client nor its holder lives. The
+// host answered outside the broker's lock, and entry's watch may have been stopped since, by a reclaim among others.
+// unwatchLocked stops a watch under the lock, so a watch found stopped there ends nothing.
+func (b *Broker) awaitGone(ctx context.Context, entry *waiter, gone, stopped <-chan struct{}) {
+	select {
+	case <-stopped:
+		return
+	case <-gone:
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	select {
+	case <-stopped:
+		return
+	default:
+	}
+	if b.unclaimedLocked(entry) {
+		b.endUnclaimedLocked(ctx, entry)
+	}
+}
+
+// endIfDeadLocked ends entry, a detached grant or a requeued request, when neither its client nor its holder, processes
+// of this machine, keeps it alive. It reports whether it ended entry. An entry that waits in neither state is left
 // alone, and so is one whose client or holder lives.
 func (b *Broker) endIfDeadLocked(ctx context.Context, entry *waiter) bool {
+	if !b.unclaimedLocked(entry) || b.lasts(entry.req.ClientPID, entry.clientStart, entry.req.Holder) {
+		return false
+	}
+	b.endUnclaimedLocked(ctx, entry)
+	return true
+}
+
+// unclaimedLocked reports whether entry still waits for its client's reclaim in an open broker: as a detached grant, or
+// as a requeued request in the queue, which holds no grant.
+func (b *Broker) unclaimedLocked(entry *waiter) bool {
 	if b.closed {
 		return false
 	}
-	detached := entry.grant != nil && b.detached[entry.grant.ID] == entry
-	queued := entry.unattached && slices.Contains(b.waiting, entry)
-	if !detached && !queued {
-		return false
+	if entry.grant != nil {
+		return b.detached[entry.grant.ID] == entry
 	}
-	if b.lastsOf(ctx, entry.req.Host, entry.req.ClientPID, entry.clientStart, entry.req.Holder) {
-		return false
-	}
-	if detached {
+	return entry.unattached && slices.Contains(b.waiting, entry)
+}
+
+// endUnclaimedLocked ends entry, which unclaimedLocked reports, then settles the broker: a detached grant is released,
+// and a requeued request leaves the queue.
+func (b *Broker) endUnclaimedLocked(ctx context.Context, entry *waiter) {
+	if entry.grant != nil {
 		delete(b.detached, entry.grant.ID)
 		b.unwatchLocked(entry)
 		if err := b.releaseLocked(ctx, entry.grant); err != nil {
@@ -651,17 +650,21 @@ func (b *Broker) endIfDeadLocked(ctx context.Context, entry *waiter) bool {
 		b.dequeueLocked(entry)
 	}
 	b.settleLocked(ctx)
-	return true
 }
 
 // Restore brings back the holds and the grants an earlier broker stored, before this broker serves. The holds come back
-// first, before any grant. A stored grant that neither its client nor its holder keeps alive ends in the store at once,
-// and one whose removal the store refuses keeps its members, its pools in use, until a settle removes it. Each other
-// grant's pools come back into use and its members are held again, and the grant waits detached until its client
-// reclaims it by id and pid, or its holder by id and holder. A grant with a held member is stopping, so its reclaim is
-// sent the stop. A detached grant is watched until its client reclaims it or the grant ends, and it ends once neither
-// its client nor its holder keeps it alive. Restore starts no member command: a member's status runs once a request
-// waits on its pool.
+// first, before any grant. A stored grant of this machine's processes that neither its client nor its holder keeps
+// alive ends in the store at once, and one whose removal the store refuses keeps its members, its pools in use, until a
+// settle removes it. Each other grant's pools come back into use and its members are held again, and the grant waits
+// detached until its client reclaims it by id and pid, or its holder by id and holder. A grant with a held member is
+// stopping, so its reclaim is sent the stop. A detached grant is watched until its client reclaims it or the grant
+// ends, and it ends once neither its client nor its holder keeps it alive. Restore starts no member command: a member's
+// status runs once a request waits on its pool.
+//
+// Restore asks no host. A grant whose processes another host answers for (see remoteHost) is kept, whatever has become
+// of its client and holder, and its watch asks that host afterwards: the grant ends then, once the host answers that
+// neither lives (see watchRemoteLocked). Restore runs before orreryd serves anything, and a host answers through what
+// orreryd serves, its relay among it, so an ask made here could only wait for an answer that cannot come yet.
 //
 // A hold stored before holds named a host held its member in every host's pool. Restore stores it as a hold on that
 // member for this broker's host and for each host Config.Hosts names, so it keeps holding the member wherever this
@@ -688,7 +691,7 @@ func (b *Broker) Restore(ctx context.Context) error {
 		b.holds[memberKey{host: hold.Host, name: hold.Member}] = hold.Since
 	}
 	for _, row := range rows {
-		if !b.lastsOf(ctx, row.Host, row.ClientPID, row.ClientStart, row.Holder) {
+		if !b.remoteHost(row.Host) && !b.lasts(row.ClientPID, row.ClientStart, row.Holder) {
 			if deadErr := b.restoreDeadLocked(storeCtx, row); deadErr != nil {
 				return deadErr
 			}
@@ -723,8 +726,9 @@ func (b *Broker) nameUnhostedHolds(ctx context.Context, holds []store.HoldRow) (
 	return holds, nil
 }
 
-// restoreDeadLocked ends a stored grant whose client and holder are gone. A grant whose removal the store refuses keeps
-// its members granted, with its pools in use, and is kept in ending for a settle to remove.
+// restoreDeadLocked ends a stored grant of this machine's processes whose client and holder are gone. A grant whose
+// removal the store refuses keeps its members granted, with its pools in use, and is kept in ending for a settle to
+// remove.
 func (b *Broker) restoreDeadLocked(ctx context.Context, row store.GrantRow) error {
 	endErr := b.store.EndGrant(ctx, row.ID)
 	if endErr == nil {
@@ -740,8 +744,9 @@ func (b *Broker) restoreDeadLocked(ctx context.Context, row store.GrantRow) erro
 	return nil
 }
 
-// restoreLocked keeps a stored grant whose client is alive: it brings each pool the grant names into use, marks each of
-// its members granted, and records the grant as detached.
+// restoreLocked keeps a stored grant, one whose client or holder is alive or whose host Restore does not ask: it brings
+// each pool the grant names into use, marks each of its members granted, records the grant as detached, and starts its
+// watch.
 func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 	kept, defs, err := b.holdRowLocked(row)
 	if err != nil {
@@ -1647,7 +1652,9 @@ func (b *Broker) hostViewsLocked() []HostView {
 
 // settlingLocked returns the granted runs with a Kind that are settling, as Plan reads them, in grant id order. A run
 // with no Kind for admission is not judged. A measured run settles until its scope's memory reaches its expected peak,
-// and an unmeasured run until it ends, so each unmeasured run with a Kind is settling while it is granted.
+// and an unmeasured run until it ends, so each unmeasured run with a Kind is settling while it is granted. A run that
+// reported it runs on another machine than its host, such as a gate box, does not settle on the host: what it uses there
+// is its scope's memory, which the host's available memory already counts.
 func (b *Broker) settlingLocked() []Settling {
 	var settling []Settling
 	for _, id := range slices.Sorted(maps.Keys(b.attached)) {
@@ -1656,6 +1663,9 @@ func (b *Broker) settlingLocked() []Settling {
 			continue
 		}
 		host := b.hostOr(run.req.Host)
+		if runsElsewhere(run.watch.machine, host) {
+			continue
+		}
 		current, seen := b.scopeMemoryLocked(host, run.req.Holder)
 		if run.expected.Measured && seen && bytesOf(current) >= run.expected.PeakBytes {
 			continue
@@ -1665,6 +1675,16 @@ func (b *Broker) settlingLocked() []Settling {
 		})
 	}
 	return settling
+}
+
+// runsElsewhere reports whether machine, the machine a run reported as name/cpus (see gate-remote.sh's run info), names
+// another machine than host. A run that reported no machine runs on its host.
+func runsElsewhere(machine, host string) bool {
+	if machine == "" {
+		return false
+	}
+	name, _, _ := strings.Cut(machine, "/")
+	return name != host
 }
 
 // scopeMemoryLocked returns the memory.current of the scope of the run whose holder directory is holder, on host, as the

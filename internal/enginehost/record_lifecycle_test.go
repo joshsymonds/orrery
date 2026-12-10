@@ -42,7 +42,8 @@ func TestQueueLifecycleOpsRecordEachStateUnderItsWriteID(t *testing.T) {
 }
 
 // TestQueueLifecycleExitDiscardsThePromptsClaudeDidNotStart checks that a clean exit's ops discard the prompts claude
-// had not started, with EnginePromptsDiscard ahead of the exit's state set.
+// had not started, with EnginePromptsDiscard ahead of the exit's state set, and untrack the row, since the exit ended its
+// holder.
 func TestQueueLifecycleExitDiscardsThePromptsClaudeDidNotStart(t *testing.T) {
 	t.Parallel()
 	r := newRecorder(recorderID)
@@ -50,6 +51,7 @@ func TestQueueLifecycleExitDiscardsThePromptsClaudeDidNotStart(t *testing.T) {
 		store.EngineTextClear{ID: recorderID},
 		store.EnginePromptsDiscard{ID: recorderID},
 		store.EngineSet{ID: recorderID, Changes: store.EngineChanges{State: new(stateStopped)}},
+		store.EngineUntrack{ID: recorderID},
 	}
 	if got := r.ops(session.Exited{}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ops of a clean exit = %#v, want %#v", got, want)

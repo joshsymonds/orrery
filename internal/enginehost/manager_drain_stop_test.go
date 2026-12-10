@@ -138,6 +138,7 @@ func TestAwaitStoppingWaitsForRetiredHolderRemoval(t *testing.T) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("stat holder dir %s: %v", oldDir, err)
 	}
+	requireTracked(t, restarted, id, false)
 	// The holder gives up its session lock as it exits, so its process may still be ending; the directory, which a new
 	// holder takes, is gone already.
 	waitHolderEnded(t, pids)

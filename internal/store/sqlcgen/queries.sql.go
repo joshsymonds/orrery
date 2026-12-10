@@ -18974,7 +18974,8 @@ WHERE g.repository = ?1 AND g.killed = 0 AND g.run_usec > 0
   AND g.kind IN ('capture', 'node check', 'step gate', 'release step')
   AND g.id = (
     SELECT l.id FROM process_runs l
-    WHERE l.repository = g.repository AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
+    WHERE l.repository = g.repository AND l.kind = g.kind AND l.command_key = g.command_key AND l.killed = 0
+      AND l.run_usec > 0
     ORDER BY l.ended DESC, l.id DESC
     LIMIT 1
   )
@@ -21981,6 +21982,20 @@ func (q *Queries) UpdateEngineSession(ctx context.Context, arg UpdateEngineSessi
 		arg.Held,
 		arg.ID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateEngineUntrack = `-- name: UpdateEngineUntrack :execrows
+UPDATE sessions
+SET consumed = NULL, replay_from = 0
+WHERE id = ?1 AND kind IN ('engine', 'step')
+`
+
+func (q *Queries) UpdateEngineUntrack(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateEngineUntrack, id)
 	if err != nil {
 		return 0, err
 	}

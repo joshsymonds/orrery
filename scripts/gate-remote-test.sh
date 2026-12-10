@@ -288,6 +288,9 @@ export ORRERY_GATE_STOP_SECS=0
 export ORRERY_GATE_COLLECT_SECS=2
 recover_secs=30
 unset ORRERY_GATE_DEST ORRERY_GATE_PROBE ORRERY_GATE_USER ORRERY_GATE_REMOTE
+# The gate that runs this test names its own run-info file; a fixture run that wrote to it would record this test's fake
+# box as the machine the outer gate ran on. The cases that test run info set their own.
+unset ORRERY_RUN_INFO
 
 work="$root/work"
 mkdir -p "$work/scripts"
