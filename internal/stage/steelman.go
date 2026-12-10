@@ -20,12 +20,6 @@ const (
 	closureOpening   = "Pass: closure\n\n"
 )
 
-// passes is what a design's steps show of its steelman passes: whether a discovery or a closure step is still running,
-// and whether a discovery pass counts.
-type passes struct {
-	running, discoveryCounted bool
-}
-
 // runningRefusal is the message a steelman pass on contract is refused with while another pass whose reads name it
 // runs. It names design_stage, which shows the step that runs.
 func runningRefusal(contract string) string {
@@ -102,36 +96,6 @@ func designMembers(record store.DesignRecord) []string {
 		members = append(members, draft.ID)
 	}
 	return members
-}
-
-// passesOf returns what the steps of the design show of its steelman passes. A kept return that does not decode is an
-// error.
-func (s *Service) passesOf(ctx context.Context, design string) (passes, error) {
-	rows, err := s.cfg.Store.DesignSteps(ctx, design)
-	if err != nil {
-		return passes{}, fmt.Errorf("list steps of design %s: %w", design, err)
-	}
-	var state passes
-	for _, row := range rows {
-		if row.Kind != store.StepDiscovery && row.Kind != store.StepClosure {
-			continue
-		}
-		step, readErr := s.cfg.Store.Step(ctx, row.Step)
-		if readErr != nil {
-			return passes{}, fmt.Errorf("read step %s of design %s: %w", row.Step, design, readErr)
-		}
-		if step.End == "" {
-			state.running = true
-		}
-		_, counted, passErr := passOf(step)
-		if passErr != nil {
-			return passes{}, fmt.Errorf("decode return of %s step %s: %w", row.Kind, row.Step, passErr)
-		}
-		if row.Kind == store.StepDiscovery {
-			state.discoveryCounted = state.discoveryCounted || counted
-		}
-	}
-	return state, nil
 }
 
 // passOf returns the verdict of a steelman step from the return it kept, "" while it keeps none, and whether its pass
