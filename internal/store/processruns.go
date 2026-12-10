@@ -63,8 +63,13 @@ type ProcessRun struct {
 	// Started and Ended are when the run started and ended.
 	Started time.Time
 	Ended   time.Time
+	// QueuedAt and GrantedAt are when the run was queued for a machine and when it was granted one; zero when not known.
+	QueuedAt  time.Time
+	GrantedAt time.Time
 	// RunUsec is how long the run took, in microseconds.
 	RunUsec int64
+	// WorkUsec is the work the run did, in microseconds; zero when not reported.
+	WorkUsec int64
 	// Exit is the run's exit code; Killed is whether the run was killed.
 	Exit   *int
 	Killed *bool
@@ -77,6 +82,10 @@ type ProcessRun struct {
 	// Machine and MachineInstance name the machine the run ran on, as the run reported it.
 	Machine         string
 	MachineInstance string
+	// MachineCPUs and MachineMemBytes are the size of that machine as the run reported it: its CPUs and its memory. They
+	// are not kept with the run; RecordProcessRun keeps them in the fleet's machines instead. Zero when not reported.
+	MachineCPUs     int
+	MachineMemBytes int64
 	// MachineLoadStart and MachineLoadEnd are the machine's one-minute load, as a percent of its CPUs, at the start and
 	// at the end of the run, as the run reported it.
 	MachineLoadStart *float64
@@ -124,7 +133,9 @@ func CommandKey(command []string, workspace string) string {
 
 // RecordProcessRun records a finite process run and returns its id. It sets the run's CommandKey from Argv and Workspace,
 // or from Command when Argv is empty, and ignores any CommandKey the caller set. The run's kind, host and times are kept
-// as given.
+// as given. In the same write it records the size of the run's machine in the fleet's machines when the run reported
+// both its CPUs and its memory (see recordFleetMachine). Once the write commits, the hook OnProcessRunRecorded sets is
+// called with the run as recorded.
 func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, error) {
 	argv, err := encodeList(run.Argv)
 	if err != nil {
@@ -134,6 +145,7 @@ func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, er
 	if len(command) == 0 {
 		command = []string{run.Command}
 	}
+	key := CommandKey(command, run.Workspace)
 	cpu, peak := costColumns(run.Cost)
 	var id int64
 	err = s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -141,21 +153,27 @@ func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, er
 		id, insertErr = queries.InsertProcessRun(ctx, sqlcgen.InsertProcessRunParams{
 			Kind: run.Kind, Repository: run.Repository, Epic: run.Epic, Task: run.Task, Step: run.Step, Gate: run.Gate,
 			Round: int64(run.Round), Host: run.Host, Argv: argv, Command: run.Command,
-			CommandKey: CommandKey(command, run.Workspace), Workspace: run.Workspace, Revision: run.Revision,
+			CommandKey: key, Workspace: run.Workspace, Revision: run.Revision,
 			Started: unixMilli(run.Started), Ended: unixMilli(run.Ended), RunUsec: run.RunUsec,
 			Exit: intColumn(run.Exit), Killed: killedColumn(run.Killed), CpuUsec: cpu, PeakBytes: peak,
 			HostLoadStart: floatColumn(run.HostLoadStart), HostLoadEnd: floatColumn(run.HostLoadEnd),
 			Machine: run.Machine, MachineInstance: run.MachineInstance,
 			MachineLoadStart: floatColumn(run.MachineLoadStart), MachineLoadEnd: floatColumn(run.MachineLoadEnd),
-			Output: run.Output,
+			Output:   run.Output,
+			QueuedAt: unixMilli(run.QueuedAt), GrantedAt: unixMilli(run.GrantedAt), WorkUsec: workColumn(run.WorkUsec),
 		})
 		if insertErr != nil {
 			return fmt.Errorf("insert %s process run in %s: %w", run.Kind, run.Repository, insertErr)
 		}
-		return nil
+		return recordFleetMachine(ctx, queries, run)
 	})
 	if err != nil {
 		return 0, err
+	}
+	recorded := run
+	recorded.ID, recorded.CommandKey = id, key
+	if fn := s.processRunRecorded.Load(); fn != nil {
+		(*fn)(recorded)
 	}
 	return id, nil
 }
@@ -359,7 +377,9 @@ func processRunOf(row sqlcgen.ProcessRun) (ProcessRun, error) {
 		ID: row.ID, Kind: row.Kind, Repository: row.Repository, Epic: row.Epic, Task: row.Task, Step: row.Step,
 		Gate: row.Gate, Round: int(row.Round), Host: row.Host, Argv: argv, Command: row.Command,
 		CommandKey: row.CommandKey, Workspace: row.Workspace, Revision: row.Revision,
-		Started: timeOfMilli(row.Started), Ended: timeOfMilli(row.Ended), RunUsec: row.RunUsec,
+		Started: timeOfMilli(row.Started), Ended: timeOfMilli(row.Ended),
+		QueuedAt: timeOfMilli(row.QueuedAt), GrantedAt: timeOfMilli(row.GrantedAt),
+		RunUsec: row.RunUsec, WorkUsec: row.WorkUsec.Int64,
 		Exit: intOfColumn(row.Exit), Killed: killedOfColumn(row.Killed), Cost: costOf(row.CpuUsec, row.PeakBytes),
 		HostLoadStart: floatOfColumn(row.HostLoadStart), HostLoadEnd: floatOfColumn(row.HostLoadEnd),
 		Machine: row.Machine, MachineInstance: row.MachineInstance,
@@ -382,6 +402,14 @@ func timeOfMilli(ms sql.NullInt64) time.Time {
 		return time.Time{}
 	}
 	return time.UnixMilli(ms.Int64)
+}
+
+// workColumn returns the column holding usec, or NULL when usec is zero, which means the work was not reported.
+func workColumn(usec int64) sql.NullInt64 {
+	if usec == 0 {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: usec, Valid: true}
 }
 
 // intColumn returns the column holding v, or NULL when v is nil.
