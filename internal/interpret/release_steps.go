@@ -491,14 +491,14 @@ func releaseStepPrompt(step store.EpicReleaseStep, start string, epic store.Epic
 }
 
 // withDecisions returns text with the epic's Decisions section after it: a line break, then a blank line, then the
-// `## Decisions` heading and each line planner.DecisionLines renders for epic, or None. when there is none. It is the
+// `## Decisions` heading and each line planner.DecisionsSummary gives of epic, or None. when there is none. It is the
 // section the release integrator's prompt has (release_integrator_prompt.go), and a release prompt holds it from the
 // decisions the epic has when the prompt is made, so a decision made after a step started does not reach that step.
 func withDecisions(text string, epic store.EpicRow) string {
 	var out strings.Builder
 	out.WriteString(text)
 	out.WriteString("\n")
-	planner.WriteSection(&out, "Decisions", planner.DecisionLines(epic, math.MaxInt64))
+	planner.WriteSection(&out, "Decisions", planner.DecisionsSummary(epic, math.MaxInt64, ""))
 	return out.String()
 }
 
