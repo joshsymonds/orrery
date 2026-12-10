@@ -40,6 +40,7 @@ type startRefusalRig struct {
 func newStartRefusalRig(t *testing.T) *startRefusalRig {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
+	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
