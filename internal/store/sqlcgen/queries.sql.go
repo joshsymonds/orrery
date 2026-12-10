@@ -11186,7 +11186,7 @@ func (q *Queries) ListEpicLedger(ctx context.Context, epic string) ([]EpicLedger
 
 const listEpicListings = `-- name: ListEpicListings :many
 SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.phase_at, epics.created, epics.changed,
-    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.release_tag,
+    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.park_class, epics.release_tag,
     CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision, epic_seen.at AS seen_at,
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
@@ -11211,6 +11211,7 @@ type ListEpicListingsRow struct {
 	Paused        int64
 	PauseSource   string
 	Parked        string
+	ParkClass     string
 	ReleaseTag    string
 	Revision      int64
 	SeenAt        sql.NullInt64
@@ -11240,6 +11241,7 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 			&i.Paused,
 			&i.PauseSource,
 			&i.Parked,
+			&i.ParkClass,
 			&i.ReleaseTag,
 			&i.Revision,
 			&i.SeenAt,

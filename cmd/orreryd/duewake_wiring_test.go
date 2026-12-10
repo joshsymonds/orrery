@@ -42,7 +42,7 @@ func TestOrrerydDueDeadlineWakes(t *testing.T) {
 
 	host.stepStored()
 	if err := st.ParkEpic(
-		ctx, attentionWiringEpic, store.ParkClassBranch, "synthetic reason", time.Unix(attentionWiringStamp, 0),
+		ctx, attentionWiringEpic, store.ParkClassHandedOver, "synthetic reason", time.Unix(attentionWiringStamp, 0),
 	); err != nil {
 		t.Fatalf("park epic %s: %v", attentionWiringEpic, err)
 	}

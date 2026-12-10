@@ -96,13 +96,10 @@ func TestEpicKickMapsEachStoreRefusalToItsCode(t *testing.T) {
 	if _, err := client.ResumeEpic(ctx, connect.NewRequest(&v1.ResumeEpicRequest{Id: epicServiceID})); err != nil {
 		t.Fatalf("ResumeEpic: %v", err)
 	}
-	turn, err := st.ClaimTurn(ctx, epicServiceID, time.Unix(turnStarted, 0))
-	if err != nil {
-		t.Fatalf("ClaimTurn: %v", err)
-	}
-	free := store.TurnFree{Park: "needs a human"}
-	if err = st.FreeTurn(ctx, epicServiceID, turn.Seq, free, time.Unix(turnFreed, 0)); err != nil {
-		t.Fatalf("FreeTurn: %v", err)
+	if err := st.ParkEpic(
+		ctx, epicServiceID, store.ParkClassHandedOver, "needs a human", time.Unix(turnFreed, 0),
+	); err != nil {
+		t.Fatalf("ParkEpic: %v", err)
 	}
 	wantConnectError(t, kick(epicServiceID), connect.CodeFailedPrecondition,
 		"epic "+epicServiceID+" is parked on a question the planner does not answer, so no turn claims a kick until "+

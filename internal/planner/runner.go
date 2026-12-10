@@ -1003,7 +1003,7 @@ func returnCheck(
 		open = append(open, finding.ID)
 	}
 	park := ""
-	if !epic.ParkClass.OpensQuestion() {
+	if !epic.ParkClass.HeldFromPlanner() {
 		park = epic.Parked
 	}
 	return func(ctx context.Context, value json.RawMessage) []string {
