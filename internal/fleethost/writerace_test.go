@@ -23,6 +23,11 @@ type removalRecorder struct {
 	wake chan struct{}
 }
 
+// newRemovalRecorder returns a recorder that has been told of no removal.
+func newRemovalRecorder() *removalRecorder {
+	return &removalRecorder{wake: make(chan struct{}, 1)}
+}
+
 // tell keeps the removal of the Work id on host, and wakes a waiter without blocking.
 func (r *removalRecorder) tell(host, id string) {
 	r.mu.Lock()
@@ -48,31 +53,18 @@ func (r *removalRecorder) snapshot() []removal {
 	return slices.Clone(r.told)
 }
 
-// recorders holds the removalRecorder of each fleet that startRecorded starts, by the fleet.
-var recorders sync.Map
-
-// startRecorded starts the fleet that opts configures, as fleettest.StartWith does, with opts.RecordsRemoved set to a recorder
-// that awaitRecordsRemoved reads. The recorder is forgotten when tb ends.
-func startRecorded(tb testing.TB, opts fleettest.Options, agents ...string) *fleettest.Fleet {
+// startRecorded starts the fleet that opts configures, as fleettest.StartWith does, with each agent's removals told to rec.
+func startRecorded(tb testing.TB, rec *removalRecorder, opts fleettest.Options, agents ...string) *fleettest.Fleet {
 	tb.Helper()
-	rec := &removalRecorder{wake: make(chan struct{}, 1)}
 	opts.RecordsRemoved = rec.tell
-	fleet := fleettest.StartWith(tb, opts, agents...)
-	recorders.Store(fleet, rec)
-	tb.Cleanup(func() { recorders.Delete(fleet) })
-	return fleet
+	return fleettest.StartWith(tb, opts, agents...)
 }
 
 // awaitRecordsRemoved waits until the agent of host has removed the records of the Work id, which it does once the controller has
-// stored the Work's Result: the agent tells the fleet's recorder so once the Report of the Result returns. It fails t at the guard,
-// naming the host, the id and the removals told so far.
-func awaitRecordsRemoved(t *testing.T, fleet *fleettest.Fleet, host, id string) {
+// stored the Work's Result: the agent tells rec so once the Report of the Result returns. It fails t at the guard, naming the host,
+// the id and the removals told so far.
+func awaitRecordsRemoved(t *testing.T, rec *removalRecorder, host, id string) {
 	t.Helper()
-	recorded, ok := recorders.Load(fleet)
-	if !ok {
-		t.Fatal("the fleet was not started by startRecorded, so no recorder is told of its removals")
-	}
-	rec := recorded.(*removalRecorder)
 	want := removal{host: host, id: id}
 	guard, stop := waittest.Guard(t)
 	defer stop()
@@ -94,7 +86,8 @@ func awaitRecordsRemoved(t *testing.T, fleet *fleettest.Fleet, host, id string) 
 // after any line that was read twice.
 func TestStdinWriteOnceControllerRestartRace(t *testing.T) {
 	t.Parallel()
-	fleet, stdin := writeFleet(t)
+	rec := newRemovalRecorder()
+	fleet, stdin := stdinFleetRecorded(t, rec, writeChildScript)
 	const id = "controller-restart-race"
 	sess := launchFollowed(t, fleet, id)
 	prompt(t, sess, 1)
@@ -104,7 +97,7 @@ func TestStdinWriteOnceControllerRestartRace(t *testing.T) {
 	if settled == nil {
 		t.Fatal("the controller handed no write to the agent")
 	}
-	awaitRecordsRemoved(t, fleet, "b", settled.GetId())
+	awaitRecordsRemoved(t, rec, "b", settled.GetId())
 	carried := fleet.CarryOuts(t, "b", "write")
 
 	fleet.Redeliver(t, "b", settled)
@@ -126,7 +119,8 @@ func TestStdinWriteOnceControllerRestartRace(t *testing.T) {
 // write to the agent again, and checks that the agent carries it out no more and that the child reads each write once, in order.
 func TestStdinWriteOnceControllerRestartRaceResent(t *testing.T) {
 	t.Parallel()
-	fleet, stdin := writeFleet(t)
+	rec := newRemovalRecorder()
+	fleet, stdin := stdinFleetRecorded(t, rec, writeChildScript)
 	const id = "controller-restart-race-resent"
 	sess := launchFollowed(t, fleet, id)
 	prompt(t, sess, 1)
@@ -143,7 +137,7 @@ func TestStdinWriteOnceControllerRestartRaceResent(t *testing.T) {
 	fleet.ReleaseResults(t, "b")
 	fleet.DropTake(t, "b")
 	awaitPrompts(t, sent)
-	awaitRecordsRemoved(t, fleet, "b", settled.GetId())
+	awaitRecordsRemoved(t, rec, "b", settled.GetId())
 	carried := fleet.CarryOuts(t, "b", "write")
 	readLines(t, sess, 1)
 

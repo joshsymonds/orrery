@@ -25,7 +25,8 @@ func TestSessionOutputPushedUnderLoad(t *testing.T) {
 		// settled by a second attach to its holder, which cuts the tender the agent runs for it, so the follow fails and the controller
 		// queues the follow again. Once the new follow runs, the settled one is handed over, and the test checks that the agent answers
 		// it and carries out no follow, and that the child's output reaches the session once, in order.
-		fleet := followFleet(t)
+		rec := newRemovalRecorder()
+		fleet := followFleetRecorded(t, rec)
 		const id = "stale-follow"
 		sess := launchFollowed(t, fleet, id)
 		settled := fleet.LastDelivered(t, "b", "follow")
@@ -42,7 +43,7 @@ func TestSessionOutputPushedUnderLoad(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = conn.Close() })
 		fleet.AwaitResults(t, "b", settled.GetId(), 1)
-		awaitRecordsRemoved(t, fleet, "b", settled.GetId())
+		awaitRecordsRemoved(t, rec, "b", settled.GetId())
 		fleet.AwaitFollowDeliveries(t, "b", id, 2)
 
 		// The write of prompt 2 waits for a tender of the session, so it is answered once the new follow runs. The follows carried out
@@ -124,7 +125,7 @@ func windowFleet(t *testing.T, afterSettle func(*fleetv1.Work)) (*fleettest.Flee
 	claude := filepath.Join(t.TempDir(), "claude")
 	exectest.WriteFile(t, claude, []byte(writeChildScript), 0o700)
 	stdin := filepath.Join(t.TempDir(), "stdin")
-	fleet := startRecorded(t, fleettest.Options{
+	fleet := startRecorded(t, newRemovalRecorder(), fleettest.Options{
 		Shell:       sh,
 		Claude:      claude,
 		Environ:     []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), stdinEnv + "=" + stdin},
