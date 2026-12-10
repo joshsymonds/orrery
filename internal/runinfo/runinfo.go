@@ -73,7 +73,7 @@ func Parse(data []byte) (Info, error) {
 		}
 		key = strings.TrimSpace(key)
 		value = strings.TrimSpace(value)
-		if field, ok := ints[key]; ok {
+		if field, known := ints[key]; known {
 			n, err := strconv.ParseInt(value, 10, 64)
 			if err != nil {
 				return Info{}, fmt.Errorf("runinfo: %s: %w", key, err)
