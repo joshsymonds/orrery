@@ -94,10 +94,21 @@ func TestRoleNamesTheUnclaimedRequirementsSection(t *testing.T) {
 }
 
 // TestRoleSaysALedgerTriggerCorrectsItsFindingsAndNothingElse asserts that the role text names a ledger trigger, says to
-// correct each listed finding and nothing else, and says an empty ledger is outcome complete with no tasks.
+// correct each listed finding and nothing else.
 func TestRoleSaysALedgerTriggerCorrectsItsFindingsAndNothingElse(t *testing.T) {
 	t.Parallel()
-	for _, want := range []string{`"ledger:"`, "correct each listed finding", "nothing else", "an empty ledger", "outcome complete with no tasks"} {
+	for _, want := range []string{`"ledger:"`, "correct each listed finding", "nothing else"} {
+		if !strings.Contains(role, want) {
+			t.Errorf("role text lacks %q", want)
+		}
+	}
+}
+
+// TestRoleSaysWhatParksWakeThePlannerAndWhatItDoesAboutEach asserts that the role text says a park may name a branch
+// or a ref move, names the ref guard, and says the planner answers a park with hand_over when the choice is the owner's.
+func TestRoleSaysWhatParksWakeThePlannerAndWhatItDoesAboutEach(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{"checked out elsewhere", "ref guard", "hand_over"} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)
 		}

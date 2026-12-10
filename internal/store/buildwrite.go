@@ -99,7 +99,8 @@ func (s *Store) StopTask(ctx context.Context, epic string, seq int64, from, to T
 // build is from. A task class (ParkClass.HoldsTask) is kept on task seq: it holds only that task, and the epic's park
 // slot is left as it was. Any other class parks the epic in its park slot, which stops every task: a question class
 // also adds reason as a tell and each of tells after it, for its audience, while a planner class adds neither, so its
-// tells are dropped, and wakes the planner instead. Reason is cut to TurnReasonMax bytes. A task that is not open, or
+// tells are dropped, and wakes the planner instead. A ref_move park, which the ref guard parks, is a planner class: the
+// planner answers it, and its move tells are dropped. Reason is cut to TurnReasonMax bytes. A task that is not open, or
 // whose stored build is not from, is ErrTaskMoved and parks nothing.
 func (s *Store) ParkTask(
 	ctx context.Context,

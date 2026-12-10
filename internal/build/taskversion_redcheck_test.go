@@ -160,7 +160,7 @@ func TestTaskVersionGrantMayNotChangeTheEvidence(t *testing.T) {
 		}),
 	})
 	want := []string{"version.evidence: not changed on a grant"}
-	if got := check(json.RawMessage(ret)); !slices.Equal(got, want) {
+	if got := check(t.Context(), json.RawMessage(ret)); !slices.Equal(got, want) {
 		t.Errorf("check = %q, want %q", got, want)
 	}
 }

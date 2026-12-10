@@ -438,7 +438,7 @@ func TestReleaseIntegratorReadoptCheckKeepsTheEarlierReviews(t *testing.T) {
 		if encodeErr != nil {
 			t.Fatalf("encode return: %v", encodeErr)
 		}
-		failures := check(encoded)
+		failures := check(t.Context(), encoded)
 		if tc.want == "" && len(failures) != 0 {
 			t.Errorf("re-adopted check of %s = %q, want none", tc.name, failures)
 		}

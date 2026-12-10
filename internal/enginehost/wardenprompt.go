@@ -94,8 +94,9 @@ func wardenBoardText(in WardenPromptInput) string {
 		if run.CurrentSeen {
 			memory = "memory now " + wardenBytesText(float64(run.Current))
 		}
+		expected := wardenExpectedText(board.Host, run.Expected)
 		fmt.Fprintf(&out, "- ref %s, grant %s, epic %s, kind %s, argv %s. Expected %s; %s; running %s%s.\n",
-			run.Ref, run.Grant, run.Epic, run.Kind, argvText(run.Command), wardenExpectedText(run.Expected),
+			run.Ref, run.Grant, run.Epic, run.Kind, argvText(run.Command), expected,
 			memory, wardenAgeText(board.At, run.Since), wardenAdmitText(run.Admit))
 	}
 	fmt.Fprintf(&out, "Waiting (%d), in queue order:\n", len(board.Waiting))
@@ -103,8 +104,9 @@ func wardenBoardText(in WardenPromptInput) string {
 		out.WriteString("- none\n")
 	}
 	for _, wait := range board.Waiting {
+		expected := wardenExpectedText(board.Host, wait.Expected)
 		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, kind %s, argv %s. Expected %s; waited %s; reason %s%s.\n",
-			wait.Request, wait.Ref, wait.Epic, wait.Kind, argvText(wait.Command), wardenExpectedText(wait.Expected),
+			wait.Request, wait.Ref, wait.Epic, wait.Kind, argvText(wait.Command), expected,
 			wardenAgeText(board.At, wait.Since), wait.Reason, wardenAdmitText(wait.Admit))
 	}
 	sample := board.Sample
@@ -285,10 +287,16 @@ func wardenWakeText(wake grants.WardenWake) string {
 	return out.String()
 }
 
-// wardenExpectedText returns what a request is expected to cost: its peak memory, its CPU time and its run time when
-// they were measured, and unmeasured when they were not.
-func wardenExpectedText(expected grants.Expectation) string {
+// wardenExpectedText returns what a request on the board of host is expected to cost: its peak memory, its CPU time and
+// its run time when they were measured, and unmeasured when they were not. A request judged on another machine than
+// host, such as a gate box, says so, with the cores it is expected to keep busy there when it is measured: it waits
+// for that machine's memory, cores or unsized turn, not for this host's.
+func wardenExpectedText(host string, expected grants.Expectation) string {
+	elsewhere := expected.Machine != "" && expected.Machine != host
 	if !expected.Measured {
+		if elsewhere {
+			return "unmeasured, judged on machine " + expected.Machine + ", not this host"
+		}
 		return "unmeasured"
 	}
 	run := "run unmeasured"
@@ -296,7 +304,11 @@ func wardenExpectedText(expected grants.Expectation) string {
 		run = "run " + wardenDuration(time.Duration(expected.RunUsec)*time.Microsecond)
 	}
 	cpu := (time.Duration(expected.CPUUsec) * time.Microsecond).Seconds()
-	return fmt.Sprintf("peak %s, %.1f CPU-s, %s", wardenBytesText(float64(expected.PeakBytes)), cpu, run)
+	text := fmt.Sprintf("peak %s, %.1f CPU-s, %s", wardenBytesText(float64(expected.PeakBytes)), cpu, run)
+	if elsewhere {
+		text += fmt.Sprintf(", %.1f cores, judged on machine %s, not this host", expected.Cores(), expected.Machine)
+	}
+	return text
 }
 
 // wardenAgeText returns how long before now since was, to the second. A since after now reads as 0s.

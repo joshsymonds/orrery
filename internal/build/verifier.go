@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -178,7 +179,7 @@ func findingLines(base, revision string, finding store.TaskFinding, runs []store
 // VerifierCheck is the return check of a verifier step. It refuses a return that does not hold exactly one result,
 // because the step rules on one finding and a return with any other count does not say which result rules on it. A
 // value that does not parse is refused with its parse error.
-func VerifierCheck(value json.RawMessage) []string {
+func VerifierCheck(_ context.Context, value json.RawMessage) []string {
 	var ret struct {
 		Results []json.RawMessage `json:"results"`
 	}

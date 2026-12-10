@@ -117,7 +117,9 @@ func newParentRig(t *testing.T) parentRig {
 
 // startParent starts a read-only step of repo under prompt, whose return returnCheck checks when it is set. It returns
 // the step's id.
-func (r parentRig) startParent(t *testing.T, repo, prompt string, returnCheck func(json.RawMessage) []string) string {
+func (r parentRig) startParent(
+	t *testing.T, repo, prompt string, returnCheck func(context.Context, json.RawMessage) []string,
+) string {
 	t.Helper()
 	start := stepStartReadOnly(repo, "")
 	start.Prompt = prompt
@@ -217,7 +219,7 @@ func TestParentStepOpenDoneReturnEndsWhileChildRuns(t *testing.T) {
 	t.Parallel()
 	rig := newParentRig(t)
 	repo := stepGitTestRepo(t)
-	passes := func(json.RawMessage) []string { return nil }
+	passes := func(context.Context, json.RawMessage) []string { return nil }
 	parent := rig.startParent(t, repo, "READDONE one", passes)
 	child := rig.startChild(t, repo, parent)
 	rig.releaseStep(t, parent)

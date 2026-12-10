@@ -441,7 +441,7 @@ func TestPlannerInfoThreeFailedTurnsInARowOpenNoParkQuestion(t *testing.T) {
 	}
 }
 
-func TestFreeTurnWithParkOpensAParkQuestion(t *testing.T) {
+func TestFreeTurnWithParkOpensNoQuestion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openEpicStore(t)
@@ -455,9 +455,8 @@ func TestFreeTurnWithParkOpensAParkQuestion(t *testing.T) {
 		t.Fatalf("FreeTurn: %v", err)
 	}
 
-	want := []EpicQuestion{parkQuestionOf(1, "needs a human")}
-	if got := questionsOf(t, s); !reflect.DeepEqual(got, want) {
-		t.Errorf("questions after a free park = %+v, want %+v", got, want)
+	if got := questionsOf(t, s); len(got) != 0 {
+		t.Errorf("questions after a free park = %+v, want none: a park a turn frees is told, not asked", got)
 	}
 }
 
@@ -466,7 +465,7 @@ func TestParkEpicOpensAParkQuestionAndItsTellCarriesItsSeq(t *testing.T) {
 	ctx := context.Background()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
-	if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, "credit ran out", completedAt()); err != nil {
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, "credit ran out", completedAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 
@@ -488,10 +487,12 @@ func TestParkAgainReplacesTheOpenParkQuestion(t *testing.T) {
 	ctx := context.Background()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
-	if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, "credit ran out", completedAt()); err != nil {
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, "credit ran out", completedAt()); err != nil {
 		t.Fatalf("first ParkEpic: %v", err)
 	}
-	if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, "needs a human", completedAt().Add(time.Minute)); err != nil {
+	if err := s.ParkEpic(
+		ctx, claimEpic, ParkClassHandedOver, "needs a human", completedAt().Add(time.Minute),
+	); err != nil {
 		t.Fatalf("second ParkEpic: %v", err)
 	}
 

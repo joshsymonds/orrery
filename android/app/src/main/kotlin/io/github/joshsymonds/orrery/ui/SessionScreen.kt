@@ -185,7 +185,9 @@ internal fun SessionScreen(
     openAsked: AskedQuestion? = null,
 ) {
     var streamed by remember(sessionId) { mutableStateOf<StreamedConversation?>(null) }
-    var refreshFailed by remember(sessionId) { mutableStateOf(false) }
+    // Why the session's stream last failed, or null once a delta has arrived since.
+    var refreshFailure by remember(sessionId) { mutableStateOf<String?>(null) }
+    val refreshFailed = refreshFailure != null
     // Whether no pane or headless session carries this session any more, read once its watch has failed. An unlisted
     // session has ended (P4), so one that steers a live epic draws the ended bar.
     var unlisted by remember(sessionId) { mutableStateOf(false) }
@@ -259,10 +261,10 @@ internal fun SessionScreen(
                                     // Forgotten here, in the write that holds the delta, so a prompt the stream trims later cannot bring it back.
                                     sentTexts = unsentTexts(sentTexts, next.conversation.items, next.queued)
                                     seenAtOpen = seenAtOpen ?: next.pane?.seen
-                                    refreshFailed = false
+                                    refreshFailure = null
                                 }
                             } catch (e: IOException) {
-                                refreshFailed = true
+                                refreshFailure = failureReason(e)
                             }
                             delay(RECONNECT_DELAY_MILLIS)
                         }
@@ -453,8 +455,8 @@ internal fun SessionScreen(
     val animated = animationsOn()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        if (refreshFailed && pane == null) {
-            Text(REFRESH_FAILED, modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve + OrreryTokens.Space.two))
+        refreshFailure?.takeIf { pane == null }?.let {
+            Text(refreshFailedText(it), modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve + OrreryTokens.Space.two))
         }
         if (step != null) {
             val detail = stepDetail
@@ -496,7 +498,7 @@ internal fun SessionScreen(
                         host = shown.host.ifEmpty { servingHost },
                         title = shown.label.ifEmpty { shown.command },
                         context = conversation?.context,
-                        note = if (refreshFailed) REFRESH_FAILED else headNote,
+                        note = refreshFailure?.let(::refreshFailedText) ?: headNote,
                         fold = fold,
                         onBack = onBack,
                         machine = machine,

@@ -650,7 +650,7 @@ func (w *Warden) logFailure(ctx context.Context, err error, doing string, attrs 
 // wardenReturnCheck returns the return check of a warden step that read board, which resolves the hosts a move may
 // name with hosts. A return whose ids name nothing on board, or that lacks the fields its choice needs, fails the check
 // with a line for each fault, and the step is sent back to return again.
-func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(json.RawMessage) []string {
+func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(context.Context, json.RawMessage) []string {
 	waiting := map[string]grants.WaitReason{}
 	captures := map[string]bool{}
 	epics := map[string]bool{}
@@ -671,7 +671,7 @@ func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(json.RawMe
 			runs[run.Grant] = run
 		}
 	}
-	return func(value json.RawMessage) []string {
+	return func(_ context.Context, value json.RawMessage) []string {
 		var ret WardenReturn
 		if err := json.Unmarshal(value, &ret); err != nil {
 			return []string{"return is not a warden choice: " + err.Error()}

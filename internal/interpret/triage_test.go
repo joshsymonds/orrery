@@ -169,7 +169,7 @@ func TestTriageEnvironmentRerunsTheDoneGate(t *testing.T) {
 	}
 	paraphrase := []byte(`{"status":"done","verdict":"environment","evidence":"the load was high","citation":"",` +
 		`"reason":"loaded"}`)
-	if failures := start.ReturnCheck(paraphrase); len(failures) != 1 {
+	if failures := start.ReturnCheck(t.Context(), paraphrase); len(failures) != 1 {
 		t.Errorf("return check of a paraphrased load = %q, want one failure", failures)
 	}
 
