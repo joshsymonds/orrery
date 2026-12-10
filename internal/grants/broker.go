@@ -147,11 +147,14 @@ type Request struct {
 }
 
 // Grant holds Members until the Acquire that granted it returns. Expected is what the request's command was expected to
-// cost when the request queued, and it is unmeasured when there was no expectation.
+// cost when the request queued, and it is unmeasured when there was no expectation. QueuedAt is the request's arrival
+// in the queue and GrantedAt is the time of the grant, so a caller can tell how long the request waited.
 type Grant struct {
-	ID       string
-	Members  []Member
-	Expected Expectation
+	ID        string
+	Members   []Member
+	Expected  Expectation
+	QueuedAt  time.Time
+	GrantedAt time.Time
 }
 
 // Event is one message of an Acquire. Position is the request's place in the queue, counted from 1, and it is sent
@@ -648,7 +651,7 @@ func (b *Broker) endIfDeadLocked(ctx context.Context, entry *waiter) bool {
 				"grant", entry.grant.ID, "err", err)
 		}
 	} else {
-		b.dequeueLocked(entry)
+		b.dequeueLocked(ctx, entry)
 	}
 	b.settleLocked(ctx)
 	return true
@@ -748,6 +751,7 @@ func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 		return err
 	}
 	b.seq++
+	kept.QueuedAt, kept.GrantedAt = row.Granted, row.Granted
 	restored := &waiter{
 		id: strconv.FormatUint(b.seq, 10), seq: b.seq,
 		req: Request{
@@ -1227,12 +1231,43 @@ func (b *Broker) enqueue(ctx context.Context, req Request) (*waiter, int, error)
 	b.seq++
 	queued := &waiter{
 		id: strconv.FormatUint(b.seq, 10), seq: b.seq, req: req, poolsJSON: poolsJSON, expected: expected,
-		decided: make(chan struct{}), queuedAt: b.now(),
+		decided: make(chan struct{}),
 	}
-	b.waiting = append(b.waiting, queued)
-	position := len(b.waiting)
+	queued.queuedAt = b.arrivalLocked(ctx, req)
+	b.insertWaitingLocked(queued)
+	position := slices.Index(b.waiting, queued) + 1
 	b.settleLocked(ctx)
 	return queued, position, nil
+}
+
+// arrivalLocked returns when req arrived in the queue: the arrival its fleet wait keeps when one exists, and otherwise
+// now. A request with a Kind writes its fleet wait as it queues, so the request that queues again for the same run
+// after a restart keeps its place. A write the store refuses is logged, and the request queues at its own time.
+func (b *Broker) arrivalLocked(ctx context.Context, req Request) time.Time {
+	now := b.now()
+	if req.Kind == "" {
+		return now
+	}
+	arrival, err := b.store.AddFleetWait(ctx, fleetWaitKey(req), now)
+	if err != nil {
+		b.logger.WarnContext(ctx, "fleet wait not written; request queues at its own time", "project", req.Project,
+			"kind", req.Kind, "err", err)
+		return now
+	}
+	// The store reads its arrival in the local zone; it is rendered in the broker clock's zone, as every other time the
+	// broker keeps is.
+	return arrival.In(now.Location())
+}
+
+// fleetWaitKey returns the key the fleet wait of req is stored under: what req runs for and the argv it runs, so the
+// request that queues again for the same run keeps its place. Each field is quoted, so two runs never share a key.
+func fleetWaitKey(req Request) string {
+	fields := append([]string{req.Project, string(req.Kind), req.Epic, req.Task, req.Ref}, req.Command...)
+	quoted := make([]string, len(fields))
+	for i, field := range fields {
+		quoted[i] = strconv.Quote(field)
+	}
+	return strings.Join(quoted, " ")
 }
 
 // expectLocked returns what req's command is expected to cost, read once as req queues. A request with no Kind is
@@ -1817,7 +1852,7 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 			b.armRetryLocked()
 			return
 		}
-		b.failLocked(queued, fmt.Errorf("store grant %s: %w", id, err))
+		b.failLocked(ctx, queued, fmt.Errorf("store grant %s: %w", id, err))
 		return
 	}
 	for _, m := range assignment.Members {
@@ -1825,14 +1860,16 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 		member.grant = id
 		member.project = queued.req.Project
 	}
-	queued.grant = &Grant{ID: id, Members: assignment.Members, Expected: queued.expected}
+	queued.grant = &Grant{
+		ID: id, Members: assignment.Members, Expected: queued.expected, QueuedAt: queued.queuedAt, GrantedAt: granted,
+	}
 	queued.grantedAt = granted
 	queued.clientStart = clientStart
 	queued.watch = watchedRun{}
 	queued.stop = make(chan struct{})
 	queued.requeued = make(chan struct{})
 	b.attached[id] = queued
-	b.dequeueLocked(queued)
+	b.dequeueLocked(ctx, queued)
 	if b.normal != nil && queued.req.Kind != "" {
 		b.readNormalLocked(ctx, queued)
 	}
@@ -1865,16 +1902,26 @@ func (b *Broker) queuedLocked(id string) *waiter {
 }
 
 // failLocked ends the queued request queued with err, which its Acquire returns.
-func (b *Broker) failLocked(queued *waiter, err error) {
+func (b *Broker) failLocked(ctx context.Context, queued *waiter, err error) {
 	queued.err = err
-	b.dequeueLocked(queued)
+	b.dequeueLocked(ctx, queued)
 	close(queued.decided)
 }
 
-// dequeueLocked removes queued from the queue, if it is queued, and stops its exit watch.
-func (b *Broker) dequeueLocked(queued *waiter) {
+// dequeueLocked removes queued from the queue, if it is queued, and stops its exit watch. A request with a Kind that
+// was queued also loses its fleet wait, since it is granted or leaves the queue for good. A removal the store refuses
+// is logged, and the wait it leaves stays until a later removal of its key.
+func (b *Broker) dequeueLocked(ctx context.Context, queued *waiter) {
+	queuedNow := slices.Contains(b.waiting, queued)
 	b.waiting = slices.DeleteFunc(b.waiting, func(entry *waiter) bool { return entry == queued })
 	b.unwatchLocked(queued)
+	if !queuedNow || queued.req.Kind == "" {
+		return
+	}
+	if err := b.store.RemoveFleetWait(ctx, fleetWaitKey(queued.req)); err != nil {
+		b.logger.WarnContext(ctx, "fleet wait not removed", "project", queued.req.Project, "kind", queued.req.Kind,
+			"err", err)
+	}
 }
 
 // leave ends a call that is returning cause. A granted request ends its grant. A stopping one wakes the reclaims waiting
@@ -1901,7 +1948,7 @@ func (b *Broker) leave(ctx context.Context, queued *waiter, cause error) error {
 		queued.unattached = true
 		b.watchLocked(ctx, queued)
 	default:
-		b.dequeueLocked(queued)
+		b.dequeueLocked(ctx, queued)
 	}
 	b.settleLocked(ctx)
 	if endErr != nil {
@@ -1961,9 +2008,15 @@ func (b *Broker) requeueLocked(ctx context.Context, queued *waiter) {
 	b.watchLocked(ctx, queued)
 }
 
-// insertWaitingLocked queues waiting in arrival order, before the first queued request that arrived after it.
+// insertWaitingLocked queues waiting in arrival order, before the first queued request that arrived after it, or at the
+// same time and has a later seq.
 func (b *Broker) insertWaitingLocked(waiting *waiter) {
-	i := slices.IndexFunc(b.waiting, func(entry *waiter) bool { return entry.seq > waiting.seq })
+	i := slices.IndexFunc(b.waiting, func(entry *waiter) bool {
+		if c := entry.queuedAt.Compare(waiting.queuedAt); c != 0 {
+			return c > 0
+		}
+		return entry.seq > waiting.seq
+	})
 	if i < 0 {
 		b.waiting = append(b.waiting, waiting)
 		return
