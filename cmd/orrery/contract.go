@@ -7,17 +7,32 @@ import (
 	"fmt"
 	"io"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
 // contractForms names every form of `orrery contract`, for the usage error of a missing or unknown verb.
-const contractForms = "list, get ID, propose ID FILE WORDS, revise ID FILE WORDS, accept ID [WORDS [ACCEPTING...]], " +
-	"set-aside ID WORDS, reopen ID [WORDS]"
+const contractForms = "list, get ID [--newest], propose ID FILE WORDS, revise ID FILE WORDS, " +
+	"accept ID [WORDS [ACCEPTING...]], set-aside ID WORDS, reopen ID [WORDS]"
+
+// contractGetForm is the form of `get`, which takes the id and, with --newest, prints the newest version as text.
+const contractGetForm = "get ID [--newest]"
+
+// contractNewestFlag is the flag of `get` that asks for the newest version, or the draft, as text.
+const contractNewestFlag = "--newest"
 
 // contractIDArgs is the arguments of a contract tool that takes one id.
 type contractIDArgs struct {
 	ID string `json:"id"`
+}
+
+// contractNewestArgs is the arguments of contract_get with --newest: the id and newest set.
+type contractNewestArgs struct {
+	ID     string `json:"id"`
+	Newest bool   `json:"newest"`
 }
 
 // contractFileArgs is the arguments of contract_propose and contract_revise: the id, the contract file and the words.
@@ -60,10 +75,7 @@ func contractCommand(
 		}
 		return contractInvoke(ctx, contracts, "contract_list", struct{}{}, stdout)
 	case "get":
-		if len(rest) != 1 {
-			return contractForm("get ID")
-		}
-		return contractInvoke(ctx, contracts, "contract_get", contractIDArgs{ID: rest[0]}, stdout)
+		return contractGet(ctx, contracts, rest, stdout)
 	case "propose", "revise":
 		if len(rest) != 3 {
 			return contractForm(verb + " ID FILE WORDS")
@@ -107,6 +119,43 @@ func contractAccept(
 	return contractInvoke(ctx, contracts, "contract_accept", contractAcceptArgs{
 		ID: rest[0], Words: optionalArgument(rest, 1), Accepting: accepting,
 	}, stdout)
+}
+
+// contractGet implements `get ID [--newest]`. Without the flag it prints the contract as contract_get returns it. With
+// --newest it prints the reply's text plain, which is the contract at its newest version, or the draft, as the steelman
+// packet renders it. Any other form is a usage error, and calls nothing.
+func contractGet(
+	ctx context.Context, contracts enginev1connect.ContractsClient, rest []string, stdout io.Writer,
+) error {
+	switch {
+	case len(rest) == 1:
+		return contractInvoke(ctx, contracts, "contract_get", contractIDArgs{ID: rest[0]}, stdout)
+	case len(rest) == 2 && rest[1] == contractNewestFlag:
+		return contractGetNewest(ctx, contracts, rest[0], stdout)
+	default:
+		return contractForm(contractGetForm)
+	}
+}
+
+// contractGetNewest calls contract_get for id with newest set and prints the reply's text on stdout, without the JSON
+// the tool returns around it.
+func contractGetNewest(
+	ctx context.Context, contracts enginev1connect.ContractsClient, id string, stdout io.Writer,
+) error {
+	arguments, err := json.Marshal(contractNewestArgs{ID: id, Newest: true})
+	if err != nil {
+		return fmt.Errorf("contract: encode arguments: %w", err)
+	}
+	result, err := contractCall(ctx, contracts, "contract_get", arguments)
+	if err != nil {
+		return err
+	}
+	var reply v1.GetContractResponse
+	if err = protojson.Unmarshal([]byte(result), &reply); err != nil {
+		return fmt.Errorf("contract: decode reply: %w", err)
+	}
+	fmt.Fprint(stdout, reply.GetText())
+	return nil
 }
 
 // optionalArgument returns args[i], or the empty string when args has no element i.

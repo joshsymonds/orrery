@@ -63,7 +63,8 @@ type contractReopenArgs struct {
 
 // contractGetArgs is the arguments of contract_get, described for its input schema.
 type contractGetArgs struct {
-	ID string `json:"id" jsonschema:"the id of the stored contract to read"`
+	ID     string `json:"id"               jsonschema:"the id of the stored contract to read"`
+	Newest bool   `json:"newest,omitempty" jsonschema:"print the contract at its newest version, or the draft, as the steelman packet renders it"`
 }
 
 // contractListArgs is the arguments of contract_list, which takes none.

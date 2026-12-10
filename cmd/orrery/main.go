@@ -147,7 +147,8 @@ subcommands:
                                                 amend R<n>'s evidence item to JSON; it applies only once the new
                                                 item's red at the epic's base is judged not to hold there
   contract list                                 print the stored contracts as summaries
-  contract get ID                               print a stored contract with its versions and state changes
+  contract get ID [--newest]                    print a stored contract with its versions and state changes;
+                                                with --newest, its newest version or draft as the packet renders it
   contract propose ID FILE WORDS                store the contract in FILE as version 1, proposed, with WORDS
   contract revise ID FILE WORDS                 append the contract in FILE as a new version, with WORDS
   contract accept ID [WORDS [ACCEPTING...]]     accept a proposed contract, with WORDS; each ACCEPTING is an id the
