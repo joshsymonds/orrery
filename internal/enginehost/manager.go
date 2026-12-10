@@ -119,9 +119,9 @@ type NoticeSink interface {
 // Store reads the engine rows Reconcile settles, the ids of the sessions holding unfinished text that Reconcile clears, the
 // ids of the quiet sessions that Reconcile holds (see readQuiet), the rows Say resumes, checks and Seen marks, the prompts
 // a re-adopted holder has not written and how many prompts were written that no later turn end answers, the owner messages
-// a launch of a session carries (OwedPrompts, which Withdraw also reads), the step rows Continue respawns from, the failure
-// markers Say checks, the prompt Withdraw names, by its prompt id, for its write id and text, and the prompts OwnerInterrupt
-// reads for the texts of the write ids Claude cancelled. *store.Store satisfies it.
+// a launch of a session carries (OwedPrompts, which Withdraw also reads), the step rows Continue respawns from, the prompt
+// Withdraw names, by its prompt id, for its write id and text, and the prompts OwnerInterrupt reads for the texts of the write
+// ids Claude cancelled. *store.Store satisfies it.
 type Store interface {
 	EngineSessions(ctx context.Context) ([]store.EngineRow, error)
 	EngineTextSessions(ctx context.Context) (map[string]bool, error)
@@ -132,7 +132,6 @@ type Store interface {
 	OwedPrompts(ctx context.Context, id string) ([]store.OwedPrompt, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	EnginePromptSent(ctx context.Context, sessionID, promptID string) (bool, error)
-	EnginePromptFailure(ctx context.Context, sessionID, promptID string) (string, bool, error)
 	PromptWrite(ctx context.Context, id, promptID string) (store.PromptWrite, bool, error)
 	PromptsOfWrites(ctx context.Context, id string, writeIDs []string) ([]store.WritePrompt, error)
 	DeleteSessionCronJobs(ctx context.Context, session string) (int, error)
@@ -391,8 +390,7 @@ type Manager struct {
 	// attemptMu guards attempts. attempts holds the keyed calls running now, by key: a Start that names a session id, or
 	// a Say that names a prompt id. A key's attempt is removed when it ends, so a later call with that key checks the
 	// store as an unkeyed call would. An attempt that failed after it stored its record stays, with its error, so a
-	// later call with that key returns the error. A Say whose send failed also stores a failure marker for its prompt,
-	// which a later Say with that key returns after a restart too.
+	// later call with that key returns the error.
 	attemptMu sync.Mutex
 	attempts  map[attemptKey]*attempt
 
@@ -823,10 +821,11 @@ type SayRequest struct {
 // and returns its result, and sends nothing. Once begun, the attempt finishes even if ctx ends, and a Say whose ctx ends
 // returns ctx's error. With no attempt running, a req.PromptID that an engine_prompt event of the session already carries
 // makes Say return nil and do nothing else. An attempt that fails after it stores the prompt keeps its error, and a later
-// Say with that prompt id returns the error and does nothing else. A send that fails is recorded as the session's failed
-// state; the same write stores that prompt's failure marker, so a Say with that prompt id returns the stored reason and
-// does nothing else, even after a restart. It returns ErrEmptyPrompt for empty text, an error wrapping ErrNoSession when no
-// engine row has the id, and the errors of resumeSession when a live session cannot be started.
+// Say with that prompt id returns the error and does nothing else. Once the prompt is recorded, Say succeeds: a send of it
+// that then fails is recorded as the session's failed state with its notice, and the message stays queued, so the next
+// launch of the session writes it, and Say returns nil (see saySend). A step's failed send still returns its error. A
+// record that fails stores nothing and returns its error. It returns ErrEmptyPrompt for empty text, an error wrapping
+// ErrNoSession when no engine row has the id, and the errors of resumeSession when a live session cannot be started.
 //
 // The owner's Say ends the wait of a lost row for its host to have room (see waitForRoom), whether or not the Say is
 // then refused, so the owner's call is the one that acts on the row.
@@ -864,13 +863,6 @@ func (m *Manager) sayPrompt(ctx context.Context, req SayRequest, sender string) 
 		ctx,
 		attemptKey{session: req.ID, prompt: req.PromptID},
 		func(ctx context.Context) (string, error) {
-			reason, failed, err := m.store.EnginePromptFailure(ctx, req.ID, req.PromptID)
-			if err != nil {
-				return "", fmt.Errorf("check failure of prompt %s of session %s: %w", req.PromptID, req.ID, err)
-			}
-			if failed {
-				return "", fmt.Errorf("prompt %s of session %s failed to send: %s", req.PromptID, req.ID, reason)
-			}
 			recorded, err := m.promptRecorded(ctx, req.ID, req.PromptID)
 			if err != nil {
 				return "", err
@@ -972,7 +964,7 @@ func (m *Manager) decide(ctx context.Context, live *liveSession, req SayRequest,
 	}
 	m.mu.Unlock()
 	wasTurning := m.markSending(live)
-	return func() error { return m.sendSay(ctx, live, message, wasTurning) }, nil
+	return func() error { return m.saySend(ctx, live, message, wasTurning) }, nil
 }
 
 // isLive reports whether live is the session the manager runs under its id, whose pump has not ended.
@@ -1391,26 +1383,49 @@ func (m *Manager) send(
 		return err
 	}
 	if err = m.transmit(live, prompt.Text, writeID); err != nil {
-		return m.failSend(ctx, live, prompt, err)
+		return m.failSend(ctx, live, err)
 	}
 	return nil
+}
+
+// saySend is the send of an owner's Say to the live session that is not a step (see decide). A transmit that fails after the
+// record stored the message does not fail the Say: the message is owed to the session and the next launch writes it, and
+// failSend has recorded the session failed with its notice. The error is logged, as the owner is told of the failure
+// through the notice. A record that fails returns its error.
+func (m *Manager) saySend(ctx context.Context, live *liveSession, message store.EnginePrompt, wasTurning bool) error {
+	recorded, err := m.sendRecorded(ctx, live, message, wasTurning)
+	if recorded && err != nil {
+		m.logger.WarnContext(ctx, "transmit of recorded say failed", "session", live.id, "err", err)
+		return nil
+	}
+	return err
 }
 
 // sendSay writes message, an owner's message to the live session that is not a step, as its next prompt at once, then
 // sends its text (see record and transmit). wasTurning is whether a turn ran before the message, which a failed record
 // leaves as it was: a turn that runs still runs, and an idle session stays idle. The send ends when sendSay returns (see
-// endSend).
+// endSend). It returns the error of a record that fails, and of a transmit that fails (see failSend), as a caller event
+// reads them.
 func (m *Manager) sendSay(ctx context.Context, live *liveSession, message store.EnginePrompt, wasTurning bool) error {
+	_, err := m.sendRecorded(ctx, live, message, wasTurning)
+	return err
+}
+
+// sendRecorded is sendSay, and also reports whether record stored message, so a caller can tell a transmit that failed after
+// the record from a record that failed. The send ends when sendRecorded returns (see endSend).
+func (m *Manager) sendRecorded(
+	ctx context.Context, live *liveSession, message store.EnginePrompt, wasTurning bool,
+) (bool, error) {
 	defer m.endSend(live)
 	writeID, err := m.record(ctx, live, message)
 	if err != nil {
 		m.setTurning(live, wasTurning)
-		return err
+		return false, err
 	}
 	if err = m.transmit(live, message.Text, writeID); err != nil {
-		return m.failSend(ctx, live, message, err)
+		return true, m.failSend(ctx, live, err)
 	}
-	return nil
+	return true, nil
 }
 
 // record stores prompt as the next prompt of live, with the working state and the ops with it, in one write, and returns the
@@ -1459,20 +1474,16 @@ func (m *Manager) transmit(live *liveSession, text, writeID string) error {
 	return nil
 }
 
-// failSend records the session failed with err, the error of a transmit of prompt, and returns the error to report. With a
-// prompt.PromptID the same write stores that prompt's failure marker, so a Say with that prompt id returns the reason. A step
-// sends no notice, so its failed send is recorded without one.
-func (m *Manager) failSend(ctx context.Context, live *liveSession, prompt store.EnginePrompt, err error) error {
+// failSend records the session failed with err, the error of a transmit, and returns the error to report. A step sends no
+// notice, so its failed send is recorded without one. The failure stores no marker for its prompt, so a Say with that
+// prompt id is not refused by it.
+func (m *Manager) failSend(ctx context.Context, live *liveSession, err error) error {
 	m.setTurning(live, false)
-	var marks []store.EngineOp
-	if prompt.PromptID != "" {
-		marks = append(marks, store.EnginePromptFailed{ID: live.id, PromptID: prompt.PromptID, Reason: err.Error()})
-	}
 	var recordErr error
 	if live.step {
-		recordErr = m.writeFailed(ctx, live.id, err, marks...)
+		recordErr = m.writeFailed(ctx, live.id, err)
 	} else {
-		recordErr = m.recordFailed(ctx, live.id, live.dir, err, marks...)
+		recordErr = m.recordFailed(ctx, live.id, live.dir, err)
 	}
 	return fmt.Errorf("send prompt to session %s: %w", live.id, errors.Join(err, recordErr))
 }
@@ -3574,21 +3585,21 @@ func (m *Manager) abandon(ctx context.Context, live *liveSession, cause error) e
 
 // recordFailed writes the failed state of session id in dir with the reason err, then notifies the owner of it. It
 // returns only an error that the write hit, and then notifies nothing.
-func (m *Manager) recordFailed(ctx context.Context, id, dir string, err error, marks ...store.EngineOp) error {
-	if writeErr := m.writeFailed(ctx, id, err, marks...); writeErr != nil {
+func (m *Manager) recordFailed(ctx context.Context, id, dir string, err error) error {
+	if writeErr := m.writeFailed(ctx, id, err); writeErr != nil {
 		return writeErr
 	}
 	m.notify(ctx, id, dir, stateFailed, err.Error())
 	return nil
 }
 
-// writeFailed writes the failed state of session id with the reason err, after marks in the same write. It sends no
-// notice. It returns only an error that the write hit.
-func (m *Manager) writeFailed(ctx context.Context, id string, err error, marks ...store.EngineOp) error {
+// writeFailed writes the failed state of session id with the reason err. It sends no notice. It returns only an error that
+// the write hit.
+func (m *Manager) writeFailed(ctx context.Context, id string, err error) error {
 	failed := stateFailed
 	reason := err.Error()
 	set := store.EngineSet{ID: id, Changes: store.EngineChanges{State: &failed, Reason: &reason}}
-	if writeErr := m.writer.Commit(ctx, id, append(marks, set)...); writeErr != nil {
+	if writeErr := m.writer.Commit(ctx, id, set); writeErr != nil {
 		return fmt.Errorf("record session %s failed: %w", id, writeErr)
 	}
 	return nil
