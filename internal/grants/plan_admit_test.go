@@ -5,13 +5,15 @@ import (
 	"testing"
 )
 
-// admitCase is a Plan call with host views and settling runs, and the Decision it returns.
+// admitCase is a Plan call with host views, settling runs, granted runs and machine sizes, and the Decision it returns.
 type admitCase struct {
 	name     string
 	pools    []PoolView
 	waiting  []Waiting
 	hosts    []HostView
 	settling []Settling
+	running  []Running
+	machines []MachineSize
 	want     Decision
 }
 
@@ -19,7 +21,7 @@ func runAdmitCases(t *testing.T, cases []admitCase) {
 	t.Helper()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Plan(tc.pools, tc.waiting, tc.hosts, tc.settling)
+			got := Plan(tc.pools, tc.waiting, tc.hosts, tc.settling, tc.running, tc.machines)
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("Plan() =\n  %+v\nwant\n  %+v", got, tc.want)
 			}
@@ -52,7 +54,7 @@ func readHost(host string, memAvailable uint64) HostView {
 	return HostView{Host: host, Read: true, State: HostState{PressureRead: true, MemAvailable: memAvailable}}
 }
 
-// stalledHost is a host whose state was read, with memAvailable bytes available and a memory stall.
+// stalledHost is a host whose state was read, with memAvailable bytes available and its memory pressure above zero.
 func stalledHost(host string, memAvailable uint64) HostView {
 	return HostView{Host: host, Read: true, State: HostState{
 		PressureRead: true, PressureSomeAvg10: 1.5, MemAvailable: memAvailable,
@@ -100,7 +102,7 @@ func TestPlanAdmitWhenItFitsGrantsARequestThatFits(t *testing.T) {
 func TestPlanAdmitWhenItFitsWaitsForMemory(t *testing.T) {
 	runAdmitCases(t, []admitCase{
 		{
-			name: "a request that does not fit waits for memory, and a later one that would fit waits behind it",
+			name: "a request that does not fit waits for memory, and holds no later one: a smaller one behind it is granted",
 			pools: []PoolView{hostPool("a", "x", 5,
 				free("x1", Admitted), free("x2", Admitted))},
 			waiting: []Waiting{
@@ -108,10 +110,10 @@ func TestPlanAdmitWhenItFitsWaitsForMemory(t *testing.T) {
 				kindRequest("r2", "q", KindCapture, measuredPeak(100), poolNeed("a", "x")),
 			},
 			hosts: []HostView{readHost("a", 500)},
-			want: Decision{Waits: []Wait{
-				{Request: "r1", Reason: WaitMemory},
-				{Request: "r2", Reason: WaitMemory},
-			}},
+			want: Decision{
+				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
+				Waits:  []Wait{{Request: "r1", Reason: WaitMemory}},
+			},
 		},
 		{
 			name: "a request that does not fit reserves nothing, so a request with no Kind takes its members",
@@ -151,41 +153,37 @@ func TestPlanAdmitWhenItFitsHoldsEveryRequestOnAHostThatCannotAdmit(t *testing.T
 	members := []MemberView{free("x1", Admitted), free("x2", Admitted)}
 	runAdmitCases(t, []admitCase{
 		{
-			name:  "a memory stall holds every request with a Kind on the host",
+			name:  "memory pressure holds no request: requests that fit the available memory are granted",
 			pools: []PoolView{hostPool("a", "x", 5, members...)},
 			waiting: []Waiting{
 				kindRequest("r1", "p", KindCapture, measuredPeak(100), poolNeed("a", "x")),
 				kindRequest("r2", "q", KindNodeCheck, Expectation{}, poolNeed("a", "x")),
 			},
 			hosts: []HostView{stalledHost("a", 1000)},
-			want: Decision{Waits: []Wait{
-				{Request: "r1", Reason: WaitMemoryStall},
-				{Request: "r2", Reason: WaitMemoryStall},
-			}},
-		},
-		{
-			name:    "a host whose memory pressure was not read shows no stall",
-			pools:   []PoolView{hostPool("a", "x", 5, members...)},
-			waiting: []Waiting{kindRequest("r1", "p", KindCapture, measuredPeak(100), poolNeed("a", "x"))},
-			hosts: []HostView{{Host: "a", Read: true, State: HostState{
-				PressureRead: false, PressureSomeAvg10: 3, MemAvailable: 1000,
-			}}},
 			want: Decision{Grants: []Assignment{
 				{Request: "r1", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}},
+				{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x2"}}},
 			}},
 		},
 		{
-			name:  "a host whose state was not read holds every request with a Kind on it",
+			name:    "memory pressure still leaves a request that does not fit the available memory waiting for memory",
+			pools:   []PoolView{hostPool("a", "x", 5, members...)},
+			waiting: []Waiting{kindRequest("r1", "p", KindCapture, measuredPeak(2000), poolNeed("a", "x"))},
+			hosts:   []HostView{stalledHost("a", 1000)},
+			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},
+		},
+		{
+			name:  "a host whose state was not read holds a sized request with a Kind, and grants an unsized one",
 			pools: []PoolView{hostPool("a", "x", 5, members...)},
 			waiting: []Waiting{
 				kindRequest("r1", "p", KindCapture, measuredPeak(100), poolNeed("a", "x")),
 				kindRequest("r2", "q", KindNodeCheck, Expectation{}, poolNeed("a", "x")),
 			},
 			hosts: []HostView{{Host: "a", Unread: "no sample yet"}},
-			want: Decision{Waits: []Wait{
-				{Request: "r1", Reason: WaitHostUnread},
-				{Request: "r2", Reason: WaitHostUnread},
-			}},
+			want: Decision{
+				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}}},
+				Waits:  []Wait{{Request: "r1", Reason: WaitHostUnread}},
+			},
 		},
 		{
 			name:    "a request with no Kind is planned as before on a stalled host",
@@ -209,7 +207,7 @@ func TestPlanAdmitWhenItFitsHoldsEveryRequestOnAHostThatCannotAdmit(t *testing.T
 func TestPlanAdmitWhenItFitsHoldsAnUnmeasuredRequestWhileOneSettles(t *testing.T) {
 	runAdmitCases(t, []admitCase{
 		{
-			name: "an unmeasured run settling on the host holds an unmeasured request",
+			name: "an unmeasured run settling on the host does not hold an unmeasured request",
 			pools: []PoolView{hostPool("a", "x", 5,
 				free("x1", Admitted), free("x2", Admitted))},
 			waiting: []Waiting{kindRequest("r1", "p", KindCapture, Expectation{}, poolNeed("a", "x"))},
@@ -217,7 +215,9 @@ func TestPlanAdmitWhenItFitsHoldsAnUnmeasuredRequestWhileOneSettles(t *testing.T
 			settling: []Settling{
 				settlingRun(Expectation{}, 0, true),
 			},
-			want: Decision{Waits: []Wait{{Request: "r1", Reason: WaitSettling}}},
+			want: Decision{Grants: []Assignment{
+				{Request: "r1", Members: []Member{{Host: "a", Pool: "x", Name: "x1"}}},
+			}},
 		},
 		{
 			name: "a second unmeasured request waits while the first one granted in the call settles",
@@ -329,11 +329,11 @@ func TestPlanAdmitWhenItFitsJudgesARequestByItsOwnHost(t *testing.T) {
 				kindRequest("r2", "p", KindCapture, measuredPeak(100), poolNeed("b", "y")),
 				kindRequest("r3", "p", KindCapture, measuredPeak(100), poolNeed("c", "z")),
 			},
-			hosts: []HostView{stalledHost("a", 1000), readHost("b", 1000)},
+			hosts: []HostView{readHost("a", 50), readHost("b", 1000)},
 			want: Decision{
 				Grants: []Assignment{{Request: "r2", Members: []Member{{Host: "b", Pool: "y", Name: "y1"}}}},
 				Waits: []Wait{
-					{Request: "r1", Reason: WaitMemoryStall},
+					{Request: "r1", Reason: WaitMemory},
 					{Request: "r3", Reason: WaitHostUnread},
 				},
 			},

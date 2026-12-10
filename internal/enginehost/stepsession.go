@@ -148,6 +148,9 @@ func (m *Manager) Release(ctx context.Context, id string) error {
 	m.mu.Unlock()
 	stopErr := live.sess.Stop()
 	waitErr := m.waitPump(ctx, live)
+	if waitErr == nil {
+		m.untrackStopped(ctx, live)
+	}
 	m.endStop(live)
 	if err := errors.Join(stopErr, waitErr); err != nil {
 		return fmt.Errorf("release session %s: %w", id, err)

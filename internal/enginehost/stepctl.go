@@ -177,6 +177,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		agentGate:  agent,
 		checks:     s.checks,
 		judgeBar:   s.judgeBarOf(row.ID, row.Task),
+		judgeNotes: s.judgeNotesOf(row.ID, row.Task),
 		escalation: s.escalationOf(row.ID, row.Epic, row.Task),
 		publish:    s.publish,
 		wake:       s.stored,
@@ -191,6 +192,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		live:       s.live,
 		hosts:      s.hosts,
 		roots:      s.roots,
+		holderWait: s.holderWaitOf(),
 	}
 	folder := readoptPlace(&cfg, row, host)
 	cfg.hostState = s.readoptHostState(row, host)

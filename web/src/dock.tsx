@@ -1,6 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import type { SendOutcome } from "./actions";
+import { type SendOutcome, isReceiptFailure } from "./actions";
 import { aboutMessage } from "./contracts";
 import type { JSX, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -17,6 +17,7 @@ import {
   waitsLine,
 } from "./dockwords";
 import { useFlash } from "./flash";
+import { type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
 import type {
   ConversationItem,
   HostEntry,
@@ -27,7 +28,7 @@ import type {
 import { heardAgo, hostOffline } from "./hostreach";
 import { outcomeOf } from "./refusal";
 import { sendNow } from "./sendnow";
-import { type Sending, type SentText, promptHeld, sameText, withoutTexts } from "./sending";
+import { type SentText, promptHeld, sameText, withoutTexts } from "./sending";
 import { ReplyText } from "./text";
 
 // deskQuery holds at a desk width. Narrower than it, the dock says its short queue prompt.
@@ -42,10 +43,9 @@ interface FailedSend {
   promptId: string;
 }
 
-// A message this dock sent while its conversation was working, with the newest item the conversation held as it was
-// sent. It stays in the tray until the conversation's items hold its prompt, it leaves the session queue after it was
-// in it (wasQueued), the turn ends or its send fails.
-interface LocalQueued extends Sending {
+// A message this dock sent while its conversation was working. It stays in the tray until the conversation's items hold
+// its prompt, it leaves the session queue after it was in it (wasQueued), the turn ends or its send fails.
+interface LocalQueued extends SentText {
   wasQueued: boolean;
 }
 
@@ -56,7 +56,7 @@ function settleLocal(entries: LocalQueued[], items: ConversationItem[], queue: Q
   const kept: LocalQueued[] = [];
   for (const entry of entries) {
     const inQueue = queue.some((message) => message.promptId === entry.promptId);
-    if (promptHeld(entry, items) || (entry.wasQueued && !inQueue)) {
+    if (promptHeld(entry.promptId, items) || (entry.wasQueued && !inQueue)) {
       changed = true;
     } else if (inQueue && !entry.wasQueued) {
       changed = true;
@@ -109,7 +109,9 @@ export interface DockHandle {
 // a line break at the cursor instead. A refused send shows its line under the box and keeps the draft; a Say refused by
 // a headless session on an offline host names the host and when it was last heard. A send whose outcome is unknown
 // keeps the draft and shows its note, and a send the host has queued shows its queued note. Up in an empty box pulls the newest queued text back. In an
-// empty box with no modifier held, Page Up and Page Down go to onPage, and / goes to onFind.
+// empty box with no modifier held, Page Up and Page Down go to onPage, and / goes to onFind. A sent message's receipt
+// is followed through settled: its delivered receipt calls onDelivered, and a failed one calls onUnsent and puts the
+// draft back in the box with the refused line, leaving no id for the next send of that text to reuse.
 //
 // With stepCalls the dock is a step's box: its send nudges the step, its Interrupt holds it, and More opens the
 // question Stop {label}? before Stop calls the step's stop. A nudge keeps its draft when it fails, and its outcome
@@ -139,7 +141,9 @@ export function Dock(props: {
   withdraw?: (promptId: string) => Promise<string[]>; // takes a session's queued message back, resolving its texts; no take back control when absent
   items?: ConversationItem[]; // the conversation's items, whose prompts end the queued messages sent here
   onSending?: (entry: SentText) => void; // called as a send starts, before it is awaited
-  onUnsent?: (promptId: string) => void; // called when a send rejects
+  onUnsent?: (promptId: string) => void; // called when a send rejects, or its receipt fails later
+  settled?: (promptId: string) => Promise<MessageReceipt>; // resolves the delivered or failed receipt of a message id
+  onDelivered?: (promptId: string) => void; // called when a sent message's delivered receipt arrives
   onPage?: (direction: "up" | "down") => boolean; // an empty box's Page Up or Page Down; true prevents the key
   onFind?: () => void; // an empty box's /; the key is always prevented, so no slash is typed
   onInterrupt?: () => void; // the state line's Interrupt: the row's Escape path; no Interrupt control when absent
@@ -167,6 +171,8 @@ export function Dock(props: {
     items = [],
     onSending,
     onUnsent,
+    settled,
+    onDelivered,
     onPage,
     onFind,
     onInterrupt,
@@ -204,6 +210,15 @@ export function Dock(props: {
   const unknownText = useRef<string | null>(null);
   const inFlight = useRef(false);
   const failed = useRef<FailedSend | null>(null);
+  // mounted is whether the dock is still drawn: a receipt that fails after the dock is gone has no box to put its text
+  // in.
+  const mounted = useRef(true);
+  useLayoutEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const [flashing, flash] = useFlash();
   // caret is the cursor a line break left for the render to park: setting the value moves the cursor to the end.
   const caret = useRef<{ box: HTMLTextAreaElement; at: number } | null>(null);
@@ -353,7 +368,7 @@ export function Dock(props: {
     setNote("");
     onSending?.({ text: message, promptId });
     if (state === "working") {
-      setLocal((current) => [...current, { promptId, text: message, after: items.at(-1), wasQueued: false }]);
+      setLocal((current) => [...current, { promptId, text: message, wasQueued: false }]);
     }
     try {
       const outcome = await send(message, promptId);
@@ -364,14 +379,42 @@ export function Dock(props: {
       if (outcome !== undefined && outcome.queued && host !== undefined) {
         setNote(dockLines.sendQueued(host));
       }
+      follow(promptId, sent);
     } catch (failure) {
-      failed.current = { text: sent, promptId };
+      // A failed receipt leaves no id to reuse, so the next send of the text mints a new one. A send that got no answer
+      // keeps its id, so its repeat carries the same message.
+      failed.current = isReceiptFailure(failure) ? null : { text: sent, promptId };
       sendFailedLine(failure);
       onUnsent?.(promptId);
       setLocal((current) => current.filter((entry) => entry.promptId !== promptId));
     } finally {
       inFlight.current = false;
     }
+  }
+
+  // follow settles a sent message when its receipt lands. A delivered receipt calls onDelivered. A failed one takes the
+  // message away, puts its draft back in the box after any text typed since, and shows the refused line. A failed one
+  // after the dock is gone leaves the message as it is, since no box is left to take its text. Nothing is followed
+  // without settled.
+  function follow(promptId: string, draft: string): void {
+    if (settled === undefined) {
+      return;
+    }
+    void settled(promptId).then((receipt) => {
+      if (receipt.state === ReceiptState.DELIVERED) {
+        onDelivered?.(promptId);
+        return;
+      }
+      if (!mounted.current) {
+        return;
+      }
+      failed.current = null;
+      onUnsent?.(promptId);
+      setLocal((current) => current.filter((entry) => entry.promptId !== promptId));
+      append([draft]);
+      setNote("");
+      setError(dockLines.sendRefused);
+    });
   }
 
   // pullBack puts the pulled text in the box, and shows failure as the error line when the pull is refused.

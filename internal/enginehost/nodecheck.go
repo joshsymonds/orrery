@@ -40,7 +40,8 @@ type NodeCheckStore interface {
 // NodeChecksConfig configures a NodeChecks. Store records the checks, and Pools, Environ, GateStateDir and GateScope
 // run each check's command as an evidence capture runs its gate. StateDir holds the check worktrees. Hosts resolves the
 // host each check's epic is stored on to the Host its git and worktrees run on, and a nil Hosts is hostexec.LocalHosts.
-// Controller is the name Hosts gives the controller's own host, which a check with OnController runs on. Sandbox is the
+// Controller is the name Hosts gives the controller's own host, which a check with OnController runs on. Build is the
+// build of the running orreryd, which a check it ends lost at a restart stores as the build that lost it. Sandbox is the
 // absolute path of the systemd-run that runs each test run, a check of a step, in its sandbox (testRunSandboxArgv);
 // with none, a test run does not run, and says why. A nil Now is time.Now, and a nil Logger discards. After returns the channel a failed write of a check's end waits on
 // before it is tried again, and nil is time.After.
@@ -51,6 +52,7 @@ type NodeChecksConfig struct {
 	Store        NodeCheckStore
 	Hosts        hostexec.Hosts
 	Controller   string
+	Build        string
 	Sandbox      string
 	Pools        PoolCommands
 	Environ      []string
@@ -83,6 +85,7 @@ type NodeChecks struct {
 	hosts        hostexec.Hosts
 	roots        map[string]hostrepo.RootLister
 	controller   string
+	build        string
 	sandbox      string
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
 	live         *LiveRuns
@@ -127,6 +130,7 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		hosts:        hosts,
 		roots:        cfg.Roots,
 		controller:   cfg.Controller,
+		build:        cfg.Build,
 		sandbox:      cfg.Sandbox,
 		hostLoad:     cfg.HostLoad,
 		live:         cfg.Live,
@@ -351,8 +355,11 @@ func (n *NodeChecks) record(ctx context.Context, id string, end store.NodeCheckE
 
 // run runs check at repo's revision on host, which is stored as hostName, in a detached worktree, under a grant of its
 // needs, and returns how it ended. A test run, a check of a step, runs its command in its sandbox (sandboxOf,
-// testRunSandboxArgv), and one whose sandbox cannot be made does not start, with why. The grant and holder are recorded once the grant holds, before the gate launches. It
-// returns an error when the gate detaches, and when ctx ends before the gate launched.
+// testRunSandboxArgv), and one whose sandbox cannot be made does not start, with why. The grant is asked for, and the
+// run's process run recorded, under the check's own argv, not the sandbox's: the sandbox's argv names the check's id, so
+// no two test runs would share a command, and no run of a command would be priced or measured by an earlier one. The
+// grant and holder are recorded once the grant holds, before the gate launches. It returns an error when the gate
+// detaches, and when ctx ends before the gate launched.
 func (n *NodeChecks) run(
 	ctx context.Context, host hostexec.Host, hostName, repo string, check store.NodeCheck,
 ) (store.NodeCheckEnd, error) {
@@ -365,12 +372,13 @@ func (n *NodeChecks) run(
 	if err := addStepWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}
+	runArgv := check.Argv
 	if check.Step != "" {
 		sandbox, err := n.sandboxOf(ctx, host, worktree, check)
 		if err != nil {
 			return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 		}
-		check.Argv = testRunSandboxArgv(sandbox)
+		runArgv = testRunSandboxArgv(sandbox)
 	}
 	req, err := n.checkRequest(ctx, host, hostName, repo, worktree, check)
 	if err != nil {
@@ -390,6 +398,7 @@ func (n *NodeChecks) run(
 		launched = true
 		return nil
 	})
+	gate.Argv = runArgv
 	result, err := runGrantedGate(ctx, n.pools, req, gate)
 	if errors.Is(err, errGateDetach) {
 		// The gate keeps running under its holder in worktree, so neither is removed: a restart re-adopts the gate.

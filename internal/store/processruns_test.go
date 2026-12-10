@@ -221,38 +221,33 @@ func carriedRun(
 }
 
 // TestProcessRunRecordedCarriedGateCosts checks that the gate_costs rows of a store at version 194 are carried into
-// process runs by the migration, and that ExpectedGateCost gives the same results over them as it gave over the rows.
+// process runs by the migration, and that CommandSize gives the same results over them as it gave over the rows.
 func TestProcessRunRecordedCarriedGateCosts(t *testing.T) {
 	t.Parallel()
 	t.Run("argv match wins across kinds", func(t *testing.T) {
 		t.Parallel()
 		s := carriedStore(t)
-		requireExpectedRunTime(t, s, "orrery", "step gate", []string{"make", "check"},
+		requireExpectedRunTime(t, s, "orrery", []string{"make", "check"},
 			GateCost{CPUUsec: 3_000_000, PeakBytes: 30}, 12_000_000)
-		requireExpectedRunTime(t, s, "orrery", "capture", []string{"go", "test", "./..."},
+		requireExpectedRunTime(t, s, "orrery", []string{"go", "test", "./..."},
 			GateCost{CPUUsec: 2_000_000, PeakBytes: 20}, 0)
 		// Another project's run of the same argv is its own expectation, and does not reach orrery's.
-		requireExpectedRunTime(t, s, "elsewhere", "capture", []string{"go", "test", "./..."},
+		requireExpectedRunTime(t, s, "elsewhere", []string{"go", "test", "./..."},
 			GateCost{CPUUsec: 7_000_000, PeakBytes: 70}, 8_000_000)
 	})
-	t.Run("kind fallback when no argv matches", func(t *testing.T) {
+	t.Run("argv never run is unmeasured, though its kind ran", func(t *testing.T) {
 		t.Parallel()
 		s := carriedStore(t)
-		requireExpectedRunTime(t, s, "orrery", "node check", []string{"go", "vet"},
-			GateCost{CPUUsec: 3_000_000, PeakBytes: 30}, 12_000_000)
-		requireExpectedRunTime(t, s, "orrery", "step gate", []string{"go", "vet"},
-			GateCost{CPUUsec: 4_000_000, PeakBytes: 40}, 6_000_000)
-		requireExpectedRunTime(t, s, "orrery", "capture", []string{"go", "vet"},
-			GateCost{CPUUsec: 2_000_000, PeakBytes: 20}, 0)
+		// Node checks, step gates and captures of other argvs ran, but go vet never did, so it has no size.
+		requireCommandSize(t, s, "orrery", "", "", []string{"go", "vet"}, CommandSize{})
 	})
 	t.Run("killed runs left out", func(t *testing.T) {
 		t.Parallel()
 		s := carriedStore(t)
-		// The newest run of go build is killed, so the expectation is the latest run of the kind that was not.
-		requireExpectedRunTime(t, s, "orrery", "node check", []string{"go", "build"},
-			GateCost{CPUUsec: 3_000_000, PeakBytes: 30}, 12_000_000)
+		// The only run of go build is killed, so it has no size, though a node check of make check was measured.
+		requireCommandSize(t, s, "orrery", "", "", []string{"go", "build"}, CommandSize{})
 		// The newest capture of go test is killed, so the expectation is the older one.
-		requireExpectedRunTime(t, s, "orrery", "capture", []string{"go", "test", "./..."},
+		requireExpectedRunTime(t, s, "orrery", []string{"go", "test", "./..."},
 			GateCost{CPUUsec: 2_000_000, PeakBytes: 20}, 0)
 	})
 	t.Run("carried rows list as process runs with no start", func(t *testing.T) {

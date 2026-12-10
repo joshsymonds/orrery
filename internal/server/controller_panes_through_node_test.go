@@ -360,8 +360,8 @@ func hostsFleet(t *testing.T, service fleetv1connect.HostsHandler) fleetv1connec
 	return fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
 }
 
-// TestControllerPanesThroughNodeCalls makes each kind of call on a controller pane with Host set to the controller, and
-// requires that each one reach the Hosts client under the controller's name.
+// TestControllerPanesThroughNodeCalls makes each call of a controller pane that serve still forwards, with Host set to
+// the controller, and requires that each one reach the Hosts client under the controller's name.
 func TestControllerPanesThroughNodeCalls(t *testing.T) {
 	t.Parallel()
 	recorder := &hostsRecorder{}
@@ -376,11 +376,6 @@ func TestControllerPanesThroughNodeCalls(t *testing.T) {
 	})); err != nil {
 		t.Fatalf("Panes.Screen of the controller's pane: %v", err)
 	}
-	if _, err := client.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{
-		Pane: routingPane, Text: routedText, Host: routingController,
-	})); err != nil {
-		t.Fatalf("Panes.SendText of the controller's pane: %v", err)
-	}
 	if _, err := client.MarkSeen(t.Context(), connect.NewRequest(&orreryv1.MarkSeenRequest{
 		Pane: routingPane, Host: routingController,
 	})); err != nil {
@@ -391,9 +386,50 @@ func TestControllerPanesThroughNodeCalls(t *testing.T) {
 	})
 	stream.next(t)
 
-	want := []string{routingController, routingController, routingController, routingController}
+	want := []string{routingController, routingController, routingController}
 	if got := recorder.namedHosts(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("the Hosts client saw calls naming %v, want %v", got, want)
+	}
+}
+
+// failingWatchHosts is a Hosts service whose Watch sends one delta and then fails, as the Hosts service does when the
+// host's stream fails: with the Connect code and message of the host's failed Result.
+type failingWatchHosts struct {
+	fleetv1connect.UnimplementedHostsHandler
+}
+
+// Watch sends one delta, then fails the stream internal with the host's message.
+func (failingWatchHosts) Watch(
+	_ context.Context,
+	_ *connect.Request[fleetv1.HostsWatchRequest],
+	stream *connect.ServerStream[fleetv1.HostsWatchResponse],
+) error {
+	if err := stream.Send(&fleetv1.HostsWatchResponse{Delta: &orreryv1.WatchConversationResponse{}}); err != nil {
+		return err
+	}
+	return connect.NewError(connect.CodeInternal, errors.New("internal server error"))
+}
+
+// TestControllerPanesThroughNodeWatchFailureReachesClient makes a pane's WatchConversation through serve, whose host's
+// stream fails after its first delta, and requires that the client's stream end with the host's code and message, not
+// cleanly, so the client can say why the conversation does not load.
+func TestControllerPanesThroughNodeWatchFailureReachesClient(t *testing.T) {
+	t.Parallel()
+	fleet := hostsFleet(t, failingWatchHosts{})
+	tmux := newTmuxServer(t)
+	startSession(t, tmux, "controller", longCommand)
+	path := seedReports(t)
+	client := panesClient(t, controllerServe(t, tmux, path, fleet, []string{routingHost}, nil))
+
+	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{
+		Pane: routingPane, Host: routingController,
+	})
+	stream.next(t)
+	err := stream.end(t)
+	var connectErr *connect.Error
+	if !errors.As(err, &connectErr) || connectErr.Code() != connect.CodeInternal ||
+		connectErr.Message() != "internal server error" {
+		t.Fatalf("stream ended with %v, want internal with the host's message", err)
 	}
 }
 

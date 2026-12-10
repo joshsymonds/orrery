@@ -1,4 +1,4 @@
-import { toJsonString } from "@bufbuild/protobuf";
+import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -40,10 +40,21 @@ import { type EpicCommands, EpicPage, type Landing, type SessionTarget, type Ste
 import { epicRowWords, type MarkDetail, markDetailOf, nodeMarkDetail } from "./epicrow";
 import { type EpicItem, type EpicsView, epicsView, noEpics, type StepItem } from "./epics";
 import { findMatches } from "./find";
-import { type Followed, follow } from "./follow";
+import { type Followed, follow, type Trouble } from "./follow";
 import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
-import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
-import type { Epic, EpicHistoryEntry, EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
+import {
+  type Design,
+  DesignSchema,
+  DesignsAnswerRequestSchema,
+  DesignsSayRequestSchema,
+} from "./gen/orrery/v1/designs_pb";
+import {
+  type Epic,
+  type EpicHistoryEntry,
+  EpicsAnswerRequestSchema,
+  type EpicsGetResponse,
+  type EpicStep,
+} from "./gen/orrery/v1/epics_pb";
 import type { InAppNotice, NoticeKey } from "./gen/orrery/v1/notice_pb";
 import type { HostStat, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
@@ -93,7 +104,7 @@ import { flyoutOf, type FlyoutRow, railTiles } from "./railtiles";
 import { type Address, type Entry, formatAddress, type PageView, type View } from "./router";
 import type { Row } from "./rows";
 import { realClock, type SeenClock, type SeenWindow, watchPresence, watchSeen } from "./seen";
-import { type SendKind, type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
+import { type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
 import {
   type AskCalls,
   type AskNote,
@@ -467,9 +478,10 @@ export function App({
   // visited rows do, so a draft or a failed send survives the pin's close and its reopening on that row.
   const [pinned, setPinned] = useState<Row | null>(null);
   const [pinStream, setPinStream] = useState<Stream | null>(null);
-  // The reason serve gave for refusing a followed row's stream, by reader key. A refused stream is not asked for again
-  // until its row is followed afresh, so its reader says why in place of loading.
-  const [refusals, setRefusals] = useState<Map<string, string>>(() => new Map());
+  // What keeps a followed row's conversation from being current, by reader key: a refusal, which is not asked for again
+  // until its row is followed afresh, a failing stream follow is trying again, or an earlier page that failed. Its
+  // reader says why. A row followed afresh starts with none.
+  const [troubles, setTroubles] = useState<Map<string, Trouble>>(() => new Map());
   const [pinnedRows, setPinnedRows] = useState<Row[]>([]);
   const pinnedInputs = useRef(new Map<string, HTMLTextAreaElement>());
   // The find bars of the cursor's and the pinned column, each open on the row it was opened on. null is a shut bar.
@@ -572,6 +584,8 @@ export function App({
   const [talking, setTalking] = useState(false);
   // The worker session the page shows, held under the step it belongs to.
   const [sessionStream, setSessionStream] = useState<Stream | null>(null);
+  // What keeps the worker session's conversation from being current, with the session it belongs to.
+  const [sessionTrouble, setSessionTrouble] = useState<{ key: string; trouble: Trouble } | null>(null);
   // The running thing opened as a held card, and the thing a panel held last, which ] reopens.
   const [openedRunning, setOpenedRunning] = useState<OpenedRunning | null>(null);
   // Whether the Usage panel is open beside the middle conversation. Opening a running thing shuts it.
@@ -591,7 +605,7 @@ export function App({
     [clients],
   );
   // The messages each row's composer sent that the row's stored conversation does not hold yet, by row key. Each shows
-  // as sending in its row's reader until its stored prompt arrives.
+  // as sending in its row's reader until its delivered receipt and a later delta arrive, or its stored prompt does.
   const [sendingByRow, setSendingByRow] = useState<Map<string, Sending[]>>(() => new Map());
   const seenWatch = useRef<ReturnType<typeof watchSeen>>();
   // The row or ended epic the seen watch last rested on, which its write marks seen.
@@ -937,15 +951,18 @@ export function App({
     if (target === null) {
       return undefined;
     }
-    setRefusals((previous) => withoutKey(previous, readerKey));
+    setTroubles((previous) => withoutKey(previous, readerKey));
     const followed = follow(
       clients,
       target,
-      (conversation) => {
+      (conversation, fromDelta) => {
         setStream({ key: readerKey, conversation });
         setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
+        if (fromDelta) {
+          setSendingByRow((previous) => afterDelta(previous, readerKey));
+        }
       },
-      { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(readerKey, reason)) },
+      { onTrouble: (trouble) => setTroubles((previous) => new Map(previous).set(readerKey, trouble)) },
     );
     cursorOlder.current = followed.older;
     return followed.stop;
@@ -957,8 +974,12 @@ export function App({
     if (shownSession === "") {
       return undefined;
     }
-    const followed = follow(clients, { kind: "session", id: shownSession, host: "" }, (conversation) =>
-      setSessionStream({ key: shownSession, conversation }),
+    setSessionTrouble(null);
+    const followed = follow(
+      clients,
+      { kind: "session", id: shownSession, host: "" },
+      (conversation) => setSessionStream({ key: shownSession, conversation }),
+      { onTrouble: (trouble) => setSessionTrouble({ key: shownSession, trouble }) },
     );
     sessionOlder.current = followed.older;
     return followed.stop;
@@ -1009,15 +1030,18 @@ export function App({
     if (pinned === null) {
       return undefined;
     }
-    setRefusals((previous) => withoutKey(previous, pinned.key));
+    setTroubles((previous) => withoutKey(previous, pinned.key));
     const followed = follow(
       clients,
       { kind: pinned.kind, id: pinned.id, host: pinned.host },
-      (conversation) => {
+      (conversation, fromDelta) => {
         setPinStream({ key: pinned.key, conversation });
         setInterrupts((previous) => withoutTakenOver(previous, pinned.key, conversation));
+        if (fromDelta) {
+          setSendingByRow((previous) => afterDelta(previous, pinned.key));
+        }
       },
-      { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(pinned.key, reason)) },
+      { onTrouble: (trouble) => setTroubles((previous) => new Map(previous).set(pinned.key, trouble)) },
     );
     pinnedOlder.current = followed.older;
     return followed.stop;
@@ -1391,7 +1415,12 @@ export function App({
     const conversation = stream !== null && stream.key === row.key ? stream.conversation : null;
     setAskState(started);
     void actions
-      .answer(clients, row, conversation, choice)
+      .answer(clients, row, conversation, choice, () =>
+        // A queued answer whose receipt fails later draws the refusal, if the Ask still shows its question as sent.
+        setAskState((previous) =>
+          previous.phase === "sent" && previous.key === key ? { ...previous, phase: "error" } : previous,
+        ),
+      )
       .catch(() => false)
       .then((sent) =>
         setAskState((previous) => {
@@ -1514,24 +1543,33 @@ export function App({
   const pinnedCurrent = pinnedFinding === null ? -1 : findCurrent(pinnedFinding.current, pinnedMatches.length);
   // The messages each reader shows as sending: its row's entries the conversation it holds has not sent yet.
   const cursorSending =
-    middleRow === null ? [] : unsentEntries(sendingByRow.get(middleRow.key) ?? [], cursorConversation, middleRow.kind);
-  const pinnedSending =
-    pinned === null ? [] : unsentEntries(sendingByRow.get(pinned.key) ?? [], pinnedConversation, pinned.kind);
+    middleRow === null ? [] : unsentEntries(sendingByRow.get(middleRow.key) ?? [], cursorConversation);
+  const pinnedSending = pinned === null ? [] : unsentEntries(sendingByRow.get(pinned.key) ?? [], pinnedConversation);
   // A stored prompt that a reader's stream holds ends its entry, so the entry leaves the page.
   useEffect(() => {
     setSendingByRow((previous) =>
       pruneSent(previous, [
-        { key: middleKey, kind: middleRow?.kind ?? "session", conversation: cursorConversation },
-        { key: pinnedKey, kind: pinned?.kind ?? "session", conversation: pinnedConversation },
+        { key: middleKey, conversation: cursorConversation },
+        { key: pinnedKey, conversation: pinnedConversation },
       ]),
     );
   }, [cursorConversation, pinnedConversation, middleKey, pinnedKey]);
-  // addSending records a message a row's composer sent as it starts. held is the conversation on screen for that row,
-  // which anchors a pane's match, or null when the row's stream is not held.
-  const addSending = (rowKey: string, sent: SentText, held: Conversation | null) =>
-    setSendingByRow((previous) =>
-      new Map(previous).set(rowKey, [...(previous.get(rowKey) ?? []), sendingEntry(sent, held)]),
-    );
+  // addSending records a message a row's composer sent as it starts.
+  const addSending = (rowKey: string, sent: SentText) =>
+    setSendingByRow((previous) => new Map(previous).set(rowKey, [...(previous.get(rowKey) ?? []), sendingEntry(sent)]));
+  // deliverSending marks a message delivered: its row draws as the owner's own, no longer as sending. The entry leaves
+  // once a delta of its row arrives after this mark, or once its prompt arrives, by afterDelta and pruneSent.
+  const deliverSending = (rowKey: string, promptId: string) =>
+    setSendingByRow((previous) => {
+      const entries = previous.get(rowKey);
+      if (entries === undefined || !entries.some((entry) => entry.promptId === promptId && !entry.delivered)) {
+        return previous;
+      }
+      return new Map(previous).set(
+        rowKey,
+        entries.map((entry) => (entry.promptId === promptId ? { ...entry, delivered: true } : entry)),
+      );
+    });
   // retractSending drops a message whose send failed.
   const retractSending = (rowKey: string, promptId: string) =>
     setSendingByRow((previous) => {
@@ -1590,7 +1628,12 @@ export function App({
     if (interrupting) {
       let cancelled: string[] = [];
       try {
-        cancelled = await actions.interrupt(clients, row);
+        // A queued Escape whose receipt fails later draws the interrupt's line, as a failed Escape draws it.
+        cancelled = await actions.interrupt(clients, row, () =>
+          setEscapeErrors((previous) =>
+            previous.includes(interruptFailedText) ? previous : [...previous, interruptFailedText],
+          ),
+        );
       } catch {
         failures.push(interruptFailedText);
         if (marked) {
@@ -2968,9 +3011,15 @@ export function App({
   const answerDesign = useCallback(
     async (designId: string, question: bigint, answer: QuestionAnswer, place = ""): Promise<void> => {
       if ("words" in answer) {
-        await clients.designs.say({ design: designId, question, words: answer.words, place });
+        await clients.outbox.deliver({
+          case: "designSay",
+          value: create(DesignsSayRequestSchema, { design: designId, question, words: answer.words, place }),
+        });
       } else {
-        await clients.designs.answer({ design: designId, question, accept: true, place });
+        await clients.outbox.deliver({
+          case: "designAnswer",
+          value: create(DesignsAnswerRequestSchema, { design: designId, question, accept: true, place }),
+        });
       }
       await refetchDesign(designId);
     },
@@ -3375,6 +3424,7 @@ export function App({
       return (
         <WorkerSessionPage
           conversation={sessionStream !== null && sessionStream.key === page.step ? sessionShown : null}
+          trouble={sessionTrouble !== null && sessionTrouble.key === page.step ? sessionTrouble.trouble : undefined}
           now={now}
           detail={detail}
           step={step}
@@ -3845,7 +3895,7 @@ export function App({
       sight={sight}
       row={readerRow}
       conversation={cursorConversation}
-      refused={refusals.get(readerKey) ?? ""}
+      trouble={troubles.get(readerKey)}
       rows={visited}
       interrupts={interrupts}
       pageStrip={stepPageStrip}
@@ -3869,6 +3919,7 @@ export function App({
       about={about}
       onClearAbout={() => setAbout(null)}
       addSending={addSending}
+      deliverSending={deliverSending}
       retractSending={retractSending}
       open={open}
       onToggleOpen={toggleOpen}
@@ -4093,7 +4144,7 @@ export function App({
             sight={sight}
             row={pinned}
             conversation={pinnedConversation}
-            refused={pinned === null ? "" : (refusals.get(pinned.key) ?? "")}
+            trouble={pinned === null ? undefined : troubles.get(pinned.key)}
             rows={pinnedRows}
             interrupts={interrupts}
             pageStrip={pageStrip}
@@ -4114,6 +4165,7 @@ export function App({
             sending={pinnedSending}
             epicCalls={epicCalls}
             addSending={addSending}
+            deliverSending={deliverSending}
             retractSending={retractSending}
             open={false}
             interrupt={interruptRow}
@@ -4565,15 +4617,15 @@ function withoutTakenOver(
 // pruneSent drops the sent entries of each row whose conversation is held, and returns previous itself when none is sent.
 function pruneSent(
   previous: Map<string, Sending[]>,
-  held: { key: string; kind: SendKind; conversation: Conversation | null }[],
+  held: { key: string; conversation: Conversation | null }[],
 ): Map<string, Sending[]> {
   let next = previous;
-  for (const { key, kind, conversation } of held) {
+  for (const { key, conversation } of held) {
     const entries = previous.get(key);
     if (entries === undefined) {
       continue;
     }
-    const kept = unsentEntries(entries, conversation, kind);
+    const kept = unsentEntries(entries, conversation);
     if (kept === entries) {
       continue;
     }
@@ -4585,6 +4637,27 @@ function pruneSent(
     } else {
       next.set(key, kept);
     }
+  }
+  return next;
+}
+
+// afterDelta drops the delivered sent entries of one row: a delta that a row's stream applies after a message's delivered
+// receipt ends that message's sending, since the page then holds the conversation as it stands past the send. An entry
+// whose receipt has not arrived stays. It returns previous itself when none is dropped.
+function afterDelta(previous: Map<string, Sending[]>, key: string): Map<string, Sending[]> {
+  const entries = previous.get(key);
+  if (entries === undefined) {
+    return previous;
+  }
+  const kept = entries.filter((entry) => !entry.delivered);
+  if (kept.length === entries.length) {
+    return previous;
+  }
+  const next = new Map(previous);
+  if (kept.length === 0) {
+    next.delete(key);
+  } else {
+    next.set(key, kept);
   }
   return next;
 }
@@ -4705,13 +4778,14 @@ function noticeEntry(items: Item[], key: NoticeKey | undefined): Item | undefine
   });
 }
 
-// workConversation is what a row's work is drawn from: its session, whether it is a pane, and the background tasks its
-// stream holds.
+// workConversation is what a row's work is drawn from: its session, whether it is a pane, the background tasks its stream
+// holds, and the call that blocks it, when its stream holds one.
 function workConversation(row: Row, conversation: Conversation | null): WorkConversation {
   return {
     session: row.archiveKind === "none" ? "" : row.archiveId,
     pane: row.kind === "pane",
     background: conversation?.state?.background ?? [],
+    blocking: conversation?.state?.blocking,
   };
 }
 
@@ -4843,11 +4917,22 @@ export function epicCommands(
     resume: () => send("Resume", clients.epics.resume({ id: epicId })),
     stop: () => send("Stop", clients.epics.stop({ id: epicId })),
     retry: () => send("Retry", clients.epics.retry({ id: epicId })),
-    answer: (question, choice, text) =>
-      clients.epics.answer({ epicId, id: crypto.randomUUID(), text, question, choice }).then(
-        () => "",
-        (error: unknown) => (error instanceof Error && error.message !== "" ? error.message : answerFailedText),
-      ),
+    answer: (question, choice, text) => {
+      // The decision's id is the message's id: the server records the decision under it.
+      const id = crypto.randomUUID();
+      return clients.outbox
+        .deliver(
+          {
+            case: "epicAnswer",
+            value: create(EpicsAnswerRequestSchema, { epicId, id, text, question, choice }),
+          },
+          { id },
+        )
+        .then(
+          () => "",
+          (error: unknown) => (error instanceof Error && error.message !== "" ? error.message : answerFailedText),
+        );
+    },
     release: () => sendOnce(() => clients.epics.release({ id: epicId })),
     close: (kind, by) => sendOnce(() => clients.epics.close({ id: epicId, kind, by })),
     reread,

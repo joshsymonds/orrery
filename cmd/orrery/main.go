@@ -93,6 +93,8 @@ subcommands:
                                                 and each HOST's notices, until SIGINT or SIGTERM
   list --json                                   print the panes of the tmux server as a JSON array
   events --url URL [--after N] [--follow]       print the event stream of serve as JSON lines
+  usage --url URL [--days N] [--json]           print the LLM requests of serve's ledger over the last N days (7)
+                                                by model, session kind and step role, with their list cost
   session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
   session start [--model MODEL] DIR PROMPT      start a headless session in DIR and print its id
   session say ID TEXT                           send TEXT to a session
@@ -382,8 +384,11 @@ func dispatchLocal(
 	stdout, stderr io.Writer,
 	getenv func(string) string,
 ) error {
-	if name == "blueprint" {
+	switch name {
+	case "blueprint":
 		return blueprintCommand(args, stderr)
+	case "usage":
+		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
 	}
 	return dispatchTmux(ctx, opts, name, args, stdin, stdout, getenv)
 }
@@ -799,7 +804,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 }
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
-// beside the daemon socket opts names: Engine, Steps, Pools, Changes, PaneSends, Fleet, the Epics client as
+// beside the daemon socket opts names: Engine, Steps, Pools, Changes, Fleet, the Epics client as
 // both EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands, AccountCommands, DeviceCommands and
 // InboxCommands. None carries a caller header, so a command serve forwards is the owner's. A daemon socket that does
 // not resolve leaves them all nil, and each service they back answers unavailable.
@@ -815,7 +820,6 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		Steps:            enginev1connect.NewStepsClient(sessionClient, cli.SessionBaseURL),
 		Pools:            enginev1connect.NewPoolsClient(sessionClient, cli.SessionBaseURL),
 		Changes:          enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),
-		PaneSends:        enginev1connect.NewPaneSendsClient(sessionClient, cli.SessionBaseURL),
 		Fleet:            fleetv1connect.NewHostsClient(sessionClient, cli.SessionBaseURL),
 		EpicStore:        epics,
 		EpicCommands:     epics,

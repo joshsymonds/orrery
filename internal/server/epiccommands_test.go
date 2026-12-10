@@ -239,7 +239,7 @@ type epicCommandCase struct {
 	want proto.Message
 }
 
-// epicCommandCases returns the six epic commands, each naming syntheticEpicID.
+// epicCommandCases returns the five epic commands, each naming syntheticEpicID.
 func epicCommandCases() []epicCommandCase {
 	return []epicCommandCase{
 		{
@@ -283,16 +283,6 @@ func epicCommandCases() []epicCommandCase {
 				return err
 			},
 			want: &enginev1.RetryEpicRequest{Id: syntheticEpicID, Node: "build"},
-		},
-		{
-			name: "answer",
-			call: func(ctx context.Context, client orreryv1connect.EpicsClient) error {
-				_, err := client.Answer(ctx, connect.NewRequest(&orreryv1.EpicsAnswerRequest{
-					EpicId: syntheticEpicID, Id: "A1", Text: "Ship it.", Question: "Q1",
-				}))
-				return err
-			},
-			want: &enginev1.AnswerEpicRequest{EpicId: syntheticEpicID, Id: "A1", Text: "Ship it.", Question: "Q1"},
 		},
 	}
 }
@@ -340,28 +330,6 @@ func TestEpicsResumeAnswersResumedSteps(t *testing.T) {
 	}
 	if !proto.Equal(reply.Msg, want) {
 		t.Fatalf("Resume = %v, want %v", reply.Msg, want)
-	}
-}
-
-func TestEpicsAnswerReplyCarriesRecordedDecision(t *testing.T) {
-	t.Parallel()
-	fake := &epicCommandsFake{
-		decision: &enginev1.EpicDecision{Seq: 4, Id: "A1", Text: "Ship it.", Time: 1_700_000_000, Question: "Q1"},
-		warning:  "synthetic warning",
-	}
-	client := epicCommandServe(t, fake)
-	reply, err := client.Answer(t.Context(), connect.NewRequest(&orreryv1.EpicsAnswerRequest{
-		EpicId: syntheticEpicID, Id: "A1", Text: "Ship it.", Question: "Q1",
-	}))
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	want := &orreryv1.EpicsAnswerResponse{
-		Decision: &orreryv1.EpicDecision{Seq: 4, Id: "A1", Text: "Ship it.", Time: 1_700_000_000, Question: "Q1"},
-		Warning:  "synthetic warning",
-	}
-	if !proto.Equal(reply.Msg, want) {
-		t.Fatalf("Answer = %v, want %v", reply.Msg, want)
 	}
 }
 
@@ -493,99 +461,6 @@ func serveEngineEpics(t *testing.T, st *store.Store) enginev1connect.EpicsClient
 		}
 	})
 	return enginev1connect.NewEpicsClient(http.DefaultClient, "http://"+ln.Addr().String())
-}
-
-func TestEpicsAnswerRepeatedIDReturnsFirstDecisionFromEngine(t *testing.T) {
-	t.Parallel()
-	client := epicCommandServe(t, serveEngineEpics(t, openEpicAnswerStore(t)))
-	answer := func() *orreryv1.EpicDecision {
-		t.Helper()
-		reply, err := client.Answer(t.Context(), connect.NewRequest(&orreryv1.EpicsAnswerRequest{
-			EpicId: syntheticEpicID, Id: "A1", Text: "Synthetic answer.",
-		}))
-		if err != nil {
-			t.Fatalf("Answer: %v", err)
-		}
-		return reply.Msg.GetDecision()
-	}
-	first := answer()
-	if first.GetSeq() != 1 || first.GetId() != "A1" || first.GetText() != "Synthetic answer." {
-		t.Fatalf("first decision = %v, want seq 1 as A1 with %q", first, "Synthetic answer.")
-	}
-	if second := answer(); !proto.Equal(second, first) {
-		t.Fatalf("repeated decision = %v, want the first decision %v", second, first)
-	}
-}
-
-func TestEpicsAnswerOptionsForwardsQuestionAndChoice(t *testing.T) {
-	t.Parallel()
-	decision := &enginev1.EpicDecision{Seq: 2, Id: "A1", Text: "Synthetic answer.", Time: 1_700_000_000, Question: "Q1"}
-	fake := &epicCommandsFake{decision: decision}
-	client := epicCommandServe(t, fake)
-	reply, err := client.Answer(t.Context(), connect.NewRequest(&orreryv1.EpicsAnswerRequest{
-		EpicId: syntheticEpicID, Id: "A1", Text: "Synthetic answer.", Question: "Q1", Choice: "sqlite",
-	}))
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	assertForwarded(t, fake.recorded(), &enginev1.AnswerEpicRequest{
-		EpicId: syntheticEpicID, Id: "A1", Text: "Synthetic answer.", Question: "Q1", Choice: "sqlite",
-	})
-	want := &orreryv1.EpicDecision{Seq: 2, Id: "A1", Text: "Synthetic answer.", Time: 1_700_000_000, Question: "Q1"}
-	if !proto.Equal(reply.Msg.GetDecision(), want) {
-		t.Fatalf("decision = %v, want %v", reply.Msg.GetDecision(), want)
-	}
-}
-
-func TestEpicsAnswerOptionsOtherWithTextIsRecordedByEngine(t *testing.T) {
-	t.Parallel()
-	st := openEpicAnswerStore(t)
-	turn, err := st.ClaimTurn(t.Context(), syntheticEpicID, time.Unix(1_700_000_100, 0))
-	if err != nil {
-		t.Fatalf("ClaimTurn: %v", err)
-	}
-	plan := store.EpicPlan{
-		Outline: "Synthetic outline.",
-		Outcome: "Synthetic outcome.",
-		Questions: []store.EpicQuestionInput{{
-			Label: "synthetic-question-one", Text: "Synthetic question one?",
-			Choices: []store.EpicChoice{
-				{ID: "synthetic-a", Does: "Synthetic choice A."},
-				{ID: "synthetic-b", Does: "Synthetic choice B."},
-			},
-			Recommended: "synthetic-a", Why: "Synthetic reason.", Confidence: "low",
-		}},
-	}
-	if err = st.CompleteTurn(t.Context(), syntheticEpicID, turn.Seq, plan, time.Unix(1_700_000_200, 0)); err != nil {
-		t.Fatalf("CompleteTurn: %v", err)
-	}
-
-	const text = "Synthetic own words."
-	client := epicCommandServe(t, serveEngineEpics(t, st))
-	reply, err := client.Answer(t.Context(), connect.NewRequest(&orreryv1.EpicsAnswerRequest{
-		EpicId: syntheticEpicID, Id: "A1", Text: text, Question: "Q1", Choice: store.ChoiceOther,
-	}))
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	decision := reply.Msg.GetDecision()
-	if decision.GetSeq() != 1 || decision.GetQuestion() != "Q1" || decision.GetText() != text {
-		t.Fatalf("decision = %v, want seq 1 answering Q1 with %q", decision, text)
-	}
-
-	epic, err := st.Epic(t.Context(), syntheticEpicID)
-	if err != nil {
-		t.Fatalf("Epic: %v", err)
-	}
-	if len(epic.Questions) != 1 {
-		t.Fatalf("questions = %v, want only Q1", epic.Questions)
-	}
-	if q := epic.Questions[0]; q.State != "answered" || q.Choice != store.ChoiceOther {
-		t.Fatalf("question = %v, want Q1 answered with choice %q", q, store.ChoiceOther)
-	}
-	if len(epic.Decisions) != 1 || epic.Decisions[0].Question != 1 || epic.Decisions[0].Text != text {
-		t.Fatalf("stored decisions = %v, want one decision answering question 1 with %q", epic.Decisions, text)
-	}
 }
 
 // releaseCall returns a call that sends a release of syntheticEpicID.

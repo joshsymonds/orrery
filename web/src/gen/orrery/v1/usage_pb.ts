@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/usage.proto.
  */
 export const file_orrery_v1_usage: GenFile = /*@__PURE__*/
-  fileDesc("ChVvcnJlcnkvdjEvdXNhZ2UucHJvdG8SCW9ycmVyeS52MSImChZVc2FnZUVwaWNUb3RhbHNSZXF1ZXN0EgwKBGVwaWMYASABKAkiYQoQVXNhZ2VFcGljU2Vzc2lvbhIPCgdzZXNzaW9uGAEgASgJEg4KBnNoYXJlZBgCIAEoCBIsCgZ0b3RhbHMYAyADKAsyHC5vcnJlcnkudjEuVXNhZ2VTZXNzaW9uVG90YWwiSAoXVXNhZ2VFcGljVG90YWxzUmVzcG9uc2USLQoIc2Vzc2lvbnMYASADKAsyGy5vcnJlcnkudjEuVXNhZ2VFcGljU2Vzc2lvbiIqChdVc2FnZUZpZWxkVG90YWxzUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJIjoKD1VzYWdlRmllbGRUb3RhbBIMCgRraW5kGAEgASgJEgoKAmlkGAIgASgJEg0KBXRvdGFsGAMgASgDIlQKGFVzYWdlRmllbGRUb3RhbHNSZXNwb25zZRIMCgR1bml0GAEgASgJEioKBnBpZWNlcxgCIAMoCzIaLm9ycmVyeS52MS5Vc2FnZUZpZWxkVG90YWwiFgoUVXNhZ2VSZWFkaW5nc1JlcXVlc3QiqQEKDFVzYWdlUmVhZGluZxIPCgdhY2NvdW50GAEgASgJEg0KBWNsYWltGAIgASgJEhgKC3V0aWxpemF0aW9uGAMgASgBSACIAQESEgoFcmVzZXQYBCABKANIAYgBARIOCgZzdGF0dXMYBSABKAkSEAoIb2JzZXJ2ZWQYBiABKAMSDwoHZHJvcHBlZBgHIAEoCEIOCgxfdXRpbGl6YXRpb25CCAoGX3Jlc2V0IkIKFVVzYWdlUmVhZGluZ3NSZXNwb25zZRIpCghyZWFkaW5ncxgBIAMoCzIXLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmciLAoZVXNhZ2VTZXNzaW9uVG90YWxzUmVxdWVzdBIPCgdzZXNzaW9uGAEgASgJIvcDChFVc2FnZVNlc3Npb25Ub3RhbBINCgVtb2RlbBgBIAEoCRISCgphZ2VudF90eXBlGAIgASgJEhAKCHJlcXVlc3RzGAMgASgDEhQKDGlucHV0X3Rva2VucxgEIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAUgASgDEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAYgASgDEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgHIAEoAxIcChRiaWxsZWRfY29zdF9uYW5vX3VzZBgIIAEoAxIaChJsaXN0X2Nvc3RfbmFub191c2QYCSABKAMSIAoTbGlzdF9pbnB1dF9uYW5vX3VzZBgKIAEoA0gAiAEBEiEKFGxpc3Rfb3V0cHV0X25hbm9fdXNkGAsgASgDSAGIAQESJQoYbGlzdF9jYWNoZV9yZWFkX25hbm9fdXNkGAwgASgDSAKIAQESJgoZbGlzdF9jYWNoZV93cml0ZV9uYW5vX3VzZBgNIAEoA0gDiAEBEg8KB2FjY291bnQYDiABKAlCFgoUX2xpc3RfaW5wdXRfbmFub191c2RCFwoVX2xpc3Rfb3V0cHV0X25hbm9fdXNkQhsKGV9saXN0X2NhY2hlX3JlYWRfbmFub191c2RCHAoaX2xpc3RfY2FjaGVfd3JpdGVfbmFub191c2QiSgoaVXNhZ2VTZXNzaW9uVG90YWxzUmVzcG9uc2USLAoGdG90YWxzGAEgAygLMhwub3JyZXJ5LnYxLlVzYWdlU2Vzc2lvblRvdGFsIi0KEVVzYWdlU3BlbmRSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMidwoOVXNhZ2VTZWF0U3BlbmQSDAoEc2VhdBgBIAEoCRIcChRiaWxsZWRfY29zdF9uYW5vX3VzZBgCIAEoAxIaChJsaXN0X2Nvc3RfbmFub191c2QYAyABKAMSHQoVdW5rbm93bl9jb3N0X3JlcXVlc3RzGAQgASgDIj4KElVzYWdlU3BlbmRSZXNwb25zZRIoCgVzZWF0cxgBIAMoCzIZLm9ycmVyeS52MS5Vc2FnZVNlYXRTcGVuZCImChhVc2FnZUFjY291bnRTcGVuZFJlcXVlc3QSCgoCdG8YASABKAMinAEKEVVzYWdlQWNjb3VudFNwZW5kEg8KB2FjY291bnQYASABKAkSGgoSYmlsbGVkXzFkX25hbm9fdXNkGAIgASgDEhoKEmJpbGxlZF83ZF9uYW5vX3VzZBgDIAEoAxIbChNiaWxsZWRfMzFkX25hbm9fdXNkGAQgASgDEiEKGXVua25vd25fY29zdF9yZXF1ZXN0c18zMWQYBSABKAMiSwoZVXNhZ2VBY2NvdW50U3BlbmRSZXNwb25zZRIuCghhY2NvdW50cxgBIAMoCzIcLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTcGVuZCIyChZVc2FnZUFjY291bnRVc2VSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMiaAoPVXNhZ2VBY2NvdW50VXNlEg8KB2FjY291bnQYASABKAkSNQoLZGlyZWN0b3JpZXMYAiADKAsyIC5vcnJlcnkudjEuVXNhZ2VBY2NvdW50RGlyZWN0b3J5Eg0KBWVwaWNzGAMgAygJIjwKFVVzYWdlQWNjb3VudERpcmVjdG9yeRIRCglkaXJlY3RvcnkYASABKAkSEAoIc2Vzc2lvbnMYAiABKAMiRwoXVXNhZ2VBY2NvdW50VXNlUmVzcG9uc2USLAoIYWNjb3VudHMYASADKAsyGi5vcnJlcnkudjEuVXNhZ2VBY2NvdW50VXNlIjcKG1VzYWdlRGlyZWN0b3J5VG90YWxzUmVxdWVzdBIMCgRmcm9tGAEgASgDEgoKAnRvGAIgASgDItsBChNVc2FnZURpcmVjdG9yeVRvdGFsEhEKCWRpcmVjdG9yeRgBIAEoCRIQCghyZXF1ZXN0cxgCIAEoAxIUCgxpbnB1dF90b2tlbnMYAyABKAMSFQoNb3V0cHV0X3Rva2VucxgEIAEoAxIZChFjYWNoZV9yZWFkX3Rva2VucxgFIAEoAxIaChJjYWNoZV93cml0ZV90b2tlbnMYBiABKAMSHAoUYmlsbGVkX2Nvc3RfbmFub191c2QYByABKAMSHQoVdW5rbm93bl9jb3N0X3JlcXVlc3RzGAggASgDIlMKHFVzYWdlRGlyZWN0b3J5VG90YWxzUmVzcG9uc2USMwoLZGlyZWN0b3JpZXMYASADKAsyHi5vcnJlcnkudjEuVXNhZ2VEaXJlY3RvcnlUb3RhbDK7BQoFVXNhZ2USWQoMQWNjb3VudFNwZW5kEiMub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNwZW5kUmVxdWVzdBokLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTcGVuZFJlc3BvbnNlElMKCkFjY291bnRVc2USIS5vcnJlcnkudjEuVXNhZ2VBY2NvdW50VXNlUmVxdWVzdBoiLm9ycmVyeS52MS5Vc2FnZUFjY291bnRVc2VSZXNwb25zZRJiCg9EaXJlY3RvcnlUb3RhbHMSJi5vcnJlcnkudjEuVXNhZ2VEaXJlY3RvcnlUb3RhbHNSZXF1ZXN0Gicub3JyZXJ5LnYxLlVzYWdlRGlyZWN0b3J5VG90YWxzUmVzcG9uc2USUwoKRXBpY1RvdGFscxIhLm9ycmVyeS52MS5Vc2FnZUVwaWNUb3RhbHNSZXF1ZXN0GiIub3JyZXJ5LnYxLlVzYWdlRXBpY1RvdGFsc1Jlc3BvbnNlElYKC0ZpZWxkVG90YWxzEiIub3JyZXJ5LnYxLlVzYWdlRmllbGRUb3RhbHNSZXF1ZXN0GiMub3JyZXJ5LnYxLlVzYWdlRmllbGRUb3RhbHNSZXNwb25zZRJNCghSZWFkaW5ncxIfLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmdzUmVxdWVzdBogLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmdzUmVzcG9uc2USXAoNU2Vzc2lvblRvdGFscxIkLm9ycmVyeS52MS5Vc2FnZVNlc3Npb25Ub3RhbHNSZXF1ZXN0GiUub3JyZXJ5LnYxLlVzYWdlU2Vzc2lvblRvdGFsc1Jlc3BvbnNlEkQKBVNwZW5kEhwub3JyZXJ5LnYxLlVzYWdlU3BlbmRSZXF1ZXN0Gh0ub3JyZXJ5LnYxLlVzYWdlU3BlbmRSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChVvcnJlcnkvdjEvdXNhZ2UucHJvdG8SCW9ycmVyeS52MSImChZVc2FnZUVwaWNUb3RhbHNSZXF1ZXN0EgwKBGVwaWMYASABKAkiYQoQVXNhZ2VFcGljU2Vzc2lvbhIPCgdzZXNzaW9uGAEgASgJEg4KBnNoYXJlZBgCIAEoCBIsCgZ0b3RhbHMYAyADKAsyHC5vcnJlcnkudjEuVXNhZ2VTZXNzaW9uVG90YWwiSAoXVXNhZ2VFcGljVG90YWxzUmVzcG9uc2USLQoIc2Vzc2lvbnMYASADKAsyGy5vcnJlcnkudjEuVXNhZ2VFcGljU2Vzc2lvbiIqChdVc2FnZUZpZWxkVG90YWxzUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJIjoKD1VzYWdlRmllbGRUb3RhbBIMCgRraW5kGAEgASgJEgoKAmlkGAIgASgJEg0KBXRvdGFsGAMgASgDIlQKGFVzYWdlRmllbGRUb3RhbHNSZXNwb25zZRIMCgR1bml0GAEgASgJEioKBnBpZWNlcxgCIAMoCzIaLm9ycmVyeS52MS5Vc2FnZUZpZWxkVG90YWwiFgoUVXNhZ2VSZWFkaW5nc1JlcXVlc3QiqQEKDFVzYWdlUmVhZGluZxIPCgdhY2NvdW50GAEgASgJEg0KBWNsYWltGAIgASgJEhgKC3V0aWxpemF0aW9uGAMgASgBSACIAQESEgoFcmVzZXQYBCABKANIAYgBARIOCgZzdGF0dXMYBSABKAkSEAoIb2JzZXJ2ZWQYBiABKAMSDwoHZHJvcHBlZBgHIAEoCEIOCgxfdXRpbGl6YXRpb25CCAoGX3Jlc2V0IkIKFVVzYWdlUmVhZGluZ3NSZXNwb25zZRIpCghyZWFkaW5ncxgBIAMoCzIXLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmciLAoZVXNhZ2VTZXNzaW9uVG90YWxzUmVxdWVzdBIPCgdzZXNzaW9uGAEgASgJIvcDChFVc2FnZVNlc3Npb25Ub3RhbBINCgVtb2RlbBgBIAEoCRISCgphZ2VudF90eXBlGAIgASgJEhAKCHJlcXVlc3RzGAMgASgDEhQKDGlucHV0X3Rva2VucxgEIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAUgASgDEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAYgASgDEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgHIAEoAxIcChRiaWxsZWRfY29zdF9uYW5vX3VzZBgIIAEoAxIaChJsaXN0X2Nvc3RfbmFub191c2QYCSABKAMSIAoTbGlzdF9pbnB1dF9uYW5vX3VzZBgKIAEoA0gAiAEBEiEKFGxpc3Rfb3V0cHV0X25hbm9fdXNkGAsgASgDSAGIAQESJQoYbGlzdF9jYWNoZV9yZWFkX25hbm9fdXNkGAwgASgDSAKIAQESJgoZbGlzdF9jYWNoZV93cml0ZV9uYW5vX3VzZBgNIAEoA0gDiAEBEg8KB2FjY291bnQYDiABKAlCFgoUX2xpc3RfaW5wdXRfbmFub191c2RCFwoVX2xpc3Rfb3V0cHV0X25hbm9fdXNkQhsKGV9saXN0X2NhY2hlX3JlYWRfbmFub191c2RCHAoaX2xpc3RfY2FjaGVfd3JpdGVfbmFub191c2QiSgoaVXNhZ2VTZXNzaW9uVG90YWxzUmVzcG9uc2USLAoGdG90YWxzGAEgAygLMhwub3JyZXJ5LnYxLlVzYWdlU2Vzc2lvblRvdGFsIi0KEVVzYWdlU3BlbmRSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMidwoOVXNhZ2VTZWF0U3BlbmQSDAoEc2VhdBgBIAEoCRIcChRiaWxsZWRfY29zdF9uYW5vX3VzZBgCIAEoAxIaChJsaXN0X2Nvc3RfbmFub191c2QYAyABKAMSHQoVdW5rbm93bl9jb3N0X3JlcXVlc3RzGAQgASgDIj4KElVzYWdlU3BlbmRSZXNwb25zZRIoCgVzZWF0cxgBIAMoCzIZLm9ycmVyeS52MS5Vc2FnZVNlYXRTcGVuZCImChhVc2FnZUFjY291bnRTcGVuZFJlcXVlc3QSCgoCdG8YASABKAMinAEKEVVzYWdlQWNjb3VudFNwZW5kEg8KB2FjY291bnQYASABKAkSGgoSYmlsbGVkXzFkX25hbm9fdXNkGAIgASgDEhoKEmJpbGxlZF83ZF9uYW5vX3VzZBgDIAEoAxIbChNiaWxsZWRfMzFkX25hbm9fdXNkGAQgASgDEiEKGXVua25vd25fY29zdF9yZXF1ZXN0c18zMWQYBSABKAMiSwoZVXNhZ2VBY2NvdW50U3BlbmRSZXNwb25zZRIuCghhY2NvdW50cxgBIAMoCzIcLm9ycmVyeS52MS5Vc2FnZUFjY291bnRTcGVuZCIyChZVc2FnZUFjY291bnRVc2VSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMiaAoPVXNhZ2VBY2NvdW50VXNlEg8KB2FjY291bnQYASABKAkSNQoLZGlyZWN0b3JpZXMYAiADKAsyIC5vcnJlcnkudjEuVXNhZ2VBY2NvdW50RGlyZWN0b3J5Eg0KBWVwaWNzGAMgAygJIjwKFVVzYWdlQWNjb3VudERpcmVjdG9yeRIRCglkaXJlY3RvcnkYASABKAkSEAoIc2Vzc2lvbnMYAiABKAMiRwoXVXNhZ2VBY2NvdW50VXNlUmVzcG9uc2USLAoIYWNjb3VudHMYASADKAsyGi5vcnJlcnkudjEuVXNhZ2VBY2NvdW50VXNlIjcKG1VzYWdlRGlyZWN0b3J5VG90YWxzUmVxdWVzdBIMCgRmcm9tGAEgASgDEgoKAnRvGAIgASgDItsBChNVc2FnZURpcmVjdG9yeVRvdGFsEhEKCWRpcmVjdG9yeRgBIAEoCRIQCghyZXF1ZXN0cxgCIAEoAxIUCgxpbnB1dF90b2tlbnMYAyABKAMSFQoNb3V0cHV0X3Rva2VucxgEIAEoAxIZChFjYWNoZV9yZWFkX3Rva2VucxgFIAEoAxIaChJjYWNoZV93cml0ZV90b2tlbnMYBiABKAMSHAoUYmlsbGVkX2Nvc3RfbmFub191c2QYByABKAMSHQoVdW5rbm93bl9jb3N0X3JlcXVlc3RzGAggASgDIlMKHFVzYWdlRGlyZWN0b3J5VG90YWxzUmVzcG9uc2USMwoLZGlyZWN0b3JpZXMYASADKAsyHi5vcnJlcnkudjEuVXNhZ2VEaXJlY3RvcnlUb3RhbCIzChdVc2FnZU1vZGVsVG90YWxzUmVxdWVzdBIMCgRmcm9tGAEgASgDEgoKAnRvGAIgASgDIqoDCg9Vc2FnZU1vZGVsVG90YWwSDQoFbW9kZWwYASABKAkSFAoMc2Vzc2lvbl9raW5kGAIgASgJEgwKBHJvbGUYAyABKAkSEAoIcmVxdWVzdHMYBCABKAMSFAoMaW5wdXRfdG9rZW5zGAUgASgDEhUKDW91dHB1dF90b2tlbnMYBiABKAMSGQoRY2FjaGVfcmVhZF90b2tlbnMYByABKAMSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAggASgDEhwKFGJpbGxlZF9jb3N0X25hbm9fdXNkGAkgASgDEhoKEmxpc3RfY29zdF9uYW5vX3VzZBgKIAEoAxIbChNsaXN0X2lucHV0X25hbm9fdXNkGAsgASgDEhwKFGxpc3Rfb3V0cHV0X25hbm9fdXNkGAwgASgDEiAKGGxpc3RfY2FjaGVfcmVhZF9uYW5vX3VzZBgNIAEoAxIhChlsaXN0X2NhY2hlX3dyaXRlX25hbm9fdXNkGA4gASgDEhkKEXVucHJpY2VkX3JlcXVlc3RzGA8gASgDEhkKEXVuYmlsbGVkX3JlcXVlc3RzGBAgASgDIkYKGFVzYWdlTW9kZWxUb3RhbHNSZXNwb25zZRIqCgZ0b3RhbHMYASADKAsyGi5vcnJlcnkudjEuVXNhZ2VNb2RlbFRvdGFsMpMGCgVVc2FnZRJZCgxBY2NvdW50U3BlbmQSIy5vcnJlcnkudjEuVXNhZ2VBY2NvdW50U3BlbmRSZXF1ZXN0GiQub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNwZW5kUmVzcG9uc2USUwoKQWNjb3VudFVzZRIhLm9ycmVyeS52MS5Vc2FnZUFjY291bnRVc2VSZXF1ZXN0GiIub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFVzZVJlc3BvbnNlEmIKD0RpcmVjdG9yeVRvdGFscxImLm9ycmVyeS52MS5Vc2FnZURpcmVjdG9yeVRvdGFsc1JlcXVlc3QaJy5vcnJlcnkudjEuVXNhZ2VEaXJlY3RvcnlUb3RhbHNSZXNwb25zZRJTCgpFcGljVG90YWxzEiEub3JyZXJ5LnYxLlVzYWdlRXBpY1RvdGFsc1JlcXVlc3QaIi5vcnJlcnkudjEuVXNhZ2VFcGljVG90YWxzUmVzcG9uc2USVgoLRmllbGRUb3RhbHMSIi5vcnJlcnkudjEuVXNhZ2VGaWVsZFRvdGFsc1JlcXVlc3QaIy5vcnJlcnkudjEuVXNhZ2VGaWVsZFRvdGFsc1Jlc3BvbnNlElYKC01vZGVsVG90YWxzEiIub3JyZXJ5LnYxLlVzYWdlTW9kZWxUb3RhbHNSZXF1ZXN0GiMub3JyZXJ5LnYxLlVzYWdlTW9kZWxUb3RhbHNSZXNwb25zZRJNCghSZWFkaW5ncxIfLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmdzUmVxdWVzdBogLm9ycmVyeS52MS5Vc2FnZVJlYWRpbmdzUmVzcG9uc2USXAoNU2Vzc2lvblRvdGFscxIkLm9ycmVyeS52MS5Vc2FnZVNlc3Npb25Ub3RhbHNSZXF1ZXN0GiUub3JyZXJ5LnYxLlVzYWdlU2Vzc2lvblRvdGFsc1Jlc3BvbnNlEkQKBVNwZW5kEhwub3JyZXJ5LnYxLlVzYWdlU3BlbmRSZXF1ZXN0Gh0ub3JyZXJ5LnYxLlVzYWdlU3BlbmRSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * UsageEpicTotalsRequest names the epic whose sessions are totalled.
@@ -845,6 +845,185 @@ export const UsageDirectoryTotalsResponseSchema: GenMessage<UsageDirectoryTotals
   messageDesc(file_orrery_v1_usage, 24);
 
 /**
+ * UsageModelTotalsRequest names the span whose model totals are read.
+ *
+ * @generated from message orrery.v1.UsageModelTotalsRequest
+ */
+export type UsageModelTotalsRequest = Message<"orrery.v1.UsageModelTotalsRequest"> & {
+  /**
+   * The span's start, in unix seconds, inclusive.
+   *
+   * @generated from field: int64 from = 1;
+   */
+  from: bigint;
+
+  /**
+   * The span's end, in unix seconds, exclusive.
+   *
+   * @generated from field: int64 to = 2;
+   */
+  to: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.UsageModelTotalsRequest.
+ * Use `create(UsageModelTotalsRequestSchema)` to create a new message.
+ */
+export const UsageModelTotalsRequestSchema: GenMessage<UsageModelTotalsRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 25);
+
+/**
+ * UsageModelTotal is what the requests to one model from one kind of session, and for a step one role, did over the
+ * span. The billed and list costs sum the requests whose cost is known; unbilled_requests and unpriced_requests count
+ * the rest, so a cost is complete only when its count is 0.
+ *
+ * @generated from message orrery.v1.UsageModelTotal
+ */
+export type UsageModelTotal = Message<"orrery.v1.UsageModelTotal"> & {
+  /**
+   * The model that answered the requests; empty when no answer named one.
+   *
+   * @generated from field: string model = 1;
+   */
+  model: string;
+
+  /**
+   * The kind of orrery session that made the requests: step, engine or pane; empty when the requests carry a Claude
+   * session no orrery session carries, or carry none.
+   *
+   * @generated from field: string session_kind = 2;
+   */
+  sessionKind: string;
+
+  /**
+   * For a step session, the agent the step ran as; empty for every other kind.
+   *
+   * @generated from field: string role = 3;
+   */
+  role: string;
+
+  /**
+   * The number of requests.
+   *
+   * @generated from field: int64 requests = 4;
+   */
+  requests: bigint;
+
+  /**
+   * The input tokens the requests used.
+   *
+   * @generated from field: int64 input_tokens = 5;
+   */
+  inputTokens: bigint;
+
+  /**
+   * The output tokens the requests produced.
+   *
+   * @generated from field: int64 output_tokens = 6;
+   */
+  outputTokens: bigint;
+
+  /**
+   * The tokens the requests read from the prompt cache.
+   *
+   * @generated from field: int64 cache_read_tokens = 7;
+   */
+  cacheReadTokens: bigint;
+
+  /**
+   * The tokens the requests wrote to the prompt cache.
+   *
+   * @generated from field: int64 cache_write_tokens = 8;
+   */
+  cacheWriteTokens: bigint;
+
+  /**
+   * The cost billed for the requests whose billed cost is known, in nano US dollars.
+   *
+   * @generated from field: int64 billed_cost_nano_usd = 9;
+   */
+  billedCostNanoUsd: bigint;
+
+  /**
+   * The cost at list price of the requests whose list cost is known, in nano US dollars.
+   *
+   * @generated from field: int64 list_cost_nano_usd = 10;
+   */
+  listCostNanoUsd: bigint;
+
+  /**
+   * The list cost of those requests' input tokens, in nano US dollars.
+   *
+   * @generated from field: int64 list_input_nano_usd = 11;
+   */
+  listInputNanoUsd: bigint;
+
+  /**
+   * The list cost of those requests' output tokens, in nano US dollars.
+   *
+   * @generated from field: int64 list_output_nano_usd = 12;
+   */
+  listOutputNanoUsd: bigint;
+
+  /**
+   * The list cost of the tokens those requests read from the prompt cache, in nano US dollars.
+   *
+   * @generated from field: int64 list_cache_read_nano_usd = 13;
+   */
+  listCacheReadNanoUsd: bigint;
+
+  /**
+   * The list cost of the tokens those requests wrote to the prompt cache, in nano US dollars.
+   *
+   * @generated from field: int64 list_cache_write_nano_usd = 14;
+   */
+  listCacheWriteNanoUsd: bigint;
+
+  /**
+   * The number of the requests whose list cost is unknown.
+   *
+   * @generated from field: int64 unpriced_requests = 15;
+   */
+  unpricedRequests: bigint;
+
+  /**
+   * The number of the requests whose billed cost is unknown.
+   *
+   * @generated from field: int64 unbilled_requests = 16;
+   */
+  unbilledRequests: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.UsageModelTotal.
+ * Use `create(UsageModelTotalSchema)` to create a new message.
+ */
+export const UsageModelTotalSchema: GenMessage<UsageModelTotal> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 26);
+
+/**
+ * UsageModelTotalsResponse carries the totals of each model, session kind and role over the span.
+ *
+ * @generated from message orrery.v1.UsageModelTotalsResponse
+ */
+export type UsageModelTotalsResponse = Message<"orrery.v1.UsageModelTotalsResponse"> & {
+  /**
+   * The totals, one entry for each model, session kind and role of the finalized requests in the span, in model,
+   * session kind then role order.
+   *
+   * @generated from field: repeated orrery.v1.UsageModelTotal totals = 1;
+   */
+  totals: UsageModelTotal[];
+};
+
+/**
+ * Describes the message orrery.v1.UsageModelTotalsResponse.
+ * Use `create(UsageModelTotalsResponseSchema)` to create a new message.
+ */
+export const UsageModelTotalsResponseSchema: GenMessage<UsageModelTotalsResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 27);
+
+/**
  * Usage answers from the LLM ledger orrery keeps, one record per request: the readings of the usage limits, the
  * totals of one session's requests, the spend of each seat and of each account, and the use of each account and
  * directory over a span of time.
@@ -906,6 +1085,17 @@ export const Usage: GenService<{
     methodKind: "unary";
     input: typeof UsageFieldTotalsRequestSchema;
     output: typeof UsageFieldTotalsResponseSchema;
+  },
+  /**
+   * ModelTotals returns, for each model, session kind and step role of the finalized requests that started in the
+   * half-open span [from, to), the requests' count, tokens and costs.
+   *
+   * @generated from rpc orrery.v1.Usage.ModelTotals
+   */
+  modelTotals: {
+    methodKind: "unary";
+    input: typeof UsageModelTotalsRequestSchema;
+    output: typeof UsageModelTotalsResponseSchema;
   },
   /**
    * Readings returns the usage limit readings, one for each account and claim.

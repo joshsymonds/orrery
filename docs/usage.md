@@ -2,7 +2,7 @@
 
 This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes the ledger. The limits epic's probes write limit readings through the gateway. The accounts-pins epic's resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The round 9 web and Android epics consume the account and directory reads of section 6.
 
-The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql) and `00003_accounts_pins.sql`. The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse` and `DirectoryTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
+The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql) and `00003_accounts_pins.sql`. The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
 
 Conventions used throughout:
 
@@ -54,6 +54,13 @@ One request is one row in `requests`. [`Start`](../internal/ledger/write.go) ins
 Migration `00003_accounts_pins.sql` adds the four columns `directory`, `pinned_by`, `resolved_account` and `reason` to `requests`, each `TEXT NOT NULL DEFAULT ''`. A row written before it has `''` in all four, which reads as unrecorded.
 
 **List cost by kind.** The four `list_*_nano_usd` columns split `list_cost_nano_usd` by token kind. Cache writes at the 5-minute price and at the 1-hour price are priced apart and both count in `list_cache_write_nano_usd`. For a request with a list cost, the four sum to `list_cost_nano_usd`. A request with no list cost has NULL in all five columns. [`ratecard`](../internal/ratecard/ratecard.go) computes the four from the Claude rate card, and `Finish` stores them as given.
+
+**The list price.** The gateway sets the list cost with `gateway.setListCosts`, by these rules in order:
+
+1. An answer that returned no usage used no tokens, so each of the five list costs is 0, as its billed cost is (section 2.2, rule 1).
+2. Otherwise the request is priced at the rate card's price of its `resolved_model` ([`ratecard.Price`](../internal/ratecard/ratecard.go)). A model the card does not name has no list cost, and all five columns are NULL.
+
+A card entry gives one price for each token kind, and may give a long-prompt tier as well: a token count and a second price for each kind. A request whose prompt is over the tier's count pays the tier's price for every kind, its output too. A request's prompt is its input tokens, cache reads and cache writes together ([`ratecard.Usage.Prompt`](../internal/ratecard/ratecard.go)). Claude Haiku 5.5 has such a tier, at 100,000 tokens, as its published pricing gives. Each card entry names the page and the date its prices were read from.
 
 `Start` also carries `CallerAccount`, which is not a column. It feeds the account when the request ran on none (section 4).
 
@@ -167,7 +174,7 @@ Orrery sessions are the only sessions that the ledger joins. Each pane, headless
 - **No SQL across files.** A session view reads the `sessions` row from `orrery.db`. It then calls [`SessionTotals`](../internal/ledger/read_session.go) on `ledger.db` with that `claude_session`. The join is the equality of the two strings.
 - **The serving host only.** The ledger is the serving host's own file, so its rows are that host's sessions. A conversation counts toward any count only as a session of the serving host. A session of another host has no rows here, and is not counted.
 
-`SessionTotals` returns one [`SessionTotal`](../internal/ledger/read_session.go) for each `(resolved_model, agent_type)` of the session's finalized requests. A total holds the number of requests, the four token sums, and the billed and list cost sums. The cost sums skip rows whose cost is NULL. It also holds the four per-kind list costs of section 2.1, each NULL when the total is unknown for that kind. An in-flight request is not counted, as section 6.3 states for every read here.
+`SessionTotals` returns one [`SessionTotal`](../internal/ledger/read_session.go) for each `(resolved_model, agent_type)` of the session's finalized requests. A total holds the number of requests, the four token sums, and the billed and list cost sums. The cost sums skip rows whose cost is NULL. It also holds the four per-kind list costs of section 2.1, each NULL when the total is unknown for that kind. An in-flight request is not counted, as section 6.4 states for every read here.
 
 **Epic totals.** `EpicTotals` answers the same totals for many sessions in one read. Its input is a list of Claude sessions, and its result is a map keyed by Claude session, holding for each one the totals `SessionTotals` gives. A Claude session with no finalized request has no entry. Empty ids are skipped and a duplicate id is read once. An empty list, or an absent ledger, reads nothing and returns nil. The read is one query, [`EpicTotalsQuery`](../internal/ledger/read_epic.go), with one `?` for each id in its `IN` list. It finds the rows through the same `requests_claude_session` index as `SessionTotals`. Its rows are grouped by Claude session, resolved model and agent type. Each total carries the per-kind list costs of section 2.1, under the same unknown rule.
 
@@ -179,7 +186,7 @@ The Usage API's `SessionTotals` resolves its session with `SessionClaude`, which
 
 ### 6.0 Spend per seat
 
-`Spend(from, to)` answers what each seat spent over the half-open window `[from, to)`. A request is in the window when its `started_at` is at least `from` and less than `to`. Adjacent windows therefore share no request. Only finalized requests are read: section 6.3 says why.
+`Spend(from, to)` answers what each seat spent over the half-open window `[from, to)`. A request is in the window when its `started_at` is at least `from` and less than `to`. Adjacent windows therefore share no request. Only finalized requests are read: section 6.4 says why.
 
 For each seat that has at least one finalized request in the window, [`SeatSpend`](../internal/ledger/read_spend.go) holds:
 
@@ -200,11 +207,29 @@ Both reads take the window as `Spend` does. The reader groups the rows by `seat`
 
 ### 6.2 Usage by directory
 
-**`DirectoryTotals(from, to)`** returns, for each directory a finalized request in the window carries, one entry with the number of requests, the four token sums, `BilledCostNanoUSD`, `ListCostNanoUSD` and `UnknownCostRequests`, with the same rules as `SeatSpend`. Requests whose `directory` is `''` are one entry with the directory `''`. The window is as in section 6.0.
+**`DirectoryTotals(from, to)`** returns, for each directory a finalized request in the window carries, one entry with the number of requests, the four token sums, `BilledCostNanoUSD` and `UnknownCostRequests`, with the same rules as `SeatSpend`. It carries no list cost. Requests whose `directory` is `''` are one entry with the directory `''`. The window is as in section 6.0.
 
-### 6.3 In-flight requests
+### 6.3 Totals by model and use
 
-Every read in this document counts a request only when it is finalized, that is, when its `completed_at` is set, and it counts the request in the window its `started_at` falls in. `Spend` does so by its `completed_at IS NOT NULL` filter ([`SpendQuery`](../internal/ledger/read_spend.go)), and `AccountSpend`, `AccountUse` and `DirectoryTotals` use the same filter. `SessionTotals` and `EpicTotals` filter the same way.
+**`ModelSessionTotals(from, to)`** returns, for each resolved model and Claude session of the finalized requests in the window, one [`ModelSessionTotal`](../internal/ledger/read_model_totals.go). The window is as in section 6.0, and the query reads through `requests_started_at` ([`ModelSessionTotalsQuery`](../internal/ledger/read_model_totals.go)). A total holds:
+
+- `Requests` and the four token sums.
+- `BilledCostNanoUSD` and `ListCostNanoUSD`, each the sum over the rows whose cost is known, skipping NULL.
+- The four list costs by kind, `ListInputNanoUSD`, `ListOutputNanoUSD`, `ListCacheReadNanoUSD` and `ListCacheWriteNanoUSD`, each the sum of its column, skipping NULL. They sum the same rows as `ListCostNanoUSD`, because section 2 sets the five together. A row written before migration `00002_kind_costs.sql` has a list cost but no kinds, so over such rows the kinds sum to less than the list cost.
+- `UnpricedRequests`, the number of rows whose list cost is NULL, and `UnbilledRequests`, the number whose billed cost is NULL. A cost is complete only when its count is 0.
+
+Unlike the per-kind totals of section 2.1, these sums skip NULL rather than going unknown, and the two counts say how many rows they skipped. A span over many sessions is a sum over many models' requests, and one unpriced model would otherwise leave the whole total unknown.
+
+The Usage API's `ModelTotals(from, to)` groups these totals by use. For each Claude session it reads from `orrery.db` the orrery session that carries it, through [`store.Reader.SessionUses`](../internal/store/epicusage.go): the session's kind and, for a step session, the agent the step ran as. When several sessions carry one Claude session, the one with the least id answers. The read binds at most 500 Claude sessions in one `IN` list and runs as many queries as it needs in one read transaction. `store.Reader.StepEpics` reads the same way. It then sums the totals by model, session kind and role (`server.mergeModelTotals`):
+
+- **Session kind** is `step`, `engine` or `pane`, the last for a session whose `sessions.kind` is `''`. It is `''` when no orrery session carries the Claude session, or when the requests carry none.
+- **Role** is the step's agent for a step session, and `''` for every other kind.
+
+Each answer is one `UsageModelTotal`, in model, session kind then role order. A window that ends before it starts is invalid argument, and a missing ledger or store reader is unavailable. `orrery usage` prints this read (contract.md, the CLI).
+
+### 6.4 In-flight requests
+
+Every read in this document counts a request only when it is finalized, that is, when its `completed_at` is set, and it counts the request in the window its `started_at` falls in. `Spend` does so by its `completed_at IS NOT NULL` filter ([`SpendQuery`](../internal/ledger/read_spend.go)), and `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` use the same filter. `SessionTotals` and `EpicTotals` filter the same way.
 
 So an in-flight request is in no sum and is not an unknown-cost request either: it is simply not yet counted. A read taken while requests are in flight is short by them. Once `Finish` completes a request, the next read counts it in the window its `started_at` names.
 
@@ -212,7 +237,7 @@ So an in-flight request is in no sum and is not an unknown-cost request either: 
 
 | Part | Written by | Read by |
 |---|---|---|
-| The request row, from `Start` and `Finish` (section 2), with its directory, pin and reason (section 4.1) | gateway | session views, through `SessionTotals` and `EpicTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse` and `DirectoryTotals`; the round 9 web and Android epics, through those reads |
+| The request row, from `Start` and `Finish` (section 2), with its directory, pin and reason (section 4.1) | gateway | session views, through `SessionTotals` and `EpicTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the round 9 web and Android epics, through those reads; `orrery usage`, through `ModelSessionTotals` |
 | `request_claims` (section 2) | gateway, in `Finish` | none outside the ledger, which reads it to write readings |
 | `limit_readings` (section 3) | gateway, in `Finish`. The limits epic's probes write their readings through the same path, so section 3 applies to a probe's answer too. | the inbox band, through `Readings`; the accounts-pins resolver, for headroom and limited claims |
 | `limit_claim_models` (section 3) | gateway, in `Finish` | gateway, for the drop in step 3 |
@@ -222,4 +247,4 @@ The Usage API is the one the `Reader` comment names for spend. The accounts-pins
 
 ## 8. Out of scope
 
-This document does not build the gateway's directory resolution or its routing, the probes, the rate card, the inbox band, the session views or the usage view. It says what each writes and reads. How a list-price figure is computed is outside this document: `Finish` takes the figure as given, and a NULL means it is unknown.
+This document does not build the gateway's directory resolution or its routing, the probes, the inbox band, the session views or the usage view. It says what each writes and reads. `Finish` takes each list-price figure as given, and a NULL means it is unknown; section 2 says how the gateway computes the figure from the rate card.

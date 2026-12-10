@@ -683,14 +683,14 @@ func TestReleasePostconditionsShown(t *testing.T) {
 			"its steps return and read-only checks of its own. So the evidence this step returns should show each " +
 			"postcondition this step affects, with the output that proves it, such as the command this step ran and " +
 			"that command's output."
-		prompt := releaseStepPrompt(tagStep(), "0123abcd", releaseThen)
+		prompt := releaseStepPrompt(tagStep(), "0123abcd", store.EpicRow{ReleaseThen: releaseThen})
 		if !strings.Contains(prompt, judgeParagraph) {
 			t.Errorf("prompt = %q, want it to hold %q", prompt, judgeParagraph)
 		}
 	})
 	t.Run("a release step's prompt does not forbid a merge the epic's step asks for", func(t *testing.T) {
 		t.Parallel()
-		prompt := releaseStepPrompt(tagStep(), "0123abcd", releaseThen)
+		prompt := releaseStepPrompt(tagStep(), "0123abcd", store.EpicRow{ReleaseThen: releaseThen})
 		if strings.Contains(strings.ToLower(prompt), "merge") {
 			t.Errorf("prompt = %q, want no rule about merging: the release is the epic's steps and nothing more",
 				prompt)
@@ -698,7 +698,7 @@ func TestReleasePostconditionsShown(t *testing.T) {
 	})
 	t.Run("a release step's prompt adds no condition of CI to the epic's step", func(t *testing.T) {
 		t.Parallel()
-		prompt := releaseStepPrompt(tagStep(), "0123abcd", releaseThen)
+		prompt := releaseStepPrompt(tagStep(), "0123abcd", store.EpicRow{ReleaseThen: releaseThen})
 		if strings.Contains(prompt, "CI") {
 			t.Errorf("prompt = %q, want no mention of CI: the release is the epic's steps and nothing more", prompt)
 		}
@@ -732,7 +732,7 @@ func TestReplanRerunsStepsJudgeReadsSinceReplan(t *testing.T) {
 			Evidence: "tag pushed after the replan", Passed: true,
 		},
 	}
-	prompt := releaseJudgePrompt("the image is tagged", steps, runs)
+	prompt := releaseJudgePrompt(store.EpicRow{ReleaseThen: "the image is tagged", ReleaseSteps: steps}, runs)
 	for _, want := range []string{"bbb222", "image built after the replan", "tag pushed after the replan"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("judge prompt = %q, want it to hold %q", prompt, want)

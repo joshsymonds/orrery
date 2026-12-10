@@ -95,7 +95,7 @@ func TestHoldTextOfAParkedBuildNamesWhoAnswersThePark(t *testing.T) {
 		"answers"; got != want {
 		t.Errorf("hold under a planner park = %q, want %q", got, want)
 	}
-	question := store.EpicRow{Parked: "the branch moved", ParkClass: store.ParkClassBranch}
+	question := store.EpicRow{Parked: "the owner answers the park", ParkClass: store.ParkClassHandedOver}
 	if got, want := holdText(
 		question,
 		task,

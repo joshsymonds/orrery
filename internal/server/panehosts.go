@@ -4,15 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -24,16 +22,12 @@ import (
 // service, fleet: a unary call is one Call of the host's inbox, a send is one Send, and a WatchConversation is one
 // Hosts.Watch whose deltas are relayed to the client. The controller's own panes are a host's too, under its one name,
 // so no call is served here. A call that names no host is invalid_argument, and one that names a host no one lists is
-// not_found. List names no host: it lists each host's panes from the report that the host last stored. SendText records
-// each send through paneSends before it forwards the text.
+// not_found. List names no host: it lists each host's panes from the report that the host last stored. SendText and
+// SendKeys are refused: a send goes through Inbox.Send, and each host's node types the send's Work from its own inbox.
 type panesRouter struct {
 	// reader holds the stored reports that List lists the hosts' panes from, and the put offs of the panes.
 	reader *store.Reader
 	now    func() time.Time
-	// paneSends is the PaneSends client each SendText records its send through, or nil, which records nothing. A failed
-	// record is written to paneSendErrs as one line, and never stops the send.
-	paneSends    enginev1connect.PaneSendsClient
-	paneSendErrs io.Writer
 	// listed holds the orrery name of each host that List lists, the controller's first, then each hosts.toml host in
 	// file order.
 	listed []string
@@ -48,12 +42,10 @@ type panesRouter struct {
 
 // newPanesRouter returns the path and handler that serve orrery.v1.Panes by host, as panesRouter describes, for the
 // controller named hostName and the hosts.toml hosts named by hosts. reader and now serve List, and fleet carries each
-// call. SendText records each send through paneSends, and writes a failed record to paneSendErrs. A relayed send is
-// bounded by sendTimeout, and the streams end when shutdown closes. The handler runs under withResponseWriter, so a
-// stream reaches its connection.
+// call. A relayed send is bounded by sendTimeout, and the streams end when shutdown closes. The handler runs under
+// withResponseWriter, so a stream reaches its connection.
 func newPanesRouter(
 	reader *store.Reader, now func() time.Time, hostName string, hosts []string, fleet fleetv1connect.HostsClient,
-	paneSends enginev1connect.PaneSendsClient, paneSendErrs io.Writer,
 	sendTimeout time.Duration, shutdown <-chan struct{}, opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	names := make(map[string]bool, len(hosts)+1)
@@ -64,7 +56,7 @@ func newPanesRouter(
 	listed := append([]string{hostName}, hosts...)
 	router := panesRouter{
 		reader: reader, now: now, listed: listed, names: names, fleet: fleet,
-		paneSends: paneSends, paneSendErrs: paneSendErrs, sendTimeout: sendTimeout, shutdown: shutdown,
+		sendTimeout: sendTimeout, shutdown: shutdown,
 	}
 	path, handler := orreryv1connect.NewPanesHandler(router, opts...)
 	return path, withResponseWriter(handler)
@@ -146,50 +138,9 @@ func queuedAnswer[Resp any](
 	return answerOf(send.GetResult(), answer)
 }
 
-// resultError returns the Connect error that a failed Result answers with: the Connect code its result_code names, and its
-// detail as the message.
+// resultError returns the Connect error that a failed Result answers with, as clientsend.ResultError gives it.
 func resultError(result *fleetv1.Result) error {
-	return errors.Join(connect.NewError(connectCodeOf(result.GetResultCode()), errors.New(result.GetDetail())))
-}
-
-// connectCodeOf returns the Connect code that a failed Result's result_code names. Each Connect code has the result_code
-// of the same name, and an interrupted Result is aborted. A result_code that names no Connect code is unknown.
-func connectCodeOf(code fleetv1.ResultCode) connect.Code {
-	for _, pair := range resultConnectCodePairs() {
-		if pair.code == code {
-			return pair.want
-		}
-	}
-	return connect.CodeUnknown
-}
-
-// resultConnectCodePair pairs a result_code with the Connect code it names.
-type resultConnectCodePair struct {
-	code fleetv1.ResultCode
-	want connect.Code
-}
-
-// resultConnectCodePairs returns the pair of each result_code with the Connect code it names, which connectCodeOf looks up.
-// An interrupted Result is aborted, as the Connect code aborted names it.
-func resultConnectCodePairs() []resultConnectCodePair {
-	return []resultConnectCodePair{
-		{fleetv1.ResultCode_RESULT_CODE_CANCELED, connect.CodeCanceled},
-		{fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT, connect.CodeInvalidArgument},
-		{fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED, connect.CodeDeadlineExceeded},
-		{fleetv1.ResultCode_RESULT_CODE_NOT_FOUND, connect.CodeNotFound},
-		{fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED, connect.CodeUnimplemented},
-		{fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE, connect.CodeUnavailable},
-		{fleetv1.ResultCode_RESULT_CODE_ALREADY_EXISTS, connect.CodeAlreadyExists},
-		{fleetv1.ResultCode_RESULT_CODE_PERMISSION_DENIED, connect.CodePermissionDenied},
-		{fleetv1.ResultCode_RESULT_CODE_RESOURCE_EXHAUSTED, connect.CodeResourceExhausted},
-		{fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION, connect.CodeFailedPrecondition},
-		{fleetv1.ResultCode_RESULT_CODE_ABORTED, connect.CodeAborted},
-		{fleetv1.ResultCode_RESULT_CODE_INTERRUPTED, connect.CodeAborted},
-		{fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE, connect.CodeOutOfRange},
-		{fleetv1.ResultCode_RESULT_CODE_INTERNAL, connect.CodeInternal},
-		{fleetv1.ResultCode_RESULT_CODE_DATA_LOSS, connect.CodeDataLoss},
-		{fleetv1.ResultCode_RESULT_CODE_UNAUTHENTICATED, connect.CodeUnauthenticated},
-	}
+	return errors.Join(clientsend.ResultError(result))
 }
 
 // List answers Panes.List with the panes each host reported, the controller's first under its one name and then each
@@ -279,62 +230,28 @@ func (r panesRouter) Conversation(
 	return answerOf(result, (*fleetv1.Result).GetConversation)
 }
 
-// SendText answers Panes.SendText, as the router serves the host the request names. The send is recorded before the text
-// is forwarded, and a send to a host is one Send of the host's inbox.
+// SendText answers Panes.SendText with unimplemented, since serve forwards no send: a send goes through Inbox.Send. Each
+// host's node still types the send_text Work that Inbox.Send queues for it.
 func (r panesRouter) SendText(
-	ctx context.Context,
-	req *connect.Request[v1.SendTextRequest],
+	_ context.Context,
+	_ *connect.Request[v1.SendTextRequest],
 ) (*connect.Response[v1.SendTextResponse], error) {
-	if err := r.checkHost(req.Msg.GetHost()); err != nil {
-		return nil, err
-	}
-	r.recordSend(ctx, req.Msg.GetHost(), req.Msg.GetPane(), req.Msg.GetText(), req.Header().Get(HeaderClient))
-	send, err := queueOnHost(
-		ctx,
-		r.fleet,
-		req.Msg.GetHost(),
-		&fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: req.Msg}},
-	)
-	if err != nil {
-		return nil, err
-	}
-	return queuedAnswer(send, (*fleetv1.Result).GetSendText, &v1.SendTextResponse{Queued: true})
+	return nil, sendRefusal("Panes.SendText")
 }
 
-// recordSend records the text client sent pane of host through the PaneSends client, before the text is typed, so the
-// echo's transcript time is never before the send's. With no client it records nothing. A failed record is written to
-// paneSendErrs as one line, and never stops the send.
-func (r panesRouter) recordSend(ctx context.Context, host, pane, text, client string) {
-	if r.paneSends == nil {
-		return
-	}
-	_, err := r.paneSends.Record(ctx, connect.NewRequest(&enginev1.PaneSendsRecordRequest{
-		Host: host, Pane: pane, Text: text, Client: client,
-	}))
-	if err != nil {
-		fmt.Fprintf(r.paneSendErrs, "orrery serve: record pane send: %v\n", err)
-	}
-}
-
-// SendKeys answers Panes.SendKeys, as the router serves the host the request names. A send to a host is one Send of the
-// host's inbox.
+// SendKeys answers Panes.SendKeys with unimplemented, since serve forwards no send: a send goes through Inbox.Send. Each
+// host's node still types the send_keys Work that Inbox.Send queues for it.
 func (r panesRouter) SendKeys(
-	ctx context.Context,
-	req *connect.Request[v1.SendKeysRequest],
+	_ context.Context,
+	_ *connect.Request[v1.SendKeysRequest],
 ) (*connect.Response[v1.SendKeysResponse], error) {
-	if err := r.checkHost(req.Msg.GetHost()); err != nil {
-		return nil, err
-	}
-	send, err := queueOnHost(
-		ctx,
-		r.fleet,
-		req.Msg.GetHost(),
-		&fleetv1.Work{Kind: &fleetv1.Work_SendKeys{SendKeys: req.Msg}},
-	)
-	if err != nil {
-		return nil, err
-	}
-	return queuedAnswer(send, (*fleetv1.Result).GetSendKeys, &v1.SendKeysResponse{Queued: true})
+	return nil, sendRefusal("Panes.SendKeys")
+}
+
+// sendRefusal returns the error that a refused send answers with: unimplemented, and a message that names Inbox.Send as
+// the way to send, for the call that serve refuses.
+func sendRefusal(call string) *connect.Error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New(call+" is not served; send through Inbox.Send"))
 }
 
 // MarkSeen answers Panes.MarkSeen, as the router serves the host the request names. A send to a host is one Send of the

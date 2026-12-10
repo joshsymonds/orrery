@@ -2,8 +2,8 @@ package enginehost
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -129,63 +129,9 @@ func requireDoneAfterTurn(t *testing.T, rig reattachRig, id string) {
 	})
 }
 
-// TestHolderEndMessageGoneLost ends a session's holder on b and clears its directory, so b reports no holder for the session.
-// The controller's follow of the session settles GONE, and the session is recorded lost, with a reason that says its host
-// reported no holder. It is not interrupted.
-func TestHolderEndMessageGoneLost(t *testing.T) {
-	t.Parallel()
-	rig := newReattachRig(t)
-	first := rig.manager(t)
-	dir := t.TempDir()
-	id, err := first.Start(t.Context(), StartRequest{Dir: dir, Prompt: nodePrompt, Host: "b"})
-	if err != nil {
-		t.Fatalf("Start on b: %v", err)
-	}
-	rig.endOnB(t, id)
-	waitHistory(t, engineOf(first), rig.path, id, "the first reply block", func(h store.EngineHistory) bool {
-		return hasBlock(t, h, "fake reply 1")
-	})
-	pid := fakePID(t, dir)
-	waitUntil(t, engineOf(first), "the first turn's end stored as the row's done state", func() bool {
-		row, err := rig.s.EngineSession(t.Context(), id)
-		return err == nil && row.State == "done"
-	})
-	first.Close()
-	requireProcessRunning(t, pid)
-
-	holders := rig.fleet.Holders["b"]
-	if err := holders.Stop(t.Context(), id); err != nil {
-		t.Fatalf("Stop of the session on b: %v", err)
-	}
-	requireGone(t, pid)
-	if err := holders.Clear(t.Context(), id); err != nil {
-		t.Fatalf("Clear of the session on b: %v", err)
-	}
-	requireDirGone(t, holderDir(t, rig.fleet.StateDirs["b"], id))
-
-	second := rig.manager(t)
-	if err := second.Reconcile(t.Context()); err != nil {
-		t.Fatalf("Reconcile of the new controller: %v", err)
-	}
-	waittest.Until(t, nil, "the session recorded lost", func() bool {
-		row, err := rig.s.EngineSession(t.Context(), id)
-		return err == nil && row.State == stateLost
-	})
-	row, err := rig.s.EngineSession(t.Context(), id)
-	if err != nil {
-		t.Fatalf("read session %s: %v", id, err)
-	}
-	if !strings.Contains(row.Reason, "reported no holder") {
-		t.Fatalf("reason of lost session %s = %q, want it to say its host reported no holder", id, row.Reason)
-	}
-	waittest.Until(t, nil, "the lost session no longer live", func() bool {
-		return !slices.Contains(second.Live(), id)
-	})
-}
-
 // TestHolderEndMessageUnattachableStops takes a session's holder on b out of reach of its attach: the holder keeps its lock,
-// but its socket is gone. The controller's follow of the session settles UNATTACHABLE, so the holder is stopped through b,
-// as stopThenDrain stops an unattachable holder, and the session ends with no failure recorded.
+// but its wire file names another version. The controller's follow of the session settles UNATTACHABLE without attaching, so the
+// holder is stopped through b, as stopThenDrain stops an unattachable holder, and the session ends with no failure recorded.
 func TestHolderEndMessageUnattachableStops(t *testing.T) {
 	t.Parallel()
 	rig := newReattachRig(t)
@@ -207,16 +153,14 @@ func TestHolderEndMessageUnattachableStops(t *testing.T) {
 	pids := holderPids(t, dirB)
 	first.Close()
 
-	// b's agent restarts, so no tender of it stays attached to the holder. The holder then keeps its lock, but its socket is
-	// removed, so an attach to it is refused.
+	// b's agent restarts, so no tender of it stays attached to the holder. The holder then keeps its lock, and its wire file
+	// names another version, so an attach to it is refused without a retry. A holder that holds its lock and does not answer
+	// is attached again, so another wire is what settles the attach UNATTACHABLE.
 	rig.fleet.StopAgent(t, "b")
 	rig.fleet.WaitReach(t, "b", false)
-	sock, err := holder.SocketPath(dirB)
-	if err != nil {
-		t.Fatalf("socket of the holder of %s: %v", id, err)
-	}
-	if err := os.Remove(sock); err != nil {
-		t.Fatalf("remove the socket of the holder of %s: %v", id, err)
+	wire := filepath.Join(dirB, holder.WireName)
+	if err := os.WriteFile(wire, []byte("1"), 0o600); err != nil {
+		t.Fatalf("name another wire version for the holder of %s: %v", id, err)
 	}
 	rig.fleet.RestartAgent(t, "b")
 	rig.fleet.WaitReach(t, "b", true)

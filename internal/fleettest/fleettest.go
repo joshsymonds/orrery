@@ -117,7 +117,7 @@ type refuser struct {
 }
 
 // agentRig is one started agent: the relay that admits it, the cancel and the end of its Take and Report loops, the
-// clock of its loops, and whether it has been stopped.
+// clock of its loops, the clock its attach waits run on, and whether it has been stopped.
 type agentRig struct {
 	relay       *hostrelay.Relay
 	relayCancel context.CancelFunc
@@ -126,6 +126,7 @@ type agentRig struct {
 	takeDone    chan error
 	reportDone  chan error
 	clock       *fakeClock
+	attach      *fakeClock
 	stopped     atomic.Bool
 	stop        sync.Once
 }
@@ -541,6 +542,17 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 
 	relayAddr := relay.Addr().String()
 	root, stateDir := f.Roots[name], f.StateDirs[name]
+	loopCtx, cancel := context.WithCancel(ctx)
+	rig := &agentRig{
+		relay:       relay,
+		relayCancel: relayCancel,
+		relayServed: relayServed,
+		cancel:      cancel,
+		takeDone:    make(chan error, 1),
+		reportDone:  make(chan error, 1),
+		clock:       newFakeClock(fleetEpoch()),
+		attach:      newFakeClock(fleetEpoch()),
+	}
 	agent, err := node.NewAgent(node.AgentConfig{
 		Holders: holderhost.NewLocal(holderhost.LocalConfig{
 			Shell:    f.opts.Shell,
@@ -552,6 +564,7 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		Roots:    []string{root},
 		Local:    hostexec.NewLocal(),
 		WakePane: f.opts.WakePane,
+		Clock:    rig.attach,
 	})
 	if err != nil {
 		tb.Fatalf("new agent %s: %v", name, err)
@@ -561,16 +574,6 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 	client := fleetv1connect.NewFleetClient(
 		&http.Client{Transport: secretTransport{base: transport}}, "http://"+relayAddr,
 	)
-	loopCtx, cancel := context.WithCancel(ctx)
-	rig := &agentRig{
-		relay:       relay,
-		relayCancel: relayCancel,
-		relayServed: relayServed,
-		cancel:      cancel,
-		takeDone:    make(chan error, 1),
-		reportDone:  make(chan error, 1),
-		clock:       newFakeClock(fleetEpoch()),
-	}
 	cfg := fleetagent.Config{
 		Host:      name,
 		Fleet:     client,
@@ -746,6 +749,38 @@ func (f *Fleet) WaitReach(tb testing.TB, name string, want bool) {
 		}
 	}
 	<-changed
+}
+
+// AwaitAttachTimer waits until the agent named name has armed a timer on the clock its attach waits run on: an attach attempt's
+// bound, or the wait before the next attempt. Nothing else the agent does times its waits on that clock.
+func (f *Fleet) AwaitAttachTimer(tb testing.TB, name string) {
+	tb.Helper()
+	f.rig(tb, name).attach.awaitTimer()
+}
+
+// AdvanceAttachClock moves the clock the agent named name's attach waits run on by d, and fires each timer it passes. An attach
+// attempt whose bound passes gives up, and a wait before the next attempt ends.
+func (f *Fleet) AdvanceAttachClock(tb testing.TB, name string, d time.Duration) {
+	tb.Helper()
+	clock := f.rig(tb, name).attach
+	clock.advanceTo(clock.Now().Add(d))
+}
+
+// AttachClockNow returns the time of the clock the agent named name's attach waits run on.
+func (f *Fleet) AttachClockNow(tb testing.TB, name string) time.Time {
+	tb.Helper()
+	return f.rig(tb, name).attach.Now()
+}
+
+// AwaitAttachWaits waits until the agent named name has set at least n timers of duration d on the clock its attach
+// waits run on, in all. A timer is set before the attach attempt or the retry it bounds begins, so a test that waits
+// for it knows the agent is in that wait. It fails tb at once when ended closes first, as waittest.Until does, so a
+// wait for a producer that has ended does not hang.
+func (f *Fleet) AwaitAttachWaits(tb testing.TB, name string, d time.Duration, n int, ended <-chan struct{}) {
+	tb.Helper()
+	if !f.rig(tb, name).attach.awaitWaits(d, n, ended) {
+		tb.Fatalf("agent %s never set %d attach timers of %v: what would set them ended first", name, n, d)
+	}
 }
 
 // AwaitUndelivered waits until the Keeper has passed a send to its Undelivered: a send that landed with a failed Result when no
@@ -1422,7 +1457,9 @@ type fakeClock struct {
 	mu     sync.Mutex
 	now    time.Time
 	timers []fakeTimer
-	// armed receives a signal, without blocking, at each After, so awaitTimer looks again.
+	// waits counts the timers After has set, by their duration.
+	waits map[time.Duration]int
+	// armed receives a signal, without blocking, at each After, so awaitTimer and awaitWaits look again.
 	armed chan struct{}
 }
 
@@ -1434,7 +1471,7 @@ type fakeTimer struct {
 
 // newFakeClock returns a fakeClock at now with no timers set.
 func newFakeClock(now time.Time) *fakeClock {
-	return &fakeClock{now: now, armed: make(chan struct{}, 1)}
+	return &fakeClock{now: now, waits: make(map[time.Duration]int), armed: make(chan struct{}, 1)}
 }
 
 // Now returns the clock's time.
@@ -1449,6 +1486,7 @@ func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 	fired := make(chan time.Time, 1)
 	c.mu.Lock()
 	c.timers = append(c.timers, fakeTimer{at: c.now.Add(d), fired: fired})
+	c.waits[d]++
 	c.mu.Unlock()
 	select {
 	case c.armed <- struct{}{}:
@@ -1496,4 +1534,26 @@ func (c *fakeClock) awaitTimer() {
 		}
 		<-c.armed
 	}
+}
+
+// awaitWaits waits until After has set at least n timers of duration dur, in all, and reports whether it has. It stops
+// waiting once ended closes, and then reports whether the timers were set by then. A nil ended never closes.
+func (c *fakeClock) awaitWaits(dur time.Duration, n int, ended <-chan struct{}) bool {
+	for {
+		if c.waitsAtLeast(dur, n) {
+			return true
+		}
+		select {
+		case <-c.armed:
+		case <-ended:
+			return c.waitsAtLeast(dur, n)
+		}
+	}
+}
+
+// waitsAtLeast reports whether After has set at least n timers of duration dur.
+func (c *fakeClock) waitsAtLeast(dur time.Duration, n int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.waits[dur] >= n
 }

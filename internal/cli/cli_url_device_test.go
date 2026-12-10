@@ -16,6 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/cli"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -62,11 +63,11 @@ func (e *cliURLEngine) received() string {
 	return strings.Join(e.said, "\n")
 }
 
-// cliURLResult is what the CLI's calls against one serve answered: the events and the watch's lines, what the engine
-// was told, and the error each call returned, or "" for none.
+// cliURLResult is what the CLI's calls against one serve answered: the events, the watch's lines and the usage tables,
+// what the engine was told, and the error each call returned, or "" for none.
 type cliURLResult struct {
-	events, watch, said         string
-	eventsErr, sayErr, watchErr string
+	events, watch, usage, said            string
+	eventsErr, sayErr, watchErr, usageErr string
 }
 
 // seedCLIURLStore creates a store holding the stopped session cliURLSession, and returns its path.
@@ -99,8 +100,9 @@ func errString(err error) string {
 	return err.Error()
 }
 
-// runCLIURLCalls serves the guarded handler of a serve whose Devices is devices, and runs `orrery events --url`, and
-// `orrery session --url` with say and watch, against it. The serve's login is set the way Tailscale serve sets it.
+// runCLIURLCalls serves the guarded handler of a serve whose Devices is devices, and runs `orrery events --url`,
+// `orrery session --url` with say and watch, and `orrery usage --url` against it. The serve's ledger is absent, so the
+// usage reads empty. The serve's login is set the way Tailscale serve sets it.
 func runCLIURLCalls(t *testing.T, devices server.DeviceLookup) cliURLResult {
 	t.Helper()
 	engine := &cliURLEngine{}
@@ -124,6 +126,7 @@ func runCLIURLCalls(t *testing.T, devices server.DeviceLookup) cliURLResult {
 		Push:     pushStore,
 		Sessions: store.NewReader(seedCLIURLStore(t)),
 		Engine:   enginev1connect.NewEngineClient(http.DefaultClient, engineSrv.URL),
+		Ledger:   ledger.NewReader(filepath.Join(t.TempDir(), "absent-ledger.db")),
 		Devices:  devices,
 	})
 	if err != nil {
@@ -137,29 +140,32 @@ func runCLIURLCalls(t *testing.T, devices server.DeviceLookup) cliURLResult {
 
 	ctx := t.Context()
 	socket := filepath.Join(t.TempDir(), "sessions.sock")
-	var events, say, watch strings.Builder
+	var events, say, watch, usage strings.Builder
 	var res cliURLResult
 	res.eventsErr = errString(cli.Events(ctx, []string{"--url", front.URL, "--after", "0"}, &events))
 	res.sayErr = errString(cli.Session(ctx, socket,
 		[]string{"--url", front.URL, "say", cliURLSession, "hello"}, &say, nil))
 	res.watchErr = errString(cli.Session(ctx, socket,
 		[]string{"--url", front.URL, "watch", cliURLSession}, &watch, nil))
-	res.events, res.watch, res.said = events.String(), watch.String(), engine.received()
+	res.usageErr = errString(cli.Usage(ctx, []string{"--url", front.URL}, &usage,
+		func() time.Time { return time.Unix(1_700_000_000, 0) }))
+	res.events, res.watch, res.usage, res.said = events.String(), watch.String(), usage.String(), engine.received()
 	return res
 }
 
-// TestCLIURLCallsServed runs `orrery events --url` and `orrery session --url` with say and watch against a serve
-// whose Devices holds no device. The CLI names no device, so each call is answered as it is with Devices unset: the
-// events and the watch write their lines, and say reaches the engine.
+// TestCLIURLCallsServed runs `orrery events --url`, `orrery session --url` with say and watch, and `orrery usage
+// --url` against a serve whose Devices holds no device. The CLI names no device, so each call is answered as it is with
+// Devices unset: the events and the watch write their lines, say reaches the engine, and the usage writes its tables.
 func TestCLIURLCallsServed(t *testing.T) {
 	t.Parallel()
 	unset := runCLIURLCalls(t, nil)
-	if unset.eventsErr != "" || unset.sayErr != "" || unset.watchErr != "" {
+	if unset.eventsErr != "" || unset.sayErr != "" || unset.watchErr != "" || unset.usageErr != "" {
 		t.Fatalf("with Devices unset the calls failed: %+v", unset)
 	}
-	if unset.events == "" || unset.watch == "" || unset.said != cliURLSession+" hello" {
-		t.Fatalf("with Devices unset the calls answered events %q, watch %q, said %q; want the events, the watch and "+
-			"the say", unset.events, unset.watch, unset.said)
+	if unset.events == "" || unset.watch == "" || unset.said != cliURLSession+" hello" ||
+		!strings.Contains(unset.usage, "REQUESTS") {
+		t.Fatalf("with Devices unset the calls answered events %q, watch %q, said %q, usage %q; want the events, the "+
+			"watch, the say and the usage tables", unset.events, unset.watch, unset.said, unset.usage)
 	}
 
 	set := runCLIURLCalls(t, noDevices{})

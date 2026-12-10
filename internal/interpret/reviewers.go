@@ -116,8 +116,9 @@ func reviewedChange(base, revision string) string {
 }
 
 // releaseReviewPrompt renders the prompt of a release review step: the epic, the promise its release makes, each release
-// step with its target, its undo and the kind it runs as when it names one, its Must Not Ship entries, and the epic's
-// own change from base, where the candidate revision meets origin's main, to revision (releasedChange).
+// step with its target, its undo and the kind it runs as when it names one, its Must Not Ship entries, the epic's
+// own change from base, where the candidate revision meets origin's main, to revision (releasedChange), and the epic's
+// Decisions section after it (withDecisions).
 func releaseReviewPrompt(epic store.EpicRow, base, revision string) string {
 	steps := make([]string, len(epic.ReleaseSteps))
 	for i, step := range epic.ReleaseSteps {
@@ -127,7 +128,7 @@ func releaseReviewPrompt(epic store.EpicRow, base, revision string) string {
 		}
 		steps[i] += ")"
 	}
-	return strings.Join(slices.Concat(
+	return withDecisions(strings.Join(slices.Concat(
 		[]string{
 			fmt.Sprintf("Release of epic %s (%s)", epic.ID, epic.Title),
 			"The release promises:",
@@ -138,7 +139,7 @@ func releaseReviewPrompt(epic store.EpicRow, base, revision string) string {
 		[]string{"Must Not Ship:"},
 		epicStageBullets(epic.Exclusions),
 		[]string{releasedChange(base, revision)},
-	), "\n")
+	), "\n"), epic)
 }
 
 // releasedChange states the epic's own change a release reviewer reads: from base, the commit where the candidate

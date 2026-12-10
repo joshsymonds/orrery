@@ -31,9 +31,6 @@ service Epics {
   // next plan run.
   rpc Kick(EpicsKickRequest) returns (EpicsKickResponse);
 
-  // Answer records the owner's answer on the named orreryd epic, tied to the question it names or as a note.
-  rpc Answer(EpicsAnswerRequest) returns (EpicsAnswerResponse);
-
   // Seen records that the owner saw the named orreryd epic, so its seen mark is the time of this call.
   rpc Seen(EpicsSeenRequest) returns (EpicsSeenResponse);
 
@@ -134,6 +131,10 @@ message EpicsGetResponse {
 
   // Why the epic is parked; empty when it is not parked.
   string parked = 11;
+
+  // The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+  // parked.
+  string park_class = 25;
 
   // The epic's summary paragraph, written once from its contract; empty until it is written.
   string summary = 12;
@@ -670,15 +671,6 @@ message EpicsAnswerRequest {
   string choice = 5;
 }
 
-// EpicsAnswerResponse carries the recorded decision.
-message EpicsAnswerResponse {
-  // The decision recorded, or the decision first recorded under the same id.
-  EpicDecision decision = 1;
-
-  // A warning set when a note is recorded while questions are open; empty otherwise.
-  string warning = 2;
-}
-
 // EpicsSeenRequest names the epic the owner saw.
 message EpicsSeenRequest {
   // The epic's id, the same text List gave it.
@@ -803,6 +795,10 @@ message Epic {
 
   // Why the epic is parked, empty when it is not parked.
   string parked = 21;
+
+  // The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+  // parked.
+  string park_class = 34;
 
   // How many of the epic's questions are open.
   int32 open_questions = 22;

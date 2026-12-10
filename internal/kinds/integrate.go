@@ -639,14 +639,15 @@ func checkPassed(check store.NodeCheck) bool {
 	return check.NotRun == "" && !check.TimedOut && check.Exit == 0
 }
 
-// batchRequirements returns the Requirements that name an evidence item, in contract order, that a task the integrate
-// run composed claims or contributes to, or that a task of a failed batch its base holds does (failedBelow): the
-// Requirements its candidate changed since the stored base. Those are captured at its candidate whatever its
-// verification chooses, which may add others (chosenRequirements); every other keeps the green it had at the base the
-// batch composed on. A result whose composed tasks do not decode, or whose base failedBelow cannot account for, returns
-// every Requirement that names an item, since a change nothing is known of could have changed any of them.
+// batchRequirements returns the Requirements that name an evidence item and are not marked read after release, in
+// contract order, that a task the integrate run composed claims or contributes to, or that a task of a failed batch its
+// base holds does (failedBelow): the Requirements its candidate changed since the stored base. Those are captured at its
+// candidate whatever its verification chooses, which may add others (chosenRequirements); every other keeps the green
+// it had at the base the batch composed on. A result whose composed tasks do not decode, or whose base failedBelow
+// cannot account for, returns every Requirement that names an item and is not marked read after release, since a change
+// nothing is known of could have changed any of them.
 func batchRequirements(run store.NodeRun, rows Rows) []store.EpicRequirement {
-	items := itemRequirements(rows.Epic.Requirements)
+	items := preReleaseItems(rows.Epic.Requirements)
 	seqs, err := composedSeqs(run.Result)
 	if err != nil {
 		return items
@@ -1229,7 +1230,7 @@ func baseReproductions(rows Rows, id string) []store.NodeCheck {
 // Evidence.Decide reads it. A Requirement marked read after release has no red run at base, so it is not read.
 func MetAtBase(node Node, rows Rows) []string {
 	var met []string
-	for _, requirement := range atBaseItems(itemRequirements(rows.Epic.Requirements)) {
+	for _, requirement := range preReleaseItems(rows.Epic.Requirements) {
 		red, end := evidenceChain(node.Run, rows.Evidence, requirement.ID)
 		if end.outcome != chainEnded || red.Phase != evidence.PhaseRed {
 			return nil

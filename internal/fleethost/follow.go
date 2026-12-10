@@ -22,7 +22,8 @@ import (
 // flush has stored it (see StoreConsumed), and the node acks the cursor to the holder. Each stdin write is a write Work of the
 // follow. A follow that settles with a Result the host does not give the word of, a cancel or any other failure, is queued again
 // at the offset the reader has taken, so the session ends only with the host's word: the child's exit, GONE or UNATTACHABLE, or
-// with a stop of its own that Stop stores.
+// with a stop of its own that Stop stores. A follow whose holder refused its attach is queued again at the offset the process
+// needs, until the holder refuses that offset itself (see queueRefused).
 type followProcess struct {
 	host    *Host
 	session string
@@ -53,6 +54,10 @@ type followProcess struct {
 	taken      int64
 	consumed   int64
 	replayFrom int64
+	// refusedAt is the offset this process last queued its follow again at after its holder refused an attach, and refused is
+	// set once it has (see queueRefused).
+	refusedAt int64
+	refused   bool
 	// ended is set once the reads end: the follow settled with the host's word, or Detach ended the process.
 	ended bool
 	// exit is the exit record of the settled follow, and found whether it has one. err is the error Wait returns.
@@ -63,8 +68,11 @@ type followProcess struct {
 	stdoutClosed bool
 }
 
-// Compile-time check that a followProcess is a holderhost.Process.
-var _ holderhost.Process = (*followProcess)(nil)
+// Compile-time checks that a followProcess is a holderhost.Process, and that it reports the attach wait of its follow.
+var (
+	_ holderhost.Process    = (*followProcess)(nil)
+	_ hostexec.AttachWaiter = (*followProcess)(nil)
+)
 
 // startFollow starts the follow of the session on h at replayFrom, speaking version. It queues the follow in the host's inbox,
 // or finds the unsettled follow of the session, then registers the follow's feed from replayFrom and stores its cursor, which
@@ -124,6 +132,8 @@ func (p *followProcess) watch(ctx context.Context, feed FollowFeed) {
 	case res == nil:
 		p.finish(fmt.Errorf("fleethost: follow %s on %s settled with no Result", p.session, p.host.cfg.Name),
 			holder.Exit{}, false)
+	case res.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE:
+		p.queueRefused(ctx, feed, res)
 	case !hostHasWord(res):
 		p.queueAgain(ctx, feed)
 	case !res.GetOk():
@@ -172,6 +182,24 @@ func waitErr(host string, exit holder.Exit, found bool) error {
 		return fmt.Errorf("exit status %d", exit.Code)
 	}
 	return nil
+}
+
+// queueRefused answers res, the Result of a follow whose holder refused its attach (RESULT_CODE_OUT_OF_RANGE): the holder will
+// not serve the offset that follow asked for, which may be one the host's inbox stored before the holder trimmed its spool. So
+// the follow is queued again at the offset this process needs, as queueAgain queues it. When the follow this process queued
+// at that same offset after a refusal is refused too, the holder will not serve the offset the session needs, and queueing it
+// again would make no progress: the process settles with the refusal, as a live holder that cannot be attached.
+func (p *followProcess) queueRefused(ctx context.Context, old FollowFeed, res *fleetv1.Result) {
+	p.mu.Lock()
+	need := min(p.replayFrom, p.consumed)
+	stuck := p.refused && p.refusedAt == need
+	p.refusedAt, p.refused = need, true
+	p.mu.Unlock()
+	if stuck {
+		p.finish(holderErr(p.host, p.op(), res), holder.Exit{}, false)
+		return
+	}
+	p.queueAgain(ctx, old)
 }
 
 // queueAgain queues the follow of the session again at its replay-from, once old, its feed, has settled with a Result the host
@@ -427,6 +455,12 @@ func (p *followProcess) Wait() error {
 	return p.err
 }
 
+// Settled returns a channel that closes once the follow has settled with the host's word, so that Wait returns at once. It
+// closes before the reads end (see finish), so a reader whose stdout ended without Detach finds it closed.
+func (p *followProcess) Settled() <-chan struct{} {
+	return p.settled
+}
+
 // Detach ends the feed and leaves the follow queued: its node keeps the child running and holds the follow's pushes until a
 // process takes the follow again. Detach is idempotent.
 func (p *followProcess) Detach() error {
@@ -445,6 +479,26 @@ func (p *followProcess) Detach() error {
 		return fmt.Errorf("fleethost: close the feed of session %s: %w", p.session, err)
 	}
 	return nil
+}
+
+// AttachWait returns the attach wait that the follow's node reports, read from the feed the process takes its pushes from, and the
+// channel that closes at its next change. Once queueAgain replaces the feed, it reads the wait of the follow queued again. A follow
+// with no report reads as attached.
+func (p *followProcess) AttachWait() (hostexec.AttachWait, <-chan struct{}) {
+	p.mu.Lock()
+	feed := p.feed
+	p.mu.Unlock()
+	return feedAttachWait(feed)
+}
+
+// feedAttachWait returns the attach wait of feed, when feed reports one as an AttachWaitFeed does, and reads as attached otherwise,
+// with no channel, since such a feed does not change.
+func feedAttachWait(feed FollowFeed) (hostexec.AttachWait, <-chan struct{}) {
+	waiting, ok := feed.(AttachWaitFeed)
+	if !ok {
+		return hostexec.AttachWait{}, nil
+	}
+	return waiting.AttachWait()
 }
 
 // Exit returns the exit record of the settled follow, and whether the holder wrote one. Before the follow settles it returns
@@ -604,8 +658,11 @@ type gateHold struct {
 	found bool
 }
 
-// Compile-time check that a gateHold is a hostexec.Held.
-var _ hostexec.Held = (*gateHold)(nil)
+// Compile-time checks that a gateHold is a hostexec.Held, and that it reports the attach wait of its follow.
+var (
+	_ hostexec.Held         = (*gateHold)(nil)
+	_ hostexec.AttachWaiter = (*gateHold)(nil)
+)
 
 // startGateFollow queues the follow of the gate whose holder directory is dir on h, or finds its unsettled follow, registers the
 // follow's feed, and returns the gateHold that waits for the follow to settle. An error names the gate and the host.
@@ -646,6 +703,15 @@ func (g *gateHold) Detach() error {
 		return fmt.Errorf("fleethost: close the feed of gate %s: %w", g.dir, err)
 	}
 	return nil
+}
+
+// AttachWait returns the attach wait that the follow's node reports, read from the feed of the follow queued now, and the channel that
+// closes at its next change. A follow with no report reads as attached.
+func (g *gateHold) AttachWait() (hostexec.AttachWait, <-chan struct{}) {
+	g.mu.Lock()
+	feed := g.feed
+	g.mu.Unlock()
+	return feedAttachWait(feed)
 }
 
 // Exit returns the exit record of the settled follow, and whether the holder wrote one. Before the follow settles it returns no

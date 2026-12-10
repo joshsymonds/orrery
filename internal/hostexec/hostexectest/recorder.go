@@ -18,8 +18,8 @@ type Call struct {
 	// Op is the name of the method the call was made to.
 	Op string
 	// Path is the git Dir of a Git call, the directory of a Command call, the file path of a file call (ReadRooted's is root joined with name, and
-	// Symlink's is the link it creates), the holder dir of a process call that names one, and the state directory of a
-	// Launch. It is empty for a call that names no path.
+	// Symlink's is the link it creates), the holder dir of a process call that names one, the state directory of a
+	// Launch, and the Dir an AgentFolder call resolves its agent in. It is empty for a call that names no path.
 	Path string
 	// Args are the git arguments of a Git call, and the argv of a Command call. They are nil for every other call.
 	Args []string
@@ -222,4 +222,17 @@ func (r *Recorder) ExitRecord(dir string) (hostexec.Exit, bool) {
 func (r *Recorder) KillLeftovers(dir string) error {
 	r.record(Call{Op: "KillLeftovers", Path: dir})
 	return failure("KillLeftovers", r.base.KillLeftovers(dir))
+}
+
+// AgentFolder records the call and delegates it to the base Host, when the base offers hostexec.AgentFolders. The Call
+// holds call.Dir. When the base does not offer it, AgentFolder records nothing and returns an error wrapping
+// hostexec.ErrCallUnknown, so a caller falls back to the file calls it would make without the call.
+func (r *Recorder) AgentFolder(ctx context.Context, call hostexec.AgentFolderCall) (hostexec.AgentFolderAnswer, error) {
+	folders, ok := r.base.(hostexec.AgentFolders)
+	if !ok {
+		return hostexec.AgentFolderAnswer{}, failure("AgentFolder", hostexec.ErrCallUnknown)
+	}
+	r.record(Call{Op: "AgentFolder", Path: call.Dir})
+	answer, err := folders.AgentFolder(ctx, call)
+	return answer, failure("AgentFolder", err)
 }

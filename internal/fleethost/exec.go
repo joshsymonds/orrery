@@ -26,6 +26,45 @@ type Exec struct {
 	host *Host
 }
 
+// Compile-time check that Exec resolves agent folders.
+var _ hostexec.AgentFolders = (*Exec)(nil)
+
+// AgentFolder resolves the agent name of call on the host, as one agent_folder Work under ctx. The call has no bound of its
+// own, so it ends when the host answers or ctx ends. A failed Result of the code of a host whose build does not know the call,
+// UNKNOWN or UNIMPLEMENTED, returns an error that wraps hostexec.ErrCallUnknown, so agents.Resolve walks the host's files
+// instead. Any other failure is returned as its own error, and an ok Result that carries no answer is the missing-answer error.
+func (e *Exec) AgentFolder(ctx context.Context, call hostexec.AgentFolderCall) (hostexec.AgentFolderAnswer, error) {
+	spec := &fleetv1.AgentFolder{
+		Name:      call.Name,
+		Dir:       call.Dir,
+		Home:      call.Home,
+		ConfigDir: call.ConfigDir,
+		Managed:   call.Managed,
+	}
+	res, err := e.host.call(ctx, "agent folder", &fleetv1.Work{Kind: &fleetv1.Work_AgentFolder{AgentFolder: spec}})
+	if err != nil {
+		if unknownCall(res.GetResultCode()) {
+			return hostexec.AgentFolderAnswer{}, fmt.Errorf("%w: %w", hostexec.ErrCallUnknown, err)
+		}
+		return hostexec.AgentFolderAnswer{}, err
+	}
+	answer := res.GetAgentFolder()
+	if answer == nil {
+		return hostexec.AgentFolderAnswer{}, e.host.missing("agent folder")
+	}
+	return hostexec.AgentFolderAnswer{
+		Resolves:  answer.GetResolves(),
+		Checked:   answer.GetChecked(),
+		ReadError: answer.GetReadError(),
+	}, nil
+}
+
+// unknownCall reports whether a host whose build gives code does not know the call the Result answers: an older build answers
+// a kind it does not parse with UNKNOWN, and one that cannot record the work's id with UNIMPLEMENTED.
+func unknownCall(code fleetv1.ResultCode) bool {
+	return code == fleetv1.ResultCode_RESULT_CODE_UNKNOWN || code == fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED
+}
+
 // Git runs the git run call describes on the host, and returns its stdout untrimmed. A git that exits non-zero, or is
 // killed, returns a *hostexec.GitError with the stdout and stderr it wrote. A git that could not start returns an error
 // that is not one.
@@ -321,6 +360,12 @@ func (e *Exec) Stop(ctx context.Context, dir string) error {
 	return e.host.stopGate(ctx, dir)
 }
 
+// Kill ends the holder that serves dir on the host without asking it, and leaves dir in place. A dir with no holder is not
+// an error.
+func (e *Exec) Kill(ctx context.Context, dir string) error {
+	return e.host.killGate(ctx, dir)
+}
+
 // Clear stops the holder that serves dir on the host, if one does, and removes dir with everything in it.
 func (e *Exec) Clear(ctx context.Context, dir string) error {
 	return e.host.clearGate(ctx, dir)
@@ -496,8 +541,19 @@ func (e fileEntry) Info() (fs.FileInfo, error) { return e.info, nil }
 
 // stopGate ends the gate holder that serves dir on the host, and leaves dir in place.
 func (h *Host) stopGate(ctx context.Context, dir string) error {
-	work := &fleetv1.Work{Kind: &fleetv1.Work_GateStop{GateStop: &fleetv1.GateStop{HolderDir: dir}}}
-	_, err := h.call(ctx, "gate stop", work)
+	return h.gateStop(ctx, "gate stop", dir, false)
+}
+
+// killGate ends the gate holder that serves dir on the host without asking it, and leaves dir in place.
+func (h *Host) killGate(ctx context.Context, dir string) error {
+	return h.gateStop(ctx, "gate kill", dir, true)
+}
+
+// gateStop sends the host a gate_stop Work for dir, which asks the holder to stop, or ends it without asking when kill is
+// set, as op names it.
+func (h *Host) gateStop(ctx context.Context, op, dir string, kill bool) error {
+	work := &fleetv1.Work{Kind: &fleetv1.Work_GateStop{GateStop: &fleetv1.GateStop{HolderDir: dir, Kill: kill}}}
+	_, err := h.call(ctx, op, work)
 	return err
 }
 

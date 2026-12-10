@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 )
@@ -19,7 +20,7 @@ func TestCallerlessStartInProcess(t *testing.T) {
 		Workspace:   stepGitTestRepo(t),
 		ReadOnly:    true,
 		Epic:        "orrery-1a2b3c4/planner-runner",
-		ReturnCheck: func(json.RawMessage) []string { return nil },
+		ReturnCheck: func(context.Context, json.RawMessage) []string { return nil },
 	}
 	id, err := f.steps.Start(t.Context(), start)
 	if err != nil {

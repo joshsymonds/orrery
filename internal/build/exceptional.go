@@ -253,8 +253,8 @@ func (r *Runner) awaitStep(ctx context.Context, id string) (store.StepRow, error
 // a ruling the run offers (exceptionalRefusals).
 func exceptionalCheck(
 	run enginehost.ExceptionalRun, offered []enginehost.ExceptionalChoice, hosts hostexec.Hosts,
-) func(json.RawMessage) []string {
-	return func(value json.RawMessage) []string {
+) func(context.Context, json.RawMessage) []string {
+	return func(_ context.Context, value json.RawMessage) []string {
 		ret, err := decodeExceptionalReturn(value)
 		if err != nil {
 			return []string{err.Error()}
@@ -517,10 +517,10 @@ func exceptionalTaskLines(task *store.EpicTask) ([]string, error) {
 
 // runLines returns the Run section: the run's epic, grant, host, machine, repository and workspace, its command, its
 // mark, its purpose, when it started and how long it has run, its limit, its exceptional points and its normal run
-// time.
+// time. A run whose holder holds its lock and has not answered its re-attach says so, and since when, after those.
 func runLines(epic store.EpicRow, run enginehost.ExceptionalRun, now time.Time) []string {
 	since := run.Run.Since
-	return []string{
+	lines := []string{
 		"Epic: " + epic.ID,
 		"Grant: " + run.Run.Grant,
 		"Host: " + run.Host,
@@ -536,6 +536,11 @@ func runLines(epic store.EpicRow, run enginehost.ExceptionalRun, now time.Time) 
 			durationOrNone(run.Run.Point), durationOrNone(run.Run.Disaster)),
 		"Normal run time: " + normalText(run.Run.Normal, run.Run.NormalRuns),
 	}
+	if run.AttachWait.Waiting {
+		lines = append(lines, "Holder: holds its lock and has not answered its re-attach, since "+
+			run.AttachWait.Since.UTC().Format(time.RFC3339))
+	}
+	return lines
 }
 
 // historyLines returns one line for each past run of the run's command, newest first, as history holds them.

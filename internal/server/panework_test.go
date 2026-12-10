@@ -93,7 +93,8 @@ type paneWorkCall struct {
 	call func(t *testing.T, panes orreryv1connect.PanesClient, host, pane string, side paneWorkSide) (proto.Message, error)
 }
 
-// paneWorkCalls returns the eight Panes calls that act on a pane of a host, each with the inbox kind it queues remotely.
+// paneWorkCalls returns the six Panes calls that act on a pane of a host and that serve still forwards, each with the
+// inbox kind it queues remotely. serve refuses SendText and SendKeys, so neither is among them.
 func paneWorkCalls() []paneWorkCall {
 	return []paneWorkCall{
 		{"Screen", "screen", func(
@@ -112,30 +113,6 @@ func paneWorkCalls() []paneWorkCall {
 			t.Helper()
 			resp, err := panes.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{
 				Pane: pane, Host: host,
-			}))
-			if err != nil {
-				return nil, err
-			}
-			return resp.Msg, nil
-		}},
-		{"SendText", "send_text", func(
-			t *testing.T, panes orreryv1connect.PanesClient, host, pane string, _ paneWorkSide,
-		) (proto.Message, error) {
-			t.Helper()
-			resp, err := panes.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{
-				Pane: pane, Text: routedText, Host: host,
-			}))
-			if err != nil {
-				return nil, err
-			}
-			return resp.Msg, nil
-		}},
-		{"SendKeys", "send_keys", func(
-			t *testing.T, panes orreryv1connect.PanesClient, host, pane string, _ paneWorkSide,
-		) (proto.Message, error) {
-			t.Helper()
-			resp, err := panes.SendKeys(t.Context(), connect.NewRequest(&orreryv1.SendKeysRequest{
-				Pane: pane, Keys: []string{"Escape"}, Host: host,
 			}))
 			if err != nil {
 				return nil, err

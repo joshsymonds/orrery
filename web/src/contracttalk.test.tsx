@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
+import { FakeInbox, outboxThrough } from "./fakeinbox";
 import { contracts as contractList } from "./fixtures/contracts";
 import { tideProposed } from "./fixtures/contractrecords";
 import { type Contract, ContractsGetResponseSchema } from "./gen/orrery/v1/contracts_pb";
@@ -29,8 +30,8 @@ const firstRowText = "The office was alerted about a table that had not changed.
 
 const contractAddress: Address = { view: "inbox", entry: { kind: "contract", id: contractId } };
 
-// Probe records the texts the owner sent, in order, by Say or SendText, and holds the controller of the open
-// conversation stream, so a test can send it items the way the stream does.
+// Probe records the texts the owner sent, in order, as the inbox carries each say or send-text message, and holds the
+// controller of the open conversation stream, so a test can send it items the way the stream does.
 interface Probe {
   said: string[];
   stream: ReadableStreamDefaultController<Uint8Array> | null;
@@ -45,9 +46,9 @@ function envelope(message: object): Uint8Array {
   return bytes;
 }
 
-// fakeFetch answers Contracts.Get with the tide-alerts record, records each Say and SendText, and answers every other
-// unary call with an empty message. WatchConversation holds its stream open, keeps its controller in the probe, and
-// sends the items as one reset delta when a test gives them.
+// fakeFetch answers Contracts.Get with the tide-alerts record, and every other unary call with an empty message.
+// WatchConversation holds its stream open, keeps its controller in the probe, and sends the items as one reset delta
+// when a test gives them.
 async function fakeFetch(
   probe: Probe,
   items: object[],
@@ -66,10 +67,6 @@ async function fakeFetch(
       },
     });
     return new Response(body, { status: 200, headers: { "content-type": "application/connect+json" } });
-  }
-  if (path === "/orrery.v1.Control/Say" || path === "/orrery.v1.Panes/SendText") {
-    const body = JSON.parse(await request.text()) as { text?: string };
-    probe.said.push(body.text ?? "");
   }
   const answer = path === "/orrery.v1.Contracts/Get" ? toJson(ContractsGetResponseSchema, tideProposed) : {};
   return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
@@ -152,12 +149,30 @@ async function withApp(
   const probe: Probe = { said: [], stream: null };
   const items = setup.items ?? [];
   const contracts = setup.contracts ?? contractList.contracts;
-  const clients = createClients(
-    createTransport({
-      baseUrl: "https://orrery.test",
-      fetch: (input, init) => fakeFetch(probe, items, input, init),
-    }),
-  );
+  // The owner's messages are sent through the inbox, which records the text of each one as it carries it.
+  const inbox = new FakeInbox({
+    control: {
+      say: (request) => {
+        probe.said.push(request.text);
+        return {};
+      },
+    },
+    panes: {
+      sendText: (request) => {
+        probe.said.push(request.text);
+        return {};
+      },
+    },
+  });
+  const clients = {
+    ...createClients(
+      createTransport({
+        baseUrl: "https://orrery.test",
+        fetch: (input, init) => fakeFetch(probe, items, input, init),
+      }),
+    ),
+    outbox: outboxThrough(inbox),
+  };
   const teardown = teardownOnce(signal, async () => {
     await act(() => {
       render(null, container);

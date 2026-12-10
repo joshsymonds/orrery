@@ -38,20 +38,15 @@ func TestDecideLedgerPlanTrigger(t *testing.T) {
 	t.Parallel()
 	planDone := ended(startOf("plan", "plan", "plan", 0), "complete")
 	flow := []workflow.Node{planNode(), ledgerLoop()}
-	emptyReview := store.Review{}
+	// emptyReview is a review that ran, Frozen, and found nothing: no finding and no gap.
+	emptyReview := store.Review{Frozen: "0123abc"}
 	openReview := ledgerOpen()
 	decideCases(t, []decideCase{
 		{
-			name: "fix in round 1 that starts while correcting writes the ledger trigger, empty ledger included",
+			name: "round 1 of a correcting epic with nothing to correct ends the loop with no fix start",
 			flow: flow,
 			rows: ledgerCorrecting(rowsOf(nil, nil, planDone, running(loopOf(1, 0))), emptyReview),
-			want: []Action{{
-				Kind: ActStart, Runs: []store.NodeRun{startOf("refine@1/fix", "fix", "plan", 1)},
-				Trigger: &store.NodeTrigger{
-					ID:    "ledger:" + store.NodeRunID(decideEpic, "refine@1/fix", 1, "ledger"),
-					Cause: kinds.LedgerCause(emptyReview, 1),
-				},
-			}},
+			want: []Action{{Kind: ActEnd, Ends: []store.NodeEnd{{Path: "refine"}}}},
 		},
 		{
 			name: "fix in round 2 that starts while correcting writes the ledger trigger with that round's open findings",

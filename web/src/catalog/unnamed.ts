@@ -216,6 +216,9 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // Frames draws Common Frame's planet once its offer is accepted, the sheet the offer's pin lands on saying new (round 11,
   // INTERACTIONS 14.6). Round 6 draws no design's sheets, and Sheet stands nearest.
   frames: { replacement: "Sheet", epic: "F4" },
+  // BlockedLine draws a turn that blocked the conversation as one line in the transcript: blocked, the turn's blocked time, then
+  // the longest call's tool, label and time. Round 6 draws a tool call as its line, and a blocked turn's longest call is one.
+  "blocked-line": { replacement: "ToolLine", epic: "F3" },
 
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 

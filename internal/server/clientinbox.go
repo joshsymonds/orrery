@@ -20,7 +20,7 @@ import (
 const clientInboxUnavailable = "client inbox service unavailable"
 
 // clientInboxForward forwards the client inbox's calls to orreryd's Devices and Inbox clients on its private socket.
-// Register attaches a push subscription to its device through push. Register, List and Ack run under timeout, and
+// Register attaches a push subscription to its device through push. Register, List, Send and Ack run under timeout, and
 // Take runs as long as its stream. A nil client answers unavailable.
 type clientInboxForward struct {
 	devices enginev1connect.DevicesClient
@@ -30,7 +30,7 @@ type clientInboxForward struct {
 }
 
 // registerClientInbox mounts the Devices and Inbox services of the client inbox on mux, forwarding to cfg's device and
-// inbox commands, and returns their paths. Send stays unset, so it answers unimplemented.
+// inbox commands, and returns their paths.
 func registerClientInbox(mux *http.ServeMux, cfg Config) (string, string) {
 	timeout := cfg.ControlTimeout
 	if timeout == 0 {
@@ -43,6 +43,7 @@ func registerClientInbox(mux *http.ServeMux, cfg Config) (string, string) {
 	handlers.SetRegister(forward.register)
 	handlers.SetTake(forward.take)
 	handlers.SetList(forward.list)
+	handlers.SetSend(forward.send)
 	handlers.SetAckThrough(forward.ackThrough)
 	handlers.SetAckAlerts(forward.ackAlerts)
 	handlers.SetAckConversations(forward.ackConversations)
@@ -137,6 +138,27 @@ func (f clientInboxForward) list(
 	}))
 	if err != nil {
 		return nil, translateError(wrapEngine("inbox list", err))
+	}
+	return res.Msg.GetResponse(), nil
+}
+
+// send forwards the message of an Inbox.Send to the engine's Inbox.Send for the caller's login and device, under the
+// timeout, and answers the receipt the engine returns.
+func (f clientInboxForward) send(
+	ctx context.Context,
+	caller clientinbox.Caller,
+	req *orreryv1.InboxSendRequest,
+) (*orreryv1.InboxSendResponse, error) {
+	if f.inbox == nil {
+		return nil, listError(connect.CodeUnavailable, clientInboxUnavailable)
+	}
+	ctx, cancel := context.WithTimeout(ctx, f.timeout)
+	defer cancel()
+	res, err := f.inbox.Send(ctx, connect.NewRequest(&enginev1.InboxSendRequest{
+		Login: caller.Login, Device: caller.Device, Request: req,
+	}))
+	if err != nil {
+		return nil, translateError(wrapEngine("inbox send", err))
 	}
 	return res.Msg.GetResponse(), nil
 }

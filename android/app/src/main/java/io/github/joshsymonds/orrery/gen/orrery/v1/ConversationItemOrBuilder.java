@@ -14,7 +14,9 @@ public interface ConversationItemOrBuilder extends
    * <pre>
    * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
    * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; or pin, a reference to a pin on a blueprint.
+   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+   * blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -25,7 +27,9 @@ public interface ConversationItemOrBuilder extends
    * <pre>
    * The item's kind. Besides the kinds the store already writes, a conversation item may be: blueprint, a blueprint card
    * the conversation attached; revision, a revision of a blueprint the conversation made; self_check, the conversation's
-   * check of its own drawing; or pin, a reference to a pin on a blueprint.
+   * check of its own drawing; pin, a reference to a pin on a blueprint; or blocked, a turn's blocking, where tool is the
+   * turn's longest main-conversation call's tool, input its label, id its tool use id, seconds its seconds and
+   * blocked_seconds the turn's blocked seconds.
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -402,4 +406,25 @@ public interface ConversationItemOrBuilder extends
    */
   com.google.protobuf.ByteString
       getMessageBytes();
+
+  /**
+   * <pre>
+   * The counted seconds of a blocked item's longest call, or 0 when the item is not a blocked item.
+   * </pre>
+   *
+   * <code>int64 seconds = 23 [json_name = "seconds"];</code>
+   * @return The seconds.
+   */
+  long getSeconds();
+
+  /**
+   * <pre>
+   * The wall seconds in which at least one main-conversation call of a blocked item's turn was open, or 0 when the item
+   * is not a blocked item.
+   * </pre>
+   *
+   * <code>int64 blocked_seconds = 24 [json_name = "blockedSeconds"];</code>
+   * @return The blockedSeconds.
+   */
+  long getBlockedSeconds();
 }

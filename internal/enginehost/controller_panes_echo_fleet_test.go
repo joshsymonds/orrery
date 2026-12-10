@@ -1,8 +1,12 @@
 package enginehost
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -104,5 +108,19 @@ func TestControllerPanesThroughNodeEchoFleetRefusals(t *testing.T) {
 		req.Header().Set(protocol.HeaderHost, "a")
 		_, err := client.PaneSends(t.Context(), req)
 		wantConnectError(t, err, connect.CodeUnavailable, "store unavailable: database busy")
+	})
+	t.Run("store read failure unavailable and logged", func(t *testing.T) {
+		t.Parallel()
+		var logged bytes.Buffer
+		sends := fakeEchoSends{err: errors.New("begin store read: file is not a database")}
+		client := fleetClient(t, &Fleet{Sends: sends, Logger: slog.New(slog.NewTextHandler(&logged, nil))})
+		req := connect.NewRequest(&fleetv1.PaneSendsRequest{Pane: "%1", From: 0, To: 1})
+		req.Header().Set(protocol.HeaderHost, "a")
+		_, err := client.PaneSends(t.Context(), req)
+		wantConnectError(t, err, connect.CodeUnavailable, "begin store read: file is not a database")
+		if line := logged.String(); !strings.Contains(line, "level=ERROR") ||
+			!strings.Contains(line, "file is not a database") || !strings.Contains(line, "host=a") {
+			t.Errorf("log = %q, want an error line naming the host and the cause", line)
+		}
 	})
 }

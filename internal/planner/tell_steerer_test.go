@@ -206,7 +206,7 @@ func TestTellReachesSteererParkQuestionTellSentAsNone(t *testing.T) {
 	s := openRunnerStore(t)
 	createTellEpic(t, s, "steerer")
 	addTellSession(t, s, "steerer", "done")
-	if err := s.ParkEpic(t.Context(), tellAlpha, store.ParkClassBranch, "the reason", tellAt()); err != nil {
+	if err := s.ParkEpic(t.Context(), tellAlpha, store.ParkClassHandedOver, "the reason", tellAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	tellEpic(t, s, "check the gate")

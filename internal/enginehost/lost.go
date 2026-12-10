@@ -32,8 +32,13 @@ type lossWait struct {
 }
 
 // goneClass is how a session whose host reports no holder for it is recorded: lost, with a reason that says the host
-// reported no holder. The host answered, so the session is not interrupted.
+// reported no holder. The host answered, so the session is not interrupted. A row with no turn and no background task
+// running is quiet instead (see lossClass): its holder held an idle claude, as the idle stop would have stopped, so it
+// keeps its state and reason.
 func goneClass(row store.EngineRow) lossClass {
+	if !turnRunning(row) && !row.Background {
+		return lossClass{state: row.State, reason: row.Reason, quiet: true}
+	}
 	return lossClass{state: stateLost, reason: fmt.Sprintf("its host %s reported no holder", row.Host)}
 }
 
@@ -50,8 +55,8 @@ func unattachableClass(row store.EngineRow) lossClass {
 // drainOrLose settles the session of row, whose holder the adoption found ended on its host, with holderErr, the word the
 // adoption carries (see readoptHolder). A host that keeps its holders' spools on this machine (see spoolHost) drains its
 // holder as drainGone drains it. On any other host the host's word decides, and nothing is read over a holder link: a
-// holder the host reports gone, or with no exit record, is recorded lost, as lossOf says. It reports whether the row was
-// settled.
+// holder the host reports gone, or with no exit record, is recorded lost, as lossOf says, and the loss is told (see
+// tellLost). It reports whether the row was settled.
 func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow, holderErr error) bool {
 	place, err := m.hostOf(row)
 	if err != nil || readsSpools(place.host) {
@@ -60,24 +65,57 @@ func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow, holderEr
 	// The record path runs to the end. The adoption's ctx may have ended while the settled follow's lines were read, and a
 	// canceled ctx would fail the write, leaving the row unrecorded with its holder cleared by the caller (see drain).
 	recordCtx := context.WithoutCancel(ctx)
-	if lostErr := m.recordLost(recordCtx, row, lossOf(row, session.Exited{ExitErr: holderErr})); lostErr != nil {
+	class := lossOf(row, session.Exited{ExitErr: holderErr})
+	if lostErr := m.writeLost(recordCtx, row, class); lostErr != nil {
 		m.logger.WarnContext(ctx, "record session lost", "session", row.ID, "err", lostErr)
 		return false
 	}
+	m.tellLost(ctx, row, class)
 	return true
 }
 
-// recordLost records the session of row lost as class says, with its unfinished text cleared, and tells the owner. It returns
-// the error of the write.
-func (m *Manager) recordLost(ctx context.Context, row store.EngineRow, class lossClass) error {
-	state, reason, question := class.state, class.reason, ""
-	changes := store.EngineChanges{State: &state, Question: &question, Reason: &reason}
-	if err := m.writer.Commit(ctx, row.ID, store.EngineTextClear{ID: row.ID},
-		store.EngineSet{ID: row.ID, Changes: changes}); err != nil {
+// writeLost writes the loss of the session of row as class says: its unfinished text is cleared, its state and reason are
+// set with no question unless class is quiet, and its row is untracked, since its holder is gone (see store.EngineUntrack).
+// It returns the error of the write.
+func (m *Manager) writeLost(ctx context.Context, row store.EngineRow, class lossClass) error {
+	ops := []store.EngineOp{store.EngineTextClear{ID: row.ID}}
+	if !class.quiet {
+		state, reason, question := class.state, class.reason, ""
+		ops = append(ops, store.EngineSet{ID: row.ID,
+			Changes: store.EngineChanges{State: &state, Question: &question, Reason: &reason}})
+	}
+	ops = append(ops, store.EngineUntrack{ID: row.ID})
+	if err := m.writer.Commit(ctx, row.ID, ops...); err != nil {
 		return fmt.Errorf("record session %s lost: %w", row.ID, err)
 	}
-	m.notify(ctx, row.ID, row.Dir, state, reason)
 	return nil
+}
+
+// tellLost tells of the loss of row, which writeLost has written as class says. A quiet loss tells no one. An engine row
+// whose turn was running is recovered as the pump's loss is (see resumeLost): resumed when resumableOf accepts it, with the
+// owner told it was, and told of the loss otherwise. A pass that carries a resumeQueue has the recovery queued, since a
+// resume takes the host lock the pass holds (see reconcileSessionOnReach). Any other row tells the owner now.
+func (m *Manager) tellLost(ctx context.Context, row store.EngineRow, class lossClass) {
+	if class.quiet {
+		m.logger.InfoContext(
+			ctx,
+			"holder of an idle session is gone; untracked it",
+			"session",
+			row.ID,
+			"host",
+			row.Host,
+		)
+		return
+	}
+	if !turnRunning(row) || row.Kind != store.KindEngine {
+		m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
+		return
+	}
+	if queue, ok := ctx.Value(resumeQueueKey{}).(*resumeQueue); ok {
+		queue.lost = append(queue.lost, lostResume{row: row, class: class})
+		return
+	}
+	m.resumeLost(context.WithoutCancel(ctx), row, class, false)
 }
 
 // holderAbsent reports whether place's host lists no holder directory for session id. A listing that fails is an error and
@@ -132,12 +170,16 @@ func (m *Manager) settleLost(ctx context.Context, live *liveSession, place place
 
 // resumeAfterPump resumes row, a loss of class, once the pump of its session has ended, which closes done. Until then the
 // session is still live, and a resume of it would reach the process that has ended. The wait ends too when the manager
-// closes, so the owner is still told of the loss (see resumeLost), and Close waits for the resume (see resumes).
+// closes, so the owner is still told of the loss (see resumeLost), and Close waits for the resume (see resumes). The
+// manager's ResumeHook, when set, is called with the session's id before the resume.
 func (m *Manager) resumeAfterPump(ctx context.Context, done <-chan struct{}, row store.EngineRow, class lossClass) {
 	defer m.resumes.Done()
 	select {
 	case <-done:
 	case <-m.idleQuit:
+	}
+	if m.resumeHook != nil {
+		m.resumeHook(row.ID)
 	}
 	m.resumeLost(ctx, row, class, false)
 }

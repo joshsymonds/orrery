@@ -153,6 +153,8 @@ func epicTableColumns() map[string][]string {
 			"gate",
 			// The Go module path the check ended with, from 00200_node_check_module.sql.
 			"module",
+			// The build of the orreryd that ended the check, from 00215_node_check_build.sql.
+			"build",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",

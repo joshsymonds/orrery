@@ -26,7 +26,7 @@ func queueShownBroker(
 	b := NewBroker(Config{
 		Host: testHost, Hosts: follows, Store: s, Environ: commandEnv(), Now: clock.now,
 		Logger: slog.New(slog.DiscardHandler), AfterFunc: timers.arm, Sample: hosts.sample,
-		Expect: func(context.Context, string, Kind, []string) (Expectation, error) {
+		Expect: func(context.Context, string, string, string, Kind, []string) (Expectation, error) {
 			return queueShownExpected(), nil
 		},
 	})
@@ -67,8 +67,10 @@ func TestAdmissionQueueShownWaiterReasonAndExpectation(t *testing.T) {
 	timers.fireAfter(t, sampleInterval)
 	awaitQuiet(b, ends)
 	waiter = soleWaiter(t, b)
-	if waiter.Reason != WaitMemoryStall || waiter.Expected != queueShownExpected() {
-		t.Fatalf("waiter after a stall = %+v, want waiting for a memory stall at %+v", waiter, queueShownExpected())
+	if waiter.Reason != WaitMemory || waiter.Expected != queueShownExpected() {
+		t.Fatalf(
+			"waiter under memory pressure = %+v, want still waiting for memory at %+v", waiter, queueShownExpected(),
+		)
 	}
 }
 

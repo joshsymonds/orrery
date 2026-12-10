@@ -1563,6 +1563,292 @@ func (x *UsageDirectoryTotalsResponse) GetDirectories() []*UsageDirectoryTotal {
 	return nil
 }
 
+// UsageModelTotalsRequest names the span whose model totals are read.
+type UsageModelTotalsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The span's start, in unix seconds, inclusive.
+	From int64 `protobuf:"varint,1,opt,name=from,proto3" json:"from,omitempty"`
+	// The span's end, in unix seconds, exclusive.
+	To            int64 `protobuf:"varint,2,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageModelTotalsRequest) Reset() {
+	*x = UsageModelTotalsRequest{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageModelTotalsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageModelTotalsRequest) ProtoMessage() {}
+
+func (x *UsageModelTotalsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageModelTotalsRequest.ProtoReflect.Descriptor instead.
+func (*UsageModelTotalsRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *UsageModelTotalsRequest) GetFrom() int64 {
+	if x != nil {
+		return x.From
+	}
+	return 0
+}
+
+func (x *UsageModelTotalsRequest) GetTo() int64 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
+
+// UsageModelTotal is what the requests to one model from one kind of session, and for a step one role, did over the
+// span. The billed and list costs sum the requests whose cost is known; unbilled_requests and unpriced_requests count
+// the rest, so a cost is complete only when its count is 0.
+type UsageModelTotal struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The model that answered the requests; empty when no answer named one.
+	Model string `protobuf:"bytes,1,opt,name=model,proto3" json:"model,omitempty"`
+	// The kind of orrery session that made the requests: step, engine or pane; empty when the requests carry a Claude
+	// session no orrery session carries, or carry none.
+	SessionKind string `protobuf:"bytes,2,opt,name=session_kind,json=sessionKind,proto3" json:"session_kind,omitempty"`
+	// For a step session, the agent the step ran as; empty for every other kind.
+	Role string `protobuf:"bytes,3,opt,name=role,proto3" json:"role,omitempty"`
+	// The number of requests.
+	Requests int64 `protobuf:"varint,4,opt,name=requests,proto3" json:"requests,omitempty"`
+	// The input tokens the requests used.
+	InputTokens int64 `protobuf:"varint,5,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	// The output tokens the requests produced.
+	OutputTokens int64 `protobuf:"varint,6,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	// The tokens the requests read from the prompt cache.
+	CacheReadTokens int64 `protobuf:"varint,7,opt,name=cache_read_tokens,json=cacheReadTokens,proto3" json:"cache_read_tokens,omitempty"`
+	// The tokens the requests wrote to the prompt cache.
+	CacheWriteTokens int64 `protobuf:"varint,8,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	// The cost billed for the requests whose billed cost is known, in nano US dollars.
+	BilledCostNanoUsd int64 `protobuf:"varint,9,opt,name=billed_cost_nano_usd,json=billedCostNanoUsd,proto3" json:"billed_cost_nano_usd,omitempty"`
+	// The cost at list price of the requests whose list cost is known, in nano US dollars.
+	ListCostNanoUsd int64 `protobuf:"varint,10,opt,name=list_cost_nano_usd,json=listCostNanoUsd,proto3" json:"list_cost_nano_usd,omitempty"`
+	// The list cost of those requests' input tokens, in nano US dollars.
+	ListInputNanoUsd int64 `protobuf:"varint,11,opt,name=list_input_nano_usd,json=listInputNanoUsd,proto3" json:"list_input_nano_usd,omitempty"`
+	// The list cost of those requests' output tokens, in nano US dollars.
+	ListOutputNanoUsd int64 `protobuf:"varint,12,opt,name=list_output_nano_usd,json=listOutputNanoUsd,proto3" json:"list_output_nano_usd,omitempty"`
+	// The list cost of the tokens those requests read from the prompt cache, in nano US dollars.
+	ListCacheReadNanoUsd int64 `protobuf:"varint,13,opt,name=list_cache_read_nano_usd,json=listCacheReadNanoUsd,proto3" json:"list_cache_read_nano_usd,omitempty"`
+	// The list cost of the tokens those requests wrote to the prompt cache, in nano US dollars.
+	ListCacheWriteNanoUsd int64 `protobuf:"varint,14,opt,name=list_cache_write_nano_usd,json=listCacheWriteNanoUsd,proto3" json:"list_cache_write_nano_usd,omitempty"`
+	// The number of the requests whose list cost is unknown.
+	UnpricedRequests int64 `protobuf:"varint,15,opt,name=unpriced_requests,json=unpricedRequests,proto3" json:"unpriced_requests,omitempty"`
+	// The number of the requests whose billed cost is unknown.
+	UnbilledRequests int64 `protobuf:"varint,16,opt,name=unbilled_requests,json=unbilledRequests,proto3" json:"unbilled_requests,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *UsageModelTotal) Reset() {
+	*x = UsageModelTotal{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageModelTotal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageModelTotal) ProtoMessage() {}
+
+func (x *UsageModelTotal) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageModelTotal.ProtoReflect.Descriptor instead.
+func (*UsageModelTotal) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *UsageModelTotal) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *UsageModelTotal) GetSessionKind() string {
+	if x != nil {
+		return x.SessionKind
+	}
+	return ""
+}
+
+func (x *UsageModelTotal) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *UsageModelTotal) GetRequests() int64 {
+	if x != nil {
+		return x.Requests
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetCacheReadTokens() int64 {
+	if x != nil {
+		return x.CacheReadTokens
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetBilledCostNanoUsd() int64 {
+	if x != nil {
+		return x.BilledCostNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListCostNanoUsd() int64 {
+	if x != nil {
+		return x.ListCostNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListInputNanoUsd() int64 {
+	if x != nil {
+		return x.ListInputNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListOutputNanoUsd() int64 {
+	if x != nil {
+		return x.ListOutputNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListCacheReadNanoUsd() int64 {
+	if x != nil {
+		return x.ListCacheReadNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetListCacheWriteNanoUsd() int64 {
+	if x != nil {
+		return x.ListCacheWriteNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetUnpricedRequests() int64 {
+	if x != nil {
+		return x.UnpricedRequests
+	}
+	return 0
+}
+
+func (x *UsageModelTotal) GetUnbilledRequests() int64 {
+	if x != nil {
+		return x.UnbilledRequests
+	}
+	return 0
+}
+
+// UsageModelTotalsResponse carries the totals of each model, session kind and role over the span.
+type UsageModelTotalsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The totals, one entry for each model, session kind and role of the finalized requests in the span, in model,
+	// session kind then role order.
+	Totals        []*UsageModelTotal `protobuf:"bytes,1,rep,name=totals,proto3" json:"totals,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageModelTotalsResponse) Reset() {
+	*x = UsageModelTotalsResponse{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageModelTotalsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageModelTotalsResponse) ProtoMessage() {}
+
+func (x *UsageModelTotalsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageModelTotalsResponse.ProtoReflect.Descriptor instead.
+func (*UsageModelTotalsResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *UsageModelTotalsResponse) GetTotals() []*UsageModelTotal {
+	if x != nil {
+		return x.Totals
+	}
+	return nil
+}
+
 var File_orrery_v1_usage_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_usage_proto_rawDesc = "" +
@@ -1668,7 +1954,30 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\x14billed_cost_nano_usd\x18\a \x01(\x03R\x11billedCostNanoUsd\x122\n" +
 	"\x15unknown_cost_requests\x18\b \x01(\x03R\x13unknownCostRequests\"`\n" +
 	"\x1cUsageDirectoryTotalsResponse\x12@\n" +
-	"\vdirectories\x18\x01 \x03(\v2\x1e.orrery.v1.UsageDirectoryTotalR\vdirectories2\xbb\x05\n" +
+	"\vdirectories\x18\x01 \x03(\v2\x1e.orrery.v1.UsageDirectoryTotalR\vdirectories\"=\n" +
+	"\x17UsageModelTotalsRequest\x12\x12\n" +
+	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
+	"\x02to\x18\x02 \x01(\x03R\x02to\"\xa6\x05\n" +
+	"\x0fUsageModelTotal\x12\x14\n" +
+	"\x05model\x18\x01 \x01(\tR\x05model\x12!\n" +
+	"\fsession_kind\x18\x02 \x01(\tR\vsessionKind\x12\x12\n" +
+	"\x04role\x18\x03 \x01(\tR\x04role\x12\x1a\n" +
+	"\brequests\x18\x04 \x01(\x03R\brequests\x12!\n" +
+	"\finput_tokens\x18\x05 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\x06 \x01(\x03R\foutputTokens\x12*\n" +
+	"\x11cache_read_tokens\x18\a \x01(\x03R\x0fcacheReadTokens\x12,\n" +
+	"\x12cache_write_tokens\x18\b \x01(\x03R\x10cacheWriteTokens\x12/\n" +
+	"\x14billed_cost_nano_usd\x18\t \x01(\x03R\x11billedCostNanoUsd\x12+\n" +
+	"\x12list_cost_nano_usd\x18\n" +
+	" \x01(\x03R\x0flistCostNanoUsd\x12-\n" +
+	"\x13list_input_nano_usd\x18\v \x01(\x03R\x10listInputNanoUsd\x12/\n" +
+	"\x14list_output_nano_usd\x18\f \x01(\x03R\x11listOutputNanoUsd\x126\n" +
+	"\x18list_cache_read_nano_usd\x18\r \x01(\x03R\x14listCacheReadNanoUsd\x128\n" +
+	"\x19list_cache_write_nano_usd\x18\x0e \x01(\x03R\x15listCacheWriteNanoUsd\x12+\n" +
+	"\x11unpriced_requests\x18\x0f \x01(\x03R\x10unpricedRequests\x12+\n" +
+	"\x11unbilled_requests\x18\x10 \x01(\x03R\x10unbilledRequests\"N\n" +
+	"\x18UsageModelTotalsResponse\x122\n" +
+	"\x06totals\x18\x01 \x03(\v2\x1a.orrery.v1.UsageModelTotalR\x06totals2\x93\x06\n" +
 	"\x05Usage\x12Y\n" +
 	"\fAccountSpend\x12#.orrery.v1.UsageAccountSpendRequest\x1a$.orrery.v1.UsageAccountSpendResponse\x12S\n" +
 	"\n" +
@@ -1676,7 +1985,8 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\x0fDirectoryTotals\x12&.orrery.v1.UsageDirectoryTotalsRequest\x1a'.orrery.v1.UsageDirectoryTotalsResponse\x12S\n" +
 	"\n" +
 	"EpicTotals\x12!.orrery.v1.UsageEpicTotalsRequest\x1a\".orrery.v1.UsageEpicTotalsResponse\x12V\n" +
-	"\vFieldTotals\x12\".orrery.v1.UsageFieldTotalsRequest\x1a#.orrery.v1.UsageFieldTotalsResponse\x12M\n" +
+	"\vFieldTotals\x12\".orrery.v1.UsageFieldTotalsRequest\x1a#.orrery.v1.UsageFieldTotalsResponse\x12V\n" +
+	"\vModelTotals\x12\".orrery.v1.UsageModelTotalsRequest\x1a#.orrery.v1.UsageModelTotalsResponse\x12M\n" +
 	"\bReadings\x12\x1f.orrery.v1.UsageReadingsRequest\x1a .orrery.v1.UsageReadingsResponse\x12\\\n" +
 	"\rSessionTotals\x12$.orrery.v1.UsageSessionTotalsRequest\x1a%.orrery.v1.UsageSessionTotalsResponse\x12D\n" +
 	"\x05Spend\x12\x1c.orrery.v1.UsageSpendRequest\x1a\x1d.orrery.v1.UsageSpendResponseB\x9f\x01\n" +
@@ -1696,7 +2006,7 @@ func file_orrery_v1_usage_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_usage_proto_rawDescData
 }
 
-var file_orrery_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_orrery_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_orrery_v1_usage_proto_goTypes = []any{
 	(*UsageEpicTotalsRequest)(nil),       // 0: orrery.v1.UsageEpicTotalsRequest
 	(*UsageEpicSession)(nil),             // 1: orrery.v1.UsageEpicSession
@@ -1723,6 +2033,9 @@ var file_orrery_v1_usage_proto_goTypes = []any{
 	(*UsageDirectoryTotalsRequest)(nil),  // 22: orrery.v1.UsageDirectoryTotalsRequest
 	(*UsageDirectoryTotal)(nil),          // 23: orrery.v1.UsageDirectoryTotal
 	(*UsageDirectoryTotalsResponse)(nil), // 24: orrery.v1.UsageDirectoryTotalsResponse
+	(*UsageModelTotalsRequest)(nil),      // 25: orrery.v1.UsageModelTotalsRequest
+	(*UsageModelTotal)(nil),              // 26: orrery.v1.UsageModelTotal
+	(*UsageModelTotalsResponse)(nil),     // 27: orrery.v1.UsageModelTotalsResponse
 }
 var file_orrery_v1_usage_proto_depIdxs = []int32{
 	10, // 0: orrery.v1.UsageEpicSession.totals:type_name -> orrery.v1.UsageSessionTotal
@@ -1735,27 +2048,30 @@ var file_orrery_v1_usage_proto_depIdxs = []int32{
 	20, // 7: orrery.v1.UsageAccountUse.directories:type_name -> orrery.v1.UsageAccountDirectory
 	19, // 8: orrery.v1.UsageAccountUseResponse.accounts:type_name -> orrery.v1.UsageAccountUse
 	23, // 9: orrery.v1.UsageDirectoryTotalsResponse.directories:type_name -> orrery.v1.UsageDirectoryTotal
-	15, // 10: orrery.v1.Usage.AccountSpend:input_type -> orrery.v1.UsageAccountSpendRequest
-	18, // 11: orrery.v1.Usage.AccountUse:input_type -> orrery.v1.UsageAccountUseRequest
-	22, // 12: orrery.v1.Usage.DirectoryTotals:input_type -> orrery.v1.UsageDirectoryTotalsRequest
-	0,  // 13: orrery.v1.Usage.EpicTotals:input_type -> orrery.v1.UsageEpicTotalsRequest
-	3,  // 14: orrery.v1.Usage.FieldTotals:input_type -> orrery.v1.UsageFieldTotalsRequest
-	6,  // 15: orrery.v1.Usage.Readings:input_type -> orrery.v1.UsageReadingsRequest
-	9,  // 16: orrery.v1.Usage.SessionTotals:input_type -> orrery.v1.UsageSessionTotalsRequest
-	12, // 17: orrery.v1.Usage.Spend:input_type -> orrery.v1.UsageSpendRequest
-	17, // 18: orrery.v1.Usage.AccountSpend:output_type -> orrery.v1.UsageAccountSpendResponse
-	21, // 19: orrery.v1.Usage.AccountUse:output_type -> orrery.v1.UsageAccountUseResponse
-	24, // 20: orrery.v1.Usage.DirectoryTotals:output_type -> orrery.v1.UsageDirectoryTotalsResponse
-	2,  // 21: orrery.v1.Usage.EpicTotals:output_type -> orrery.v1.UsageEpicTotalsResponse
-	5,  // 22: orrery.v1.Usage.FieldTotals:output_type -> orrery.v1.UsageFieldTotalsResponse
-	8,  // 23: orrery.v1.Usage.Readings:output_type -> orrery.v1.UsageReadingsResponse
-	11, // 24: orrery.v1.Usage.SessionTotals:output_type -> orrery.v1.UsageSessionTotalsResponse
-	14, // 25: orrery.v1.Usage.Spend:output_type -> orrery.v1.UsageSpendResponse
-	18, // [18:26] is the sub-list for method output_type
-	10, // [10:18] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	26, // 10: orrery.v1.UsageModelTotalsResponse.totals:type_name -> orrery.v1.UsageModelTotal
+	15, // 11: orrery.v1.Usage.AccountSpend:input_type -> orrery.v1.UsageAccountSpendRequest
+	18, // 12: orrery.v1.Usage.AccountUse:input_type -> orrery.v1.UsageAccountUseRequest
+	22, // 13: orrery.v1.Usage.DirectoryTotals:input_type -> orrery.v1.UsageDirectoryTotalsRequest
+	0,  // 14: orrery.v1.Usage.EpicTotals:input_type -> orrery.v1.UsageEpicTotalsRequest
+	3,  // 15: orrery.v1.Usage.FieldTotals:input_type -> orrery.v1.UsageFieldTotalsRequest
+	25, // 16: orrery.v1.Usage.ModelTotals:input_type -> orrery.v1.UsageModelTotalsRequest
+	6,  // 17: orrery.v1.Usage.Readings:input_type -> orrery.v1.UsageReadingsRequest
+	9,  // 18: orrery.v1.Usage.SessionTotals:input_type -> orrery.v1.UsageSessionTotalsRequest
+	12, // 19: orrery.v1.Usage.Spend:input_type -> orrery.v1.UsageSpendRequest
+	17, // 20: orrery.v1.Usage.AccountSpend:output_type -> orrery.v1.UsageAccountSpendResponse
+	21, // 21: orrery.v1.Usage.AccountUse:output_type -> orrery.v1.UsageAccountUseResponse
+	24, // 22: orrery.v1.Usage.DirectoryTotals:output_type -> orrery.v1.UsageDirectoryTotalsResponse
+	2,  // 23: orrery.v1.Usage.EpicTotals:output_type -> orrery.v1.UsageEpicTotalsResponse
+	5,  // 24: orrery.v1.Usage.FieldTotals:output_type -> orrery.v1.UsageFieldTotalsResponse
+	27, // 25: orrery.v1.Usage.ModelTotals:output_type -> orrery.v1.UsageModelTotalsResponse
+	8,  // 26: orrery.v1.Usage.Readings:output_type -> orrery.v1.UsageReadingsResponse
+	11, // 27: orrery.v1.Usage.SessionTotals:output_type -> orrery.v1.UsageSessionTotalsResponse
+	14, // 28: orrery.v1.Usage.Spend:output_type -> orrery.v1.UsageSpendResponse
+	20, // [20:29] is the sub-list for method output_type
+	11, // [11:20] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_usage_proto_init() }
@@ -1771,7 +2087,7 @@ func file_orrery_v1_usage_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_usage_proto_rawDesc), len(file_orrery_v1_usage_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

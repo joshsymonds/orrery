@@ -12,14 +12,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -36,10 +33,8 @@ const (
 	routingHost       = "b"
 	// routingPane is the pane that each host's tmux server starts fourth, so its ID is the same on both hosts.
 	routingPane = "%3"
-	// routedText is the text the routing tests send, and routedPaste is what a paste of it leaves in an input pane: the
-	// text between bracketed-paste markers, then Enter.
-	routedText  = "routed text"
-	routedPaste = "\x1b[200~" + routedText + "\x1b[201~\r"
+	// routedText is the text the routing tests send.
+	routedText = "routed text"
 	// routedSeen is the seen time a MarkSeen of the routing tests sets, and routedSeenBefore the one the controller's
 	// own pane starts with, so each test can tell whether a seen time moved.
 	routedSeen       = 1794301100
@@ -210,7 +205,8 @@ type routedCall struct {
 	call func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error
 }
 
-// routedCalls returns one call of each Panes method that names a host, each on routingPane.
+// routedCalls returns one call of each Panes method that names a host and that serve still forwards, each on
+// routingPane. SendText and SendKeys are refused by serve, so no call of them names a host.
 func routedCalls() []routedCall {
 	return []routedCall{
 		{"Screen", func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
@@ -220,18 +216,6 @@ func routedCalls() []routedCall {
 		{"Conversation", func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
 			_, err := panes.Conversation(ctx, connect.NewRequest(&orreryv1.ConversationRequest{
 				Pane: routingPane, Host: host,
-			}))
-			return err
-		}},
-		{"SendText", func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
-			_, err := panes.SendText(ctx, connect.NewRequest(&orreryv1.SendTextRequest{
-				Pane: routingPane, Text: routedText, Host: host,
-			}))
-			return err
-		}},
-		{"SendKeys", func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
-			_, err := panes.SendKeys(ctx, connect.NewRequest(&orreryv1.SendKeysRequest{
-				Pane: routingPane, Keys: []string{"Escape"}, Host: host,
 			}))
 			return err
 		}},
@@ -283,47 +267,9 @@ func requireRoutedError(t *testing.T, what string, err error, code connect.Code,
 	}
 }
 
-// reportCalls records each send that a routing test's controller records. A call is noted without blocking, so no
-// record waits on the test.
-type reportCalls struct {
-	mu    sync.Mutex
-	calls []string
-}
-
-// note records call.
-func (r *reportCalls) note(call string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.calls = append(r.calls, call)
-}
-
-// noted returns the calls recorded so far.
-func (r *reportCalls) noted() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.calls)
-}
-
-// routingPaneSends is the PaneSends client of a routing test's controller. It notes each send that it records.
-type routingPaneSends struct {
-	calls *reportCalls
-}
-
-// Record notes the send to the pane it names.
-func (p routingPaneSends) Record(
-	_ context.Context, req *connect.Request[enginev1.PaneSendsRecordRequest],
-) (*connect.Response[enginev1.PaneSendsRecordResponse], error) {
-	p.calls.note("send to " + req.Msg.GetPane())
-	return connect.NewResponse(&enginev1.PaneSendsRecordResponse{}), nil
-}
-
-// Compile-time check that routingPaneSends is the PaneSends client a controller takes.
-var _ enginev1connect.PaneSendsClient = routingPaneSends{}
-
 // TestPaneRoutingReachesHost names host b in each routed Panes call on %3. Each unary call acts on b's %3 through b's
 // host loop, which takes it from the controller's inbox, and WatchConversation reaches it through one Hosts.Watch that
-// b's host loop answers. The controller's own %3 keeps its screen, options and seen time, and the controller records
-// the one send it forwards to b.
+// b's host loop answers. The controller's own %3 keeps its screen, options and seen time.
 func TestPaneRoutingReachesHost(t *testing.T) {
 	t.Parallel()
 
@@ -346,27 +292,10 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 	aOptions := routedOptions(t, a, aPane, names...)
 	aScreen := routedScreenOf(t, a, aPane)
 
-	sends := &reportCalls{}
 	rig := newPaneWorkRig(t)
 	rig.startHost(t, b)
 	rig.awaitHost(t)
-	client := routingClient(t, a, server.Config{
-		Hosts: []string{routingHost}, Fleet: rig.fleet, PaneSends: routingPaneSends{calls: sends},
-	})
-
-	if _, err := client.SendText(ctx, connect.NewRequest(&orreryv1.SendTextRequest{
-		Pane: routingPane, Text: routedText, Host: routingHost,
-	})); err != nil {
-		t.Fatalf("SendText to %s on %s: %v", routingPane, routingHost, err)
-	}
-	awaitRoutedBytes(t, bEnded, aFile, bFile, routedPaste)
-
-	if _, err := client.SendKeys(ctx, connect.NewRequest(&orreryv1.SendKeysRequest{
-		Pane: routingPane, Keys: []string{"Escape"}, Host: routingHost,
-	})); err != nil {
-		t.Fatalf("SendKeys to %s on %s: %v", routingPane, routingHost, err)
-	}
-	awaitRoutedBytes(t, bEnded, aFile, bFile, routedPaste+"\x1b")
+	client := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
 	readUpTo := int64(routedSeen)
 	if _, err := client.MarkSeen(ctx, connect.NewRequest(&orreryv1.MarkSeenRequest{
@@ -440,8 +369,7 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 	} else if got.text != "alpha line" {
 		t.Fatalf("PullQueued of %s on %s = %q, want %q", routingPane, routingHost, got.text, "alpha line")
 	}
-	awaitRoutedBytes(t, bEnded, aFile, bFile,
-		routedPaste+"\x1b"+pqUp+strings.Repeat(pqDel, len("alpha line")))
+	awaitRoutedBytes(t, bEnded, aFile, bFile, pqUp+strings.Repeat(pqDel, len("alpha line")))
 
 	if got := routedOptions(t, a, aPane, names...); !maps.Equal(got, aOptions) {
 		t.Fatalf("options of %s on %s = %v, want %v unchanged", aPane, routingController, got, aOptions)
@@ -450,11 +378,6 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 		t.Fatalf("screen of %s on %s changed to %q", aPane, routingController, got)
 	}
 	pqAssertQuiet(t, a, aPane, aFile)
-
-	if calls := sends.noted(); !slices.Equal(calls, []string{"send to " + routingPane}) {
-		t.Fatalf("the controller records %v for the calls to host %s, want the one send to %s",
-			calls, routingHost, routingPane)
-	}
 
 	_, hostHandler := server.HostPanesHandler(server.HostPanesConfig{Tmux: b, Host: routingHost, NewTimer: neverTimer})
 	listed, err := panesClient(t, hostHandler).List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))

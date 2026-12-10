@@ -12,12 +12,14 @@ import (
 	"strconv"
 	"testing"
 
+	"connectrpc.com/connect"
+
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// unservedSendText is the text the send through serve types into the pane.
+// unservedSendText is the text of the send that serve refuses.
 const unservedSendText = "example send"
 
 // openStoreReadOnly returns a read-only handle on the store file at path. The handle's busy timeout is the largest
@@ -85,10 +87,10 @@ func scanStoredRows(t *testing.T, path, query string, scan func(rows *sql.Rows) 
 	return n
 }
 
-// TestClientInboxUnservedTablesEmpty proves that serve and orreryd, registering a device and taking a send, a notice and
-// a heartbeat, write only the users and devices rows of that registration among the client inbox's tables, and the one
-// device_inbox row of the alert that the notice raised for the registered device, and write the columns the client inbox
-// adds to the existing tables at their defaults.
+// TestClientInboxUnservedTablesEmpty proves that serve and orreryd, registering a device, attempting a send, and taking a
+// notice and a heartbeat, write only the users and devices rows of that registration among the client inbox's tables,
+// and the one device_inbox row of the alert that the notice raised for the registered device, and write the columns the
+// client inbox adds to the existing tables at their defaults.
 func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
@@ -109,14 +111,14 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	registerServeDevices(t, base, exampleLogin)
 	waitForServePane(t, base, pane)
 
-	// A send: Panes.SendText records the send in pane_sends before it types the text into the pane.
+	// A send: serve refuses Panes.SendText, so the send records no pane_sends row and types nothing.
 	panes := orreryv1connect.NewPanesClient(&http.Client{}, base)
 	sent := withHeaders(&orreryv1.SendTextRequest{Pane: pane, Text: unservedSendText, Host: testHost},
 		guardHeaders(exampleLogin))
-	if _, err := panes.SendText(t.Context(), sent); err != nil {
-		t.Fatalf("Panes.SendText: %v", err)
+	if _, err := panes.SendText(t.Context(), sent); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("Panes.SendText = %v, want unimplemented: serve forwards no send", err)
 	}
-	t.Logf("serve took a send of %q to pane %s through Panes.SendText", unservedSendText, pane)
+	t.Logf("serve refused a send of %q to pane %s through Panes.SendText", unservedSendText, pane)
 
 	// A notice: the pane goes waiting for permission, which the controller routes and stores in notice_history.
 	project := filepath.Join(dir, exampleProjectName)
@@ -142,8 +144,9 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	wantExit(t, serve.stop(t), 0)
 	wantExit(t, daemon.stop(t), 0)
 
-	// The client inbox's tables that neither the registration nor the notice writes, so each holds no row.
-	tables := []string{"client_messages", "alert_acks", "alert_pushes", "conversation_acks"}
+	// The tables that neither the registration nor the notice writes, so each holds no row: the client inbox's, and
+	// pane_sends, which only a send through serve recorded and serve now refuses.
+	tables := []string{"client_messages", "alert_acks", "alert_pushes", "conversation_acks", "pane_sends"}
 	for _, table := range tables {
 		t.Run(table, func(t *testing.T) {
 			t.Parallel()
@@ -236,23 +239,6 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 			})
 		if n == 0 {
 			t.Fatal("notice_history holds no row, want the waiting notice's row")
-		}
-	})
-
-	t.Run("pane_sends", func(t *testing.T) {
-		t.Parallel()
-		n := scanStoredRows(t, dbPath, "SELECT message FROM pane_sends", func(rows *sql.Rows) error {
-			var message string
-			if err := rows.Scan(&message); err != nil {
-				return err
-			}
-			if message != "" {
-				t.Errorf("pane send holds message %q, want the default ''", message)
-			}
-			return nil
-		})
-		if n == 0 {
-			t.Fatal("pane_sends holds no row, want the send's row")
 		}
 	})
 

@@ -75,6 +75,14 @@ func (*Local) Stop(ctx context.Context, dir string) error {
 	return nil
 }
 
+// Kill ends the holder that serves dir without asking it, as holder.Kill does. A dir with no holder is not an error.
+func (*Local) Kill(ctx context.Context, dir string) error {
+	if err := holder.Kill(ctx, dir); err != nil {
+		return fmt.Errorf("hostexec: kill %s: %w", dir, err)
+	}
+	return nil
+}
+
 // Clear stops the holder that serves dir, if one does, and removes dir with everything in it. A dir that does not exist
 // is not an error.
 func (*Local) Clear(ctx context.Context, dir string) error {

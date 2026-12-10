@@ -7,7 +7,8 @@ import { act } from "preact/test-utils";
 
 import { type AlertBook, emptyBook, endHere, listAlerts, markSeen } from "./alertbook";
 import { App } from "./app";
-import { createClients, createTransport } from "./client";
+import { createTransport } from "./client";
+import { accepting, clientsOver, FakeInbox } from "./fakeinbox";
 import { type Alert, AlertSchema } from "./gen/orrery/v1/inbox_pb";
 import type { Row } from "./rows";
 import { mockTimers } from "./testclock";
@@ -34,6 +35,8 @@ interface Seen {
 interface FakeServer {
   fetch: typeof globalThis.fetch;
   requests: { path: string; body: string }[];
+  // inbox serves the page's Inbox.Send, which carries each key the page sends.
+  inbox: FakeInbox;
   seen: Seen[];
 }
 
@@ -52,6 +55,7 @@ function fakeServer(): FakeServer {
       return json({});
     },
     requests: [],
+    inbox: new FakeInbox(accepting),
     seen: [],
   };
   return server;
@@ -169,7 +173,7 @@ async function withDesk(
   const container = document.createElement("div");
   document.body.append(container);
   const server = fakeServer();
-  const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
+  const clients = clientsOver(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }), server.inbox);
   // The page holds the alert book, and a report of seen alerts is applied to it and drawn, as main.tsx applies it.
   let book: AlertBook = listAlerts(emptyBook, setup.alerts ?? listed());
   const draw = () => {
@@ -387,14 +391,11 @@ function callsTo(server: FakeServer, suffix: string): number {
   return server.requests.filter((request) => request.path.endsWith(suffix)).length;
 }
 
-// keysSent are the keys of each SendKeys the fake server took, in the order they were sent.
+// keysSent are the keys of each SendKeys the page sent through Inbox.Send, in the order they were sent.
 function keysSent(server: FakeServer): string[][] {
-  return server.requests
-    .filter((request) => request.path.endsWith(sendKeysSuffix))
-    .map((request) => (JSON.parse(request.body) as { keys: string[] }).keys);
+  return server.inbox.messages.flatMap((message) => (message.body.case === "sendKeys" ? [message.body.value.keys] : []));
 }
 
-const sendKeysSuffix = "/orrery.v1.Panes/SendKeys";
 const markSeenSuffix = "/orrery.v1.Panes/MarkSeen";
 const archiveSuffix = "/orrery.v1.Epics/Archive";
 const bringBackSuffix = "/orrery.v1.Control/BringBack";
@@ -679,7 +680,7 @@ test("NoticeCentre: Escape closes the centre overlay, and once it is shut Escape
     await keyPress("Escape");
     await until(
       t.signal,
-      () => callsTo(server, sendKeysSuffix) === 1,
+      () => keysSent(server).length === 1,
       "with the centre shut, Escape interrupts the working row",
     );
   }));

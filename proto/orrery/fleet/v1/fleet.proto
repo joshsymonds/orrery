@@ -193,6 +193,10 @@ message Work {
     // OpenPane asks the host to carry out one picker action on its own tmux, as the picker's Run carries out an action on the
     // controller's. The host answers with the session and pane the action reached.
     OpenPane open_pane = 41;
+
+    // AgentFolder asks the host to resolve a step's agent name against the agent folders, settings and plugins it
+    // reads on the host, and its Result answers with whether the name resolves.
+    AgentFolder agent_folder = 42;
   }
 
   // Field 36 and the name withdraw were the Withdraw field, which Cancel replaces.
@@ -344,6 +348,9 @@ enum WorkKind {
   // The kind of open_pane.
   WORK_KIND_OPEN_PANE = 41;
 
+  // The kind of agent_folder.
+  WORK_KIND_AGENT_FOLDER = 42;
+
   // The value 36 and the name WORK_KIND_WITHDRAW were the kind of withdraw, which cancel replaces.
   reserved 36;
   reserved "WORK_KIND_WITHDRAW";
@@ -366,6 +373,25 @@ message UpdateOrrery {
 message CheckFolder {
   // The directory to resolve.
   string dir = 1;
+}
+
+// AgentFolder names a step's agent and the environment of the step's claude process, which an agent_folder Work
+// resolves the name in on the host.
+message AgentFolder {
+  // The agent name to resolve.
+  string name = 1;
+
+  // The directory the step's claude process runs in.
+  string dir = 2;
+
+  // The HOME of the step's claude process.
+  string home = 3;
+
+  // The CLAUDE_CONFIG_DIR of the step's claude process, or empty when it is unset.
+  string config_dir = 4;
+
+  // The managed settings root of the step's claude process, or empty when it reads none.
+  string managed = 5;
 }
 
 // Launch names the session a launch Work starts under a holder on the host, and the launch it starts it with.
@@ -591,6 +617,8 @@ message GateSpec {
 message GateStop {
   // The holder directory of the gate.
   string holder_dir = 1;
+  // End the holder without asking it, as holder.Kill does. A node that does not know this field stops it as before.
+  bool kill = 2;
 }
 
 // GateClear names the gate directory a gate_clear Work stops the holder of and removes.
@@ -786,6 +814,20 @@ message Output {
 
   // The stdout bytes pushed.
   bytes data = 3;
+
+  // The attach wait of the follow, when the node reports one. An Output that carries attach_wait carries no data: it is a
+  // report, not a push of bytes.
+  AttachWait attach_wait = 4;
+}
+
+// AttachWait is the attach wait of a follow. A follow of a holder that holds its session lock and has not answered its
+// attach reports since, the start of its first failed attempt. Once the holder attaches, the follow reports attached.
+message AttachWait {
+  // The start of the follow's first failed attempt to attach the holder.
+  google.protobuf.Timestamp since = 1;
+
+  // Whether the holder has attached.
+  bool attached = 2;
 }
 
 // ReportResponse is the reply to a Report.
@@ -1086,6 +1128,9 @@ message Result {
 
     // OpenPane answers an open_pane Work with the session and pane the picker action reached.
     OpenAnswer open_pane = 29;
+
+    // AgentFolder answers an agent_folder Work with whether the agent name resolves on the host.
+    AgentFolderAnswer agent_folder = 30;
   }
 
   reserved 24;
@@ -1366,6 +1411,19 @@ message WakePaneAnswer {
 message WriteAnswer {
   // Whether the write's id was applied already.
   bool duplicate = 1;
+}
+
+// AgentFolderAnswer is the answer of an agent_folder Work: whether the agent name resolves on the host, the places
+// checked when it does not, and the read or parse error that stopped the check.
+message AgentFolderAnswer {
+  // Whether the name resolves: a built-in agent, or one that a folder or an enabled plugin defines.
+  bool resolves = 1;
+
+  // The places checked for the name, set only when the name does not resolve.
+  repeated string checked = 2;
+
+  // The read or parse error that stopped the check, set only when a read or parse failed.
+  string read_error = 3;
 }
 
 // ReportSeenRequest names the tmux pane the caller's host saw, and when.

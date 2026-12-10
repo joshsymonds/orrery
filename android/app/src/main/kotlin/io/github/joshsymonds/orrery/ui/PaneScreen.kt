@@ -79,6 +79,15 @@ private val BODY_GAP_BELOW_HEADER = OrreryTokens.Space.four + OrreryTokens.Space
 /** The note a conversation's screen draws when a refresh fails: under the head, or alone when there is no pane. */
 internal const val REFRESH_FAILED = "could not refresh"
 
+/** The note a conversation's screen draws for a refresh that failed with [reason]. */
+internal fun refreshFailedText(reason: String): String = "$REFRESH_FAILED: $reason"
+
+/**
+ * What a failed call says of itself, for the refresh note: its message, which for a call the server failed is the
+ * server's message or its code's name, or the kind of failure when it carries none.
+ */
+internal fun failureReason(e: Throwable): String = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+
 /** The draft field never takes more than this share of the screen above the keyboard. */
 private const val COMPOSE_MAX_SHARE = 1f / 3f
 
@@ -98,16 +107,16 @@ internal class HostRead(val host: String, val hosts: List<HostEntry> = emptyList
 /**
  * One tick's pane reads: the pane list, then the conversation when the pane's state is non-empty. The pane is the
  * listed one with [paneId] on [host], or the first with [paneId] when [host] is empty, and its conversation is read
- * from the host the list names for it. Null when a call fails, so the tick keeps what was shown.
+ * from the host the list names for it. A failure when a call fails, so the tick keeps what was shown and says why.
  */
-private suspend fun fetchSnapshot(client: OrreryClient, paneId: String, host: String): Snapshot? =
+private suspend fun fetchSnapshot(client: OrreryClient, paneId: String, host: String): Result<Snapshot> =
     withContext(Dispatchers.IO) {
         try {
             val pane = client.panes().firstOrNull { it.id == paneId && (host.isEmpty() || it.host == host) }
             val conversation = if (pane == null || pane.state.isEmpty()) null else client.conversation(paneId, pane.host)
-            Snapshot(pane, conversation)
+            Result.success(Snapshot(pane, conversation))
         } catch (e: IOException) {
-            null
+            Result.failure(e)
         }
     }
 
@@ -215,7 +224,8 @@ internal fun PaneScreen(
     // The phone sheet a work link opened: the thing it is open on, or All for the list "+N" opens. Null while it is closed.
     var sheet by remember(paneId, host) { mutableStateOf(openSheet) }
     var nowSeconds by remember(paneId, host) { mutableLongStateOf(0L) }
-    var refreshFailed by remember(paneId, host) { mutableStateOf(false) }
+    // Why the last refresh failed, by its stream or its poll, or null while the last one landed.
+    var refreshFailure by remember(paneId, host) { mutableStateOf<String?>(null) }
     var seenAtOpen by remember(paneId, host) { mutableStateOf<Long?>(null) }
     // The messages the screen sent, until the conversation holds each one.
     var sentTexts by remember(paneId, host) { mutableStateOf<List<SentText>>(emptyList()) }
@@ -253,7 +263,7 @@ internal fun PaneScreen(
                                             ) { delta ->
                                                 withContext(Dispatchers.Main) {
                                                     failures = 0
-                                                    refreshFailed = false
+                                                    refreshFailure = null
                                                     // Read before the delta's conversation is shown, as the poll reads its clock.
                                                     nowSeconds = clock()
                                                     val next = held.applyDelta(delta)
@@ -280,6 +290,7 @@ internal fun PaneScreen(
                                             e
                                         }
                                     }
+                                    if (ended != null) refreshFailure = failureReason(ended)
                                     // A pane that is gone, or a stream the server refuses, is not asked for again:
                                     // the poll shows the pane, or that it cannot be read.
                                     val gaveUp = ended is OrreryCallException &&
@@ -312,18 +323,15 @@ internal fun PaneScreen(
                                     val designList = fetchHeadDesigns(client)
                                     val listed = fetchHeadContracts(client)
                                     val status = fetchHost(client)
-                                    if (polled) {
-                                        if (snapshot == null) {
-                                            refreshFailed = true
-                                        } else {
-                                            pane = snapshot.pane
-                                            // Kept from the first read that finds the pane, so a later read's newer
-                                            // seen time does not move the divider.
-                                            seenAtOpen = seenAtOpen ?: snapshot.pane?.seen
-                                            conversation = snapshot.conversation
-                                            snapshot.conversation?.let { sentTexts = unsentTexts(sentTexts, it.items, queued = emptyList()) }
-                                            refreshFailed = false
-                                        }
+                                    snapshot?.onFailure { refreshFailure = failureReason(it) }
+                                    snapshot?.onSuccess { read ->
+                                        pane = read.pane
+                                        // Kept from the first read that finds the pane, so a later read's newer
+                                        // seen time does not move the divider.
+                                        seenAtOpen = seenAtOpen ?: read.pane?.seen
+                                        conversation = read.conversation
+                                        read.conversation?.let { sentTexts = unsentTexts(sentTexts, it.items, queued = emptyList()) }
+                                        refreshFailure = null
                                     }
                                     epics?.let { headEpics = it }
                                     designList?.let { designs = it }
@@ -482,9 +490,7 @@ internal fun PaneScreen(
     // it (design.css .sheet-scrim.rec.act); any other sheet covers the chat and takes the dock's place.
     val dockDrawn = view == null || view.subject is SheetSubject.Running
     Column(modifier = modifier.fillMaxSize().onSizeChanged { screenHeightPx = it.height }) {
-        if (refreshFailed && current == null) {
-            Text(REFRESH_FAILED)
-        }
+        refreshFailure?.takeIf { current == null }?.let { Text(refreshFailedText(it)) }
         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
@@ -673,7 +679,7 @@ internal fun PaneScreen(
                             host = shown.host.ifEmpty { servingHost },
                             title = shown.label.ifEmpty { shown.command },
                             context = conversation?.context,
-                            note = if (refreshFailed) REFRESH_FAILED else headNote,
+                            note = refreshFailure?.let(::refreshFailedText) ?: headNote,
                             fold = fold,
                             onBack = onBack,
                             machine = machine,

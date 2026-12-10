@@ -89,7 +89,7 @@ func admitBroker(
 	b := NewBroker(Config{
 		Host: testHost, Hosts: follows, Store: s, Environ: commandEnv(), Now: fixedNow,
 		Logger: slog.New(slog.DiscardHandler), AfterFunc: timers.arm, Sample: hosts.sample,
-		Expect: func(context.Context, string, Kind, []string) (Expectation, error) {
+		Expect: func(context.Context, string, string, string, Kind, []string) (Expectation, error) {
 			return Expectation{PeakBytes: admitPeak, Measured: true}, nil
 		},
 	})
@@ -246,9 +246,9 @@ func TestBrokerAdmitWhenItFitsAdmitsWhenSessionsFreeTheirMemory(t *testing.T) {
 	}
 }
 
-// TestBrokerAdmitWhenItFitsHoldsEveryRequestDuringAMemoryStall checks that while a host's memory is stalled every request
-// with a Kind waits, though the host has the memory for both, and that the first sample after the stall clears admits them.
-func TestBrokerAdmitWhenItFitsHoldsEveryRequestDuringAMemoryStall(t *testing.T) {
+// TestBrokerAdmitWhenItFitsGrantsDuringMemoryPressure checks that memory pressure on a host holds no request with a
+// Kind: the host has the memory for both, so both are granted while its pressure is above zero.
+func TestBrokerAdmitWhenItFitsGrantsDuringMemoryPressure(t *testing.T) {
 	s := openStore(t)
 	hosts := newAdmitHosts()
 	hosts.set(testHost, admitState(admitMemory, 1.5))
@@ -261,24 +261,18 @@ func TestBrokerAdmitWhenItFitsHoldsEveryRequestDuringAMemoryStall(t *testing.T) 
 	first.next(t)
 	second.next(t)
 	awaitQuiet(b, ends)
-	if got := runNames(b); len(got) != 0 {
-		t.Fatalf("runs %v granted during a memory stall, want none", got)
-	}
-	hosts.update(func(state *HostState) { state.PressureSomeAvg10 = 0 })
-	timers.fireAfter(t, sampleInterval)
-	awaitQuiet(b, ends)
 	if got := runNames(b); !slices.Equal(got, []string{"a", "b"}) {
-		t.Fatalf("runs %v granted once the stall cleared, want [a b]", got)
+		t.Fatalf("runs %v granted with memory pressure 1.5 and room for both, want [a b]", got)
 	}
 }
 
 // TestBrokerAdmitWhenItFitsJudgesARequestByItsOwnHost checks that a request is judged by the state of the host its needs
-// name. A stall on this host holds a request from this host, and leaves a request from another host, judged by that
-// host's idle state, to be granted. Once this host's stall clears, its request is granted too.
+// name. This host has no memory for a peak, which holds a request from this host, and leaves a request from another
+// host, judged by that host's idle state, to be granted. Once this host has the memory, its request is granted too.
 func TestBrokerAdmitWhenItFitsJudgesARequestByItsOwnHost(t *testing.T) {
 	s := openStore(t)
 	hosts := newAdmitHosts()
-	hosts.set(testHost, admitState(admitMemory, 1.5))
+	hosts.set(testHost, admitState(0, 0))
 	hosts.set(otherHost, admitState(admitMemory, 0))
 	timers := &retryTimers{}
 	b, ends := admitBroker(t, s, hosts, timers, map[string]HostProcesses{otherHost: nil})
@@ -293,12 +287,12 @@ func TestBrokerAdmitWhenItFitsJudgesARequestByItsOwnHost(t *testing.T) {
 	remoteCall.next(t)
 	awaitQuiet(b, ends)
 	if got := runNames(b); !slices.Equal(got, []string{"b"}) {
-		t.Fatalf("runs %v granted with %s stalled, want [b], the request from %s", got, testHost, otherHost)
+		t.Fatalf("runs %v granted with %s out of memory, want [b], the request from %s", got, testHost, otherHost)
 	}
-	hosts.update(func(state *HostState) { state.PressureSomeAvg10 = 0 })
+	hosts.update(func(state *HostState) { state.MemAvailable = admitMemory })
 	timers.fireAfter(t, sampleInterval)
 	awaitQuiet(b, ends)
 	if got := runNames(b); !slices.Equal(got, []string{"a", "b"}) {
-		t.Fatalf("runs %v granted once %s cleared its stall, want [a b]", got, testHost)
+		t.Fatalf("runs %v granted once %s had the memory, want [a b]", got, testHost)
 	}
 }
