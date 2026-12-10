@@ -33,6 +33,7 @@ type fakeEpics struct {
 	stops        []*v1.StopEpicRequest
 	retries      []*v1.RetryEpicRequest
 	kicks        []*v1.KickEpicRequest
+	takes        []*v1.TakeMainEpicRequest
 	escalations  []*v1.EscalateEpicRequest
 	releases     []*v1.ReleaseEpicRequest
 	closes       []*v1.CloseEpicRequest
@@ -48,6 +49,7 @@ type fakeEpics struct {
 	stopReply    *v1.StopEpicResponse
 	retryReply   *v1.RetryEpicResponse
 	kickReply    *v1.KickEpicResponse
+	takeReply    *v1.TakeMainEpicResponse
 	releaseReply *v1.ReleaseEpicResponse
 	closeReply   *v1.CloseEpicResponse
 	amendReply   *v1.AmendEvidenceResponse
@@ -233,6 +235,19 @@ func (f *fakeEpics) KickEpic(
 	return connect.NewResponse(f.kickReply), nil
 }
 
+func (f *fakeEpics) TakeMainEpic(
+	_ context.Context,
+	req *connect.Request[v1.TakeMainEpicRequest],
+) (*connect.Response[v1.TakeMainEpicResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.takes = append(f.takes, req.Msg)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return connect.NewResponse(f.takeReply), nil
+}
+
 func (f *fakeEpics) FollowEpics(
 	_ context.Context,
 	req *connect.Request[v1.FollowEpicsRequest],
@@ -292,6 +307,7 @@ type epicCalls struct {
 	stops       []*v1.StopEpicRequest
 	retries     []*v1.RetryEpicRequest
 	kicks       []*v1.KickEpicRequest
+	takes       []*v1.TakeMainEpicRequest
 	escalations []*v1.EscalateEpicRequest
 	releases    []*v1.ReleaseEpicRequest
 	closes      []*v1.CloseEpicRequest
@@ -312,6 +328,7 @@ func (f *fakeEpics) calls() epicCalls {
 		stops:       slices.Clone(f.stops),
 		retries:     slices.Clone(f.retries),
 		kicks:       slices.Clone(f.kicks),
+		takes:       slices.Clone(f.takes),
 		escalations: slices.Clone(f.escalations),
 		releases:    slices.Clone(f.releases),
 		closes:      slices.Clone(f.closes),
@@ -322,7 +339,7 @@ func (f *fakeEpics) calls() epicCalls {
 func (c epicCalls) total() int {
 	return len(c.creates) + len(c.gets) + len(c.lists) + len(c.answers) +
 		len(c.pauses) + len(c.moves) + len(c.resumes) + len(c.stops) + len(c.retries) + len(c.kicks) + len(c.releases) +
-		len(c.follows) + len(c.closes) + len(c.escalations)
+		len(c.follows) + len(c.closes) + len(c.escalations) + len(c.takes)
 }
 
 // fullContract is an epic contract with every field set, each to a value distinct from the others.

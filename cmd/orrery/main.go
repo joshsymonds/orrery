@@ -135,6 +135,10 @@ subcommands:
   epic kick ID TEXT                             record TEXT as your decision on an idle epic and wake its planner
                                                 with it at the epic's next plan run; refused for a paused, parked
                                                 or ended epic
+  epic take-main ID REASON                      ask an epic that is still being built to take origin's default
+                                                branch: once no batch is being integrated, merge it into the
+                                                epic's stored base, check the merge and move the epic to it;
+                                                refused for an epic in release or in a final phase
   epic retry ID [NODE]                          end an epic's park, or rerun NODE's parked runs or its failed
                                                 latest integrate run
   epic release ID                               resume a stopped release at its first unfinished step, or

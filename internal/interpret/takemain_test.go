@@ -199,6 +199,41 @@ func TestTakeMainMergesOriginAndMovesBaseAndStoredBaseTogether(t *testing.T) {
 	}
 }
 
+// TestTakeMainPlannerActionIsCarriedOutAsTheVerbIs: a planner turn that returns a take_main action records a request as
+// a call of the verb does, and the interpreter carries it out the same way: the run merges origin's commit, its checks
+// pass, and the epic's base and stored base move together. The decision names the planner's reason.
+func TestTakeMainPlannerActionIsCarriedOutAsTheVerbIs(t *testing.T) {
+	t.Parallel()
+	w := newTakeWorld(t)
+	stored := w.integrated()
+	origin := mergeOriginCommit(t, w.origin, "main.go")
+	completeTurn(t, w.s, store.EpicPlan{
+		Decisions: []string{}, Outline: "take main", Outcome: "complete",
+		Actions: []store.EpicActionInput{{Kind: store.ActionTakeMain, Reason: "main holds the new gate script"}},
+	})
+	gapTurnCarryOut(t, w.s)
+	w.pass()
+
+	merge := w.candidate(takePath)
+	if got := w.git("rev-list", "--parents", "-n", "1", merge); got != merge+" "+stored+" "+origin {
+		t.Fatalf("merge and its parents = %q, want %s on the stored base %s and then origin's %s", got, merge, stored,
+			origin)
+	}
+	w.checked()
+	if run := w.took(); run.State != store.NodeEnded || run.Outcome != outcomePassed {
+		t.Errorf("take main run = %+v, want ended passed", run)
+	}
+	if epic := epicOf(t, w.s); epic.Base != origin || epic.StoredBase != merge {
+		t.Errorf("epic base %q and stored base %q, want origin's %s and the merge %s", epic.Base, epic.StoredBase,
+			origin, merge)
+	}
+	decisions := epicOf(t, w.s).Decisions
+	want := "planner take main: main holds the new gate script"
+	if !slices.ContainsFunc(decisions, func(decision store.EpicDecision) bool { return decision.Text == want }) {
+		t.Errorf("decisions = %+v, want one with the text %q", decisions, want)
+	}
+}
+
 // TestTakeMainWaitsForARunningBatch: a request made while a batch's Done gate runs starts no run. Once the batch has
 // advanced the epic, the run starts and merges origin's commit into the stored base the batch left.
 func TestTakeMainWaitsForARunningBatch(t *testing.T) {

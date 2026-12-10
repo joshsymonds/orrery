@@ -32,6 +32,13 @@ service Epics {
   // plan run, and returns the stored epic.
   rpc KickEpic(KickEpicRequest) returns (KickEpicResponse);
 
+  // TakeMainEpic asks a stored epic that is still being built to take origin's default branch, and returns the stored
+  // epic. The request is recorded with its reason as a decision by the caller. The engine carries it out once no batch of
+  // the epic is being integrated: it merges origin's default branch into the epic's stored base, checks the merge as it
+  // checks a batch, and moves the epic's branch, stored base and base only when the checks pass. The owner and any
+  // conversation may call it. It is refused for an epic in release or in a final phase.
+  rpc TakeMainEpic(TakeMainEpicRequest) returns (TakeMainEpicResponse);
+
   // FollowEpics returns, per label, how many answered questions had a recommendation and how many took it.
   rpc FollowEpics(FollowEpicsRequest) returns (FollowEpicsResponse);
 
@@ -1599,6 +1606,21 @@ message KickEpicRequest {
 
 // KickEpicResponse carries the kicked epic.
 message KickEpicResponse {
+  // The stored epic.
+  StoredEpic epic = 1;
+}
+
+// TakeMainEpicRequest names the epic that takes origin's default branch, and why.
+message TakeMainEpicRequest {
+  // The epic's id.
+  string id = 1;
+
+  // Why the epic takes origin's default branch now, recorded on the epic's decision.
+  string reason = 2;
+}
+
+// TakeMainEpicResponse carries the epic the request was recorded on.
+message TakeMainEpicResponse {
   // The stored epic.
   StoredEpic epic = 1;
 }

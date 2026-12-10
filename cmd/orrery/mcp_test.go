@@ -300,6 +300,7 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"epic_retry",
 		"epic_steer",
 		"epic_stop",
+		"epic_take_main",
 		"evidence_attach",
 		"evidence_capture",
 		"evidence_get",
