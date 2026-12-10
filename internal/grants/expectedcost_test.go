@@ -34,11 +34,11 @@ type expectCall struct {
 func expectFromStore(s *store.Store, calls *[]expectCall) expectFunc {
 	return func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error) {
 		*calls = append(*calls, expectCall{project: project, kind: kind, argv: argv})
-		cost, runUsec, measured, err := s.ExpectedGateCost(ctx, project, string(kind), argv)
-		if err != nil || !measured {
+		size, err := s.CommandSize(ctx, project, "", "", argv)
+		if err != nil || !size.Measured {
 			return Expectation{}, err
 		}
-		return Expectation{PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, RunUsec: runUsec, Measured: true}, nil
+		return Expectation{PeakBytes: size.PeakBytes, CPUUsec: size.CPUUsec, RunUsec: size.RunUsec, Measured: true}, nil
 	}
 }
 
@@ -183,9 +183,9 @@ func TestExpectedCostMeasuredKilledRunsLeftOut(t *testing.T) {
 	}
 }
 
-// TestExpectedCostMeasuredArgvNeverRunUsesKind checks that a capture whose argv never ran is expected at the latest run
-// of captures, and not at the latest run of another kind.
-func TestExpectedCostMeasuredArgvNeverRunUsesKind(t *testing.T) {
+// TestExpectedCostMeasuredArgvNeverRunUnmeasured checks that a capture whose argv never ran queues unmeasured, though
+// captures and node checks of other argvs ran, so no run of another command sets its expectation.
+func TestExpectedCostMeasuredArgvNeverRunUnmeasured(t *testing.T) {
 	s := openStore(t)
 	capture := store.GateCost{CPUUsec: 7_000_000, PeakBytes: 70}
 	nodeCheck := store.GateCost{CPUUsec: 3_000_000, PeakBytes: 30}
@@ -196,8 +196,8 @@ func TestExpectedCostMeasuredArgvNeverRunUsesKind(t *testing.T) {
 	p := awakePool(t, "p", 1, "m1")
 
 	grant := expectGranted(t, b, expectRequest(p, KindCapture, []string{"make", "vet"}))
-	if want := (Expectation{CPUUsec: 7_000_000, PeakBytes: 70, Measured: true}); grant.Expected != want {
-		t.Fatalf("grant expected %+v, want %+v", grant.Expected, want)
+	if grant.Expected != (Expectation{}) {
+		t.Fatalf("grant expected %+v, want unmeasured: no run of make vet", grant.Expected)
 	}
 }
 

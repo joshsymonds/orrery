@@ -1928,33 +1928,6 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 	return items, nil
 }
 
-const expectedGateCost = `-- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes, run_usec FROM process_runs
-WHERE repository = ?1 AND killed = 0 AND cpu_usec IS NOT NULL AND kind IN ('capture', 'node check', 'step gate')
-    AND (argv = ?2 OR kind = ?3)
-ORDER BY argv = ?2 DESC, ended DESC, id DESC
-LIMIT 1
-`
-
-type ExpectedGateCostParams struct {
-	Repository string
-	Argv       string
-	Kind       string
-}
-
-type ExpectedGateCostRow struct {
-	CpuUsec   sql.NullInt64
-	PeakBytes sql.NullInt64
-	RunUsec   int64
-}
-
-func (q *Queries) ExpectedGateCost(ctx context.Context, arg ExpectedGateCostParams) (ExpectedGateCostRow, error) {
-	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Repository, arg.Argv, arg.Kind)
-	var i ExpectedGateCostRow
-	err := row.Scan(&i.CpuUsec, &i.PeakBytes, &i.RunUsec)
-	return i, err
-}
-
 const failIntegrateRound = `-- name: FailIntegrateRound :execrows
 UPDATE integrate_rounds SET outcome = 'failed', failure = ?1, signature = ?2
 WHERE epic = ?3 AND path = ?4 AND attempt = ?5
@@ -8226,6 +8199,24 @@ func (q *Queries) LastTurnEnds(ctx context.Context) ([]LastTurnEndsRow, error) {
 	return items, nil
 }
 
+const latestCommandMachine = `-- name: LatestCommandMachine :one
+SELECT machine FROM process_runs WHERE repository = ?1 AND argv = ?2
+ORDER BY ended DESC, id DESC
+LIMIT 1
+`
+
+type LatestCommandMachineParams struct {
+	Repository string
+	Argv       string
+}
+
+func (q *Queries) LatestCommandMachine(ctx context.Context, arg LatestCommandMachineParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestCommandMachine, arg.Repository, arg.Argv)
+	var machine string
+	err := row.Scan(&machine)
+	return machine, err
+}
+
 const latestEpicPass = `-- name: LatestEpicPass :one
 SELECT CAST(MAX(
     COALESCE((SELECT MAX(runs.ended) FROM epic_node_runs AS runs
@@ -8264,6 +8255,32 @@ func (q *Queries) LatestEpicStall(ctx context.Context, epic string) (EpicStall, 
 		&i.Halted,
 	)
 	return i, err
+}
+
+const latestTaskCommandMachine = `-- name: LatestTaskCommandMachine :one
+SELECT machine FROM process_runs
+WHERE repository = ?1 AND argv = ?2 AND epic = ?3 AND task = ?4
+ORDER BY ended DESC, id DESC
+LIMIT 1
+`
+
+type LatestTaskCommandMachineParams struct {
+	Repository string
+	Argv       string
+	Epic       string
+	Task       string
+}
+
+func (q *Queries) LatestTaskCommandMachine(ctx context.Context, arg LatestTaskCommandMachineParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestTaskCommandMachine,
+		arg.Repository,
+		arg.Argv,
+		arg.Epic,
+		arg.Task,
+	)
+	var machine string
+	err := row.Scan(&machine)
+	return machine, err
 }
 
 const linkPlannerActionPark = `-- name: LinkPlannerActionPark :exec
@@ -18985,6 +19002,52 @@ func (q *Queries) MaxTurnActionPark(ctx context.Context, arg MaxTurnActionParkPa
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const measuredCommandSize = `-- name: MeasuredCommandSize :one
+SELECT cpu_usec, peak_bytes, run_usec, work_usec, machine, host FROM process_runs
+WHERE repository = ?1 AND argv = ?2 AND killed = 0
+    AND kind IN ('capture', 'node check', 'step gate') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
+    AND (CAST(?3 AS TEXT) = '' OR (epic = CAST(?4 AS TEXT) AND task = CAST(?3 AS TEXT)))
+    AND (machine = '' OR work_usec IS NOT NULL
+        OR CASE WHEN instr(machine, '/') = 0 THEN machine ELSE substr(machine, 1, instr(machine, '/') - 1) END = host)
+ORDER BY ended DESC, id DESC
+LIMIT 1
+`
+
+type MeasuredCommandSizeParams struct {
+	Repository string
+	Argv       string
+	Task       string
+	Epic       string
+}
+
+type MeasuredCommandSizeRow struct {
+	CpuUsec   sql.NullInt64
+	PeakBytes sql.NullInt64
+	RunUsec   int64
+	WorkUsec  sql.NullInt64
+	Machine   string
+	Host      string
+}
+
+func (q *Queries) MeasuredCommandSize(ctx context.Context, arg MeasuredCommandSizeParams) (MeasuredCommandSizeRow, error) {
+	row := q.db.QueryRowContext(ctx, measuredCommandSize,
+		arg.Repository,
+		arg.Argv,
+		arg.Task,
+		arg.Epic,
+	)
+	var i MeasuredCommandSizeRow
+	err := row.Scan(
+		&i.CpuUsec,
+		&i.PeakBytes,
+		&i.RunUsec,
+		&i.WorkUsec,
+		&i.Machine,
+		&i.Host,
+	)
+	return i, err
 }
 
 const measuredDurations = `-- name: MeasuredDurations :many
