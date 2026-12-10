@@ -83,6 +83,7 @@ func deskHelloHost(t *testing.T, socket string) string {
 // name, and checks that each place orreryd names the controller's host names the one name: controllerHost, the
 // Placement, the desk stream's hello, the step row and the engine row the start names, and the grants broker's host.
 func TestControllerOneNameEverywhere(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "name = \""+hostMigrationFileName+"\"\n")
 	name, err := controllerHost(options{host: hostMigrationName}, getenv)
 	if err != nil {
@@ -171,6 +172,7 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 // TestControllerOneNameDefault shows that with no name in the hosts file, or no hosts file, the controller's one name is
 // the machine's host name, and the Placement places the controller by it.
 func TestControllerOneNameDefault(t *testing.T) {
+	t.Parallel()
 	t.Run("no hosts file", func(t *testing.T) {
 		getenv, _ := hostMigrationEnv(t, "")
 		assertOneNameIsHost(t, options{host: hostMigrationName}, getenv)
@@ -207,6 +209,7 @@ func assertOneNameIsHost(t *testing.T, opts options, getenv func(string) string)
 // stored before the controller had one name: a row that names the machine's host name is renamed to the one name at
 // start and read as the controller's, a row that reads no host is named the one name, and a row of another host stays.
 func TestControllerOneNameOldRows(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "name = \""+hostMigrationFileName+"\"\n")
 	path, err := store.Path(getenv)
 	if err != nil {

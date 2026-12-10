@@ -825,6 +825,7 @@ func relayAcquire(ctx context.Context, addr string, pool pools.Pool, pid int, gr
 // grant asked through the relay as host b is stored with host b, and is kept across a restart while b reports its client
 // alive, and freed once the client ends.
 func TestRemoteGrants(t *testing.T) {
+	t.Parallel()
 	t.Run("pool in b's own pools.toml naming b is admitted", func(t *testing.T) {
 		rig := newRemoteGrantRig(t)
 		xdg := filepath.Join(rig.root, "xdg")
