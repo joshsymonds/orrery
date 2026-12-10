@@ -13,6 +13,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 ## Research
 
 - design_research asks one question about a repository at a revision, for a design. A read-only scout answers it. Use it for questions about code.
+- A revision you name is read as you name it. With no revision, the scout reads the commit checked out where the design's working conversation works, when that is a checkout of the repository, and otherwise HEAD of the repository's checkout on the design's host. Either way it reads a temporary worktree at that commit, so your later edits and branch switches do not change what it reads. The step's revision names the commit it read, and its report says where that commit came from and how far it is behind origin's default branch. Weigh a report by how current its commit is.
 - design_reproduce runs a command in a repository at a revision, for a design, through a read-only test runner step. Use it to show what a command does at a commit.
 - design_stage reads a design's stage: each research and reproduction step with its status and, once it returns, its report. It also holds the questions, the ledger and each steelman pass's verdict. Read the reports there.
 

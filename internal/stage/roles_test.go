@@ -37,13 +37,14 @@ func TestStageRolesScoutStartsUnderItsRoleAgent(t *testing.T) {
 	t.Parallel()
 	getenv := stageRoleHome(t, `scout = "scout-agent"`+"\n"+`steelman = "steelman-agent"`+"\n")
 	const question = "Does Foo call Bar?"
-	start, err := ScoutStart(getenv, "/repo", "abc1234", question)
+	const checkout = "Your working directory is a temporary worktree at revision abc1234."
+	start, err := ScoutStart(getenv, "/repo", "abc1234", checkout, question)
 	if err != nil {
 		t.Fatalf("ScoutStart: %v", err)
 	}
 	want := enginehost.StepStart{
 		Agent:     "scout-agent",
-		Prompt:    scoutContract + question,
+		Prompt:    scoutContract + "\n## Checkout\n\n" + checkout + "\n\n## Question\n\n" + question,
 		Schema:    scoutSchema,
 		Workspace: "/repo",
 		Revision:  "abc1234",
@@ -86,7 +87,7 @@ func TestStageRolesSteelmanStartsUnderItsRoleAgent(t *testing.T) {
 
 func TestStageRolesRefusesRoleWithoutItsKey(t *testing.T) {
 	t.Parallel()
-	_, err := ScoutStart(stageRoleHome(t, `steelman = "steelman-agent"`+"\n"), "/repo", "abc1234", "q")
+	_, err := ScoutStart(stageRoleHome(t, `steelman = "steelman-agent"`+"\n"), "/repo", "abc1234", "checkout", "q")
 	if err == nil || !strings.Contains(err.Error(), "scout role") {
 		t.Fatalf("ScoutStart without a scout key: error %v, want a scout role error", err)
 	}
@@ -166,7 +167,7 @@ func TestStageRolesSchemasRequireTheirFields(t *testing.T) {
 	}
 	required := slices.Clone(scout.Required)
 	slices.Sort(required)
-	if want := []string{"answer", "evidence", "not_inspected", "status"}; !slices.Equal(required, want) {
+	if want := []string{"answer", "checkout", "evidence", "not_inspected", "status"}; !slices.Equal(required, want) {
 		t.Fatalf("scout schema requires %v, want %v", required, want)
 	}
 	if got := scout.Properties["status"].Enum; !slices.Equal(got, []string{"done", "blocked"}) {

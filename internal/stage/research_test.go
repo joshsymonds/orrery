@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,8 +136,11 @@ func TestStageResearchStartsScoutForDesign(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Research: %v", err)
 	}
+	checkout := "Your working directory is a temporary worktree at revision abc1234 of /repo on the controller, the " +
+		"revision the research named. How far it is behind origin's default branch cannot be read: no hosts to " +
+		`resolve host "".`
 	wantStart := enginehost.StepStart{
-		Agent: "scout-agent", Prompt: scoutContract + question, Schema: scoutSchema, Workspace: "/repo",
+		Agent: "scout-agent", Prompt: scoutPrompt(checkout, question), Schema: scoutSchema, Workspace: "/repo",
 		Revision: "abc1234", ReadOnly: true, DoneValue: "done", Caller: store.EpicCaller{Session: "session-one"},
 		Role: "scout",
 	}
@@ -237,20 +241,24 @@ func TestStageResearchRefusesUnknownDesign(t *testing.T) {
 	}
 }
 
+// TestStageResearchAcceptsContractOfOneAsDesign checks that a research step on a contract in no design is stored on
+// the contract, and that its empty revision reads the checkout of the conversation that proposed the contract.
 func TestStageResearchAcceptsContractOfOneAsDesign(t *testing.T) {
 	t.Parallel()
-	fx := newStageResearchFixture(t)
+	fx := newResearchAtFixture(t)
 	ctx := t.Context()
 	const contract = "contract-one"
 	if err := fx.store.ProposeContract(ctx, contract, store.ContractVersion{
-		Version: 1, Repository: "/repo", Title: "Contract one", Care: "serious",
-		Body: `{"id":"contract-one"}`, Words: "words", Writer: "conversation-one", At: stageResearchNow().Unix(),
+		Version: 1, Repository: fx.repos.repo, Title: "Contract one", Care: "serious",
+		Body: `{"id":"contract-one"}`, Words: "words", Writer: "proposer-one", At: stageResearchNow().Unix(),
 	}); err != nil {
 		t.Fatalf("ProposeContract: %v", err)
 	}
+	worktree := fx.repos.worktree(t, "proposer-work")
+	fx.addSession(t, "proposer-one", worktree)
 
 	if _, err := fx.service.Research(ctx, connect.NewRequest(&v1.ResearchRequest{
-		Design: contract, Repository: "/repo", Question: "Does Foo call Bar?",
+		Design: contract, Repository: fx.repos.repo, Question: "Does Foo call Bar?",
 	})); err != nil {
 		t.Fatalf("Research on a contract of one: %v", err)
 	}
@@ -261,6 +269,10 @@ func TestStageResearchAcceptsContractOfOneAsDesign(t *testing.T) {
 	if len(rows) != 1 || rows[0].Design != contract || rows[0].Kind != store.StepResearch {
 		t.Fatalf("design steps of the contract = %+v, want one research step of it", rows)
 	}
+	if want := gitOn(t, worktree, "rev-parse", "HEAD"); rows[0].Revision != want {
+		t.Fatalf("revision of the step = %q, want %q, HEAD of the proposing conversation's checkout",
+			rows[0].Revision, want)
+	}
 }
 
 func TestStageResearchStartFailureStoresNoRow(t *testing.T) {
@@ -270,10 +282,13 @@ func TestStageResearchStartFailureStoresNoRow(t *testing.T) {
 	fx.starter.err = errors.New("step caller resolves to no orrery session")
 
 	_, err := fx.service.Research(ctx, connect.NewRequest(&v1.ResearchRequest{
-		Design: stageDesign, Repository: "/repo", Question: "Does Foo call Bar?",
+		Design: stageDesign, Repository: "/repo", Revision: "abc1234", Question: "Does Foo call Bar?",
 	}))
 	if code := connect.CodeOf(err); code != connect.CodeFailedPrecondition {
 		t.Fatalf("Research code = %v, want %v (err %v)", code, connect.CodeFailedPrecondition, err)
+	}
+	if !strings.Contains(err.Error(), fx.starter.err.Error()) {
+		t.Fatalf("Research error %q does not carry the start's refusal %q", err, fx.starter.err)
 	}
 	_, err = fx.service.Reproduce(ctx, connect.NewRequest(&v1.ReproduceRequest{
 		Design: stageDesign, Repository: "/repo", Revision: "abc1234", Command: "go test ./...",

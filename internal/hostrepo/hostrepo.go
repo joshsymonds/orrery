@@ -94,13 +94,12 @@ func ensure(ctx context.Context, host hostexec.Host, roots RootLister, req Reque
 // findCheckout returns the first candidate checkout whose origin matches req.Origin, or "" when none does. A candidate
 // that git refuses, because it is not a checkout the agent admits, is skipped.
 func findCheckout(ctx context.Context, host hostexec.Host, rootDirs []string, req Request) string {
-	want := normalizeOrigin(req.Origin)
 	for _, dir := range candidates(ctx, host, rootDirs, req.Preferred) {
 		origin, err := OriginURL(ctx, host, dir)
 		if err != nil {
 			continue
 		}
-		if normalizeOrigin(origin) == want {
+		if SameOrigin(origin, req.Origin) {
 			return dir
 		}
 	}
@@ -147,6 +146,12 @@ func subdirs(ctx context.Context, host hostexec.Host, dir string) []string {
 // origin compare equal.
 func normalizeOrigin(url string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(url, "/"), ".git")
+}
+
+// SameOrigin reports whether a and b name one origin: whether they are equal once each has a trailing "/" and then a
+// trailing ".git" trimmed (normalizeOrigin), as Ensure compares a checkout's origin with the one it looks for.
+func SameOrigin(a, b string) bool {
+	return normalizeOrigin(a) == normalizeOrigin(b)
 }
 
 // fetchOrigin fetches origin into the checkout at checkout. It moves no ref of the checkout's branches, index or

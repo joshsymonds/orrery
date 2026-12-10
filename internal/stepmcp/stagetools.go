@@ -27,7 +27,7 @@ type designGuideArgs struct{}
 type designResearchArgs struct {
 	Design     string `json:"design"             jsonschema:"the id of the design or contract the step researches for"`
 	Repository string `json:"repository"         jsonschema:"the absolute path of the git repository the scout reads"`
-	Revision   string `json:"revision,omitempty" jsonschema:"the committed revision the scout reads at, empty for HEAD"`
+	Revision   string `json:"revision,omitempty" jsonschema:"the committed revision the scout reads at, used as given; empty reads the commit checked out where the design's working conversation works, when that is a checkout of repository, and otherwise HEAD of repository's checkout on the design's host"`
 	Question   string `json:"question"           jsonschema:"the question the scout answers"`
 }
 
@@ -161,7 +161,10 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 		{
 			Name: "design_research",
 			Description: "Start a read-only scout step that answers question about repository at revision, for design, " +
-				"and store the step on the design. Returns the step; its report is in design_stage once the step returns.",
+				"and store the step on the design. The scout reads in a temporary worktree at that commit, so later " +
+				"edits and branch switches in the checkout it came from do not change what it reads. Returns the step, " +
+				"whose revision is the commit read; its report is in design_stage once the step returns, and says how " +
+				"far that commit is behind origin's default branch.",
 			InputSchema: research,
 			Handler:     designResearchHandler(stage),
 		},
