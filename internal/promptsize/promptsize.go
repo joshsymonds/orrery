@@ -8,9 +8,11 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
-// maxName is the longest a section name is kept; a longer name is cut to it.
+// maxName is the longest a section name is kept, in bytes. A longer name is cut to it at a character boundary, so a
+// rune that straddles byte maxName is dropped whole and every kept name is valid UTF-8.
 const maxName = 80
 
 // Section is one named part of a prompt and the bytes it takes. A heading's bytes include the labeled lists under it,
@@ -158,10 +160,17 @@ func isLabel(text string, ln line) bool {
 	return strings.HasSuffix(text[ln.start:ln.end], ":")
 }
 
-// normalName cuts a section name to maxName bytes and folds every run of digits in it to `#`.
+// normalName makes a section name valid UTF-8 and at most maxName bytes, and folds every run of digits in it to `#`.
+// Each run of invalid UTF-8 in the name becomes U+FFFD before the cut. The cut is at the last rune boundary at or
+// before maxName, so a rune that straddles byte maxName is dropped whole.
 func normalName(name string) string {
+	name = strings.ToValidUTF8(name, "�")
 	if len(name) > maxName {
-		name = name[:maxName]
+		cut := maxName
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut]
 	}
 	var out strings.Builder
 	inDigits := false

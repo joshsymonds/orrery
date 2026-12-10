@@ -3,6 +3,7 @@ package promptsize
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // sectionsOf reads a Size's sections as a map and checks that no name is listed twice.
@@ -153,5 +154,34 @@ func TestPromptSizeCutsNamesTo80Bytes(t *testing.T) {
 	checkSections(t, s, map[string]int64{want: int64(len("## ") + len(long) + len("\nbody\n"))})
 	if s.Heading() != want {
 		t.Errorf("Heading() = %d bytes, want the 80-byte cut name", len(s.Heading()))
+	}
+}
+
+// TestPromptSizeCutNamesStayValidUTF8: a name is cut at a character boundary, so a rune that straddles byte 80 is
+// dropped whole, and invalid UTF-8 becomes U+FFFD before the cut, so the name and its Heading stay valid and at most
+// 80 bytes.
+func TestPromptSizeCutNamesStayValidUTF8(t *testing.T) {
+	t.Parallel()
+	// The name is 79 ASCII bytes and then é, whose two bytes are 79 and 80: byte 80 is the cut and is inside é.
+	straddle := "## a" + strings.Repeat("x", 78) + "é tail\nbody\n"
+	s := Measure(straddle)
+	want := "a" + strings.Repeat("x", 78)
+	checkSections(t, s, map[string]int64{want: int64(len(straddle))})
+	if s.Heading() != want {
+		t.Errorf("Heading() = %q, want the 79-byte prefix before é", s.Heading())
+	}
+
+	// Each invalid byte is its own run, so each becomes one U+FFFD: "x\uFFFD" is 4 bytes and 20 of them fill 80 bytes
+	// exactly. Cutting the raw bytes first would keep 40 of them, which is more than 80 bytes once replaced.
+	invalid := "## " + strings.Repeat("x\xff", 60) + "\nbody\n"
+	s = Measure(invalid)
+	want = strings.Repeat("x\uFFFD", 20)
+	for _, sec := range s.Sections {
+		if !utf8.ValidString(sec.Name) || len(sec.Name) > 80 {
+			t.Errorf("section name %q is not valid UTF-8 of at most 80 bytes", sec.Name)
+		}
+	}
+	if s.Heading() != want {
+		t.Errorf("Heading() = %q, want %q", s.Heading(), want)
 	}
 }
