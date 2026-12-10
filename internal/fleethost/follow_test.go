@@ -51,7 +51,7 @@ func followFleet(t *testing.T) *fleettest.Fleet {
 	}
 	claude := filepath.Join(t.TempDir(), "claude")
 	exectest.WriteFile(t, claude, []byte(followChildScript), 0o700)
-	return fleettest.StartWith(t, fleettest.Options{
+	return startRecorded(t, fleettest.Options{
 		Shell:   sh,
 		Claude:  claude,
 		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},

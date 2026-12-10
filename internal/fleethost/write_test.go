@@ -57,7 +57,7 @@ func stdinFleet(t *testing.T, script string) (*fleettest.Fleet, string) {
 	claude := filepath.Join(t.TempDir(), "claude")
 	exectest.WriteFile(t, claude, []byte(script), 0o700)
 	stdin := filepath.Join(t.TempDir(), "stdin")
-	fleet := fleettest.StartWith(t, fleettest.Options{
+	fleet := startRecorded(t, fleettest.Options{
 		Shell:   sh,
 		Claude:  claude,
 		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), stdinEnv + "=" + stdin},
