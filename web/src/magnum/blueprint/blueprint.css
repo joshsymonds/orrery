@@ -482,3 +482,31 @@
 .bp-region[data-arrive="sheen"], .bp-line[data-arrive="sheen"] {
   background-image: linear-gradient(90deg, transparent calc(var(--arrive-at) - 14%), rgba(255, 255, 255, 0.55) var(--arrive-at), transparent calc(var(--arrive-at) + 14%));
 }
+
+/* ---- the blueprint language: each entry's name and text, with a swatch the region and pin code draws in a sheet's own looks; a
+   mark neither draws is a chip in the token inks */
+.blang { font: 400 12px/16px var(--o-font-inter); color: var(--o-ink-2); }
+.blang-section { margin-top: 14px; }
+.blang-heading { margin: 0 0 6px; font: 700 10.5px/14px var(--o-font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--o-ink-3); }
+.blang-entries { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 0; }
+.blang-entry { display: grid; grid-template-columns: 180px 1fr; gap: 8px; align-items: start; margin: 0; }
+.blang-term { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 12.5px/16px var(--o-font-inter); color: var(--o-ink-1); }
+.blang-text { margin: 0; font: 400 12px/16px var(--o-font-inter); color: var(--o-ink-2); }
+.blang-swatch { position: relative; flex: none; width: 44px; height: 24px; }
+.blang-swatch-pin { width: 34px; height: 34px; }
+.blang-swatch-tab .bp-tabs { position: static; }
+.blang-swatch .bp-title, .blang-swatch .bp-unplaced { display: none; }
+.blang-chip { display: block; width: 100%; height: 100%; box-sizing: border-box; }
+.blang-chip-arrow { height: 0; margin-top: 12px; border-top: 1.5px solid var(--o-blueprint-goal); }
+.blang-chip-here {
+  width: 0; height: 0; margin: 6px auto 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid #fff;
+}
+.blang-chip-bub {
+  border: 1px solid var(--o-blueprint-edge); border-radius: 8px; background: color-mix(in srgb, var(--o-blueprint-goal) 8%, var(--o-blueprint-ground));
+}
+.blang-chip-ldrawn { height: 6px; margin-top: 9px; border-top: 1px solid var(--o-blueprint-today); border-bottom: 1px solid var(--o-blueprint-today); }
+.blang-chip-group {
+  height: 16px; border-top: 3px double var(--o-blueprint-today); border-radius: 0 0 3px 3px;
+  background: color-mix(in srgb, var(--o-blueprint-goal) 8%, transparent);
+}
+.blang-example .sheet { margin-top: 8px; }
