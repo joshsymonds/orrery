@@ -4,11 +4,7 @@
 # back, and a gate declared always on every run (see Batch integration in docs/contract.md); an epic whose Done gates
 # are the full `just check` and `just android-test` runs them when its choice says so.
 #
-#   scripts/check-changed.sh [--weight] [BASE]
-#
-# With --weight it runs nothing and prints one word, the weight of the run it would make: full when its Go selection
-# would be every package (a change to go.mod, go.sum, internal/store SQL, sqlc.yaml or proto/), light otherwise or when
-# nothing changed. scripts/gate-remote.sh asks it on the box, so such a run takes a full-check slot.
+#   scripts/check-changed.sh [BASE]
 #
 # check-changed diffs from its argument, else ORRERY_GATE_BASE (which orreryd sets to a step's start commit for a step's
 # gate), else the merge base with origin/main. An empty argument counts as none. An ORRERY_GATE_BASE that is not an
@@ -23,8 +19,12 @@
 #     own code or its tests'. A changed file's package is the nearest directory, its own or one above it, that holds a
 #     .go file, so a file a package embeds or its tests read, such as a role text or a testdata fixture, selects the
 #     package it sits under. A selected cmd/orrery or cmd/orreryd also selects the tests that build and run those
-#     binaries, internal/integration and, for cmd/orrery, internal/tmuxconf. Lint and `go test -race` run on those. A
-#     change to go.mod, go.sum, internal/store SQL, sqlc.yaml or proto/ selects every package. Each tested package's
+#     binaries, internal/integration and, for cmd/orrery, internal/tmuxconf. A selected cmd/orrery also selects every
+#     package whose test variant depends on internal/holdertest, since holdertest.Main builds cmd/orrery for its tests;
+#     that dependency is read from the same go list output, so a new test that uses holdertest is picked up without an
+#     edit. Lint and `go test -race` run on those. A change to go.mod, go.sum, internal/store SQL, sqlc.yaml or proto/,
+#     or to the toolchain (flake.nix, flake.lock, devenv.nix, devenv-base.nix, devenv.yaml, devenv.lock, .golangci.yml,
+#     justfile or scripts/in-devenv), selects every package. Each tested package's
 #     CPU seconds are checked against its baseline (scripts/test-budget.sh), advisorily, and those budget lines are
 #     printed again, before the OK line, as the run's last output: a gate keeps only the tail of its output, and the
 #     checks after the Go tests can print more than it keeps.
@@ -48,16 +48,6 @@
 #   - pin-check always (it is fast).
 set -euo pipefail
 
-weight=no
-if [ "${1:-}" = --weight ]; then
-    weight=yes
-    shift
-fi
-# say prints a line of the run's report, which a --weight run keeps to its one word.
-say() {
-    [ "$weight" = yes ] || echo "$@"
-}
-
 start=$(date +%s)
 if [ -n "${1:-}" ]; then
     base=$1
@@ -73,16 +63,15 @@ else
     base=$(git merge-base HEAD origin/main)
     base_from="merge base"
 fi
-say "check-changed: base $(git rev-parse --short "$base") from $base_from"
+echo "check-changed: base $(git rev-parse --short "$base") from $base_from"
 changed=$( { git diff --name-only "$base" -- . ; git ls-files --others --exclude-standard; } | sort -u )
 
 if [ -z "$changed" ]; then
-    say "check-changed: nothing changed since $base"
-    [ "$weight" = no ] || echo light
+    echo "check-changed: nothing changed since $base"
     exit 0
 fi
 
-say "check-changed: $(printf '%s\n' "$changed" | wc -l) changed files"
+echo "check-changed: $(printf '%s\n' "$changed" | wc -l) changed files"
 
 has() { printf '%s\n' "$changed" | grep -qE "$1"; }
 
@@ -94,13 +83,12 @@ budget_lines() {
     fi
 }
 
+# The toolchain (the Nix and devenv files, the lint config, justfile and scripts/in-devenv) decides what every package is
+# built and linted with, so a change to it selects every package as a change to go.mod does.
 all_go=no
-if has '^(go\.mod|go\.sum|sqlc\.yaml|proto/)' || has '^internal/store/.*\.sql$'; then
+if has '^(go\.mod|go\.sum|sqlc\.yaml|proto/)' || has '^internal/store/.*\.sql$' \
+    || has '^(flake\.nix|flake\.lock|devenv\.nix|devenv-base\.nix|devenv\.yaml|devenv\.lock|\.golangci\.yml|justfile|scripts/in-devenv)$'; then
     all_go=yes
-fi
-if [ "$weight" = yes ]; then
-    if [ "$all_go" = yes ]; then echo full; else echo light; fi
-    exit 0
 fi
 
 just pin-check
@@ -108,6 +96,7 @@ just pin-check
 module=$(go list -m)
 
 pkgs=""
+listing=""
 if [ "$all_go" = yes ]; then
     pkgs="./..."
 else
@@ -128,7 +117,8 @@ else
         # Every package whose own path or dependency list holds a seed, its tests' dependencies included. go list -test
         # lists each package's test variants as well, "<path> [<path>.test]", "<path>_test [<path>.test]" and
         # "<path>.test", whose dependencies are the tests'; each is read as the package it tests.
-        pkgs=$(go list -test -f '{{.ImportPath}}|{{join .Deps " "}}' ./... | awk -F'|' -v seeds="$seeds" '
+        listing=$(go list -test -f '{{.ImportPath}}|{{join .Deps " "}}' ./...)
+        pkgs=$(printf '%s\n' "$listing" | awk -F'|' -v seeds="$seeds" '
             BEGIN { n = split(seeds, s, " "); for (i = 1; i <= n; i++) want[s[i]] = 1 }
             {
                 name = $1; sub(/ \[.*$/, "", name); sub(/\.test$/, "", name); sub(/_test$/, "", name)
@@ -137,6 +127,20 @@ else
             }')
         pkgs=$(printf '%s\n' "$pkgs" | sed "s#^$module#.#" | sort -u | tr '\n' ' ')
     fi
+    # The tests that run cmd/orrery through internal/holdertest.Main, which go installs it, read the binary's sources,
+    # which no import names, so a selected cmd/orrery selects every package whose test variant depends on holdertest.
+    # A test variant is "<path> [<path>.test]", "<path>_test [<path>.test]" or "<path>.test" in the listing. holdertest
+    # itself is the package under test, not a user of the binary, so it is left out.
+    case " $pkgs " in *" ./cmd/orrery "*)
+        holders=$(printf '%s\n' "$listing" | awk -F'|' -v holder="$module/internal/holdertest" '
+            $1 ~ / \[|\.test$/ {
+                name = $1; sub(/ \[.*$/, "", name); sub(/\.test$/, "", name); sub(/_test$/, "", name)
+                if (name == holder) next
+                m = split($2, deps, " "); for (i = 1; i <= m; i++) if (deps[i] == holder) { print name; next }
+            }')
+        pkgs="$pkgs $(printf '%s\n' "$holders" | sed "s#^$module#.#" | tr '\n' ' ')"
+        ;;
+    esac
     # The tests that build cmd/orrery and cmd/orreryd and run them read every package the binaries are built from, which
     # no import names, so a selected binary selects them.
     case " $pkgs " in *" ./cmd/orrery "* | *" ./cmd/orreryd "*) pkgs="$pkgs ./internal/integration " ;; esac

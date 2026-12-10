@@ -306,7 +306,7 @@ func TestStepLoopSchemaFailureThenGoodReturnIsDone(t *testing.T) {
 // the fifth too, and the passing return ends the step done.
 func TestStepLoopChangingFailuresAreSentBackPastFourRounds(t *testing.T) {
 	t.Parallel()
-	check := func(value json.RawMessage) []string {
+	check := func(_ context.Context, value json.RawMessage) []string {
 		var ret struct {
 			Note string `json:"note"`
 		}

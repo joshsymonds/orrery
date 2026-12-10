@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -26,7 +27,7 @@ type returnCheckRecorder struct {
 	values []string
 }
 
-func (c *returnCheckRecorder) check(value json.RawMessage) []string {
+func (c *returnCheckRecorder) check(_ context.Context, value json.RawMessage) []string {
 	c.values = append(c.values, string(value))
 	if strings.Contains(string(value), `"note":"`+returnCheckRefused+`"`) {
 		return []string{returnCheckNoFile, returnCheckNoRequirement}
@@ -105,7 +106,7 @@ func TestStepLoopReturnCheckRepeatedRefusalEndsChecksFailed(t *testing.T) {
 // before it, so each is sent back, and the sixth return ends the step done.
 func TestStepLoopReturnCheckChangingRefusalsAreSentBackUntilOnePasses(t *testing.T) {
 	t.Parallel()
-	check := func(value json.RawMessage) []string {
+	check := func(_ context.Context, value json.RawMessage) []string {
 		var ret struct {
 			Note string `json:"note"`
 		}
@@ -167,7 +168,7 @@ func TestStepsStartHandsItsRunTheReturnCheck(t *testing.T) {
 	t.Parallel()
 	f := newStepStartFixture(t)
 	start := stepStartWriting(stepWorktreeTestAddLinked(t, stepGitTestRepo(t)))
-	start.ReturnCheck = func(json.RawMessage) []string { return []string{"from start"} }
+	start.ReturnCheck = func(context.Context, json.RawMessage) []string { return []string{"from start"} }
 
 	if _, err := f.steps.Start(t.Context(), start); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -180,7 +181,7 @@ func TestStepsStartHandsItsRunTheReturnCheck(t *testing.T) {
 	if run.returnCheck == nil {
 		t.Fatal("step run return check is nil, want the start's return check")
 	}
-	if got := run.returnCheck(nil); !reflect.DeepEqual(got, []string{"from start"}) {
+	if got := run.returnCheck(t.Context(), nil); !reflect.DeepEqual(got, []string{"from start"}) {
 		t.Errorf("step run return check gives %q, want the start's", got)
 	}
 }

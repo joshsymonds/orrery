@@ -58,25 +58,25 @@ func TestGrantClientHostRoundTrip(t *testing.T) {
 	}
 }
 
-// TestGrantClientHostOldRow writes a grant at migration 00213, before the client host column, and migrates it up
-// through 00214_grant_client_host.sql. The grant reads back unplaced, with the empty ClientHost. Down then restores the
-// table as it was at 00213.
+// TestGrantClientHostOldRow writes a grant at migration 00214, before the client host column, and migrates it up
+// through 00216_grant_client_host.sql. The grant reads back unplaced, with the empty ClientHost. Down then restores the
+// table as it was at 00214.
 func TestGrantClientHostOldRow(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, provider := storeAtVersion(t, 213)
+	s, provider := storeAtVersion(t, 214)
 	if _, err := s.db.ExecContext(
 		ctx,
 		`INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host)
 		VALUES ('g-before', '/proj/before', 4242, 987654, '{"build":["a"]}', '["make"]', 1700000000, '', '')`,
 	); err != nil {
-		t.Fatalf("seed grant row at 00213: %v", err)
+		t.Fatalf("seed grant row at 00214: %v", err)
 	}
 	rowBefore := rowsOf(t, s.db.DB, "grants")
 	schemaBefore := schemaLines(t, s.db.DB)
 
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00214: %v", err)
+		t.Fatalf("Up of 00216: %v", err)
 	}
 	got := grantsByID(t, s)
 	row, ok := got["g-before"]
@@ -91,13 +91,13 @@ func TestGrantClientHostOldRow(t *testing.T) {
 	}
 
 	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("Down of 00214: %v", err)
+		t.Fatalf("Down of 00216: %v", err)
 	}
 	if got := rowsOf(t, s.db.DB, "grants"); !reflect.DeepEqual(got, rowBefore) {
 		t.Errorf("grants after Up and Down = %v, want %v", got, rowBefore)
 	}
 	if got := schemaLines(t, s.db.DB); !reflect.DeepEqual(got, schemaBefore) {
-		t.Errorf("schema after Up and Down differs from version 213:\n%s", lineDiff(got, schemaBefore))
+		t.Errorf("schema after Up and Down differs from version 214:\n%s", lineDiff(got, schemaBefore))
 	}
 }
 

@@ -126,7 +126,7 @@ func attentionOf(
 	}
 	entry := EpicAttention{
 		Epic: head.ID, Title: head.Title, Phase: head.Phase,
-		Parked: questionPark(head.Parked, head.ParkClass), Paused: head.Paused != 0,
+		Parked: ownerPark(head.Parked, head.ParkClass), Paused: head.Paused != 0,
 		FailedStep: failedReleaseStep(releases), Open: questions, Tells: untold, Heard: heard, Resumes: resumes,
 		Stuck: mapInOrder(stuck, dueResumeOf),
 	}

@@ -24,7 +24,7 @@ import (
 // never left unwatched.
 const exitWatchRetry = 5 * time.Second
 
-// remotePoll is how long a watch of a process or holder on another host waits between its asks of that host.
+// remotePoll is how long the watch of a grant on another host waits before each of its asks of that host.
 const remotePoll = 10 * time.Second
 
 // remoteClientWatch watches the client process with pid that started at start on processes, the processes of another

@@ -674,7 +674,7 @@ ORDER BY epics.id;
 
 -- name: ListEpicListings :many
 SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.phase_at, epics.created, epics.changed,
-    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.release_tag,
+    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.park_class, epics.release_tag,
     CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision, epic_seen.at AS seen_at,
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
@@ -2943,8 +2943,8 @@ ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
 -- name: InsertProcessRun :one
 INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
     revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
-    machine_instance, machine_load_start, machine_load_end, output)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: GetProcessRun :one
@@ -2973,11 +2973,25 @@ SELECT * FROM process_runs WHERE output = sqlc.arg(output)
 ORDER BY COALESCE(ended, started) DESC, id DESC
 LIMIT 1;
 
--- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes, run_usec FROM process_runs
-WHERE repository = ?1 AND killed = 0 AND cpu_usec IS NOT NULL AND kind IN ('capture', 'node check', 'step gate')
-    AND (argv = ?2 OR kind = ?3)
-ORDER BY argv = ?2 DESC, ended DESC, id DESC
+-- name: MeasuredCommandSize :one
+SELECT cpu_usec, peak_bytes, run_usec, work_usec, machine, host FROM process_runs
+WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND killed = 0
+    AND kind IN ('capture', 'node check', 'step gate') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
+    AND (CAST(sqlc.arg(task) AS TEXT) = '' OR (epic = CAST(sqlc.arg(epic) AS TEXT) AND task = CAST(sqlc.arg(task) AS TEXT)))
+    AND (machine = '' OR work_usec IS NOT NULL
+        OR CASE WHEN instr(machine, '/') = 0 THEN machine ELSE substr(machine, 1, instr(machine, '/') - 1) END = host)
+ORDER BY ended DESC, id DESC
+LIMIT 1;
+
+-- name: LatestTaskCommandMachine :one
+SELECT machine FROM process_runs
+WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND epic = sqlc.arg(epic) AND task = sqlc.arg(task)
+ORDER BY ended DESC, id DESC
+LIMIT 1;
+
+-- name: LatestCommandMachine :one
+SELECT machine FROM process_runs WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv)
+ORDER BY ended DESC, id DESC
 LIMIT 1;
 
 -- name: MeasuredDurations :many

@@ -391,7 +391,7 @@ class PaneScreenTest {
             composeRule.waitForIdle()
             assertEquals(listOf(NEWER_REPLY_TIME), readMarks(server))
             composeRule.onNodeWithText("synthetic newer reply").assertIsDisplayed()
-            composeRule.onAllNodesWithText("could not refresh").assertCountEquals(0)
+            composeRule.onAllNodesWithText("could not refresh", substring = true).assertCountEquals(0)
 
             server.respond(PANES_PATH, paneList(state = "working"))
             composeRule.mainClock.advanceTimeBy(1_000)
@@ -465,14 +465,14 @@ class PaneScreenTest {
             setScreen(server)
             composeRule.awaitExactlyOne(hasTestTag(NO_CONVERSATION_TAG))
 
-            server.fail(PANES_PATH, Code.INTERNAL_ERROR)
+            server.fail(PANES_PATH, Code.INTERNAL_ERROR, "synthetic list failure")
             composeRule.mainClock.advanceTimeBy(1_000)
-            composeRule.awaitExactlyOne(hasText("could not refresh"))
+            composeRule.awaitExactlyOne(hasText("could not refresh: synthetic list failure"))
             composeRule.onNodeWithTag(NO_CONVERSATION_TAG).assertIsDisplayed()
 
             server.respond(PANES_PATH, paneList(state = "waiting"))
             composeRule.mainClock.advanceTimeBy(1_000)
-            composeRule.awaitNone(hasText("could not refresh"))
+            composeRule.awaitNone(hasText("could not refresh", substring = true))
             composeRule.onNodeWithTag(NO_CONVERSATION_TAG).assertIsDisplayed()
         }
     }
@@ -737,7 +737,8 @@ class PaneScreenTest {
 
             server.fail(CONVERSATION_PATH, Code.INTERNAL_ERROR)
             composeRule.mainClock.advanceTimeBy(1_000)
-            composeRule.awaitExactlyOne(hasText("could not refresh"))
+            // A failure with no message is told by its code's name.
+            composeRule.awaitExactlyOne(hasText("could not refresh: internal"))
             composeRule.onNodeWithText("synthetic reply").assertIsDisplayed()
             composeRule.onAllNodesWithTag(NO_CONVERSATION_TAG).assertCountEquals(0)
         }
@@ -758,7 +759,7 @@ class PaneScreenTest {
             // read means the failed host call has been handled.
             composeRule.mainClock.advanceTimeBy(1_000)
             composeRule.awaitUntil { paneListRequests(server) == 3 }
-            composeRule.onNodeWithText("could not refresh").assertDoesNotExist()
+            composeRule.onNodeWithText("could not refresh", substring = true).assertDoesNotExist()
         }
     }
 

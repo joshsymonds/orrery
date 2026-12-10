@@ -6,6 +6,7 @@ import type { Conversation } from "./conversation";
 import { Dock } from "./dock";
 import { stepFacts } from "./dockfacts";
 import { StepCard, type StepEvent } from "./eventring";
+import type { Trouble } from "./follow";
 import type { EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { Phase } from "./phases";
 import { recordTasksOf } from "./record";
@@ -22,6 +23,7 @@ const stepSeenAt = Number.POSITIVE_INFINITY;
 // the step's end is the last block. The page draws the conversation it is given; following the stream stays with the app.
 export function WorkerSessionPage({
   conversation,
+  trouble,
   now,
   detail,
   step,
@@ -37,6 +39,7 @@ export function WorkerSessionPage({
   strip,
 }: {
   conversation: Conversation | null;
+  trouble?: Trouble; // what keeps the session's conversation from being current
   now: number; // unix seconds, for the band's epic line and the dock's state line
   detail: EpicsGetResponse; // the epic's Get answer, which the band and the task's title read
   step: EpicStep;
@@ -69,6 +72,7 @@ export function WorkerSessionPage({
         step={step}
         onToggleOpen={() => setOpen((value) => !value)}
         onOlder={onOlder}
+        trouble={trouble}
       />
       {step.end === "" ? (
         <Dock

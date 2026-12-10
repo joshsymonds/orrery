@@ -18,6 +18,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Alert as AlertProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAck as AlertAckProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
@@ -126,20 +128,15 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest as OpenRequestProt
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeResponse as InboxTakeResponseProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListedNotice as ListedNoticeProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesReadAllRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.NotNowRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesClient
@@ -755,7 +752,7 @@ data class EpicRow(
  * on, empty when it opens the epic view. [time] is when the router delivered the notice, in unix seconds; [read] is
  * whether the owner has read it. [host] is the host the key's pane or session is on, empty for the controller's own.
  * [message] is the seq of the event in the design's working conversation that asks, 0 when none. [designKey] is its design
- * and part as one key.
+ * and part as one key. [id] is the alert's id, empty for a notice that is not an alert of the client inbox.
  */
 data class NoticeRow(
     val pane: String,
@@ -777,6 +774,7 @@ data class NoticeRow(
     val designQuestion: String = "",
     val designStep: String = "",
     val message: Long = 0L,
+    val id: String = "",
 ) {
     val designKey: DesignKey get() = DesignKey(design, designEpic, designContract, designQuestion, designStep)
 }
@@ -1279,6 +1277,12 @@ data class InboxAlert(
     val seen: Long,
 )
 
+/** How far a device has taken an alert: it has received the alert, or the owner has seen it on the device. */
+enum class AlertAckState { DELIVERED, SEEN }
+
+/** A device's ack of an alert: the [state] it has reached for it, at the unix seconds [time]. */
+data class AlertAck(val alertId: String, val state: AlertAckState, val time: Long)
+
 /** An item of the client inbox: its sequence number and what it is. */
 data class InboxItem(val seq: Long, val entry: InboxEntry)
 
@@ -1390,7 +1394,6 @@ class OrreryClient(
         val epics = EpicsClient(protocol)
         val designs = DesignsClient(protocol)
         val evidence = EvidenceClient(protocol)
-        val notices = NoticesClient(protocol)
         val steps = StepsClient(protocol)
         val pools = PoolsClient(protocol)
         val accounts = AccountsClient(protocol)
@@ -2229,51 +2232,6 @@ class OrreryClient(
         call(write = true) { standard.control.seen(request, CLIENT_HEADERS) }
     }
 
-    /** Records that the owner opened the notice on the pane [paneId], so the shade marks it seen. */
-    fun paneNoticeSeen(paneId: String) {
-        noticeSeen(NoticeKey.newBuilder().setPane(paneId).build())
-    }
-
-    /** Records that the owner opened the notice on the headless session [sessionId], so the shade marks it seen. */
-    fun sessionNoticeSeen(sessionId: String) {
-        noticeSeen(NoticeKey.newBuilder().setSession(sessionId).build())
-    }
-
-    private fun noticeSeen(key: NoticeKey) {
-        val request = NoticesSeenRequest.newBuilder().setKey(key).build()
-        call(write = true) { standard.notices.seen(request, CLIENT_HEADERS) }
-    }
-
-    /** The notice history, newest first, as the server answers: every notice timed within the last 14 days. */
-    fun notices(): List<NoticeRow> {
-        val response = call(write = false) { standard.notices.list(NoticesListRequest.getDefaultInstance(), CLIENT_HEADERS) }
-        return response.noticesList.map { it.toNoticeRow() }
-    }
-
-    /** Records that the owner opened the notice [row] in the notice history, so every client marks it seen. */
-    fun noticeRowSeen(row: NoticeRow) {
-        noticeSeen(
-            NoticeKey.newBuilder()
-                .setPane(row.pane)
-                .setSession(row.session)
-                .setEpic(row.epic)
-                .setAlert(row.alert)
-                .setHost(row.host)
-                .setAccount(row.account)
-                .setDesign(row.design)
-                .setDesignEpic(row.designEpic)
-                .setDesignContract(row.designContract)
-                .setDesignQuestion(row.designQuestion)
-                .setDesignStep(row.designStep)
-                .build(),
-        )
-    }
-
-    /** Marks every notice in the notice history read. */
-    fun readAllNotices() {
-        call(write = true) { standard.notices.readAll(NoticesReadAllRequest.getDefaultInstance(), CLIENT_HEADERS) }
-    }
-
     /** Holds the labelled step [id]. A refused hold answers [StepCallResult.Refused] with the server's reason. */
     fun holdStep(id: String): StepCallResult {
         val request = StepsHoldRequest.newBuilder().setId(id).build()
@@ -2464,29 +2422,6 @@ class OrreryClient(
 
     private fun textRequest(paneId: String, host: String, text: String): SendTextRequest =
         SendTextRequest.newBuilder().setPane(paneId).setHost(host).setText(text).build()
-
-    private fun ListedNoticeProto.toNoticeRow(): NoticeRow =
-        NoticeRow(
-            pane = key.pane,
-            session = key.session,
-            epic = key.epic,
-            alert = key.alert,
-            host = key.host,
-            account = key.account,
-            state = state,
-            title = title,
-            body = body,
-            blockKind = block.kind,
-            blockRef = block.ref,
-            time = time,
-            read = read,
-            design = key.design,
-            designEpic = key.designEpic,
-            designContract = key.designContract,
-            designQuestion = key.designQuestion,
-            designStep = key.designStep,
-            message = message,
-        )
 
     private fun EpicProto.toEpicRow(): EpicRow =
         EpicRow(
@@ -3343,11 +3278,21 @@ class OrreryClient(
         return serverFlow({ streaming.inbox.take(CLIENT_HEADERS) }, request) { it.toInboxItem() }
     }
 
-    /** Acks the inbox items through [through], and the place the device has read each conversation to. */
-    fun ackInbox(through: Long, conversations: List<ConversationAck>) {
+    /** The open alerts of the client inbox, as Inbox.List answers them. */
+    fun listInbox(): List<InboxAlert> {
+        val response = call(write = false) { standard.inbox.list(InboxListRequest.getDefaultInstance(), CLIENT_HEADERS) }
+        return response.alertsList.map { it.toInboxAlert() }
+    }
+
+    /**
+     * Acks the inbox items through [through], the place the device has read each conversation to, and the [alerts] the
+     * device has reached for each alert.
+     */
+    fun ackInbox(through: Long, conversations: List<ConversationAck>, alerts: List<AlertAck> = emptyList()) {
         val request = InboxAckRequest.newBuilder()
             .setThrough(through)
             .addAllConversations(conversations.map { it.toConversationAckProto() })
+            .addAllAlerts(alerts.map { it.toAlertAckProto() })
             .build()
         call(write = true) { standard.inbox.ack(request, CLIENT_HEADERS) }
     }
@@ -3453,6 +3398,18 @@ class OrreryClient(
         ReceiptStateProto.RECEIPT_STATE_DELIVERED -> ReceiptState.DELIVERED
         ReceiptStateProto.RECEIPT_STATE_FAILED -> ReceiptState.FAILED
         else -> ReceiptState.UNSPECIFIED
+    }
+
+    private fun AlertAck.toAlertAckProto(): AlertAckProto =
+        AlertAckProto.newBuilder()
+            .setAlertId(alertId)
+            .setState(state.toAlertAckStateProto())
+            .setTime(time)
+            .build()
+
+    private fun AlertAckState.toAlertAckStateProto(): AlertAckStateProto = when (this) {
+        AlertAckState.DELIVERED -> AlertAckStateProto.ALERT_ACK_STATE_DELIVERED
+        AlertAckState.SEEN -> AlertAckStateProto.ALERT_ACK_STATE_SEEN
     }
 
     private fun ConversationAck.toConversationAckProto(): ConversationAckProto =

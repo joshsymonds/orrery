@@ -38,7 +38,7 @@ func openOrchestratorAskOf(t *testing.T) (*Store, string, int64) {
 	return s, sendBackEpic, askTask1(t, s, sendBackEpic, from)
 }
 
-// openParkWithPlanRunOf returns a store whose claimEpic holds a running plan run when it is parked for a branch.
+// openParkWithPlanRunOf returns a store whose claimEpic holds a running plan run when it is parked on a question.
 func openParkWithPlanRunOf(t *testing.T) (*Store, string, int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -48,14 +48,14 @@ func openParkWithPlanRunOf(t *testing.T) (*Store, string, int64) {
 	if err := s.StartNodes(ctx, claimEpic, plan, nil, claimedAt()); err != nil {
 		t.Fatalf("StartNodes: %v", err)
 	}
-	if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, "credit ran out", completedAt()); err != nil {
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, "credit ran out", completedAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	return s, claimEpic, 1
 }
 
-// openParkWithPlannerParkOf returns a store whose claimEpic is parked for a branch while a planner park, a node run
-// that failed, is held.
+// openParkWithPlannerParkOf returns a store whose claimEpic is parked with a question park while a planner park, a node
+// run that failed, is held.
 func openParkWithPlannerParkOf(t *testing.T) (*Store, string, int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -65,9 +65,9 @@ func openParkWithPlannerParkOf(t *testing.T) (*Store, string, int64) {
 		t.Fatalf("ParkEpic node: %v", err)
 	}
 	if err := s.ParkEpic(
-		ctx, claimEpic, ParkClassBranch, "credit ran out", completedAt().Add(time.Minute),
+		ctx, claimEpic, ParkClassHandedOver, "credit ran out", completedAt().Add(time.Minute),
 	); err != nil {
-		t.Fatalf("ParkEpic branch: %v", err)
+		t.Fatalf("ParkEpic question park: %v", err)
 	}
 	return s, claimEpic, 1
 }
@@ -108,7 +108,7 @@ func otherWhereCases() []otherWhereCase {
 			openWaitDeadlineKind(true)},
 		{"gaps question", true, []string{ChoiceRelease, ChoiceCorrect, ChoiceClose}, openGapsKind},
 		{"held question", false, []string{ChoiceStart, ChoiceClose}, openHeldKind},
-		{"branch park without a plan run", false, []string{ChoiceRetry}, openBranchKind},
+		{"question park without a plan run", false, []string{ChoiceRetry}, openQuestionParkKind},
 		{"wait deadline with no plan run", false, []string{ChoiceWait, ChoiceRetry, ChoiceClose},
 			openWaitDeadlineKind(false)},
 	}
@@ -127,10 +127,10 @@ func openHeldKind(t *testing.T) (*Store, string, int64) {
 	return s, claimEpic, 1
 }
 
-// openBranchKind returns the store openBranchParkOf returns, with its epic and the seq of its branch park's question.
-func openBranchKind(t *testing.T) (*Store, string, int64) {
+// openQuestionParkKind returns the store openQuestionParkOf returns, with its epic and the seq of its park question.
+func openQuestionParkKind(t *testing.T) (*Store, string, int64) {
 	t.Helper()
-	s, _ := openBranchParkOf(t)
+	s, _ := openQuestionParkOf(t)
 	return s, claimEpic, 1
 }
 

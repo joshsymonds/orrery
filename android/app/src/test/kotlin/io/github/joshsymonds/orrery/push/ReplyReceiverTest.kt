@@ -3,6 +3,7 @@ package io.github.joshsymonds.orrery.push
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.RemoteInput
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -15,19 +16,19 @@ import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
+import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ALERT_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_DIR
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_HOST
@@ -72,6 +73,7 @@ class ReplyReceiverTest {
     private val requestId = "req-1"
     private val id = notificationId(host, pane)
     private val questionHash = "h"
+    private val alertId = "alert-synthetic-1"
     private val paneEvent = PushEvent(
         pane = pane,
         host = host,
@@ -81,9 +83,10 @@ class ReplyReceiverTest {
         label = "build",
         question = "Run tests?",
         questionHash = questionHash,
+        id = alertId,
     )
     private val inboxSendPath = "/orrery.v1.Inbox/Send"
-    private val seenPath = "/orrery.v1.Notices/Seen"
+    private val inboxAckPath = "/orrery.v1.Inbox/Ack"
 
     private val promptChangedText = "The question changed before your answer arrived. Open it to see what it asks now."
     private val refusedAnswerText = "The server refused it. Open it to see why."
@@ -112,22 +115,18 @@ class ReplyReceiverTest {
     @Test
     fun keyActionPostsOneKeysRequestThenMarksPaneSeenAndCancels() {
         FakeInbox(server).answerSends(::deliveredReceipt)
-        server.respond(seenPath, NoticesSeenResponse.getDefaultInstance())
 
         deliverKey("2")
-        awaitDelivered { paths().contains(seenPath) && !isShowing() }
+        awaitDelivered { paths().contains(inboxAckPath) && !isShowing() }
 
-        assertEquals(listOf(inboxSendPath, seenPath), paths())
+        assertEquals(listOf(inboxSendPath, inboxAckPath), paths())
         val request = requestTo(inboxSendPath)
         assertEquals("POST", request.method)
         assertEquals(
             SendKeysRequest.newBuilder().setPane(pane).setHost(host).addKeys("2").setExpectQuestion(questionHash).build(),
             InboxSendRequest.parseFrom(request.body).message.sendKeys,
         )
-        assertEquals(
-            NoticesSeenRequest.newBuilder().setKey(NoticeKey.newBuilder().setPane(pane)).build(),
-            NoticesSeenRequest.parseFrom(requestTo(seenPath).body),
-        )
+        assertEquals(listOf(alertId to AlertAckStateProto.ALERT_ACK_STATE_SEEN), ackedAlerts())
         assertFalse(isShowing())
     }
 
@@ -179,33 +178,28 @@ class ReplyReceiverTest {
     @Test
     fun failedSeenAfterLandedAnswerShowsNothing() {
         FakeInbox(server).answerSends(::deliveredReceipt)
-        server.fail(seenPath, Code.INTERNAL_ERROR, "boom")
+        server.fail(inboxAckPath, Code.INTERNAL_ERROR, "boom")
 
         deliverKey("2")
-        awaitDelivered { paths().contains(seenPath) && !isShowing() }
+        awaitDelivered { paths().contains(inboxAckPath) && !isShowing() }
 
-        assertEquals(listOf(inboxSendPath, seenPath), paths())
+        assertEquals(listOf(inboxSendPath, inboxAckPath), paths())
         assertNull(shown())
     }
 
     @Test
     fun replyPostsTypedTextOnceThenMarksPaneSeenAndCancels() {
-        server.respond(seenPath, NoticesSeenResponse.getDefaultInstance())
-
         deliverPaneReply("synthetic reply")
-        awaitDelivered { paths().contains(seenPath) && !isShowing() }
+        awaitDelivered { paths().contains(inboxAckPath) && !isShowing() }
 
-        assertEquals(listOf(inboxSendPath, seenPath), paths())
+        assertEquals(listOf(inboxSendPath, inboxAckPath), paths())
         val request = requestTo(inboxSendPath)
         assertEquals("POST", request.method)
         assertEquals(
             SendTextRequest.newBuilder().setPane(pane).setHost(host).setText("synthetic reply").build(),
             InboxSendRequest.parseFrom(request.body).message.sendText,
         )
-        assertEquals(
-            NoticesSeenRequest.newBuilder().setKey(NoticeKey.newBuilder().setPane(pane)).build(),
-            NoticesSeenRequest.parseFrom(requestTo(seenPath).body),
-        )
+        assertEquals(listOf(alertId to AlertAckStateProto.ALERT_ACK_STATE_SEEN), ackedAlerts())
         assertFalse(isShowing())
         assertEquals(emptyList<String>(), keptTexts(PANE, pane))
     }
@@ -287,20 +281,16 @@ class ReplyReceiverTest {
     @Test
     fun sessionOptionAnswersItsRequestWithItsLabelThenMarksSessionSeen() {
         FakeInbox(server).answerSends(::deliveredReceipt)
-        server.respond(seenPath, NoticesSeenResponse.getDefaultInstance())
 
         deliverSessionOption(label = "Yes")
-        awaitDelivered { paths().contains(seenPath) && !isShowing() }
+        awaitDelivered { paths().contains(inboxAckPath) && !isShowing() }
 
-        assertEquals(listOf(inboxSendPath, seenPath), paths())
+        assertEquals(listOf(inboxSendPath, inboxAckPath), paths())
         assertEquals(
             AnswerRequest.newBuilder().setId(session).setRequestId(requestId).setAnswer("Yes").build(),
             InboxSendRequest.parseFrom(requestTo(inboxSendPath).body).message.answer,
         )
-        assertEquals(
-            NoticesSeenRequest.newBuilder().setKey(NoticeKey.newBuilder().setSession(session)).build(),
-            NoticesSeenRequest.parseFrom(requestTo(seenPath).body),
-        )
+        assertEquals(listOf(alertId to AlertAckStateProto.ALERT_ACK_STATE_SEEN), ackedAlerts())
         assertFalse(isShowing())
     }
 
@@ -353,24 +343,20 @@ class ReplyReceiverTest {
     @Test
     fun replyToSessionSaysWithFreshPromptIdThenMarksSessionSeen() {
         val inbox = FakeInbox(server)
-        server.respond(seenPath, NoticesSeenResponse.getDefaultInstance())
 
         val notice = postSessionNotice()
 
         deliverSessionReply("synthetic reply", notice)
-        awaitDelivered { paths().contains(seenPath) && !isShowing(notice) }
+        awaitDelivered { paths().contains(inboxAckPath) && !isShowing(notice) }
 
-        assertEquals(listOf(inboxSendPath, seenPath), paths())
+        assertEquals(listOf(inboxSendPath, inboxAckPath), paths())
         val say = inbox.sent.single().say
         assertTrue(say.promptId.isNotEmpty())
         assertEquals(
             SayRequest.newBuilder().setId(session).setText("synthetic reply").setPromptId(say.promptId).build(),
             say,
         )
-        assertEquals(
-            NoticesSeenRequest.newBuilder().setKey(NoticeKey.newBuilder().setSession(session)).build(),
-            NoticesSeenRequest.parseFrom(requestTo(seenPath).body),
-        )
+        assertEquals(listOf(alertId to AlertAckStateProto.ALERT_ACK_STATE_SEEN), ackedAlerts())
         assertFalse(isShowing(notice))
         assertEquals(emptyList<String>(), keptTexts(SESSION, session))
     }
@@ -403,20 +389,44 @@ class ReplyReceiverTest {
         }
     }
 
+    @Test
+    fun swipingAlertNoticeAcksItsAlertSeen() {
+        val delete = checkNotNull(shown()?.deleteIntent)
+
+        context.sendBroadcast(shadowOf(delete).savedIntent)
+        awaitDelivered { paths().contains(inboxAckPath) }
+
+        assertEquals(listOf(inboxAckPath), paths())
+        assertEquals(listOf(alertId to AlertAckStateProto.ALERT_ACK_STATE_SEEN), ackedAlerts())
+    }
+
+    @Test
+    fun alertReceiverIsRegisteredNotExported() {
+        val receiver = context.packageManager.getReceiverInfo(ComponentName(context, AlertSeenReceiver::class.java), 0)
+
+        assertFalse(receiver.exported)
+    }
+
     private fun deliverKey(key: String, hash: String = questionHash) = send(
         Intent(ACTION_KEY)
             .putExtra(EXTRA_PANE, pane)
             .putExtra(EXTRA_HOST, host)
             .putExtra(EXTRA_KEY, key)
-            .putExtra(EXTRA_QUESTION_HASH, hash),
+            .putExtra(EXTRA_QUESTION_HASH, hash)
+            .putExtra(EXTRA_ALERT_ID, alertId),
     )
 
     private fun deliverSessionOption(label: String) = send(
         Intent(ACTION_KEY)
             .putExtra(EXTRA_SESSION, session)
             .putExtra(EXTRA_REQUEST, requestId)
-            .putExtra(EXTRA_ANSWER, label),
+            .putExtra(EXTRA_ANSWER, label)
+            .putExtra(EXTRA_ALERT_ID, alertId),
     )
+
+    /** The alerts the one Inbox.Ack the receiver sent acks, as each alert's id and state, in order. */
+    private fun ackedAlerts(): List<Pair<String, AlertAckStateProto>> =
+        InboxAckRequest.parseFrom(requestTo(inboxAckPath).body).alertsList.map { it.alertId to it.state }
 
     private fun deliverPaneReply(text: String) = deliverReply(text, postedReplyIntent(id))
 
