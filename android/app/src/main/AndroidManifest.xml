@@ -28,6 +28,9 @@
                 <action android:name="io.github.joshsymonds.orrery.action.REPLY" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".push.AlertSeenReceiver"
+            android:exported="false" />
         <service
             android:name=".push.OrreryPushService"
             android:exported="false">

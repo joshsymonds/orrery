@@ -263,6 +263,11 @@ UPDATE sessions
 SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = sqlc.arg(prompts_from)
 WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
+-- name: UpdateEngineUntrack :execrows
+UPDATE sessions
+SET consumed = NULL, replay_from = 0
+WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
+
 -- name: UpsertEngineText :exec
 INSERT INTO engine_text (session_id, message_id, block_index, parent_tool_use_id, kind, text)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -3008,7 +3013,8 @@ WHERE g.repository = ?1 AND g.killed = 0 AND g.run_usec > 0
   AND g.kind IN ('capture', 'node check', 'step gate', 'release step')
   AND g.id = (
     SELECT l.id FROM process_runs l
-    WHERE l.repository = g.repository AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
+    WHERE l.repository = g.repository AND l.kind = g.kind AND l.command_key = g.command_key AND l.killed = 0
+      AND l.run_usec > 0
     ORDER BY l.ended DESC, l.id DESC
     LIMIT 1
   )

@@ -30,10 +30,10 @@ func (r *Runner) recordSlowdowns(ctx context.Context, epic store.EpicRow, revisi
 	return nil
 }
 
-// slowdownsAt returns the slowdowns of epic's gates and tests at revision: each Done gate check that ran there and has a
-// recorded run is compared with its history and its base run (gateOf), and the gates are listed by runcost.List over the
-// epic's tasks and the floors its project file declares at its base (floorsOf). It returns none when no Done gate check
-// has a recorded run, and then reads no project file.
+// slowdownsAt returns the slowdowns of epic's gates and tests at revision: each Done gate check that passed there and
+// has a recorded run is compared with its history and its base run (gateOf), and the gates are listed by runcost.List
+// over the epic's tasks and the floors its project file declares at its base (floorsOf). It returns none when no Done
+// gate check has a recorded run, and then reads no project file.
 func (r *Runner) slowdownsAt(ctx context.Context, epic store.EpicRow, revision string) ([]runcost.Slowdown, error) {
 	doneGates, baseRun, err := r.doneGateChecks(ctx, epic.ID, revision)
 	if err != nil {
@@ -53,12 +53,16 @@ func (r *Runner) slowdownsAt(ctx context.Context, epic store.EpicRow, revision s
 	return runcost.List(gates, runCostTasks(epic.Tasks), floors), nil
 }
 
-// gatesOf returns the gates of the Done gate checks among doneGates that have a recorded run, in their order.
+// gatesOf returns the gates of the Done gate checks among doneGates that passed and have a recorded run, in their
+// order. A check that failed or timed out is no candidate, so its run is never compared or listed.
 func (r *Runner) gatesOf(
 	ctx context.Context, epic store.EpicRow, doneGates, baseRun []store.NodeCheck,
 ) ([]runcost.Gate, error) {
 	gates := make([]runcost.Gate, 0, len(doneGates))
 	for _, check := range doneGates {
+		if !passedCheck(check) {
+			continue
+		}
 		gate, found, err := r.gateOf(ctx, epic, check, baseRun)
 		if err != nil {
 			return nil, err

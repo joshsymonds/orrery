@@ -372,6 +372,13 @@ func ResultOutcome(result *fleetv1.Result) Outcome {
 	}
 }
 
+// ResultError returns the Connect error that a failed Result answers with: the Connect code its result_code names, as
+// ResultOutcome reads it, and its detail as the message. serve's pane calls and the Hosts Watch both answer with it, so
+// one table maps a host's failure to a client's code.
+func ResultError(result *fleetv1.Result) *connect.Error {
+	return connect.NewError(connectCodeOf(result.GetResultCode()), errors.New(result.GetDetail()))
+}
+
 // connectCodeOf returns the Connect code a failed Result's result_code names, which is unknown for a code that names
 // none. An interrupted Result is aborted, as the Connect code aborted names it.
 func connectCodeOf(code fleetv1.ResultCode) connect.Code {

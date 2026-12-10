@@ -146,7 +146,7 @@ type StepStart struct {
 	Arrived     string // the orrery name of the host the start call arrived as, or "" when it arrived as none
 	AgentGate   *gates.Gate
 	CommandGate *gates.Gate
-	ReturnCheck func(value json.RawMessage) []string
+	ReturnCheck func(ctx context.Context, value json.RawMessage) []string
 	Unjudged    bool
 	TriageGate  bool
 	Carry       []string
@@ -269,7 +269,7 @@ type StepsConfig struct {
 	NewTimer     func(time.Duration) (<-chan time.Time, func() bool)
 	GateStateDir string
 	GateScope    string
-	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
+	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error)
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	JudgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	Escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
@@ -321,7 +321,7 @@ type Steps struct {
 	newTimer     func(time.Duration) (<-chan time.Time, func() bool)
 	gateStateDir string
 	gateScope    string
-	readoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
+	readoptCheck func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error)
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
@@ -556,14 +556,15 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 }
 
 // addReadOnlyStep adds the detached worktree of the read-only step id on host at commit, under the worktrees directory.
-// It records the checkout's state in add, and sets cfg to run in the worktree and to remove it when the step ends. A
-// scratch step records no state, so its checkout is never compared. cfg's cleanup is set only once the worktree exists,
-// so a caller that refuses the start on the error removes exactly what was added.
+// An add that fails on a worktree an earlier start under the same id left there, having stored no step, clears it and
+// is made again (addStartWorktree). It records the checkout's state in add, and sets cfg to run in the worktree and to
+// remove it when the step ends. A scratch step records no state, so its checkout is never compared. cfg's cleanup is
+// set only once the worktree exists, so a caller that refuses the start on the error removes exactly what was added.
 func (s *Steps) addReadOnlyStep(
 	ctx context.Context, host hostexec.Host, start StepStart, id, commit string, add *store.StepAdd, cfg *stepRunConfig,
 ) error {
 	wt := filepath.Join(s.worktrees, id)
-	if err := addStepWorktree(ctx, host, start.Workspace, wt, commit); err != nil {
+	if err := addStartWorktree(ctx, host, start.Workspace, wt, commit); err != nil {
 		return err
 	}
 	add.Worktree = wt

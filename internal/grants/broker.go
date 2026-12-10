@@ -1647,7 +1647,9 @@ func (b *Broker) hostViewsLocked() []HostView {
 
 // settlingLocked returns the granted runs with a Kind that are settling, as Plan reads them, in grant id order. A run
 // with no Kind for admission is not judged. A measured run settles until its scope's memory reaches its expected peak,
-// and an unmeasured run until it ends, so each unmeasured run with a Kind is settling while it is granted.
+// and an unmeasured run until it ends, so each unmeasured run with a Kind is settling while it is granted. A run that
+// reported it runs on another machine than its host, such as a gate box, does not settle on the host: what it uses there
+// is its scope's memory, which the host's available memory already counts.
 func (b *Broker) settlingLocked() []Settling {
 	var settling []Settling
 	for _, id := range slices.Sorted(maps.Keys(b.attached)) {
@@ -1656,6 +1658,9 @@ func (b *Broker) settlingLocked() []Settling {
 			continue
 		}
 		host := b.hostOr(run.req.Host)
+		if runsElsewhere(run.watch.machine, host) {
+			continue
+		}
 		current, seen := b.scopeMemoryLocked(host, run.req.Holder)
 		if run.expected.Measured && seen && bytesOf(current) >= run.expected.PeakBytes {
 			continue
@@ -1665,6 +1670,16 @@ func (b *Broker) settlingLocked() []Settling {
 		})
 	}
 	return settling
+}
+
+// runsElsewhere reports whether machine, the machine a run reported as name/cpus (see gate-remote.sh's run info), names
+// another machine than host. A run that reported no machine runs on its host.
+func runsElsewhere(machine, host string) bool {
+	if machine == "" {
+		return false
+	}
+	name, _, _ := strings.Cut(machine, "/")
+	return name != host
 }
 
 // scopeMemoryLocked returns the memory.current of the scope of the run whose holder directory is holder, on host, as the

@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.test.core.app.ApplicationProvider
+import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
@@ -29,6 +30,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
 import io.github.joshsymonds.orrery.mainThreadComposeRule
+import io.github.joshsymonds.orrery.push.PushNotifier
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -57,7 +59,7 @@ class InboxDroidTickTest {
         const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val NOTICES_LIST = "/orrery.v1.Notices/List"
+        const val INBOX_LIST = "/orrery.v1.Inbox/List"
         const val ACCOUNTS_LIST = "/orrery.v1.Accounts/List"
         const val ROUTES_GET = "/orrery.v1.Routes/Get"
         const val USAGE_READINGS = "/orrery.v1.Usage/Readings"
@@ -156,15 +158,15 @@ class InboxDroidTickTest {
         composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size
 
     /**
-     * Every call the inbox has made so far, by procedure path. The bell reads the notice history each time the inbox starts,
-     * as it always has, and the usage band reads the accounts, the routes, the readings and the spend on its own minute
-     * while started, so those reads are left out: the inbox's own reads are the rest.
+     * Every call the inbox has made so far, by procedure path. The live streams read the open alerts each time Inbox.Take
+     * opens, and the usage band reads the accounts, the routes, the readings and the spend on its own minute while
+     * started, so those reads are left out: the inbox's own reads are the rest.
      */
     private fun readsOf(server: FakeOrreryServer): Map<String, Int> =
         server.requests.filter { it.rawPath !in otherReads }.groupingBy { it.rawPath }.eachCount()
 
-    /** The reads the bell and the usage band make on their own, which are not the inbox's row reads. */
-    private val otherReads = setOf(NOTICES_LIST, ACCOUNTS_LIST, ROUTES_GET, USAGE_READINGS, USAGE_SPEND)
+    /** The reads the streams and the usage band make on their own, which are not the inbox's row reads. */
+    private val otherReads = setOf(INBOX_LIST, ACCOUNTS_LIST, ROUTES_GET, USAGE_READINGS, USAGE_SPEND)
 
     /** The calls made since [before], by path, leaving out the paths that were not called. */
     private fun readsSince(server: FakeOrreryServer, before: Map<String, Int>): Map<String, Int> {
@@ -243,7 +245,9 @@ class InboxDroidTickTest {
             val identity = identity()
             val client = OrreryClient(server.baseUrl, device = identity)
             val owner = startedOwner()
-            showFirstAnswer(server, owner, client, LiveStreams(client, identity))
+            val context: Context = ApplicationProvider.getApplicationContext()
+            val streams = LiveStreams(client, identity, AlertBook(context) { NOW }, PushNotifier(context))
+            showFirstAnswer(server, owner, client, streams)
 
             // The move comes with no tick: the app coming to the front reads the lists again, through the streams.
             serve(server, movingCwd = BETA)
