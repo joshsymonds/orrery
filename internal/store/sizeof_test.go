@@ -147,7 +147,12 @@ func TestSizeOfFallsBackToProject(t *testing.T) {
 		Killed: ptrTo(false), Ended: ledgerTime(100),
 	})
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
-		CPUUsec: 4_000_000, PeakBytes: 400, RunUsec: 6_000_000, WorkUsec: 3_000_000, Measured: true, Machine: "orrery-gate",
+		CPUUsec:   4_000_000,
+		PeakBytes: 400,
+		RunUsec:   6_000_000,
+		WorkUsec:  3_000_000,
+		Measured:  true,
+		Machine:   "orrery-gate",
 	})
 	requireCommandSize(t, s, "orrery", "e1", "t1", argv, CommandSize{Machine: "orrery-gate"})
 }
@@ -178,7 +183,12 @@ func TestSizeOfBoxRunWithWorkUsec(t *testing.T) {
 		Killed: ptrTo(false), Ended: ledgerTime(100),
 	})
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
-		CPUUsec: 4_000_000, PeakBytes: 400, RunUsec: 6_000_000, WorkUsec: 3_000_000, Measured: true, Machine: "orrery-gate",
+		CPUUsec:   4_000_000,
+		PeakBytes: 400,
+		RunUsec:   6_000_000,
+		WorkUsec:  3_000_000,
+		Measured:  true,
+		Machine:   "orrery-gate",
 	})
 }
 

@@ -67,8 +67,12 @@ func (s *Store) CommandSize(ctx context.Context, project, epic, task string, arg
 	})
 	if err == nil {
 		return CommandSize{
-			PeakBytes: measured.PeakBytes.Int64, CPUUsec: measured.CpuUsec.Int64, RunUsec: measured.RunUsec,
-			WorkUsec: measured.WorkUsec.Int64, Measured: true, Machine: measuredMachine(measured.Machine, measured.Host),
+			PeakBytes: measured.PeakBytes.Int64,
+			CPUUsec:   measured.CpuUsec.Int64,
+			RunUsec:   measured.RunUsec,
+			WorkUsec:  measured.WorkUsec.Int64,
+			Measured:  true,
+			Machine:   measuredMachine(measured.Machine, measured.Host),
 		}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -98,7 +102,10 @@ func latestCommandMachine(
 			return "", fmt.Errorf("latest machine of command in task %s of project %s: %w", task, project, err)
 		}
 	}
-	machine, err := queries.LatestCommandMachine(ctx, sqlcgen.LatestCommandMachineParams{Repository: project, Argv: argv})
+	machine, err := queries.LatestCommandMachine(
+		ctx,
+		sqlcgen.LatestCommandMachineParams{Repository: project, Argv: argv},
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
