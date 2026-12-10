@@ -317,6 +317,27 @@ func itemsShownTo(items []ledgerItem, contract string) []ledgerItem {
 	return shown
 }
 
+// freezeShownBy freezes the items closure shows, those of the passes it follows that its contract admits, and returns
+// the ids of the items it showed.
+func freezeShownBy(passes []countedPass, closure closureStep) map[string]bool {
+	shown := make(map[string]bool)
+	for i := range passes {
+		pass := &passes[i]
+		if !closure.follows(*pass) {
+			continue
+		}
+		for j := range pass.items {
+			item := &pass.items[j]
+			if !shownTo(*item, closure.contract) {
+				continue
+			}
+			item.Frozen = true
+			shown[item.ID] = true
+		}
+	}
+	return shown
+}
+
 // judgePasses sets the items of each counted pass, and returns the closure words that attach to them. Each closure
 // step freezes the items it shows, which are those of the passes closure follows that its contract admits, and a
 // counted closure's ledger entry attaches to an id only when that closure showed an item of the id. When several
@@ -324,22 +345,7 @@ func itemsShownTo(items []ledgerItem, contract string) []ledgerItem {
 func judgePasses(passes []countedPass, closures []closureStep) map[string]SteelmanLedgerItem {
 	shownIDs := make(map[string]map[string]bool, len(closures))
 	for _, closure := range closures {
-		shown := make(map[string]bool)
-		for i := range passes {
-			pass := &passes[i]
-			if !closure.follows(*pass) {
-				continue
-			}
-			for j := range pass.items {
-				item := &pass.items[j]
-				if !shownTo(*item, closure.contract) {
-					continue
-				}
-				item.Frozen = true
-				shown[item.ID] = true
-			}
-		}
-		shownIDs[closure.step] = shown
+		shownIDs[closure.step] = freezeShownBy(passes, closure)
 	}
 	words := make(map[string]SteelmanLedgerItem)
 	for i := range passes {

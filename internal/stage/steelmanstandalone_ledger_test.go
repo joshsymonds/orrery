@@ -145,7 +145,8 @@ func TestSteelmanStandaloneLedgerStoredIDsStay(t *testing.T) {
 		created: standaloneAt(60), ended: standaloneAt(70),
 	})
 	stage = ledgerStage(t, fx)
-	if got, want := ledgerIDsOf(stage), []string{"S1", "S2", "C1", "discovery-2.S1", "closure-2.C1"}; !reflect.DeepEqual(got, want) {
+	want := []string{"S1", "S2", "C1", "discovery-2.S1", "closure-2.C1"}
+	if got := ledgerIDsOf(stage); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ledger ids = %v, want %v", got, want)
 	}
 	requireFrozen(t, stage, true, true, true, true, false)
@@ -179,7 +180,8 @@ func TestSteelmanStandaloneLedgerClosureFreezesItsContract(t *testing.T) {
 			s1.GetFrozen(), s1.GetClosureWord(), s1.GetClosureNote())
 	}
 	if s2.GetFrozen() || s2.GetClosureWord() != "" {
-		t.Fatalf("ledger item S2 frozen %v word %q, want unfrozen with no word for B's item", s2.GetFrozen(), s2.GetClosureWord())
+		t.Fatalf("ledger item S2 frozen %v word %q, want unfrozen with no word for B's item",
+			s2.GetFrozen(), s2.GetClosureWord())
 	}
 	if !s3.GetFrozen() || s3.GetClosureWord() != "" {
 		t.Fatalf("ledger item S3 frozen %v word %q, want frozen with no word for an item naming no contract",
@@ -197,8 +199,9 @@ func TestSteelmanStandaloneLedgerClosureFreezesItsContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readLedgerOf: %v", err)
 	}
-	var shown []string
-	for _, item := range itemsShownTo(read.items, standaloneDraftA) {
+	shownItems := itemsShownTo(read.items, standaloneDraftA)
+	shown := make([]string, 0, len(shownItems))
+	for _, item := range shownItems {
 		shown = append(shown, item.ID)
 	}
 	if want := []string{"S1", "S3"}; !reflect.DeepEqual(shown, want) {
@@ -240,7 +243,8 @@ func TestSteelmanStandaloneLedgerElementItemNamesPassContract(t *testing.T) {
 			t.Fatalf("ledger item %s contract = %q, want %q", item.ID, item.Contract, want[item.ID])
 		}
 	}
-	if affects := read.items[2].Affects; !reflect.DeepEqual(affects, []SteelmanRowRef{{Contract: "R1", Row: "the R1 row"}}) {
+	wantAffects := []SteelmanRowRef{{Contract: "R1", Row: "the R1 row"}}
+	if affects := read.items[2].Affects; !reflect.DeepEqual(affects, wantAffects) {
 		t.Fatalf("ledger item S3 affects = %v, want its row as given", affects)
 	}
 	if affects := read.items[0].Affects; len(affects) != 0 {
@@ -330,7 +334,10 @@ func TestSteelmanStandaloneLedgerConcurrentPassNotShown(t *testing.T) {
 	stage := ledgerStage(t, fx)
 	s1 := ledgerItemOf(t, stage, "S1")
 	if s1.GetFrozen() || s1.GetClosureWord() != "" {
-		t.Fatalf("ledger item S1 frozen %v word %q, want unfrozen with no word: closure on A started before S1 returned",
-			s1.GetFrozen(), s1.GetClosureWord())
+		t.Fatalf(
+			"ledger item S1 frozen %v word %q, want unfrozen with no word: closure on A started before S1 returned",
+			s1.GetFrozen(),
+			s1.GetClosureWord(),
+		)
 	}
 }
