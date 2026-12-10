@@ -1,12 +1,15 @@
 package telemetry_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
 
+	"github.com/joshsymonds/orrery/internal/promptsize"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
@@ -109,6 +112,35 @@ func TestPromptMetricNilDaemonDoesNothing(t *testing.T) {
 	var d *telemetry.Daemon
 	d.PromptSent(t.Context(), "planner", "system", 200_000)
 	d.PromptRefused(t.Context(), "planner", "system", "too_long")
+}
+
+// TestPromptMetricScrapeServesACutMultibyteSection measures a prompt whose heading's é straddles byte 80 of its name,
+// then observes that prompt's Heading through PromptSent and PromptRefused. The name is cut before é, so the scrape
+// answers 200 and holds orrery_prompt_bytes; with an invalid name the exporter would answer 500.
+func TestPromptMetricScrapeServesACutMultibyteSection(t *testing.T) {
+	t.Parallel()
+
+	p, err := telemetry.New()
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	d, err := telemetry.NewDaemon(t.Context(), p, time.Unix(1_800_000_000, 0))
+	if err != nil {
+		t.Fatalf("NewDaemon: %v", err)
+	}
+	text := "## a" + strings.Repeat("x", 78) + "é tail\nbody\n"
+	size := promptsize.Measure(text)
+	d.PromptSent(t.Context(), "step", size.Heading(), size.Bytes)
+	d.PromptRefused(t.Context(), "step", size.Heading(), "prompt_too_long")
+
+	rec := httptest.NewRecorder()
+	p.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /metrics status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if !strings.Contains(rec.Body.String(), "orrery_prompt_bytes") {
+		t.Fatal("GET /metrics body has no orrery_prompt_bytes family")
+	}
 }
 
 // promptSeries returns the series of family whose labels are exactly want.
