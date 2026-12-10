@@ -1776,17 +1776,19 @@ func (m *Manager) reconcileRow(ctx context.Context, host holderhost.Host, row st
 	return nil
 }
 
-// settleOps returns the ops that settle row as a restart leaves it: its unfinished text is removed, and when its turn
-// was running it is recorded interrupted with restartedReason and no question.
+// settleOps returns the ops that settle row as a restart leaves it: its unfinished text is removed, each prompt its holder had
+// not started is discarded (see store.EngineUnstartedDiscard), and when its turn was running it is recorded interrupted with
+// restartedReason and no question.
 func settleOps(row store.EngineRow) []store.EngineOp {
 	textClear := store.EngineTextClear{ID: row.ID}
+	discard := store.EngineUnstartedDiscard{ID: row.ID}
 	if !turnRunning(row) {
-		return []store.EngineOp{textClear}
+		return []store.EngineOp{textClear, discard}
 	}
 	interrupted := stateInterrupted
 	question := ""
 	reason := restartedReason
-	return []store.EngineOp{textClear, store.EngineSet{ID: row.ID,
+	return []store.EngineOp{textClear, discard, store.EngineSet{ID: row.ID,
 		Changes: store.EngineChanges{State: &interrupted, Question: &question, Reason: &reason}}}
 }
 

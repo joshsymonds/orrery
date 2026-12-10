@@ -1459,12 +1459,13 @@ func (m *Manager) transmit(live *liveSession, text, writeID string) error {
 	return nil
 }
 
-// failSend records the session failed with err, the error of a transmit of prompt, and returns the error to report. With a
-// prompt.PromptID the same write stores that prompt's failure marker, so a Say with that prompt id returns the reason. A step
-// sends no notice, so its failed send is recorded without one.
+// failSend records the session failed with err, the error of a transmit of prompt, and returns the error to report. The same
+// write discards each prompt the process had not started (see store.EngineUnstartedDiscard), so an owner message stays owed and
+// a caller event is owed to its caller again. With a prompt.PromptID the same write stores that prompt's failure marker, so a
+// Say with that prompt id returns the reason. A step sends no notice, so its failed send is recorded without one.
 func (m *Manager) failSend(ctx context.Context, live *liveSession, prompt store.EnginePrompt, err error) error {
 	m.setTurning(live, false)
-	var marks []store.EngineOp
+	marks := []store.EngineOp{store.EngineUnstartedDiscard{ID: live.id}}
 	if prompt.PromptID != "" {
 		marks = append(marks, store.EnginePromptFailed{ID: live.id, PromptID: prompt.PromptID, Reason: err.Error()})
 	}
