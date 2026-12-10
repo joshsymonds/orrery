@@ -176,7 +176,8 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 		{
 			Name: "design_stage",
 			Description: "Return the contract stage of a design: the research and reproduction steps it started, each " +
-				"with its status and its report once it returns.",
+				"with its status and its report once it returns, and each contract's and draft's counted steelman " +
+				"passes.",
 			InputSchema: read,
 			Handler:     designStageHandler(stage),
 		},
@@ -201,12 +202,13 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 		{
 			Name: "design_steelman",
 			Description: "Run one steelman pass on the contract or draft named by contract, of design; a design of one " +
-				"may leave contract empty. With no counted discovery of that contract, or with fresh, it is a discovery " +
-				"pass whose findings join the ledger open; otherwise it is the closure pass on delta against the frozen " +
-				"ledger, and delta is required. Passes have no budget: each call runs one, and a design may run as many " +
-				"as its work needs. Returns the step; its verdict is in design_stage once it returns. A pass whose " +
-				"verdict is BLOCKED, or that returns nothing, does not count. A pass is refused only while another pass " +
-				"of that contract is still running.",
+				"may leave contract empty. Each pass tests one contract, whole, with its siblings in brief. A call " +
+				"is a discovery pass when that contract has no counted discovery or fresh is set, and its findings " +
+				"join the ledger open; otherwise it is the closure pass on delta against the frozen ledger's items " +
+				"that name the contract or none, and delta is required. Passes have no budget: each call runs one, " +
+				"and a design may run as many as its work needs. Returns the step; its verdict is in design_stage " +
+				"once it returns. A pass whose verdict is BLOCKED, or that returns nothing, does not count. A pass " +
+				"is refused only while another pass of the same contract is still running.",
 			InputSchema: steelman,
 			Handler:     designSteelmanHandler(stage),
 		},

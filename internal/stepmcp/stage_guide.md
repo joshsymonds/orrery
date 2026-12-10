@@ -71,14 +71,14 @@ The owner can continue a design's stage in a new session, from serve. Continue s
 
 ## The steelman
 
-design_steelman runs one steelman pass on one contract or draft of a design, named by contract; a design of one may leave it empty, and a design of more than one requires it. Passes have no budget: each call runs a pass, and a design may run as many as its work needs. Counting is per contract: a pass's discovery counts for the contract it tests alone.
+design_steelman runs one steelman pass on one contract or draft of a design, named by contract; a design of one may leave it empty, and a design of more than one requires it. Passes have no budget: each call runs a pass, and a design may run as many as its work needs. Discovery and closure are decided per contract: a pass's discovery counts for the contract it tests alone.
 
 - With no counted discovery, or with fresh, the pass is the discovery pass on the contract's packet: the contract at its newest version, or the draft, with its open decisions; then a brief line for each other contract and draft, with its title, state and the first sentence of its intent; then the edges of the design's order that name the contract. Any of the others may be printed whole at its newest version with `orrery contract get <id> --newest`. Its findings join the ledger open, beside the findings of any earlier discovery.
-- Otherwise the pass is the closure pass on the packet, the frozen ledger's items that name the contract and a delta. The delta is required: what the revision changed since the last pass.
+- Otherwise the pass is the closure pass on the packet: the frozen ledger's items that name the contract or none, and a delta. The delta is required: what the revision changed since the last pass.
 
-A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count. Run the pass again.
+A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count. Run the pass again. Ids do not change once their pass returns.
 
-A closure freezes the items that joined before it. An item that a later discovery adds stays open until a later closure judges it.
+A closure freezes the items that joined before it. A closure's frozen ledger holds the items that name its contract or none, and freezes only those. An item that a later discovery adds stays open until a later closure judges it.
 
 No pass starts while another pass of the same contract is still running; design_stage shows it. Passes on other contracts may run beside it. The work can also go on without another pass: design_stage shows the ledger, design_dispose settles each open item as revised_after_closure or accepted_as_risk, and the contracts are revised and accepted.
 
@@ -113,7 +113,7 @@ contract_accept accepts a stored contract by id, with the owner's words, which a
 - a decision has no answer, and the refusal names the open decision ids;
 - origin's default branch cannot be fetched, so the base cannot be stored;
 - something is open for the contract and accepting does not name exactly what is open. The refusal lists everything open together, each with the tool that settles it:
-  - the contract has no counted discovery: its steelman discovery has not returned, or returned BLOCKED. design_steelman runs the discovery pass on it;
+  - the contract has no counted discovery: no counted discovery pass read it. A discovery that has not returned, or returned BLOCKED, does not count, and a pass stored before passes counted per contract counts for every contract it read. design_steelman runs the discovery pass on it;
   - a ledger item that names the contract, or names no contract, is open. design_dispose stores its disposition;
   - a question that names the contract, or names no contract, is unanswered. design_answer answers it.
 
