@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // promptStatesOf returns the prompt states of session id in the store at path, failing the test when the read fails.
@@ -75,10 +76,31 @@ func TestQueueLifecycleCloseDiscardsTheQueuedSay(t *testing.T) {
 	}
 }
 
-// TestQueueLifecycleProcessEndingDiscardsTheQueuedSay starts a DIEQUEUED session and sends it a Say once its first
+// owedOf returns the owner messages the store at path owes the session id, as OwedPrompts lists them, failing the test when
+// the store cannot be opened or the read fails.
+func owedOf(t *testing.T, path, id string) []store.OwedPrompt {
+	t.Helper()
+	st, err := store.Open(t.Context(), path, storetest.NoSync())
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	owed, err := st.OwedPrompts(t.Context(), id)
+	if err != nil {
+		t.Fatalf("OwedPrompts %s: %v", id, err)
+	}
+	return owed
+}
+
+// TestQueueLifecycleProcessEndingLeavesTheQueuedSayOwed starts a DIEQUEUED session and sends it a Say once its first
 // block is stored. The fake reads the Say, queues it and exits on its own, with no Stop or Close, so the session ends
-// stopped. The session's exit stores the Say discarded, and the opening prompt keeps its started state.
-func TestQueueLifecycleProcessEndingDiscardsTheQueuedSay(t *testing.T) {
+// stopped. The process's own exit leaves the Say queued, and the store lists it as owed; the opening prompt keeps its
+// started state.
+func TestQueueLifecycleProcessEndingLeavesTheQueuedSayOwed(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
 	id, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "DIEQUEUED"})
@@ -97,10 +119,14 @@ func TestQueueLifecycleProcessEndingDiscardsTheQueuedSay(t *testing.T) {
 
 	want := []store.PromptState{
 		{Text: "DIEQUEUED", State: store.PromptStarted},
-		{PromptID: "p-dying", Text: "dying words", Sender: store.PromptSenderOwner, State: store.PromptDiscarded},
+		{PromptID: "p-dying", Text: "dying words", Sender: store.PromptSenderOwner, State: store.PromptQueued},
 	}
 	if got := promptStatesOf(t, path, id); !reflect.DeepEqual(got, want) {
 		t.Fatalf("PromptStates after the process ended = %+v, want %+v", got, want)
+	}
+	owed := owedOf(t, path, id)
+	if len(owed) != 1 || owed[0].PromptID != "p-dying" || owed[0].Text != "dying words" {
+		t.Fatalf("OwedPrompts after the process ended = %+v, want the Say p-dying alone", owed)
 	}
 }
 
