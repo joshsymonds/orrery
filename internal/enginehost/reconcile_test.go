@@ -207,10 +207,6 @@ func (f failingStore) EnginePromptSent(context.Context, string, string) (bool, e
 	return false, f.err
 }
 
-func (f failingStore) EnginePromptFailure(context.Context, string, string) (string, bool, error) {
-	return "", false, f.err
-}
-
 func (f failingStore) PromptWrite(context.Context, string, string) (store.PromptWrite, bool, error) {
 	return store.PromptWrite{}, false, f.err
 }
