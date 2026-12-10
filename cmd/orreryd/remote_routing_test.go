@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -152,6 +153,42 @@ type routingEnv struct {
 	shell, claude                 string
 	environ                       []string
 	secret                        string
+}
+
+// routingEnviron returns the process's own environment with each key of env set to its value. A fixture passes the
+// result to each process it runs and to each git it makes, so the fixture's state directories and config are read from
+// it without setting them on the process, which would keep the fixture's tests from running in parallel.
+func routingEnviron(env map[string]string) []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if _, set := env[key]; !set {
+			out = append(out, kv)
+		}
+	}
+	for key, value := range env {
+		out = append(out, key+"="+value)
+	}
+	return out
+}
+
+// fixtureGit runs git in dir with environ as its environment, under a test identity, and returns its trimmed output. It
+// fails the test on error. A nil environ is the process's own environment.
+func fixtureGit(t *testing.T, environ []string, dir string, args ...string) string {
+	t.Helper()
+	full := append([]string{
+		"-c", "user.name=Test",
+		"-c", "user.email=test@example.invalid",
+		"-c", "commit.gpgsign=false",
+	}, args...)
+	cmd := exec.Command("git", full...)
+	cmd.Dir = dir
+	cmd.Env = environ
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // routingEvent is one thing the test watches: a session that an agent's holders launched, or a git call the controller
@@ -297,7 +334,7 @@ func worktreePath(args []string) string {
 
 // relayAgentConfig is what a relayAgent runs with: its host's name, the controller's relay address, the IP its connections
 // to the relay dial from (empty for the default), the fleet secret, its holders, its state directory, its roots, the
-// config and Claude directories it admits, and the clock its Take and Report wait on.
+// config and Claude directories it admits, the clock its Take and Report wait on, and the environment its git runs in.
 type relayAgentConfig struct {
 	name      string
 	relay     string
@@ -309,6 +346,7 @@ type relayAgentConfig struct {
 	configDir string
 	claudeDir string
 	clock     holder.Clock
+	environ   []string
 }
 
 // relayAgent is an agent of a test's hosts file: a node.Agent that carries out the host-work Works its host is queued,
@@ -327,7 +365,7 @@ func (a *relayAgent) start(t *testing.T) {
 	agent, err := node.NewAgent(node.AgentConfig{
 		Holders: a.cfg.holders, StateDir: a.cfg.stateDir,
 		Roots: a.cfg.roots, ConfigDir: a.cfg.configDir, ClaudeDir: a.cfg.claudeDir, ManagedDir: agents.ManagedDir,
-		Local: hostexec.NewLocal(),
+		Local: &hostexec.Local{Environ: a.cfg.environ},
 	})
 	if err != nil {
 		t.Fatalf("new agent %s: %v", a.cfg.name, err)
@@ -558,6 +596,7 @@ func startRoutingAgent(
 		configDir: env.config,
 		claudeDir: env.claudeDir,
 		clock:     idleClock{},
+		environ:   env.environ,
 	}}
 	agent.start(t)
 	return agent
@@ -701,10 +740,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		"GIT_CONFIG_GLOBAL":   "/dev/null",
 		"GIT_CONFIG_NOSYSTEM": "1",
 	}
-	for key, value := range stateEnv {
-		t.Setenv(key, value)
-	}
-	env.environ = os.Environ()
+	env.environ = routingEnviron(stateEnv)
 	getenv := func(key string) string { return stateEnv[key] }
 
 	f := &routingFixture{
@@ -764,6 +800,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	opts.orrery = routingController
+	opts.environ = env.environ
 	opts.relayWhoIs = routingWhoIs{}
 	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper}
 	opts.hostWrap = func(name string, host hostexec.Host) hostexec.Host {
@@ -875,10 +912,10 @@ func (f *routingFixture) routingRepo(t *testing.T, dir string) (string, string) 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("make repository: %v", err)
 	}
-	buildWiringGit(t, dir, "init", "-q", "-b", "main")
-	buildWiringGit(t, dir, "config", "user.name", "Test")
-	buildWiringGit(t, dir, "config", "user.email", "test@example.invalid")
-	buildWiringGit(t, dir, "config", "commit.gpgsign", "false")
+	fixtureGit(t, f.env.environ, dir, "init", "-q", "-b", "main")
+	fixtureGit(t, f.env.environ, dir, "config", "user.name", "Test")
+	fixtureGit(t, f.env.environ, dir, "config", "user.email", "test@example.invalid")
+	fixtureGit(t, f.env.environ, dir, "config", "commit.gpgsign", "false")
 	writeRoutingFile(t, filepath.Join(dir, ".git", "info", "exclude"), "fakeclaude.*\n")
 	writeRoutingFile(t, filepath.Join(dir, ".orrery", "project.toml"), fmt.Sprintf(
 		"[pools.%s]\nhost = %q\ncap = 1\nmembers = [\"m1\"]\n"+
@@ -888,12 +925,12 @@ func (f *routingFixture) routingRepo(t *testing.T, dir string) (string, string) 
 		gates.DefaultPool, routingController, f.env.shell, f.env.shell, f.env.shell,
 	))
 	writeRoutingFile(t, filepath.Join(dir, "README"), "base\n")
-	buildWiringGit(t, dir, "add", "-A")
-	buildWiringGit(t, dir, "commit", "-q", "-m", "base")
+	fixtureGit(t, f.env.environ, dir, "add", "-A")
+	fixtureGit(t, f.env.environ, dir, "commit", "-q", "-m", "base")
 	origin := dir + ".origin.git"
-	buildWiringGit(t, filepath.Dir(dir), "clone", "-q", "--bare", dir, origin)
-	buildWiringGit(t, dir, "remote", "add", "origin", origin)
-	return dir, buildWiringGit(t, dir, "rev-parse", "HEAD")
+	fixtureGit(t, f.env.environ, filepath.Dir(dir), "clone", "-q", "--bare", dir, origin)
+	fixtureGit(t, f.env.environ, dir, "remote", "add", "origin", origin)
+	return dir, fixtureGit(t, f.env.environ, dir, "rev-parse", "HEAD")
 }
 
 // routingWorkflowFile is the path the routing workflow is read from, and routingWorkflowText is its text. The workflow
@@ -1222,7 +1259,7 @@ func routingLocalSites() []routingSite {
 	return []routingSite{
 		{
 			file:    "cmd/orreryd/main.go",
-			snippet: "hostexec.NewLocal(), os.Environ(), stateDir,",
+			snippet: "hostexec.NewLocal(), base, stateDir,",
 			work:    "the controller's probe of the Gradle environment its own children build under",
 		},
 		{
@@ -1277,6 +1314,7 @@ func routingNewLocalLines(t *testing.T) (file []string, text []string) {
 // b. A no-epic step that arrives as host b runs on b. The epic stored on the controller runs its work on the controller's
 // Local. Each NewLocal call the routed packages make is one the test names.
 func TestRemoteRouting(t *testing.T) {
+	t.Parallel()
 	f := newRoutingFixture(t)
 	t.Run("epic on b runs its work through b", func(t *testing.T) {
 		f.awaitRelease(t)
@@ -1429,6 +1467,9 @@ func TestRemoteRouting(t *testing.T) {
 		}
 	})
 	t.Run("NewLocal grep prints only the lines the test names", func(t *testing.T) {
+		// The last subtest: the subtests above share f and run in order, and this one reads only the source tree.
+		// tparallel reads t.Parallel only in a body's first block, so it comes before the loops below.
+		t.Parallel()
 		files, texts := routingNewLocalLines(t)
 		sites := routingLocalSites()
 		printed := make([]bool, len(sites))
@@ -1463,6 +1504,7 @@ func routingTouches(calls []hostexectest.Call, dir string) bool {
 // the relay, so the relay must still serve b's Take until the steps are done. The fixture's cleanup stops orreryd under
 // the fixture's guard.
 func TestRemoteRoutingStopsWhileStepsEnd(t *testing.T) {
+	t.Parallel()
 	f := newRoutingFixture(t)
 	f.awaitRelease(t)
 }
