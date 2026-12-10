@@ -33,7 +33,7 @@ func newStepCrashRig(t *testing.T, trigger func([]store.EngineOp) bool) crashRig
 	m := newHostedManager(t, Config{
 		Shell:       sh,
 		Claude:      fakeClaudePath(t),
-		Environ:     []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
+		Environ:     []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
 		Writer:      writer,
 		Now:         fixedClock,
 		Notifier:    &fakeSink{},

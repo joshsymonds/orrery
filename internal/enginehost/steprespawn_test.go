@@ -9,9 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -361,14 +362,13 @@ func TestRespawnOfStepWhoseAgentNoLongerResolvesFailsBeforeClaude(t *testing.T) 
 	m.checkIdle(t.Context())
 	requireGone(t, pid)
 
+	// The role file loses the step's role, and keeps the other one, so the respawn must find reviewer gone.
 	home, _ := environValue(m.environ, "HOME")
-	if err := os.Remove(filepath.Join(home, ".claude", "agents", "reviewer.md")); err != nil {
-		t.Fatalf("remove the step's agent: %v", err)
-	}
+	rolestest.Write(t, stepConfigHome(home), roles.Role{Name: "implementer", Harness: roles.HarnessClaude})
 
 	err := m.continueWithFiles(t.Context(), stepA, StepPrompt{Text: "again"}, hostexec.NewLocal())
-	if !errors.Is(err, agents.ErrUnresolved) {
-		t.Fatalf("Continue with the agent gone: err = %v, want it to match %v", err, agents.ErrUnresolved)
+	if !errors.Is(err, roles.ErrNoRole) {
+		t.Fatalf("Continue with the role gone: err = %v, want it to match %v", err, roles.ErrNoRole)
 	}
 	if !strings.Contains(err.Error(), "reviewer") {
 		t.Fatalf("Continue error = %q, want it to name the agent reviewer", err)

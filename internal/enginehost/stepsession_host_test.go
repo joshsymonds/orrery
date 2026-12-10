@@ -6,9 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -130,7 +128,7 @@ func newStepHostRig(t *testing.T) stepHostRig {
 	startRun(t, writer)
 	home := t.TempDir()
 	writeStepAgents(t, home)
-	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
 	stateA, stateB := holderRoot(t), holderRoot(t)
 	t.Cleanup(func() {
 		clearHolderDirs(t, stateA)
@@ -188,15 +186,8 @@ func checkHolderOn(t *testing.T, id, state, other string) {
 	}
 }
 
-// readsAgents reports whether calls holds a ReadDir of an agents folder, the folder a step's agent is read from.
-func readsAgents(calls []hostexectest.Call) bool {
-	return slices.ContainsFunc(calls, func(call hostexectest.Call) bool {
-		return call.Op == "ReadDir" && strings.HasSuffix(call.Path, filepath.Join(".claude", "agents"))
-	})
-}
-
 // TestStepSessionOnHostEpicStoredOnB covers a step of an epic stored on host b: it launches through b's holders, its row
-// stores b, and its agent is read through b's file system.
+// stores b, and its directory is checked through b's file system.
 func TestStepSessionOnHostEpicStoredOnB(t *testing.T) {
 	t.Parallel()
 	f := newStepHostRig(t)
@@ -214,8 +205,8 @@ func TestStepSessionOnHostEpicStoredOnB(t *testing.T) {
 	if host := historyOf(t, f.path, id).Host; host != "b" {
 		t.Errorf("row host of step %s = %q, want b", id, host)
 	}
-	if !readsAgents(f.bFiles.Calls()) {
-		t.Errorf("host b read no agents folder of step %s: %v", id, f.bFiles.Calls())
+	if !slices.ContainsFunc(f.bFiles.Calls(), func(call hostexectest.Call) bool { return call.Op == "Stat" }) {
+		t.Errorf("host b recorded no stat: the directory of step %s is checked through it: %v", id, f.bFiles.Calls())
 	}
 	if calls := f.aFiles.Calls(); len(calls) != 0 {
 		t.Errorf("host a recorded %d calls, want none: %v", len(calls), calls)

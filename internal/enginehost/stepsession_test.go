@@ -11,6 +11,8 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 
 	// The blank import registers the "sqlite3" driver the kind check opens the file with.
@@ -27,25 +29,32 @@ const (
 	stepC = "2123456789abcdef0123456789abcdef"
 )
 
-// writeStepAgents writes the synthetic agents reviewer and implementer under the agents folder of home, so that a step
-// whose HOME is home resolves the agents the step tests start with.
-func writeStepAgents(t *testing.T, home string) {
-	t.Helper()
-	dir := filepath.Join(home, ".claude", "agents")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("make agents folder: %v", err)
-	}
-	for _, name := range []string{"reviewer", "implementer"} {
-		content := "---\nname: " + name + "\ndescription: Checks a step\n---\n"
-		if err := os.WriteFile(filepath.Join(dir, name+".md"), []byte(content), 0o644); err != nil {
-			t.Fatalf("write agent %s: %v", name, err)
-		}
+// stepConfigHome returns the config home that writeStepAgents writes the step roles under, for a home. A step test
+// names it as its XDG_CONFIG_HOME, so the step reads the roles from the role file.
+func stepConfigHome(home string) string {
+	return filepath.Join(home, ".config")
+}
+
+// stepRoles returns the roles the step tests start with, reviewer and implementer, which claude runs each step as.
+func stepRoles() []roles.Role {
+	return []roles.Role{
+		{Name: "reviewer", Harness: roles.HarnessClaude},
+		{Name: "implementer", Harness: roles.HarnessClaude},
 	}
 }
 
-// newStepManager returns a manager that runs the claude at claude and
-// sends its notices to sink. Its HOME holds the step agents. It reads rows from the store at the returned path. Close
-// runs before the writer stops and the store closes.
+// writeStepAgents writes the role file under the config home of home (see stepConfigHome), which defines the roles of
+// stepRoles that the step tests start with. It defines the director role too, as an owner's machine does, so a session
+// the test starts under the same file is not told its role is missing.
+func writeStepAgents(t *testing.T, home string) {
+	t.Helper()
+	rolestest.Write(t, stepConfigHome(home),
+		append(stepRoles(), roles.Role{Name: directorRole, Harness: roles.HarnessClaude})...)
+}
+
+// newStepManager returns a manager that runs the claude at claude and sends its notices to sink. Its config home holds
+// the step roles. It reads rows from the store at the returned path. Close runs before the writer stops and the store
+// closes.
 func newStepManager(t *testing.T, claude string, sink NoticeSink) (*Manager, string) {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
@@ -60,7 +69,7 @@ func newStepManager(t *testing.T, claude string, sink NoticeSink) (*Manager, str
 	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   claude,
-		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
+		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
 		Writer:   writer,
 		Now:      fixedClock,
 		Notifier: sink,

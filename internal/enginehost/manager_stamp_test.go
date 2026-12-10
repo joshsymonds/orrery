@@ -130,7 +130,8 @@ func TestStepInLinkedWorktreeOfStampedCheckoutPassesStampSettings(t *testing.T) 
 		t.Fatal(err)
 	}
 	stepGitTestRun(t, checkout, "worktree", "add", "--detach", linked, "HEAD")
-	m, path := stampTestManager(t, []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home})
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
+	m, path := stampTestManager(t, environ)
 	obs := &stepObserver{}
 
 	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),

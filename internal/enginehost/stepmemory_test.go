@@ -45,20 +45,6 @@ func stepMemoryHome(t *testing.T) (string, string) {
 	return home, dir
 }
 
-// stepMemoryConfigAgents writes the reviewer agent a step starts with under configDir, where a claude that runs with
-// CLAUDE_CONFIG_DIR set to configDir resolves its agents.
-func stepMemoryConfigAgents(t *testing.T, configDir string) {
-	t.Helper()
-	dir := filepath.Join(configDir, "agents")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	content := "---\nname: reviewer\ndescription: Checks a step\n---\n"
-	if err := os.WriteFile(filepath.Join(dir, "reviewer.md"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestStepMemoryExcluded checks that every agent Orrery runs on its own behalf names the user CLAUDE.md under
 // claudeMdExcludes, which the claude run under HOME and CLAUDE_CONFIG_DIR loads, and that sessions the owner talks to
 // do not. Its subtests run one at a time: in parallel, each one that starts a session takes seconds.
@@ -66,7 +52,8 @@ func TestStepMemoryExcluded(t *testing.T) {
 	t.Run("a step's settings name the user CLAUDE.md under claudeMdExcludes", func(t *testing.T) {
 		home, dir := stepMemoryHome(t)
 		writeStepAgents(t, home)
-		line := stepMemoryRun(t, []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}, dir)
+		environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
+		line := stepMemoryRun(t, environ, dir)
 		want := `{"claudeMdExcludes":["` + filepath.Join(home, ".claude", "CLAUDE.md") + `"]}`
 		if !hasFlagValue(line, "--settings", want) {
 			t.Fatalf("step args = %q, want --settings %s", line, want)
@@ -75,9 +62,12 @@ func TestStepMemoryExcluded(t *testing.T) {
 
 	t.Run("a step under CLAUDE_CONFIG_DIR names that directory's CLAUDE.md", func(t *testing.T) {
 		home, dir := stepMemoryHome(t)
+		writeStepAgents(t, home)
 		configDir := filepath.Join(home, "config")
-		stepMemoryConfigAgents(t, configDir)
-		environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CLAUDE_CONFIG_DIR=" + configDir}
+		environ := []string{
+			"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CLAUDE_CONFIG_DIR=" + configDir,
+			"XDG_CONFIG_HOME=" + stepConfigHome(home),
+		}
 		line := stepMemoryRun(t, environ, dir)
 		want := `{"claudeMdExcludes":["` + filepath.Join(configDir, "CLAUDE.md") + `"]}`
 		if !hasFlagValue(line, "--settings", want) {
@@ -90,7 +80,8 @@ func TestStepMemoryExcluded(t *testing.T) {
 		writeStepAgents(t, home)
 		// The stamp sits above the step's folder, so the step runs under a stamp and its settings carry its env too.
 		stampTestWrite(t, filepath.Join(home, "work", ".claude", "settings.json"), stampSettings)
-		line := stepMemoryRun(t, []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}, dir)
+		environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
+		line := stepMemoryRun(t, environ, dir)
 		if strings.Contains(line, "--setting-sources") {
 			t.Fatalf("step args = %q, want no --setting-sources", line)
 		}

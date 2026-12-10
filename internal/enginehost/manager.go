@@ -1553,7 +1553,7 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
 	session := StepSession{ID: id, Dir: row.Dir, Agent: step.Agent, Agents: step.Agents, Schema: offered, Files: files}
-	launch, launchAgents, err := m.resolveStepAgent(ctx, session)
+	launch, launchAgents, err := m.resolveStepAgent(session)
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
