@@ -89,11 +89,19 @@ func seedOwedRow(t *testing.T, s *store.Store, id, dir string) {
 	ops := []store.EngineOp{
 		store.EngineAdd{ID: id, Dir: dir, State: "working"},
 		store.EnginePrompt{
-			ID: id, Text: owedOwnerText, PromptID: owedOwnerPrompt, Sender: store.PromptSenderOwner, WriteID: "w-owed-owner",
+			ID:       id,
+			Text:     owedOwnerText,
+			PromptID: owedOwnerPrompt,
+			Sender:   store.PromptSenderOwner,
+			WriteID:  "w-owed-owner",
 		},
 		store.EnginePromptState{ID: id, WriteID: "w-owed-owner", State: store.PromptQueued},
 		store.EnginePrompt{
-			ID: id, Text: owedEventText, PromptID: owedEventPrompt, Sender: store.PromptSenderEvent, WriteID: "w-owed-event",
+			ID:       id,
+			Text:     owedEventText,
+			PromptID: owedEventPrompt,
+			Sender:   store.PromptSenderEvent,
+			WriteID:  "w-owed-event",
 		},
 		store.EnginePromptState{ID: id, WriteID: "w-owed-event", State: store.PromptQueued},
 	}
@@ -140,7 +148,13 @@ func requireOwedAcrossWrite(t *testing.T, path, id string) store.OwedPrompt {
 		t.Fatalf("state of owner message %s of session %s = %q, want %q", owedOwnerPrompt, id, got, store.PromptQueued)
 	}
 	if got := promptStateIn(t, path, id, owedEventPrompt); got != store.PromptDiscarded {
-		t.Fatalf("state of caller event %s of session %s = %q, want %q", owedEventPrompt, id, got, store.PromptDiscarded)
+		t.Fatalf(
+			"state of caller event %s of session %s = %q, want %q",
+			owedEventPrompt,
+			id,
+			got,
+			store.PromptDiscarded,
+		)
 	}
 	s := storeAt(t, path)
 	marked, err := s.CallerEventMarked(t.Context(), owedEventPrompt, id)
@@ -207,7 +221,10 @@ func TestOwedAcrossExitRecordOwnerStaysOwedAndCarriedNoEventCarriedOrMarked(t *t
 	if err = m.Say(t.Context(), SayRequest{ID: id, Text: owedOwnerText, PromptID: owedOwnerPrompt}); err != nil {
 		t.Fatalf("Say during the hanging turn: %v", err)
 	}
-	if err = m.Deliver(t.Context(), DeliverRequest{ID: id, Text: owedEventText, PromptID: owedEventPrompt}); err != nil {
+	if err = m.Deliver(
+		t.Context(),
+		DeliverRequest{ID: id, Text: owedEventText, PromptID: owedEventPrompt},
+	); err != nil {
 		t.Fatalf("Deliver during the hanging turn: %v", err)
 	}
 	if err = storeAt(t, path).MarkCallerEvent(t.Context(), owedEventPrompt, id, fixedClock()); err != nil {
@@ -359,7 +376,12 @@ func TestOwedAcrossFailedWriteOwnerStaysOwedAndCarriedNoEventCarriedOrMarked(t *
 	seedOwedRow(t, rig.s, id, dir)
 
 	live := &liveSession{id: id, dir: dir}
-	if err := rig.m.failSend(t.Context(), live, store.EnginePrompt{ID: id, Text: "failed words"}, errors.New("write failed")); err == nil {
+	if err := rig.m.failSend(
+		t.Context(),
+		live,
+		store.EnginePrompt{ID: id, Text: "failed words"},
+		errors.New("write failed"),
+	); err == nil {
 		t.Fatalf("failSend of session %s returned no error, want the write's error", id)
 	}
 	if got := mustState(t, rig.s, id); got != stateFailed {
