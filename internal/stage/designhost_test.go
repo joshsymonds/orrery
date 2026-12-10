@@ -332,7 +332,9 @@ func TestDesignHostSteelmanRunsInARepositoryThatHasACheckout(t *testing.T) {
 	fx.proposeRepoContract(t, "contract-lone-repo", lone)
 	fx.proposeRepoContract(t, "contract-host", fx.repo)
 
-	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{Design: designHostID}))
+	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{
+		Design: designHostID, Contract: "contract-lone-repo",
+	}))
 	if err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
@@ -376,7 +378,9 @@ func TestDesignHostSteelmanNamesARepositoryWithNoCheckout(t *testing.T) {
 		t.Fatalf("ProposeContractInDesign: %v", err)
 	}
 
-	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{Design: designHostID}))
+	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{
+		Design: designHostID, Contract: "contract-host",
+	}))
 	if err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
