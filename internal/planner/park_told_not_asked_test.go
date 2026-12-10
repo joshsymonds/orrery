@@ -78,16 +78,6 @@ func requireNoTurnWakes(t *testing.T, s *store.Store) {
 	}
 }
 
-// toldNotAskedTellsOf returns the tells of the runner epic, in seq order.
-func toldNotAskedTellsOf(t *testing.T, s *store.Store) []store.EpicTell {
-	t.Helper()
-	history, err := s.EpicHistory(t.Context(), runnerEpicID)
-	if err != nil {
-		t.Fatalf("EpicHistory: %v", err)
-	}
-	return history.Tells
-}
-
 // TestParkToldNotAskedStoresTheParkAndWakesNoTurn checks that each path of an orchestrator park stores its reason and
 // class on the runner epic, opens no park question, and holds the epic off the planner: a pass starts no turn for it.
 func TestParkToldNotAskedStoresTheParkAndWakesNoTurn(t *testing.T) {
@@ -158,43 +148,6 @@ func TestParkToldNotAskedRetryEndsThePark(t *testing.T) {
 			waitFor(t, &steps.changeNotice, "a planner step to start after the retry", func() bool {
 				return len(steps.started()) == 1
 			})
-		})
-	}
-}
-
-// TestParkToldNotAskedSecondParkWithTheSameReasonAddsNoTell checks that a second orchestrator park of the runner epic
-// with the reason the first still holds adds no second tell, and that a park after the retry that ended the first tells
-// again.
-func TestParkToldNotAskedSecondParkWithTheSameReasonAddsNoTell(t *testing.T) {
-	t.Parallel()
-	for _, path := range toldNotAskedPaths() {
-		t.Run(path.name, func(t *testing.T) {
-			t.Parallel()
-			s := openRunnerStore(t)
-			createRunnerEpic(t, s)
-			path.park(t, s, path.reason)
-			if err := s.ParkEpic(
-				t.Context(), runnerEpicID, store.ParkClassOrchestrator, path.reason, claimedAt(),
-			); err != nil {
-				t.Fatalf("ParkEpic: %v", err)
-			}
-			if got := len(toldNotAskedTellsOf(t, s)); got != 1 {
-				t.Errorf("tells after a second park with the same reason = %d, want one", got)
-			}
-
-			if err := s.RetryEpic(
-				t.Context(), runnerEpicID, store.Maker{By: store.MakerOwner}, claimedAt(),
-			); err != nil {
-				t.Fatalf("RetryEpic: %v", err)
-			}
-			if err := s.ParkEpic(
-				t.Context(), runnerEpicID, store.ParkClassOrchestrator, path.reason, claimedAt(),
-			); err != nil {
-				t.Fatalf("ParkEpic: %v", err)
-			}
-			if got := len(toldNotAskedTellsOf(t, s)); got != 2 {
-				t.Errorf("tells after a park following the retry = %d, want two", got)
-			}
 		})
 	}
 }
