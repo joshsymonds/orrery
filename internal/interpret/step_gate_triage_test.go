@@ -149,12 +149,12 @@ func TestStepGateTriageWiredStartsATriageThatStatesTheGate(t *testing.T) {
 	}
 	quoted := json.RawMessage(`{"status":"done","verdict":"flake","evidence":"gate_test.go:12: the gate broke here",` +
 		`"citation":"","reason":"racy"}`)
-	if failures := start.ReturnCheck(quoted); len(failures) != 0 {
+	if failures := start.ReturnCheck(t.Context(), quoted); len(failures) != 0 {
 		t.Errorf("return check of a quote the gate's output holds = %q, want none", failures)
 	}
 	paraphrase := json.RawMessage(`{"status":"done","verdict":"flake","evidence":"the test was racy",` +
 		`"citation":"","reason":"racy"}`)
-	if failures := start.ReturnCheck(paraphrase); len(failures) != 1 {
+	if failures := start.ReturnCheck(t.Context(), paraphrase); len(failures) != 1 {
 		t.Errorf("return check of a paraphrase = %q, want one failure", failures)
 	}
 }
@@ -208,9 +208,9 @@ func TestStepGateTriageWiredNamedOpenItemIsReturned(t *testing.T) {
 	}, runClock()); err != nil {
 		t.Fatalf("RecordFailure: %v", err)
 	}
-	items, err := rig.s.OpenFailureItems(ctx, rig.repo)
+	items, err := rig.s.FailureItems(ctx, store.FailureFilter{Repository: rig.repo, Open: true})
 	if err != nil || len(items) != 1 {
-		t.Fatalf("OpenFailureItems = %+v, %v; want one open item", items, err)
+		t.Fatalf("open FailureItems = %+v, %v; want one open item", items, err)
 	}
 	rig.steps.result = fmt.Sprintf(
 		`{"status":"done","verdict":"flake","evidence":"gate_test.go:12: the gate broke here",`+
@@ -279,7 +279,7 @@ func TestGateSendBackKeyLinesReachTheTriage(t *testing.T) {
 	}
 	quoted := json.RawMessage(`{"status":"done","verdict":"flake","evidence":"TestHungGate (10m0s)",` +
 		`"citation":"","reason":"the test hung"}`)
-	if failures := start.ReturnCheck(quoted); len(failures) != 0 {
+	if failures := start.ReturnCheck(t.Context(), quoted); len(failures) != 0 {
 		t.Errorf("return check of a quote of the whole output's key line = %q, want none", failures)
 	}
 }

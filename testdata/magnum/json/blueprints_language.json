@@ -181,6 +181,11 @@
         "name": "An example blueprint",
         "sideEffect": false,
         "captured": true,
+        "width": 520,
+        "height": 232,
+        "lanes": [],
+        "columns": 0,
+        "how": "",
         "revisions": [
           {
             "number": 1,
@@ -190,135 +195,255 @@
             "finalPictureHash": "4b54cb54d76991aebcef876346b5c63cf4b899620f275d893b288dac3329f4d1",
             "judgeNotes": [],
             "whatChanged": "",
-            "selfCheck": ""
+            "selfCheck": "",
+            "regions": [
+              {
+                "key": "stay",
+                "place": {
+                  "x": 20,
+                  "y": 14,
+                  "width": 250,
+                  "height": 34
+                },
+                "words": "stays as it is"
+              },
+              {
+                "key": "goes",
+                "place": {
+                  "x": 280,
+                  "y": 14,
+                  "width": 260,
+                  "height": 34
+                },
+                "words": "there today"
+              },
+              {
+                "key": "one",
+                "place": {
+                  "x": 20,
+                  "y": 62,
+                  "width": 250,
+                  "height": 34
+                },
+                "words": "built by epic 2, landed"
+              },
+              {
+                "key": "two",
+                "place": {
+                  "x": 280,
+                  "y": 62,
+                  "width": 260,
+                  "height": 34
+                },
+                "words": "built by epic 3, not landed"
+              },
+              {
+                "key": "skel",
+                "place": {
+                  "x": 20,
+                  "y": 110,
+                  "width": 250,
+                  "height": 34
+                },
+                "words": "a skeleton, from epic 1"
+              },
+              {
+                "key": "plan",
+                "place": {
+                  "x": 280,
+                  "y": 110,
+                  "width": 260,
+                  "height": 34
+                },
+                "words": "epic 3 will add this"
+              },
+              {
+                "key": "goal",
+                "place": {
+                  "x": 20,
+                  "y": 158,
+                  "width": 250,
+                  "height": 34
+                },
+                "words": "the goal, not reached"
+              },
+              {
+                "key": "wont",
+                "place": {
+                  "x": 280,
+                  "y": 158,
+                  "width": 260,
+                  "height": 34
+                },
+                "words": "a thing left out"
+              }
+            ]
           }
         ],
         "regions": [
           {
             "key": "stay",
-            "disposition": "REGION_DISPOSITION_STAYS",
-            "epics": [],
-            "unchecked": false,
-            "wontBuildWhy": "",
-            "check": "",
             "place": {
               "x": 20,
               "y": 14,
               "width": 250,
               "height": 34
-            }
-          },
-          {
-            "key": "goes",
-            "disposition": "REGION_DISPOSITION_GOES",
-            "epics": [
-              "ex3"
-            ],
+            },
+            "words": "stays as it is",
+            "disposition": "REGION_DISPOSITION_STAYS",
+            "epics": [],
+            "at": [],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "goes",
             "place": {
               "x": 280,
               "y": 14,
               "width": 260,
               "height": 34
-            }
+            },
+            "words": "there today",
+            "disposition": "REGION_DISPOSITION_GOES",
+            "epics": [
+              "ex3"
+            ],
+            "at": [
+              1
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "goesTo": "goes"
           },
           {
             "key": "one",
+            "place": {
+              "x": 20,
+              "y": 62,
+              "width": 250,
+              "height": 34
+            },
+            "words": "built by epic 2, landed",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "ex0",
               "ex1"
             ],
-            "unchecked": false,
-            "wontBuildWhy": "",
-            "check": "",
-            "place": {
-              "x": 20,
-              "y": 62,
-              "width": 250,
-              "height": 34
-            }
-          },
-          {
-            "key": "two",
-            "disposition": "REGION_DISPOSITION_COMES",
-            "epics": [
-              "ex2"
+            "at": [
+              1,
+              1
             ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "two",
             "place": {
               "x": 280,
               "y": 62,
               "width": 260,
               "height": 34
-            }
+            },
+            "words": "built by epic 3, not landed",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "ex2"
+            ],
+            "at": [
+              1
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "goesTo": ""
           },
           {
             "key": "skel",
+            "place": {
+              "x": 20,
+              "y": 110,
+              "width": 250,
+              "height": 34
+            },
+            "words": "a skeleton, from epic 1",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "ex0",
               "ex3"
             ],
+            "at": [
+              1,
+              1
+            ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
-            "place": {
-              "x": 20,
-              "y": 110,
-              "width": 250,
-              "height": 34
-            }
+            "goesTo": ""
           },
           {
             "key": "plan",
+            "place": {
+              "x": 280,
+              "y": 110,
+              "width": 260,
+              "height": 34
+            },
+            "words": "epic 3 will add this",
             "disposition": "REGION_DISPOSITION_COMES",
             "epics": [
               "ex2"
             ],
-            "unchecked": false,
-            "wontBuildWhy": "",
-            "check": "",
-            "place": {
-              "x": 280,
-              "y": 110,
-              "width": 260,
-              "height": 34
-            }
-          },
-          {
-            "key": "goal",
-            "disposition": "REGION_DISPOSITION_COMES",
-            "epics": [
-              "ex3"
+            "at": [
+              2
             ],
             "unchecked": false,
             "wontBuildWhy": "",
             "check": "",
+            "goesTo": ""
+          },
+          {
+            "key": "goal",
             "place": {
               "x": 20,
               "y": 158,
               "width": 250,
               "height": 34
-            }
+            },
+            "words": "the goal, not reached",
+            "disposition": "REGION_DISPOSITION_COMES",
+            "epics": [
+              "ex3"
+            ],
+            "at": [
+              1
+            ],
+            "unchecked": false,
+            "wontBuildWhy": "",
+            "check": "",
+            "goesTo": ""
           },
           {
             "key": "wont",
-            "disposition": "REGION_DISPOSITION_WONT_BUILD",
-            "epics": [],
-            "unchecked": false,
-            "wontBuildWhy": "and why",
-            "check": "checked: how",
             "place": {
               "x": 280,
               "y": 158,
               "width": 260,
               "height": 34
-            }
+            },
+            "words": "a thing left out",
+            "disposition": "REGION_DISPOSITION_WONT_BUILD",
+            "epics": [],
+            "at": [],
+            "unchecked": false,
+            "wontBuildWhy": "and why",
+            "check": "checked: how",
+            "goesTo": ""
           }
         ],
         "captureRef": {
@@ -336,7 +461,11 @@
         "words": "A requirement a judge says holds",
         "requirement": "R1",
         "epic": "ex1",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": true,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       },
       {
         "number": 2,
@@ -345,7 +474,11 @@
         "words": "A requirement not judged yet",
         "requirement": "R1",
         "epic": "ex2",
-        "movedAtRevision": 0
+        "movedAtRevision": 0,
+        "large": false,
+        "seen": "",
+        "firstRevision": 1,
+        "offered": false
       }
     ],
     "captures": [
@@ -538,6 +671,36 @@
         "did": "filled the last shape, and removed one"
       }
     ],
-    "strays": []
+    "strays": [],
+    "parts": [
+      {
+        "epic": "ex0",
+        "number": 1,
+        "title": "An interface epic",
+        "shortTitle": "Interface",
+        "interface": true
+      },
+      {
+        "epic": "ex1",
+        "number": 2,
+        "title": "An epic that has landed",
+        "shortTitle": "Landed",
+        "interface": false
+      },
+      {
+        "epic": "ex2",
+        "number": 3,
+        "title": "An epic in flight",
+        "shortTitle": "In flight",
+        "interface": false
+      },
+      {
+        "epic": "ex3",
+        "number": 4,
+        "title": "An epic that waits",
+        "shortTitle": "Waits",
+        "interface": false
+      }
+    ]
   }
 }

@@ -209,3 +209,61 @@ func TestFailureLedgerTriageNamesWhatFailed_CostCheckBySign(t *testing.T) {
 		t.Errorf("SignIdentity() of a cost check = %+v, want %+v", got, want)
 	}
 }
+
+// TestTriageKindOffered_OtherKeepsTheIdentity: a triage return whose identity has a package and a test the output names
+// and kind other, the kind it gives when no other fits, is kept under that identity, not the check's sign.
+func TestTriageKindOffered_OtherKeepsTheIdentity(t *testing.T) {
+	t.Parallel()
+	check := identityOutput()
+	ret := `{"identity":{"package":"github.com/x/y","test":"TestSlow/case_one","file":"",` +
+		`"kind":"other","description":"an odd failure"}}`
+	id, identity := TriageIdentity(check, namingRow(ret), nil, identityGate)
+	want := store.FailureIdentity{
+		Package:     "github.com/x/y",
+		Test:        "TestSlow/case_one",
+		Kind:        store.FailureKindOther,
+		Description: "an odd failure",
+	}
+	if id != 0 || identity != want {
+		t.Errorf("TriageIdentity() of an identity of kind other = %d, %+v; want %+v, not the sign", id, identity, want)
+	}
+}
+
+// TestTriageLedgerSlice_OutputNames: OutputNames holds a text the check's stdout, stderr or key lines hold, with runs of
+// white space read as one space, and holds no empty text and no text the output lacks.
+func TestTriageLedgerSlice_OutputNames(t *testing.T) {
+	t.Parallel()
+	names := OutputNames(identityOutput())
+	for text, want := range map[string]bool{
+		"github.com/x/y":      true,
+		"x/y":                 true,
+		"TestSlow/case_one":   true,
+		"FAIL github.com/x/y": true,
+		"  TestSlow ":         true,
+		"github.com/x/z":      false,
+		"TestFast":            false,
+		"":                    false,
+		"   ":                 false,
+	} {
+		if got := names(text); got != want {
+			t.Errorf("OutputNames()(%q) = %t, want %t", text, got, want)
+		}
+	}
+}
+
+// TestTriageLedgerSlice_UnlistedOpenItemIsUsed: an item the triage names is used when it is any open item of the
+// repository, which TriageIdentity is given whole, though the triage's prompt listed only the related ones.
+func TestTriageLedgerSlice_UnlistedOpenItemIsUsed(t *testing.T) {
+	t.Parallel()
+	check := identityOutput()
+	open := make([]store.FailureItem, 0, 1000)
+	for id := int64(1); id <= 1000; id++ {
+		open = append(open, openItem(id, store.FailureIdentity{
+			Package: "internal/noise", Test: "TestNoise", Kind: "assertion", Description: "noise",
+		}))
+	}
+	id, identity := TriageIdentity(check, namingRow(`{"item":777}`), open, identityGate)
+	if id != 777 || identity != open[776].Identity {
+		t.Errorf("TriageIdentity() of unlisted item 777 = %d, %+v; want item 777 with its identity", id, identity)
+	}
+}

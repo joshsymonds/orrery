@@ -155,8 +155,9 @@ const (
 // none. returnCheck, when set, checks every schema-valid return: its failure lines are stored as the return check and
 // sent back, and a step with one is never judged. An unjudged step is never judged either: its done return that passes
 // its checks ends done, since its caller's own gates judge its work. judgeBar, when set, gives the lines that keep a
-// judged return from a met verdict (see judgeReturn); a nil judgeBar bars nothing. publish is called with the step's id
-// once the
+// judged return from a met verdict (see judgeReturn); a nil judgeBar bars nothing. judgeNotes, when set, gives the
+// lines the judge is told of the captures the step waits on (see judgeCall); a nil judgeNotes tells it nothing. publish
+// is called with the step's id once the
 // run's end or hold is stored, and a nil publish, which newStepRun makes a no-op, reports nothing. wake is called after
 // each prompt the run sends its session and after each resume of a limited run, so a caller event that waited on the
 // step is offered again, and a nil wake does nothing.
@@ -180,9 +181,10 @@ type stepRunConfig struct {
 	newTimer    func(time.Duration) (<-chan time.Time, func() bool)
 	agentGate   *gates.Gate
 	checks      stepTestRuns
-	returnCheck func(value json.RawMessage) []string
+	returnCheck func(ctx context.Context, value json.RawMessage) []string
 	unjudged    bool
 	judgeBar    func(ctx context.Context) ([]string, error)
+	judgeNotes  func(ctx context.Context) ([]string, error)
 	// escalation is asked at each monitor call for the escalation the step's watch offers and the rulings it shows the
 	// monitor on the step's task (see StepEscalation). A nil escalation gives no rulings.
 	escalation func(ctx context.Context) (StepEscalation, error)
@@ -254,7 +256,7 @@ type stepRunConfig struct {
 // stepHostState is what a re-adopted step's run rebuilds from its host: its named gate's grant and its return check.
 type stepHostState struct {
 	grant       grants.Request
-	returnCheck func(value json.RawMessage) []string
+	returnCheck func(ctx context.Context, value json.RawMessage) []string
 }
 
 // stepRestore is the state a re-adopted step resumes from: its row as the store holds it, and the turn end its session
@@ -1040,32 +1042,39 @@ func joinNudges(first, second string) string {
 }
 
 // firstCheck is the check a round stores first: the turn check when the turn ended in error with no structured return,
-// and otherwise the schema check, whose result for the return is schemaErr.
+// and otherwise the schema check, whose result for the return is schemaErr. The turn check's detail is the turn's
+// terminal reason and its error text (see turnErrorText).
 func firstCheck(round int, ended session.TurnEnded, schemaErr error) store.StepCheck {
 	if ended.IsError && len(ended.StructuredOutput) == 0 {
 		return store.StepCheck{
-			Round: round, Name: stepLoopTurnName, Detail: ended.TerminalReason + ": " + ended.Result,
+			Round: round, Name: stepLoopTurnName, Detail: ended.TerminalReason + ": " + turnErrorText(ended),
 		}
 	}
-	check := store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: schemaErr == nil}
-	if schemaErr != nil {
-		check.Detail = schemaErr.Error()
+	return stepLoopSchemaRecord(round, schemaErr)
+}
+
+// turnErrorText returns the error text of a turn that ended in error: the session's TurnEnded.Error, which is the result
+// text of a successful result that is_error and the errors an error result lists, and otherwise the result text, which
+// is all a re-adopted turn end stores.
+func turnErrorText(ended session.TurnEnded) string {
+	if ended.Error != "" {
+		return ended.Error
 	}
-	return check
+	return ended.Result
 }
 
 // judge checks the return of round and stores it with its checks and the loop state, in one commit. The upkeep findings
 // the return carries are taken out of it first, and recorded (see recordUpkeep), so it is checked and stored without
 // them. A turn that ended in error with no structured return fails the turn check in place of the schema check, with
-// its terminal reason and result text as the detail, whatever the reason is; a turn that ended in error with a return
+// its terminal reason and error text as the detail, whatever the reason is; a turn that ended in error with a return
 // is checked as any other. A read-only step whose checkout moved has its failed checkout check among the round's checks,
 // so the round is sent back to restore it and is never judged. An agent gate step's schema-valid return is also checked
 // against the gate's assertions, and once it passes, the test runs it asks for run and their output is sent back, or it
 // ends done or gate_failed, without a judge call (gateReturned). A schema-valid return of a step with a return check is
-// checked by it. A done return whose checks all passed is judged, unless the step has a return check, which ends it done
-// without a judge call. Any other return ends the step, or its failed checks are sent back (see retry). Owner words
-// queued while the round's gate ran take the place of all that once the return is stored (see continueOwner). It
-// reports whether the run goes on.
+// checked by it, and a round whose ctx ends while that check runs stores nothing and returns at once. A done return
+// whose checks all passed is judged, unless the step has a return check, which ends it done without a judge call. Any
+// other return ends the step, or its failed checks are sent back (see retry). Owner words queued while the round's gate
+// ran take the place of all that once the return is stored (see continueOwner). It reports whether the run goes on.
 func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded) bool {
 	if !r.enterChecks(ctx) {
 		return false
@@ -1098,7 +1107,13 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 		}
 	}
 	if schemaErr == nil {
-		checks, verdict, value = r.valueChecks(round, value, checks)
+		checks, verdict, value = r.valueChecks(ctx, round, value, checks)
+		// A check that ran while the loop's ctx ended was cut short by a Stop or a shutdown, so its outcome is not the
+		// round's. The round stores nothing and sends nothing; a Stop ends the step, and a shutdown leaves the row open
+		// for the next start to judge this turn end again (see resume).
+		if ctx.Err() != nil {
+			return false
+		}
 	}
 	ret := store.StepReturn{ID: r.id, Result: string(value), Checks: checks, Lines: lines}
 	if err := r.commitReturn(ctx, round, ret); err != nil {
@@ -1198,7 +1213,7 @@ func stepLoopCheckoutFailure(checks []store.StepCheck) (store.StepCheck, bool) {
 // valueChecks appends the checks a schema-valid return of round runs on its value to checks: an agent gate step's
 // assertions, whose verdict it returns, and a step's return check. It returns the value the step keeps: an agent gate's
 // with each result's assertion and kind filled in from the gate (see assertionsCheck), and any other step's as given.
-func (r *stepRun) valueChecks(round int, value json.RawMessage,
+func (r *stepRun) valueChecks(ctx context.Context, round int, value json.RawMessage,
 	checks []store.StepCheck) ([]store.StepCheck, verdictReturn, json.RawMessage) {
 	var verdict verdictReturn
 	if r.agentGate != nil {
@@ -1207,7 +1222,7 @@ func (r *stepRun) valueChecks(round int, value json.RawMessage,
 		checks = append(checks, check)
 	}
 	if r.returnCheck != nil {
-		checks = append(checks, stepLoopReturnRecord(round, r.returnCheck(value)))
+		checks = append(checks, stepLoopReturnRecord(round, r.returnCheck(ctx, value)))
 	}
 	return checks, verdict, value
 }
@@ -1221,6 +1236,16 @@ func (r *stepRun) endDoneReturn(ctx context.Context, round int, value json.RawMe
 		return false
 	}
 	return r.judgeReturn(ctx, round, value, commit, status, checks)
+}
+
+// stepLoopSchemaRecord returns the schema check of round for the error validateReturn gave its return, which is nil
+// when the return is valid, and its detail is that error.
+func stepLoopSchemaRecord(round int, schemaErr error) store.StepCheck {
+	schema := store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: schemaErr == nil}
+	if schemaErr != nil {
+		schema.Detail = schemaErr.Error()
+	}
+	return schema
 }
 
 // stepLoopReturnRecord returns the return check of round for the failure lines a return check gave a schema-valid

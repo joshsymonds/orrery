@@ -165,4 +165,30 @@ public interface RevisionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getSelfCheckBytes();
+
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.Region> 
+      getRegionsList();
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.Region getRegions(int index);
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  int getRegionsCount();
 }

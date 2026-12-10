@@ -357,7 +357,23 @@ type Sheet struct {
 	// The sheet's revisions, numbered from 1 for the first drawn.
 	Revisions []*Revision `protobuf:"bytes,8,rep,name=revisions,proto3" json:"revisions,omitempty"`
 	// The sheet's regions, each with a stable key a capture can name.
-	Regions       []*Region `protobuf:"bytes,9,rep,name=regions,proto3" json:"regions,omitempty"`
+	Regions []*Region `protobuf:"bytes,9,rep,name=regions,proto3" json:"regions,omitempty"`
+	// The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+	Width float64 `protobuf:"fixed64,10,opt,name=width,proto3" json:"width,omitempty"`
+	// The height of the sheet's drawing, in its units.
+	Height float64 `protobuf:"fixed64,11,opt,name=height,proto3" json:"height,omitempty"`
+	// The lanes of a who-calls-whom or fault sheet, in order.
+	Lanes []string `protobuf:"bytes,12,rep,name=lanes,proto3" json:"lanes,omitempty"`
+	// The number of steps a fault sheet shows.
+	Columns int32 `protobuf:"varint,13,opt,name=columns,proto3" json:"columns,omitempty"`
+	// What a measure measures: its scene, its machine and its runs, in a line.
+	How string `protobuf:"bytes,14,opt,name=how,proto3" json:"how,omitempty"`
+	// The measure a measure sheet is drawn from.
+	Measure *SheetMeasure `protobuf:"bytes,15,opt,name=measure,proto3" json:"measure,omitempty"`
+	// The scenario a scenario sheet runs.
+	Scenario *SheetScenario `protobuf:"bytes,16,opt,name=scenario,proto3" json:"scenario,omitempty"`
+	// The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+	Goal          *BlueprintGoal `protobuf:"bytes,17,opt,name=goal,proto3" json:"goal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -455,6 +471,62 @@ func (x *Sheet) GetRegions() []*Region {
 	return nil
 }
 
+func (x *Sheet) GetWidth() float64 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *Sheet) GetHeight() float64 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *Sheet) GetLanes() []string {
+	if x != nil {
+		return x.Lanes
+	}
+	return nil
+}
+
+func (x *Sheet) GetColumns() int32 {
+	if x != nil {
+		return x.Columns
+	}
+	return 0
+}
+
+func (x *Sheet) GetHow() string {
+	if x != nil {
+		return x.How
+	}
+	return ""
+}
+
+func (x *Sheet) GetMeasure() *SheetMeasure {
+	if x != nil {
+		return x.Measure
+	}
+	return nil
+}
+
+func (x *Sheet) GetScenario() *SheetScenario {
+	if x != nil {
+		return x.Scenario
+	}
+	return nil
+}
+
+func (x *Sheet) GetGoal() *BlueprintGoal {
+	if x != nil {
+		return x.Goal
+	}
+	return nil
+}
+
 // Revision is one numbered revision of a sheet: what the drafter made it say, and the pictures and checks it passed.
 type Revision struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -473,7 +545,9 @@ type Revision struct {
 	// What changed from the revision before, in a sentence.
 	WhatChanged string `protobuf:"bytes,7,opt,name=what_changed,json=whatChanged,proto3" json:"what_changed,omitempty"`
 	// The drafter's own check of this revision, in a sentence.
-	SelfCheck     string `protobuf:"bytes,8,opt,name=self_check,json=selfCheck,proto3" json:"self_check,omitempty"`
+	SelfCheck string `protobuf:"bytes,8,opt,name=self_check,json=selfCheck,proto3" json:"self_check,omitempty"`
+	// The regions the revision draws, as the revision draws them.
+	Regions       []*Region `protobuf:"bytes,9,rep,name=regions,proto3" json:"regions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -564,6 +638,13 @@ func (x *Revision) GetSelfCheck() string {
 	return ""
 }
 
+func (x *Revision) GetRegions() []*Region {
+	if x != nil {
+		return x.Regions
+	}
+	return nil
+}
+
 // Region is one stable region of a sheet: a box or a line a capture can name, and what happens to it.
 type Region struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -582,7 +663,29 @@ type Region struct {
 	// Whether nothing can check the region at all. Set when the region won't be built and no capture checks it.
 	Unchecked bool `protobuf:"varint,7,opt,name=unchecked,proto3" json:"unchecked,omitempty"`
 	// The epics planned to change the region, by id.
-	Epics         []string `protobuf:"bytes,8,rep,name=epics,proto3" json:"epics,omitempty"`
+	Epics []string `protobuf:"bytes,8,rep,name=epics,proto3" json:"epics,omitempty"`
+	// The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+	GoesTo string `protobuf:"bytes,9,opt,name=goes_to,json=goesTo,proto3" json:"goes_to,omitempty"`
+	// The words a placed region shows, the page's own words.
+	Words string `protobuf:"bytes,10,opt,name=words,proto3" json:"words,omitempty"`
+	// Who speaks a turn in a conversation.
+	Speaker string `protobuf:"bytes,11,opt,name=speaker,proto3" json:"speaker,omitempty"`
+	// The lane a call starts in, for a who-calls-whom sheet.
+	FromLane int32 `protobuf:"varint,12,opt,name=from_lane,json=fromLane,proto3" json:"from_lane,omitempty"`
+	// The lane a call ends in, for a who-calls-whom sheet.
+	ToLane int32 `protobuf:"varint,13,opt,name=to_lane,json=toLane,proto3" json:"to_lane,omitempty"`
+	// The lane a fault beat is in.
+	Lane int32 `protobuf:"varint,14,opt,name=lane,proto3" json:"lane,omitempty"`
+	// The first step a fault beat is at.
+	Step int32 `protobuf:"varint,15,opt,name=step,proto3" json:"step,omitempty"`
+	// The number of steps a fault beat spans.
+	Span int32 `protobuf:"varint,16,opt,name=span,proto3" json:"span,omitempty"`
+	// The shape of a world's region.
+	Shape *RegionShape `protobuf:"bytes,17,opt,name=shape,proto3" json:"shape,omitempty"`
+	// The path a scenario's region follows.
+	Path *RegionPath `protobuf:"bytes,18,opt,name=path,proto3" json:"path,omitempty"`
+	// For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+	At            []int32 `protobuf:"varint,19,rep,packed,name=at,proto3" json:"at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -673,6 +776,529 @@ func (x *Region) GetEpics() []string {
 	return nil
 }
 
+func (x *Region) GetGoesTo() string {
+	if x != nil {
+		return x.GoesTo
+	}
+	return ""
+}
+
+func (x *Region) GetWords() string {
+	if x != nil {
+		return x.Words
+	}
+	return ""
+}
+
+func (x *Region) GetSpeaker() string {
+	if x != nil {
+		return x.Speaker
+	}
+	return ""
+}
+
+func (x *Region) GetFromLane() int32 {
+	if x != nil {
+		return x.FromLane
+	}
+	return 0
+}
+
+func (x *Region) GetToLane() int32 {
+	if x != nil {
+		return x.ToLane
+	}
+	return 0
+}
+
+func (x *Region) GetLane() int32 {
+	if x != nil {
+		return x.Lane
+	}
+	return 0
+}
+
+func (x *Region) GetStep() int32 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
+func (x *Region) GetSpan() int32 {
+	if x != nil {
+		return x.Span
+	}
+	return 0
+}
+
+func (x *Region) GetShape() *RegionShape {
+	if x != nil {
+		return x.Shape
+	}
+	return nil
+}
+
+func (x *Region) GetPath() *RegionPath {
+	if x != nil {
+		return x.Path
+	}
+	return nil
+}
+
+func (x *Region) GetAt() []int32 {
+	if x != nil {
+		return x.At
+	}
+	return nil
+}
+
+// SheetPoint is a point on a sheet, in the sheet's own units.
+type SheetPoint struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The distance of the point from the sheet's left edge.
+	X float64 `protobuf:"fixed64,1,opt,name=x,proto3" json:"x,omitempty"`
+	// The distance of the point from the sheet's top edge.
+	Y             float64 `protobuf:"fixed64,2,opt,name=y,proto3" json:"y,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SheetPoint) Reset() {
+	*x = SheetPoint{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SheetPoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SheetPoint) ProtoMessage() {}
+
+func (x *SheetPoint) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SheetPoint.ProtoReflect.Descriptor instead.
+func (*SheetPoint) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *SheetPoint) GetX() float64 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *SheetPoint) GetY() float64 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+// RegionShape is the outline a world's region is drawn with, and where its label sits.
+type RegionShape struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The elements that draw the region's outline, in the order they are drawn.
+	Outlines []*RegionShape_Outline `protobuf:"bytes,1,rep,name=outlines,proto3" json:"outlines,omitempty"`
+	// Where the region's label sits.
+	Label *SheetPoint `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// The anchor the region's label is set on.
+	Anchor string `protobuf:"bytes,3,opt,name=anchor,proto3" json:"anchor,omitempty"`
+	// The name the region is known by.
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	// The line the region's label is set on.
+	Line          string `protobuf:"bytes,5,opt,name=line,proto3" json:"line,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionShape) Reset() {
+	*x = RegionShape{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionShape) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionShape) ProtoMessage() {}
+
+func (x *RegionShape) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionShape.ProtoReflect.Descriptor instead.
+func (*RegionShape) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *RegionShape) GetOutlines() []*RegionShape_Outline {
+	if x != nil {
+		return x.Outlines
+	}
+	return nil
+}
+
+func (x *RegionShape) GetLabel() *SheetPoint {
+	if x != nil {
+		return x.Label
+	}
+	return nil
+}
+
+func (x *RegionShape) GetAnchor() string {
+	if x != nil {
+		return x.Anchor
+	}
+	return ""
+}
+
+func (x *RegionShape) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RegionShape) GetLine() string {
+	if x != nil {
+		return x.Line
+	}
+	return ""
+}
+
+// RegionPath is the path a scenario's region follows, where its probe starts and what stays open along it.
+type RegionPath struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The points the path runs through, in order.
+	Points []*SheetPoint `protobuf:"bytes,1,rep,name=points,proto3" json:"points,omitempty"`
+	// The barrier the path stops at.
+	Barrier *SheetPoint `protobuf:"bytes,2,opt,name=barrier,proto3" json:"barrier,omitempty"`
+	// The angle the barrier is drawn at.
+	BarrierAngle float64 `protobuf:"fixed64,3,opt,name=barrier_angle,json=barrierAngle,proto3" json:"barrier_angle,omitempty"`
+	// The node the probe starts at.
+	From string `protobuf:"bytes,4,opt,name=from,proto3" json:"from,omitempty"`
+	// What stays open today.
+	Open string `protobuf:"bytes,5,opt,name=open,proto3" json:"open,omitempty"`
+	// The probe that checks the path. Empty when nothing probes it.
+	Probe         string `protobuf:"bytes,6,opt,name=probe,proto3" json:"probe,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionPath) Reset() {
+	*x = RegionPath{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionPath) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionPath) ProtoMessage() {}
+
+func (x *RegionPath) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionPath.ProtoReflect.Descriptor instead.
+func (*RegionPath) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *RegionPath) GetPoints() []*SheetPoint {
+	if x != nil {
+		return x.Points
+	}
+	return nil
+}
+
+func (x *RegionPath) GetBarrier() *SheetPoint {
+	if x != nil {
+		return x.Barrier
+	}
+	return nil
+}
+
+func (x *RegionPath) GetBarrierAngle() float64 {
+	if x != nil {
+		return x.BarrierAngle
+	}
+	return 0
+}
+
+func (x *RegionPath) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *RegionPath) GetOpen() string {
+	if x != nil {
+		return x.Open
+	}
+	return ""
+}
+
+func (x *RegionPath) GetProbe() string {
+	if x != nil {
+		return x.Probe
+	}
+	return ""
+}
+
+// SheetMeasure is the axis a measure sheet draws its number on, with its base, its band, its histogram and its steps.
+type SheetMeasure struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The low end of the axis.
+	Low float64 `protobuf:"fixed64,1,opt,name=low,proto3" json:"low,omitempty"`
+	// The high end of the axis.
+	High float64 `protobuf:"fixed64,2,opt,name=high,proto3" json:"high,omitempty"`
+	// The distance between two ticks on the axis.
+	Tick float64 `protobuf:"fixed64,3,opt,name=tick,proto3" json:"tick,omitempty"`
+	// The width of one histogram bin, in the axis's units.
+	Bin float64 `protobuf:"fixed64,4,opt,name=bin,proto3" json:"bin,omitempty"`
+	// The unit the axis is measured in.
+	Unit string `protobuf:"bytes,5,opt,name=unit,proto3" json:"unit,omitempty"`
+	// The number of decimals the axis's numbers are shown with.
+	Decimals int32 `protobuf:"varint,6,opt,name=decimals,proto3" json:"decimals,omitempty"`
+	// Whether a smaller number is the better one.
+	LessIsBetter bool `protobuf:"varint,7,opt,name=less_is_better,json=lessIsBetter,proto3" json:"less_is_better,omitempty"`
+	// The base number the measure is compared with.
+	Base float64 `protobuf:"fixed64,8,opt,name=base,proto3" json:"base,omitempty"`
+	// What the base is, in a line.
+	BaseSay string `protobuf:"bytes,9,opt,name=base_say,json=baseSay,proto3" json:"base_say,omitempty"`
+	// The low end of the band.
+	BandLow float64 `protobuf:"fixed64,10,opt,name=band_low,json=bandLow,proto3" json:"band_low,omitempty"`
+	// The high end of the band.
+	BandHigh float64 `protobuf:"fixed64,11,opt,name=band_high,json=bandHigh,proto3" json:"band_high,omitempty"`
+	// What the band is, in a line.
+	BandSay string `protobuf:"bytes,12,opt,name=band_say,json=bandSay,proto3" json:"band_say,omitempty"`
+	// The histogram's bins, in order along the axis.
+	Histogram []*SheetMeasure_Bin `protobuf:"bytes,13,rep,name=histogram,proto3" json:"histogram,omitempty"`
+	// The steps the measure took, one for each epic that moved it.
+	Steps         []*SheetMeasure_Step `protobuf:"bytes,14,rep,name=steps,proto3" json:"steps,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SheetMeasure) Reset() {
+	*x = SheetMeasure{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SheetMeasure) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SheetMeasure) ProtoMessage() {}
+
+func (x *SheetMeasure) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SheetMeasure.ProtoReflect.Descriptor instead.
+func (*SheetMeasure) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SheetMeasure) GetLow() float64 {
+	if x != nil {
+		return x.Low
+	}
+	return 0
+}
+
+func (x *SheetMeasure) GetHigh() float64 {
+	if x != nil {
+		return x.High
+	}
+	return 0
+}
+
+func (x *SheetMeasure) GetTick() float64 {
+	if x != nil {
+		return x.Tick
+	}
+	return 0
+}
+
+func (x *SheetMeasure) GetBin() float64 {
+	if x != nil {
+		return x.Bin
+	}
+	return 0
+}
+
+func (x *SheetMeasure) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
+}
+
+func (x *SheetMeasure) GetDecimals() int32 {
+	if x != nil {
+		return x.Decimals
+	}
+	return 0
+}
+
+func (x *SheetMeasure) GetLessIsBetter() bool {
+	if x != nil {
+		return x.LessIsBetter
+	}
+	return false
+}
+
+func (x *SheetMeasure) GetBase() float64 {
+	if x != nil {
+		return x.Base
+	}
+	return 0
+}
+
+func (x *SheetMeasure) GetBaseSay() string {
+	if x != nil {
+		return x.BaseSay
+	}
+	return ""
+}
+
+func (x *SheetMeasure) GetBandLow() float64 {
+	if x != nil {
+		return x.BandLow
+	}
+	return 0
+}
+
+func (x *SheetMeasure) GetBandHigh() float64 {
+	if x != nil {
+		return x.BandHigh
+	}
+	return 0
+}
+
+func (x *SheetMeasure) GetBandSay() string {
+	if x != nil {
+		return x.BandSay
+	}
+	return ""
+}
+
+func (x *SheetMeasure) GetHistogram() []*SheetMeasure_Bin {
+	if x != nil {
+		return x.Histogram
+	}
+	return nil
+}
+
+func (x *SheetMeasure) GetSteps() []*SheetMeasure_Step {
+	if x != nil {
+		return x.Steps
+	}
+	return nil
+}
+
+// SheetScenario is the scenario a scenario sheet runs: the zones it is drawn in and the nodes it runs through.
+type SheetScenario struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The zones drawn behind the nodes.
+	Zones []*SheetScenario_Zone `protobuf:"bytes,1,rep,name=zones,proto3" json:"zones,omitempty"`
+	// The nodes the scenario runs through.
+	Nodes         []*SheetScenario_Node `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SheetScenario) Reset() {
+	*x = SheetScenario{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SheetScenario) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SheetScenario) ProtoMessage() {}
+
+func (x *SheetScenario) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SheetScenario.ProtoReflect.Descriptor instead.
+func (*SheetScenario) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SheetScenario) GetZones() []*SheetScenario_Zone {
+	if x != nil {
+		return x.Zones
+	}
+	return nil
+}
+
+func (x *SheetScenario) GetNodes() []*SheetScenario_Node {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
 // BlueprintPin is one thing that must be true, placed on a region of a sheet and numbered on it.
 type BlueprintPin struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -690,13 +1316,21 @@ type BlueprintPin struct {
 	Epic string `protobuf:"bytes,6,opt,name=epic,proto3" json:"epic,omitempty"`
 	// The revision the pin moved at, or 0 when it has not moved since it was first drawn.
 	MovedAtRevision int32 `protobuf:"varint,7,opt,name=moved_at_revision,json=movedAtRevision,proto3" json:"moved_at_revision,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Whether the pin is large, so it is seen in the way seen says.
+	Large bool `protobuf:"varint,8,opt,name=large,proto3" json:"large,omitempty"`
+	// How a large pin will be seen, in a line.
+	Seen string `protobuf:"bytes,9,opt,name=seen,proto3" json:"seen,omitempty"`
+	// The revision the pin was first drawn at, from 1.
+	FirstRevision int32 `protobuf:"varint,10,opt,name=first_revision,json=firstRevision,proto3" json:"first_revision,omitempty"`
+	// Whether the pin is one an accepted offer added.
+	Offered       bool `protobuf:"varint,11,opt,name=offered,proto3" json:"offered,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BlueprintPin) Reset() {
 	*x = BlueprintPin{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[4]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -708,7 +1342,7 @@ func (x *BlueprintPin) String() string {
 func (*BlueprintPin) ProtoMessage() {}
 
 func (x *BlueprintPin) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[4]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -721,7 +1355,7 @@ func (x *BlueprintPin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlueprintPin.ProtoReflect.Descriptor instead.
 func (*BlueprintPin) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{4}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *BlueprintPin) GetNumber() int32 {
@@ -773,6 +1407,34 @@ func (x *BlueprintPin) GetMovedAtRevision() int32 {
 	return 0
 }
 
+func (x *BlueprintPin) GetLarge() bool {
+	if x != nil {
+		return x.Large
+	}
+	return false
+}
+
+func (x *BlueprintPin) GetSeen() string {
+	if x != nil {
+		return x.Seen
+	}
+	return ""
+}
+
+func (x *BlueprintPin) GetFirstRevision() int32 {
+	if x != nil {
+		return x.FirstRevision
+	}
+	return 0
+}
+
+func (x *BlueprintPin) GetOffered() bool {
+	if x != nil {
+		return x.Offered
+	}
+	return false
+}
+
 // Capture is one capture in a design's series: the base, a batch or a landing, or a gap or recut in it.
 type Capture struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -794,7 +1456,7 @@ type Capture struct {
 
 func (x *Capture) Reset() {
 	*x = Capture{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[5]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -806,7 +1468,7 @@ func (x *Capture) String() string {
 func (*Capture) ProtoMessage() {}
 
 func (x *Capture) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[5]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -819,7 +1481,7 @@ func (x *Capture) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Capture.ProtoReflect.Descriptor instead.
 func (*Capture) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{5}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Capture) GetId() string {
@@ -877,7 +1539,7 @@ type Restyled struct {
 
 func (x *Restyled) Reset() {
 	*x = Restyled{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[6]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -889,7 +1551,7 @@ func (x *Restyled) String() string {
 func (*Restyled) ProtoMessage() {}
 
 func (x *Restyled) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[6]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -902,7 +1564,7 @@ func (x *Restyled) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Restyled.ProtoReflect.Descriptor instead.
 func (*Restyled) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{6}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Restyled) GetBasePictureHash() string {
@@ -934,7 +1596,7 @@ type Diff struct {
 
 func (x *Diff) Reset() {
 	*x = Diff{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[7]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -946,7 +1608,7 @@ func (x *Diff) String() string {
 func (*Diff) ProtoMessage() {}
 
 func (x *Diff) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[7]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -959,7 +1621,7 @@ func (x *Diff) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Diff.ProtoReflect.Descriptor instead.
 func (*Diff) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{7}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Diff) GetCapture() string {
@@ -1000,7 +1662,7 @@ type Verdict struct {
 
 func (x *Verdict) Reset() {
 	*x = Verdict{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[8]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1012,7 +1674,7 @@ func (x *Verdict) String() string {
 func (*Verdict) ProtoMessage() {}
 
 func (x *Verdict) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[8]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1025,7 +1687,7 @@ func (x *Verdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Verdict.ProtoReflect.Descriptor instead.
 func (*Verdict) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{8}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Verdict) GetPin() int32 {
@@ -1073,7 +1735,7 @@ type LandingSentence struct {
 
 func (x *LandingSentence) Reset() {
 	*x = LandingSentence{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[9]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1085,7 +1747,7 @@ func (x *LandingSentence) String() string {
 func (*LandingSentence) ProtoMessage() {}
 
 func (x *LandingSentence) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[9]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1098,7 +1760,7 @@ func (x *LandingSentence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LandingSentence.ProtoReflect.Descriptor instead.
 func (*LandingSentence) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{9}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *LandingSentence) GetEpic() string {
@@ -1146,7 +1808,7 @@ type Stray struct {
 
 func (x *Stray) Reset() {
 	*x = Stray{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[10]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1158,7 +1820,7 @@ func (x *Stray) String() string {
 func (*Stray) ProtoMessage() {}
 
 func (x *Stray) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[10]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1171,7 +1833,7 @@ func (x *Stray) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Stray.ProtoReflect.Descriptor instead.
 func (*Stray) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{10}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Stray) GetWhat() string {
@@ -1202,6 +1864,152 @@ func (x *Stray) GetPlannerReason() string {
 	return ""
 }
 
+// BlueprintPart is one epic of a design, in start order, with the names it is known by.
+type BlueprintPart struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The epic, by id.
+	Epic string `protobuf:"bytes,1,opt,name=epic,proto3" json:"epic,omitempty"`
+	// The epic's place in start order, from 1.
+	Number int32 `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
+	// The epic's title.
+	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	// The name the epic is known by on the sheets.
+	ShortTitle string `protobuf:"bytes,4,opt,name=short_title,json=shortTitle,proto3" json:"short_title,omitempty"`
+	// Whether the epic is an interface epic, whose changes are a skeleton.
+	Interface     bool `protobuf:"varint,5,opt,name=interface,proto3" json:"interface,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlueprintPart) Reset() {
+	*x = BlueprintPart{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlueprintPart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlueprintPart) ProtoMessage() {}
+
+func (x *BlueprintPart) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlueprintPart.ProtoReflect.Descriptor instead.
+func (*BlueprintPart) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *BlueprintPart) GetEpic() string {
+	if x != nil {
+		return x.Epic
+	}
+	return ""
+}
+
+func (x *BlueprintPart) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *BlueprintPart) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *BlueprintPart) GetShortTitle() string {
+	if x != nil {
+		return x.ShortTitle
+	}
+	return ""
+}
+
+func (x *BlueprintPart) GetInterface() bool {
+	if x != nil {
+		return x.Interface
+	}
+	return false
+}
+
+// BlueprintGoal is the goal a design sets out to reach, in the owner's words, with the question the conversation asks.
+type BlueprintGoal struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The goal in the owner's words.
+	Words string `protobuf:"bytes,1,opt,name=words,proto3" json:"words,omitempty"`
+	// The question the conversation asks.
+	Question string `protobuf:"bytes,2,opt,name=question,proto3" json:"question,omitempty"`
+	// The offers the conversation makes, in the order they were made.
+	Offers        []*BlueprintGoal_Offer `protobuf:"bytes,3,rep,name=offers,proto3" json:"offers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlueprintGoal) Reset() {
+	*x = BlueprintGoal{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlueprintGoal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlueprintGoal) ProtoMessage() {}
+
+func (x *BlueprintGoal) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlueprintGoal.ProtoReflect.Descriptor instead.
+func (*BlueprintGoal) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *BlueprintGoal) GetWords() string {
+	if x != nil {
+		return x.Words
+	}
+	return ""
+}
+
+func (x *BlueprintGoal) GetQuestion() string {
+	if x != nil {
+		return x.Question
+	}
+	return ""
+}
+
+func (x *BlueprintGoal) GetOffers() []*BlueprintGoal_Offer {
+	if x != nil {
+		return x.Offers
+	}
+	return nil
+}
+
 // BlueprintRecord is a design's blueprints: its sheets, pins, captures, diffs, verdicts, landing sentences and strays.
 type BlueprintRecord struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1220,14 +2028,16 @@ type BlueprintRecord struct {
 	// What each epic will do to each sheet, and what it did.
 	LandingSentences []*LandingSentence `protobuf:"bytes,7,rep,name=landing_sentences,json=landingSentences,proto3" json:"landing_sentences,omitempty"`
 	// The changes made outside the contract.
-	Strays        []*Stray `protobuf:"bytes,8,rep,name=strays,proto3" json:"strays,omitempty"`
+	Strays []*Stray `protobuf:"bytes,8,rep,name=strays,proto3" json:"strays,omitempty"`
+	// The design's epics in start order, each with the names it is known by.
+	Parts         []*BlueprintPart `protobuf:"bytes,9,rep,name=parts,proto3" json:"parts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BlueprintRecord) Reset() {
 	*x = BlueprintRecord{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[11]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1239,7 +2049,7 @@ func (x *BlueprintRecord) String() string {
 func (*BlueprintRecord) ProtoMessage() {}
 
 func (x *BlueprintRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[11]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1252,7 +2062,7 @@ func (x *BlueprintRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlueprintRecord.ProtoReflect.Descriptor instead.
 func (*BlueprintRecord) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{11}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *BlueprintRecord) GetDesign() string {
@@ -1311,6 +2121,13 @@ func (x *BlueprintRecord) GetStrays() []*Stray {
 	return nil
 }
 
+func (x *BlueprintRecord) GetParts() []*BlueprintPart {
+	if x != nil {
+		return x.Parts
+	}
+	return nil
+}
+
 // One note the judge made on a revision.
 type Revision_JudgeNote struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1324,7 +2141,7 @@ type Revision_JudgeNote struct {
 
 func (x *Revision_JudgeNote) Reset() {
 	*x = Revision_JudgeNote{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[12]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1336,7 +2153,7 @@ func (x *Revision_JudgeNote) String() string {
 func (*Revision_JudgeNote) ProtoMessage() {}
 
 func (x *Revision_JudgeNote) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[12]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1383,7 +2200,7 @@ type Region_Place struct {
 
 func (x *Region_Place) Reset() {
 	*x = Region_Place{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[13]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1395,7 +2212,7 @@ func (x *Region_Place) String() string {
 func (*Region_Place) ProtoMessage() {}
 
 func (x *Region_Place) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[13]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1439,6 +2256,380 @@ func (x *Region_Place) GetHeight() float64 {
 	return 0
 }
 
+// One element of an outline: a shape drawn on the sheet.
+type RegionShape_Outline struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The element drawn: an ellipse, a circle or a path.
+	Element string `protobuf:"bytes,1,opt,name=element,proto3" json:"element,omitempty"`
+	// The element's attributes, only cx, cy, rx, ry, r and d.
+	Attributes map[string]string `protobuf:"bytes,2,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The style the element is drawn in, such as nofill, thick or leader.
+	Style         string `protobuf:"bytes,3,opt,name=style,proto3" json:"style,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionShape_Outline) Reset() {
+	*x = RegionShape_Outline{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionShape_Outline) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionShape_Outline) ProtoMessage() {}
+
+func (x *RegionShape_Outline) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionShape_Outline.ProtoReflect.Descriptor instead.
+func (*RegionShape_Outline) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{5, 0}
+}
+
+func (x *RegionShape_Outline) GetElement() string {
+	if x != nil {
+		return x.Element
+	}
+	return ""
+}
+
+func (x *RegionShape_Outline) GetAttributes() map[string]string {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
+func (x *RegionShape_Outline) GetStyle() string {
+	if x != nil {
+		return x.Style
+	}
+	return ""
+}
+
+// One bin of a histogram.
+type SheetMeasure_Bin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The value at the bin's place on the axis.
+	Value float64 `protobuf:"fixed64,1,opt,name=value,proto3" json:"value,omitempty"`
+	// The number of runs in the bin.
+	Count         int32 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SheetMeasure_Bin) Reset() {
+	*x = SheetMeasure_Bin{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SheetMeasure_Bin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SheetMeasure_Bin) ProtoMessage() {}
+
+func (x *SheetMeasure_Bin) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SheetMeasure_Bin.ProtoReflect.Descriptor instead.
+func (*SheetMeasure_Bin) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{7, 0}
+}
+
+func (x *SheetMeasure_Bin) GetValue() float64 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
+func (x *SheetMeasure_Bin) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+// One step the measure took: an epic's change, and the spread of the runs at it.
+type SheetMeasure_Step struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The epic that made the step, by id.
+	Epic string `protobuf:"bytes,1,opt,name=epic,proto3" json:"epic,omitempty"`
+	// The number of the epic's own captures that first shows the step, from 1.
+	At int32 `protobuf:"varint,2,opt,name=at,proto3" json:"at,omitempty"`
+	// How far the step moved the measure.
+	Delta float64 `protobuf:"fixed64,3,opt,name=delta,proto3" json:"delta,omitempty"`
+	// The spread of the runs at the step.
+	Spread        float64 `protobuf:"fixed64,4,opt,name=spread,proto3" json:"spread,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SheetMeasure_Step) Reset() {
+	*x = SheetMeasure_Step{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SheetMeasure_Step) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SheetMeasure_Step) ProtoMessage() {}
+
+func (x *SheetMeasure_Step) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SheetMeasure_Step.ProtoReflect.Descriptor instead.
+func (*SheetMeasure_Step) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{7, 1}
+}
+
+func (x *SheetMeasure_Step) GetEpic() string {
+	if x != nil {
+		return x.Epic
+	}
+	return ""
+}
+
+func (x *SheetMeasure_Step) GetAt() int32 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
+func (x *SheetMeasure_Step) GetDelta() float64 {
+	if x != nil {
+		return x.Delta
+	}
+	return 0
+}
+
+func (x *SheetMeasure_Step) GetSpread() float64 {
+	if x != nil {
+		return x.Spread
+	}
+	return 0
+}
+
+// One zone of a scenario: an area drawn behind the nodes, with its name.
+type SheetScenario_Zone struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The distance of the zone's left edge from the sheet's left edge.
+	X float64 `protobuf:"fixed64,1,opt,name=x,proto3" json:"x,omitempty"`
+	// The distance of the zone's top edge from the sheet's top edge.
+	Y float64 `protobuf:"fixed64,2,opt,name=y,proto3" json:"y,omitempty"`
+	// The width of the zone.
+	Width float64 `protobuf:"fixed64,3,opt,name=width,proto3" json:"width,omitempty"`
+	// The height of the zone.
+	Height float64 `protobuf:"fixed64,4,opt,name=height,proto3" json:"height,omitempty"`
+	// The zone's name.
+	Name          string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SheetScenario_Zone) Reset() {
+	*x = SheetScenario_Zone{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SheetScenario_Zone) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SheetScenario_Zone) ProtoMessage() {}
+
+func (x *SheetScenario_Zone) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SheetScenario_Zone.ProtoReflect.Descriptor instead.
+func (*SheetScenario_Zone) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{8, 0}
+}
+
+func (x *SheetScenario_Zone) GetX() float64 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *SheetScenario_Zone) GetY() float64 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *SheetScenario_Zone) GetWidth() float64 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *SheetScenario_Zone) GetHeight() float64 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *SheetScenario_Zone) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// One node of a scenario: a place the scenario runs through.
+type SheetScenario_Node struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The node's key, stable across revisions.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// The distance of the node's left edge from the sheet's left edge.
+	X float64 `protobuf:"fixed64,2,opt,name=x,proto3" json:"x,omitempty"`
+	// The distance of the node's top edge from the sheet's top edge.
+	Y float64 `protobuf:"fixed64,3,opt,name=y,proto3" json:"y,omitempty"`
+	// The width of the node.
+	Width float64 `protobuf:"fixed64,4,opt,name=width,proto3" json:"width,omitempty"`
+	// The height of the node.
+	Height float64 `protobuf:"fixed64,5,opt,name=height,proto3" json:"height,omitempty"`
+	// The words the node shows.
+	Label string `protobuf:"bytes,6,opt,name=label,proto3" json:"label,omitempty"`
+	// The revision that first shows the node, from 1.
+	FirstRevision int32 `protobuf:"varint,7,opt,name=first_revision,json=firstRevision,proto3" json:"first_revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SheetScenario_Node) Reset() {
+	*x = SheetScenario_Node{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SheetScenario_Node) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SheetScenario_Node) ProtoMessage() {}
+
+func (x *SheetScenario_Node) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SheetScenario_Node.ProtoReflect.Descriptor instead.
+func (*SheetScenario_Node) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{8, 1}
+}
+
+func (x *SheetScenario_Node) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *SheetScenario_Node) GetX() float64 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *SheetScenario_Node) GetY() float64 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *SheetScenario_Node) GetWidth() float64 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *SheetScenario_Node) GetHeight() float64 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *SheetScenario_Node) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *SheetScenario_Node) GetFirstRevision() int32 {
+	if x != nil {
+		return x.FirstRevision
+	}
+	return 0
+}
+
 // One region that changed.
 type Diff_Change struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1456,7 +2647,7 @@ type Diff_Change struct {
 
 func (x *Diff_Change) Reset() {
 	*x = Diff_Change{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[14]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1468,7 +2659,7 @@ func (x *Diff_Change) String() string {
 func (*Diff_Change) ProtoMessage() {}
 
 func (x *Diff_Change) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[14]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1481,7 +2672,7 @@ func (x *Diff_Change) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Diff_Change.ProtoReflect.Descriptor instead.
 func (*Diff_Change) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{7, 0}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{12, 0}
 }
 
 func (x *Diff_Change) GetRegion() string {
@@ -1527,7 +2718,7 @@ type Verdict_Finding struct {
 
 func (x *Verdict_Finding) Reset() {
 	*x = Verdict_Finding{}
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[15]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1539,7 +2730,7 @@ func (x *Verdict_Finding) String() string {
 func (*Verdict_Finding) ProtoMessage() {}
 
 func (x *Verdict_Finding) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_blueprint_proto_msgTypes[15]
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1552,7 +2743,7 @@ func (x *Verdict_Finding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Verdict_Finding.ProtoReflect.Descriptor instead.
 func (*Verdict_Finding) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{8, 0}
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{13, 0}
 }
 
 func (x *Verdict_Finding) GetClaim() string {
@@ -1576,6 +2767,79 @@ func (x *Verdict_Finding) GetMaterial() bool {
 	return false
 }
 
+// One offer the conversation makes: a pin it adds when accepted.
+type BlueprintGoal_Offer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The offer's number, from 1.
+	Number int32 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	// The offer's words.
+	Words string `protobuf:"bytes,2,opt,name=words,proto3" json:"words,omitempty"`
+	// Where the offer lands, such as 'a pin on the conversation'.
+	Where string `protobuf:"bytes,3,opt,name=where,proto3" json:"where,omitempty"`
+	// The sheet that gains the pin, by id.
+	Sheet         string `protobuf:"bytes,4,opt,name=sheet,proto3" json:"sheet,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlueprintGoal_Offer) Reset() {
+	*x = BlueprintGoal_Offer{}
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlueprintGoal_Offer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlueprintGoal_Offer) ProtoMessage() {}
+
+func (x *BlueprintGoal_Offer) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_blueprint_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlueprintGoal_Offer.ProtoReflect.Descriptor instead.
+func (*BlueprintGoal_Offer) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_blueprint_proto_rawDescGZIP(), []int{17, 0}
+}
+
+func (x *BlueprintGoal_Offer) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *BlueprintGoal_Offer) GetWords() string {
+	if x != nil {
+		return x.Words
+	}
+	return ""
+}
+
+func (x *BlueprintGoal_Offer) GetWhere() string {
+	if x != nil {
+		return x.Where
+	}
+	return ""
+}
+
+func (x *BlueprintGoal_Offer) GetSheet() string {
+	if x != nil {
+		return x.Sheet
+	}
+	return ""
+}
+
 var File_orrery_v1_blueprint_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_blueprint_proto_rawDesc = "" +
@@ -1585,7 +2849,7 @@ const file_orrery_v1_blueprint_proto_rawDesc = "" +
 	"CaptureRef\x12#\n" +
 	"\rartifact_kind\x18\x01 \x01(\tR\fartifactKind\x12#\n" +
 	"\rharness_paths\x18\x02 \x03(\tR\fharnessPaths\x12\x12\n" +
-	"\x04argv\x18\x03 \x03(\tR\x04argv\"\xc4\x02\n" +
+	"\x04argv\x18\x03 \x03(\tR\x04argv\"\xcb\x04\n" +
 	"\x05Sheet\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12.\n" +
@@ -1597,7 +2861,16 @@ const file_orrery_v1_blueprint_proto_rawDesc = "" +
 	"\vcapture_ref\x18\a \x01(\v2\x15.orrery.v1.CaptureRefR\n" +
 	"captureRef\x121\n" +
 	"\trevisions\x18\b \x03(\v2\x13.orrery.v1.RevisionR\trevisions\x12+\n" +
-	"\aregions\x18\t \x03(\v2\x11.orrery.v1.RegionR\aregions\"\xf6\x02\n" +
+	"\aregions\x18\t \x03(\v2\x11.orrery.v1.RegionR\aregions\x12\x14\n" +
+	"\x05width\x18\n" +
+	" \x01(\x01R\x05width\x12\x16\n" +
+	"\x06height\x18\v \x01(\x01R\x06height\x12\x14\n" +
+	"\x05lanes\x18\f \x03(\tR\x05lanes\x12\x18\n" +
+	"\acolumns\x18\r \x01(\x05R\acolumns\x12\x10\n" +
+	"\x03how\x18\x0e \x01(\tR\x03how\x121\n" +
+	"\ameasure\x18\x0f \x01(\v2\x17.orrery.v1.SheetMeasureR\ameasure\x124\n" +
+	"\bscenario\x18\x10 \x01(\v2\x18.orrery.v1.SheetScenarioR\bscenario\x12,\n" +
+	"\x04goal\x18\x11 \x01(\v2\x18.orrery.v1.BlueprintGoalR\x04goal\"\xa3\x03\n" +
 	"\bRevision\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x1a\n" +
 	"\bsentence\x18\x02 \x01(\tR\bsentence\x12#\n" +
@@ -1608,10 +2881,11 @@ const file_orrery_v1_blueprint_proto_rawDesc = "" +
 	"judgeNotes\x12!\n" +
 	"\fwhat_changed\x18\a \x01(\tR\vwhatChanged\x12\x1d\n" +
 	"\n" +
-	"self_check\x18\b \x01(\tR\tselfCheck\x1a3\n" +
+	"self_check\x18\b \x01(\tR\tselfCheck\x12+\n" +
+	"\aregions\x18\t \x03(\v2\x11.orrery.v1.RegionR\aregions\x1a3\n" +
 	"\tJudgeNote\x12\x12\n" +
 	"\x04what\x18\x01 \x01(\tR\x04what\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xe0\x02\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\x84\x05\n" +
 	"\x06Region\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
 	"\x05place\x18\x02 \x01(\v2\x17.orrery.v1.Region.PlaceR\x05place\x12\x12\n" +
@@ -1620,12 +2894,92 @@ const file_orrery_v1_blueprint_proto_rawDesc = "" +
 	"\x0ewont_build_why\x18\x05 \x01(\tR\fwontBuildWhy\x12\x14\n" +
 	"\x05check\x18\x06 \x01(\tR\x05check\x12\x1c\n" +
 	"\tunchecked\x18\a \x01(\bR\tunchecked\x12\x14\n" +
-	"\x05epics\x18\b \x03(\tR\x05epics\x1aQ\n" +
+	"\x05epics\x18\b \x03(\tR\x05epics\x12\x17\n" +
+	"\agoes_to\x18\t \x01(\tR\x06goesTo\x12\x14\n" +
+	"\x05words\x18\n" +
+	" \x01(\tR\x05words\x12\x18\n" +
+	"\aspeaker\x18\v \x01(\tR\aspeaker\x12\x1b\n" +
+	"\tfrom_lane\x18\f \x01(\x05R\bfromLane\x12\x17\n" +
+	"\ato_lane\x18\r \x01(\x05R\x06toLane\x12\x12\n" +
+	"\x04lane\x18\x0e \x01(\x05R\x04lane\x12\x12\n" +
+	"\x04step\x18\x0f \x01(\x05R\x04step\x12\x12\n" +
+	"\x04span\x18\x10 \x01(\x05R\x04span\x12,\n" +
+	"\x05shape\x18\x11 \x01(\v2\x16.orrery.v1.RegionShapeR\x05shape\x12)\n" +
+	"\x04path\x18\x12 \x01(\v2\x15.orrery.v1.RegionPathR\x04path\x12\x0e\n" +
+	"\x02at\x18\x13 \x03(\x05R\x02at\x1aQ\n" +
 	"\x05Place\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x01R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x01R\x01y\x12\x14\n" +
 	"\x05width\x18\x03 \x01(\x01R\x05width\x12\x16\n" +
-	"\x06height\x18\x04 \x01(\x01R\x06height\"\xcc\x01\n" +
+	"\x06height\x18\x04 \x01(\x01R\x06height\"(\n" +
+	"\n" +
+	"SheetPoint\x12\f\n" +
+	"\x01x\x18\x01 \x01(\x01R\x01x\x12\f\n" +
+	"\x01y\x18\x02 \x01(\x01R\x01y\"\x81\x03\n" +
+	"\vRegionShape\x12:\n" +
+	"\boutlines\x18\x01 \x03(\v2\x1e.orrery.v1.RegionShape.OutlineR\boutlines\x12+\n" +
+	"\x05label\x18\x02 \x01(\v2\x15.orrery.v1.SheetPointR\x05label\x12\x16\n" +
+	"\x06anchor\x18\x03 \x01(\tR\x06anchor\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x12\n" +
+	"\x04line\x18\x05 \x01(\tR\x04line\x1a\xc8\x01\n" +
+	"\aOutline\x12\x18\n" +
+	"\aelement\x18\x01 \x01(\tR\aelement\x12N\n" +
+	"\n" +
+	"attributes\x18\x02 \x03(\v2..orrery.v1.RegionShape.Outline.AttributesEntryR\n" +
+	"attributes\x12\x14\n" +
+	"\x05style\x18\x03 \x01(\tR\x05style\x1a=\n" +
+	"\x0fAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcf\x01\n" +
+	"\n" +
+	"RegionPath\x12-\n" +
+	"\x06points\x18\x01 \x03(\v2\x15.orrery.v1.SheetPointR\x06points\x12/\n" +
+	"\abarrier\x18\x02 \x01(\v2\x15.orrery.v1.SheetPointR\abarrier\x12#\n" +
+	"\rbarrier_angle\x18\x03 \x01(\x01R\fbarrierAngle\x12\x12\n" +
+	"\x04from\x18\x04 \x01(\tR\x04from\x12\x12\n" +
+	"\x04open\x18\x05 \x01(\tR\x04open\x12\x14\n" +
+	"\x05probe\x18\x06 \x01(\tR\x05probe\"\xae\x04\n" +
+	"\fSheetMeasure\x12\x10\n" +
+	"\x03low\x18\x01 \x01(\x01R\x03low\x12\x12\n" +
+	"\x04high\x18\x02 \x01(\x01R\x04high\x12\x12\n" +
+	"\x04tick\x18\x03 \x01(\x01R\x04tick\x12\x10\n" +
+	"\x03bin\x18\x04 \x01(\x01R\x03bin\x12\x12\n" +
+	"\x04unit\x18\x05 \x01(\tR\x04unit\x12\x1a\n" +
+	"\bdecimals\x18\x06 \x01(\x05R\bdecimals\x12$\n" +
+	"\x0eless_is_better\x18\a \x01(\bR\flessIsBetter\x12\x12\n" +
+	"\x04base\x18\b \x01(\x01R\x04base\x12\x19\n" +
+	"\bbase_say\x18\t \x01(\tR\abaseSay\x12\x19\n" +
+	"\bband_low\x18\n" +
+	" \x01(\x01R\abandLow\x12\x1b\n" +
+	"\tband_high\x18\v \x01(\x01R\bbandHigh\x12\x19\n" +
+	"\bband_say\x18\f \x01(\tR\abandSay\x129\n" +
+	"\thistogram\x18\r \x03(\v2\x1b.orrery.v1.SheetMeasure.BinR\thistogram\x122\n" +
+	"\x05steps\x18\x0e \x03(\v2\x1c.orrery.v1.SheetMeasure.StepR\x05steps\x1a1\n" +
+	"\x03Bin\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\x01R\x05value\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\x1aX\n" +
+	"\x04Step\x12\x12\n" +
+	"\x04epic\x18\x01 \x01(\tR\x04epic\x12\x0e\n" +
+	"\x02at\x18\x02 \x01(\x05R\x02at\x12\x14\n" +
+	"\x05delta\x18\x03 \x01(\x01R\x05delta\x12\x16\n" +
+	"\x06spread\x18\x04 \x01(\x01R\x06spread\"\x81\x03\n" +
+	"\rSheetScenario\x123\n" +
+	"\x05zones\x18\x01 \x03(\v2\x1d.orrery.v1.SheetScenario.ZoneR\x05zones\x123\n" +
+	"\x05nodes\x18\x02 \x03(\v2\x1d.orrery.v1.SheetScenario.NodeR\x05nodes\x1ad\n" +
+	"\x04Zone\x12\f\n" +
+	"\x01x\x18\x01 \x01(\x01R\x01x\x12\f\n" +
+	"\x01y\x18\x02 \x01(\x01R\x01y\x12\x14\n" +
+	"\x05width\x18\x03 \x01(\x01R\x05width\x12\x16\n" +
+	"\x06height\x18\x04 \x01(\x01R\x06height\x12\x12\n" +
+	"\x04name\x18\x05 \x01(\tR\x04name\x1a\x9f\x01\n" +
+	"\x04Node\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\f\n" +
+	"\x01x\x18\x02 \x01(\x01R\x01x\x12\f\n" +
+	"\x01y\x18\x03 \x01(\x01R\x01y\x12\x14\n" +
+	"\x05width\x18\x04 \x01(\x01R\x05width\x12\x16\n" +
+	"\x06height\x18\x05 \x01(\x01R\x06height\x12\x14\n" +
+	"\x05label\x18\x06 \x01(\tR\x05label\x12%\n" +
+	"\x0efirst_revision\x18\a \x01(\x05R\rfirstRevision\"\xb7\x02\n" +
 	"\fBlueprintPin\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x14\n" +
 	"\x05sheet\x18\x02 \x01(\tR\x05sheet\x12\x16\n" +
@@ -1633,7 +2987,12 @@ const file_orrery_v1_blueprint_proto_rawDesc = "" +
 	"\x05words\x18\x04 \x01(\tR\x05words\x12 \n" +
 	"\vrequirement\x18\x05 \x01(\tR\vrequirement\x12\x12\n" +
 	"\x04epic\x18\x06 \x01(\tR\x04epic\x12*\n" +
-	"\x11moved_at_revision\x18\a \x01(\x05R\x0fmovedAtRevision\"\x9f\x01\n" +
+	"\x11moved_at_revision\x18\a \x01(\x05R\x0fmovedAtRevision\x12\x14\n" +
+	"\x05large\x18\b \x01(\bR\x05large\x12\x12\n" +
+	"\x04seen\x18\t \x01(\tR\x04seen\x12%\n" +
+	"\x0efirst_revision\x18\n" +
+	" \x01(\x05R\rfirstRevision\x12\x18\n" +
+	"\aoffered\x18\v \x01(\bR\aoffered\"\x9f\x01\n" +
 	"\aCapture\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.orrery.v1.CaptureKindR\x04kind\x12\x12\n" +
@@ -1671,7 +3030,23 @@ const file_orrery_v1_blueprint_proto_rawDesc = "" +
 	"\x04what\x18\x01 \x01(\tR\x04what\x12\x12\n" +
 	"\x04epic\x18\x02 \x01(\tR\x04epic\x12&\n" +
 	"\x0fraised_to_owner\x18\x03 \x01(\bR\rraisedToOwner\x12%\n" +
-	"\x0eplanner_reason\x18\x04 \x01(\tR\rplannerReason\"\xfa\x02\n" +
+	"\x0eplanner_reason\x18\x04 \x01(\tR\rplannerReason\"\x90\x01\n" +
+	"\rBlueprintPart\x12\x12\n" +
+	"\x04epic\x18\x01 \x01(\tR\x04epic\x12\x16\n" +
+	"\x06number\x18\x02 \x01(\x05R\x06number\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x1f\n" +
+	"\vshort_title\x18\x04 \x01(\tR\n" +
+	"shortTitle\x12\x1c\n" +
+	"\tinterface\x18\x05 \x01(\bR\tinterface\"\xdc\x01\n" +
+	"\rBlueprintGoal\x12\x14\n" +
+	"\x05words\x18\x01 \x01(\tR\x05words\x12\x1a\n" +
+	"\bquestion\x18\x02 \x01(\tR\bquestion\x126\n" +
+	"\x06offers\x18\x03 \x03(\v2\x1e.orrery.v1.BlueprintGoal.OfferR\x06offers\x1aa\n" +
+	"\x05Offer\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x14\n" +
+	"\x05words\x18\x02 \x01(\tR\x05words\x12\x14\n" +
+	"\x05where\x18\x03 \x01(\tR\x05where\x12\x14\n" +
+	"\x05sheet\x18\x04 \x01(\tR\x05sheet\"\xaa\x03\n" +
 	"\x0fBlueprintRecord\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12(\n" +
 	"\x06sheets\x18\x02 \x03(\v2\x10.orrery.v1.SheetR\x06sheets\x12+\n" +
@@ -1680,7 +3055,8 @@ const file_orrery_v1_blueprint_proto_rawDesc = "" +
 	"\x05diffs\x18\x05 \x03(\v2\x0f.orrery.v1.DiffR\x05diffs\x12.\n" +
 	"\bverdicts\x18\x06 \x03(\v2\x12.orrery.v1.VerdictR\bverdicts\x12G\n" +
 	"\x11landing_sentences\x18\a \x03(\v2\x1a.orrery.v1.LandingSentenceR\x10landingSentences\x12(\n" +
-	"\x06strays\x18\b \x03(\v2\x10.orrery.v1.StrayR\x06strays*x\n" +
+	"\x06strays\x18\b \x03(\v2\x10.orrery.v1.StrayR\x06strays\x12.\n" +
+	"\x05parts\x18\t \x03(\v2\x18.orrery.v1.BlueprintPartR\x05parts*x\n" +
 	"\vSheetFamily\x12\x1c\n" +
 	"\x18SHEET_FAMILY_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12SHEET_FAMILY_SHAPE\x10\x01\x12\x18\n" +
@@ -1723,54 +3099,85 @@ func file_orrery_v1_blueprint_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_v1_blueprint_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_orrery_v1_blueprint_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_orrery_v1_blueprint_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_orrery_v1_blueprint_proto_goTypes = []any{
-	(SheetFamily)(0),           // 0: orrery.v1.SheetFamily
-	(RegionDisposition)(0),     // 1: orrery.v1.RegionDisposition
-	(CaptureKind)(0),           // 2: orrery.v1.CaptureKind
-	(VerdictOutcome)(0),        // 3: orrery.v1.VerdictOutcome
-	(*CaptureRef)(nil),         // 4: orrery.v1.CaptureRef
-	(*Sheet)(nil),              // 5: orrery.v1.Sheet
-	(*Revision)(nil),           // 6: orrery.v1.Revision
-	(*Region)(nil),             // 7: orrery.v1.Region
-	(*BlueprintPin)(nil),       // 8: orrery.v1.BlueprintPin
-	(*Capture)(nil),            // 9: orrery.v1.Capture
-	(*Restyled)(nil),           // 10: orrery.v1.Restyled
-	(*Diff)(nil),               // 11: orrery.v1.Diff
-	(*Verdict)(nil),            // 12: orrery.v1.Verdict
-	(*LandingSentence)(nil),    // 13: orrery.v1.LandingSentence
-	(*Stray)(nil),              // 14: orrery.v1.Stray
-	(*BlueprintRecord)(nil),    // 15: orrery.v1.BlueprintRecord
-	(*Revision_JudgeNote)(nil), // 16: orrery.v1.Revision.JudgeNote
-	(*Region_Place)(nil),       // 17: orrery.v1.Region.Place
-	(*Diff_Change)(nil),        // 18: orrery.v1.Diff.Change
-	(*Verdict_Finding)(nil),    // 19: orrery.v1.Verdict.Finding
+	(SheetFamily)(0),            // 0: orrery.v1.SheetFamily
+	(RegionDisposition)(0),      // 1: orrery.v1.RegionDisposition
+	(CaptureKind)(0),            // 2: orrery.v1.CaptureKind
+	(VerdictOutcome)(0),         // 3: orrery.v1.VerdictOutcome
+	(*CaptureRef)(nil),          // 4: orrery.v1.CaptureRef
+	(*Sheet)(nil),               // 5: orrery.v1.Sheet
+	(*Revision)(nil),            // 6: orrery.v1.Revision
+	(*Region)(nil),              // 7: orrery.v1.Region
+	(*SheetPoint)(nil),          // 8: orrery.v1.SheetPoint
+	(*RegionShape)(nil),         // 9: orrery.v1.RegionShape
+	(*RegionPath)(nil),          // 10: orrery.v1.RegionPath
+	(*SheetMeasure)(nil),        // 11: orrery.v1.SheetMeasure
+	(*SheetScenario)(nil),       // 12: orrery.v1.SheetScenario
+	(*BlueprintPin)(nil),        // 13: orrery.v1.BlueprintPin
+	(*Capture)(nil),             // 14: orrery.v1.Capture
+	(*Restyled)(nil),            // 15: orrery.v1.Restyled
+	(*Diff)(nil),                // 16: orrery.v1.Diff
+	(*Verdict)(nil),             // 17: orrery.v1.Verdict
+	(*LandingSentence)(nil),     // 18: orrery.v1.LandingSentence
+	(*Stray)(nil),               // 19: orrery.v1.Stray
+	(*BlueprintPart)(nil),       // 20: orrery.v1.BlueprintPart
+	(*BlueprintGoal)(nil),       // 21: orrery.v1.BlueprintGoal
+	(*BlueprintRecord)(nil),     // 22: orrery.v1.BlueprintRecord
+	(*Revision_JudgeNote)(nil),  // 23: orrery.v1.Revision.JudgeNote
+	(*Region_Place)(nil),        // 24: orrery.v1.Region.Place
+	(*RegionShape_Outline)(nil), // 25: orrery.v1.RegionShape.Outline
+	nil,                         // 26: orrery.v1.RegionShape.Outline.AttributesEntry
+	(*SheetMeasure_Bin)(nil),    // 27: orrery.v1.SheetMeasure.Bin
+	(*SheetMeasure_Step)(nil),   // 28: orrery.v1.SheetMeasure.Step
+	(*SheetScenario_Zone)(nil),  // 29: orrery.v1.SheetScenario.Zone
+	(*SheetScenario_Node)(nil),  // 30: orrery.v1.SheetScenario.Node
+	(*Diff_Change)(nil),         // 31: orrery.v1.Diff.Change
+	(*Verdict_Finding)(nil),     // 32: orrery.v1.Verdict.Finding
+	(*BlueprintGoal_Offer)(nil), // 33: orrery.v1.BlueprintGoal.Offer
 }
 var file_orrery_v1_blueprint_proto_depIdxs = []int32{
 	0,  // 0: orrery.v1.Sheet.family:type_name -> orrery.v1.SheetFamily
 	4,  // 1: orrery.v1.Sheet.capture_ref:type_name -> orrery.v1.CaptureRef
 	6,  // 2: orrery.v1.Sheet.revisions:type_name -> orrery.v1.Revision
 	7,  // 3: orrery.v1.Sheet.regions:type_name -> orrery.v1.Region
-	16, // 4: orrery.v1.Revision.judge_notes:type_name -> orrery.v1.Revision.JudgeNote
-	17, // 5: orrery.v1.Region.place:type_name -> orrery.v1.Region.Place
-	1,  // 6: orrery.v1.Region.disposition:type_name -> orrery.v1.RegionDisposition
-	2,  // 7: orrery.v1.Capture.kind:type_name -> orrery.v1.CaptureKind
-	18, // 8: orrery.v1.Diff.changes:type_name -> orrery.v1.Diff.Change
-	3,  // 9: orrery.v1.Verdict.outcome:type_name -> orrery.v1.VerdictOutcome
-	19, // 10: orrery.v1.Verdict.findings:type_name -> orrery.v1.Verdict.Finding
-	5,  // 11: orrery.v1.BlueprintRecord.sheets:type_name -> orrery.v1.Sheet
-	8,  // 12: orrery.v1.BlueprintRecord.pins:type_name -> orrery.v1.BlueprintPin
-	9,  // 13: orrery.v1.BlueprintRecord.captures:type_name -> orrery.v1.Capture
-	11, // 14: orrery.v1.BlueprintRecord.diffs:type_name -> orrery.v1.Diff
-	12, // 15: orrery.v1.BlueprintRecord.verdicts:type_name -> orrery.v1.Verdict
-	13, // 16: orrery.v1.BlueprintRecord.landing_sentences:type_name -> orrery.v1.LandingSentence
-	14, // 17: orrery.v1.BlueprintRecord.strays:type_name -> orrery.v1.Stray
-	10, // 18: orrery.v1.Diff.Change.restyled:type_name -> orrery.v1.Restyled
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	11, // 4: orrery.v1.Sheet.measure:type_name -> orrery.v1.SheetMeasure
+	12, // 5: orrery.v1.Sheet.scenario:type_name -> orrery.v1.SheetScenario
+	21, // 6: orrery.v1.Sheet.goal:type_name -> orrery.v1.BlueprintGoal
+	23, // 7: orrery.v1.Revision.judge_notes:type_name -> orrery.v1.Revision.JudgeNote
+	7,  // 8: orrery.v1.Revision.regions:type_name -> orrery.v1.Region
+	24, // 9: orrery.v1.Region.place:type_name -> orrery.v1.Region.Place
+	1,  // 10: orrery.v1.Region.disposition:type_name -> orrery.v1.RegionDisposition
+	9,  // 11: orrery.v1.Region.shape:type_name -> orrery.v1.RegionShape
+	10, // 12: orrery.v1.Region.path:type_name -> orrery.v1.RegionPath
+	25, // 13: orrery.v1.RegionShape.outlines:type_name -> orrery.v1.RegionShape.Outline
+	8,  // 14: orrery.v1.RegionShape.label:type_name -> orrery.v1.SheetPoint
+	8,  // 15: orrery.v1.RegionPath.points:type_name -> orrery.v1.SheetPoint
+	8,  // 16: orrery.v1.RegionPath.barrier:type_name -> orrery.v1.SheetPoint
+	27, // 17: orrery.v1.SheetMeasure.histogram:type_name -> orrery.v1.SheetMeasure.Bin
+	28, // 18: orrery.v1.SheetMeasure.steps:type_name -> orrery.v1.SheetMeasure.Step
+	29, // 19: orrery.v1.SheetScenario.zones:type_name -> orrery.v1.SheetScenario.Zone
+	30, // 20: orrery.v1.SheetScenario.nodes:type_name -> orrery.v1.SheetScenario.Node
+	2,  // 21: orrery.v1.Capture.kind:type_name -> orrery.v1.CaptureKind
+	31, // 22: orrery.v1.Diff.changes:type_name -> orrery.v1.Diff.Change
+	3,  // 23: orrery.v1.Verdict.outcome:type_name -> orrery.v1.VerdictOutcome
+	32, // 24: orrery.v1.Verdict.findings:type_name -> orrery.v1.Verdict.Finding
+	33, // 25: orrery.v1.BlueprintGoal.offers:type_name -> orrery.v1.BlueprintGoal.Offer
+	5,  // 26: orrery.v1.BlueprintRecord.sheets:type_name -> orrery.v1.Sheet
+	13, // 27: orrery.v1.BlueprintRecord.pins:type_name -> orrery.v1.BlueprintPin
+	14, // 28: orrery.v1.BlueprintRecord.captures:type_name -> orrery.v1.Capture
+	16, // 29: orrery.v1.BlueprintRecord.diffs:type_name -> orrery.v1.Diff
+	17, // 30: orrery.v1.BlueprintRecord.verdicts:type_name -> orrery.v1.Verdict
+	18, // 31: orrery.v1.BlueprintRecord.landing_sentences:type_name -> orrery.v1.LandingSentence
+	19, // 32: orrery.v1.BlueprintRecord.strays:type_name -> orrery.v1.Stray
+	20, // 33: orrery.v1.BlueprintRecord.parts:type_name -> orrery.v1.BlueprintPart
+	26, // 34: orrery.v1.RegionShape.Outline.attributes:type_name -> orrery.v1.RegionShape.Outline.AttributesEntry
+	15, // 35: orrery.v1.Diff.Change.restyled:type_name -> orrery.v1.Restyled
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_blueprint_proto_init() }
@@ -1784,7 +3191,7 @@ func file_orrery_v1_blueprint_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_blueprint_proto_rawDesc), len(file_orrery_v1_blueprint_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   16,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

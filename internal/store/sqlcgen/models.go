@@ -865,6 +865,7 @@ type EpicNodeCheck struct {
 	PeakBytes    sql.NullInt64
 	Gate         string
 	Module       string
+	Build        string
 }
 
 type EpicNodeRun struct {
@@ -1524,6 +1525,18 @@ type FieldReorganizeMove struct {
 	CellRow    int64
 }
 
+type FleetMachine struct {
+	Machine  string
+	Cpus     int64
+	MemBytes int64
+	Updated  int64
+}
+
+type FleetWait struct {
+	Request string
+	Arrival int64
+}
+
 type GateTriage struct {
 	Epic     string
 	CheckID  string
@@ -1755,6 +1768,9 @@ type ProcessRun struct {
 	MachineLoadStart sql.NullFloat64
 	MachineLoadEnd   sql.NullFloat64
 	Output           string
+	QueuedAt         sql.NullInt64
+	GrantedAt        sql.NullInt64
+	WorkUsec         sql.NullInt64
 }
 
 type ProcessRunTest struct {

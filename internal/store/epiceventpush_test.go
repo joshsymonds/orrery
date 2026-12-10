@@ -76,7 +76,7 @@ func TestEpicEventPushStoreParkQuestionCallsHookOnceAfterCommit(t *testing.T) {
 	createEpic(t, s, fullEpic(claimEpic))
 	record := recordCallerEvents(t, s, func() (int, error) { return openQuestionCount(ctx, s) })
 
-	if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, "credit ran out", completedAt()); err != nil {
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, "credit ran out", completedAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	if record.calls != 1 || !slices.Equal(record.seen, []int{1}) {

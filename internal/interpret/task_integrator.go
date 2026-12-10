@@ -121,20 +121,19 @@ func startTaskMerge(ctx context.Context, host hostexec.Host, merge integratorMer
 // tree git's own merge writes is computed once, here.
 func taskIntegratorCheck(
 	ctx context.Context, host hostexec.Host, merge integratorMerge,
-) (func(json.RawMessage) []string, error) {
+) (func(context.Context, json.RawMessage) []string, error) {
 	tree, err := mergeTreeOf(ctx, host, merge)
 	if err != nil {
 		return nil, err
 	}
-	checkCtx := context.WithoutCancel(ctx)
-	return func(value json.RawMessage) []string {
+	return func(ctx context.Context, value json.RawMessage) []string {
 		ret, decodeErr := parseTaskIntegratorReturn(value)
 		if decodeErr != nil {
 			return []string{"task integrator return: " + decodeErr.Error()}
 		}
 		switch ret.Verdict {
 		case verdictMerged:
-			return integratorFailures(checkCtx, host, merge, tree, mergedAsIntegrator(ret))
+			return integratorFailures(ctx, host, merge, tree, mergedAsIntegrator(ret))
 		case verdictClash:
 			return clashFailures(ret)
 		default:

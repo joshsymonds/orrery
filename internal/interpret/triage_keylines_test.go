@@ -87,11 +87,11 @@ func TestTriagePromptHoldsTheKeyLinesTheTailsCutOff(t *testing.T) {
 		}
 	}
 	quote := triageReturn(t, kinds.TriageEnvironment, loadLine, "")
-	if failures := start.ReturnCheck(quote); len(failures) != 0 {
+	if failures := start.ReturnCheck(t.Context(), quote); len(failures) != 0 {
 		t.Errorf("return check of the load line = %q, want it to pass", failures)
 	}
 	paraphrase := triageReturn(t, kinds.TriageEnvironment, "the load was high", "")
-	if failures := start.ReturnCheck(paraphrase); len(failures) != 1 {
+	if failures := start.ReturnCheck(t.Context(), paraphrase); len(failures) != 1 {
 		t.Errorf("return check of a paraphrase = %q, want one failure", failures)
 	}
 }

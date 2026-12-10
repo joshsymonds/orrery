@@ -145,14 +145,18 @@ func removeStepWorktree(ctx context.Context, host hostexec.Host, repoDir, path s
 
 // clearUnlaunchedWorktree clears path on host, the worktree orrery names for one run, check or step start under its own
 // worktrees directory, before that run is started again. A registered worktree, or nothing at path, is cleared as
-// removeStepWorktree clears it. A start stopped inside git worktree add can leave a directory git does not list and
-// that holds no .git entry, part of a checkout no git command can remove; only that start wrote it, so it is removed
-// whole. Any other directory git does not list is refused, as removeStepWorktree refuses it.
+// removeStepWorktree clears it, and so is a registered worktree that is locked: a start stopped inside git worktree
+// add leaves its worktree registered with git's own lock, reason initializing, which git removes only when told to
+// force twice, and orrery locks none of its worktrees itself. A start stopped inside git worktree add can also leave a
+// directory git does not list and that holds no .git entry, part of a checkout no git command can remove; only that
+// start wrote it, so it is removed whole. Any other directory git does not list is refused, as removeStepWorktree
+// refuses it.
 func clearUnlaunchedWorktree(ctx context.Context, host hostexec.Host, repoDir, path string) error {
-	err := removeStepWorktree(ctx, host, repoDir, path)
-	if err == nil {
+	_, err := stepGit(ctx, host, repoDir, "worktree", "remove", "--force", "--force", path)
+	if err == nil || stepPathAbsent(ctx, host, path) {
 		return nil
 	}
+	err = fmt.Errorf("remove step worktree %s: %w", path, err)
 	half, checkErr := halfMadeWorktree(ctx, host, path)
 	if checkErr != nil {
 		return errors.Join(err, checkErr)

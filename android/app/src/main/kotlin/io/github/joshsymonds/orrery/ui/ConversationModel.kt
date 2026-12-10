@@ -139,6 +139,18 @@ sealed interface ConvoEntry {
     /** The owner's interruption, drawn as a rule with its time. */
     data class Interrupted(val time: Long) : ConvoEntry
 
+    /**
+     * A turn that blocked the conversation, drawn as one line: the [blockedSeconds] the turn was blocked, then its longest
+     * call's [tool], its [label] and its [seconds]. [time] is unix seconds.
+     */
+    data class Blocked(
+        val tool: String,
+        val label: String,
+        val seconds: Long,
+        val blockedSeconds: Long,
+        val time: Long = 0L,
+    ) : ConvoEntry
+
     /** The local day [seconds] falls on, drawn as a rule where the day changes. */
     data class Day(val seconds: Long) : ConvoEntry
 }
@@ -154,7 +166,17 @@ private const val TEXT_BLOCK = "text"
 private const val PHONE_CLIENT = "orrery-android"
 
 // The item kinds that draw an entry, and so can open a local day.
-private val DAY_KINDS = setOf("prompt", "reply", "tool", "question", "notice", "compaction", "interrupted", "agent_finished")
+private val DAY_KINDS = setOf(
+    "prompt",
+    "reply",
+    "tool",
+    "question",
+    "notice",
+    "compaction",
+    "interrupted",
+    "agent_finished",
+    "blocked",
+)
 
 // blockPattern matches an event block as enginehost.CallerEventBlock writes it: the opening tag with its kind and id
 // first and any further attributes after them, the body on lines of its own, and the closing tag.
@@ -214,8 +236,9 @@ private fun firstSentence(body: String): String =
 /**
  * Folds the server's conversation items, oldest first, into the entries the transcript draws, by the kind-to-shape table:
  * a prompt by its sender, an event by its block, a call as a line, a run of three or more calls as one run line, and
- * the rules a change of local day, an interruption and a compaction draw. A sub-agent's own tool lines, the items with a
- * parent, draw nothing here: they belong to the running sub-agent, whose running sheet lists them (round 8, D11, section
+ * the rules a change of local day, an interruption and a compaction draw, and a blocked turn draws its one line. A
+ * sub-agent's own tool lines, the items with a parent, draw nothing here: they belong to the running sub-agent, whose
+ * running sheet lists them (round 8, D11, section
  * 4). A `result` fills in the earlier call with the same id and is otherwise dropped. Runs of three or more calls, with
  * only results and notices between them, become one group, and the notices that fell inside the run follow the group. A
  * shorter run keeps its calls and notices in their own order. A call that writes a contract and has a result that did
@@ -289,6 +312,7 @@ private fun entryOf(item: ConversationItem): ConvoEntry? = when (item.kind) {
     "compaction" -> ConvoEntry.Compaction(item.trigger, item.tokens, item.text, item.time)
     "interrupted" -> ConvoEntry.Interrupted(item.time)
     "agent_finished" -> ConvoEntry.Task("agent", item.tool, item.text, item.notice.ifEmpty { "done" }, item.time)
+    "blocked" -> ConvoEntry.Blocked(item.tool, item.input, item.seconds, item.blockedSeconds, item.time)
     "design" -> designEntryOf(item)
     else -> null
 }
@@ -466,6 +490,7 @@ private fun baseKey(entry: ConvoEntry): String = when (entry) {
     is ConvoEntry.Notice -> "notice:${entry.time}:${entry.sort}:${entry.text.hashCode()}"
     is ConvoEntry.Task -> "task:${entry.time}:${entry.type}:${entry.subagentType}:${entry.description.hashCode()}:${entry.status}"
     is ConvoEntry.Interrupted -> "interrupted:${entry.time}"
+    is ConvoEntry.Blocked -> "blocked:${entry.time}:${entry.tool}:${entry.label.hashCode()}"
     is ConvoEntry.Day -> "day:${entry.seconds}"
     is ConvoEntry.Thinking -> "thinking:${entry.id}"
     is ConvoEntry.LiveReply -> "live:${entry.id}"
@@ -507,6 +532,7 @@ internal fun entryTime(entry: ConvoEntry): Long = when (entry) {
     is ConvoEntry.Notice -> entry.time
     is ConvoEntry.Task -> entry.time
     is ConvoEntry.Interrupted -> entry.time
+    is ConvoEntry.Blocked -> entry.time
     is ConvoEntry.Day -> 0L
     is ConvoEntry.Thinking -> 0L
     is ConvoEntry.LiveReply -> 0L

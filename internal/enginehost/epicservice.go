@@ -1952,6 +1952,7 @@ func summaryMessage(row store.EpicRow) (*v1.EpicSummary, error) {
 		Paused:        row.Paused,
 		PauseSource:   row.PauseSource,
 		Parked:        row.Parked,
+		ParkClass:     string(row.ParkClass),
 		OpenQuestions: open,
 		Host:          row.Host,
 		ReleaseTag:    row.ReleaseTag,

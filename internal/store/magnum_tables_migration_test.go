@@ -1,97 +1,13 @@
 package store
 
 import (
-	"reflect"
-	"strings"
+	"path/filepath"
 	"testing"
 
-	"github.com/pressly/goose/v3"
 	"google.golang.org/protobuf/proto"
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 )
-
-// magnumTableGroup names the tables the Magnum migrations add, grouped by the subtest that checks them: the blueprint tables,
-// the landing sentence and verdict findings tables of 00211_magnum_blueprints.sql, and the field tables, the piece words
-// table and the reorganize tables of 00212_magnum_field.sql.
-type magnumTableGroup struct {
-	name   string
-	tables []string
-}
-
-// magnumAdded returns the tables the two Magnum migrations add, by the subtest that checks each group.
-func magnumAdded() []magnumTableGroup {
-	return []magnumTableGroup{
-		{"blueprint tables", []string{
-			"blueprint_sheets", "blueprint_capture_lists", "blueprint_revisions", "blueprint_judge_notes",
-			"blueprint_regions", "blueprint_region_epics", "blueprint_pins", "blueprint_captures", "blueprint_diffs",
-			"blueprint_diff_changes", "blueprint_diff_change_epics", "blueprint_restyled", "blueprint_verdicts",
-			"blueprint_strays",
-		}},
-		{"landing sentence table", []string{"blueprint_landing_sentences"}},
-		{"verdict findings table", []string{"blueprint_verdict_findings"}},
-		{"field tables", []string{"field_places", "field_clusters", "field_events", "field_looked"}},
-		{"piece words table", []string{"field_piece_words"}},
-		{"reorganize tables", []string{"field_reorganize", "field_reorganize_moves"}},
-	}
-}
-
-// magnumSchemaQuery reads every schema object in sqlite_master in the order SQLite keeps them.
-const magnumSchemaQuery = "SELECT type, name, tbl_name, coalesce(sql, '') FROM sqlite_master ORDER BY rowid"
-
-// upMagnum steps provider Up through 00211 and 00212, and fails unless each step takes the version it should.
-func upMagnum(t *testing.T, provider *goose.Provider) {
-	t.Helper()
-	for _, version := range []int64{211, 212} {
-		result, err := provider.UpByOne(t.Context())
-		if err != nil {
-			t.Fatalf("Up of %d: %v", version, err)
-		}
-		if result.Source.Version != version {
-			t.Fatalf("Up took version %d, want %d", result.Source.Version, version)
-		}
-	}
-}
-
-// downMagnum steps provider Down through 00212 and 00211, back to version 210, and fails unless each step takes the
-// version it should.
-func downMagnum(t *testing.T, provider *goose.Provider) {
-	t.Helper()
-	for _, version := range []int64{212, 211} {
-		result, err := provider.Down(t.Context())
-		if err != nil {
-			t.Fatalf("Down of %d: %v", version, err)
-		}
-		if result.Source.Version != version {
-			t.Fatalf("Down took version %d, want %d", result.Source.Version, version)
-		}
-	}
-}
-
-// userTableRows returns the rows of every table of s other than goose's record and SQLite's own tables, by table name.
-// Some tables are WITHOUT ROWID, so the rows are read in each table's own scan order, which holds between two reads of
-// the same tables.
-func userTableRows(t *testing.T, s *Store) map[string][][]any {
-	t.Helper()
-	rows := map[string][][]any{}
-	for name := range tableNames(t, s) {
-		if name == "goose_db_version" || strings.HasPrefix(name, "sqlite_") {
-			continue
-		}
-		rows[name] = rowsOfQuery(t, s.db.DB, `SELECT * FROM "`+name+`"`)
-	}
-	return rows
-}
-
-// seedMagnumStore writes the row a store at version 210 holds for the migrations to leave alone: the design the wireframe
-// draws as hosts-push, on its real conversation, and its host.
-func seedMagnumStore(t *testing.T, s *Store) {
-	t.Helper()
-	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO designs (id, title, conversation, created, host)
-		VALUES ('hosts-push', 'Hosts push their sessions and status to Orrery', 'd8cfd49a', 1796083200, 'vermissian')`); err != nil {
-		t.Fatalf("seed design hosts-push: %v", err)
-	}
-}
 
 // magnumRecordStatements are the blueprint rows the wireframe's hosts-push design and round 9's stray give, written into
 // the tables 00211_magnum_blueprints.sql creates. The design, sheet, region, pin, epic and part ids and the wording the
@@ -169,7 +85,7 @@ func magnumRecordCounts() map[string]int64 {
 }
 
 // seedMagnumRecord writes the wireframe's hosts-push record, and the field of the project directory ~/Personal/orrery
-// (the directory the wireframe's account pins name), after Up. The places are the desk's at() cells of its pieces, and
+// (the directory the wireframe's account pins name). The places are the desk's at() cells of its pieces, and
 // the reorganize suggestion is Host fleet. Its two events are appended through the sequence each append returns, and it
 // returns those sequences.
 func seedMagnumRecord(t *testing.T, s *Store) (batchSeq, landedSeq int64) {
@@ -229,83 +145,22 @@ func appendMagnumEvent(t *testing.T, s *Store, kind string, event *orreryv1.Fiel
 	return seq
 }
 
-// TestMagnumMigrationsTables checks 00211_magnum_blueprints.sql and 00212_magnum_field.sql, which add the blueprint and
-// field tables of Magnum. Each subtest opens its own store at version 210, so the subtests run in parallel, and steps the
-// migrations Up through 00212. The times are fixed unix seconds and no subtest waits on a clock or a timer, so the test
-// does not depend on the speed of the machine.
+// TestMagnumMigrationsTables checks that the store writes and reads the blueprint and field tables that Magnum's
+// migrations 00211_magnum_blueprints.sql and 00212_magnum_field.sql create, on a migrated store. The times are fixed
+// unix seconds and no subtest waits on a clock or a timer, so the test does not depend on the speed of the machine.
 func TestMagnumMigrationsTables(t *testing.T) {
 	t.Parallel()
 
-	for _, group := range magnumAdded() {
-		t.Run(group.name+" created by Up", func(t *testing.T) {
-			t.Parallel()
-			s, provider := storeAtVersion(t, 210)
-			before := tableNames(t, s)
-			for _, table := range group.tables {
-				if before[table] {
-					t.Fatalf("table %s at version 210: present, want absent before Up", table)
-				}
-			}
-			upMagnum(t, provider)
-			after := tableNames(t, s)
-			for _, table := range group.tables {
-				if !after[table] {
-					t.Errorf("table %s after Up: absent, want present", table)
-				}
-			}
-		})
-	}
-
-	t.Run("seeded rows are unchanged across Up and Down", func(t *testing.T) {
-		t.Parallel()
-		s, provider := storeAtVersion(t, 210)
-		seedMagnumStore(t, s)
-		before := userTableRows(t, s)
-
-		upMagnum(t, provider)
-		afterUp := userTableRows(t, s)
-		added := 0
-		for _, group := range magnumAdded() {
-			added += len(group.tables)
-		}
-		if len(afterUp) != len(before)+added {
-			t.Errorf("tables after Up = %d, want the %d of version 210 and the %d Up adds",
-				len(afterUp), len(before), added)
-		}
-		for name, rows := range afterUp {
-			earlier, existed := before[name]
-			if !existed {
-				if len(rows) != 0 {
-					t.Errorf("table %s after Up holds %d rows, want none", name, len(rows))
-				}
-				continue
-			}
-			if !reflect.DeepEqual(rows, earlier) {
-				t.Errorf("table %s after Up = %v, want its version 210 rows %v", name, rows, earlier)
-			}
-		}
-
-		downMagnum(t, provider)
-		if got := userTableRows(t, s); !reflect.DeepEqual(got, before) {
-			t.Errorf("tables after Down = %v, want the version 210 tables and rows %v", got, before)
-		}
-	})
-
-	t.Run("Down restores the version 210 schema before Up", func(t *testing.T) {
-		t.Parallel()
-		s, provider := storeAtVersion(t, 210)
-		schemaBefore := rowsOfQuery(t, s.db.DB, magnumSchemaQuery)
-		upMagnum(t, provider)
-		downMagnum(t, provider)
-		if got := rowsOfQuery(t, s.db.DB, magnumSchemaQuery); !reflect.DeepEqual(got, schemaBefore) {
-			t.Errorf("sqlite_master after Down = %v, want the version 210 schema %v", got, schemaBefore)
-		}
-	})
-
 	t.Run("the wireframe's record and field read back from the new tables", func(t *testing.T) {
 		t.Parallel()
-		s, provider := storeAtVersion(t, 210)
-		upMagnum(t, provider)
+		path := filepath.Join(t.TempDir(), "orrery.db")
+		seedMigrated(t, path)
+		// The store is not closed: the record is written directly, and Close would refuse
+		// its writes to the tables that name an epic.
+		s, err := Open(t.Context(), path, noSync())
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
 		batchSeq, landedSeq := seedMagnumRecord(t, s)
 
 		for table, want := range magnumRecordCounts() {

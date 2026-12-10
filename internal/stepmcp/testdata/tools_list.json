@@ -1703,13 +1703,21 @@
   },
   {
     "name": "failure_list",
-    "description": "List the failure ledger: each gate failure an epic did not cause, recorded once per repository by what failed. repository limits the list to one repository; omitted, it lists every repository's items, most recently changed first.",
+    "description": "List the failure ledger: each gate failure an epic did not cause, recorded once per repository by what failed. repository limits the list to one repository; omitted, it lists every repository's items, most recently changed first. open lists only open items, and search only the items whose package, test, file, sign, kind or description holds its text, compared without case.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "repository": {
           "type": "string",
           "description": "the repository whose items are listed; omitted lists the items of every repository"
+        },
+        "open": {
+          "type": "boolean",
+          "description": "list only the items in state open"
+        },
+        "search": {
+          "type": "string",
+          "description": "list only the items whose package, test, file, sign, kind or description holds this text, compared without case"
         }
       },
       "required": [],

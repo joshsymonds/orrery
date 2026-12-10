@@ -49,6 +49,10 @@ type Config struct {
 	HostStatus func(ctx context.Context) ([]hoststatus.Stat, error)
 	Readings   func(ctx context.Context) (Readings, error)
 
+	// RecordsRemoved is called with the id of each Work once the controller has stored the Work's Result and the Work's
+	// started and done files are removed. Nil calls nothing.
+	RecordsRemoved func(id string)
+
 	// AfterSettle is a test seam: when set, it is called with each host-work Work once its Result is sent and its records are
 	// removed, before its run ends, so a test can hand the agent a copy of the Work inside that window.
 	AfterSettle func(work *fleetv1.Work)

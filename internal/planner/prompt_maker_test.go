@@ -10,7 +10,7 @@ import (
 // onlyDecisionLine returns the one line DecisionLines renders for epic, and fails the test for any other count.
 func onlyDecisionLine(t *testing.T, epic store.EpicRow) string {
 	t.Helper()
-	lines := DecisionLines(epic, 0)
+	lines := DecisionLines(epic)
 	if len(lines) != 1 {
 		t.Fatalf("DecisionLines renders %d lines, want 1: %q", len(lines), lines)
 	}

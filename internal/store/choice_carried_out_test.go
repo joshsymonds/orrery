@@ -32,12 +32,7 @@ func carriedOutRows() []carriedOutRow {
 		{name: "planner/waits", choice: "hold", check: checkPlannerWaits},
 		{name: "planner/releases/resumes", choice: "resume", check: checkPlannerReleaseResumes},
 		{name: "planner/releases/refused", choice: "resume", check: checkPlannerReleaseRefused},
-		{name: "park/retry/branch", label: ParkLabel, class: ParkClassBranch, choice: ChoiceRetry,
-			check: checkParkRetryBranch},
-		{name: "park/retry/ref_move", label: ParkLabel, class: ParkClassRefMove, choice: ChoiceRetry,
-			check: checkParkRetryRefMove},
-		{name: "park/retry/orchestrator", label: ParkLabel, class: ParkClassOrchestrator, choice: ChoiceRetry,
-			check: checkParkRetryOrchestrator},
+		{name: "park/retry/orchestrator", choice: ChoiceRetry, check: checkParkRetryOrchestrator},
 		{name: "park/retry/handed_over", label: ParkLabel, class: ParkClassHandedOver, choice: ChoiceRetry,
 			check: checkParkRetryHandedOver},
 		{
@@ -47,7 +42,10 @@ func carriedOutRows() []carriedOutRow {
 			choice: ChoiceRetry,
 			check:  checkParkRetryUnclassed,
 		},
-		{name: "park/other", label: ParkLabel, class: ParkClassBranch, choice: ChoiceOther, check: checkParkOther},
+		{
+			name: "park/other", label: ParkLabel, class: ParkClassHandedOver, choice: ChoiceOther,
+			check: checkParkOther,
+		},
 		{name: "park/stall", class: ParkClassStall, check: checkParkStall},
 		{name: "wait-deadline/wait", label: WaitDeadlineLabel, choice: ChoiceWait, check: checkWaitDeadlineWait},
 		{name: "wait-deadline/retry", label: WaitDeadlineLabel, choice: ChoiceRetry, check: checkWaitDeadlineRetry},
@@ -391,22 +389,6 @@ func requireNoStallRetry(t *testing.T, s *Store) {
 	}
 }
 
-// checkParkRetryBranch answers retry to the park question of a branch park whose node run names its run. The retry ends
-// the park and reruns that run at its next attempt.
-func checkParkRetryBranch(t *testing.T) {
-	t.Helper()
-	s := openEpicStore(t)
-	branchRunParked(t, s)
-	answerAs(t, s, claimEpic, carriedPlannerDecision, "", 1, ChoiceRetry, answeredAt())
-
-	if run := runAtPath(t, s, parkRetryRunPath); run.State != NodeRunning || run.Attempt != 2 {
-		t.Errorf("run after the retry = state %q attempt %d, want running at attempt 2", run.State, run.Attempt)
-	}
-	requireParkEnded(t, s, ChoiceRetry)
-	requirePendingCause(t, s, claimEpic, carriedPlannerCause)
-	requireNoStallRetry(t, s)
-}
-
 // checkParkRetryPlain answers retry to the park question of a park of class with reason, which names no run. The retry ends
 // the park and adds the answer's trigger, and no stall retry.
 func checkParkRetryPlain(t *testing.T, class ParkClass, reason string) {
@@ -430,14 +412,26 @@ func checkParkRetryUnclassed(t *testing.T) {
 	checkParkRetryPlain(t, "", "the park predates its class")
 }
 
-func checkParkRetryRefMove(t *testing.T) {
-	t.Helper()
-	checkParkRetryPlain(t, ParkClassRefMove, "the ref guard parked the epic's ref as unexplained")
-}
-
+// checkParkRetryOrchestrator parks the epic as an orchestrator park, which opens no park question: the owner's retry of
+// the epic ends it, and the epic holds no question the retry answers.
 func checkParkRetryOrchestrator(t *testing.T) {
 	t.Helper()
-	checkParkRetryPlain(t, ParkClassOrchestrator, "the orchestrator's role does not resolve")
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createEpic(t, s, fullEpic(claimEpic))
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassOrchestrator, "the orchestrator's role does not resolve",
+		claimedAt()); err != nil {
+		t.Fatalf("ParkEpic: %v", err)
+	}
+	if got := questionsOf(t, s); len(got) != 0 {
+		t.Errorf("questions = %+v, want none: an orchestrator park opens no question", got)
+	}
+	if err := s.RetryEpic(ctx, claimEpic, Maker{By: MakerOwner}, answeredAt()); err != nil {
+		t.Fatalf("RetryEpic: %v", err)
+	}
+	if epic := closeRow(t, s, claimEpic); epic.Parked != "" {
+		t.Errorf("parked after the retry = %q, want none", epic.Parked)
+	}
 }
 
 // checkParkRetryHandedOver answers retry to the park question of a planner park the planner handed to the owner. The
@@ -481,8 +475,8 @@ func checkParkStall(t *testing.T) {
 	}
 }
 
-// checkParkOther answers other to the park question of a branch park, which offers other because the epic runs a plan. The
-// answer ends the park and adds the answer's trigger, so the planner hears the owner's words.
+// checkParkOther answers other to the park question of a handed-over park, which offers other because the epic runs a
+// plan. The answer ends the park and adds the answer's trigger, so the planner hears the owner's words.
 func checkParkOther(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
@@ -492,7 +486,7 @@ func checkParkOther(t *testing.T) {
 	if err := s.StartNodes(ctx, claimEpic, plan, nil, claimedAt()); err != nil {
 		t.Fatalf("StartNodes: %v", err)
 	}
-	if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, "the epic's branch moved", claimedAt()); err != nil {
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, "the choice is the owner's", claimedAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	if !questionOffersOther(t, s, 1) {

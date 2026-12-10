@@ -16,7 +16,8 @@ import (
 )
 
 // readoptCheckHook is the type of StepsConfig.ReadoptCheck.
-type readoptCheckHook = func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
+type readoptCheckHook = func(ctx context.Context, row store.StepRow) (
+	func(context.Context, json.RawMessage) []string, error)
 
 // restartWithReadoptCheck is rig.restart with a Steps whose StepsConfig sets ReadoptCheck to readoptCheck. It is closed
 // at cleanup.
@@ -76,7 +77,7 @@ func TestReadoptStepRestoresReturnCheckAndEndsDoneWithoutJudge(t *testing.T) {
 	pid := fakePID(t, wt)
 	check := &returnCheckRecorder{}
 	asked := &askedRows{}
-	hook := func(_ context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
+	hook := func(_ context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		asked.add(row.ID)
 		return check.check, nil
 	}
@@ -148,7 +149,7 @@ func TestReadoptStepWhoseReturnCheckHookFailsEndsEngineRestarted(t *testing.T) {
 	pid := fakePID(t, wt)
 
 	rig.crash()
-	hook := func(context.Context, store.StepRow) (func(json.RawMessage) []string, error) {
+	hook := func(context.Context, store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		return nil, errors.New("no return check for this step")
 	}
 	restarted, steps := rig.restartWithReadoptCheck(t, rig.environ, slog.New(slog.DiscardHandler), hook)

@@ -311,7 +311,9 @@ func pauseAttentionEpic(t *testing.T, st *store.Store) {
 func openOwnerPark(t *testing.T, st *store.Store) int64 {
 	t.Helper()
 	at := time.Unix(attentionWiringStamp, 0)
-	if err := st.ParkEpic(t.Context(), attentionWiringEpic, store.ParkClassBranch, "the branch moved", at); err != nil {
+	if err := st.ParkEpic(
+		t.Context(), attentionWiringEpic, store.ParkClassHandedOver, "the planner handed it over", at,
+	); err != nil {
 		t.Fatalf("park epic %s: %v", attentionWiringEpic, err)
 	}
 	questions, err := st.OpenQuestions(t.Context(), attentionWiringEpic)

@@ -129,4 +129,54 @@ public interface BlueprintPinOrBuilder extends
    * @return The movedAtRevision.
    */
   int getMovedAtRevision();
+
+  /**
+   * <pre>
+   * Whether the pin is large, so it is seen in the way seen says.
+   * </pre>
+   *
+   * <code>bool large = 8 [json_name = "large"];</code>
+   * @return The large.
+   */
+  boolean getLarge();
+
+  /**
+   * <pre>
+   * How a large pin will be seen, in a line.
+   * </pre>
+   *
+   * <code>string seen = 9 [json_name = "seen"];</code>
+   * @return The seen.
+   */
+  java.lang.String getSeen();
+  /**
+   * <pre>
+   * How a large pin will be seen, in a line.
+   * </pre>
+   *
+   * <code>string seen = 9 [json_name = "seen"];</code>
+   * @return The bytes for seen.
+   */
+  com.google.protobuf.ByteString
+      getSeenBytes();
+
+  /**
+   * <pre>
+   * The revision the pin was first drawn at, from 1.
+   * </pre>
+   *
+   * <code>int32 first_revision = 10 [json_name = "firstRevision"];</code>
+   * @return The firstRevision.
+   */
+  int getFirstRevision();
+
+  /**
+   * <pre>
+   * Whether the pin is one an accepted offer added.
+   * </pre>
+   *
+   * <code>bool offered = 11 [json_name = "offered"];</code>
+   * @return The offered.
+   */
+  boolean getOffered();
 }

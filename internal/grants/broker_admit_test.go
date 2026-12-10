@@ -89,7 +89,7 @@ func admitBroker(
 	b := NewBroker(Config{
 		Host: testHost, Hosts: follows, Store: s, Environ: commandEnv(), Now: fixedNow,
 		Logger: slog.New(slog.DiscardHandler), AfterFunc: timers.arm, Sample: hosts.sample,
-		Expect: func(context.Context, string, Kind, []string) (Expectation, error) {
+		Expect: func(context.Context, string, string, string, Kind, []string) (Expectation, error) {
 			return Expectation{PeakBytes: admitPeak, Measured: true}, nil
 		},
 	})

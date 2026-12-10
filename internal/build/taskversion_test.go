@@ -187,7 +187,7 @@ func TestTaskVersionOrchestratorCheckRefusesAVersionOutOfShape(t *testing.T) {
 	for _, tc := range append(versionRefusalCases(), versionAcceptedCases()...) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := check(json.RawMessage(orchReturn(t, tc.fields))); !slices.Equal(got, tc.want) {
+			if got := check(t.Context(), json.RawMessage(orchReturn(t, tc.fields))); !slices.Equal(got, tc.want) {
 				t.Errorf("check = %q, want %q", got, tc.want)
 			}
 		})

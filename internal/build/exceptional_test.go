@@ -526,12 +526,13 @@ func TestExceptionalRunReturnCheckRefusesChoicesNotOffered(t *testing.T) {
 		{"reason is empty", `{"choice":"rerun","reason":" "}`, "reason is empty"},
 		{"move names the run's own host", `{"choice":"move","reason":"r","host":"orrery-a"}`, "the run's own host"},
 	} {
-		got := start.ReturnCheck(json.RawMessage(tc.ret))
+		got := start.ReturnCheck(t.Context(), json.RawMessage(tc.ret))
 		if !strings.Contains(strings.Join(got, ";"), tc.refusal) {
 			t.Errorf("%s: refusals %q, want one naming %q", tc.name, got, tc.refusal)
 		}
 	}
-	if got := start.ReturnCheck(json.RawMessage(`{"choice":"move","reason":"r","host":"orrery-b"}`)); len(got) != 0 {
+	move := json.RawMessage(`{"choice":"move","reason":"r","host":"orrery-b"}`)
+	if got := start.ReturnCheck(t.Context(), move); len(got) != 0 {
 		t.Errorf("a move to another host is refused: %q", got)
 	}
 }

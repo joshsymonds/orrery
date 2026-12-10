@@ -33,9 +33,9 @@ const (
 // when it holds one. At is the time the turn is prompted, from which the Wait section gives the time left to the next
 // check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them. TaskChains
 // is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it.
-// ImplementTimes is the wall time each task's implementer steps took, by task number, as the runner sums them. Known are
-// the known failures the turn is shown, as Store.KnownFailures chose them, and KnownErr is set when that read failed, so
-// the Known failures section states the failure in their place.
+// ImplementTimes is the wall time each task's implementer steps took, by task number, as the runner sums them. Known is
+// the slice of the failure ledger the turn is shown, as Store.KnownFailures chose it, and KnownErr is set when that read
+// failed, so the Known failures section states the failure in its place.
 type Held struct {
 	Wait           store.Wait
 	Waiting        bool
@@ -43,7 +43,7 @@ type Held struct {
 	Gaps           []string
 	TaskChains     map[int64]store.ParkHistory
 	ImplementTimes map[int64]time.Duration
-	Known          []store.KnownFailure
+	Known          store.LedgerSlice
 	KnownErr       error
 }
 
@@ -76,7 +76,7 @@ func Prompt(
 		return "", fmt.Errorf("contract section: %w", err)
 	}
 	WriteSection(&out, "Contract", contract)
-	WriteSection(&out, "Decisions", summaryDecisionLines(epic, turn))
+	WriteSection(&out, "Decisions", DecisionsSummary(epic, turn, ""))
 	WriteSection(&out, "New notes", newNoteLines(epic.Decisions, last, found))
 	WriteSection(&out, "Open questions", questionLines(epic.Questions))
 	WriteSection(&out, "Advice followed", followLines(follows))
@@ -348,41 +348,38 @@ func releaseStepItems(steps []store.EpicReleaseStep) []string {
 	return items
 }
 
-// DecisionLines returns every epic decision as `- id (by maker): text`, as `- id (answers Qn, by maker): text` when it
-// answers question n, or as `- id (answers Qn with choice, by maker): text` when the question was answered with a
-// choice, then the decisions of each turn before turn as `- turn n: text`. Each maker is named as makerWord names it.
-func DecisionLines(epic store.EpicRow, turn int64) []string {
-	choices := make(map[int64]string, len(epic.Questions))
-	for _, q := range epic.Questions {
-		choices[q.Seq] = q.Choice
-	}
+// DecisionLines returns every epic decision whole, as decisionLine renders it, with no turn's decisions. The steering
+// conversation's first prompt reads them so.
+func DecisionLines(epic store.EpicRow) []string {
+	choices := questionChoices(epic.Questions)
 	lines := make([]string, 0, len(epic.Decisions))
 	for _, d := range epic.Decisions {
 		lines = append(lines, decisionLine(d, choices[d.Question]))
-	}
-	for _, t := range epic.Turns {
-		if t.Seq >= turn {
-			continue
-		}
-		for _, text := range t.Decisions {
-			lines = append(lines, fmt.Sprintf("- turn %d: %s", t.Seq, text))
-		}
 	}
 	return lines
 }
 
-// summaryDecisionLines returns the Decisions section of the planner prompt of turn: every epic decision as decisionLine
-// renders it, then the decisions of the latest turn before turn that recorded any as `- turn n: text`, then the
-// decisions of each older turn before turn as `- turn n: ` and their firstSentence. Turns at or after turn render
-// nothing.
-func summaryDecisionLines(epic store.EpicRow, turn int64) []string {
-	choices := make(map[int64]string, len(epic.Questions))
-	for _, q := range epic.Questions {
-		choices[q.Seq] = q.Choice
-	}
-	lines := make([]string, 0, len(epic.Decisions))
-	for _, d := range epic.Decisions {
-		lines = append(lines, decisionLine(d, choices[d.Question]))
+// DecisionsSummary returns the Decisions section a step's prompt gives of epic: the planner's, the orchestrator's, the
+// release integrator's and the closure verifier's. Whole, as decisionLine renders them, are every decision the owner or
+// a conversation made, every answer to a question, and, when task is a task's label such as T9, every decision whose id
+// begins with that label and a hyphen, a decision about the task. Every other epic decision, orreryd's own records and
+// those of an unknown maker, is its decisionLine with only its firstSentence. Then come the decisions of the turns
+// before turn: those of the latest that recorded any whole, as `- turn n: text`, and each older turn's as `- turn n: `
+// and their firstSentence. A turn of 0 lists no turn's decisions. The section ends with how many of its lines are cut
+// and the commands that read a decision and a turn whole. An epic with no decision to list gives no lines.
+func DecisionsSummary(epic store.EpicRow, turn int64, task string) []string {
+	choices := questionChoices(epic.Questions)
+	lines := make([]string, 0, len(epic.Decisions)+1)
+	cut := 0
+	for _, decision := range epic.Decisions {
+		if !wholeDecision(decision, task) {
+			short := firstSentence(decision.Text)
+			if short != decision.Text {
+				cut++
+				decision.Text = short
+			}
+		}
+		lines = append(lines, decisionLine(decision, choices[decision.Question]))
 	}
 	latest, found := latestDecidingTurn(epic.Turns, turn)
 	for _, earlier := range epic.Turns {
@@ -390,14 +387,47 @@ func summaryDecisionLines(epic store.EpicRow, turn int64) []string {
 			continue
 		}
 		for _, text := range earlier.Decisions {
-			if found && earlier.Seq == latest {
-				lines = append(lines, fmt.Sprintf("- turn %d: %s", earlier.Seq, text))
-			} else {
-				lines = append(lines, fmt.Sprintf("- turn %d: %s", earlier.Seq, firstSentence(text)))
+			if !found || earlier.Seq != latest {
+				short := firstSentence(text)
+				if short != text {
+					cut++
+					text = short
+				}
 			}
+			lines = append(lines, fmt.Sprintf("- turn %d: %s", earlier.Seq, text))
 		}
 	}
-	return lines
+	if len(lines) == 0 {
+		return nil
+	}
+	return append(lines, fmt.Sprintf(
+		"Lines cut to their first sentence: %d. Read a decision whole with "+
+			"`orrery epic get %s --part decision --decision <id>`, and a turn's decisions with "+
+			"`orrery epic get %s --part turn --turn <n>`.",
+		cut, epic.ID, epic.ID,
+	))
+}
+
+// wholeDecision reports whether DecisionsSummary gives decision whole: a decision the owner or a conversation made, an
+// answer to a question, or, when task is a task's label, a decision whose id begins with task and a hyphen.
+func wholeDecision(decision store.EpicDecision, task string) bool {
+	switch {
+	case decision.Maker.By == store.MakerOwner, decision.Maker.By == store.MakerConversation:
+		return true
+	case decision.Question != 0:
+		return true
+	default:
+		return task != "" && strings.HasPrefix(decision.ID, task+"-")
+	}
+}
+
+// questionChoices returns the choice each of questions was answered with, by its seq, "" for one answered with none.
+func questionChoices(questions []store.EpicQuestion) map[int64]string {
+	choices := make(map[int64]string, len(questions))
+	for _, q := range questions {
+		choices[q.Seq] = q.Choice
+	}
+	return choices
 }
 
 // latestDecidingTurn returns the seq of the turn before turn with the greatest seq that recorded any decisions, and
@@ -1005,17 +1035,22 @@ func timeLeft(when, now time.Time) string {
 }
 
 // knownFailureLines returns the lines of the Known failures section of a turn holding held: one line per known failure,
-// in the order the store chose them, or, when the read of them failed, that failure in their place.
+// in the order the store chose them, then how many other items of the repository are open and the commands that
+// search them (store.LedgerSlice.OthersLine), or, when the read of them failed, that failure in their place. A ledger
+// with no open item gives no line.
 func knownFailureLines(held Held) []string {
 	if held.KnownErr != nil {
 		return []string{"The known failures could not be read, so none is listed this turn: " +
 			oneLine(held.KnownErr.Error())}
 	}
-	lines := make([]string, 0, len(held.Known))
-	for _, failure := range held.Known {
+	if len(held.Known.Items) == 0 && held.Known.Others == 0 {
+		return nil
+	}
+	lines := make([]string, 0, len(held.Known.Items)+1)
+	for _, failure := range held.Known.Items {
 		lines = append(lines, knownFailureLine(failure))
 	}
-	return lines
+	return append(lines, held.Known.OthersLine())
 }
 
 // knownFailureLine returns a known failure on one line, as `- item <id>: package <package>, test <test>, file <file>,
@@ -1027,17 +1062,13 @@ func knownFailureLine(failure store.KnownFailure) string {
 		occurrenceWords(failure.Occurrences), knownReasonWords(failure.Why), orNone(oneLine(identity.Description)))
 }
 
-// knownReasonWords returns the words for why a known failure was chosen: reported by the epic, in a directory of the
-// plan's files, or else as an open item of the repository, which a first turn with no directory is shown.
+// knownReasonWords returns the words for why a known failure was chosen: reported by the epic, or else in a directory
+// of the plan's files.
 func knownReasonWords(why string) string {
-	switch why {
-	case store.KnownFailureReported:
+	if why == store.KnownFailureReported {
 		return "reported by this epic"
-	case store.KnownFailureDirectory:
-		return "in a directory of the plan's files"
-	default:
-		return "an open item of the repository"
 	}
+	return "in a directory of the plan's files"
 }
 
 // occurrenceWords returns n occurrences as words, in the singular when n is one.

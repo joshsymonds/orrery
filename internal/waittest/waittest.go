@@ -1,4 +1,6 @@
-// Package waittest waits in tests for work another goroutine or process does. It is imported only by tests.
+// Package waittest waits in tests for work another goroutine or process does. It is imported only by tests. The guard is
+// the one duration a test may hold: it fires GuardReserve before the test binary's own timeout, so a wait that never
+// ends fails with what it waited on, and it never elapses in a passing run.
 package waittest
 
 import (
@@ -92,4 +94,33 @@ func All(chans ...<-chan struct{}) <-chan struct{} {
 		close(allEnded)
 	}()
 	return allEnded
+}
+
+// Deadliner is a test that may know when the test binary's timeout ends it. *testing.T satisfies it.
+type Deadliner interface {
+	Deadline() (deadline time.Time, ok bool)
+}
+
+// GuardReserve is how long before the test binary's own timeout the guard fires. A release takes seconds on an idle
+// machine and more than two minutes at a load of nine times the cores, so a fixed bound of the test's own could end a
+// passing run; the guard leaves the timeout's margin instead.
+const GuardReserve = 30 * time.Second
+
+// Guard returns the channel of a timer that fires GuardReserve before t's deadline, or at once when less than
+// GuardReserve remains, and the stop of that timer. A test selects on the channel in a wait that may never end, so the
+// wait fails with what it waited on before the binary's timeout panics. A test with no deadline gets a nil channel,
+// which never receives, and a stop that does nothing.
+func Guard(t Deadliner) (<-chan time.Time, func()) {
+	deadline, ok := t.Deadline()
+	if !ok {
+		return nil, func() {}
+	}
+	timer := time.NewTimer(guardDelay(deadline, time.Now()))
+	return timer.C, func() { timer.Stop() }
+}
+
+// guardDelay is how long after now the guard for deadline fires: the time left before the deadline less GuardReserve,
+// or none when that is already past.
+func guardDelay(deadline, now time.Time) time.Duration {
+	return max(deadline.Sub(now)-GuardReserve, 0)
 }

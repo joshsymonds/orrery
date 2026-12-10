@@ -109,4 +109,43 @@ public interface EngineTurnEndedOrBuilder extends
    * @return The ownerInterrupted.
    */
   boolean getOwnerInterrupted();
+
+  /**
+   * <pre>
+   * The wall seconds in which at least one main-conversation call of the turn was open, 0 when none was.
+   * </pre>
+   *
+   * <code>int64 blocked_seconds = 7 [json_name = "blockedSeconds"];</code>
+   * @return The blockedSeconds.
+   */
+  long getBlockedSeconds();
+
+  /**
+   * <pre>
+   * The turn's longest main-conversation call, unset when the turn had none.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+   * @return Whether the longest field is set.
+   */
+  boolean hasLongest();
+  /**
+   * <pre>
+   * The turn's longest main-conversation call, unset when the turn had none.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlockingCall longest = 8 [json_name = "longest"];</code>
+   * @return The longest.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall getLongest();
+
+  /**
+   * <pre>
+   * Whether the longest call ran at least as long as a tool may run before the engine calls it stuck.
+   * </pre>
+   *
+   * <code>bool long = 9 [json_name = "long"];</code>
+   * @return The long.
+   */
+  boolean getLong();
 }

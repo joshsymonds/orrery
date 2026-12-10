@@ -63,7 +63,7 @@ func TestOrrerydFlowWakeStoreWriteWakesInterpreter(t *testing.T) {
 	host.subscribeFlowWake(st, rec.record)
 
 	if err := st.ParkEpic(
-		ctx, attentionWiringEpic, store.ParkClassBranch, "synthetic reason", time.Unix(attentionWiringStamp, 0),
+		ctx, attentionWiringEpic, store.ParkClassHandedOver, "synthetic reason", time.Unix(attentionWiringStamp, 0),
 	); err != nil {
 		t.Fatalf("park epic %s: %v", attentionWiringEpic, err)
 	}
@@ -73,7 +73,7 @@ func TestOrrerydFlowWakeStoreWriteWakesInterpreter(t *testing.T) {
 	addOpenStep(t, st, flowWakeWiringStep, attentionWiringEpic)
 	requireFlowWakeWiringCalls(t, rec, nil)
 
-	clearStoreHooks(st)
+	clearStoreHooks(st, host)
 	if err := st.SetEpicBranch(ctx, attentionWiringEpic, flowWakeWiringBranch); err != nil {
 		t.Fatalf("set branch of epic %s: %v", attentionWiringEpic, err)
 	}

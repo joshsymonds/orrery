@@ -43,7 +43,8 @@ const (
 
 // FailuresClient is a client for the orrery.engine.v1.Failures service.
 type FailuresClient interface {
-	// ListFailures returns the ledger items of a repository, or of every repository when repository is empty.
+	// ListFailures returns the ledger items of a repository, or of every repository when repository is empty, only the
+	// open ones when open is set, and only those holding search when it is not empty.
 	ListFailures(context.Context, *connect.Request[v1.ListFailuresRequest]) (*connect.Response[v1.ListFailuresResponse], error)
 	// GetFailure returns one ledger item by its id, with its occurrences.
 	GetFailure(context.Context, *connect.Request[v1.GetFailureRequest]) (*connect.Response[v1.GetFailureResponse], error)
@@ -108,7 +109,8 @@ func (c *failuresClient) SetFailure(ctx context.Context, req *connect.Request[v1
 
 // FailuresHandler is an implementation of the orrery.engine.v1.Failures service.
 type FailuresHandler interface {
-	// ListFailures returns the ledger items of a repository, or of every repository when repository is empty.
+	// ListFailures returns the ledger items of a repository, or of every repository when repository is empty, only the
+	// open ones when open is set, and only those holding search when it is not empty.
 	ListFailures(context.Context, *connect.Request[v1.ListFailuresRequest]) (*connect.Response[v1.ListFailuresResponse], error)
 	// GetFailure returns one ledger item by its id, with its occurrences.
 	GetFailure(context.Context, *connect.Request[v1.GetFailureRequest]) (*connect.Response[v1.GetFailureResponse], error)

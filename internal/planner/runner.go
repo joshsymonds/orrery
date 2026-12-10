@@ -52,7 +52,7 @@ type Store interface {
 	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
 	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
-	KnownFailures(ctx context.Context, q store.KnownFailureQuery) ([]store.KnownFailure, error)
+	KnownFailures(ctx context.Context, q store.KnownFailureQuery) (store.LedgerSlice, error)
 }
 
 // Steps starts planner steps, subscribes to their ends and holds, and stops them. *enginehost.Steps satisfies it.
@@ -392,9 +392,9 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	return id, nil
 }
 
-// knownFailures returns the known failures planner turn seq of row is shown, as the store chooses them. A failed read is
-// logged and returned, and the turn goes on with the failure stated in its Known failures section.
-func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64) ([]store.KnownFailure, error) {
+// knownFailures returns the slice of the failure ledger planner turn seq of row is shown, as the store chooses it. A
+// failed read is logged and returned, and the turn goes on with the failure stated in its Known failures section.
+func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64) (store.LedgerSlice, error) {
 	known, err := r.store.KnownFailures(ctx, knownFailureQuery(row))
 	if err != nil {
 		err = fmt.Errorf("read known failures of epic %s: %w", row.ID, err)
@@ -404,8 +404,8 @@ func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64
 }
 
 // knownFailureQuery returns the query of the known failures a planner turn of row is shown. Its directories are the
-// directories of the files of the epic's tasks that are not failed or split, each once, and it is a first turn when the
-// epic has no task.
+// directories of the files of the epic's tasks that are not failed or split, each once, so an epic with no task yet
+// names none and is shown only the items it reported.
 func knownFailureQuery(row store.EpicRow) store.KnownFailureQuery {
 	var dirs []string
 	for _, task := range row.Tasks {
@@ -417,7 +417,7 @@ func knownFailureQuery(row store.EpicRow) store.KnownFailureQuery {
 		}
 	}
 	slices.Sort(dirs)
-	return store.KnownFailureQuery{Epic: row.ID, Dirs: slices.Compact(dirs), FirstTurn: len(row.Tasks) == 0}
+	return store.KnownFailureQuery{Epic: row.ID, Dirs: slices.Compact(dirs)}
 }
 
 // recordStep records step id on turn seq of epic. A record the store refuses as busy is tried again stepRecordRetry
@@ -982,16 +982,18 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 // the spent lines and the park's history are not refusals: the prompt names them. When epic holds a planner-class park,
 // a return with no action and no question gets one more line from checkPark, which names the park reason, unless
 // waiting: a standing wait keeps the park, so such a return passes. A question park is not checked, since its park
-// question answers it. The gate resolves under ctx without its
-// cancellation, so the turn that started the step ending does not refuse its return.
+// question answers it. The gate and the judge resolve under the context the check is given, which is its step's loop
+// context, so the check holds nothing of the turn's context, the first argument, and a return checked after that turn
+// ended is checked under a live context. A Stop or a shutdown ends that context and so the gate and judge lookups, and a
+// round whose context ends while the check runs stores no return (see the step loop's judge).
 func returnCheck(
-	ctx context.Context,
+	_ context.Context,
 	epic store.EpicRow,
 	review store.Review,
 	resolve Resolver,
 	waiting bool,
 	gaps []string,
-) func(value json.RawMessage) []string {
+) func(context.Context, json.RawMessage) []string {
 	requirements := make([]string, 0, len(epic.Requirements))
 	for _, requirement := range epic.Requirements {
 		requirements = append(requirements, requirement.ID)
@@ -1002,17 +1004,16 @@ func returnCheck(
 		open = append(open, finding.ID)
 	}
 	park := ""
-	if !epic.ParkClass.OpensQuestion() {
+	if !epic.ParkClass.HeldFromPlanner() {
 		park = epic.Parked
 	}
-	gateCtx := context.WithoutCancel(ctx)
-	gate := func(name string) error { return resolve.Gate(gateCtx, epic, name) }
-	judge := func(name string) error { return resolve.Judge(epic, name) }
-	return func(value json.RawMessage) []string {
+	return func(ctx context.Context, value json.RawMessage) []string {
 		ret, err := Parse(value)
 		if err != nil {
 			return []string{err.Error()}
 		}
+		gate := func(name string) error { return resolve.Gate(ctx, epic, name) }
+		judge := func(name string) error { return resolve.Judge(ctx, epic, name) }
 		refusals := Check(ret, requirements, epic.Tasks, gate, judge)
 		refusals = append(refusals, checkAmendKeeps(ret, epic.Requirements)...)
 		refusals = append(refusals, checkClosureTasks(ret, epic.Phase)...)
@@ -1025,9 +1026,10 @@ func returnCheck(
 
 // withTaskParks returns check with the refusals of checkTaskParks added to each of its returns, for the tasks woken whose
 // task park the turn's triggers name. A return that does not parse is refused by check already, and gets no task line.
-func withTaskParks(check func(value json.RawMessage) []string, woken []store.EpicTask) func(json.RawMessage) []string {
-	return func(value json.RawMessage) []string {
-		refusals := check(value)
+func withTaskParks(check func(context.Context, json.RawMessage) []string,
+	woken []store.EpicTask) func(context.Context, json.RawMessage) []string {
+	return func(ctx context.Context, value json.RawMessage) []string {
+		refusals := check(ctx, value)
 		ret, err := Parse(value)
 		if err != nil {
 			return refusals

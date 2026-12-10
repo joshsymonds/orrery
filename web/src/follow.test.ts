@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createClients, createTransport } from "./client";
 import type { Conversation } from "./conversation";
 import { turn, until } from "./testwait";
-import { follow, type Followed, type Schedule } from "./follow";
+import { follow, type Followed, noTrouble, type Schedule, type Trouble } from "./follow";
 
 const panesPath = "/orrery.v1.Panes/WatchConversation";
 const sessionsPath = "/orrery.v1.Sessions/WatchConversation";
@@ -326,24 +326,82 @@ test("stop cancels a pending retry", async (t) => {
   }
 });
 
-test("a stream refused as invalid_argument is reported through onRefused and not retried", async (t) => {
-  // The forced order: the refusal must reach onRefused before any retry wait is armed, and none is armed after it.
+test("a stream refused as invalid_argument is reported through onTrouble and not retried", async (t) => {
+  // The forced order: the refusal must reach onTrouble before any retry wait is armed, and none is armed after it.
   const fake = new FakeConnect();
   const held = new HeldSchedule();
-  const refusals: string[] = [];
+  const troubles: Trouble[] = [];
   const { stop } = follow(clientsFor(fake), { kind: "pane", id: "%1", host: "vermissian" }, () => {}, {
     retryMs,
     schedule: held.schedule,
-    onRefused: (reason) => refusals.push(reason),
+    onTrouble: (trouble) => troubles.push(trouble),
   });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request");
     fake.fail(0, "invalid_argument", "pane call names no host");
-    await until(t.signal, () => refusals.length === 1, "the refusal");
-    assert.deepEqual(refusals, ["pane call names no host"]);
+    await until(t.signal, () => troubles.length === 1, "the refusal");
+    assert.deepEqual(troubles, [{ ...noTrouble, refused: "pane call names no host" }]);
     await settle();
     assert.equal(held.waits.length, 0, "a refused stream armed a retry");
     assert.equal(fake.served.length, 1, "a refused stream was asked for again");
+  } finally {
+    stop();
+  }
+});
+
+test("a failing stream reports its reason, backs off while nothing arrives, and a message clears both", async (t) => {
+  // The forced order: each failure must report its reason and arm one wait before the test ends it; each wait with
+  // nothing received in between doubles, up to the cap; the first message after them clears the reason, and the next
+  // wait is retryMs again.
+  const fake = new FakeConnect();
+  const held = new HeldSchedule();
+  const troubles: Trouble[] = [];
+  const seen: Conversation[] = [];
+  const retryCapMs = retryMs * 4;
+  const { stop } = follow(
+    clientsFor(fake),
+    { kind: "pane", id: "%1", host: "vermissian" },
+    (conversation) => seen.push(conversation),
+    { retryMs, retryCapMs, schedule: held.schedule, onTrouble: (trouble) => troubles.push(trouble) },
+  );
+  try {
+    const expected = [retryMs, retryMs * 2, retryMs * 4, retryMs * 4];
+    for (const [attempt, ms] of expected.entries()) {
+      await until(t.signal, () => fake.served.length === attempt + 1, `attempt ${attempt + 1}`);
+      fake.fail(attempt, "unavailable", "pane sends unreadable");
+      await until(t.signal, () => held.waits.length === attempt + 1, `the wait after failure ${attempt + 1}`);
+      assert.equal(held.waits[attempt].ms, ms, `the wait after failure ${attempt + 1}`);
+      held.end(attempt);
+    }
+    assert.deepEqual(troubles, [{ ...noTrouble, failing: "pane sends unreadable" }], "a repeated reason is told once");
+
+    const last = expected.length;
+    await until(t.signal, () => fake.served.length === last + 1, "the attempt that answers");
+    fake.emit(last, { transcript: "t1", seq: "3", reset: true, items: [{ kind: "assistant", text: "one" }] });
+    await until(t.signal, () => seen.length === 1, "the reset delta");
+    assert.deepEqual(troubles.at(-1), noTrouble, "a message clears the failing reason");
+    fake.end(last);
+    await until(t.signal, () => held.waits.length === last + 1, "the wait after the answering attempt ends");
+    assert.equal(held.waits[last].ms, retryMs, "a message sets the wait back to retryMs");
+  } finally {
+    stop();
+  }
+});
+
+test("a failure with no message is told by its code's name", async (t) => {
+  const fake = new FakeConnect();
+  const held = new HeldSchedule();
+  const troubles: Trouble[] = [];
+  const { stop } = follow(clientsFor(fake), { kind: "session", id: "s1", host: "" }, () => {}, {
+    retryMs,
+    schedule: held.schedule,
+    onTrouble: (trouble) => troubles.push(trouble),
+  });
+  try {
+    await until(t.signal, () => fake.served.length === 1, "the first request");
+    fake.fail(0, "failed_precondition", "");
+    await until(t.signal, () => troubles.length === 1, "the failure");
+    assert.deepEqual(troubles, [{ ...noTrouble, failing: "failed_precondition" }]);
   } finally {
     stop();
   }
@@ -559,11 +617,15 @@ test("failed_precondition ends the history, and no page is asked for after it", 
   }
 });
 
-test("another failure leaves more set, so a later call asks again", async (t) => {
+test("another failure leaves more set, reports its reason, and a later call asks again and clears it", async (t) => {
   const fake = new FakeConnect();
   const { clients, asks } = clientsSpying(fake);
   const seen: Conversation[] = [];
-  const { stop, older } = follow(clients, { kind: "session", id: "s1", host: "" }, (conversation) => seen.push(conversation), { retryMs });
+  const troubles: Trouble[] = [];
+  const { stop, older } = follow(clients, { kind: "session", id: "s1", host: "" }, (conversation) => seen.push(conversation), {
+    retryMs,
+    onTrouble: (trouble) => troubles.push(trouble),
+  });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
     fake.emit(0, { transcript: "s-t", seq: "7", reset: true, oldest: "9", items: [{ kind: "assistant", text: "nine" }] });
@@ -572,11 +634,13 @@ test("another failure leaves more set, so a later call asks again", async (t) =>
     older();
     await until(t.signal, () => fake.olderCalls().length === 1, "the older request", { step: turn });
     fake.refuse(fake.olderCalls()[0], "unavailable", "try later");
-    await settle();
+    await until(t.signal, () => troubles.length === 1, "the failed page's reason", { step: turn });
+    assert.deepEqual(troubles[0], { ...noTrouble, older: "try later" });
     assert.equal(seen.length, 1, "a failed page changes nothing held");
 
     older();
     assert.equal(asks.length, 2, "a later call asks again");
+    assert.deepEqual(troubles.at(-1), noTrouble, "asking again clears the failed page's reason");
     await until(t.signal, () => fake.olderCalls().length === 2, "the second older request", { step: turn });
     assert.equal(Number(fake.olderCalls()[1].body.before), 9);
   } finally {
