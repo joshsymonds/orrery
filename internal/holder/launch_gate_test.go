@@ -48,7 +48,7 @@ func gateHolderArgv(stateDir string, child proc.Config, seconds string) []string
 // the holder's argv: scopeArgs's, with the gate slice in place of the scope's own CPU weight.
 func gateScopeArgs(unit string) []string {
 	return []string{
-		"--user", "--scope", "--collect", "-p", "OOMPolicy=continue", "--slice", GateSlice,
+		"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue", "--slice", GateSlice,
 		"--unit", unit,
 	}
 }
