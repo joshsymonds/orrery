@@ -72,6 +72,8 @@ type Store interface {
 	ParkEpicWaking(ctx context.Context, epic, reason string, trigger store.NodeTrigger, at time.Time) error
 	RecaptureEvidence(ctx context.Context, epic string, ids []string, at time.Time) error
 	EndPlanBuilt(ctx context.Context, epic string, ends []store.NodeEnd, at time.Time) error
+	EndTakeMain(ctx context.Context, epic string, end store.TakeMainEnd, at time.Time) error
+	EpicsTakingMain(ctx context.Context) (map[string]bool, error)
 	PrepareNode(ctx context.Context, epic, path string, attempt int64, revision, refs string) error
 	RecordNodeResult(ctx context.Context, epic, path string, attempt int64, result string) error
 	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
@@ -291,15 +293,18 @@ type Runner struct {
 	hosts      hostexec.Hosts
 	controller string
 	originHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
-	heldRetry  time.Duration
-	afterFunc  func(time.Duration, func())
-	getenv     func(string) string
-	ticks      <-chan time.Time
-	now        func() time.Time
-	logger     *slog.Logger
-	passed     func()
-	kinds      map[string]kinds.Kind
-	waitRefs   WaitRefs
+	// limitOrigin bounds the read of origin's default branch a take main run's prepare makes (originLimit). A test
+	// replaces it to end the context when git has stalled.
+	limitOrigin func(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc)
+	heldRetry   time.Duration
+	afterFunc   func(time.Duration, func())
+	getenv      func(string) string
+	ticks       <-chan time.Time
+	now         func() time.Time
+	logger      *slog.Logger
+	passed      func()
+	kinds       map[string]kinds.Kind
+	waitRefs    WaitRefs
 
 	// The ref reads of the standing waits (see passRefs and readRef). passWaits alone reads these fields, on Run's goroutine:
 	// refChecks is the check count each wait was last read at, refPhases, refReleased and refJudged what the last pass
@@ -340,7 +345,7 @@ func New(cfg Config) *Runner {
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
 		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, gatherers: cfg.Gatherers,
 		judges: cfg.Judges, stateDir: cfg.StateDir, hosts: cfg.Hosts, controller: cfg.Controller,
-		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry,
+		originHead: cfg.OriginHead, limitOrigin: originLimit, heldRetry: cfg.HeldRetry,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
 		kinds: map[string]kinds.Kind{
 			kindPlan: kinds.Plan{}, kindBuild: kinds.Build{}, kindGate: kinds.Gate{}, kindCommand: kinds.Command{},
@@ -552,6 +557,10 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	if statesErr != nil {
 		r.logger.ErrorContext(ctx, "list node run states", "err", statesErr)
 	}
+	taking, takingErr := r.store.EpicsTakingMain(ctx)
+	if takingErr != nil {
+		r.logger.ErrorContext(ctx, "list epics taking main", "err", takingErr)
+	}
 	taskWoken := r.taskParkWakes(ctx)
 	planned := make(map[string]bool)
 	var candidates []stallable
@@ -567,7 +576,10 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 		// A planner park wakes the planner even when no plan run was given its turn, since no node runs on a parked epic.
 		// So does a task park whose wake trigger is pending (see taskParkWakes).
 		plannerParked := (epic.Parked != "" && !epic.ParkClass.HeldFromPlanner()) || taskWoken[epic.ID]
-		resting := statesErr == nil && Rests(flow, kinds.Rows{Epic: epic, Runs: states[epic.ID]}, r.kinds)
+		// An epic with a request to take origin's default branch that is not settled is not at rest: the request starts
+		// its run at the epic's next quiet point, which the rows of a rest do not show.
+		resting := statesErr == nil && takingErr == nil && !taking[epic.ID] &&
+			Rests(flow, kinds.Rows{Epic: epic, Runs: states[epic.ID]}, r.kinds)
 		var walked flowWalk
 		if !resting {
 			walked = r.walkFlow(ctx, epic, flow)
@@ -861,6 +873,7 @@ func flowRows(read store.EpicFlow) kinds.Rows {
 		GapTurns: read.GapTurns, Unresolvable: read.Unresolvable, Reruns: read.Reruns, Rounds: read.Rounds,
 		Rulings: read.Rulings,
 		Triages: read.Triages,
+		Takes:   read.Takes,
 	}
 }
 
@@ -895,6 +908,8 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 		err = r.store.RecaptureEvidence(ctx, epic.ID, act.Items, at)
 	case ActBatch:
 		err = r.endBatch(ctx, epic, act, at)
+	case ActTakeMain:
+		err = r.endTakeMain(ctx, epic, act, at)
 	case ActStopTry, ActReview, ActGapReview, ActClosure, ActConclude, ActGapRound, ActRerun:
 		return r.carryReview(ctx, epic.ID, act, at)
 	case ActWork:

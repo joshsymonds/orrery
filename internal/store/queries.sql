@@ -743,6 +743,26 @@ WHERE epics.id = sqlc.arg(id) AND epics.base = sqlc.arg(from_base) AND epics.sto
     AND epics.branch = '' AND epics.candidate = ''
     AND NOT EXISTS (SELECT 1 FROM epic_tasks WHERE epic_tasks.epic = epics.id);
 
+-- name: TakeEpicMain :execrows
+UPDATE epics SET base = sqlc.arg(base), stored_base = sqlc.arg(stored_base), candidate = sqlc.arg(candidate)
+WHERE id = sqlc.arg(id) AND stored_base = sqlc.arg(from_stored_base);
+
+-- name: InsertEpicMainTake :exec
+INSERT INTO epic_main_takes (epic, seq, path, created) VALUES (?, ?, ?, ?);
+
+-- name: MaxEpicMainTakeSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_main_takes WHERE epic = ?;
+
+-- name: ListEpicMainTakes :many
+SELECT * FROM epic_main_takes WHERE epic = ? ORDER BY seq;
+
+-- name: ListEpicsTakingMain :many
+SELECT DISTINCT epic_main_takes.epic FROM epic_main_takes
+LEFT JOIN epic_node_runs
+    ON epic_node_runs.epic = epic_main_takes.epic AND epic_node_runs.path = epic_main_takes.path
+WHERE epic_node_runs.state IS NULL OR epic_node_runs.state != 'ended'
+ORDER BY epic_main_takes.epic;
+
 -- name: SetEpicCandidate :exec
 UPDATE epics SET candidate = ? WHERE id = ?;
 

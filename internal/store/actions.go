@@ -17,7 +17,8 @@ import (
 
 // The kinds of planner action. Each is carried out by the control of the same name, with the action's fields as given.
 // amend_evidence is AmendEvidence by the planner, whose action stays pending until its amendment is settled. wait is
-// takeWait's standing wait. hand_over is handOver's hand of the planner park its epic holds to the owner.
+// takeWait's standing wait. hand_over is handOver's hand of the planner park its epic holds to the owner. take_main
+// records a request that the epic take origin's default branch (requestMainTake), which the interpreter carries out.
 const (
 	ActionRetryNode      = "retry_node"
 	ActionRetryEpic      = "retry_epic"
@@ -34,6 +35,7 @@ const (
 	ActionHandOver       = "hand_over"
 	// ActionRetryTask names a task and releases that task's park, as retryTask does.
 	ActionRetryTask = "retry_task"
+	ActionTakeMain  = "take_main"
 )
 
 // The states a planner action leaves its pending state in, once: taken, or refused. The state is stored as text, so
@@ -507,6 +509,9 @@ func runControl(
 		return nil, handOver(ctx, queries, action, at)
 	case ActionWait:
 		return nil, takeWait(ctx, queries, action, at)
+	case ActionTakeMain:
+		_, err := requestMainTake(ctx, queries, action.Epic, at)
+		return nil, err
 	}
 	return nil, RefusalError(fmt.Sprintf("%q is not a planner action", action.Kind))
 }

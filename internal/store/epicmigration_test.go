@@ -221,6 +221,7 @@ func epicTableColumns() map[string][]string {
 			"actions",
 		},
 		"epic_review_reruns": {"epic", "reviewer", "turn", "position", "created"},
+		"epic_main_takes":    {"epic", "seq", "path", "created"},
 		// The amendments of the epics' Requirement evidence items, from 00052_evidence_amendments.sql.
 		"epic_amendments": {
 			"epic", "seq", "requirement", "amender", "turn", "position", "prior_item", "item", "reason", "base",

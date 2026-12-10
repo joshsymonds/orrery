@@ -55,6 +55,8 @@ type Rows struct {
 	// Woken holds the ids of the epic's lost-dependency triggers, those that start LostTriggerPrefix, in any state, as
 	// interpret reads them while a build waits on its dependencies. nil reads as none.
 	Woken []string
+	// Takes holds the epic's requests to take origin's default branch, in seq order, as store.EpicFlow reads them.
+	Takes []store.MainTake
 }
 
 // Reviewer is an enabled epic-stage reviewer: its name and whether its findings are verified.
@@ -87,6 +89,8 @@ type ActionKind string
 // out one step of the triage of a gate check that ran and failed, as the first of its Items says: TriageStart or
 // TriageRecord (see triageAction). ActVerify carries out one step of the verification choice of an integrate run's
 // candidate or of a task integrator round's merged commit, as the first of its Items says: VerifyStart or VerifyRecord.
+// ActResolve carries out one step of the resolver of a take main run whose merge conflicts, as the first of its Items
+// says: ResolveStart or ResolveRecord.
 const (
 	ActNone           ActionKind = "none"
 	ActRun            ActionKind = "run"
@@ -103,6 +107,7 @@ const (
 	ActReproJudge     ActionKind = "repro_judge"
 	ActTriage         ActionKind = "triage"
 	ActVerify         ActionKind = "verify"
+	ActResolve        ActionKind = "resolve"
 )
 
 // Action is a kind's decision for its node run. Outcome is the outcome an end reports and empty when it reports none,

@@ -840,6 +840,13 @@ type EpicLedger struct {
 	Reason     string
 }
 
+type EpicMainTake struct {
+	Epic    string
+	Seq     int64
+	Path    string
+	Created int64
+}
+
 type EpicNodeCheck struct {
 	ID           string
 	Epic         string

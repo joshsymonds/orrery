@@ -5884,6 +5884,27 @@ func (q *Queries) InsertEpicLedgerFinding(ctx context.Context, arg InsertEpicLed
 	return err
 }
 
+const insertEpicMainTake = `-- name: InsertEpicMainTake :exec
+INSERT INTO epic_main_takes (epic, seq, path, created) VALUES (?, ?, ?, ?)
+`
+
+type InsertEpicMainTakeParams struct {
+	Epic    string
+	Seq     int64
+	Path    string
+	Created int64
+}
+
+func (q *Queries) InsertEpicMainTake(ctx context.Context, arg InsertEpicMainTakeParams) error {
+	_, err := q.db.ExecContext(ctx, insertEpicMainTake,
+		arg.Epic,
+		arg.Seq,
+		arg.Path,
+		arg.Created,
+	)
+	return err
+}
+
 const insertEpicNodeCheck = `-- name: InsertEpicNodeCheck :exec
 INSERT INTO epic_node_checks (id, epic, step, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
     on_controller, gate)
@@ -11261,6 +11282,38 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 	return items, nil
 }
 
+const listEpicMainTakes = `-- name: ListEpicMainTakes :many
+SELECT epic, seq, path, created FROM epic_main_takes WHERE epic = ? ORDER BY seq
+`
+
+func (q *Queries) ListEpicMainTakes(ctx context.Context, epic string) ([]EpicMainTake, error) {
+	rows, err := q.db.QueryContext(ctx, listEpicMainTakes, epic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicMainTake
+	for rows.Next() {
+		var i EpicMainTake
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Seq,
+			&i.Path,
+			&i.Created,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEpicNodeChecks = `-- name: ListEpicNodeChecks :many
 SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module FROM epic_node_checks WHERE epic = ? ORDER BY created, id
 `
@@ -13327,6 +13380,37 @@ func (q *Queries) ListEpics(ctx context.Context) ([]ListEpicsRow, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEpicsTakingMain = `-- name: ListEpicsTakingMain :many
+SELECT DISTINCT epic_main_takes.epic FROM epic_main_takes
+LEFT JOIN epic_node_runs
+    ON epic_node_runs.epic = epic_main_takes.epic AND epic_node_runs.path = epic_main_takes.path
+WHERE epic_node_runs.state IS NULL OR epic_node_runs.state != 'ended'
+ORDER BY epic_main_takes.epic
+`
+
+func (q *Queries) ListEpicsTakingMain(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listEpicsTakingMain)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var epic string
+		if err := rows.Scan(&epic); err != nil {
+			return nil, err
+		}
+		items = append(items, epic)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -18908,6 +18992,17 @@ func (q *Queries) MaxEpicDecisionSeq(ctx context.Context, epic string) (int64, e
 	return column_1, err
 }
 
+const maxEpicMainTakeSeq = `-- name: MaxEpicMainTakeSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_main_takes WHERE epic = ?
+`
+
+func (q *Queries) MaxEpicMainTakeSeq(ctx context.Context, epic string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxEpicMainTakeSeq, epic)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const maxEpicParkSeq = `-- name: MaxEpicParkSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_parks WHERE epic = ?
 `
@@ -21860,6 +21955,33 @@ func (q *Queries) SwapIntegrateRunResult(ctx context.Context, arg SwapIntegrateR
 		arg.Path,
 		arg.Attempt,
 		arg.Was,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const takeEpicMain = `-- name: TakeEpicMain :execrows
+UPDATE epics SET base = ?1, stored_base = ?2, candidate = ?3
+WHERE id = ?4 AND stored_base = ?5
+`
+
+type TakeEpicMainParams struct {
+	Base           string
+	StoredBase     string
+	Candidate      string
+	ID             string
+	FromStoredBase string
+}
+
+func (q *Queries) TakeEpicMain(ctx context.Context, arg TakeEpicMainParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, takeEpicMain,
+		arg.Base,
+		arg.StoredBase,
+		arg.Candidate,
+		arg.ID,
+		arg.FromStoredBase,
 	)
 	if err != nil {
 		return 0, err

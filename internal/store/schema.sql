@@ -1770,6 +1770,13 @@ CREATE TABLE fleet_waits (
     request TEXT PRIMARY KEY,
     arrival INTEGER NOT NULL
 );
+CREATE TABLE epic_main_takes (
+    epic TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (epic, seq)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1885,6 +1892,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1)
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (200,213,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (201,214,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (202,215,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
