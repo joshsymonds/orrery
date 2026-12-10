@@ -97,8 +97,12 @@ func TestOrrerydStopEndsWithJudgesAndSummaryInFlight(t *testing.T) {
 	session.submitPrompt(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
 	waittest.Until(t, daemon.done, "the pane's summary run", func() bool { return heldRun(t, pids, summaryMark) })
-	// The pane's turn ends and routes a done notice, whose judge runs at once under the test's judge delay and holds too.
+	// The pane's turn ends and routes a done notice. That notice's done judge waits for the pane's Stop summary, which
+	// waits for the summary run in flight, so the test ends each summary run by a signal in turn: the working run, then
+	// the Stop summary it starts. Only then does the done judge run, and it holds.
 	session.finishTurn(t, "the pane's turn ended")
+	signalHeldRun(t, daemon, pids, summaryMark, 1)
+	signalHeldRun(t, daemon, pids, summaryMark, 2)
 	waittest.Until(t, daemon.done, "the pane's done judge run", func() bool { return heldRun(t, pids, doneJudgeMark) })
 
 	daemon.asked.Store(true)
@@ -158,4 +162,41 @@ func heldRun(t *testing.T, path, mark string) bool {
 		}
 	}
 	return false
+}
+
+// signalHeldRun waits until print.pids at path records the n-th held run whose argv holds mark, then sends that run
+// SIGTERM. A run ended this way fails, and its request settles, as a run that ends on its own does.
+func signalHeldRun(t *testing.T, daemon *orreryProcess, path, mark string, n int) {
+	t.Helper()
+	var run int
+	waittest.Until(t, daemon.done, fmt.Sprintf("held run %d with %s", n, mark), func() bool {
+		runs := heldRunsWith(t, path, mark)
+		if len(runs) < n {
+			return false
+		}
+		run = runs[n-1]
+		return true
+	})
+	if err := syscall.Kill(run, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("SIGTERM held run %d: %v", run, err)
+	}
+}
+
+// heldRunsWith returns the pid of every held run print.pids at path records whose argv holds mark, in the order the
+// runs started.
+func heldRunsWith(t *testing.T, path, mark string) []int {
+	t.Helper()
+	var runs []int
+	for _, line := range heldLines(t, path) {
+		if !strings.Contains(line, mark) {
+			continue
+		}
+		field, _, _ := strings.Cut(line, " ")
+		pid, err := strconv.Atoi(field)
+		if err != nil {
+			t.Fatalf("held run line %q: %v", line, err)
+		}
+		runs = append(runs, pid)
+	}
+	return runs
 }
