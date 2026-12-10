@@ -108,19 +108,19 @@ Formatting is part of the same configuration. `goimports` groups imports from `g
 - computes one total over the rest of the code with `go tool cover -func`, and fails when it is below 80.0%;
 - fails when a tmux `-L` socket is left in the run's private tmux directory, so a test that leaves its server running is caught.
 
-The run has no wall-clock budget. A run slowed by a loaded machine still passes; `go test -timeout=20m`, a hang guard far above any passing binary, ends a hang, and its panic names the running tests. The coverage profile is written to `coverage.out` and `coverage.cov.out`, and each test's artifacts to `test-artifacts/`. All three are git-ignored.
+The run has no wall-clock budget. A run slowed by a loaded machine still passes; `go test -timeout=5m`, a hang guard above every passing binary, ends a hang, and its panic names the running tests. The coverage profile is written to `coverage.out` and `coverage.cov.out`, and each test's artifacts to `test-artifacts/`. All three are git-ignored.
 
 ## Test time budgets
 
-No test run has a wall-clock budget: a run is red because a test failed, never because the machine was busy. Two limits end a hang, each long enough that no passing run reaches it, and name the hung test. A CPU budget per Go package is advisory: it reports a package whose tests grow expensive and never fails a run.
+No test run has a wall-clock budget: a run is red because a test failed, never because the machine was busy. Two limits end a hang, each long enough that no passing run reaches it, and name the hung test. The Go binary limit is 5 minutes, so a hung binary panics and names its running tests while one 10-minute shell call still has room for lint, build and the other checks. A CPU budget per Go package is advisory: it reports a package whose tests grow expensive and never fails a run.
 
 | Limit | Where | Value | Override |
 | --- | --- | --- | --- |
-| One Go test binary | `just cover`, `just check-changed` and `just test-budget-update` | 20 min, `go test -timeout=20m` | none |
+| One Go test binary | `just cover`, `just check-changed` and `just test-budget-update` | 5 min, `go test -timeout=5m` | none |
 | One web test | `just web-check` | 120 s | none |
 | CPU time of one Go package | `just cover` and `just check-changed` | its baseline, plus 15% or 5 CPU seconds | `just remote-test-budget-update` |
 
-`cover` and `check-changed` run each Go test binary through `scripts/test-deadline.sh` for the CPU record, with no deadline of their own. A binary still running at `go test`'s timeout panics and names its running tests. Twenty minutes is far above any passing binary: the slowest, `cmd/orrery`, takes 170 to 230 s at load 100 to 300 on 32 cores, too near `go test`'s default of 10 minutes, and `go test` kills a binary a minute past its own `-timeout` whatever `-test.timeout` the `-exec` program passes, so the guard is set on `go test` itself. It is under the 30 minutes a gate gets by default, so a hung test fails with its name and stacks in the gate's output, where a gate's kill would end the run with neither. A hang outside any test is ended by the gate that runs the check.
+`cover` and `check-changed` run each Go test binary through `scripts/test-deadline.sh` for the CPU record, with no deadline of their own. A binary still running at `go test`'s timeout panics and names its running tests. Five minutes is above every passing binary measured here. The slowest, `cmd/orrery`, takes GATE_SLOWEST s on the gate box at load GATE_LOAD (64 cores, the `ok` lines of a `scripts/gate-remote.sh just check` run there) and FALLBACK_SLOWEST s on the 32-core fallback machine at load FALLBACK_LOAD (an `ORRERY_GATE_REMOTE=0 scripts/gate-remote.sh just check` run there). `go test` kills a binary a minute past its own `-timeout` whatever `-test.timeout` the `-exec` program passes, so the guard is set on `go test` itself. A hung test panics with its name and stacks while one 10-minute shell call still has room for lint, build and the other checks, so a gate with a hang inside it still ends with the names. A hang outside any test is ended by the gate that runs the check.
 
 `check-changed` has no wall-clock budget of its own. It runs `pin-check`, lint, the Go tests, the repo-wide scans the change selects, and whichever of the doc, web, proto, SQL, alert, script and Android checks the change selects, each to its end, and the gate that runs it is what ends a hang. A passing run ends with `check-changed: OK after <n>s`, where `<n>` is its elapsed seconds. A `proto/` change that reaches the Android client regenerates its code under `android/`, which `gen-diff` keeps committed, so it selects `android-test` too.
 
