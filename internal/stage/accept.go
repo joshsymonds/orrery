@@ -148,11 +148,7 @@ func (s *Service) openOfAccept(ctx context.Context, contract string) (acceptOpen
 	if err != nil {
 		return acceptOpen{}, err
 	}
-	steps, err := s.cfg.Store.DesignSteps(ctx, design)
-	if err != nil {
-		return acceptOpen{}, internalError(fmt.Errorf("list steps of design %s: %w", design, err))
-	}
-	passes, err := contractPassesOf(ctx, s.cfg.Store, steps, contract)
+	discovery, err := s.discoveryOpen(ctx, design, contract)
 	if err != nil {
 		return acceptOpen{}, internalError(err)
 	}
@@ -160,7 +156,7 @@ func (s *Service) openOfAccept(ctx context.Context, contract string) (acceptOpen
 	if err != nil {
 		return acceptOpen{}, internalError(err)
 	}
-	open := acceptOpen{contract: contract, design: design, discovery: len(passes.discovery) == 0}
+	open := acceptOpen{contract: contract, design: design, discovery: discovery}
 	for _, item := range ledger {
 		if item.Disposition == store.DispositionOpen && itemNamesContract(item, contract) {
 			open.items = append(open.items, item)
@@ -177,6 +173,20 @@ func (s *Service) openOfAccept(ctx context.Context, contract string) (acceptOpen
 		}
 	}
 	return open, nil
+}
+
+// discoveryOpen reports whether the discovery of contract in design is open: true while no counted discovery reads
+// contract, as contractPassesOf counts them.
+func (s *Service) discoveryOpen(ctx context.Context, design, contract string) (bool, error) {
+	steps, err := s.cfg.Store.DesignSteps(ctx, design)
+	if err != nil {
+		return false, fmt.Errorf("list steps of design %s: %w", design, err)
+	}
+	passes, err := contractPassesOf(ctx, s.cfg.Store, steps, contract)
+	if err != nil {
+		return false, err
+	}
+	return len(passes.discovery) == 0, nil
 }
 
 // designOf returns the id of the design that holds contract: the design the contract is in, or the contract itself when

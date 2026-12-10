@@ -64,11 +64,7 @@ func (s *Service) GetStage(
 		items = append(items, stageLedgerItemOf(item))
 	}
 	discoveryCounted, closureCounted := countedPasses(steps)
-	record, err := s.cfg.Store.Design(ctx, design)
-	if err != nil {
-		return nil, internalError(err)
-	}
-	contractPasses, err := s.contractPassesList(ctx, rows, designMembers(record))
+	contractPasses, err := s.contractPassesOfDesign(ctx, design, rows)
 	if err != nil {
 		return nil, internalError(err)
 	}
@@ -102,11 +98,16 @@ func (s *Service) GetStage(
 	}), nil
 }
 
-// contractPassesList returns one StageContractPasses for each of members, in the order given: the ids of the counted
-// discovery and closure steps of steps whose reads name the member, as contractPassesOf finds them.
-func (s *Service) contractPassesList(
-	ctx context.Context, steps []store.DesignStep, members []string,
+// contractPassesOfDesign returns one StageContractPasses for each contract and draft of design, in designMembers order:
+// the ids of the counted discovery and closure steps of steps whose reads name it, as contractPassesOf finds them.
+func (s *Service) contractPassesOfDesign(
+	ctx context.Context, design string, steps []store.DesignStep,
 ) ([]*v1.StageContractPasses, error) {
+	record, err := s.cfg.Store.Design(ctx, design)
+	if err != nil {
+		return nil, err
+	}
+	members := designMembers(record)
 	passes := make([]*v1.StageContractPasses, 0, len(members))
 	for _, member := range members {
 		found, err := contractPassesOf(ctx, s.cfg.Store, steps, member)
