@@ -137,7 +137,7 @@ func TestReturnCheckChecksTheFindingsAChoiceClosesAgainstTheReview(t *testing.T)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := check(tc.plan); !reflect.DeepEqual(got, tc.want) {
+			if got := check(t.Context(), tc.plan); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("returnCheck() = %q, want %q", got, tc.want)
 			}
 		})

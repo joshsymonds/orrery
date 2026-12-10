@@ -8,9 +8,11 @@ set script-interpreter := ["scripts/in-devenv", "-euo", "pipefail"]
 default:
     @just --list
 
-# Run golangci-lint through scripts/lint.sh, which runs it without -trimpath.
-lint:
-    scripts/lint.sh
+# Run golangci-lint through scripts/lint.sh, which runs it without -trimpath, over the packages named, or over the whole
+# module when none is named. ORRERY_LINT_GOCACHE and ORRERY_LINT_CACHE, when set, replace the build cache and the lint
+# cache, because the devenv shell that runs a recipe reloads GOCACHE and GOLANGCI_LINT_CACHE from its snapshot.
+lint *pkgs:
+    GOCACHE="${ORRERY_LINT_GOCACHE:-$GOCACHE}" GOLANGCI_LINT_CACHE="${ORRERY_LINT_CACHE:-$GOLANGCI_LINT_CACHE}" scripts/lint.sh {{pkgs}}
 
 # Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
 # contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.
