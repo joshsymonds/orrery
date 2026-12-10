@@ -39,12 +39,6 @@ CREATE TABLE engine_text (
     PRIMARY KEY (session_id, message_id, block_index, parent_tool_use_id)
 );
 CREATE INDEX events_session ON events (session_id, seq);
-CREATE TABLE engine_prompt_failed (
-    session_id TEXT NOT NULL,
-    prompt_id TEXT NOT NULL,
-    reason TEXT NOT NULL,
-    PRIMARY KEY (session_id, prompt_id)
-);
 CREATE TABLE steps (
     id TEXT PRIMARY KEY,
     agent TEXT NOT NULL,
@@ -1875,6 +1869,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1)
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (200,213,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (201,214,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (202,215,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);

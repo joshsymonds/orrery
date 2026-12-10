@@ -620,12 +620,6 @@ type DueResume struct {
 	Chain   int64
 }
 
-type EnginePromptFailed struct {
-	SessionID string
-	PromptID  string
-	Reason    string
-}
-
 type EngineRateLimit struct {
 	SessionID string
 	Status    string
