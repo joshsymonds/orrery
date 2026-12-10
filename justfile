@@ -39,10 +39,11 @@ cover:
     dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
     rc=0
-    # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=5m is a hang guard
-    # only, which no passing run reaches: on the 32-core fallback machine the slowest binary, internal/integration, takes
-    # 189 s at a 1-minute load of 0.67, and on the gate box it is not yet measured. A binary still running at it panics
-    # and names its running tests, and that leaves one 10-minute shell call room for lint, build and the other checks.
+    # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=8m is a hang guard
+    # only: the slowest binary, cmd/orreryd, takes 203.2 s on the gate box orrery-gate-erv (64 cores, load 39.68 at
+    # start) and 234.4 s on the 32-core fallback machine vermissian (load 23.58 at start), both under 240 s, half the
+    # guard. A binary still running at it panics and names its running tests, which leaves a gate with a hang inside one
+    # 10-minute shell call room for lint, build and the rest of the gate.
     # Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts, so
     # a run that fails or times out leaves them on disk.
     artifacts="$PWD/test-artifacts"
@@ -56,9 +57,9 @@ cover:
     if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
         mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")"
         : >"$ORRERY_GATE_REPORT"
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=5m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
     else
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=5m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
     fi
     if [ "$rc" -ne 0 ]; then
         exit "$rc"
@@ -353,7 +354,7 @@ test-budget-update: reap-test-tmux reap-test-holders
         mkdir "$dir/tmux$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=5m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"

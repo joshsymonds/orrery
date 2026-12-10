@@ -193,8 +193,9 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     artifacts="$PWD/test-artifacts"
     rm -rf "$artifacts" && mkdir "$artifacts"
     # Each test binary runs through scripts/test-deadline.sh, which appends the package's CPU seconds to the record for
-    # the budget check below. -timeout=5m is cover's hang guard, which no passing binary reaches and which ends a hang
-    # with its running tests named while one 10-minute shell call still has room for lint, build and the other checks.
+    # the budget check below. -timeout=8m is cover's hang guard, which no passing binary reaches (the slowest takes 234.4 s
+    # on the 32-core fallback machine) and which ends a hang with its running tests named while one 10-minute shell call
+    # still has room for lint, build and the other checks.
     record="$artifacts/test-budget.record"
     : >"$record"
     # With ORRERY_GATE_REPORT set, the report is created and emptied here, after the reset, and every go test run
@@ -207,11 +208,11 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     go_test() {
         if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
             env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
-                go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=5m -count=1 -race -artifacts \
+                go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
                 -outputdir "$artifacts" "$@" | scripts/go-test-report.sh "$ORRERY_GATE_REPORT"
         else
             env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
-                go test -exec "$PWD/scripts/test-deadline.sh" -timeout=5m -count=1 -race -artifacts \
+                go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
                 -outputdir "$artifacts" "$@"
         fi
     }
