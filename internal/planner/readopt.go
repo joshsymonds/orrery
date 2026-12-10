@@ -15,8 +15,8 @@ import (
 func ReadoptCheck(
 	st Store,
 	resolve Resolver,
-) func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
-	return func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
+	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		turns, err := st.RunningTurns(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("list running turns: %w", err)
@@ -35,7 +35,7 @@ func ReadoptCheck(
 // describes it. A store error is returned.
 func readoptTurnCheck(
 	ctx context.Context, st Store, resolve Resolver, turn store.EpicTurn,
-) (func(value json.RawMessage) []string, error) {
+) (func(context.Context, json.RawMessage) []string, error) {
 	epic, epicErr := st.Epic(ctx, turn.Epic)
 	if epicErr != nil {
 		return nil, fmt.Errorf("read epic %s: %w", turn.Epic, epicErr)

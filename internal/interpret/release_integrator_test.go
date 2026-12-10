@@ -229,7 +229,7 @@ func (w *releaseWorld) checkReturn(id string, ret map[string]any) []string {
 	if err != nil {
 		w.t.Fatalf("encode return: %v", err)
 	}
-	return check(encoded)
+	return check(w.t.Context(), encoded)
 }
 
 // endIntegrator ends the release integrator's round done with a return that names commit, and passes.
@@ -853,7 +853,7 @@ func TestReleaseIntegratorRestartFindsStepByID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode return: %v", err)
 	}
-	if failures := check(marked); !hasLine(failures, "markers: ") {
+	if failures := check(t.Context(), marked); !hasLine(failures, "markers: ") {
 		t.Errorf("re-adopted check of a merge with markers = %q, want a markers line", failures)
 	}
 	nodeWrite(t, w.worktree(), "README", "change\norigin\n")
@@ -862,7 +862,7 @@ func TestReleaseIntegratorRestartFindsStepByID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode return: %v", err)
 	}
-	if failures := check(correct); len(failures) != 0 {
+	if failures := check(t.Context(), correct); len(failures) != 0 {
 		t.Errorf("re-adopted check of the correct merge = %q, want none", failures)
 	}
 
@@ -900,14 +900,14 @@ func TestReleaseCleanMergeReadoptCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode return: %v", err)
 	}
-	if failures := check(uncommitted); !hasLine(failures, "parents: ") {
+	if failures := check(t.Context(), uncommitted); !hasLine(failures, "parents: ") {
 		t.Errorf("re-adopted check of the merge not committed = %q, want a parents line", failures)
 	}
 	committed, err := json.Marshal(cleanReturn(w.commitCleanMerge()))
 	if err != nil {
 		t.Fatalf("encode return: %v", err)
 	}
-	if failures := check(committed); len(failures) != 0 {
+	if failures := check(t.Context(), committed); len(failures) != 0 {
 		t.Errorf("re-adopted check of the committed merge = %q, want none", failures)
 	}
 

@@ -13,10 +13,12 @@ import android.graphics.drawable.Icon
 import android.os.Bundle
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.R
+import io.github.joshsymonds.orrery.api.AlertShade
 import io.github.joshsymonds.orrery.api.DesignKey
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.CHANNEL_ID
+import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ALERT_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_NOTIFICATION_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_PANE
@@ -47,6 +49,7 @@ data class PushEvent(
     val time: Long = 0L,
     val silent: Boolean = false,
     val design: DesignKey? = null,
+    val id: String = "",
 )
 
 // expanded, when set, is the notification's expanded text, shown when it is opened.
@@ -60,40 +63,57 @@ private sealed interface Prompt {
     object Plain : Prompt
 }
 
-class PushNotifier(private val context: Context) {
+class PushNotifier(private val context: Context) : AlertShade {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val preferences = PushPreferences(context)
 
-    fun show(event: PushEvent) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    /** Posts [event] and returns whether it posted: not when the permission is denied, or its channel is switched off. */
+    fun show(event: PushEvent): Boolean {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         ensureChannels()
         val tag = tagOf(event.epic, event.session, event.pane, event.alert, event.account, event.design)
         val id = notificationId(event.host, tag)
         val replacedChannelId = manager.activeNotifications.firstOrNull { it.id == id }?.notification?.channelId
         val notice = noticeOf(event)
         val channelId = if (event.silent) SILENT_CHANNEL_ID else notice.channelId
-        if (!preferences.posts(channelId)) return
+        if (!preferences.posts(channelId)) return false
         val builder = Notification.Builder(context, channelId)
             .setSmallIcon(SMALL_ICON)
             .setContentTitle(notice.title)
             .setContentText(notice.text)
             .setContentIntent(contentIntent(event, tag, id))
             .setOnlyAlertOnce(replacedChannelId == channelId && event.state !in ALERTING_STATES)
-            .setExtras(timeExtras(event.time))
+            .setExtras(timeExtras(event.time, event.id))
         notice.expanded?.let { builder.setStyle(Notification.BigTextStyle().bigText(it)) }
+        if (event.id.isNotEmpty()) builder.setDeleteIntent(deleteIntentOf(event.id, event.host, tag))
         actionsOf(event, tag, id).forEach { builder.addAction(it) }
         manager.notify(id, builder.build())
+        return true
+    }
+
+    /** Cancels the active notification posted for the alert [id], and no other. */
+    fun cancelAlert(id: String) {
+        manager.activeNotifications
+            .filter { it.notification.extras.getString(EXTRA_ALERT_ID) == id }
+            .forEach { manager.cancel(it.id) }
+    }
+
+    override fun cancel(id: String) {
+        cancelAlert(id)
     }
 
     fun showResult(notificationId: Int, title: String, text: String) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         ensureChannels()
         val existing = manager.activeNotifications.firstOrNull { it.id == notificationId }?.notification
+        // A result keeps the alert of the notice it replaces, so swiping it away still acks that alert seen.
+        val alert = existing?.extras?.getString(EXTRA_ALERT_ID).orEmpty()
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(SMALL_ICON)
             .setContentTitle(title)
             .setContentText(text)
-            .setExtras(timeExtras(existing?.extras?.getLong(EXTRA_TIME) ?: 0L))
+            .setExtras(timeExtras(existing?.extras?.getLong(EXTRA_TIME) ?: 0L, alert))
+        existing?.deleteIntent?.let { builder.setDeleteIntent(it) }
         existing?.contentIntent?.let { content ->
             builder.setContentIntent(content)
             builder.addAction(Notification.Action.Builder(Icon.createWithResource(context, SMALL_ICON), "Open", content).build())
@@ -268,6 +288,7 @@ class PushNotifier(private val context: Context) {
         val intent = Intent(context, MainActivity::class.java)
             .putExtra(EXTRA_NOTIFICATION_ID, id)
             .putExtra(EXTRA_DIR, event.project)
+            .withAlertId(event)
         when {
             event.design != null -> intent
                 .putExtra(EXTRA_DESIGN, event.design.design)
@@ -308,6 +329,7 @@ class PushNotifier(private val context: Context) {
             .putExtra(EXTRA_HOST, event.host)
             .putExtra(EXTRA_KEY, key.toString())
             .putExtra(EXTRA_QUESTION_HASH, event.questionHash)
+            .withAlertId(event)
         return answerAction(event, tag, key, title, intent)
     }
 
@@ -320,7 +342,24 @@ class PushNotifier(private val context: Context) {
             .putExtra(EXTRA_SESSION, event.session)
             .putExtra(EXTRA_REQUEST, event.request)
             .putExtra(EXTRA_ANSWER, label)
+            .withAlertId(event)
         return answerAction(event, tag, index + 1, label, intent)
+    }
+
+    // A notification of an alert carries its id on the intents it sends, so that answering it, tapping it or swiping it away
+    // acks the alert seen.
+    private fun Intent.withAlertId(event: PushEvent): Intent =
+        if (event.id.isEmpty()) this else putExtra(EXTRA_ALERT_ID, event.id)
+
+    // Swiping the notification away acks its alert seen: the delete intent is a broadcast naming the alert.
+    private fun deleteIntentOf(alert: String, host: String, tag: String): PendingIntent {
+        val intent = Intent(context, AlertSeenReceiver::class.java).putExtra(EXTRA_ALERT_ID, alert)
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode(host, tag, "delete"),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun answerAction(event: PushEvent, tag: String, slot: Int, title: String, intent: Intent): Notification.Action {
@@ -339,6 +378,7 @@ class PushNotifier(private val context: Context) {
             .putExtra(EXTRA_NOTIFICATION_ID, id)
             .putExtra(EXTRA_DIR, event.project)
             .putExtra(EXTRA_HOST, event.host)
+            .withAlertId(event)
         if (event.session.isNotEmpty()) {
             intent.putExtra(EXTRA_SESSION, event.session)
         } else {
@@ -358,7 +398,10 @@ class PushNotifier(private val context: Context) {
 
     private fun requestCode(host: String, tag: String, slot: String): Int = "$host|$tag|$slot".hashCode()
 
-    private fun timeExtras(time: Long): Bundle = Bundle().apply { putLong(EXTRA_TIME, time) }
+    private fun timeExtras(time: Long, alertId: String = ""): Bundle = Bundle().apply {
+        putLong(EXTRA_TIME, time)
+        if (alertId.isNotEmpty()) putString(EXTRA_ALERT_ID, alertId)
+    }
 
     companion object {
         const val CHANNEL_ID = "panes"
@@ -377,6 +420,7 @@ class PushNotifier(private val context: Context) {
         const val EXTRA_QUESTION_HASH = "io.github.joshsymonds.orrery.extra.QUESTION_HASH"
         const val EXTRA_NOTIFICATION_ID = "io.github.joshsymonds.orrery.extra.NOTIFICATION_ID"
         const val EXTRA_TIME = "io.github.joshsymonds.orrery.extra.TIME"
+        const val EXTRA_ALERT_ID = "io.github.joshsymonds.orrery.extra.ALERT_ID"
         const val EXTRA_DIR = "io.github.joshsymonds.orrery.extra.DIR"
         const val EXTRA_HOST = "io.github.joshsymonds.orrery.extra.HOST"
         const val EXTRA_REQUEST = "io.github.joshsymonds.orrery.extra.REQUEST"

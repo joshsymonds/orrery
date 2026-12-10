@@ -18,9 +18,10 @@ type MeasuredDuration struct {
 	RunUsec int64
 }
 
-// MeasuredDurations returns, for each distinct kind and argv of project's gate runs, the run time of its latest run that
-// was not killed and has a measured run time, latest by ended and then by id. The durations are newest first, by the
-// end of the run each one is, with no cap on their count.
+// MeasuredDurations returns, for each distinct kind and command of project's gate runs, the argv and run time of its
+// latest run that was not killed and has a measured run time, latest by ended and then by id. A command is a run's
+// CommandKey, so runs of one command in different worktrees, or at different commits, are one command. The durations
+// are newest first, by the end of the run each one is, with no cap on their count.
 func (s *Store) MeasuredDurations(ctx context.Context, project string) ([]MeasuredDuration, error) {
 	rows, err := sqlcgen.New(s.read).MeasuredDurations(ctx, project)
 	if err != nil {

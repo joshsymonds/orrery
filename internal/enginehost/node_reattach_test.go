@@ -60,6 +60,19 @@ func (r reattachRig) manager(t *testing.T) *Manager {
 // managerLogging is manager with its diagnostics sent to logger, or discarded when logger is nil.
 func (r reattachRig) managerLogging(t *testing.T, logger *slog.Logger) *Manager {
 	t.Helper()
+	return r.managerWith(t, logger, nil)
+}
+
+// managerNotifying is manager with its owner notices sent to sink.
+func (r reattachRig) managerNotifying(t *testing.T, sink NoticeSink) *Manager {
+	t.Helper()
+	return r.managerWith(t, nil, sink)
+}
+
+// managerWith is manager with its diagnostics sent to logger, or discarded when logger is nil, and its owner notices sent to
+// sink, or sent nowhere when sink is nil.
+func (r reattachRig) managerWith(t *testing.T, logger *slog.Logger, sink NoticeSink) *Manager {
+	t.Helper()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
@@ -75,6 +88,7 @@ func (r reattachRig) managerLogging(t *testing.T, logger *slog.Logger) *Manager 
 		Now:      fixedClock,
 		Store:    r.s,
 		Logger:   logger,
+		Notifier: sink,
 	})
 	t.Cleanup(m.Close)
 	return m

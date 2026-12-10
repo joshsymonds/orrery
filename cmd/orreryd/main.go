@@ -362,13 +362,6 @@ func inboxStoreReader(ctx context.Context, getenv func(string) string, logger *s
 	return store.NewReader(storePath)
 }
 
-// paneSendsReader returns the reader of the store at storePath that the Fleet service's PaneSends reads each host's
-// sends from. It opens the store only when a read is made. It is a function, not an inline literal, because serve names
-// its store local store, which shadows the package.
-func paneSendsReader(storePath string) *store.Reader {
-	return store.NewReader(storePath)
-}
-
 // startFlight starts the flight recorder over the traces directory beside the store, so a phase that takes longer than
 // threshold writes a trace there. A recorder that cannot start is logged and nil is returned, so orreryd serves on.
 func startFlight(
@@ -792,16 +785,22 @@ func buildClientInbox(
 // that reads no host as
 // that name, before the sessions start; a rename, naming, notices or sessions start that fails stops serving and returns
 // its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's reports in it, which
-// the Fleet service answers from, and the controller's own name as one of its hosts.
+// the Fleet service answers from, and the controller's own name as one of its hosts. Every state file serve names is
+// derived from the store's path, store.Path: the Fleet service's PaneSends reads that store, and the notice log lies
+// beside it.
 func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(string) string) error {
 	host, err := controllerHost(opts, getenv)
 	if err != nil {
 		return err
 	}
 	opts.orrery = host
-	storePath, pushes, err := openPushes(opts, getenv)
+	pushes, err := openPushes(opts, getenv)
 	if err != nil {
 		return err
+	}
+	storePath, err := store.Path(getenv)
+	if err != nil {
+		return fmt.Errorf("state directory: %w", err)
 	}
 	noticeLog, err := route.OpenLog(filepath.Join(filepath.Dir(storePath), noticeLogName))
 	if err != nil {
@@ -845,8 +844,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Reports: fleetReports{
 			reads: hub.reads, viewing: viewing,
 		},
-		Sends: paneSendsReader(storePath),
-		Desk:  desk,
+		Sends:  store.NewReader(storePath),
+		Desk:   desk,
+		Logger: logger,
 	}, &hub.owned, &hub.hostFiles
 	opts.clientSettled = &hub.clientSettled
 	opts.clientParts = clients
@@ -888,21 +888,20 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
-// It returns the store's path too, which the notice log lies beside.
-func openPushes(opts options, getenv func(string) string) (string, *push.Publisher, error) {
-	storePath, err := push.DefaultStorePath(getenv)
+func openPushes(opts options, getenv func(string) string) (*push.Publisher, error) {
+	pushPath, err := push.DefaultStorePath(getenv)
 	if err != nil {
-		return "", nil, fmt.Errorf("push store: %w", err)
+		return nil, fmt.Errorf("push store: %w", err)
 	}
-	store, err := push.NewStore(storePath, opts.pushHosts)
+	subscriptions, err := push.NewStore(pushPath, opts.pushHosts)
 	if err != nil {
-		return "", nil, fmt.Errorf("push store: %w", err)
+		return nil, fmt.Errorf("push store: %w", err)
 	}
-	pushes, err := push.NewPublisher(store, &http.Client{Timeout: notifyTimeout}, opts.metrics)
+	pushes, err := push.NewPublisher(subscriptions, &http.Client{Timeout: notifyTimeout}, opts.metrics)
 	if err != nil {
-		return "", nil, fmt.Errorf("push publisher: %w", err)
+		return nil, fmt.Errorf("push publisher: %w", err)
 	}
-	return storePath, pushes, nil
+	return pushes, nil
 }
 
 // tidyInterval is how often the tidy runs the store's retention prune, once the store is open.
@@ -1631,11 +1630,11 @@ func readoptCheck(
 	resolve planner.Resolver,
 	hosts hostexec.Hosts,
 	getenv func(string) string,
-) func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 	plan := planner.ReadoptCheck(st, resolve)
 	integrate := interpret.ReadoptCheck(st, hosts, getenv)
 	verify := build.ReadoptCheck(st, hosts)
-	return func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		check, err := plan(ctx, row)
 		if err != nil || check != nil {
 			return check, err

@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.ConversationAck
 import io.github.joshsymonds.orrery.api.DeviceIdentity
 import io.github.joshsymonds.orrery.api.FakeInbox
@@ -36,6 +37,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SessionChanged
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
+import io.github.joshsymonds.orrery.push.PushNotifier
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -66,6 +68,7 @@ class LiveStreamsDroidTest {
         const val ALERT_KEY = "%3"
         const val ALERT_ID = "alert-synthetic"
         const val DEVICE_PREFERENCES = "orrery-device"
+        const val ALERT_PREFERENCES = "orrery-alerts"
         const val QUIET_TICKS = 4
         const val ACK_BATCH_MILLIS = 1_000L
         const val SILENCE_MILLIS = 15_000L
@@ -75,7 +78,7 @@ class LiveStreamsDroidTest {
         const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val NOTICES_LIST = "/orrery.v1.Notices/List"
+        const val NOTICES_PREFIX = "/orrery.v1.Notices/"
         const val TAKE_PATH = "/orrery.v1.Inbox/Take"
         const val WATCH_PATH = "/orrery.v1.Events/Watch"
         val ROW_LISTS = listOf(PANES_LIST, LIST_HEADLESS, SESSIONS_LIST)
@@ -89,7 +92,8 @@ class LiveStreamsDroidTest {
         val inbox = FakeInbox(server)
         val identity = freshIdentity()
         val client = OrreryClient(server.baseUrl, device = identity)
-        val streams = LiveStreams(client, identity)
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val streams = LiveStreams(client, identity, freshAlertBook(context), PushNotifier(context))
         val owner = HandLifecycleOwner().also { it.lifecycle.currentState = Lifecycle.State.STARTED }
     }
 
@@ -252,6 +256,12 @@ class LiveStreamsDroidTest {
         return DeviceIdentity(context)
     }
 
+    /** An alert book of its own, with its preferences cleared, so no test sees another's alerts. */
+    private fun freshAlertBook(context: Context): AlertBook {
+        context.getSharedPreferences(ALERT_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+        return AlertBook(context) { NOW }
+    }
+
     private fun alert(id: String): Alert = Alert.newBuilder()
         .setId(id)
         .setKey(ALERT_KEY)
@@ -362,9 +372,8 @@ class LiveStreamsDroidTest {
             val phone = Phone(server)
             showInbox(phone)
             composeRule.mainClock.autoAdvance = true
-            val notices = server.callsTo(NOTICES_LIST)
             phone.inbox.pushAlert(7L, alert(ALERT_ID))
-            composeRule.awaitUntil("the alert is taken") { server.callsTo(NOTICES_LIST) > notices }
+            composeRule.awaitUntil("the alert is taken") { phone.streams.book.rows.value.any { it.id == ALERT_ID } }
             val sessions = server.callsTo(SESSIONS_LIST)
             phone.inbox.watch.push(sessionChanged(41L))
             composeRule.awaitUntil("the event is taken") { server.callsTo(SESSIONS_LIST) > sessions }
@@ -390,9 +399,8 @@ class LiveStreamsDroidTest {
             val phone = Phone(server)
             showInbox(phone)
             composeRule.mainClock.autoAdvance = true
-            val notices = server.callsTo(NOTICES_LIST)
             phone.inbox.pushAlert(7L, alert(ALERT_ID))
-            composeRule.awaitUntil("the alert is taken") { server.callsTo(NOTICES_LIST) > notices }
+            composeRule.awaitUntil("the alert is taken") { phone.streams.book.rows.value.any { it.id == ALERT_ID } }
             val sessions = server.callsTo(SESSIONS_LIST)
             phone.inbox.watch.push(sessionChanged(41L))
             composeRule.awaitUntil("the event is taken") { server.callsTo(SESSIONS_LIST) > sessions }
@@ -432,18 +440,22 @@ class LiveStreamsDroidTest {
     }
 
     @Test
-    fun aTakenAlertReadsTheNoticesAtOnce() {
+    fun aTakenAlertIsInTheBookAndReadsNoNotices() {
         FakeOrreryServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
             composeRule.mainClock.autoAdvance = true
-            val notices = server.callsTo(NOTICES_LIST)
 
             phone.inbox.pushAlert(3L, alert(ALERT_ID))
-            composeRule.awaitUntil("the notices are read at once") { server.callsTo(NOTICES_LIST) > notices }
+            composeRule.awaitUntil("the alert is in the book") { phone.streams.book.rows.value.any { it.id == ALERT_ID } }
             settle()
 
-            assertEquals("one alert taken reads the notices once", 1, server.callsTo(NOTICES_LIST) - notices)
+            assertEquals(listOf(ALERT_ID to "synthetic title"), phone.streams.book.rows.value.map { it.id to it.title })
+            assertEquals(
+                "the bell counts the book, so no Notices procedure is called",
+                0,
+                server.requests.count { it.rawPath.startsWith(NOTICES_PREFIX) },
+            )
             stop(phone)
         }
     }
@@ -453,10 +465,12 @@ class LiveStreamsDroidTest {
         FakeOrreryServer().use { server ->
             val phone = Phone(server)
             showInbox(phone)
-            val notices = server.callsTo(NOTICES_LIST)
+            // The clock runs while the alerts are taken: a stopped clock would judge before the fake server has sent them.
+            composeRule.mainClock.autoAdvance = true
             phone.inbox.pushAlert(3L, alert("alert-a"))
             phone.inbox.pushAlert(4L, alert("alert-b"))
-            composeRule.awaitUntil("both alerts are taken") { server.callsTo(NOTICES_LIST) == notices + 2 }
+            composeRule.awaitUntil("both alerts are taken") { phone.streams.book.rows.value.size == 2 }
+            composeRule.mainClock.autoAdvance = false
 
             // A screen hands its conversation's place each time it moves: the Ack carries the newest place of each.
             phone.streams.conversationRead(conversation(pane = "%3", transcript = "first", seq = 2L))

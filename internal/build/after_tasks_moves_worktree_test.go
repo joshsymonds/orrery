@@ -43,7 +43,7 @@ func TestAfterTasksMovesWorktreeAcceptsIntegratedEntries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ret := orchReturn(t, map[string]any{"decision": "rerun", "after_tasks": tc.after})
-			if got := check(json.RawMessage(ret)); !slices.Equal(got, tc.want) {
+			if got := check(t.Context(), json.RawMessage(ret)); !slices.Equal(got, tc.want) {
 				t.Errorf("check = %q, want %q", got, tc.want)
 			}
 		})

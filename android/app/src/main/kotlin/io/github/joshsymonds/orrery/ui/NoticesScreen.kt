@@ -17,10 +17,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +28,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
@@ -37,90 +36,27 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
 import io.github.joshsymonds.orrery.api.NoticeRow
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
-import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-
-/** How long the notice history waits between reads while the screen is started, in milliseconds. */
-private const val LIST_EVERY_MILLIS = 60_000L
 
 private const val UNREAD_WORDS = "unread"
 private const val BELL_WORDS = "notice"
 private const val LOADING_WORDS = "loading…"
-private const val FAILED_WORDS = "The notices could not be read."
 private const val EMPTY_WORDS = "No notices."
 private const val EMPTY_DETAIL_WORDS = "Questions, endings and failures from sessions and epics you are not looking at collect here."
 
 /**
- * The notice history as the phone holds it: [rows], newest first, null until a read has answered; [failed] when the last
- * read did not answer, which keeps the rows of the last one that did. [unread] counts the rows not yet read.
- */
-internal class NoticeRowsState(private val client: OrreryClient) {
-    var rows: List<NoticeRow>? by mutableStateOf(null)
-        private set
-
-    var failed: Boolean by mutableStateOf(false)
-        private set
-
-    val unread: Int get() = rows.orEmpty().count { !it.read }
-
-    // The reads take turns, so a read that began earlier never lands after one that began later.
-    private val reads = Mutex()
-
-    /** Reads the history again off the main thread. */
-    suspend fun relist() = reads.withLock {
-        try {
-            rows = withContext(Dispatchers.IO) { client.notices() }
-            failed = false
-        } catch (error: IOException) {
-            failed = true
-        }
-    }
-}
-
-/**
- * The notice history of [client], read when the composition's lifecycle starts and every [LIST_EVERY_MILLIS] while it is
- * started, and again at once for each alert the live streams take while it is started. Nothing is read while it is stopped.
- */
-@Composable
-internal fun rememberNoticeRows(client: OrreryClient): NoticeRowsState {
-    val state = remember(client) { NoticeRowsState(client) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val live = LocalLiveStreams.current
-    LaunchedEffect(state, lifecycle, live) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            coroutineScope {
-                launch { live?.alerts?.collect { state.relist() } }
-                while (true) {
-                    state.relist()
-                    delay(LIST_EVERY_MILLIS)
-                }
-            }
-        }
-    }
-    return state
-}
-
-/**
- * The notice history by day: the head with Back, the title and Mark all read while any row is unread; then each day's
- * head and its rows, newest first, each led and worded as its notice says. A tap sends Seen for the row and hands it to
- * [onOpen], except an alert or an account's limit question, which opens nothing, and a design's notice, whose landing
- * ([designLandingOf], read against the tree the leads come from) goes to [onOpenDesign]. A read follows each Seen and
- * ReadAll. [now] is in unix seconds.
+ * The notice history by day, drawn from the alert book the live streams keep: the head with Back, the title and Mark all
+ * read while any row is unread; then each day's head and its rows, newest first, each led and worded as its notice says.
+ * A tap acks the row seen and cancels its notification, then hands it to [onOpen], except an alert or an account's limit
+ * question, which opens nothing, and a design's notice, whose landing ([designLandingOf], read against the tree the leads
+ * come from) goes to [onOpenDesign]. Mark all read acks every unread row seen. No row shows when no live streams are
+ * provided. [now] is in unix seconds.
  */
 @Composable
 internal fun NoticesScreen(
@@ -132,7 +68,9 @@ internal fun NoticesScreen(
     now: () -> Long = { System.currentTimeMillis() / 1000 },
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
-    val notices = rememberNoticeRows(client)
+    val live = LocalLiveStreams.current
+    val rows: List<NoticeRow> = live?.book?.rows?.collectAsState()?.value ?: emptyList()
+    val unread = rows.count { !it.read }
     // The tree the leads come from, and whether its read has finished: a read that did not answer leads with what it can.
     var tree by remember(client) { mutableStateOf<TreeData?>(null) }
     var treeRead by remember(client) { mutableStateOf(false) }
@@ -140,8 +78,6 @@ internal fun NoticesScreen(
         tree = readTree(client, held = null)
         treeRead = true
     }
-    val scope = rememberCoroutineScope()
-    val rows = notices.rows
     Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(
@@ -160,14 +96,9 @@ internal fun NoticesScreen(
                 style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
                 color = OrreryTokens.Ink.one,
             )
-            if (notices.unread > 0) {
+            if (unread > 0) {
                 TextButton(
-                    onClick = {
-                        scope.launch {
-                            answered { client.readAllNotices() }
-                            notices.relist()
-                        }
-                    },
+                    onClick = { live?.let { it.alertSeen(it.book.unseen()) } },
                     modifier = Modifier.testTag("notices-read-all"),
                 ) {
                     Text("Mark all read")
@@ -175,13 +106,7 @@ internal fun NoticesScreen(
             }
         }
         when {
-            notices.failed -> Text(
-                FAILED_WORDS,
-                modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-                style = OrreryTokens.Type.small,
-                color = OrreryTokens.Role.bad,
-            )
-            rows == null || !treeRead -> Text(
+            !treeRead -> Text(
                 LOADING_WORDS,
                 modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
                 color = OrreryTokens.Ink.three,
@@ -221,13 +146,10 @@ internal fun NoticesScreen(
                                 clock = contractClock(row.time, zone),
                                 parted = index > 0,
                                 onTap = {
-                                    scope.launch {
-                                        answered { client.noticeRowSeen(row) }
-                                        when {
-                                            row.design.isNotEmpty() -> onOpenDesign(designLandingOf(row.designKey, row.state, tree))
-                                            row.alert.isEmpty() && row.account.isEmpty() -> onOpen(row)
-                                        }
-                                        notices.relist()
+                                    live?.alertSeen(listOf(row.id))
+                                    when {
+                                        row.design.isNotEmpty() -> onOpenDesign(designLandingOf(row.designKey, row.state, tree))
+                                        row.alert.isEmpty() && row.account.isEmpty() -> onOpen(row)
                                     }
                                 },
                             )
@@ -236,18 +158,6 @@ internal fun NoticesScreen(
                 }
             }
         }
-    }
-}
-
-/**
- * Runs one write off the main thread. A write that does not answer leaves the rows as they were, and the read after it
- * shows what the server kept.
- */
-private suspend fun answered(write: () -> Unit) {
-    try {
-        withContext(Dispatchers.IO) { write() }
-    } catch (error: IOException) {
-        // The read that follows the write shows the notice as the server kept it.
     }
 }
 

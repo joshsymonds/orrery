@@ -10,7 +10,8 @@ import (
 )
 
 // EngineRow is one headless engine session row, copied from its sessions columns. Tracked is set when the row's
-// consumed offset is not NULL, that is, when an EngineLaunch has tracked it. Consumed, ReplayFrom, Background, Awaited
+// consumed offset is not NULL, that is, when an EngineLaunch has tracked it and no EngineUntrack has since, while its holder
+// is held to exist. Consumed, ReplayFrom, Background, Awaited
 // and TurnOutput are the re-adoption state the row holds. Host is the orrery name of the host the session runs on, or
 // "" when none is named. Held is set while the row's working state is held by a background task, with no turn running
 // (see EngineChanges). LatestReply is the text of the newest reply of the session's main conversation, "" when it has

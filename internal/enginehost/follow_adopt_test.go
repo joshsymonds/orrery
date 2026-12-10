@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -127,60 +126,6 @@ func requireDoneAfterTurn(t *testing.T, rig reattachRig, id string) {
 	waittest.Until(t, nil, "the row of session "+id+" done after its turn", func() bool {
 		row, err := rig.s.EngineSession(t.Context(), id)
 		return err == nil && row.State == "done"
-	})
-}
-
-// TestHolderEndMessageGoneLost ends a session's holder on b and clears its directory, so b reports no holder for the session.
-// The controller's follow of the session settles GONE, and the session is recorded lost, with a reason that says its host
-// reported no holder. It is not interrupted.
-func TestHolderEndMessageGoneLost(t *testing.T) {
-	t.Parallel()
-	rig := newReattachRig(t)
-	first := rig.manager(t)
-	dir := t.TempDir()
-	id, err := first.Start(t.Context(), StartRequest{Dir: dir, Prompt: nodePrompt, Host: "b"})
-	if err != nil {
-		t.Fatalf("Start on b: %v", err)
-	}
-	rig.endOnB(t, id)
-	waitHistory(t, engineOf(first), rig.path, id, "the first reply block", func(h store.EngineHistory) bool {
-		return hasBlock(t, h, "fake reply 1")
-	})
-	pid := fakePID(t, dir)
-	waitUntil(t, engineOf(first), "the first turn's end stored as the row's done state", func() bool {
-		row, err := rig.s.EngineSession(t.Context(), id)
-		return err == nil && row.State == "done"
-	})
-	first.Close()
-	requireProcessRunning(t, pid)
-
-	holders := rig.fleet.Holders["b"]
-	if err := holders.Stop(t.Context(), id); err != nil {
-		t.Fatalf("Stop of the session on b: %v", err)
-	}
-	requireGone(t, pid)
-	if err := holders.Clear(t.Context(), id); err != nil {
-		t.Fatalf("Clear of the session on b: %v", err)
-	}
-	requireDirGone(t, holderDir(t, rig.fleet.StateDirs["b"], id))
-
-	second := rig.manager(t)
-	if err := second.Reconcile(t.Context()); err != nil {
-		t.Fatalf("Reconcile of the new controller: %v", err)
-	}
-	waittest.Until(t, nil, "the session recorded lost", func() bool {
-		row, err := rig.s.EngineSession(t.Context(), id)
-		return err == nil && row.State == stateLost
-	})
-	row, err := rig.s.EngineSession(t.Context(), id)
-	if err != nil {
-		t.Fatalf("read session %s: %v", id, err)
-	}
-	if !strings.Contains(row.Reason, "reported no holder") {
-		t.Fatalf("reason of lost session %s = %q, want it to say its host reported no holder", id, row.Reason)
-	}
-	waittest.Until(t, nil, "the lost session no longer live", func() bool {
-		return !slices.Contains(second.Live(), id)
 	})
 }
 

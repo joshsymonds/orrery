@@ -231,12 +231,17 @@ func (r *recorder) ops(event session.Event) []store.EngineOp {
 }
 
 // exitedOps returns the store ops that record an exit with changes: the session's unfinished text is removed, each
-// task it still ran is recorded stopped, and each prompt it had not started is discarded.
+// task it still ran is recorded stopped, each prompt it had not started is discarded, and the row is untracked, since
+// the exit ended its holder (see store.EngineUntrack). Changes that set no field write no state change, as a quiet loss
+// gives them (see lossClass).
 func (r *recorder) exitedOps(changes store.EngineChanges) []store.EngineOp {
 	clear(r.texts)
 	ops := r.stoppedTasks()
-	return append(ops, store.EngineTextClear{ID: r.id}, store.EnginePromptsDiscard{ID: r.id},
-		store.EngineSet{ID: r.id, Changes: changes})
+	ops = append(ops, store.EngineTextClear{ID: r.id}, store.EnginePromptsDiscard{ID: r.id})
+	if changes != (store.EngineChanges{}) {
+		ops = append(ops, store.EngineSet{ID: r.id, Changes: changes})
+	}
+	return append(ops, store.EngineUntrack{ID: r.id})
 }
 
 // rateLimit returns the store op that records a rate limit that refuses the session's next turn, and nothing for any

@@ -638,11 +638,11 @@ func TestStartVerifierCarriesAgentSchemaCheckAndFinding(t *testing.T) {
 		t.Fatal("verifier start ReturnCheck = nil, want VerifierCheck")
 	}
 	one := json.RawMessage(`{"status":"done","results":[{"id":"F2","evidence":"e","result":"confirmed"}]}`)
-	if msgs := start.ReturnCheck(one); len(msgs) != 0 {
+	if msgs := start.ReturnCheck(t.Context(), one); len(msgs) != 0 {
 		t.Errorf("ReturnCheck on one result = %v, want none", msgs)
 	}
 	none := json.RawMessage(`{"status":"done","results":[]}`)
-	if msgs := start.ReturnCheck(none); len(msgs) == 0 {
+	if msgs := start.ReturnCheck(t.Context(), none); len(msgs) == 0 {
 		t.Error("ReturnCheck on no results = none, want a failure line")
 	}
 }

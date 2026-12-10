@@ -127,7 +127,7 @@ func TestPlannerAfterReleaseAcceptedPlanCapturesNothingAndCompletesWithoutIt(t *
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			value := afterReleaseReturn(t, tc.outcome, tc.tasks...)
-			if got := check(value); got != nil {
+			if got := check(t.Context(), value); got != nil {
 				t.Errorf("returnCheck = %q, want none", got)
 			}
 			ret, err := Parse(value)

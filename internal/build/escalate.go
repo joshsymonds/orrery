@@ -121,16 +121,33 @@ func escalationRulings(epic store.EpicRow) []string {
 	return rulings
 }
 
-// durationLines returns one line per measured command: its kind, its argv and its run time, rounded to the millisecond.
-// It returns nil when there are no durations.
+// durationCommandLimit is the most bytes of one command a measured duration's line gives, and durationsBudget the most
+// bytes of measured-duration lines the step monitor or an orchestrator prompt is given. A repository's measured commands
+// include each test run and evidence capture any task ran, so they grow without end; the newest that fit are given, and
+// one line says how many older ones are not.
+const (
+	durationCommandLimit = 300
+	durationsBudget      = 16 << 10
+)
+
+// durationLines returns one line per measured command, newest first: its kind, its argv cut to durationCommandLimit
+// bytes and its run time, rounded to the millisecond. It gives the lines that fit in durationsBudget, then, when any are
+// left, one line that says how many older commands are not shown. It returns nil when there are no durations.
 func durationLines(durations []store.MeasuredDuration) []string {
 	if len(durations) == 0 {
 		return nil
 	}
 	lines := make([]string, 0, len(durations))
-	for _, d := range durations {
+	size := 0
+	for i, d := range durations {
 		run := (time.Duration(d.RunUsec) * time.Microsecond).Round(time.Millisecond)
-		lines = append(lines, fmt.Sprintf("%s %s ran %s", d.Kind, strings.Join(d.Argv, " "), run))
+		command := cutBytes(strings.Join(strings.Fields(strings.Join(d.Argv, " ")), " "), durationCommandLimit)
+		line := fmt.Sprintf("%s %s ran %s", d.Kind, command, run)
+		if size+len(line) > durationsBudget {
+			return append(lines, fmt.Sprintf("%d older measured commands are not shown.", len(durations)-i))
+		}
+		size += len(line)
+		lines = append(lines, line)
 	}
 	return lines
 }
