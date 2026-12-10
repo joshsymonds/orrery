@@ -837,22 +837,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	defer shutdownPhase(logger, "desk", desk.Close)
 	// The viewing tracker holds the notices of the key the web view views, and is fed by each input report.
 	viewing := newViewTracker(time.Now)
-	home := getenv("HOME")
 	clients := buildClientInbox(st, host, pushes, logger)
 	inbox := clients.inbox
-	inputs := serveRouteInputs{
-		Host:         host,
-		Now:          time.Now,
-		JudgeDelay:   routeJudgeDelay(opts.judgeDelay),
-		JudgeTimeout: opts.judgeTimeout,
-		Desk:         desk,
-		Log:          noticeLog,
-		Logger:       logger,
-	}
-	if inbox != nil {
-		inputs.Inbox = inbox
-	}
-	hub := newRelay(routeConfig(inputs, viewing), serveRelay(opts, home, logger))
+	hub := newServeHub(opts, host, desk, noticeLog, inbox, viewing, logger, getenv)
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
 	// settle a drive's Work go to the hub's owned relay, which the flow sets (see ownedRelay).
@@ -907,6 +894,34 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
 	sessionErr := shutdownServe(ctx, logger, st, hub, sessions, router, inbox, tidied)
 	return errors.Join(startErr, sessionErr)
+}
+
+// newServeHub returns the controller's relay hub, built from the inputs its router reads: the host it runs on, the desk
+// it posts to, its notice log and, with a store, its inbox, which raises the notices as alerts. viewing tracks the
+// notices of the key the web view views, and the relay reads the home directory from getenv.
+func newServeHub(
+	opts options,
+	host string,
+	desk *deskstream.Hub,
+	noticeLog *route.Log,
+	inbox *alertinbox.Inbox,
+	viewing *viewTracker,
+	logger *slog.Logger,
+	getenv func(string) string,
+) *relay {
+	inputs := serveRouteInputs{
+		Host:         host,
+		Now:          time.Now,
+		JudgeDelay:   routeJudgeDelay(opts.judgeDelay),
+		JudgeTimeout: opts.judgeTimeout,
+		Desk:         desk,
+		Log:          noticeLog,
+		Logger:       logger,
+	}
+	if inbox != nil {
+		inputs.Inbox = inbox
+	}
+	return newRelay(routeConfig(inputs, viewing), serveRelay(opts, getenv("HOME"), logger))
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
@@ -1242,6 +1257,14 @@ func stateDirOf(getenv func(string) string) (string, error) {
 	return stateDir, nil
 }
 
+// newSessionHostFor returns the session host that startSessions starts, with the epic write and grant settings of opts.
+func newSessionHostFor(opts options, logger *slog.Logger) *sessionHost {
+	host := newSessionHost(logger)
+	host.epicWrites = opts.epicWrites
+	host.grantAfter = opts.grantAfter
+	return host
+}
+
 // newSessionHost returns the sessionHost that startSessions fills, with the done channels of the loops and the writer
 // already made, and logger logging each shutdown phase.
 func newSessionHost(logger *slog.Logger) *sessionHost {
@@ -1302,9 +1325,7 @@ func startSessions(
 	logger *slog.Logger,
 	getenv func(string) string,
 ) (*sessionHost, error) {
-	host := newSessionHost(logger)
-	host.epicWrites = opts.epicWrites
-	host.grantAfter = opts.grantAfter
+	host := newSessionHostFor(opts, logger)
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
