@@ -2,11 +2,12 @@
 #
 # Tests scripts/check-changed.sh without running a check: a scratch git repository holds a small Go module (base; mid,
 # which imports base; top, which imports mid; and other, which is unrelated), a commit that changes proto/, a later
-# commit that changes internal/base, a copy of check-changed.sh, a stub of this test and fakes of test-budget.sh and
-# test-deadline.sh. The copy runs with fake just, golangci-lint and go first on PATH. The fake go passes every command
-# but `go test` through to the real go, and prints the `go test` call instead of running it. Covers the base each source
-# selects (argument, ORRERY_GATE_BASE, the merge base with origin/main) and the first line that names it, a non-ancestor
-# ORRERY_GATE_BASE failing, and a change to check-changed.sh selecting this test.
+# commit that changes internal/base, a copy of check-changed.sh and of lint.sh, which the copy lints through, a stub of
+# this test and fakes of test-budget.sh and test-deadline.sh. The copy runs with fake just, golangci-lint and go first
+# on PATH. The fake go passes every command but `go test` through to the real go, and prints the `go test` call instead
+# of running it. Covers the base each source selects (argument, ORRERY_GATE_BASE, the merge base with origin/main) and
+# the first line that names it, a non-ancestor ORRERY_GATE_BASE failing, and a change to check-changed.sh selecting
+# this test.
 #
 # Usage: scripts/check-changed-test.sh   (exits 0 when every case passes)
 
@@ -82,6 +83,7 @@ package other
 func Other() int { return 2 }
 EOF
 cp "$checked" scripts/check-changed.sh
+cp "$(dirname "$checked")/lint.sh" scripts/lint.sh
 cat >scripts/check-changed-test.sh <<'EOF'
 #!/usr/bin/env bash
 # A stand-in for the self-test in this tree: the copied check-changed.sh runs it, and it prints that it ran.
