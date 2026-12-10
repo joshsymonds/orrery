@@ -482,3 +482,31 @@
 .bp-region[data-arrive="sheen"], .bp-line[data-arrive="sheen"] {
   background-image: linear-gradient(90deg, transparent calc(var(--arrive-at) - 14%), rgba(255, 255, 255, 0.55) var(--arrive-at), transparent calc(var(--arrive-at) + 14%));
 }
+
+/* ---- forming (INTERACTIONS 14.8): a pin's note under its pin, a revision drawn again from the left behind a bright rule, and the
+   REVISED line once it has arrived. The wipe's progress is drawn in --wipe-at, the part of the sheet the new revision covers. */
+.sheet-body { position: relative; }
+.sheet-wipe {
+  position: absolute; left: 0; top: 0; width: 100%; z-index: 1; pointer-events: none;
+  clip-path: inset(0 calc(100% - var(--wipe-at)) 0 0);
+}
+.sheet-wipe-rule {
+  position: absolute; top: 0; bottom: 0; left: var(--wipe-at); z-index: 2; width: 2px; pointer-events: none;
+  background: #fff; box-shadow: 0 0 12px 3px rgba(255, 255, 255, 0.7);
+}
+.pin-note-at { margin-top: 8px; }
+.pin-note {
+  display: flex; flex-direction: column; gap: 7px; width: 344px; max-width: 100%; padding: 10px; border-radius: 8px;
+  background: linear-gradient(180deg, #212436 0%, #171a28 100%); border: 1px solid var(--o-blueprint-pin);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.7);
+}
+.pin-note-label { margin: 0; font: 400 13px/18px var(--o-font-inter); color: var(--o-ink-1); }
+.pin-note-label b { color: var(--o-blueprint-pin); font: 600 11px/14px var(--o-font-mono); letter-spacing: 0.08em; }
+.pin-note textarea {
+  resize: none; height: 52px; padding: 7px 9px; font: 400 14px/19px var(--o-font-inter); color: var(--o-ink-1);
+  background: var(--o-blueprint-dark); border: 1px solid var(--o-blueprint-edge); border-radius: 4px;
+}
+.pin-note-failed { margin: 0; font: 400 12px/16px var(--o-font-inter); color: var(--o-blueprint-red); }
+.pin-note-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.pin-note-send.dim { opacity: 0.4; }
+.sheet-arrived-count { color: var(--o-ink-1); }
