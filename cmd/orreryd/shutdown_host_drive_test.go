@@ -13,6 +13,7 @@ import (
 // under way when the session host stops. The stop returns, the flow and writer shutdown phases end, each call ends
 // failed, and the Takes are still open when it returns.
 func TestPassMakesNoHostCallShutdownEndsDrives(t *testing.T) {
+	t.Parallel()
 	rig := startPassRig(t)
 	awaitPassWiring(t, func() bool { return rig.waiting(t) })
 	under := map[string]store.HostCall{

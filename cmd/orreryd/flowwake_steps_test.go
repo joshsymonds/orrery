@@ -164,6 +164,7 @@ func flowWakeStepsStepOf(repo, epic string) enginehost.StepStart {
 // own wiring, makes exactly one pass of the interpreter. That pass reads the labeled epic's flow once, and the other
 // open epic's flow not at all.
 func TestOrrerydFlowWakeLabeledStepEndPassesItsEpic(t *testing.T) {
+	t.Parallel()
 	st, getenv, path := openEventWakeStore(t)
 	repo, _ := buildWiringRepo(t)
 	created := time.Unix(plannerWiringStamp, 0)
