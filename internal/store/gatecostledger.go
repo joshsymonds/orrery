@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -38,28 +39,87 @@ func (s *Store) MeasuredDurations(ctx context.Context, project string) ([]Measur
 	return durations, nil
 }
 
-// ExpectedGateCost returns the cost and the wall-clock run time in microseconds a gate of project, of kind, that runs
-// argv is expected to have: the cost and run time of the latest run that was not killed, latest by ended and then by id,
-// of the same argv in the same project, of any kind. When there is none, they are those of the latest run that was not
-// killed of the same project and kind. The bool is false when neither exists, so the cost is not measured. A run stored
-// before its run time was measured has a run time of zero, which is unmeasured run time.
-func (s *Store) ExpectedGateCost(
-	ctx context.Context, project, kind string, argv []string,
-) (cost GateCost, runUsec int64, ok bool, err error) {
+// CommandSize is the size of a command of a project, as its latest measurement reads: the cost, run time and work of that
+// measurement, and the machine it ran on. Measured is false when the command has no measurement, and then its cost, run
+// time and work are zero.
+type CommandSize struct {
+	PeakBytes, CPUUsec, RunUsec, WorkUsec int64
+	Measured                              bool
+	Machine                               string
+}
+
+// CommandSize returns the size of the command argv of project, read from its latest measurement. A measurement is a run
+// of kind capture, node check or step gate, of the same project and argv, that was not killed, that measured a cost, and
+// whose machine is empty, names its host, or reported work_usec. A run that reported a machine other than its host and no
+// work_usec, as a box run recorded before work_usec was kept does, is no measurement, so it gives no size. When task is
+// set the measurement is the latest of that task of epic; else it is the latest in the project. The latest is by ended and
+// then by id. Measured is then set, with the measurement's cost, run_usec and work_usec, and Machine is the name of the
+// run's machine, or its host when the machine is empty. With no measurement, Machine is the name of the machine the
+// command's latest run of any outcome reported, in the task when the task has one, else in the project, or empty.
+func (s *Store) CommandSize(ctx context.Context, project, epic, task string, argv []string) (CommandSize, error) {
 	encoded, err := encodeList(argv)
 	if err != nil {
-		return GateCost{}, 0, false, fmt.Errorf("argv of expected gate cost in project %s: %w", project, err)
+		return CommandSize{}, fmt.Errorf("argv of command size in project %s: %w", project, err)
 	}
-	stored, err := sqlcgen.New(s.read).ExpectedGateCost(ctx, sqlcgen.ExpectedGateCostParams{
-		Repository: project, Argv: encoded, Kind: kind,
+	queries := sqlcgen.New(s.read)
+	measured, err := queries.MeasuredCommandSize(ctx, sqlcgen.MeasuredCommandSizeParams{
+		Repository: project, Argv: encoded, Epic: epic, Task: task,
 	})
+	if err == nil {
+		return CommandSize{
+			PeakBytes: measured.PeakBytes.Int64, CPUUsec: measured.CpuUsec.Int64, RunUsec: measured.RunUsec,
+			WorkUsec: measured.WorkUsec.Int64, Measured: true, Machine: measuredMachine(measured.Machine, measured.Host),
+		}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return CommandSize{}, fmt.Errorf("command size in project %s: %w", project, err)
+	}
+	machine, err := latestCommandMachine(ctx, queries, project, epic, task, encoded)
+	if err != nil {
+		return CommandSize{}, err
+	}
+	return CommandSize{Machine: machineName(machine)}, nil
+}
+
+// latestCommandMachine returns the machine that the latest run of the command encoded as argv in project reported, of any
+// outcome: the latest in the task when task is set and has one, else the latest in the project. It returns "" when there
+// is no such run, or when the run reported no machine.
+func latestCommandMachine(
+	ctx context.Context, queries *sqlcgen.Queries, project, epic, task, argv string,
+) (string, error) {
+	if task != "" {
+		machine, err := queries.LatestTaskCommandMachine(ctx, sqlcgen.LatestTaskCommandMachineParams{
+			Repository: project, Argv: argv, Epic: epic, Task: task,
+		})
+		if err == nil {
+			return machine, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("latest machine of command in task %s of project %s: %w", task, project, err)
+		}
+	}
+	machine, err := queries.LatestCommandMachine(ctx, sqlcgen.LatestCommandMachineParams{Repository: project, Argv: argv})
 	if errors.Is(err, sql.ErrNoRows) {
-		return GateCost{}, 0, false, nil
+		return "", nil
 	}
 	if err != nil {
-		return GateCost{}, 0, false, fmt.Errorf("expected gate cost in project %s: %w", project, err)
+		return "", fmt.Errorf("latest machine of command in project %s: %w", project, err)
 	}
-	return GateCost{CPUUsec: stored.CpuUsec.Int64, PeakBytes: stored.PeakBytes.Int64}, stored.RunUsec, true, nil
+	return machine, nil
+}
+
+// measuredMachine returns the name of a measured run's machine, or its host when the machine is empty.
+func measuredMachine(machine, host string) string {
+	if machine == "" {
+		return host
+	}
+	return machineName(machine)
+}
+
+// machineName returns the name of a machine: the part of it before its first slash, so orrery-gate/64 is orrery-gate.
+func machineName(machine string) string {
+	name, _, _ := strings.Cut(machine, "/")
+	return name
 }
 
 // GrantGranted returns when the live grant with id was granted, which is where a gate re-adopted under that grant

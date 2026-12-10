@@ -1718,16 +1718,16 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 			}
 			return remote.HostState(ctx)
 		},
-		Expect: func(ctx context.Context, project string, kind grants.Kind, argv []string) (grants.Expectation, error) {
-			cost, runUsec, measured, err := st.ExpectedGateCost(ctx, project, string(kind), argv)
+		Expect: func(ctx context.Context, project string, _ grants.Kind, argv []string) (grants.Expectation, error) {
+			size, err := st.CommandSize(ctx, project, "", "", argv)
 			if err != nil {
 				return grants.Expectation{}, fmt.Errorf("read expected cost: %w", err)
 			}
-			if !measured {
+			if !size.Measured {
 				return grants.Expectation{}, nil
 			}
 			return grants.Expectation{
-				PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, RunUsec: runUsec, Measured: true,
+				PeakBytes: size.PeakBytes, CPUUsec: size.CPUUsec, RunUsec: size.RunUsec, Measured: true,
 			}, nil
 		},
 		Wake:   func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
