@@ -641,6 +641,8 @@ func TestRemoteRestart(t *testing.T) {
 		}
 	})
 	t.Run("b answering resumes the step with its holder, and fails the step whose holder is gone", func(t *testing.T) {
+		// The last subtest: the ones above share f and run in order, so this one runs after they have all ended.
+		t.Parallel()
 		f.startAgent(t)
 		f.awaitTake(t)
 		f.beat(t)

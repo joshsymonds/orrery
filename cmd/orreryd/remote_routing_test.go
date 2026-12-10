@@ -1467,6 +1467,8 @@ func TestRemoteRouting(t *testing.T) {
 		}
 	})
 	t.Run("NewLocal grep prints only the lines the test names", func(t *testing.T) {
+		// The last subtest, and it reads only the source tree: the subtests above share f and run in order.
+		t.Parallel()
 		files, texts := routingNewLocalLines(t)
 		sites := routingLocalSites()
 		printed := make([]bool, len(sites))

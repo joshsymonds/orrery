@@ -1311,8 +1311,7 @@ func startSessions(
 ) (*sessionHost, error) {
 	host := newSessionHost(logger)
 	host.epicWrites = opts.epicWrites
-	host.intervals = opts.intervals
-	host.environ = opts.environ
+	host.intervals, host.environ = opts.intervals, opts.environ
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
