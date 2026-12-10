@@ -151,12 +151,14 @@ func (rig *passTurnsRig) assertNoTurnCall(t *testing.T, turn string) {
 func TestPassNoHostCallPlannerAndParkTurns(t *testing.T) {
 	t.Parallel()
 	t.Run("planner_turn", func(t *testing.T) {
+		t.Parallel()
 		rig := startPassTurnsRig(t, true, false)
 		awaitPassWiring(t, func() bool { return rig.turnSettled(t) })
 		rig.assertNoTurnCall(t, "planner turn")
 	})
 
 	t.Run("park_turn", func(t *testing.T) {
+		t.Parallel()
 		rig := startPassTurnsRig(t, false, true)
 		awaitPassWiring(t, func() bool { return rig.turnSettled(t) })
 		if row := rig.epic(t); row.Parked == "" {

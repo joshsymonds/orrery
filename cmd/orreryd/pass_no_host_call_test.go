@@ -509,8 +509,8 @@ func passedRun(runs []store.NodeRun, path string) bool {
 // one has an open Take that never answers a git. Each waits on its own host call without a pass call, the controller's
 // epics advance in the same passes, and each host call runs its epic on once it completes. The last subtest makes a
 // call of the pass through the Hosts the components are given, which both the guard and the recorder must report.
+// Its subtests share one rig and run in order on its state, so it stays serial.
 func TestPassNoHostCallWired(t *testing.T) {
-	t.Parallel()
 	rig := startPassRig(t)
 
 	t.Run("no_call_from_the_pass", func(t *testing.T) {

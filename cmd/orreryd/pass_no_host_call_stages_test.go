@@ -33,6 +33,7 @@ const (
 func TestPassNoHostCallStages(t *testing.T) {
 	t.Parallel()
 	t.Run("held", func(t *testing.T) {
+		t.Parallel()
 		rig := startStageRig(t, seedPassHeld)
 		if err := rig.st.EndEpic(t.Context(), passStageFrom, "released", "Released.", nil,
 			time.Unix(passWiringStamp, 0)); err != nil {
@@ -43,12 +44,14 @@ func TestPassNoHostCallStages(t *testing.T) {
 	})
 
 	t.Run("red_and_cost", func(t *testing.T) {
+		t.Parallel()
 		rig := startStageRig(t, seedPassRedCost)
 		awaitPassWiring(t, func() bool { return passedRun(rig.state(t, passStageRedCost).runs, passCostPath) })
 		rig.assertStageQuiet(t)
 	})
 
 	t.Run("building", func(t *testing.T) {
+		t.Parallel()
 		rig := startStageRig(t, seedPassBuilding)
 		awaitPassWiring(t, func() bool {
 			row := rig.state(t, buildWiringEpic).row
@@ -58,6 +61,7 @@ func TestPassNoHostCallStages(t *testing.T) {
 	})
 
 	t.Run("integrating", func(t *testing.T) {
+		t.Parallel()
 		rig := startStageRig(t, seedPassIntegrate)
 		call := awaitOpenCall(t, rig, passStageIntegrate, passStageBatch)
 		rig.hostEnded(t, passStageIntegrate, call.Seq)
