@@ -471,6 +471,31 @@
 .sheets-new {
   font: 700 9.5px/12px var(--o-font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--o-blueprint-pin);
 }
+.sheets-toast { margin: 8px 0 0; font: 400 13px/18px var(--o-font-inter); color: var(--o-ink-2); }
+
+/* ---- a goal with nothing to show it is done (INTERACTIONS 14.6): a sheet with a dashed grey edge, its goal and question at the
+   left, and each offer at the right, each a press that the engine answers */
+.bp-blocked {
+  box-sizing: border-box; display: flex; align-items: center; gap: 34px; padding: 0 40px; overflow: hidden;
+  border: 1.5px dashed var(--o-blueprint-ghost); border-radius: 6px; color: var(--o-blueprint-goal);
+}
+.bp-blocked-words { flex: 1; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.bp-blocked-tag {
+  margin: 0; font: 700 11px/14px var(--o-font-mono); letter-spacing: 0.1em; color: var(--o-blueprint-ghost);
+}
+.bp-blocked-goal { margin: 0; font: 650 21px/27px var(--o-font-inter); color: var(--o-ink-1); }
+.bp-blocked-question { margin: 0; max-width: 420px; font: 400 14px/20px var(--o-font-inter); color: var(--o-ink-2); }
+.bp-blocked-refused { margin: 4px 0 0; font: 400 13px/18px var(--o-font-inter); color: var(--o-blueprint-red); }
+.bp-blocked-offers { flex: none; width: 350px; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bp-blocked-offers li { display: flex; flex-direction: column; gap: 2px; }
+.bp-blocked-offers button {
+  display: flex; align-items: center; padding: 10px 12px; border-radius: 8px; cursor: pointer; text-align: left;
+  border: 1px solid var(--o-blueprint-edge); background: none; color: var(--o-ink-1); font: 600 14px/19px var(--o-font-inter);
+}
+.bp-blocked-offers button:hover { border-color: var(--o-ink-1); }
+.bp-blocked-offers button:disabled { opacity: 0.45; cursor: default; }
+.bp-blocked-offers em { padding-left: 12px; font: 400 12px/16px var(--o-font-inter); font-style: normal; color: var(--o-ink-3); }
+.bp-blocked-words-only { font: 600 14px/19px var(--o-font-inter); color: var(--o-ink-1); }
 
 /* ---- work arriving (INTERACTIONS 14.10): a batch's region fills from the left in its part's colour, its edge white while it
    fills; a landing's sheen crosses it. The arrival's progress is drawn in --arrive-at, and the sheet is drawn again as it goes. */

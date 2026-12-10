@@ -1,16 +1,17 @@
 import type { JSX } from "preact";
 
 import type { BlueprintLoad } from "../model";
+import type { OfferClient } from "./blocked";
 import type { SheetHeadClient } from "./head";
 import { DesignSheets, type SheetLook } from "./sheets";
 
 // BlueprintLive is what the blueprint directory draws from the shell's live model: the open design, or null when none is open;
-// the design's blueprint load as the model keeps it; the client its pictures are fetched through; and what the viewer last
-// looked at of each sheet, which marks the sheets new.
+// the design's blueprint load as the model keeps it; the client its pictures and the owner's calls on a goal are made through; and
+// what the viewer last looked at of each sheet, which marks the sheets new.
 export interface BlueprintLive {
   design: string | null;
   load: BlueprintLoad | undefined;
-  blueprints: SheetHeadClient;
+  blueprints: SheetHeadClient & OfferClient;
   looked?: Readonly<Record<string, SheetLook>>;
 }
 
