@@ -3558,7 +3558,11 @@ func (m *Manager) recordClosed(ctx context.Context, live *liveSession) error {
 	m.mu.Lock()
 	turning := live.turning || live.held
 	m.mu.Unlock()
-	ops := append(live.rec.stoppedTasks(), store.EngineTextClear{ID: live.id}, store.EngineUnstartedDiscard{ID: live.id})
+	ops := append(
+		live.rec.stoppedTasks(),
+		store.EngineTextClear{ID: live.id},
+		store.EngineUnstartedDiscard{ID: live.id},
+	)
 	if turning {
 		interrupted := stateInterrupted
 		reason := interruptedReason

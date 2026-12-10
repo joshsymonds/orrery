@@ -32,8 +32,9 @@ func TestQueueLifecycleOpsRecordEachStateUnderItsWriteID(t *testing.T) {
 			t.Errorf("ops of lifecycle %q = %#v, want %#v", tc.state, got, want)
 		}
 	}
+	discarded := store.EngineReportedDiscard{ID: recorderID, WriteID: "uuid-1"}
 	got := r.ops(session.Lifecycle{CommandUUID: "uuid-1", State: session.LifecycleDiscarded})
-	if want := []store.EngineOp{store.EngineReportedDiscard{ID: recorderID, WriteID: "uuid-1"}}; !reflect.DeepEqual(got, want) {
+	if want := []store.EngineOp{discarded}; !reflect.DeepEqual(got, want) {
 		t.Errorf("ops of lifecycle %q = %#v, want %#v", session.LifecycleDiscarded, got, want)
 	}
 

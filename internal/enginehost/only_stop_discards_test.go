@@ -173,7 +173,13 @@ func TestOnlyStopDiscardsLaterLaunchDeliversTheOwedSay(t *testing.T) {
 		// session cannot be left queued at its idle stop.
 		const idlePrompt, idleWrite = "p-idle-owed", "w-idle-owed"
 		seed := []store.EngineOp{
-			store.EnginePrompt{ID: id, Text: onlyStopSayText, PromptID: idlePrompt, Sender: store.PromptSenderOwner, WriteID: idleWrite},
+			store.EnginePrompt{
+				ID:       id,
+				Text:     onlyStopSayText,
+				PromptID: idlePrompt,
+				Sender:   store.PromptSenderOwner,
+				WriteID:  idleWrite,
+			},
 			store.EnginePromptState{ID: id, WriteID: idleWrite, State: store.PromptQueued},
 		}
 		if err = m.writer.Commit(t.Context(), id, seed...); err != nil {
@@ -225,9 +231,8 @@ func TestOnlyStopDiscardsLaterLaunchDeliversTheOwedSay(t *testing.T) {
 			return hasBlock(t, h, "fake discardqueued 1")
 		})
 		sendOnlyStopSay(t, m, id)
-		waitHistory(t, engineOf(m), host.path, id, "the process's exit after its report", func(h store.EngineHistory) bool {
-			return h.State == "stopped"
-		})
+		exited := func(h store.EngineHistory) bool { return h.State == "stopped" }
+		waitHistory(t, engineOf(m), host.path, id, "the exit after its report", exited)
 		requireLaterLaunchDelivers(t, m, host.path, id, dir, owedSay(t, host.path, id, onlyStopSayPrompt))
 	})
 }
