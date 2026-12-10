@@ -50,7 +50,7 @@ func checkPlan(ret Return, owned []string) []string {
 func checkTasks(ret Return, tasks []store.EpicTask) []string {
 	var resolve testResolver
 	gate := func(name string) error { return resolve.Gate(context.Background(), store.EpicRow{}, name) }
-	judge := func(name string) error { return resolve.Judge(store.EpicRow{}, name) }
+	judge := func(name string) error { return resolve.Judge(context.Background(), store.EpicRow{}, name) }
 	return Check(ret, epicRequirements(), tasks, gate, judge)
 }
 

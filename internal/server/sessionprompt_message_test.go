@@ -1,64 +1,77 @@
 package server_test
 
 import (
-	"database/sql"
 	"math"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/clientinbox"
+	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
+	"github.com/joshsymonds/orrery/internal/clientsend"
+	"github.com/joshsymonds/orrery/internal/clientsend/clientsendtest"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The prompt ids the message test sends to eventEngine. messagePrompt is the id of a client message of kind say to
-// eventEngine. sayPrompt is a prompt Control.Say sent under an id no client message holds. elsewherePrompt is the id of
-// a client message of kind say to another session, which is no message of eventEngine.
+// The prompt ids the say test records on eventEngine. messagePrompt is the id of a say the device sends to eventEngine.
+// sayPrompt is a Control.Say prompt id that no client message holds. elsewherePrompt is the id of a say the device sends
+// to elsewhereEngine, which is no message of eventEngine. sayDevice is the registered device that sends the says.
 const (
 	messagePrompt   = "msg-say-1"
 	sayPrompt       = "say-prompt-1"
 	elsewherePrompt = "msg-elsewhere-1"
+	elsewhereEngine = "engine-2"
+	sayDevice       = "device-1"
 )
 
-// clientMessage is one row of client_messages the message test writes: a message of kind to target, under id.
-type clientMessage struct {
-	id, kind, target string
-}
-
-// insertClientMessages writes the rows of messages to client_messages of the store file at path, through a connection
-// of the test's own, as the client inbox writes them. Each row takes the next device seq from 1.
-func insertClientMessages(t *testing.T, path string, messages ...clientMessage) {
+// saySender returns a clientsend.Sender over s, whose registry knows sayDevice as allowedLogin's, and which closes at
+// cleanup. Its Carrier holds each carry until the sender closes, so the says are stored and never carried.
+func saySender(t *testing.T, s *store.Store) *clientsend.Sender {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close store connection: %v", err)
-		}
+	registry := clientinboxtest.NewRegistry()
+	registry.SetDevice(&orreryv1.Device{Id: sayDevice, User: allowedLogin})
+	sender := clientsend.New(clientsend.Config{
+		Store:    s,
+		Registry: registry,
+		Queue:    clientinboxtest.NewQueue(),
+		Carrier:  clientsendtest.NewCarrier(),
+		Now:      func() time.Time { return time.Unix(eventAt, 0) },
 	})
-	for n, m := range messages {
-		query := `INSERT INTO client_messages (id, device, device_seq, kind, target, body, received, state, ` +
-			`state_at, code, reason, work) VALUES (?, 'device-1', ?, ?, ?, x'', ?, 'sent', ?, '', '', NULL)`
-		if _, err := db.ExecContext(t.Context(), query,
-			m.id, n+1, m.kind, m.target, eventAt, eventAt,
-		); err != nil {
-			t.Fatalf("insert client message %s: %v", m.id, err)
-		}
+	t.Cleanup(sender.Close)
+	return sender
+}
+
+// sendSay sends a say with id to session from sayDevice, as device_seq seq, through the sender's Inbox.Send part. It
+// fails the test when the send is refused.
+func sendSay(t *testing.T, sender *clientsend.Sender, id, session string, seq int64) {
+	t.Helper()
+	msg := &orreryv1.ClientMessage{
+		Id:        id,
+		DeviceSeq: seq,
+		Body:      &orreryv1.ClientMessage_Say{Say: &orreryv1.SayRequest{Id: session, Text: "hello"}},
+	}
+	caller := clientinbox.Caller{Login: allowedLogin, Device: sayDevice}
+	if _, err := sender.Part()(t.Context(), caller, &orreryv1.InboxSendRequest{Message: msg}); err != nil {
+		t.Fatalf("Send %s to %s: %v", id, session, err)
 	}
 }
 
-// TestSessionPromptItemCarriesMessage sends eventEngine three prompts: one under the id of a client message of kind say
-// to it, one under a Control.Say prompt id that no client message holds, and one under the id of a say to another
-// session. WatchConversation and Older both show the prompt item of the client message with its id as its message, and
-// the other two prompt items with an empty message.
-func TestSessionPromptItemCarriesMessage(t *testing.T) {
+// TestSessionSayPromptCarriesMessage sends a say to eventEngine and a say to elsewhereEngine through the client inbox,
+// then records three owner prompts on eventEngine: one under the id of the say to eventEngine, one under a Control.Say
+// prompt id that no client message holds, and one under the id of the say to elsewhereEngine. WatchConversation and
+// Older both show the first prompt item with its id as its message, and the other two prompt items with an empty
+// message.
+func TestSessionSayPromptCarriesMessage(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
+	sender := saySender(t, s)
+	sendSay(t, sender, messagePrompt, eventEngine, 1)
+	sendSay(t, sender, elsewherePrompt, elsewhereEngine, 2)
 	prompt := func(text, promptID string) store.EngineOp {
 		return store.EnginePrompt{ID: eventEngine, Text: text, PromptID: promptID, Sender: store.PromptSenderOwner}
 	}
@@ -66,10 +79,6 @@ func TestSessionPromptItemCarriesMessage(t *testing.T) {
 		prompt("fix the bug", messagePrompt),
 		prompt("check it", sayPrompt),
 		prompt("elsewhere", elsewherePrompt),
-	)
-	insertClientMessages(t, path,
-		clientMessage{id: messagePrompt, kind: "say", target: eventEngine},
-		clientMessage{id: elsewherePrompt, kind: "say", target: "engine-2"},
 	)
 	want := []*orreryv1.ConversationItem{
 		{
