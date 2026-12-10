@@ -40,10 +40,9 @@ cover:
     trap 'rm -rf "$dir"' EXIT
     rc=0
     # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=5m is a hang guard
-    # only, which no passing run reaches: the slowest binary, cmd/orrery, takes GATE_SLOWEST s on the gate box at load
-    # GATE_LOAD, and FALLBACK_SLOWEST s on the 32-core fallback machine at load FALLBACK_LOAD. A binary still running at
-    # it panics and names its running tests, and that leaves one 10-minute shell call room for lint, build and the other
-    # checks.
+    # only, which no passing run reaches: on the 32-core fallback machine the slowest binary, internal/integration, takes
+    # 189 s at a 1-minute load of 0.67, and on the gate box it is not yet measured. A binary still running at it panics
+    # and names its running tests, and that leaves one 10-minute shell call room for lint, build and the other checks.
     # Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts, so
     # a run that fails or times out leaves them on disk.
     artifacts="$PWD/test-artifacts"
