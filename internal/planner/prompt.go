@@ -76,7 +76,7 @@ func Prompt(
 		return "", fmt.Errorf("contract section: %w", err)
 	}
 	WriteSection(&out, "Contract", contract)
-	WriteSection(&out, "Decisions", summaryDecisionLines(epic, turn))
+	WriteSection(&out, "Decisions", DecisionsSummary(epic, turn, ""))
 	WriteSection(&out, "New notes", newNoteLines(epic.Decisions, last, found))
 	WriteSection(&out, "Open questions", questionLines(epic.Questions))
 	WriteSection(&out, "Advice followed", followLines(follows))
@@ -348,41 +348,38 @@ func releaseStepItems(steps []store.EpicReleaseStep) []string {
 	return items
 }
 
-// DecisionLines returns every epic decision as `- id (by maker): text`, as `- id (answers Qn, by maker): text` when it
-// answers question n, or as `- id (answers Qn with choice, by maker): text` when the question was answered with a
-// choice, then the decisions of each turn before turn as `- turn n: text`. Each maker is named as makerWord names it.
-func DecisionLines(epic store.EpicRow, turn int64) []string {
-	choices := make(map[int64]string, len(epic.Questions))
-	for _, q := range epic.Questions {
-		choices[q.Seq] = q.Choice
-	}
+// DecisionLines returns every epic decision whole, as decisionLine renders it, with no turn's decisions. The steering
+// conversation's first prompt reads them so.
+func DecisionLines(epic store.EpicRow) []string {
+	choices := questionChoices(epic.Questions)
 	lines := make([]string, 0, len(epic.Decisions))
 	for _, d := range epic.Decisions {
 		lines = append(lines, decisionLine(d, choices[d.Question]))
-	}
-	for _, t := range epic.Turns {
-		if t.Seq >= turn {
-			continue
-		}
-		for _, text := range t.Decisions {
-			lines = append(lines, fmt.Sprintf("- turn %d: %s", t.Seq, text))
-		}
 	}
 	return lines
 }
 
-// summaryDecisionLines returns the Decisions section of the planner prompt of turn: every epic decision as decisionLine
-// renders it, then the decisions of the latest turn before turn that recorded any as `- turn n: text`, then the
-// decisions of each older turn before turn as `- turn n: ` and their firstSentence. Turns at or after turn render
-// nothing.
-func summaryDecisionLines(epic store.EpicRow, turn int64) []string {
-	choices := make(map[int64]string, len(epic.Questions))
-	for _, q := range epic.Questions {
-		choices[q.Seq] = q.Choice
-	}
-	lines := make([]string, 0, len(epic.Decisions))
-	for _, d := range epic.Decisions {
-		lines = append(lines, decisionLine(d, choices[d.Question]))
+// DecisionsSummary returns the Decisions section a step's prompt gives of epic: the planner's, the orchestrator's, the
+// release integrator's and the closure verifier's. Whole, as decisionLine renders them, are every decision the owner or
+// a conversation made, every answer to a question, and, when task is a task's label such as T9, every decision whose id
+// begins with that label and a hyphen, a decision about the task. Every other epic decision, orreryd's own records and
+// those of an unknown maker, is its decisionLine with only its firstSentence. Then come the decisions of the turns
+// before turn: those of the latest that recorded any whole, as `- turn n: text`, and each older turn's as `- turn n: `
+// and their firstSentence. A turn of 0 lists no turn's decisions. The section ends with how many of its lines are cut
+// and the commands that read a decision and a turn whole. An epic with no decision to list gives no lines.
+func DecisionsSummary(epic store.EpicRow, turn int64, task string) []string {
+	choices := questionChoices(epic.Questions)
+	lines := make([]string, 0, len(epic.Decisions)+1)
+	cut := 0
+	for _, decision := range epic.Decisions {
+		if !wholeDecision(decision, task) {
+			short := firstSentence(decision.Text)
+			if short != decision.Text {
+				cut++
+				decision.Text = short
+			}
+		}
+		lines = append(lines, decisionLine(decision, choices[decision.Question]))
 	}
 	latest, found := latestDecidingTurn(epic.Turns, turn)
 	for _, earlier := range epic.Turns {
@@ -390,14 +387,47 @@ func summaryDecisionLines(epic store.EpicRow, turn int64) []string {
 			continue
 		}
 		for _, text := range earlier.Decisions {
-			if found && earlier.Seq == latest {
-				lines = append(lines, fmt.Sprintf("- turn %d: %s", earlier.Seq, text))
-			} else {
-				lines = append(lines, fmt.Sprintf("- turn %d: %s", earlier.Seq, firstSentence(text)))
+			if !found || earlier.Seq != latest {
+				short := firstSentence(text)
+				if short != text {
+					cut++
+					text = short
+				}
 			}
+			lines = append(lines, fmt.Sprintf("- turn %d: %s", earlier.Seq, text))
 		}
 	}
-	return lines
+	if len(lines) == 0 {
+		return nil
+	}
+	return append(lines, fmt.Sprintf(
+		"Lines cut to their first sentence: %d. Read a decision whole with "+
+			"`orrery epic get %s --part decision --decision <id>`, and a turn's decisions with "+
+			"`orrery epic get %s --part turn --turn <n>`.",
+		cut, epic.ID, epic.ID,
+	))
+}
+
+// wholeDecision reports whether DecisionsSummary gives decision whole: a decision the owner or a conversation made, an
+// answer to a question, or, when task is a task's label, a decision whose id begins with task and a hyphen.
+func wholeDecision(decision store.EpicDecision, task string) bool {
+	switch {
+	case decision.Maker.By == store.MakerOwner, decision.Maker.By == store.MakerConversation:
+		return true
+	case decision.Question != 0:
+		return true
+	default:
+		return task != "" && strings.HasPrefix(decision.ID, task+"-")
+	}
+}
+
+// questionChoices returns the choice each of questions was answered with, by its seq, "" for one answered with none.
+func questionChoices(questions []store.EpicQuestion) map[int64]string {
+	choices := make(map[int64]string, len(questions))
+	for _, q := range questions {
+		choices[q.Seq] = q.Choice
+	}
+	return choices
 }
 
 // latestDecidingTurn returns the seq of the turn before turn with the greatest seq that recorded any decisions, and

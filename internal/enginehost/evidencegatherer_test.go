@@ -252,7 +252,7 @@ func TestGathererWakesAndResumeNeverStartASecondStep(t *testing.T) {
 
 // TestGathererDeliversABriefFiledWhileItRuns files a second brief while the gatherer runs, and wakes the epic. The
 // brief reaches the gatherer's step once, as an event whose PromptID is the brief's run id, and its text is the brief's
-// block.
+// block under its commit, which names the command that lists the captures there, since the prompt listed them.
 func TestGathererDeliversABriefFiledWhileItRuns(t *testing.T) {
 	t.Parallel()
 	repo, base := captureTestRepo(t)
@@ -280,9 +280,11 @@ func TestGathererDeliversABriefFiledWhileItRuns(t *testing.T) {
 		t.Fatalf("delivered %d events, want 1", len(reqs))
 	}
 	step := steps.startedSteps()[0].ID
-	if reqs[0].ID != step || reqs[0].PromptID != "brief:brief-2" ||
-		!strings.HasPrefix(reqs[0].Text, "Brief brief-2:\n") {
-		t.Fatalf("delivered %+v, want brief-2's block as an event to %s under brief:brief-2", reqs[0], step)
+	head := "Commit " + base + ":\n  captures at " + base + ": listed earlier in this conversation; " +
+		"`orrery evidence captures --commit " + base + "` lists them as they are now\n  Brief brief-2:\n"
+	if reqs[0].ID != step || reqs[0].PromptID != "brief:brief-2" || !strings.HasPrefix(reqs[0].Text, head) {
+		t.Fatalf("delivered %+v, want brief-2's block under its commit as an event to %s under brief:brief-2",
+			reqs[0], step)
 	}
 }
 
@@ -334,12 +336,12 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 	waittest.UntilIdle(t, g.idle, "the gatherer's step starts", func() bool { return len(steps.startedSteps()) == 1 })
 	prompt := steps.startedSteps()[0].Prompt
 	for _, want := range []string{
-		"Brief brief-1:\n  item: R1\n  phase: red\n  commit: " + head + "\n",
+		"  Brief brief-1:\n    item: R1\n    phase: red\n    commit: " + head + "\n",
 		"  capture argv: [\"/bin/sh\",\"-c\",\"cat marker\"]\n",
 		"  limit: 60 seconds\n",
 		"  artifacts: marker\n",
 		"  conclusion: the marker says head\n",
-		"  captures at " + head + ", oldest first:\n" +
+		"Commit " + head + ":\n  captures at " + head + ", oldest first:\n" +
 			"    ended-capture: epic " + gathererTestEpic + ", argv [\"/bin/sh\",\"-c\",\"echo earlier\"], runner local, " +
 			"files none, ended at " + endedAt + ", exit 0, timed out false, answers none\n" +
 			"    running-capture: epic " + gathererTestEpic + ", argv [\"/bin/sh\",\"-c\",\"echo running\"], runner local, " +
@@ -347,8 +349,9 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 			"    unstarted-capture: epic " + gathererTestEpic + ", argv [\"/bin/sh\",\"-c\",\"echo lost\"], runner local, " +
 			"files none, ended at " + endedAt + ", exit 0, timed out false, not captured: could not start: no grant, " +
 			"answers none\n",
-		"Brief brief-2:\n  item: R1\n  phase: red\n  commit: " + base + "\n",
-		"  captures at " + base + ", oldest first:\n    none\n  earlier judged runs of R1, oldest first:\n    none\n",
+		"Commit " + base + ":\n  captures at " + base + ", oldest first:\n    none\n" +
+			"  Brief brief-2:\n    item: R1\n    phase: red\n    commit: " + base + "\n",
+		"Earlier judged runs of each item, oldest first:\n  R1:\n    none\n",
 		"local: always available, with no prefix.",
 		"fake: argv prefix [\"/bin/sh\",\"runner.sh\"]; note: Echoes a line, then runs the argv it is given.",
 		"Before starting a capture, look at the captures at the commit",
