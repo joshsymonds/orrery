@@ -119,9 +119,9 @@ type NoticeSink interface {
 // Store reads the engine rows Reconcile settles, the ids of the sessions holding unfinished text that Reconcile clears, the
 // ids of the quiet sessions that Reconcile holds (see readQuiet), the rows Say resumes, checks and Seen marks, the prompts
 // a re-adopted holder has not written and how many prompts were written that no later turn end answers, the owner messages
-// a launch of a session carries (OwedPrompts), the step rows Continue respawns from, the failure markers Say checks, the prompt
-// Withdraw names, by its prompt id, for its write id and text, and the prompts OwnerInterrupt reads for the texts of the write
-// ids Claude cancelled. *store.Store satisfies it.
+// a launch of a session carries (OwedPrompts, which Withdraw also reads), the step rows Continue respawns from, the failure
+// markers Say checks, the prompt Withdraw names, by its prompt id, for its write id and text, and the prompts OwnerInterrupt
+// reads for the texts of the write ids Claude cancelled. *store.Store satisfies it.
 type Store interface {
 	EngineSessions(ctx context.Context) ([]store.EngineRow, error)
 	EngineTextSessions(ctx context.Context) (map[string]bool, error)
@@ -1845,14 +1845,22 @@ func (m *Manager) interruptLive(ctx context.Context, live *liveSession, send fun
 	return nil
 }
 
-// Withdraw takes back the owner prompt of session id that carries prompt id promptID from Claude's queue, and returns
-// its text. An empty promptID returns no texts and sends nothing. A promptID that no owner prompt of the session
-// carries returns an error wrapping ErrUnknownPrompt and sends nothing. It returns an error wrapping ErrNoSession when
-// no engine row has id, and no texts when the session is not live. A live session's Claude cancels the prompt only
-// while it is still queued, so the reply says whether it did: a cancelled prompt's text is returned, and a prompt
-// Claude already took in returns no texts and no error. Withdraw stores nothing. The cancelled state Claude reports for
-// the prompt is what makes the prompt answered, live and in a re-adopted session. It holds no lock while it waits for
-// the reply, which reaches it through the session's reader, since the pump takes the session's order lock.
+// Withdraw takes back the owner prompt of session id that carries prompt id promptID, and returns its text. An empty
+// promptID returns no texts and sends nothing. A promptID that no owner prompt of the session carries returns an error
+// wrapping ErrUnknownPrompt and sends nothing. It returns an error wrapping ErrNoSession when no engine row has id.
+//
+// A live session's Claude cancels the prompt only while it is still queued, so the reply says whether it did: a
+// cancelled prompt's text is returned, and a prompt Claude already took in returns no texts and no error. On this path
+// Withdraw stores nothing. The cancelled state Claude reports for the prompt is what makes the prompt answered, live and
+// in a re-adopted session. It holds no lock while it waits for the reply, which reaches it through the session's reader,
+// since the pump takes the session's order lock.
+//
+// A session that is not live has no Claude to cancel the prompt. When the prompt is owed (its write id is among the
+// owner messages the session is owed, see Store.OwedPrompts), Withdraw records it canceled, so the next launch does not
+// carry it, and returns its text. Otherwise it returns no texts and no error. The check and the record run under the
+// lock of the session's host (see lockOf), which a launch also holds, so a launch that carries the prompt either carries
+// it first, and Withdraw then takes the live path, or never sees it owed. A session whose re-adoption waits for its
+// holder's answer has its holder as its process, which may still write the prompt, so it returns no texts too.
 func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, error) {
 	defer m.calls.enter()()
 	if _, err := m.engineRow(ctx, id); err != nil {
@@ -1870,8 +1878,11 @@ func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, 
 	}
 	live, err := m.live(id)
 	if errors.Is(err, ErrNoSession) {
-		// A session that is not live has no queue to take the prompt back from.
-		return nil, nil
+		var texts []string
+		texts, live, err = m.withdrawOwed(ctx, id, prompt)
+		if err == nil && live == nil {
+			return texts, nil
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("withdraw prompt %s from session %s: %w", promptID, id, err)
@@ -1884,6 +1895,39 @@ func (m *Manager) Withdraw(ctx context.Context, id, promptID string) ([]string, 
 		return nil, nil
 	}
 	return []string{prompt.Text}, nil
+}
+
+// withdrawOwed is Withdraw's path for an owner prompt of session id that is not live. It holds the lock of id's host, as
+// resumeSession does, while it checks that no process runs the session and records the cancel. A launch holds that lock
+// too, so the launch either carries the prompt before this check, and the session is then live, or never sees it owed.
+// When the session is live by the time the lock is held, it returns that session, and the caller cancels the prompt on
+// the live path, after the lock is released. A session whose re-adoption waits for its holder's answer has its holder as
+// its process, so it returns no texts. Otherwise, when prompt is owed (see Store.OwedPrompts), it records the prompt
+// canceled and returns its text. A prompt that is not owed returns no texts. The caller holds no lock.
+func (m *Manager) withdrawOwed(
+	ctx context.Context, id string, prompt store.PromptWrite,
+) ([]string, *liveSession, error) {
+	lock := m.lockOf(ctx, id)
+	lock.Lock()
+	defer lock.Unlock()
+	if live, err := m.live(id); err == nil {
+		return nil, live, nil
+	}
+	if m.attachWaitOf(id) != nil {
+		return nil, nil, nil
+	}
+	owed, err := m.store.OwedPrompts(ctx, id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read owed prompts of session %s: %w", id, err)
+	}
+	if !slices.ContainsFunc(owed, func(message store.OwedPrompt) bool { return message.WriteID == prompt.WriteID }) {
+		return nil, nil, nil
+	}
+	canceled := store.EnginePromptState{ID: id, WriteID: prompt.WriteID, State: store.PromptCancelled}
+	if err = m.writer.Commit(ctx, id, canceled); err != nil {
+		return nil, nil, fmt.Errorf("record prompt %s of session %s canceled: %w", prompt.WriteID, id, err)
+	}
+	return []string{prompt.Text}, nil, nil
 }
 
 // live returns the live session id, or an error wrapping ErrNoSession when no session with that id is live.
