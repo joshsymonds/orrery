@@ -297,5 +297,24 @@ public interface WatchResponseOrBuilder extends
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.EngineTask getEngineTask();
 
+  /**
+   * <pre>
+   * A main-conversation call of a headless session ran long, as the engine judged it.
+   * </pre>
+   *
+   * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+   * @return Whether the engineCallLong field is set.
+   */
+  boolean hasEngineCallLong();
+  /**
+   * <pre>
+   * A main-conversation call of a headless session ran long, as the engine judged it.
+   * </pre>
+   *
+   * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+   * @return The engineCallLong.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong getEngineCallLong();
+
   public io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse.EventCase getEventCase();
 }

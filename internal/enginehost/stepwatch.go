@@ -103,14 +103,53 @@ type watchAction struct {
 	End  watchEnd
 }
 
-// watchCall is a main-conversation tool call that is open: when it started, and the clock reading its watchToolStuck
-// counts from, which is its start, the latest verdict on a trip about it, or the latest nudge. name is the tool's name
-// and input its input, which is empty until the call's block has finished.
-type watchCall struct {
-	at    time.Time
-	from  time.Time
-	name  string
-	input string
+// openCall is a main-conversation tool call that is open, as the call tracker keeps it: its tool use id, tool name and
+// input (empty until the call's block has finished), its start, and the clock reading its stuck clock counts from, which
+// is its start, the latest verdict on a trip about it, or the latest nudge. counted is the time it has run before its
+// latest pause, and runFrom is the reading it has run from since, its start or its resume.
+type openCall struct {
+	id      string
+	name    string
+	input   string
+	started time.Time
+	from    time.Time
+	counted time.Duration
+	runFrom time.Time
+	paused  bool
+}
+
+// callRun is a main-conversation tool call that has ended: its tool use id, tool name, blocking label, start, counted
+// time and how it ended (watchToolSucceeded, watchToolFailed or watchToolInterrupted). input is its raw input, which the
+// monitor's label is built from.
+type callRun struct {
+	id      string
+	tool    string
+	input   string
+	label   string
+	start   time.Time
+	counted time.Duration
+	end     string
+}
+
+// callTurn is a turn a call tracker has ended: its blocked time, its longest call, and the calls that ending the turn
+// interrupted, the earliest-started first.
+type callTurn struct {
+	blocked     time.Duration
+	longest     callRun
+	interrupted []callRun
+}
+
+// callTracker keeps the main-conversation tool calls a step has open, and for the turn, its blocked time and its longest
+// call. Blocked time is wall time in which at least one open call is not paused, so calls open together count once. A
+// call's counted time is the time it runs and is not paused. A call whose ParentToolUseID is set, a sub-agent's, is
+// ignored. The clock is passed in: every method takes the reading it is at, and none reads the clock. It is not safe for
+// concurrent use; its owner holds its lock.
+type callTracker struct {
+	last    time.Time            // the reading the counters are current to
+	calls   map[string]*openCall // the open calls, by tool use id
+	blocked time.Duration        // the turn's blocked time so far
+	longest *callRun             // the turn's longest call so far, nil until a call has ended
+	had     bool                 // the turn has had a main-conversation call
 }
 
 // watchToolRun is a main-conversation tool call that ran past watchToolLong, as the monitor is shown it: its label,
@@ -164,7 +203,7 @@ type stepWatch struct {
 	silence   time.Duration // model time since the last event
 	silentAt  time.Duration // the silence the next silent trip is due at
 	check     time.Duration // turn time since the turn began or the last apply
-	calls     map[string]*watchCall
+	calls     callTracker
 	nudges    []watchNudge        // the nudges that landed, oldest first, which the monitor is shown
 	verdicts  []watchVerdictEntry // the verdicts the monitor gave, oldest first, which the monitor is shown
 	tools     []watchToolRun      // the main-conversation tool calls that ran past watchToolLong, oldest first
@@ -196,7 +235,7 @@ type holderSpan struct {
 // model time.
 func newStepWatch(start time.Time, limit time.Duration) *stepWatch {
 	return &stepWatch{
-		limit: limit, last: start, overAt: limit, silentAt: watchSilence, calls: map[string]*watchCall{},
+		limit: limit, last: start, overAt: limit, silentAt: watchSilence, calls: newCallTracker(start),
 	}
 }
 
@@ -213,7 +252,7 @@ func (w *stepWatch) advance(at time.Time) {
 		return
 	}
 	w.check += elapsed
-	if len(w.calls) == 0 {
+	if w.calls.openCount() == 0 {
 		w.model += elapsed
 		w.silence += elapsed
 	}
@@ -227,33 +266,27 @@ func (w *stepWatch) event(at time.Time, ev session.Event) {
 	w.advance(at)
 	switch evt := ev.(type) {
 	case session.Started:
-		w.closeCalls(at, watchToolInterrupted)
+		w.closeTurnCalls(at)
 		w.turn++
 		w.running = true
 		w.nudging = false
 		w.check = 0
 	case session.TurnEnded:
 		w.running = false
-		w.closeCalls(at, watchToolInterrupted)
+		w.closeTurnCalls(at)
 	case session.Exited:
 		w.running = false
-		w.closeCalls(at, watchToolInterrupted)
+		w.closeTurnCalls(at)
 	case session.ToolCallStarted:
-		if evt.ParentToolUseID == "" {
-			w.calls[evt.ToolUseID] = &watchCall{at: at, from: at, name: evt.Name}
-		}
+		w.calls.start(at, evt.ToolUseID, evt.Name, evt.ParentToolUseID)
 	case session.Block:
-		if evt.ParentToolUseID == "" && evt.Kind == session.BlockToolCall {
-			if call, open := w.calls[evt.ToolUseID]; open {
-				call.input = string(evt.Input)
-			}
+		if evt.Kind == session.BlockToolCall {
+			w.calls.input(at, evt.ToolUseID, evt.ParentToolUseID, string(evt.Input))
 		}
-		if evt.ParentToolUseID == "" && evt.Kind == session.BlockToolResult {
-			end := watchToolSucceeded
-			if evt.IsError {
-				end = watchToolFailed
+		if evt.Kind == session.BlockToolResult {
+			if run, ended := w.calls.finish(at, evt.ToolUseID, evt.ParentToolUseID, evt.IsError); ended {
+				w.keepTool(run)
 			}
-			w.closeCall(at, evt.ToolUseID, end)
 		}
 	}
 	w.silence, w.silentAt = 0, watchSilence
@@ -262,54 +295,249 @@ func (w *stepWatch) event(at time.Time, ev session.Event) {
 	}
 }
 
-// closeCall ends the open call id at a clock reading, with how it ended. A call that is not open is left alone. The call
-// is kept for the monitor when it ran past watchToolLong (see keepTool).
-func (w *stepWatch) closeCall(at time.Time, id, end string) {
-	call, open := w.calls[id]
+// newCallTracker returns the tracker of a step whose clock reads at at, with no call open.
+func newCallTracker(at time.Time) callTracker {
+	return callTracker{last: at, calls: map[string]*openCall{}}
+}
+
+// advance credits the wall time since the last reading to the turn's blocked time when at least one open call is not
+// paused. Each method that changes a call or the counters runs it first, so the calls it credits are those open over the
+// time since the last reading.
+func (t *callTracker) advance(at time.Time) {
+	if !at.After(t.last) {
+		return
+	}
+	elapsed := at.Sub(t.last)
+	t.last = at
+	for _, call := range t.calls {
+		if !call.paused {
+			t.blocked += elapsed
+			return
+		}
+	}
+}
+
+// start opens the call id, named name, at the reading at. See startAt.
+func (t *callTracker) start(at time.Time, id, name, parent string) {
+	t.startAt(at, at, id, name, parent)
+}
+
+// startAt opens the call id, named name, that started at started, which is at or before the reading at. A re-adopted call
+// keeps its stored start, and counts from it, and its stuck clock counts from it too. Blocked time is credited from the
+// later of started and the tracker's last reading, since the tracker has no reading before that. A call whose parent is
+// set, a sub-agent's, is ignored.
+func (t *callTracker) startAt(at, started time.Time, id, name, parent string) {
+	if parent != "" {
+		return
+	}
+	t.advance(started)
+	if t.calls == nil {
+		t.calls = map[string]*openCall{}
+	}
+	t.calls[id] = &openCall{id: id, name: name, started: started, from: started, runFrom: started}
+	t.had = true
+	t.advance(at)
+}
+
+// input sets the input of the open call id at the reading at. A call that is not open, or whose parent is set, is left
+// alone.
+func (t *callTracker) input(at time.Time, id, parent, input string) {
+	t.advance(at)
+	if parent != "" {
+		return
+	}
+	if call, open := t.calls[id]; open {
+		call.input = input
+	}
+}
+
+// finish ends the open call id at the reading at, succeeded, or failed when isError. It returns the call as it ended and
+// true, or false when no open call has id or when parent is set.
+func (t *callTracker) finish(at time.Time, id, parent string, isError bool) (callRun, bool) {
+	t.advance(at)
+	call, open := t.calls[id]
+	if parent != "" || !open {
+		return callRun{}, false
+	}
+	delete(t.calls, id)
+	end := watchToolSucceeded
+	if isError {
+		end = watchToolFailed
+	}
+	return t.close(at, *call, end), true
+}
+
+// endTurn ends the turn at the reading at. Every open call is interrupted, the earliest-started first, and the turn's
+// blocked time, its longest call and the calls the end interrupted are returned with true when the turn had a
+// main-conversation call. Otherwise it returns false. Either way the tracker is reset for the next turn.
+func (t *callTracker) endTurn(at time.Time) (callTurn, bool) {
+	t.advance(at)
+	var turn callTurn
+	for _, call := range t.open() {
+		turn.interrupted = append(turn.interrupted, t.close(at, call, watchToolInterrupted))
+	}
+	had := t.had
+	if had {
+		turn.blocked, turn.longest = t.blocked, *t.longest
+	}
+	clear(t.calls)
+	t.blocked, t.longest, t.had = 0, nil, false
+	return turn, had
+}
+
+// close returns call as it ends at the reading at, with how it ended. It becomes the turn's longest call when its counted
+// time is the most so far.
+func (t *callTracker) close(at time.Time, call openCall, end string) callRun {
+	counted := call.counted
+	if !call.paused {
+		counted += at.Sub(call.runFrom)
+	}
+	run := callRun{
+		id: call.id, tool: call.name, input: call.input, label: callLabel(call.name, call.input), start: call.started,
+		counted: counted, end: end,
+	}
+	if t.longest == nil || run.counted > t.longest.counted {
+		t.longest = &run
+	}
+	return run
+}
+
+// pause pauses the open call id at the reading at. Its time from then is neither blocked time nor counted, until it
+// resumes. A call that is not open, or is paused already, is left alone.
+func (t *callTracker) pause(at time.Time, id string) {
+	t.advance(at)
+	call, open := t.calls[id]
+	if !open || call.paused {
+		return
+	}
+	call.counted += at.Sub(call.runFrom)
+	call.paused = true
+}
+
+// resume resumes the paused call id at the reading at, and it counts on from then. A call that is not open, or is not
+// paused, is left alone.
+func (t *callTracker) resume(at time.Time, id string) {
+	t.advance(at)
+	call, open := t.calls[id]
+	if !open || !call.paused {
+		return
+	}
+	call.runFrom = at
+	call.paused = false
+}
+
+// counted returns the counted time of the open call id at the reading at, and whether it is paused. The last result is
+// false when no open call has id.
+func (t *callTracker) counted(at time.Time, id string) (time.Duration, bool, bool) {
+	call, open := t.calls[id]
 	if !open {
-		return
+		return 0, false, false
 	}
-	delete(w.calls, id)
-	w.keepTool(at, call, end)
+	counted := call.counted
+	if !call.paused {
+		counted += at.Sub(call.runFrom)
+	}
+	return counted, call.paused, true
 }
 
-// closeCalls ends every open call at a clock reading, with how it ended, the earliest-started first. The watch clears
-// the open calls when a turn starts or ends, so each call a turn leaves open is interrupted.
-func (w *stepWatch) closeCalls(at time.Time, end string) {
-	for _, id := range w.openIDs() {
-		w.closeCall(at, id, end)
+// restart restarts the stuck clock of the open call id at the reading at, as a verdict that extends the call does. A
+// call that is not open is left alone.
+func (t *callTracker) restart(at time.Time, id string) {
+	t.advance(at)
+	if call, open := t.calls[id]; open {
+		call.from = at
 	}
 }
 
-// openIDs returns the ids of the open calls, the earliest-started first.
-func (w *stepWatch) openIDs() []string {
-	ids := make([]string, 0, len(w.calls))
-	for id := range w.calls {
-		ids = append(ids, id)
+// restartAll restarts the stuck clock of every open call at the reading at, as a nudge or the end of a holder's attach
+// wait does.
+func (t *callTracker) restartAll(at time.Time) {
+	t.advance(at)
+	for _, call := range t.calls {
+		call.from = at
 	}
-	slices.SortFunc(ids, func(a, b string) int { return w.calls[a].at.Compare(w.calls[b].at) })
-	return ids
 }
 
-// keepTool keeps a call that ended at a clock reading with its end when it ran past watchToolLong. The newest
+// has reports whether the call id is open.
+func (t *callTracker) has(id string) bool {
+	_, open := t.calls[id]
+	return open
+}
+
+// openCount returns the number of open calls.
+func (t *callTracker) openCount() int {
+	return len(t.calls)
+}
+
+// open returns the open calls, the earliest-started first.
+func (t *callTracker) open() []openCall {
+	calls := make([]openCall, 0, len(t.calls))
+	for _, call := range t.calls {
+		calls = append(calls, *call)
+	}
+	slices.SortFunc(calls, func(a, b openCall) int { return a.started.Compare(b.started) })
+	return calls
+}
+
+// closeTurnCalls ends every call a turn leaves open at a clock reading, with them interrupted, and keeps those that ran past
+// watchToolLong. The watch clears the open calls when a turn starts, ends or the session exits.
+func (w *stepWatch) closeTurnCalls(at time.Time) {
+	turn, _ := w.calls.endTurn(at)
+	for _, run := range turn.interrupted {
+		w.keepTool(run)
+	}
+}
+
+// keepTool keeps a call that ended when it ran past watchToolLong, with its label and how it ended. The newest
 // watchToolsLen are kept.
-func (w *stepWatch) keepTool(at time.Time, call *watchCall, end string) {
-	duration := at.Sub(call.at)
-	if duration <= watchToolLong {
+func (w *stepWatch) keepTool(run callRun) {
+	if run.counted <= watchToolLong {
 		return
 	}
-	w.tools = append(w.tools, watchToolRun{label: watchToolLabel(call), duration: duration, end: end})
+	w.tools = append(w.tools, watchToolRun{
+		label: watchToolLabel(run.tool, run.input), duration: run.counted, end: run.end,
+	})
 	if len(w.tools) > watchToolsLen {
 		w.tools = w.tools[len(w.tools)-watchToolsLen:]
 	}
 }
 
 // watchToolLabel names a tool call as the monitor is shown it: its tool and its input, cut to watchCutBytes.
-func watchToolLabel(call *watchCall) string {
-	if call.input == "" {
-		return "call " + call.name
+func watchToolLabel(tool, input string) string {
+	if input == "" {
+		return "call " + tool
 	}
-	return "call " + call.name + ": " + watchCut(call.input)
+	return "call " + tool + ": " + watchCut(input)
+}
+
+// callLabel names a call by what it is blocking the turn on, as the blocked time is shown it: a Bash call's command, else
+// the input's description when it has one, else the whole input, cut to watchCutBytes.
+func callLabel(tool, input string) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(input), &fields) == nil {
+		if tool == implementerBashTool {
+			if command := stringField(fields, "command"); command != "" {
+				return watchCut(command)
+			}
+		}
+		if description := stringField(fields, "description"); description != "" {
+			return watchCut(description)
+		}
+	}
+	return watchCut(input)
+}
+
+// stringField returns the string field name of an input's fields, or "" when it has none or it is not a string.
+func stringField(fields map[string]json.RawMessage, name string) string {
+	raw, ok := fields[name]
+	if !ok {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return ""
+	}
+	return text
 }
 
 // watchRecord returns the label and body a finished block or notice shows in recent, and false for any
@@ -367,7 +595,7 @@ func (w *stepWatch) due(at time.Time) (watchTrip, bool) {
 		return watchTrip{}, false
 	}
 	var trip watchTrip
-	switch id, ok := w.stuckCall(at); {
+	switch call, ok := w.stuckCall(at); {
 	case w.model >= w.overAt:
 		trip = watchTrip{
 			Kind: watchTripOvertime,
@@ -379,9 +607,9 @@ func (w *stepWatch) due(at time.Time) (watchTrip, bool) {
 			Kind: watchTripToolStuck,
 			Why: fmt.Sprintf(
 				"A tool call has run for %s; decide whether it is a long command or stuck.",
-				at.Sub(w.calls[id].at).Round(time.Minute),
+				at.Sub(call.started).Round(time.Minute),
 			),
-			ToolUseID: id,
+			ToolUseID: call.id,
 		}
 	case w.silence >= w.silentAt:
 		trip = watchTrip{
@@ -434,7 +662,7 @@ func (w *stepWatch) tripNext(at time.Time) (time.Time, bool) {
 			best, found = moment, true
 		}
 	}
-	idle := len(w.calls) == 0
+	idle := w.calls.openCount() == 0
 	if idle || w.model >= w.overAt {
 		earliest(at.Add(w.overAt - w.model))
 	}
@@ -444,7 +672,7 @@ func (w *stepWatch) tripNext(at time.Time) (time.Time, bool) {
 	if !w.nudging {
 		earliest(at.Add(watchPeriod - w.check))
 	}
-	for _, call := range w.calls {
+	for _, call := range w.calls.open() {
 		earliest(call.from.Add(watchToolStuck))
 	}
 	if found && best.Before(w.retryAt) {
@@ -455,18 +683,13 @@ func (w *stepWatch) tripNext(at time.Time) (time.Time, bool) {
 
 // stuckCall returns the open call that has run watchToolStuck past its clock's start at a clock reading, the
 // earliest-started first, and false when no call has.
-func (w *stepWatch) stuckCall(at time.Time) (string, bool) {
-	best := ""
-	found := false
-	for id, call := range w.calls {
-		if at.Sub(call.from) < watchToolStuck {
-			continue
-		}
-		if !found || call.at.Before(w.calls[best].at) {
-			best, found = id, true
+func (w *stepWatch) stuckCall(at time.Time) (openCall, bool) {
+	for _, call := range w.calls.open() {
+		if at.Sub(call.from) >= watchToolStuck {
+			return call, true
 		}
 	}
-	return best, found
+	return openCall{}, false
 }
 
 // apply returns the action for a monitor verdict on a trip, and ends the wait of any failed call before it. Every apply
@@ -494,8 +717,7 @@ func (w *stepWatch) apply(at time.Time, trip watchTrip, verdict, doing string) w
 	if !w.running || trip.Turn != w.turn {
 		return watchAction{Kind: watchActNone}
 	}
-	call, open := w.calls[trip.ToolUseID]
-	if trip.Kind == watchTripToolStuck && !open {
+	if trip.Kind == watchTripToolStuck && !w.calls.has(trip.ToolUseID) {
 		return watchAction{Kind: watchActNone}
 	}
 	if verdict == watchVerdictLooping || verdict == watchVerdictWedged {
@@ -511,7 +733,7 @@ func (w *stepWatch) apply(at time.Time, trip watchTrip, verdict, doing string) w
 	case watchTripSilent:
 		w.silentAt = w.silence + watchSilence
 	case watchTripToolStuck:
-		call.from = at
+		w.calls.restart(at, trip.ToolUseID)
 		return watchAction{Kind: watchActExtend}
 	case watchTripPeriodic:
 	}
@@ -541,9 +763,7 @@ func (w *stepWatch) nudged(at time.Time, trip watchTrip, verdict, doing string) 
 	w.nudgeOpen = true
 	w.nudging = true
 	w.silentAt = w.silence + watchSilence
-	for _, call := range w.calls {
-		call.from = at
-	}
+	w.calls.restartAll(at)
 	if trip.Kind == watchTripOvertime {
 		w.overAt = w.model + w.limit
 	}
@@ -616,13 +836,13 @@ func (w *stepWatch) toolLog(at time.Time) string {
 	for _, run := range w.tools {
 		fmt.Fprintf(&out, "%s ran %s: %s.\n", run.label, run.duration.Round(time.Second), run.end)
 	}
-	for _, id := range w.openIDs() {
-		call := w.calls[id]
-		running := at.Sub(call.at)
+	for _, call := range w.calls.open() {
+		running := at.Sub(call.started)
 		if running <= watchToolLong {
 			continue
 		}
-		fmt.Fprintf(&out, "%s has run %s: %s.\n", watchToolLabel(call), running.Round(time.Second), watchToolRunning)
+		fmt.Fprintf(&out, "%s has run %s: %s.\n", watchToolLabel(call.name, call.input), running.Round(time.Second),
+			watchToolRunning)
 	}
 	if out.Len() == 0 {
 		return fmt.Sprintf("No main-conversation tool call has run past %s.", watchToolLong)
@@ -636,9 +856,8 @@ func (w *stepWatch) longBashCalls(at time.Time) []watchBashCall {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var calls []watchBashCall
-	for _, id := range w.openIDs() {
-		call := w.calls[id]
-		ran := at.Sub(call.at)
+	for _, call := range w.calls.open() {
+		ran := at.Sub(call.started)
 		if call.name != implementerBashTool || ran <= watchToolLong {
 			continue
 		}
@@ -691,9 +910,7 @@ func (w *stepWatch) holderWait(at time.Time, wait hostexec.AttachWait) {
 	case !wait.Waiting && w.hold != nil:
 		w.hold = nil
 		w.silence, w.silentAt, w.check = 0, watchSilence, 0
-		for _, call := range w.calls {
-			call.from = at
-		}
+		w.calls.restartAll(at)
 	case wait.Waiting && (w.hold == nil || !w.hold.since.Equal(wait.Since)):
 		w.hold = &holderWatch{since: wait.Since}
 	}

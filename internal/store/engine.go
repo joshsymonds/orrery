@@ -32,6 +32,7 @@ const (
 	EventEngineInterrupt        = "engine_interrupt"
 	EventEngineTask             = "engine_task"
 	EventEngineDesign           = "engine_design"
+	EventEngineCallLong         = "engine_call_long"
 )
 
 // EngineTextCap is the most bytes of block text, tool input and tool content the store keeps.
@@ -178,6 +179,7 @@ type EngineBlock struct {
 	IsError         bool
 	Added           int64
 	Removed         int64
+	APIError        string
 }
 
 // EngineRequest appends engine_request for a permission or control request.
@@ -201,7 +203,10 @@ type EngineRequestCancelled struct {
 
 // EngineTurnEnded appends engine_turn_ended when a turn ends. Answered lists the uuids of the user messages the turn
 // answered, in the order its result listed them. OwnerInterrupted is whether the owner's Interrupt ended the turn,
-// stored as ownerInterrupted only when true.
+// stored as ownerInterrupted only when true. BlockedSeconds is the wall seconds in which at least one main-conversation
+// call of the turn was open, and Longest the turn's longest such call. BlockedSeconds and Longest are stored together:
+// a nil Longest stores neither, and a set Longest stores blockedSeconds even when it is 0. Long is whether the longest
+// call ran at least as long as the engine judged a stuck tool, stored as long only when true.
 type EngineTurnEnded struct {
 	ID               string
 	Subtype          string
@@ -211,6 +216,21 @@ type EngineTurnEnded struct {
 	Origin           string
 	Answered         []string
 	OwnerInterrupted bool
+	BlockedSeconds   int64
+	Longest          *BlockingCall
+	Long             bool
+}
+
+// BlockingCall is one main-conversation tool call that blocked the owner's conversation. Start is when the call opened,
+// Seconds its counted seconds, with request-waiting time excluded, and End how it ended: succeeded, failed or
+// interrupted, or empty while it is open.
+type BlockingCall struct {
+	ToolUseID string
+	Tool      string
+	Label     string
+	Start     time.Time
+	Seconds   int64
+	End       string
 }
 
 // EngineInterrupt appends engine_interrupt when the owner's Interrupt of a session is recorded. Turning is whether a
@@ -231,6 +251,16 @@ type EngineTask struct {
 	Status       string
 	LastTool     string
 	Summary      string
+}
+
+// EngineCallLong appends engine_call_long when a main-conversation tool call of a session ran long, as the engine judged
+// it. Start is when the call opened.
+type EngineCallLong struct {
+	ID        string
+	ToolUseID string
+	Tool      string
+	Label     string
+	Start     time.Time
 }
 
 // EngineText upserts the unfinished row of one streaming block.
@@ -287,6 +317,7 @@ type engineBlockPayload struct {
 	Truncated       bool   `json:"truncated,omitempty"`
 	Added           int64  `json:"added,omitempty"`
 	Removed         int64  `json:"removed,omitempty"`
+	APIError        string `json:"apiError,omitempty"`
 }
 
 type engineRequestPayload struct {
@@ -305,12 +336,32 @@ type engineRequestCancelledPayload struct {
 }
 
 type engineTurnEndedPayload struct {
-	Subtype          string `json:"subtype"`
-	IsError          bool   `json:"isError"`
-	TerminalReason   string `json:"terminalReason"`
-	Result           string `json:"result"`
-	Origin           string `json:"origin"`
-	OwnerInterrupted bool   `json:"ownerInterrupted,omitempty"`
+	Subtype          string               `json:"subtype"`
+	IsError          bool                 `json:"isError"`
+	TerminalReason   string               `json:"terminalReason"`
+	Result           string               `json:"result"`
+	Origin           string               `json:"origin"`
+	OwnerInterrupted bool                 `json:"ownerInterrupted,omitempty"`
+	BlockedSeconds   *int64               `json:"blockedSeconds,omitempty"`
+	Longest          *blockingCallPayload `json:"longest,omitempty"`
+	Long             bool                 `json:"long,omitempty"`
+}
+
+// blockingCallPayload is the longest call of a turn_ended payload, with every key always present.
+type blockingCallPayload struct {
+	ToolUseID string `json:"toolUseId"`
+	Tool      string `json:"tool"`
+	Label     string `json:"label"`
+	Start     int64  `json:"start"`
+	Seconds   int64  `json:"seconds"`
+	End       string `json:"end"`
+}
+
+type engineCallLongPayload struct {
+	ToolUseID string `json:"toolUseId"`
+	Tool      string `json:"tool"`
+	Label     string `json:"label"`
+	Start     int64  `json:"start"`
 }
 
 type engineInterruptPayload struct {
@@ -589,6 +640,7 @@ func (op EngineBlock) applyEngine(ctx context.Context, queries *sqlcgen.Queries,
 		Kind: op.Kind, Role: op.Role, MessageID: op.MessageID, ParentToolUseID: op.ParentToolUseID,
 		Text: text, ToolUseID: op.ToolUseID, Name: op.Name, Input: input, Content: content,
 		IsError: op.IsError, Truncated: cutText || cutInput || cutContent, Added: op.Added, Removed: op.Removed,
+		APIError: op.APIError,
 	}, now); err != nil {
 		return err
 	}
@@ -629,10 +681,19 @@ func (op EngineRequestCancelled) applyEngine(ctx context.Context, queries *sqlcg
 }
 
 func (op EngineTurnEnded) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
-	payload, err := encodeEnginePayload(EventEngineTurnEnded, engineTurnEndedPayload{
+	turn := engineTurnEndedPayload{
 		Subtype: op.Subtype, IsError: op.IsError, TerminalReason: op.TerminalReason,
-		Result: op.Result, Origin: op.Origin, OwnerInterrupted: op.OwnerInterrupted,
-	})
+		Result: op.Result, Origin: op.Origin, OwnerInterrupted: op.OwnerInterrupted, Long: op.Long,
+	}
+	if op.Longest != nil {
+		blocked := op.BlockedSeconds
+		turn.BlockedSeconds = &blocked
+		turn.Longest = &blockingCallPayload{
+			ToolUseID: op.Longest.ToolUseID, Tool: op.Longest.Tool, Label: op.Longest.Label,
+			Start: op.Longest.Start.Unix(), Seconds: op.Longest.Seconds, End: op.Longest.End,
+		}
+	}
+	payload, err := encodeEnginePayload(EventEngineTurnEnded, turn)
 	if err != nil {
 		return err
 	}
@@ -669,6 +730,12 @@ func (op EngineTask) applyEngine(ctx context.Context, queries *sqlcgen.Queries, 
 	return appendEnginePayload(ctx, queries, op.ID, EventEngineTask, engineTaskPayload{
 		TaskID: op.TaskID, ToolUseID: op.ToolUseID, Description: op.Description, Type: op.Type,
 		SubagentType: op.SubagentType, Status: op.Status, LastTool: op.LastTool, Summary: op.Summary,
+	}, now)
+}
+
+func (op EngineCallLong) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
+	return appendEnginePayload(ctx, queries, op.ID, EventEngineCallLong, engineCallLongPayload{
+		ToolUseID: op.ToolUseID, Tool: op.Tool, Label: op.Label, Start: op.Start.Unix(),
 	}, now)
 }
 

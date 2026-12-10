@@ -40,6 +40,7 @@
 #   - android-test when android/ changed. A proto/ change that reaches the Android client regenerates its code under
 #     android/ (gen-diff keeps it committed), so it selects android-test too; one that does not reach it selects nothing.
 #   - gate-remote-test when scripts/gate-remote.sh or its test changed.
+#   - lint-test when scripts/lint.sh or its test changed.
 #   - box-cache-test when scripts/box-cache.sh or its test changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
@@ -230,6 +231,7 @@ if has '^proto/'; then just proto-lint proto-breaking gen-diff; fi
 if printf '%s\n' "$changed" | grep -E '^(web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vqE '^web/build/'; then just web-check web-page; fi
 if has '^observability/'; then just alert-check; fi
 if has '^scripts/gate-remote(-test)?\.sh$'; then just gate-remote-test; fi
+if has '^scripts/lint(-test)?\.sh$'; then just lint-test; fi
 if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi

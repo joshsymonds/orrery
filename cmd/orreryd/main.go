@@ -202,6 +202,9 @@ type options struct {
 	// epicWrites is a test seam: when set, the store's epics-changed hook calls it with the epics a write moved, after
 	// the flow's wake and the due pass's wake. Production leaves it nil.
 	epicWrites func(epics []string)
+	// driveListener is a test seam: when set, the flow calls it with each host drive's start and end, as Config.Drives
+	// is told. Production leaves it nil.
+	driveListener func(interpret.DriveEvent)
 	// owned is the relay of the Results that settle a drive's Work, which startFlow sets the flow to. serve sets it to
 	// the hub's relay, and a test that starts sessions without one leaves it nil.
 	owned *ownedRelay
@@ -716,8 +719,8 @@ func serveRelay(opts options, home string, logger *slog.Logger) *relay {
 		orrery:   opts.orrery,
 		home:     home,
 		logger:   logger,
-		judge:    newDoneJudge(opts.claude, opts.models),
-		closures: newClosureJudge(opts.claude, opts.models),
+		judge:    newDoneJudge(opts.claude, opts.models, opts.metrics),
+		closures: newClosureJudge(opts.claude, opts.models, opts.metrics),
 		reads:    newReadTimes(),
 		webhook:  opts.webhook,
 		views:    newDoneViews(),
@@ -1106,7 +1109,7 @@ func shutdownServe(
 	if inbox != nil {
 		shutdownPhase(logger, "inbox", inbox.Close)
 	}
-	clearStoreHooks(st)
+	clearStoreHooks(st, sessions)
 	shutdownPhase(logger, "store", func() { closeStore(ctx, st, logger) })
 	return sessionErr
 }
@@ -1236,6 +1239,12 @@ type sessionHost struct {
 	changes *enginehost.ChangeFeed
 	// epicWrites is the test seam options.epicWrites, which subscribeFlowWake's hook calls. Production leaves it nil.
 	epicWrites func(epics []string)
+	// driveListener is the test seam options.driveListener, which startFlow gives the flow as Config.Drives. Production
+	// leaves it nil.
+	driveListener func(interpret.DriveEvent)
+	// stopFlowWake stops the epics-changed listener subscribeFlowWake added. It is nil until subscribeFlowWake runs, and
+	// clearStoreHooks calls it at shutdown.
+	stopFlowWake func()
 	// paneSends records the texts sent to panes, nil without a store. The PaneSends service on the session socket
 	// serves it.
 	paneSends enginehost.PaneSendRecorder
@@ -1257,10 +1266,11 @@ func stateDirOf(getenv func(string) string) (string, error) {
 	return stateDir, nil
 }
 
-// newSessionHostFor returns the session host that startSessions starts, with the epic write and grant settings of opts.
+// newSessionHostFor returns the session host that startSessions starts, with the epic write, drive listener and grant
+// settings of opts.
 func newSessionHostFor(opts options, logger *slog.Logger) *sessionHost {
 	host := newSessionHost(logger)
-	host.epicWrites = opts.epicWrites
+	host.epicWrites, host.driveListener = opts.epicWrites, opts.driveListener
 	host.grantAfter = opts.grantAfter
 	return host
 }
@@ -1352,7 +1362,7 @@ func startSessions(
 		host.newWriter(opts, st, logger)
 		host.newCron(opts, st, logger)
 		host.newWakes(st, opts, remotes, logger)
-		haiku := enginehost.NewHaiku(enginehost.HaikuConfig{Claude: opts.claude, Environ: os.Environ()})
+		haiku := newSessionHaiku(opts)
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
@@ -2118,7 +2128,8 @@ func (h *sessionHost) resumeCaptures(ctx context.Context, logger *slog.Logger) {
 // newSteps builds the steps over st, h's manager, writer and pools, with read-only steps' worktrees under stateDir and
 // their gates' holders under stateDir/gates, under the holder scope opts names. Gates run in environ, and haiku makes
 // each step's monitor and judge calls. A re-adopted step gets its return check (readoptCheck) and its agent gate
-// (readoptGate) back, and every judged return reads the gatherer's judge bar (enginehost.GathererJudgeBar). Steps run on
+// (readoptGate) back, and every judged return reads the gatherer's judge bar (enginehost.GathererJudgeBar) and the
+// state of its captures (enginehost.GathererJudgeNotes). Steps run on
 // hostName, the controller's own, unless an epic, a start or placement names another, which hosts resolves; getenv
 // resolves the Done gates a re-adopted integrator step's check reads. Each stored end or hold wakes h's caller events
 // and its step's epic. The loads a task's implementer's process runs record are read through hostLoadOf over remotes.
@@ -2151,10 +2162,12 @@ func (h *sessionHost) newSteps(
 		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
+		JudgeNotes:   enginehost.GathererJudgeNotes(st),
 		Escalation:   build.WatchEscalation(st, build.EpicProject(hosts, getenv)),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep:     st,
 		GateTriage: triage,
+		Metrics:    opts.metrics,
 		Host:       hostName, Hosts: hosts, Placement: placement,
 		HostLoad: hostLoadOf(remotes), Live: h.live,
 		Roots: rootListers(remotes),
@@ -2185,6 +2198,7 @@ func (h *sessionHost) newNodeChecks(
 		Store:        st,
 		Hosts:        hosts,
 		Controller:   hostName,
+		Build:        orreryBuild(logger),
 		Sandbox:      opts.holderScope,
 		Pools:        h.pools,
 		Environ:      environ,
@@ -2196,6 +2210,21 @@ func (h *sessionHost) newNodeChecks(
 		Live:         h.live,
 		Roots:        roots,
 	})
+}
+
+// orreryBuild returns the build of the running orreryd: the path of its executable with symlinks resolved, which is the
+// nix store path of this build, so a build that update installs reads differently. When the path cannot be read it logs
+// a warning and returns "unknown".
+func orreryBuild(logger *slog.Logger) string {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		logger.Warn("build of orreryd unknown", "err", err)
+		return "unknown"
+	}
+	return exe
 }
 
 // resumeNodeChecks takes up the open checks a previous run left on the node checks runner. A failure to take them up is
@@ -2286,6 +2315,7 @@ func (h *sessionHost) startFlow(
 		Logger:     logger,
 		Ticks:      ticks,
 		Passed:     passed,
+		Drives:     h.driveListener,
 	})
 	if owned != nil {
 		owned.set(flow.SettleOwned)
@@ -2470,12 +2500,13 @@ func (h *sessionHost) wireStore(st *store.Store, clients clientInbox) {
 	h.clients, h.clientQueue, h.clientHandlers = clients.devices, clients.queue, clients.handlers
 }
 
-// subscribeFlowWake makes wake the flow's wake: the relay the steps and the manager hand epics to, and the store's
-// epics-changed hook, which calls it on each write that moves an epic and then wakes the due pass. The due pass wakes on
-// an epic write too, since a limit's due row for an epic is stored with the epic's pause, which moves its revision.
+// subscribeFlowWake makes wake the flow's wake: the relay the steps and the manager hand epics to, and a store
+// epics-changed listener, which calls it on each write that moves an epic and then wakes the due pass. The listener's
+// stop is kept as stopFlowWake, which shutdown calls. The due pass wakes on an epic write too, since a limit's due row
+// for an epic is stored with the epic's pause, which moves its revision.
 func (h *sessionHost) subscribeFlowWake(st *store.Store, wake func(epics []string)) {
 	h.flowWake.set(wake)
-	st.OnEpicsChanged(func(epics []string) {
+	h.stopFlowWake = st.ListenEpicsChanged(func(epics []string) {
 		wake(epics)
 		h.dueWake.Wake()
 		if h.epicWrites != nil {
@@ -2496,13 +2527,15 @@ func (h *sessionHost) stepStored() {
 	h.dueWake.Wake()
 }
 
-// clearStoreHooks clears the epics-changed and session-events hooks of st, so no write after it calls them. A nil st
-// has no hooks.
-func clearStoreHooks(st *store.Store) {
+// clearStoreHooks stops the flow's epics-changed listener of host and clears the session-events hook of st, so no write
+// after it reaches the flow or calls that hook. A nil st has no hooks, and a nil host has no listener.
+func clearStoreHooks(st *store.Store, host *sessionHost) {
 	if st == nil {
 		return
 	}
-	st.OnEpicsChanged(nil)
+	if host != nil && host.stopFlowWake != nil {
+		host.stopFlowWake()
+	}
 	st.OnSessionEvents(nil)
 }
 
@@ -3341,9 +3374,19 @@ type paneText struct {
 	window                   int
 }
 
-// newDoneJudge returns the judge of done notices, which asks claude for each verdict under the per-context models.
-func newDoneJudge(claude string, models map[string]string) *donejudge.Judge {
-	return donejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{Claude: claude, Environ: os.Environ()}), models)
+// newSessionHaiku returns the Haiku caller a controller's sessions use, which observes its prompts on opts' metrics.
+func newSessionHaiku(opts options) *enginehost.Haiku {
+	return enginehost.NewHaiku(enginehost.HaikuConfig{
+		Claude: opts.claude, Environ: os.Environ(), Metrics: opts.metrics,
+	})
+}
+
+// newDoneJudge returns the judge of done notices, which asks claude for each verdict under the per-context models, and
+// observes each verdict's prompt on metrics.
+func newDoneJudge(claude string, models map[string]string, metrics *telemetry.Daemon) *donejudge.Judge {
+	return donejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{
+		Claude: claude, Environ: os.Environ(), Metrics: metrics,
+	}), models)
 }
 
 // serveRouteInputs is what serve gives routeConfig besides the viewing tracker.

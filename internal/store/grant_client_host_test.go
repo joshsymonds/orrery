@@ -1,8 +1,14 @@
 package store
 
 import (
+	"database/sql"
+	"fmt"
+	"io/fs"
+	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/pressly/goose/v3"
 )
 
 // grantsByID reads the live grants of s, each keyed by its id, and fails the test on error.
@@ -58,27 +64,90 @@ func TestGrantClientHostRoundTrip(t *testing.T) {
 	}
 }
 
-// TestGrantClientHostOldRow writes a grant at migration 00214, before the client host column, and migrates it up
-// through 00216_grant_client_host.sql. The grant reads back unplaced, with the empty ClientHost. Down then restores the
-// table as it was at 00214.
+// grantClientHostVersion is the version of 00217_grant_client_host.sql, the migration that adds grants.client_host.
+const grantClientHostVersion = 217
+
+// dbBeforeGrantClientHost returns the path of a migrated store, a connection to it that runs no store write, and the
+// goose provider over that connection, with the store stepped down through the Down of 00217_grant_client_host.sql, so
+// it stands at the version just before that migration. The test moves the store with the provider on its own
+// connection, since a Store counts a row written outside its own writes.
+func dbBeforeGrantClientHost(t *testing.T) (string, *sql.DB, *goose.Provider) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	seedMigrated(t, path)
+	db := sql.OpenDB(newConnector(path + "?_synchronous=OFF"))
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close the migration connection: %v", err)
+		}
+	})
+	migrations, err := fs.Sub(migrationFS, "migrations")
+	if err != nil {
+		t.Fatalf("sub migrations fs: %v", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	if err != nil {
+		t.Fatalf("goose provider: %v", err)
+	}
+	if _, err := provider.DownTo(t.Context(), grantClientHostVersion-1); err != nil {
+		t.Fatalf("Down to %d: %v", grantClientHostVersion-1, err)
+	}
+	return path, db, provider
+}
+
+// grantsColumns returns one line for each column of the grants table, in order: its name, type, NOT NULL flag, default
+// and key position.
+func grantsColumns(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(),
+		`SELECT name, type, "notnull", COALESCE(dflt_value, ''), pk FROM pragma_table_info('grants') ORDER BY cid`)
+	if err != nil {
+		t.Fatalf("read grants columns: %v", err)
+	}
+	var lines []string
+	for rows.Next() {
+		var name, typ, dflt string
+		var notNull, pk int
+		if err = rows.Scan(&name, &typ, &notNull, &dflt, &pk); err != nil {
+			t.Fatalf("scan grants columns: %v", err)
+		}
+		lines = append(lines, fmt.Sprintf("%s %s notnull=%d default=%q pk=%d", name, typ, notNull, dflt, pk))
+	}
+	if err = rowsDone(rows); err != nil {
+		t.Fatalf("read grants columns: %v", err)
+	}
+	return lines
+}
+
+// TestGrantClientHostOldRow steps a migrated store down to the version just before 00217_grant_client_host.sql, writes
+// a grant there, before the client host column, and runs the migration's Up. The grant reads back unplaced, with the
+// empty ClientHost. Down then restores the table as it was before the migration.
 func TestGrantClientHostOldRow(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, provider := storeAtVersion(t, 214)
-	if _, err := s.db.ExecContext(
+	path, db, provider := dbBeforeGrantClientHost(t)
+	if _, err := db.ExecContext(
 		ctx,
 		`INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host)
 		VALUES ('g-before', '/proj/before', 4242, 987654, '{"build":["a"]}', '["make"]', 1700000000, '', '')`,
 	); err != nil {
-		t.Fatalf("seed grant row at 00214: %v", err)
+		t.Fatalf("seed grant row before 00217: %v", err)
 	}
-	rowBefore := rowsOf(t, s.db.DB, "grants")
-	schemaBefore := schemaLines(t, s.db.DB)
+	rowBefore := rowsOf(t, db, "grants")
+	columnsBefore := grantsColumns(t, db)
 
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00216: %v", err)
+		t.Fatalf("Up of 00217: %v", err)
+	}
+	s, err := Open(ctx, path, noSync())
+	if err != nil {
+		t.Fatalf("Open after Up: %v", err)
 	}
 	got := grantsByID(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 	row, ok := got["g-before"]
 	if !ok {
 		t.Fatalf("Grants after Up returned no grant g-before: %v", got)
@@ -91,13 +160,13 @@ func TestGrantClientHostOldRow(t *testing.T) {
 	}
 
 	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("Down of 00216: %v", err)
+		t.Fatalf("Down of 00217: %v", err)
 	}
-	if got := rowsOf(t, s.db.DB, "grants"); !reflect.DeepEqual(got, rowBefore) {
+	if got := rowsOf(t, db, "grants"); !reflect.DeepEqual(got, rowBefore) {
 		t.Errorf("grants after Up and Down = %v, want %v", got, rowBefore)
 	}
-	if got := schemaLines(t, s.db.DB); !reflect.DeepEqual(got, schemaBefore) {
-		t.Errorf("schema after Up and Down differs from version 214:\n%s", lineDiff(got, schemaBefore))
+	if got := grantsColumns(t, db); !reflect.DeepEqual(got, columnsBefore) {
+		t.Errorf("grants columns after Up and Down = %v, want %v as before 00217", got, columnsBefore)
 	}
 }
 

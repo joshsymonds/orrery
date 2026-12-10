@@ -694,15 +694,21 @@ func hwlGrants(t *testing.T) {
 		AfterFunc: clock.after,
 	})
 	t.Cleanup(broker.Close)
-	before := rig.fleet.RoundTrips(t, hwlHost)
+	restoreBefore := rig.fleet.RoundTrips(t, hwlHost)
 	if err := broker.Restore(ctx); err != nil {
 		t.Fatalf("Restore of the stored grants: %v", err)
 	}
+	if after := rig.fleet.RoundTrips(t, hwlHost); after != restoreBefore {
+		t.Fatalf(
+			"Restore made %d round trips to host %s, want none: its inbox saw %d calls before and %d after",
+			after-restoreBefore,
+			hwlHost,
+			restoreBefore,
+			after,
+		)
+	}
 	if asks := procs.snapshot(); len(asks) != 0 {
 		t.Fatalf("Restore asked %s %v, want no ask: the host answers only once the controller serves", hwlHost, asks)
-	}
-	if after := rig.fleet.RoundTrips(t, hwlHost); after != before {
-		t.Fatalf("Restore made %d round trips to host %s, want none", after-before, hwlHost)
 	}
 	if kept, want := hwlStoredGrants(t, rig.store), []string{"ended", "held", "kept"}; !sameSet(kept, want) {
 		t.Fatalf("grants after Restore = %v, want %v: each kept until its host answers", kept, want)
@@ -733,7 +739,7 @@ func hwlGrants(t *testing.T) {
 			procs.askedAbout("holder "+heldDir) &&
 			procs.askedAbout("holder "+emptyDir)
 	})
-	rig.hwlRoundTrips(t, before, "the watches' client and holder checks")
+	rig.hwlRoundTrips(t, restoreBefore, "the watches' client and holder checks")
 
 	// The grant that neither its client nor its holder keeps alive has ended, so its member goes to the next request.
 	probeCtx, cancelProbe := context.WithCancel(ctx)

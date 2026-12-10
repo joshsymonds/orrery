@@ -41,10 +41,11 @@ func passedCheck(check store.NodeCheck) bool {
 }
 
 // recordTriageFailure records the failure of check, which triage judged environment or flake, as one occurrence: of the
-// open ledger item the triage's return names, or else of the item keyed by the identity kinds.TriageIdentity gives
-// against the repository's open items. The occurrence's ruling is the verdict. A verdict of change records nothing,
-// since the failure is the change's, and nothing is written when the open items cannot be read. The gate is the
-// triage's gate, or the check's argv for a command.
+// open ledger item the triage's return names, any open item of the repository whether or not its prompt listed it, or
+// else of the item keyed by the identity kinds.TriageIdentity gives against the repository's open items. The
+// occurrence's ruling is the verdict. A verdict of change records nothing, since the failure is the change's, and
+// nothing is written when the open items cannot be read. The gate is the triage's gate, or the check's argv for a
+// command (ledgerGate).
 func (r *Runner) recordTriageFailure(
 	ctx context.Context, epic store.EpicRow, act Action, check store.NodeCheck, row store.StepRow,
 	triage store.GateTriage, at time.Time,
@@ -52,21 +53,12 @@ func (r *Runner) recordTriageFailure(
 	if triage.Verdict != kinds.TriageEnvironment && triage.Verdict != kinds.TriageFlake {
 		return
 	}
-	repository, err := r.store.LedgerRepository(ctx, epic.ID)
-	if err != nil {
-		r.logger.ErrorContext(ctx, "read the failure ledger's repository for a triage", "epic", epic.ID, "err", err)
-		return
-	}
-	open, err := r.store.OpenFailureItems(ctx, repository)
+	open, err := openLedgerItems(ctx, r.store, epic.ID)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "read the open failure items for a triage", "epic", epic.ID, "err", err)
 		return
 	}
-	gate := act.Items[1]
-	if gate == "" {
-		gate = strings.Join(check.Argv, " ")
-	}
-	item, identity := kinds.TriageIdentity(check, row, open, gate)
+	item, identity := kinds.TriageIdentity(check, row, open, ledgerGate(act, check))
 	r.recordFailure(ctx, store.FailureRecord{
 		Epic: epic.ID, Source: check.ID, Commit: check.Revision, Ruling: triage.Verdict,
 		KeyLines: strings.Join(check.KeyLines, "\n"), Item: item, Identity: identity, Module: check.Module,

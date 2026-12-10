@@ -53,6 +53,9 @@ type paneWorkRig struct {
 	watches *watchCounter
 	// armed receives a signal each time the keeper arms a timer, which a call does only when it waits on a host.
 	armed chan struct{}
+	// queued receives a signal each time the keeper queues an item in a host's inbox. The signal is sent after the store
+	// write that queues the item, so a wait that reads the inbox after a signal sees every item queued before it.
+	queued chan struct{}
 }
 
 // watchCounter is the handler of a host's Panes, and counts the WatchConversation calls it is still serving. A call is
@@ -107,6 +110,13 @@ func newPaneWorkRig(t *testing.T) *paneWorkRig {
 		Fleet: &enginehost.Fleet{Keeper: keeper, Work: keeper},
 	}))
 	t.Cleanup(srv.Close)
+	queued := make(chan struct{}, 1)
+	keeper.OnQueued(func(string, int64) {
+		select {
+		case queued <- struct{}{}:
+		default:
+		}
+	})
 	return &paneWorkRig{
 		fleet:  fleetv1connect.NewHostsClient(srv.Client(), srv.URL),
 		url:    srv.URL,
@@ -115,6 +125,7 @@ func newPaneWorkRig(t *testing.T) *paneWorkRig {
 		keeper: keeper,
 		dials:  dialCounter(t),
 		armed:  armed,
+		queued: queued,
 	}
 }
 

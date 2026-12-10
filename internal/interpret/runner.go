@@ -150,7 +150,8 @@ type Store interface {
 	HostCallResult(ctx context.Context, epic, key string) (store.HostCall, bool, error)
 	EndOpenHostCalls(ctx context.Context, reason string, at time.Time) error
 	LedgerRepository(ctx context.Context, epic string) (string, error)
-	OpenFailureItems(ctx context.Context, repository string) ([]store.FailureItem, error)
+	FailureItems(ctx context.Context, filter store.FailureFilter) ([]store.FailureItem, error)
+	KnownFailures(ctx context.Context, epic string) (store.LedgerSlice, error)
 	ReleaseOrphanedBriefs(ctx context.Context, epic string) ([]store.EvidenceRun, error)
 }
 
@@ -267,6 +268,8 @@ type Config struct {
 	Logger *slog.Logger
 	// Passed is a test seam: when set, Run calls it after each pass. Production leaves it nil.
 	Passed func()
+	// Drives is told of each host drive's start and end (see DriveEvent). A nil Drives is told nothing.
+	Drives func(DriveEvent)
 }
 
 // Runner runs each epic's workflow over its node runs: it carries out the structural actions the decisions ask for,
@@ -298,6 +301,7 @@ type Runner struct {
 	now        func() time.Time
 	logger     *slog.Logger
 	passed     func()
+	listen     func(DriveEvent)
 	kinds      map[string]kinds.Kind
 	waitRefs   WaitRefs
 
@@ -340,7 +344,7 @@ func New(cfg Config) *Runner {
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
 		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, gatherers: cfg.Gatherers,
 		judges: cfg.Judges, stateDir: cfg.StateDir, hosts: cfg.Hosts, controller: cfg.Controller,
-		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry,
+		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry, listen: cfg.Drives,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
 		kinds: map[string]kinds.Kind{
 			kindPlan: kinds.Plan{}, kindBuild: kinds.Build{}, kindGate: kinds.Gate{}, kindCommand: kinds.Command{},

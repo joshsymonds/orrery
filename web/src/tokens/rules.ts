@@ -7,3 +7,17 @@ export const context = {
   blocks: 5,
   percentPerBlock: 20,
 } as const;
+
+// blueprint: the drafting sheet's inks, and its six pigments in start order.
+export const blueprint = {
+  ground: "#0b0d10",
+  rule: { colour: "#ffffff", alpha: 0.035 },
+  today: "#8e8778",
+  goal: "#f6f1e3",
+  ghost: "#8b8f99",
+  red: "#ff5a5a",
+  pin: "#e2c98a",
+  dark: "#0b0d10",
+  edge: "#3a3d47",
+  pigment: ["#6b9fe6", "#4bb98b", "#a990e6", "#e282ad", "#bcc85c", "#4bbfcd"],
+} as const;

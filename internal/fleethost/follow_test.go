@@ -42,8 +42,15 @@ func followStdout(count int) []byte {
 	return out
 }
 
-// followFleet starts a fleet of the one agent b, whose sessions run the child of followChildScript under the sh on PATH.
+// followFleet starts a fleet of the one agent b, whose sessions run the child of followChildScript under the sh on PATH. Its
+// removals are told to a recorder that no test reads.
 func followFleet(t *testing.T) *fleettest.Fleet {
+	t.Helper()
+	return followFleetRecorded(t, newRemovalRecorder())
+}
+
+// followFleetRecorded is followFleet with the agent's removals told to rec, which awaitRecordsRemoved reads.
+func followFleetRecorded(t *testing.T, rec *removalRecorder) *fleettest.Fleet {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -51,7 +58,7 @@ func followFleet(t *testing.T) *fleettest.Fleet {
 	}
 	claude := filepath.Join(t.TempDir(), "claude")
 	exectest.WriteFile(t, claude, []byte(followChildScript), 0o700)
-	return fleettest.StartWith(t, fleettest.Options{
+	return startRecorded(t, rec, fleettest.Options{
 		Shell:   sh,
 		Claude:  claude,
 		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},

@@ -180,17 +180,6 @@ func restoreBroker(t *testing.T, cfg Config) *Broker {
 	return b
 }
 
-// detachedIDs returns the ids of the grants b keeps detached, waiting for their client to reclaim them.
-func detachedIDs(b *Broker) []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ids := make([]string, 0, len(b.detached))
-	for id := range b.detached {
-		ids = append(ids, id)
-	}
-	return ids
-}
-
 // TestGrantClientWhereItRunsGateGrantAsksNoProcessOfItsHost restores a gate's grant on gateHost whose client is the
 // controller's live process. The gate's client is checked on the controller, so no process ask reaches gateHost, and
 // the grant is kept with its client's place stored as the controller's.

@@ -150,6 +150,9 @@ type Options struct {
 	// AfterSettle is each agent's fleetagent.Config.AfterSettle: it is called with each host-work Work once its Result is sent and
 	// its records are removed, before the Work's run ends. Nil calls nothing.
 	AfterSettle func(work *fleetv1.Work)
+	// RecordsRemoved is each agent's fleetagent.Config.RecordsRemoved, called with the host of the agent and the id of
+	// each Work whose records the agent has removed once its Result is stored. Nil calls nothing.
+	RecordsRemoved func(host, id string)
 }
 
 // Start starts one agent per name in agents, each with its own relay on 127.0.0.1:0, and returns the Fleet of them,
@@ -574,6 +577,10 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 	client := fleetv1connect.NewFleetClient(
 		&http.Client{Transport: secretTransport{base: transport}}, "http://"+relayAddr,
 	)
+	var recordsRemoved func(id string)
+	if f.opts.RecordsRemoved != nil {
+		recordsRemoved = func(id string) { f.opts.RecordsRemoved(name, id) }
+	}
 	cfg := fleetagent.Config{
 		Host:      name,
 		Fleet:     client,
@@ -587,6 +594,8 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		HostWork:  countedHostWork{HostWork: agent, host: name, acks: f.acks},
 
 		AfterSettle: f.opts.AfterSettle,
+
+		RecordsRemoved: recordsRemoved,
 	}
 	go func() { rig.takeDone <- fleetagent.Take(loopCtx, cfg) }()
 	go func() { rig.reportDone <- fleetagent.Report(loopCtx, cfg) }()

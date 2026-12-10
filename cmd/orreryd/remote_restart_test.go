@@ -408,7 +408,7 @@ func (f *restartFixture) fireWhile(t *testing.T, call func()) {
 // agent that reconnects after a restart of the controller does.
 func (f *restartFixture) awaitTake(t *testing.T) {
 	t.Helper()
-	awaitTakeOpen(t, f.keeper, routingHostB, f.fireNow)
+	awaitTakeOpen(t, f.keeper, routingHostB, f.wake, f.fireNow)
 }
 
 // beat makes agent b report a heartbeat: it fires the heartbeat wait that the agent armed, once its Report has armed one,

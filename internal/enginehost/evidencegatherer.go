@@ -50,6 +50,9 @@ const gathererSchema = `{"type":"object","additionalProperties":false,"required"
 // gathererIDNamespace starts the parts a gatherer's derived step id hashes, so the ids are this package's.
 const gathererIDNamespace = "orrery-evidence-gatherer"
 
+// evidenceGathererRole is the role a gatherer step is started as, the stable name its step row stores.
+const evidenceGathererRole = "evidence-gatherer"
+
 // gathererIDLen is the number of hex digits of a gatherer's step id, the form StepStart.ID requires.
 const gathererIDLen = 32
 
@@ -125,6 +128,19 @@ type gathererAsk struct {
 type gathererLoop struct {
 	kick   chan struct{}
 	cancel context.CancelFunc
+}
+
+// gathererGiven is what a gatherer has been told, in its prompt or as events: the ids of the briefs it was given, and
+// the commits whose captures it was shown. A brief delivered at a commit it was shown names the command that lists the
+// captures there rather than listing them again.
+type gathererGiven struct {
+	briefs  map[string]bool
+	commits map[string]bool
+}
+
+// newGathererGiven returns the gathererGiven of a gatherer told nothing yet.
+func newGathererGiven() gathererGiven {
+	return gathererGiven{briefs: map[string]bool{}, commits: map[string]bool{}}
 }
 
 // signal asks the loop to read its epic again. A signal already pending stands for this one.
@@ -256,10 +272,10 @@ func (g *Gatherers) leave(ctx context.Context, epic string, loop *gathererLoop) 
 // take them (see awaitStartRetry).
 func (g *Gatherers) serve(ctx context.Context, epic string, loop *gathererLoop) {
 	for {
-		gatherer, inPrompt, running, err := g.takeUp(ctx, epic)
+		gatherer, given, running, err := g.takeUp(ctx, epic)
 		if err == nil {
 			if running {
-				g.watch(ctx, epic, loop, gatherer, inPrompt)
+				g.watch(ctx, epic, loop, gatherer, given)
 			}
 			return
 		}
@@ -269,24 +285,27 @@ func (g *Gatherers) serve(ctx context.Context, epic string, loop *gathererLoop) 
 	}
 }
 
-// takeUp returns the running gatherer of epic, or the one it starts when briefs wait for it (see start), the ids of the
-// briefs the prompt of one it started holds, and whether a gatherer runs. A read or start that fails is logged and
-// returned, and a failed start is recorded for the stall check (see recordStartFailure).
-func (g *Gatherers) takeUp(ctx context.Context, epic string) (store.EvidenceGatherer, map[string]bool, bool, error) {
+// takeUp returns the running gatherer of epic, or the one it starts when briefs wait for it (see start), what the
+// prompt of one it started told it, and whether a gatherer runs. A gatherer already running, as one a restart takes up,
+// counts as told nothing, so each brief it holds is delivered to it again with the captures at its commit. A read or
+// start that fails is logged and returned, and a failed start is recorded for the stall check (see
+// recordStartFailure).
+func (g *Gatherers) takeUp(ctx context.Context, epic string) (store.EvidenceGatherer, gathererGiven, bool, error) {
 	gatherer, running, err := g.cfg.Store.RunningEvidenceGatherer(ctx, epic)
 	if err != nil {
 		g.logFailure(ctx, err, "read running gatherer", "epic", epic)
-		return store.EvidenceGatherer{}, nil, false, fmt.Errorf("running gatherer of epic %s: %w", epic, err)
+		return store.EvidenceGatherer{}, gathererGiven{}, false,
+			fmt.Errorf("running gatherer of epic %s: %w", epic, err)
 	}
 	if running {
-		return gatherer, map[string]bool{}, true, nil
+		return gatherer, newGathererGiven(), true, nil
 	}
-	gatherer, inPrompt, running, err := g.start(ctx, epic)
+	gatherer, given, running, err := g.start(ctx, epic)
 	if err != nil {
 		g.logFailure(ctx, err, "start evidence gatherer", "epic", epic)
 		g.recordStartFailure(ctx, epic, err)
 	}
-	return gatherer, inPrompt, running, err
+	return gatherer, given, running, err
 }
 
 // recordStartFailure records that the start of epic's gatherer failed with err, now, so the stall check reads each brief
@@ -327,32 +346,33 @@ func (g *Gatherers) logFailure(ctx context.Context, err error, doing string, att
 }
 
 // start starts a gatherer for epic when briefs wait for one or an ask is kept for one, once the epic is not paused. It
-// returns the gatherer it recorded, the ids of the briefs its prompt holds, and whether it started one. None starts
-// when no brief waits and no ask is kept. The asks its prompt holds are dropped once its step starts.
-func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGatherer, map[string]bool, bool, error) {
+// returns the gatherer it recorded, what its prompt told it, the briefs it holds and the commits whose captures it
+// lists, and whether it started one. None starts when no brief waits and no ask is kept. The asks its prompt holds are
+// dropped once its step starts.
+func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGatherer, gathererGiven, bool, error) {
 	row, err := g.awaitResume(ctx, epic)
 	if err != nil {
-		return store.EvidenceGatherer{}, nil, false, err
+		return store.EvidenceGatherer{}, gathererGiven{}, false, err
 	}
 	open, err := g.cfg.Store.OpenBriefs(ctx, epic)
 	if err != nil {
-		return store.EvidenceGatherer{}, nil, false, fmt.Errorf("open briefs of epic %s: %w", epic, err)
+		return store.EvidenceGatherer{}, gathererGiven{}, false, fmt.Errorf("open briefs of epic %s: %w", epic, err)
 	}
 	asks := g.pendingAsks(epic)
 	if !startable(open, asks) {
-		return store.EvidenceGatherer{}, nil, false, nil
+		return store.EvidenceGatherer{}, gathererGiven{}, false, nil
 	}
 	id, err := g.nextGathererStep(ctx, epic)
 	if err != nil {
-		return store.EvidenceGatherer{}, nil, false, err
+		return store.EvidenceGatherer{}, gathererGiven{}, false, err
 	}
 	agent, err := roles.AgentOr(g.cfg.Getenv, "evidence", "planner")
 	if err != nil {
-		return store.EvidenceGatherer{}, nil, false, fmt.Errorf("agent of the evidence gatherer: %w", err)
+		return store.EvidenceGatherer{}, gathererGiven{}, false, fmt.Errorf("agent of the evidence gatherer: %w", err)
 	}
 	prompt, err := g.prompt(ctx, row, open, asks)
 	if err != nil {
-		return store.EvidenceGatherer{}, nil, false, err
+		return store.EvidenceGatherer{}, gathererGiven{}, false, err
 	}
 	revision := row.StoredBase
 	if revision == "" {
@@ -360,14 +380,14 @@ func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGathe
 	}
 	step, err := g.cfg.Steps.Start(ctx, StepStart{
 		ID: id, Agent: agent, Prompt: prompt, Schema: gathererSchema, Workspace: row.Repository, Revision: revision,
-		ReadOnly: true, Epic: epic, Task: gathererTask,
+		ReadOnly: true, Epic: epic, Task: gathererTask, Role: evidenceGathererRole,
 	})
 	if errors.Is(err, ErrStepExists) {
 		// A previous start stored this step under its id and did not record it, so it is adopted.
 		step, err = id, nil
 	}
 	if err != nil && step == "" {
-		return store.EvidenceGatherer{}, nil, false, fmt.Errorf("start gatherer of epic %s: %w", epic, err)
+		return store.EvidenceGatherer{}, gathererGiven{}, false, fmt.Errorf("start gatherer of epic %s: %w", epic, err)
 	}
 	g.dropAsks(epic, asks...)
 	if err != nil {
@@ -376,13 +396,15 @@ func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGathe
 	}
 	gatherer, err := g.cfg.Store.StartEvidenceGatherer(ctx, epic, step, g.cfg.Now())
 	if err != nil {
-		return store.EvidenceGatherer{}, nil, false, fmt.Errorf("record gatherer %s of epic %s: %w", step, epic, err)
+		return store.EvidenceGatherer{}, gathererGiven{}, false,
+			fmt.Errorf("record gatherer %s of epic %s: %w", step, epic, err)
 	}
-	inPrompt := make(map[string]bool, len(open))
+	given := newGathererGiven()
 	for _, run := range open {
-		inPrompt[run.ID] = true
+		given.briefs[run.ID] = true
+		given.commits[run.Revision] = true
 	}
-	return gatherer, inPrompt, true, nil
+	return gatherer, given, true, nil
 }
 
 // nextGathererStep returns the step id of epic's next gatherer. Gatherers are numbered from 1 in the order they start,
@@ -430,20 +452,21 @@ func (g *Gatherers) awaitResume(ctx context.Context, epic string) (store.EpicRow
 	}
 }
 
-// watch follows gatherer until it ends or ctx ends. The briefs inPrompt holds are the ones its prompt gave it, so they
-// are not delivered again. Every other brief the gatherer holds, and every brief that waits, is delivered to it as an
-// event, and a delivery refused as busy is tried again each gathererBriefRetry. The end of the gatherer is recorded
-// when its step ends, with the briefs it was given (see recordEnd), and the loop then reads the epic again, so a
-// gatherer starts for the briefs the end left waiting. A gatherer whose step has no row will never end, so its end is
-// recorded at once as failed, with no progress, and its briefs are settled as any end that made no progress is.
+// watch follows gatherer until it ends or ctx ends. given is what its prompt told it: the briefs it holds are not
+// delivered again, and the commits whose captures it lists are not listed again. Every other brief the gatherer holds,
+// and every brief that waits, is delivered to it as an event, and a delivery refused as busy is tried again each
+// gathererBriefRetry. The end of the gatherer is recorded when its step ends, with the briefs it was given (see
+// recordEnd), and the loop then reads the epic again, so a gatherer starts for the briefs the end left waiting. A
+// gatherer whose step has no row will never end, so its end is recorded at once as failed, with no progress, and its
+// briefs are settled as any end that made no progress is.
 func (g *Gatherers) watch(
-	ctx context.Context, epic string, loop *gathererLoop, gatherer store.EvidenceGatherer, inPrompt map[string]bool,
+	ctx context.Context, epic string, loop *gathererLoop, gatherer store.EvidenceGatherer, given gathererGiven,
 ) {
 	sub, err := g.subscribe(ctx, gatherer.Step)
 	if errors.Is(err, store.ErrNoStep) {
 		g.recordEnd(ctx, epic, gatherer.Step, store.StepRow{
 			ID: gatherer.Step, End: stepLoopEndFailed, Reason: "its step is not stored",
-		}, inPrompt)
+		}, given.briefs)
 		loop.signal()
 		return
 	}
@@ -461,8 +484,7 @@ func (g *Gatherers) watch(
 			stop()
 		}
 	}()
-	delivered := inPrompt
-	busy := g.deliver(ctx, epic, gatherer.Step, delivered)
+	busy := g.deliver(ctx, epic, gatherer.Step, given)
 	if busy {
 		retry, stop = g.cfg.NewTimer(gathererBriefRetry)
 	}
@@ -472,7 +494,7 @@ func (g *Gatherers) watch(
 			return
 		case <-sub.Ready():
 			if row, ok := judgeEndRow(sub.Take()); ok {
-				g.recordEnd(ctx, epic, gatherer.Step, row, delivered)
+				g.recordEnd(ctx, epic, gatherer.Step, row, given.briefs)
 				loop.signal()
 				return
 			}
@@ -480,7 +502,7 @@ func (g *Gatherers) watch(
 		case <-retry:
 			retry, stop = nil, nil
 		}
-		if g.deliver(ctx, epic, gatherer.Step, delivered) && retry == nil {
+		if g.deliver(ctx, epic, gatherer.Step, given) && retry == nil {
 			retry, stop = g.cfg.NewTimer(gathererBriefRetry)
 		}
 	}
@@ -509,10 +531,11 @@ func (g *Gatherers) subscribe(ctx context.Context, step string) (*StepSubscripti
 }
 
 // deliver delivers to step each ask of epic that is kept, as an event whose PromptID is the ask's, and each brief it
-// holds that delivered does not hold, as an event whose PromptID is the brief's. A brief delivered is added to
-// delivered, and an ask delivered is dropped. It reports whether a delivery was refused as busy, so the caller tries
-// again. It returns false when step has ended, since its end is recorded by the watch.
-func (g *Gatherers) deliver(ctx context.Context, epic, step string, delivered map[string]bool) bool {
+// holds that given does not hold, as an event whose PromptID is the brief's, with the captures at its commit only when
+// given's commits do not hold that commit (briefText). A brief delivered is added to given's briefs and its commit to
+// given's commits, and an ask delivered is dropped. It reports whether a delivery was refused as busy, so the caller
+// tries again. It returns false when step has ended, since its end is recorded by the watch.
+func (g *Gatherers) deliver(ctx context.Context, epic, step string, given gathererGiven) bool {
 	open, err := g.cfg.Store.OpenBriefs(ctx, epic)
 	if err != nil {
 		g.logFailure(ctx, err, "read briefs of gatherer", "epic", epic, "step", step)
@@ -528,7 +551,7 @@ func (g *Gatherers) deliver(ctx context.Context, epic, step string, delivered ma
 		return false
 	}
 	for _, run := range open {
-		if delivered[run.ID] {
+		if given.briefs[run.ID] {
 			continue
 		}
 		if run.State == store.RunWaiting {
@@ -546,7 +569,7 @@ func (g *Gatherers) deliver(ctx context.Context, epic, step string, delivered ma
 			continue
 		}
 		var text string
-		text, err = g.briefText(ctx, row, run)
+		text, err = g.briefText(ctx, row, run, given.commits)
 		if err != nil {
 			g.logFailure(ctx, err, "read brief for gatherer", "run", run.ID, "step", step)
 			continue
@@ -554,7 +577,8 @@ func (g *Gatherers) deliver(ctx context.Context, epic, step string, delivered ma
 		err = g.cfg.Deliver(ctx, DeliverRequest{ID: step, Text: text, PromptID: gathererEventPrefix + run.ID})
 		switch {
 		case err == nil:
-			delivered[run.ID] = true
+			given.briefs[run.ID] = true
+			given.commits[run.Revision] = true
 		case errors.Is(err, ErrSessionBusy), errors.Is(err, ErrStepGating):
 			busy = true
 		case errors.Is(err, ErrStepNotRunning), errors.Is(err, store.ErrNoStep):
@@ -636,6 +660,58 @@ func GathererJudgeBar(st GathererBarStore) func(ctx context.Context, step, task 
 	}
 }
 
+// GathererNotesStore is the store a gatherer's judge notes read: the running captures, with the hosts and briefs they
+// name (see captureHosts and briefAnswers). *store.Store satisfies it.
+type GathererNotesStore interface {
+	captureLineStore
+	RunningCaptures(ctx context.Context) ([]store.Capture, error)
+}
+
+// GathererJudgeNotes returns the StepsConfig.JudgeNotes of the gatherers, which reads st. A step labeled with the
+// gatherer's task is told, at each judged return, the state of each running capture that answers a brief it holds (see
+// gathererNoteLines). Any other step gets none. The states are read from every running capture, so a capture queued
+// behind another for its worktree is told which one it waits behind.
+func GathererJudgeNotes(st GathererNotesStore) func(ctx context.Context, step, task string) ([]string, error) {
+	return func(ctx context.Context, step, task string) ([]string, error) {
+		if task != gathererTask {
+			return nil, nil
+		}
+		captures, err := st.RunningCaptures(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("running captures of gatherer %s: %w", step, err)
+		}
+		hosts, err := captureHosts(ctx, st, captures)
+		if err != nil {
+			return nil, fmt.Errorf("hosts of running captures of gatherer %s: %w", step, err)
+		}
+		return gathererNoteLines(ctx, st, step, captures, captureStates(captures, hosts))
+	}
+}
+
+// gathererNoteLines returns one line for each brief step holds that one of captures answers, in the order of captures
+// and of the briefs each names. The line gives the brief with its item, phase and commit, then the capture that answers
+// it and that capture's state, which is states[i] for captures[i] (see captureStates). A running capture answers a
+// brief alone, since a brief joins no capture while another answers it, so each brief has one line.
+func gathererNoteLines(
+	ctx context.Context, st captureLineStore, step string, captures []store.Capture, states []string,
+) ([]string, error) {
+	var lines []string
+	for i, capture := range captures {
+		for _, id := range capture.Briefs {
+			run, err := st.EvidenceRun(ctx, id)
+			if err != nil {
+				return nil, fmt.Errorf("brief %s of capture %s: %w", id, capture.ID, err)
+			}
+			if run.Gatherer != step {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("  %s: item %s, phase %s, commit %s; capture %s is %s",
+				run.ID, run.Item, run.Phase, run.Revision, capture.ID, states[i]))
+		}
+	}
+	return lines, nil
+}
+
 // gathererBarLines returns the lines of a gatherer's judge bar for runs, the briefs it holds that no capture in flight
 // answers: a line that says what each lacks and what serves it, then one line for each brief with its id, item, phase,
 // commit, capture argv and conclusion. None gives no lines.
@@ -644,7 +720,7 @@ func gathererBarLines(runs []store.EvidenceRun) []string {
 		return nil
 	}
 	lines := []string{
-		"These briefs you hold have no capture: none you started, attached or joined for them is running or " +
+		"These briefs you hold have no capture: none you started, attached or joined for them is queued, running or " +
 			"waiting to be settled, and you did not leave them. Start, attach or join a capture for each, or " +
 			"leave it with `orrery evidence leave` and a reason, then return again:",
 	}
@@ -664,14 +740,17 @@ func gathererEndText(row store.StepRow) string {
 	return row.End + ": " + row.Reason
 }
 
-// briefText returns the text a gatherer is told of run when it is delivered as an event: the block of run, as block gives it,
-// with the judged runs of the epic of row, then the runners the project names at the epic's base, with their states.
-func (g *Gatherers) briefText(ctx context.Context, row store.EpicRow, run store.EvidenceRun) (string, error) {
+// briefText returns the text a gatherer is told of run when it is delivered as an event: the lines briefLines gives for
+// run alone, with the judged runs of the epic of row and shown, the commits whose captures the gatherer was already
+// shown, then the runners the project names at the epic's base, with their states.
+func (g *Gatherers) briefText(
+	ctx context.Context, row store.EpicRow, run store.EvidenceRun, shown map[string]bool,
+) (string, error) {
 	judged, err := g.judgedRuns(ctx, row.ID)
 	if err != nil {
 		return "", err
 	}
-	block, err := g.block(ctx, row, run, judged)
+	lines, err := g.briefLines(ctx, row, []store.EvidenceRun{run}, judged, shown)
 	if err != nil {
 		return "", err
 	}
@@ -683,7 +762,7 @@ func (g *Gatherers) briefText(ctx context.Context, row store.EpicRow, run store.
 	if err != nil {
 		return "", err
 	}
-	return block + "\n\n" + strings.Join(runnerLines(runners, states), "\n"), nil
+	return strings.Join(lines, "\n") + "\n\n" + strings.Join(runnerLines(runners, states), "\n"), nil
 }
 
 // runnersAt returns the runners the project of row names at its base, read on the host a record whose Host is field runs on
@@ -707,28 +786,118 @@ func (g *Gatherers) runnersAt(
 	return runners, g.runnerStates(ctx, epicHost, row, runners), nil
 }
 
-// block returns the block a gatherer is told of run, as briefBlock gives it: the brief, every capture at its commit in the
-// repository of row from every epic, the runs of judged that earlierJudged gives for it, and the history of the brief.
-func (g *Gatherers) block(
-	ctx context.Context, row store.EpicRow, run store.EvidenceRun, judged []store.EvidenceRun,
-) (string, error) {
-	captures, err := g.cfg.Store.CapturesAt(ctx, row.Repository, run.Revision)
-	if err != nil {
-		return "", fmt.Errorf("captures at %s: %w", run.Revision, err)
+// briefLines returns the lines that tell a gatherer of runs, its briefs in the repository of row. For each commit
+// runs are at, in the order of the first brief at it, come the line `Commit <sha>:`, the captures at it
+// (commitCaptureLines), listed once however many briefs are at it, or, when shown holds the commit, the command that
+// lists them, then the block of each brief at it (briefBlock), indented under it, and an empty line. Then come the earlier judged runs of
+// each item of runs, among judged, once per item however many briefs are of it (judgedRunLines).
+func (g *Gatherers) briefLines(
+	ctx context.Context, row store.EpicRow, runs, judged []store.EvidenceRun, shown map[string]bool,
+) ([]string, error) {
+	var commits, items []string
+	byCommit := map[string][]store.EvidenceRun{}
+	given := map[string]bool{}
+	for _, run := range runs {
+		if _, ok := byCommit[run.Revision]; !ok {
+			commits = append(commits, run.Revision)
+		}
+		byCommit[run.Revision] = append(byCommit[run.Revision], run)
+		if !slices.Contains(items, run.Item) {
+			items = append(items, run.Item)
+		}
+		given[run.ID] = true
 	}
-	lines, err := renderCaptureLines(ctx, g.cfg.Store, captures)
-	if err != nil {
-		return "", err
+	var lines []string
+	for _, commit := range commits {
+		captures, err := g.commitCaptureLines(ctx, row, commit, shown[commit])
+		if err != nil {
+			return nil, err
+		}
+		lines = append(append(lines, "Commit "+commit+":"), captures...)
+		for _, run := range byCommit[commit] {
+			history, historyErr := g.cfg.Store.BriefHistory(ctx, run.ID)
+			if historyErr != nil {
+				return nil, fmt.Errorf("history of brief %s: %w", run.ID, historyErr)
+			}
+			lines = append(lines, indentLines(briefBlock(run, history))...)
+		}
+		lines = append(lines, "")
 	}
-	earlier, err := g.earlierJudged(ctx, judged, run)
+	earlier, err := g.judgedRunLines(ctx, items, judged, given)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	history, err := g.cfg.Store.BriefHistory(ctx, run.ID)
+	return append(lines, earlier...), nil
+}
+
+// commitCaptureLines returns the lines that tell a gatherer of the captures at commit in the repository of row, from
+// every epic. When shown, the gatherer was already shown them, and the line names the command that lists them as they
+// are now. Otherwise a heading line comes first, then each line renderCaptureLines gives, oldest first, or a line that
+// there is none.
+func (g *Gatherers) commitCaptureLines(
+	ctx context.Context, row store.EpicRow, commit string, shown bool,
+) ([]string, error) {
+	if shown {
+		return []string{"  captures at " + commit + ": listed earlier in this conversation; " +
+			"`orrery evidence captures --commit " + commit + "` lists them as they are now"}, nil
+	}
+	captures, err := g.cfg.Store.CapturesAt(ctx, row.Repository, commit)
 	if err != nil {
-		return "", fmt.Errorf("history of brief %s: %w", run.ID, err)
+		return nil, fmt.Errorf("captures at %s: %w", commit, err)
 	}
-	return strings.Join(briefBlock(run, lines, earlier, history), "\n"), nil
+	rendered, err := renderCaptureLines(ctx, g.cfg.Store, captures)
+	if err != nil {
+		return nil, err
+	}
+	lines := []string{"  captures at " + commit + ", oldest first:"}
+	if len(rendered) == 0 {
+		lines = append(lines, "    none")
+	}
+	for _, capture := range rendered {
+		lines = append(lines, "    "+capture)
+	}
+	return lines, nil
+}
+
+// indentLines returns lines each indented two spaces further, the later lines of a line that holds several included.
+func indentLines(lines []string) []string {
+	indented := make([]string, len(lines))
+	for i, line := range lines {
+		indented[i] = "  " + strings.ReplaceAll(line, "\n", "\n  ")
+	}
+	return indented
+}
+
+// judgedRunLines returns the lines that tell a gatherer of the earlier judged runs of each of items: a heading line,
+// then each item, then each of its runs among judged that given does not hold, oldest first (earlierJudged), with its
+// id, revision, phase, the argv its capture ran (its brief's capture argv when it names no capture), exit, verdict and
+// judge reason, or a line that there is none. A judge reason's later lines are indented under its run's line.
+func (g *Gatherers) judgedRunLines(
+	ctx context.Context, items []string, judged []store.EvidenceRun, given map[string]bool,
+) ([]string, error) {
+	lines := []string{"Earlier judged runs of each item, oldest first:"}
+	for _, item := range items {
+		earlier, err := g.earlierJudged(ctx, judged, item, given)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, "  "+item+":")
+		if len(earlier) == 0 {
+			lines = append(lines, "    none")
+		}
+		for _, prior := range earlier {
+			argv := "argv " + argvText(prior.argv)
+			if !prior.captured {
+				argv = "no capture, brief argv " + argvText(prior.argv)
+			}
+			lines = append(lines, fmt.Sprintf(
+				"    %s at %s, phase %s: %s, exit %d, verdict %s: %s",
+				prior.run.ID, prior.run.Revision, prior.run.Phase, argv, prior.run.Exit, prior.run.Verdict,
+				strings.ReplaceAll(prior.run.JudgeReason, "\n", "\n      "),
+			))
+		}
+	}
+	return lines, nil
 }
 
 // judgedRun is an earlier judged run of a brief's item, as the brief's block lists it: the run, and the argv its
@@ -749,14 +918,14 @@ func (g *Gatherers) judgedRuns(ctx context.Context, epic string) ([]store.Eviden
 	return slices.DeleteFunc(runs, func(run store.EvidenceRun) bool { return run.Verdict == "" }), nil
 }
 
-// earlierJudged returns the runs of judged that are of run's item, in any phase, other than run itself: every one of
-// them, oldest first, each with the argv of the capture it names, which it reads from the store.
+// earlierJudged returns the runs of judged that are of item, in any phase, other than the briefs given holds: every one
+// of them, oldest first, each with the argv of the capture it names, which it reads from the store.
 func (g *Gatherers) earlierJudged(
-	ctx context.Context, judged []store.EvidenceRun, run store.EvidenceRun,
+	ctx context.Context, judged []store.EvidenceRun, item string, given map[string]bool,
 ) ([]judgedRun, error) {
 	var same []store.EvidenceRun
 	for _, prior := range judged {
-		if prior.Item == run.Item && prior.ID != run.ID {
+		if prior.Item == item && !given[prior.ID] {
 			same = append(same, prior)
 		}
 	}
@@ -775,9 +944,9 @@ func (g *Gatherers) earlierJudged(
 	return earlier, nil
 }
 
-// prompt returns the prompt of the gatherer of the epic row describes, which holds the block of each brief of open, as
-// block gives it, the warden's asks, and the runners the project names at the epic's base, with their states (see
-// runnersAt).
+// prompt returns the prompt of the gatherer of the epic row describes, which holds the briefs of open, grouped by
+// commit as briefLines gives them, the warden's asks, and the runners the project names at the epic's base, with their
+// states (see runnersAt).
 func (g *Gatherers) prompt(
 	ctx context.Context, row store.EpicRow, open []store.EvidenceRun, asks []gathererAsk,
 ) (string, error) {
@@ -789,30 +958,21 @@ func (g *Gatherers) prompt(
 	if err != nil {
 		return "", err
 	}
-	blocks := make([]string, 0, len(open))
-	for _, run := range open {
-		var text string
-		text, err = g.block(ctx, row, run, judged)
-		if err != nil {
-			return "", err
-		}
-		blocks = append(blocks, text)
+	briefs, err := g.briefLines(ctx, row, open, judged, nil)
+	if err != nil {
+		return "", err
 	}
 	texts := make([]string, 0, len(asks))
 	for _, ask := range asks {
 		texts = append(texts, ask.text)
 	}
-	return gathererPrompt(row.ID, runners, states, blocks, texts...), nil
+	return gathererPrompt(row.ID, runners, states, briefs, texts...), nil
 }
 
 // briefBlock returns the lines that tell a gatherer of run: its run id, item, phase, commit, capture argv, limit,
-// artifacts and conclusion, then the history of the brief (see briefHistoryLines), then each line of captures, which
-// renderCaptureLines gives for every capture at its commit from every epic, oldest first, or a line that there is none,
-// then each run of earlier, with its id, revision, phase, the argv its capture ran (its brief's capture argv when it names
-// no capture), exit, verdict and judge reason, or a line that there is none. A judge reason's later lines are indented
-// under its run's line.
-func briefBlock(run store.EvidenceRun, captures []string, earlier []judgedRun, history store.BriefHistory) []string {
-	lines := []string{
+// artifacts and conclusion, then the history of the brief (see briefHistoryLines).
+func briefBlock(run store.EvidenceRun, history store.BriefHistory) []string {
+	return slices.Concat([]string{
 		"Brief " + run.ID + ":",
 		"  item: " + run.Item,
 		"  phase: " + run.Phase,
@@ -821,31 +981,7 @@ func briefBlock(run store.EvidenceRun, captures []string, earlier []judgedRun, h
 		fmt.Sprintf("  limit: %d seconds", run.Spec.Limit),
 		"  artifacts: " + listOrNone(run.Spec.Artifacts),
 		"  conclusion: " + run.Spec.Conclusion,
-	}
-	lines = append(lines, briefHistoryLines(history)...)
-	lines = append(lines, "  captures at "+run.Revision+", oldest first:")
-	if len(captures) == 0 {
-		lines = append(lines, "    none")
-	}
-	for _, capture := range captures {
-		lines = append(lines, "    "+capture)
-	}
-	lines = append(lines, "  earlier judged runs of "+run.Item+", oldest first:")
-	if len(earlier) == 0 {
-		lines = append(lines, "    none")
-	}
-	for _, prior := range earlier {
-		argv := "argv " + argvText(prior.argv)
-		if !prior.captured {
-			argv = "no capture, brief argv " + argvText(prior.argv)
-		}
-		lines = append(lines, fmt.Sprintf(
-			"    %s at %s, phase %s: %s, exit %d, verdict %s: %s",
-			prior.run.ID, prior.run.Revision, prior.run.Phase, argv, prior.run.Exit, prior.run.Verdict,
-			strings.ReplaceAll(prior.run.JudgeReason, "\n", "\n      "),
-		))
-	}
-	return lines
+	}, briefHistoryLines(history))
 }
 
 // briefHistoryLines returns the lines that tell of a brief's history: the earlier gatherers that held it, each with how
@@ -880,25 +1016,25 @@ func briefHistoryLines(history store.BriefHistory) []string {
 // tools, and says that a capture reaches its briefs when it ends, so the gatherer does not wait for it. It states the
 // rules it gathers by: what a command costs, how captures are shared, that a command an earlier judged run showed to run
 // no test, or not the tests its conclusion names, is changed rather than run again, and that a brief no command can show
-// is left with `orrery evidence leave` and a reason that names its item's evidence as needing amending. blocks are the
-// briefs, each as briefBlock gives it. asks are the warden's messages, each as askText gives it, which the prompt
+// is left with `orrery evidence leave` and a reason that names its item's evidence as needing amending. briefs are the
+// lines of the briefs, grouped by commit, as briefLines gives them. asks are the warden's messages, each as askText gives it, which the prompt
 // holds after the briefs; with none, the prompt holds no such section. states holds the state of each runner that
 // names a state argv, by runner name.
 func gathererPrompt(
-	epic string, runners []ProjectRunner, states map[string]string, blocks []string, asks ...string,
+	epic string, runners []ProjectRunner, states map[string]string, briefs []string, asks ...string,
 ) string {
-	lines := make([]string, 0, 3+2*len(blocks)+2*len(asks)+len(runners)+13)
+	lines := make([]string, 0, 4+len(briefs)+2*len(asks)+len(runners)+13)
 	lines = append(lines,
 		"You are the evidence gatherer of epic "+epic+". Each brief below asks for evidence that one conclusion holds "+
 			"at one commit, in one phase. Evidence reaches a brief only as a capture: a command orrery runs at a commit, "+
 			"which you start with `orrery evidence capture` and attach with `orrery evidence attach`, both run from your "+
 			"shell. This step is read-only: change no file.",
 		"",
-		"Briefs:",
+		"Briefs, by commit. Under each commit come the captures at it, from every epic, each listed once, then the "+
+			"briefs at it; the earlier judged runs of each item follow the briefs, once per item:",
+		"",
 	)
-	for _, block := range blocks {
-		lines = append(lines, block, "")
-	}
+	lines = append(append(lines, briefs...), "")
 	if len(asks) > 0 {
 		lines = append(
 			lines,
@@ -933,7 +1069,8 @@ func gathererPrompt(
 		"  Briefs at one commit whose tests can run in one command may share one capture, such as `-run 'A|B'` over "+
 			"their packages, since each brief is judged on its own tests. Such a capture must keep every brief's "+
 			"results within the limit below.",
-		"  Before starting a capture, look at the captures at the commit (the brief block lists every one with its state) "+
+		"  Before starting a capture, look at the captures at the commit (the briefs list every one under its commit, "+
+			"with its state when this text was built, and `orrery evidence captures --commit SHA` lists them now) "+
 			"and attach to one that shows the brief, queued or running, rather than start the same build again.",
 		"  Captures at one commit take turns in one worktree.",
 		"  A capture keeps only the newest 1 MiB of its stdout and of its stderr, so a shared command must keep every "+

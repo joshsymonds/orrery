@@ -104,6 +104,8 @@ type Keeper struct {
 	watches map[string]*reachWatch
 	// readyHook is the hook OnReady sets, nil when none is set.
 	readyHook atomic.Pointer[func(host string)]
+	// queuedHook is the hook OnQueued sets, nil when none is set.
+	queuedHook atomic.Pointer[func(host string, id int64)]
 }
 
 // OnReady sets fn as the hook that the Keeper calls with a host when the host becomes ready to take work: each time a Take
@@ -122,6 +124,26 @@ func (k *Keeper) OnReady(fn func(host string)) {
 func (k *Keeper) callReady(host string) {
 	if fn := k.readyHook.Load(); fn != nil {
 		(*fn)(host)
+	}
+}
+
+// OnQueued sets fn as the hook that the Keeper calls with the host and the store id of each item it queues in a host's inbox:
+// once for each item, after the store write that queues the item has returned without error. Some queue paths hold the
+// Keeper's lock across their store write, so fn must return at once and must not call the Keeper. A nil fn clears the hook.
+// It is safe to call while the Keeper runs.
+func (k *Keeper) OnQueued(fn func(host string, id int64)) {
+	if fn == nil {
+		k.queuedHook.Store(nil)
+		return
+	}
+	k.queuedHook.Store(&fn)
+}
+
+// callQueued calls the hook OnQueued sets, if any, with host and the id of the item it queued. The caller may hold the
+// Keeper's lock, which the hook does not take.
+func (k *Keeper) callQueued(host string, id int64) {
+	if fn := k.queuedHook.Load(); fn != nil {
+		(*fn)(host, id)
 	}
 }
 

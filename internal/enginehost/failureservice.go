@@ -19,7 +19,7 @@ const failureUnavailableMessage = "failure ledger unavailable"
 
 // FailureStore is the set of failure ledger operations the Failures service answers with. *store.Store satisfies it.
 type FailureStore interface {
-	FailureItems(ctx context.Context, repository string) ([]store.FailureItem, error)
+	FailureItems(ctx context.Context, filter store.FailureFilter) ([]store.FailureItem, error)
 	FailureItemOccurrences(ctx context.Context, id int64) (store.FailureItem, []store.FailureOccurrence, error)
 	SetFailure(ctx context.Context, id int64, change store.FailureStateChange, at time.Time) error
 	CallerSession(ctx context.Context, caller store.EpicCaller) (string, bool, error)
@@ -41,8 +41,9 @@ func (s *failureService) ready() error {
 	return nil
 }
 
-// ListFailures returns the items of the repository the request names, or of every repository when it names none, most
-// recently changed first.
+// ListFailures returns the items of the repository the request names, or of every repository when it names none, only
+// the open ones when the request sets open, and only those whose package, test, file, sign, kind or description holds
+// the request's search, compared without case, when it gives one, most recently changed first (store.FailureFilter).
 func (s *failureService) ListFailures(
 	ctx context.Context,
 	req *connect.Request[v1.ListFailuresRequest],
@@ -50,7 +51,9 @@ func (s *failureService) ListFailures(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	items, err := s.ledger.FailureItems(ctx, req.Msg.GetRepository())
+	items, err := s.ledger.FailureItems(ctx, store.FailureFilter{
+		Repository: req.Msg.GetRepository(), Open: req.Msg.GetOpen(), Search: req.Msg.GetSearch(),
+	})
 	if err != nil {
 		return nil, epicStoreError(err)
 	}

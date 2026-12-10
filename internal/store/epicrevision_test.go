@@ -146,7 +146,7 @@ func TestEpicRevisionCountsTheEpicsWritesAndNotItsSteps(t *testing.T) {
 	}
 }
 
-// changes records each call of the hook OnEpicsChanged sets.
+// changes records each call of a listener ListenEpicsChanged adds.
 type changes struct {
 	mu    sync.Mutex
 	calls [][]string
@@ -189,7 +189,7 @@ func TestOnEpicsChangedFiresOncePerCommitWithTheMovedEpics(t *testing.T) {
 	s := openSyncStore(t)
 	createRevisionEpics(t, s, "repo/a", "repo/b", "repo/c")
 	seen := &changes{}
-	s.OnEpicsChanged(seen.record)
+	s.ListenEpicsChanged(seen.record)
 
 	if err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		for _, reason := range []string{"one", "two", "three"} {

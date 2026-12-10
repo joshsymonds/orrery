@@ -126,6 +126,7 @@ func TestStepsStartNamedGateStoresTheResolvedGate(t *testing.T) {
 		GateLimit:  300 * time.Second,
 		ModelLimit: stepDefaultModelLimit,
 	}
+	want.PromptBytes = int64(len(start.Prompt))
 	if got := stepGateAdd(t, step); !reflect.DeepEqual(got, want) {
 		t.Fatalf("StepAdd = %#v, want %#v", got, want)
 	}
@@ -176,6 +177,7 @@ func TestStepsStartNamedGateFromTheProjectFile(t *testing.T) {
 		GateLimit:  120 * time.Second,
 		ModelLimit: stepDefaultModelLimit,
 	}
+	want.PromptBytes = int64(len(start.Prompt))
 	if got := stepGateAdd(t, f.sessions.first(t)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("StepAdd = %#v, want %#v", got, want)
 	}

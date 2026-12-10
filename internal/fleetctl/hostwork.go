@@ -93,9 +93,11 @@ func (k *Keeper) StoreFollowWork(ctx context.Context, host, follow string, work 
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if _, err = k.cfg.Store.QueueFollowWork(ctx, host, kind, follow, body, k.cfg.Now()); err != nil {
+	id, err := k.cfg.Store.QueueFollowWork(ctx, host, kind, follow, body, k.cfg.Now())
+	if err != nil {
 		return fmt.Errorf("queue %s of follow %s for %s: %w", kindName(kind), follow, host, err)
 	}
+	k.callQueued(host, id)
 	k.signalTakeLocked(host)
 	return nil
 }
@@ -206,6 +208,7 @@ func (k *Keeper) queueFollowWork(
 	if err != nil {
 		return 0, nil, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
+	k.callQueued(host, id)
 	waiting := newWaiter(host)
 	k.waiters[id] = waiting
 	k.signalTakeLocked(host)
@@ -229,6 +232,7 @@ func (k *Keeper) queueHost(
 	if err != nil {
 		return 0, nil, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
+	k.callQueued(host, id)
 	waiting := newWaiter(host)
 	k.waiters[id] = waiting
 	k.signalTakeLocked(host)
@@ -317,10 +321,12 @@ func (k *Keeper) queueCancelLocked(ctx context.Context, host string, id int64) {
 		k.cfg.Logger.ErrorContext(ctx, "fleetctl: marshal a cancel", "host", host, "id", id, "error", err)
 		return
 	}
-	if _, err = k.cfg.Store.QueueWork(ctx, host, kindCancel, store.WorkOwner{}, body, k.cfg.Now()); err != nil {
+	cancelID, err := k.cfg.Store.QueueWork(ctx, host, kindCancel, store.WorkOwner{}, body, k.cfg.Now())
+	if err != nil {
 		k.cfg.Logger.ErrorContext(ctx, "fleetctl: queue a cancel", "host", host, "id", id, "error", err)
 		return
 	}
+	k.callQueued(host, cancelID)
 	k.signalTakeLocked(host)
 }
 

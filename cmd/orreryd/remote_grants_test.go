@@ -239,7 +239,7 @@ func newRemoteGrantRig(t *testing.T) remoteGrantRig {
 	}}
 	agent.start(t)
 	t.Cleanup(func() { agent.stop(t) })
-	awaitTakeOpen(t, keeper, remoteGrantAgent, nil)
+	awaitTakeOpen(t, keeper, remoteGrantAgent, nil, nil)
 	return remoteGrantRig{
 		sh: sh, root: root, stateB: stateB, host: remote.Exec(), remote: remote, clock: clock, asks: &atomic.Int64{},
 	}
