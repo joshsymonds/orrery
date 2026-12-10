@@ -19,8 +19,9 @@ const runningStatus = "running"
 // row's status and report, and the questions its design_questions rows record, oldest first, each with its answer once
 // it has one. A steelman step carries its pass's verdict, whether the pass counts, and its typed return. It also
 // returns the design's ledger, read as readLedger reads it, whether the ledger is frozen, and whether the discovery and
-// closure passes counted. It also returns the design's log, oldest first, and its
-// approaches, oldest first, with its choice of an approach, which is unset until one is stored. It also returns the
+// closure passes counted. It also returns, for each contract and draft of the design, the counted passes whose reads
+// name it. It also returns the design's log, oldest first, and its approaches, oldest first, with its choice of an
+// approach, which is unset until one is stored. It also returns the
 // design's delegations, oldest first, each with the decisions the conversation made under it. A design no step names
 // has no steps, one no question names has no questions, one no line names has no log, and one no delegation names
 // has none. A research or reproduce step carries the contract rows it became, as becameByStep gives them.
@@ -63,6 +64,14 @@ func (s *Service) GetStage(
 		items = append(items, stageLedgerItemOf(item))
 	}
 	discoveryCounted, closureCounted := countedPasses(steps)
+	record, err := s.cfg.Store.Design(ctx, design)
+	if err != nil {
+		return nil, internalError(err)
+	}
+	contractPasses, err := s.contractPassesList(ctx, rows, designMembers(record))
+	if err != nil {
+		return nil, internalError(err)
+	}
 	lines, err := s.cfg.Store.DesignLog(ctx, design)
 	if err != nil {
 		return nil, internalError(err)
@@ -87,9 +96,28 @@ func (s *Service) GetStage(
 		Stage: &v1.DesignStage{
 			Design: design, Steps: steps, Questions: asked, Ledger: items, Frozen: frozen,
 			DiscoveryCounted: discoveryCounted, ClosureCounted: closureCounted,
-			Log: logged, Approaches: approaches, Choice: choice, Delegations: delegated,
+			ContractPasses: contractPasses,
+			Log:            logged, Approaches: approaches, Choice: choice, Delegations: delegated,
 		},
 	}), nil
+}
+
+// contractPassesList returns one StageContractPasses for each of members, in the order given: the ids of the counted
+// discovery and closure steps of steps whose reads name the member, as contractPassesOf finds them.
+func (s *Service) contractPassesList(
+	ctx context.Context, steps []store.DesignStep, members []string,
+) ([]*v1.StageContractPasses, error) {
+	passes := make([]*v1.StageContractPasses, 0, len(members))
+	for _, member := range members {
+		found, err := contractPassesOf(ctx, s.cfg.Store, steps, member)
+		if err != nil {
+			return nil, err
+		}
+		passes = append(passes, &v1.StageContractPasses{
+			Contract: member, Discoveries: found.discovery, Closures: found.closure,
+		})
+	}
+	return passes, nil
 }
 
 // countedPasses reports whether a counted discovery step and whether a counted closure step are among steps.
