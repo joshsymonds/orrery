@@ -47,16 +47,19 @@ func TestWithdrawOwedNotLiveWithTheProcessDead(t *testing.T) {
 	launched := stdinLines(t, dir)[before:]
 
 	t.Run("with the process dead, Withdraw returns the owed message's text", func(t *testing.T) {
+		t.Parallel()
 		if want := []string{"withdrawn words"}; !slices.Equal(texts, want) {
 			t.Fatalf("Withdraw texts = %q, want %q", texts, want)
 		}
 	})
 	t.Run("the store reads the owed message canceled", func(t *testing.T) {
+		t.Parallel()
 		if state != store.PromptCancelled {
 			t.Fatalf("state of the owed message after Withdraw = %q, want %q", state, store.PromptCancelled)
 		}
 	})
 	t.Run("the next launch does not write the owed message", func(t *testing.T) {
+		t.Parallel()
 		for _, line := range launched {
 			if strings.Contains(line, "withdrawn words") {
 				t.Fatalf("the next launch read the withdrawn message: %q", line)
