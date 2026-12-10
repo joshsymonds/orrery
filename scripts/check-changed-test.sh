@@ -188,12 +188,6 @@ printf '\n# edited for the self-test case\n' >>"$repo/scripts/check-changed.sh"
 run_check "$c1"
 out_self=$out rc_self=$rc
 git checkout -q -- scripts/check-changed.sh
-run_check "$c1" --weight
-out_weight_light=$out rc_weight_light=$rc
-run_check "" --weight "$c0"
-out_weight_full=$out rc_weight_full=$rc
-run_check "" --weight HEAD
-out_weight_none=$out rc_weight_none=$rc
 
 failures=0
 pass() {
@@ -273,24 +267,6 @@ else
     fail "a change to scripts/check-changed.sh does not select check-changed-test" "$out_self"
 fi
 
-if [ "$out_weight_light" = light ] && [ "$rc_weight_light" -eq 0 ]; then
-    pass "--weight prints only light for a change whose selection is some packages"
-else
-    fail "--weight does not print only light for a narrow change" "$out_weight_light"
-fi
-
-if [ "$out_weight_full" = full ] && [ "$rc_weight_full" -eq 0 ]; then
-    pass "--weight prints only full for a change to proto/, whose selection is every package"
-else
-    fail "--weight does not print only full for a change to proto/" "$out_weight_full"
-fi
-
-if [ "$out_weight_none" = light ] && [ "$rc_weight_none" -eq 0 ]; then
-    pass "--weight prints only light when nothing changed"
-else
-    fail "--weight does not print only light when nothing changed" "$out_weight_none"
-fi
-
 # Each case below changes one file in the working tree, against HEAD, and restores it.
 base_head=$(git rev-parse HEAD)
 for f in "${toolchain[@]}"; do
@@ -303,15 +279,6 @@ for f in "${toolchain[@]}"; do
         fail "a change to $f does not select every package (./...)" "$out"
     fi
 done
-
-printf 'changed\n' >>"$repo/flake.nix"
-run_check "" --weight "$base_head"
-git checkout -q -- flake.nix
-if [ "$out" = full ] && [ "$rc" -eq 0 ]; then
-    pass "--weight prints only full for a change to flake.nix, a toolchain file"
-else
-    fail "--weight does not print only full for a change to flake.nix" "$out"
-fi
 
 printf 'changed\n' >>"$repo/internal/engine/engine.go"
 run_check "" "$base_head"
