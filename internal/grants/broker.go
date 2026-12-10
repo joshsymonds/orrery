@@ -1356,16 +1356,18 @@ func (b *Broker) useLocked(def pools.Pool) {
 // settleLocked runs after every change to the broker: it removes the ended grants the store still holds, starts the
 // statuses that waiting requests need, then grants the requests Plan grants, prepares the members Plan reserves, sets
 // the status deadlines the waiting requests need, and forgets the pools nothing uses. Plan judges the requests on the
-// host samples and the settling runs. It arms a retry when a grant is left ending, then wakes the warden for the facts
-// that hold (see wardenLocked), judges the granted runs at their exceptional points (see judgeExceptionalLocked), and
-// then samples the hosts (see sampleLocked). It does nothing once the broker is closed.
+// host samples, the settling runs and the granted runs. It arms a retry when a grant is left ending, then wakes the
+// warden for the facts that hold (see wardenLocked), judges the granted runs at their exceptional points (see
+// judgeExceptionalLocked), and then samples the hosts (see sampleLocked). It does nothing once the broker is closed.
 func (b *Broker) settleLocked(ctx context.Context) {
 	if b.closed {
 		return
 	}
 	b.endPendingLocked(ctx)
 	b.startStatusesLocked(ctx)
-	decision := Plan(b.poolViewsLocked(), b.waitingViewsLocked(), b.hostViewsLocked(), b.settlingLocked())
+	decision := Plan(
+		b.poolViewsLocked(), b.waitingViewsLocked(), b.hostViewsLocked(), b.settlingLocked(), b.runningLocked(), nil,
+	)
 	b.recordReasonsLocked(decision.Waits)
 	for _, assignment := range decision.Grants {
 		b.grantLocked(ctx, assignment)
@@ -1670,6 +1672,25 @@ func (b *Broker) settlingLocked() []Settling {
 		})
 	}
 	return settling
+}
+
+// runningLocked returns the granted runs with a Kind for admission, as Plan reads them, in grant id order. Each counts
+// on the machine its expectation names, else on the host its request names, from its grant on: a run that later reports
+// another machine still counts where it was granted.
+func (b *Broker) runningLocked() []Running {
+	var running []Running
+	for _, id := range slices.Sorted(maps.Keys(b.attached)) {
+		run := b.attached[id]
+		if b.admitKind(run.req) == "" {
+			continue
+		}
+		machine := run.expected.Machine
+		if machine == "" {
+			machine = b.hostOr(run.req.Host)
+		}
+		running = append(running, Running{Grant: id, Machine: machine, Expected: run.expected})
+	}
+	return running
 }
 
 // runsElsewhere reports whether machine, the machine a run reported as name/cpus (see gate-remote.sh's run info), names
