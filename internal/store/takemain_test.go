@@ -40,7 +40,8 @@ func takingMain(t *testing.T, s *Store) bool {
 func startTakeMainRun(t *testing.T, s *Store) MainTake {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.TakeMain(ctx, claimEpic, "main holds the new gate script", Maker{By: MakerOwner}, claimedAt()); err != nil {
+	err := s.TakeMain(ctx, claimEpic, "main holds the new gate script", Maker{By: MakerOwner}, claimedAt())
+	if err != nil {
 		t.Fatalf("TakeMain: %v", err)
 	}
 	takes := mainTakesOf(t, s)

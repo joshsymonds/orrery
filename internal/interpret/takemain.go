@@ -22,9 +22,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
 
-// takeMainRole is the role text of the resolver of a take main run: the writing step that finishes the merge of origin's
-// default branch into an epic's stored base when git's own merge conflicts or the epic's new migrations collide with
-// origin's, and commits it, or returns clash when the two sides cannot both hold.
+// takeMainRole is the role text of the resolver of a take main run: the writing step that finishes the merge of
+// origin's default branch into an epic's stored base when git's own merge conflicts or the epic's new migrations
+// collide with origin's, and commits it, or returns clash when the two sides cannot both hold.
 //
 //go:embed take_main.md
 var takeMainRole string
@@ -65,7 +65,7 @@ const TakeMainSchema = `{
     },
     "explanation": {
       "type": "string",
-      "description": "When verdict is clash, why both sides cannot hold, path by path; otherwise the account of the merge."
+      "description": "For clash, why both sides cannot hold, path by path; otherwise the account of the merge."
     },
     "other_changes": {
       "type": "array",
@@ -255,7 +255,7 @@ func (r *Runner) mergeMain(
 		}
 		return "origin's default branch was not read: " + err.Error(), nil
 	}
-	result.Branch, result.Origin = branch, origin
+	result.Branch, result.Origin = strings.TrimPrefix(branch, "refs/heads/"), origin
 	merge, clean, err := compose.Join(ctx, host, epic.Repository, origin, epic.StoredBase, takeMainRef(epic, ""))
 	if err != nil {
 		return "", fmt.Errorf("%w", err)
@@ -359,8 +359,8 @@ func takeMainMessage(base, origin string) string {
 	return fmt.Sprintf("Merge origin's commit %s into stored base %s", origin, base)
 }
 
-// resolverMerge returns the merge the resolver of a take main run whose prepare recorded result finishes in repo: origin's
-// commit merged into the stored base, in the worktree under dir, with its conflicts and its migration check.
+// resolverMerge returns the merge the resolver of a take main run whose prepare recorded result finishes in repo:
+// origin's commit merged into the stored base, in the worktree under dir, with its conflicts and its migration check.
 func resolverMerge(repo, dir string, result kinds.TakeMainResult) integratorMerge {
 	return integratorMerge{
 		repo: repo, worktree: filepath.Join(dir, taskWorktree), tip: result.Base, origin: result.Origin,
@@ -369,8 +369,8 @@ func resolverMerge(repo, dir string, result kinds.TakeMainResult) integratorMerg
 	}
 }
 
-// resolveTakeMain carries out one ActResolve action of a take main run, as the first of its items says: the start of its
-// resolver step, or the record of what the step returned once it has ended.
+// resolveTakeMain carries out one ActResolve action of a take main run, as the first of its items says: the start of
+// its resolver step, or the record of what the step returned once it has ended.
 func (r *Runner) resolveTakeMain(ctx context.Context, epic store.EpicRow, act Action) error {
 	result, err := kinds.ParseTakeMainResult(act.Run.Result)
 	if err != nil {
@@ -510,7 +510,7 @@ func takeMainPrompt(
 		"Merge base: " + base,
 		"Commit message: " + takeMainMessage(merge.tip, merge.origin),
 	})
-	planner.WriteSection(&prompt, "Conflicted paths", sides.conflicted)
+	planner.WriteSection(&prompt, "Conflicted paths", epicSided(sides.conflicted))
 	planner.WriteSection(&prompt, migrationsSection, result.Collisions)
 	planner.WriteSection(&prompt, "Tasks", integratorTaskLines(epic.Tasks, runs))
 	planner.WriteSection(&prompt, "Epic commits", sides.candidateLog)
@@ -519,6 +519,20 @@ func takeMainPrompt(
 	planner.WriteSection(&prompt, "Origin changes", sides.originChanges)
 	planner.WriteSection(&prompt, "Changed on both sides", sides.both)
 	return prompt.String(), nil
+}
+
+// epicSided returns lines, the conflicted paths of a merge as conflictedLines renders them, with the side a release
+// calls the candidate named the epic: a take main merge has no candidate, and its first side is the epic's stored base.
+func epicSided(lines []string) []string {
+	const candidate, epic = "  candidate: ", "  epic: "
+	sided := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if rest, found := strings.CutPrefix(line, candidate); found {
+			line = epic + rest
+		}
+		sided = append(sided, line)
+	}
+	return sided
 }
 
 // recordResolver records what the resolver step of the take main run of act returned, once the step has ended, and
@@ -598,8 +612,8 @@ func (r *Runner) removeResolver(ctx context.Context, epic store.EpicRow, act Act
 }
 
 // advanceTakeMain moves the epic to the merge of a take main run whose checks passed. It reads the epic again first: an
-// epic whose phase now takes no merge, or whose stored base is no longer the commit the merge was made on, ends the
-// run failed with why, and so does a branch that may not move (advanceBlock). Otherwise the epic's branch moves from the
+// epic whose phase now takes no merge, or whose stored base is no longer the commit the merge was made on, ends the run
+// failed with why, and so does a branch that may not move (advanceBlock). Otherwise the epic's branch moves from the
 // stored base to the merge (compose.Advance), and the run ends passed with the stored base moved to the merge and the
 // base to the origin commit merged, in one write (store.EndTakeMain). A branch already at the merge is one a restart
 // left after it moved the branch, so the run ends passed without a move. An epic candidate, which a failed batch

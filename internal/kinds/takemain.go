@@ -79,11 +79,12 @@ func TakingMain(runs []store.NodeRun) bool {
 // (store.TakeMainRefusal), as an epic that went into release while its request waited does, and is prepared otherwise:
 // the prepare fetches origin's default branch and merges it into the stored base. A result with an error ends the run
 // failed with it, and one whose stored base already holds origin's commit ends it passed with nothing merged. A merge
-// that conflicts, or whose migrations collide, is the resolver step's (resolve). Once the run has a revision, the merge commit, it is checked as an
-// integrate run's candidate is: every Done gate runs there, each triaged when it fails, then each Requirement that is
-// green at the stored base is captured there, and the run ends failed on a gate that failed or a Requirement that
-// regressed or was not captured, and advances otherwise (settle). No verification step chooses among the gates: the
-// merge brings in changes no task of the epic describes, so every gate runs. A paused epic starts no work.
+// that conflicts, or whose migrations collide, is the resolver step's (resolve). Once the run has a revision, the merge
+// commit, it is checked as an integrate run's candidate is: every Done gate runs there, each triaged when it fails,
+// then each Requirement that is green at the stored base is captured there, and the run ends failed on a gate that
+// failed or a Requirement that regressed or was not captured, and advances otherwise (settle). No verification step
+// chooses among the gates: the merge brings in changes no task of the epic describes, so every gate runs. A paused epic
+// starts no work.
 func (TakeMain) Decide(node Node, rows Rows) Action {
 	run := node.Run
 	if run.Result == "" {
@@ -134,9 +135,8 @@ func pausable(act Action, rows Rows) Action {
 }
 
 // resolve decides the resolver step of a take main run whose merge git did not finish, or whose migrations collide with
-// origin's, and which has no commit yet. A step that is
-// stored is recorded once it has ended, and waited for while it runs. With no step, the step starts, unless the epic is
-// paused.
+// origin's, and which has no commit yet. A step that is stored is recorded once it has ended, and waited for while it
+// runs. With no step, the step starts, unless the epic is paused.
 func resolve(run store.NodeRun, rows Rows) Action {
 	id := TakeMainStepID(run)
 	row, started := firstMatch(rows.Steps, func(step store.StepRow) bool { return step.ID == id })
