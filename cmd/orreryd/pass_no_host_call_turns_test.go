@@ -149,6 +149,7 @@ func (rig *passTurnsRig) assertNoTurnCall(t *testing.T, turn string) {
 // on the pass. Each subtest gives its epic a turn from the pass, waits until the turn settles, and checks that orreryd
 // logged no guard line and the recorder saw no call on the pass.
 func TestPassNoHostCallPlannerAndParkTurns(t *testing.T) {
+	t.Parallel()
 	t.Run("planner_turn", func(t *testing.T) {
 		rig := startPassTurnsRig(t, true, false)
 		awaitPassWiring(t, func() bool { return rig.turnSettled(t) })

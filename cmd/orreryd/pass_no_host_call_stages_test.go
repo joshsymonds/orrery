@@ -31,6 +31,7 @@ const (
 // pass's host calls. Each waits on a signal that the stage has run, and checks that orreryd logged no guard line and
 // the recorder saw no call on the pass.
 func TestPassNoHostCallStages(t *testing.T) {
+	t.Parallel()
 	t.Run("held", func(t *testing.T) {
 		rig := startStageRig(t, seedPassHeld)
 		if err := rig.st.EndEpic(t.Context(), passStageFrom, "released", "Released.", nil,
