@@ -1704,6 +1704,10 @@ func (h *sessionHost) reconcile(
 // go to h.wardenWake, which holds them until startWarden sets the warden they reach. The broker's normal run times are
 // read from st (see normalRunTime), and h.live, which reports each registered run's machine to the broker, is built
 // with it.
+//
+// The restore asks no host, and so waits on none: it runs before the session socket and the relay serve (see
+// listenSessions), and a host of h.grantHosts answers only through those. Each stored grant of such a host is kept, and
+// its watch asks the host once it can answer (see grants.Broker.Restore).
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
 		Host:    hostName,
