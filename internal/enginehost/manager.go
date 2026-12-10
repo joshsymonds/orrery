@@ -758,7 +758,7 @@ func (m *Manager) stopLive(ctx context.Context, live *liveSession) error {
 	if stopErr == nil {
 		m.clearStopped(ctx, live)
 	}
-	recordErr := m.recordStopped(ctx, live)
+	recordErr := m.recordStopped(ctx, live, store.EngineOwedDiscard{ID: live.id})
 	if stopErr == nil && recordErr == nil {
 		return nil
 	}
@@ -3516,9 +3516,10 @@ func (m *Manager) waitPump(ctx context.Context, live *liveSession) error {
 
 // recordStopped waits for the pump of live to finish, then records live stopped, with its unfinished text removed, each
 // background task still running recorded stopped, and each prompt claude had not started recorded discarded, unless its
-// exit already recorded them. A stopped session's turn has ended, and a stopped process delivers no exit of its own.
-// The stop tells the owner the session changed. It returns the error of the wait or of the write.
-func (m *Manager) recordStopped(ctx context.Context, live *liveSession) error {
+// exit already recorded them. Each extra op is recorded in the same write, after those discards. A stopped session's turn
+// has ended, and a stopped process delivers no exit of its own. The stop tells the owner the session changed. It returns
+// the error of the wait or of the write.
+func (m *Manager) recordStopped(ctx context.Context, live *liveSession, extra ...store.EngineOp) error {
 	if err := m.waitPump(ctx, live); err != nil {
 		return err
 	}
@@ -3526,8 +3527,10 @@ func (m *Manager) recordStopped(ctx context.Context, live *liveSession) error {
 		return nil
 	}
 	stopped := stateStopped
-	ops := append(live.rec.stoppedTasks(), store.EngineTextClear{ID: live.id}, store.EnginePromptsDiscard{ID: live.id},
-		store.EngineSet{ID: live.id, Changes: store.EngineChanges{State: &stopped}}, store.EngineUntrack{ID: live.id})
+	ops := append(live.rec.stoppedTasks(), store.EngineTextClear{ID: live.id}, store.EnginePromptsDiscard{ID: live.id})
+	ops = append(ops, extra...)
+	ops = append(ops, store.EngineSet{ID: live.id, Changes: store.EngineChanges{State: &stopped}},
+		store.EngineUntrack{ID: live.id})
 	err := m.writer.Commit(ctx, live.id, ops...)
 	if err != nil {
 		return fmt.Errorf("record session %s stopped: %w", live.id, err)
@@ -3541,7 +3544,8 @@ func (m *Manager) recordStopped(ctx context.Context, live *liveSession) error {
 // recordClosed waits for the pump of live to finish, then records live as Close leaves it: interrupted with the reason
 // when its turn was running or a task that runs a model held it working, since the stop ends that task, and otherwise
 // in the state its turn gave it. Either way its unfinished text is removed, each background task still running is
-// recorded stopped, and each prompt claude had not started is recorded discarded. An interruption notifies the owner. A
+// recorded stopped, and each prompt claude had not started is recorded discarded, except an owner message of a session
+// that is not a step, which stays owed (see store.EngineUnstartedDiscard). An interruption notifies the owner. A
 // session whose exit already recorded its state is left alone. Where Close only detaches the session (see detaches),
 // nothing is recorded for it. It returns the error of the wait or of the write.
 func (m *Manager) recordClosed(ctx context.Context, live *liveSession) error {
@@ -3554,7 +3558,11 @@ func (m *Manager) recordClosed(ctx context.Context, live *liveSession) error {
 	m.mu.Lock()
 	turning := live.turning || live.held
 	m.mu.Unlock()
-	ops := append(live.rec.stoppedTasks(), store.EngineTextClear{ID: live.id}, store.EnginePromptsDiscard{ID: live.id})
+	ops := append(
+		live.rec.stoppedTasks(),
+		store.EngineTextClear{ID: live.id},
+		store.EngineUnstartedDiscard{ID: live.id},
+	)
 	if turning {
 		interrupted := stateInterrupted
 		reason := interruptedReason

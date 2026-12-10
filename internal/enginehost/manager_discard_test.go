@@ -56,9 +56,10 @@ func TestQueueLifecycleStopDiscardsTheQueuedSay(t *testing.T) {
 	}
 }
 
-// TestQueueLifecycleCloseDiscardsTheQueuedSay holds a Say queued during a HANG turn, then closes a manager with no
-// holder scope. Close records the interrupted session, and the Say is stored discarded.
-func TestQueueLifecycleCloseDiscardsTheQueuedSay(t *testing.T) {
+// TestQueueLifecycleCloseLeavesTheQueuedSayOwed holds a Say queued during a HANG turn, then closes a manager with no holder
+// scope. Close records the interrupted session, and the Say stays queued: the store lists it as owed, so a later launch
+// still carries it.
+func TestQueueLifecycleCloseLeavesTheQueuedSayOwed(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
 	id := holdWithdrawnLine(t, m, path, t.TempDir())
@@ -69,10 +70,14 @@ func TestQueueLifecycleCloseDiscardsTheQueuedSay(t *testing.T) {
 	m.Close()
 	want := []store.PromptState{
 		{Text: "HANG", State: store.PromptStarted},
-		{PromptID: "p-held", Text: "withdrawn words", Sender: store.PromptSenderOwner, State: store.PromptDiscarded},
+		{PromptID: "p-held", Text: "withdrawn words", Sender: store.PromptSenderOwner, State: store.PromptQueued},
 	}
 	if got := promptStatesOf(t, path, id); !reflect.DeepEqual(got, want) {
 		t.Fatalf("PromptStates after Close = %+v, want %+v", got, want)
+	}
+	owed := owedOf(t, path, id)
+	if len(owed) != 1 || owed[0].PromptID != "p-held" || owed[0].Text != "withdrawn words" {
+		t.Fatalf("OwedPrompts after Close = %+v, want the Say p-held alone", owed)
 	}
 }
 
