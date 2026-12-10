@@ -60,7 +60,9 @@ func TestFleetMachineWrittenAndReplaced(t *testing.T) {
 	if len(machines) != 2 || machines[1].Machine != "vermissian" {
 		t.Fatalf("FleetMachines after the second report = %+v, want vermissian listed once", machines)
 	}
-	replaced := FleetMachine{Machine: "vermissian", CPUs: 16, MemBytes: 32 << 30, Updated: time.UnixMilli(1700000009000)}
+	replaced := FleetMachine{
+		Machine: "vermissian", CPUs: 16, MemBytes: 32 << 30, Updated: time.UnixMilli(1700000009000),
+	}
 	if !reflect.DeepEqual(machines[1], replaced) {
 		t.Fatalf("vermissian after the second report = %+v, want %+v", machines[1], replaced)
 	}
@@ -82,6 +84,7 @@ func TestFleetMachineNotWrittenWithoutASize(t *testing.T) {
 		{name: "neither", cpus: 0, memBytes: 0},
 	} {
 		t.Run(size.name, func(t *testing.T) {
+			t.Parallel()
 			run := fullProcessRun(ProcessRunNodeCheck)
 			run.MachineCPUs, run.MachineMemBytes = size.cpus, size.memBytes
 			if _, err := s.RecordProcessRun(ctx, run); err != nil {
