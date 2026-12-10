@@ -349,6 +349,8 @@ linters:
           msg: "NO panic() - return errors instead"
         - pattern: '^time\.Sleep$'
           msg: "NO time.Sleep() - use channels for synchronization"
+        - pattern: '^runtime\.Gosched$'
+          msg: "NO runtime.Gosched() - wait on a signal with a hang guard"
         - pattern: '.*V2$'
           msg: "NO versioned function names (V2) - replace old implementations"
         - pattern: '.*v2$'
