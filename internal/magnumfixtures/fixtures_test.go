@@ -34,6 +34,10 @@ const (
 	accountsFile     = "blueprint_record_accounts_round9.json"
 	hostsPushFile    = "blueprint_record_hosts_push.json"
 	hostCapacityFile = "blueprint_record_host_capacity.json"
+	cfPlanetFile     = "blueprint_record_cf_planet.json"
+	cfFlightFile     = "blueprint_record_cf_flight.json"
+	cfMoonsFile      = "blueprint_record_cf_moons.json"
+	scLinkFile       = "blueprint_record_sc_link.json"
 )
 
 // TestMagnumFixturesFreshConversion checks that the committed protojson is what the converter makes from the round 11
@@ -240,6 +244,125 @@ func TestMagnumFixturesDecode(t *testing.T) {
 		t.Errorf("the sigil parts (%d) lack the tower or the codes (%d) lack mars", len(parts), len(codes))
 	}
 	t.Logf("sigil parts: %d names; codes: %d names, mars among them", len(parts), len(codes))
+}
+
+// TestMagnumFixturesInventedDesigns decodes the seven designs' blueprint records, and checks what the invented designs
+// are drawn with: cf-flight a measure with its histogram and steps, sc-link a scenario with its paths and one of them
+// unchecked, cf-planet a goal with its question and an offer, a large pin with what it is seen by, and a world with its
+// shapes. Round 9's title.context goes into the account band, and every record names its parts, numbered from 1.
+func TestMagnumFixturesInventedDesigns(t *testing.T) {
+	records := recordsOf(t,
+		accountsFile, hostsPushFile, hostCapacityFile, cfPlanetFile, cfFlightFile, cfMoonsFile, scLinkFile)
+	if len(records) != 7 {
+		t.Fatalf("the record fixtures are the records of %d designs; want seven", len(records))
+	}
+
+	flight := records["cf-flight"]
+	measured := slices.ContainsFunc(flight.GetSheets(), func(s *orreryv1.Sheet) bool {
+		return s.GetMeasure() != nil && len(s.GetMeasure().GetHistogram()) > 0 && len(s.GetMeasure().GetSteps()) > 0
+	})
+	if !measured {
+		t.Errorf("cf-flight has no measure with a histogram and steps")
+	}
+
+	sc := records["sc-link"]
+	scenario := slices.ContainsFunc(sc.GetSheets(), func(s *orreryv1.Sheet) bool { return s.GetScenario() != nil })
+	paths := regionsWith(sc, func(g *orreryv1.Region) bool { return g.GetPath() != nil })
+	unchecked := regionsWith(sc, func(g *orreryv1.Region) bool { return g.GetUnchecked() })
+	probeless := len(unchecked) == 1 && unchecked[0].GetPath() != nil && unchecked[0].GetPath().GetProbe() == ""
+	if !scenario || len(paths) < 2 || !probeless {
+		t.Errorf(
+			"sc-link: scenario %t with %d paths; want a scenario, paths, one unchecked, no probe",
+			scenario,
+			len(paths),
+		)
+	}
+
+	planet := records["cf-planet"]
+	goal := slices.ContainsFunc(planet.GetSheets(), func(s *orreryv1.Sheet) bool {
+		return s.GetGoal().GetQuestion() != "" && len(s.GetGoal().GetOffers()) > 0
+	})
+	seen := slices.ContainsFunc(planet.GetPins(), func(p *orreryv1.BlueprintPin) bool {
+		return p.GetLarge() && p.GetSeen() != ""
+	})
+	world := slices.ContainsFunc(planet.GetSheets(), func(s *orreryv1.Sheet) bool {
+		return s.GetKind() == "world" && slices.ContainsFunc(s.GetRegions(), func(g *orreryv1.Region) bool {
+			return g.GetShape() != nil
+		})
+	})
+	if !goal || !seen || !world {
+		t.Errorf("cf-planet: goal with an offer %t, large pin with seen %t, world with shapes %t", goal, seen, world)
+	}
+
+	titled := regionsWith(records["accounts-round9"], func(g *orreryv1.Region) bool {
+		return g.GetKey() == "title.context"
+	})
+	if len(titled) != 1 || titled[0].GetGoesTo() != "moves into the account band" {
+		t.Errorf("round 9's title.context does not go into the account band")
+	}
+
+	for design, record := range records {
+		parts := record.GetParts()
+		if len(parts) == 0 {
+			t.Errorf("%s names no parts", design)
+		}
+		for i, p := range parts {
+			if int(p.GetNumber()) != i+1 || p.GetTitle() == "" || p.GetShortTitle() == "" {
+				t.Errorf(
+					"%s part %d is numbered %d with title %q and short title %q; want its number %d and both titles",
+					design,
+					i,
+					p.GetNumber(),
+					p.GetTitle(),
+					p.GetShortTitle(),
+					i+1,
+				)
+			}
+		}
+	}
+	t.Logf("%d designs' records decode; sc-link has %d paths, %d unchecked", len(records), len(paths), len(unchecked))
+}
+
+// recordsOf decodes the blueprint record each named fixture holds, keyed by its design, as the manifest names them.
+func recordsOf(t *testing.T, files ...string) map[string]*orreryv1.BlueprintRecord {
+	t.Helper()
+	entries, err := Manifest(Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := map[string]*orreryv1.BlueprintRecord{}
+	for _, file := range files {
+		i := slices.IndexFunc(entries, func(e Entry) bool { return e.File == file })
+		if i < 0 {
+			t.Fatalf("the manifest names no %s", file)
+		}
+		msgs, err := Decode(Root, entries[i])
+		if err != nil {
+			t.Fatalf("decode %s: %v", file, err)
+		}
+		if len(msgs) != 1 {
+			t.Fatalf("%s holds %d messages; want one", file, len(msgs))
+		}
+		record, ok := msgs[0].(*orreryv1.BlueprintRecord)
+		if !ok {
+			t.Fatalf("%s decodes as %T", file, msgs[0])
+		}
+		records[record.GetDesign()] = record
+	}
+	return records
+}
+
+// regionsWith returns the regions of a record's sheets that match.
+func regionsWith(r *orreryv1.BlueprintRecord, match func(*orreryv1.Region) bool) []*orreryv1.Region {
+	var out []*orreryv1.Region
+	for _, s := range r.GetSheets() {
+		for _, g := range s.GetRegions() {
+			if match(g) {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
 }
 
 // pieceIDs names the pieces, in order, for a message.

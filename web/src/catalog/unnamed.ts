@@ -54,6 +54,12 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // RenameField draws the Rename field over the inbox: the conversation's title in a field, with Save and Cancel, and a refusal's
   // reason under them. Round 6 draws no rename field, and the inbox page stands nearest, for the page the field opens over.
   "rename-field": { replacement: "inbox-home", epic: "F2" },
+  // Regions draws a sheet of a contract's blueprints at a moment: its regions in their states, pins and title block. Round 6
+  // draws a contract as a block in the transcript, and the contract block stands nearest, as it does for DesignBlock.
+  regions: { replacement: "ContractBlock", epic: "F3" },
+  // Scenario draws a scenario to run at a moment: its zones and nodes, and each path from its node with its barrier (round 11,
+  // INTERACTIONS 14.4). Round 6 draws no scenario sheet, and the contract block stands nearest, as it does for Regions.
+  scenario: { replacement: "ContractBlock", epic: "F3" },
   // ActivityLines draws what runs under a conversation as lines above its composer, with a count past three. Round 6
   // draws each running thing as a task line in the transcript, and no line above the composer.
   "activity-lines": { replacement: "TaskLine", epic: "F3" },
@@ -134,6 +140,82 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // UsageReadout draws a conversation's usage in its title row: the word usage and the session's list total, lit while the
   // Usage panel is open. Round 6 draws no usage readout, and TitleRow stands nearest, for the title row it sits in.
   "usage-readout": { replacement: "TitleRow", epic: "F3" },
+  // SheetHead draws a sheet's head in a design's blueprints: its kind and name, its revisions, its check and its Picture, and the
+  // lines under it (round 11, section 14.2). Round 6 draws a held thing as a Sheet panel, which stands nearest.
+  "sheet-head": { replacement: "Sheet", epic: "F4" },
+  // Sheet draws a sheet whole at a revision and a column: its head, its regions in their states, its pins and its title block
+  // (round 11, section 14.2). Round 6 draws a held thing as a Sheet panel, which stands nearest. Its three stories are listed by
+  // name, since Sheet is itself a round-6 component.
+  "sheet/round-9-head-mid": { replacement: "Sheet", epic: "F4" },
+  "sheet/round-9-head-done": { replacement: "Sheet", epic: "F4" },
+  "sheet/round-9-store-done": { replacement: "Sheet", epic: "F4" },
+  // SheetSmall draws a sheet small, for a track or a transcript card (round 11, section 14.2). Round 6 draws a held thing as a Sheet
+  // panel, which stands nearest.
+  "sheet-small/round-9-head-small": { replacement: "Sheet", epic: "F4" },
+  // SheetCloseUp draws the regions a named epic changed at half size or more, with the rest of the sheet faint around them (round
+  // 11, section 14.4). Round 6 draws a held thing as a Sheet panel, which stands nearest.
+  "sheet-close-up/round-9-head-changed": { replacement: "Sheet", epic: "F4" },
+  // DesignSheets draws a design's sheets, a tab for each, the chosen sheet whole, and new on a sheet that gained a pin or a
+  // revision since the viewer last looked (round 11, section 14.2). Round 6 draws no design's sheets, and Sheet stands nearest.
+  "design-sheets/round-9": { replacement: "Sheet", epic: "F4" },
+  // BlueprintLanguage draws the blueprint language section by section, each entry with its swatch, and the worked example as a Sheet
+  // (round 11, INTERACTIONS 14.2). Round 6 draws no blueprint language, and Sheet stands nearest.
+  "blueprint-language/all-sections": { replacement: "Sheet", epic: "F4" },
+
+  // Pins draws a sheet's pins, each a numbered balloon on its region, its look the standing it has at the moment (round 11,
+  // INTERACTIONS 14.5). Round 6 draws an epic's pin over a task's record, and EpicPin stands nearest.
+  pins: { replacement: "EpicPin", epic: "F4" },
+  // TitleBlock draws the title block under a sheet: each pin's words and its line, then what won't be built and what two parts
+  // changed (round 11, INTERACTIONS 14.5). Round 6 draws a contract's requirements with their states, and RequirementTable stands
+  // nearest.
+  "title-block": { replacement: "RequirementTable", epic: "F4" },
+  // Talk draws a conversation sheet: one turn for each region, who speaks and what is said, an answer that goes struck and one
+  // that comes in chalk until its part lands (round 11, INTERACTIONS 14.4). Round 6 draws a conversation's turns as Reply and
+  // YouBlock, and Reply stands nearest.
+  talk: { replacement: "Reply", epic: "F4" },
+  // Calls draws a who-calls-whom sheet: an arrow between lanes for each call, with the number of its part at its tail (round 11,
+  // INTERACTIONS 14.4). Round 6 draws no sheet of lanes, and Sheet stands nearest, for a panel of a drawn thing.
+  calls: { replacement: "Sheet", epic: "F4" },
+  // Fault draws a fault sheet step by step: one beat in its lane for each region, at its step and across its span (round 11,
+  // INTERACTIONS 14.4). Round 6 draws no fault, and Sheet stands nearest, for a panel of a drawn thing.
+  fault: { replacement: "Sheet", epic: "F4" },
+  // World draws a world sheet: each region's shape on a figure, an outline until a part makes it, with its name and a line on a
+  // leader (round 11, INTERACTIONS 14.4). Round 6 draws no figure, and Sheet stands nearest, for a panel of a drawn thing.
+  world: { replacement: "Sheet", epic: "F4" },
+  // Measure draws a number to measure: one axis from low to high, with a histogram, a band and a step for each part that moved
+  // it (round 11, INTERACTIONS 14.4). Round 6 draws no axis, and Gauge stands nearest, for a number and its state.
+  measure: { replacement: "Gauge", epic: "F4" },
+  // Arriving draws a sheet of a contract's blueprints as its Field.Watch events move it on: a batch fills the regions it changed, and
+  // a landing crosses them with a sheen (round 11, INTERACTIONS 14.10). Round 6 draws a contract as a block in the transcript, and the
+  // contract block stands nearest, as it does for Regions.
+  arriving: { replacement: "ContractBlock", epic: "F3" },
+  // BlockedGoal draws a goal with nothing to show it is done: a sheet with a dashed grey edge, the goal in the owner's words, the
+  // conversation's question, and each offer, which the owner presses to answer (round 11, INTERACTIONS 14.6). Round 6 draws no goal with
+  // nothing to show it, and Sheet stands nearest, for the sheet it is drawn in.
+  "blocked-goal": { replacement: "Sheet", epic: "F4" },
+  // PinNote draws the note under a pin beside the field: ON PIN and its words, a box, Cancel, and Send to the conversation's code
+  // (round 11, INTERACTIONS 14.8). Round 6 draws no note on a pin, and Sheet stands nearest, since the note is drawn under a sheet.
+  "pin-note": { replacement: "Sheet", epic: "F4" },
+  // FormingSheets draws a design's sheets as he presses a pin on them and a revision arrives: beside the field, in work, and the
+  // revision wiped in on the clock or cut (round 11, INTERACTIONS 14.8). Round 6 draws no design's sheets, and Sheet stands nearest.
+  "forming-sheets": { replacement: "Sheet", epic: "F4" },
+  // AccountsRound9, HostsPush, HostCapacity, CfPlanet, CfFlight, CfMoons and ScLink draw each sheet of a design's blueprints at its
+  // start, at each capture of its record's series and at its goal, from the fixtures (round 11, INTERACTIONS 14.4). Round 6 draws no
+  // design's sheets, and Sheet stands nearest.
+  "accounts-round9": { replacement: "Sheet", epic: "F4" },
+  "hosts-push": { replacement: "Sheet", epic: "F4" },
+  "host-capacity": { replacement: "Sheet", epic: "F4" },
+  "cf-planet": { replacement: "Sheet", epic: "F4" },
+  "cf-flight": { replacement: "Sheet", epic: "F4" },
+  "cf-moons": { replacement: "Sheet", epic: "F4" },
+  "sc-link": { replacement: "Sheet", epic: "F4" },
+  // Scenes draws the sheets of a design together at a moment the contract cites: round 9's #mid, #pour and #done, hosts push's #hmid,
+  // and each design's #planet, #flight, #ato and #backend with its -mid (round 11, INTERACTIONS 14.4). Round 6 draws no scene of a
+  // design, and Sheet stands nearest.
+  scenes: { replacement: "Sheet", epic: "F4" },
+  // Frames draws Common Frame's planet once its offer is accepted, the sheet the offer's pin lands on saying new (round 11,
+  // INTERACTIONS 14.6). Round 6 draws no design's sheets, and Sheet stands nearest.
+  frames: { replacement: "Sheet", epic: "F4" },
   // BlockedLine draws a turn that blocked the conversation as one line in the transcript: blocked, the turn's blocked time, then
   // the longest call's tool, label and time. Round 6 draws a tool call as its line, and a blocked turn's longest call is one.
   "blocked-line": { replacement: "ToolLine", epic: "F3" },
