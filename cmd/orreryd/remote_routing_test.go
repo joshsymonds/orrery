@@ -1468,6 +1468,8 @@ func TestRemoteRouting(t *testing.T) {
 	})
 	t.Run("NewLocal grep prints only the lines the test names", func(t *testing.T) {
 		// The last subtest: the subtests above share f and run in order, and this one reads only the source tree.
+		// tparallel reads t.Parallel only in a body's first block, so it comes before the loops below.
+		t.Parallel()
 		files, texts := routingNewLocalLines(t)
 		sites := routingLocalSites()
 		printed := make([]bool, len(sites))
@@ -1489,7 +1491,6 @@ func TestRemoteRouting(t *testing.T) {
 					site.file, site.snippet, site.work)
 			}
 		}
-		t.Parallel()
 	})
 }
 
