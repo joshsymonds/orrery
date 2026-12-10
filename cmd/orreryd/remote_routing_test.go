@@ -722,21 +722,10 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		routingHostA, net.JoinHostPort(routingAddrA, "1"),
 		routingHostB, net.JoinHostPort(routingAddrB, "1"),
 	))
-	writeRoutingFile(t, filepath.Join(env.config, "orrery", "roles.toml"), fmt.Sprintf(
-		"planner = %q\nimplementer = %q\nreviewer = %q\njudge = %q\nrelease = %q\nwarden = %q\nevidence = %q\n",
-		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser,
-		routingWarden, routingGatherer,
-	))
 	writeRoutingFile(t, filepath.Join(env.config, "orrery", "role-definitions.toml"), roleDefinitionsText(
 		"planner", "implementer", "reviewer", "judge", "release", "warden", "evidence",
 		routingPlanner, routingReviewer, routingJudge, routingReleaser, routingWarden, routingGatherer,
 	))
-	for _, agent := range []string{
-		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser, routingWarden, routingGatherer,
-	} {
-		writeRoutingFile(t, filepath.Join(env.claudeDir, "agents", agent+".md"),
-			"---\nname: "+agent+"\ndescription: A synthetic agent\n---\n")
-	}
 	secretFile := relaySecretFile(t)
 
 	f.repo, f.base = f.routingRepo(t, filepath.Join(env.home, "repo"))

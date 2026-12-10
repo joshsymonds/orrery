@@ -1,3 +1,5 @@
+// Package roles reads role-definitions.toml, the role file: a TOML file whose top-level tables are roles, each naming
+// the harness, model, effort, prompt and tools its sessions run with.
 package roles
 
 import (

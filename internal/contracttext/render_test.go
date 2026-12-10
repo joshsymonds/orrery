@@ -51,7 +51,7 @@ func sampleContract() *v1.EpicContract {
 		ReleaseSteps: []*v1.EpicReleaseStep{
 			{Step: "Fast-forward main", Target: "origin main", Undo: "push a revert"},
 		},
-		ReleaseThen: "the rendered roles.toml names scout and steelman.",
+		ReleaseThen: "the rendered role-definitions.toml names scout and steelman.",
 		Checks:      checksWith(qualityBarLine),
 	}
 }

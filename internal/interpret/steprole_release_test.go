@@ -1,9 +1,6 @@
 package interpret
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/roles"
@@ -11,18 +8,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stepRoleReleaseGetenv returns a getenv whose role file, role-definitions.toml, defines the roles in defined. Its
-// roles.toml names legacy for each release role, so a step that still read roles.toml would start under legacy and not
-// under its role's name.
+// stepRoleReleaseGetenv returns a getenv whose role file, role-definitions.toml, defines the roles in defined.
 func stepRoleReleaseGetenv(t *testing.T, defined ...roles.Role) func(string) string {
 	t.Helper()
 	config := t.TempDir()
 	rolestest.Write(t, config, defined...)
-	legacy := fmt.Sprintf("%s = %q\n%s = %q\n%s = %q\n",
-		roleRelease, "legacy", roleJudge, "legacy", roleIntegrator, "legacy")
-	if err := os.WriteFile(filepath.Join(config, "orrery", "roles.toml"), []byte(legacy), 0o600); err != nil {
-		t.Fatalf("write legacy role file: %v", err)
-	}
 	return func(key string) string {
 		if key == "XDG_CONFIG_HOME" {
 			return config
@@ -37,7 +27,7 @@ func stepRoleRole(name string) roles.Role {
 }
 
 // TestStepRoleReleaseStepStartsUnderItsRole: the first release step starts under the name of the release role the role
-// file defines, not under the agent roles.toml names for it.
+// file defines.
 func TestStepRoleReleaseStepStartsUnderItsRole(t *testing.T) {
 	t.Parallel()
 	w := newReleaseWorld(t, &recordingEnding{})
@@ -56,7 +46,7 @@ func TestStepRoleReleaseStepStartsUnderItsRole(t *testing.T) {
 }
 
 // TestStepRoleReleaseJudgeStartsUnderItsRole: the release judge starts under the name of the judge role the role file
-// defines, not under the agent roles.toml names for it.
+// defines.
 func TestStepRoleReleaseJudgeStartsUnderItsRole(t *testing.T) {
 	t.Parallel()
 	w := newReleaseWorld(t, &recordingEnding{})

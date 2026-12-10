@@ -17,9 +17,8 @@ import (
 // Synthetic names and values only. The turns rig is one controller host, which runs one epic on its own repository, so
 // the host work of a turn reaches the controller's node (controllerNodeFleet) through the Hosts the components are given.
 const (
-	passTurnsHost  = "synthetic-turns-host"
-	passTurnsAgent = "synthetic-planner-agent"
-	passTurnsEpic  = "orrery-9a8b7c6/pass-turns"
+	passTurnsHost = "synthetic-turns-host"
+	passTurnsEpic = "orrery-9a8b7c6/pass-turns"
 )
 
 // passTurnsStore is the planner store the park subtest gives the pass. A park turn's own work makes no host call: it
@@ -53,9 +52,9 @@ type passTurnsRig struct {
 	rec  *passCallRecorder
 }
 
-// startPassTurnsRig stores the epic on the controller host and starts the controller. role, when set, names the planner
-// agent in the role file, so the pass claims a planner turn for the epic. Without it the pass parks the epic, and park
-// wraps the planner's store (passTurnsStore), so the park turn makes its host call.
+// startPassTurnsRig stores the epic on the controller host and starts the controller. role, when set, defines the
+// planner role in the role file, so the pass claims a planner turn for the epic. Without it the pass parks the epic,
+// and park wraps the planner's store (passTurnsStore), so the park turn makes its host call.
 func startPassTurnsRig(t *testing.T, role, park bool) *passTurnsRig {
 	t.Helper()
 	state, config := t.TempDir(), t.TempDir()
@@ -63,8 +62,6 @@ func startPassTurnsRig(t *testing.T, role, park bool) *passTurnsRig {
 	getenv := func(key string) string { return env[key] }
 	writeRoutingFile(t, filepath.Join(config, "orrery", "hosts.toml"), fmt.Sprintf("name = %q\n", passTurnsHost))
 	if role {
-		roles := fmt.Sprintf("planner = %q\n", passTurnsAgent)
-		writeRoutingFile(t, filepath.Join(config, "orrery", "roles.toml"), roles)
 		writeRoutingFile(t, filepath.Join(config, "orrery", "role-definitions.toml"), roleDefinitionsText("planner"))
 	}
 	path, err := store.Path(getenv)

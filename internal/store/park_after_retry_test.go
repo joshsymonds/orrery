@@ -11,7 +11,7 @@ import (
 )
 
 // noRoleFile is the park a planner turn frees with when the planner role does not read.
-const noRoleFile = "no role file /home/user/.config/orrery/roles.toml"
+const noRoleFile = "no role file /home/user/.config/orrery/role-definitions.toml"
 
 // verifyFailed is the node park of the failed verify gate the retry tests start from.
 const verifyFailed = "workflow node verify failed: exit 1"

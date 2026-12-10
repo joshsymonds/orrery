@@ -2,7 +2,6 @@ package integration_test
 
 import (
 	"database/sql"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,15 +21,8 @@ import (
 // the rows those steps and the release write. They live in internal/integration because they start the orreryd binary
 // and read the store over its socket, which crosses the packages the release runs in.
 
-// releaseAgent and judgeAgent are the agents the roles file names for a release step and for the judge. Their files are
-// written under the claude config directory, as the agent-node tests write theirs.
-const (
-	releaseAgent = "orrery-releaser"
-	judgeAgent   = "orrery-judge"
-)
-
 // releaseRole and judgeRole are the roles a release step and the judge start under. A step's agent is the name of its
-// role, which the role file defines with releaseAgent and judgeAgent as its agents.
+// role, which the role file defines.
 const (
 	releaseRole = "release"
 	judgeRole   = "judge"
@@ -65,21 +57,15 @@ const (
 // releaseNodesText is the workflow the release tests pin: one release node at the top level.
 const releaseNodesText = "name: " + nodesName + "\nnodes:\n  - id: release\n    kind: release\n"
 
-// newReleaseRig returns the nodes rig with the roles file and agents the release names, a bare origin of the repository,
-// and the epic branch at the base. The fake claude writes its files into the worktrees, so the repository's info/exclude
+// newReleaseRig returns the nodes rig with the role file the release defines, a bare origin of the repository, and the
+// epic branch at the base. The fake claude writes its files into the worktrees, so the repository's info/exclude
 // ignores them.
 func newReleaseRig(t *testing.T) *buildRig {
 	t.Helper()
 	r := newNodesRig(t)
-	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "roles.toml"),
-		fmt.Sprintf("release = %q\njudge = %q\n", releaseAgent, judgeAgent))
 	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "role-definitions.toml"),
-		roleDefinitionsText("release", "judge", releaseAgent, judgeAgent))
+		roleDefinitionsText(releaseRole, judgeRole))
 	claude := filepath.Join(r.f.root, "home", ".claude")
-	for _, agent := range []string{releaseAgent, judgeAgent} {
-		stepReadoptWrite(t, filepath.Join(claude, "agents", agent+".md"),
-			"---\nname: "+agent+"\ndescription: Releases a base\n---\n")
-	}
 	r.f.env = append(r.f.env, "CLAUDE_CONFIG_DIR="+claude)
 	stepReadoptWrite(t, filepath.Join(r.repo, ".git", "info", "exclude"), "fakeclaude.*\n")
 	origin := filepath.Join(r.f.root, "origin.git")

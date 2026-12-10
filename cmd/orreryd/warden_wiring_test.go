@@ -24,7 +24,6 @@ import (
 const (
 	wardenWiringHost       = "warden-wiring-host"
 	wardenWiringController = "warden-wiring-controller"
-	wardenWiringRole       = "warden-wiring-agent"
 	wardenWiringStep       = "warden-wiring-step"
 	wardenWiringWords      = "the capture queue waits with nothing running"
 	// wardenWiringEnd is the end of the step that returns its turn done, as the step loop writes it.
@@ -105,8 +104,6 @@ func TestWardenWiring(t *testing.T) {
 	}
 	st := openPaneStore(t, path)
 	createAttentionEpic(t, st, "")
-	writeRoutingFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "orrery", "roles.toml"),
-		"warden = \""+wardenWiringRole+"\"\n")
 	writeRoutingFile(t, filepath.Join(env["XDG_CONFIG_HOME"], "orrery", "role-definitions.toml"),
 		roleDefinitionsText("warden"))
 

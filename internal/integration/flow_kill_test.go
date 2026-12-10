@@ -62,12 +62,8 @@ func newFlowRig(t *testing.T) *buildRig {
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"XDG_CONFIG_HOME="+config, "CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"),
 	)
-	stepReadoptWrite(t, filepath.Join(config, "orrery", "roles.toml"),
-		fmt.Sprintf("%s = %q\n", buildRigRole, buildRigAgent))
 	stepReadoptWrite(t, filepath.Join(config, "orrery", "role-definitions.toml"),
-		roleDefinitionsText(buildRigRole, buildRigAgent))
-	stepReadoptWrite(t, filepath.Join(home, ".claude", "agents", buildRigAgent+".md"),
-		"---\nname: "+buildRigAgent+"\ndescription: Implements a task\n---\n")
+		roleDefinitionsText(buildRigRole))
 
 	repo := filepath.Join(home, "repo")
 	stepReadoptGit(t, home, "init", "-q", "-b", "main", repo)
