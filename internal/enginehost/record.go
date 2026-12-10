@@ -299,7 +299,9 @@ func (r *recorder) taskEnded(ev session.TaskEnded) []store.EngineOp {
 }
 
 // promptState returns the store op that records the state claude reports for the prompt whose uuid is the write id, or
-// nil when the report carries no uuid or names a state the store does not keep.
+// nil when the report carries no uuid or names a state the store does not keep. A discarded report is recorded as
+// store.EngineReportedDiscard, which leaves an owner message of a session that is not a step owed; only the owner's Stop
+// discards such a message.
 func (r *recorder) promptState(ev session.Lifecycle) []store.EngineOp {
 	if ev.CommandUUID == "" {
 		return nil
@@ -307,6 +309,9 @@ func (r *recorder) promptState(ev session.Lifecycle) []store.EngineOp {
 	state, ok := promptStateOf(ev.State)
 	if !ok {
 		return nil
+	}
+	if state == store.PromptDiscarded {
+		return []store.EngineOp{store.EngineReportedDiscard{ID: r.id, WriteID: ev.CommandUUID}}
 	}
 	return []store.EngineOp{store.EnginePromptState{ID: r.id, WriteID: ev.CommandUUID, State: state}}
 }

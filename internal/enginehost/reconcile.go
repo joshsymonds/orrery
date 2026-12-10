@@ -1201,12 +1201,12 @@ func (m *Manager) stopWaiting(ctx context.Context, id string, ado *adoption, loc
 }
 
 // recordStoppedWait records the session of row stopped once its re-adoption has ended without settling it (see stopWaiting), with its
-// unfinished text removed and each prompt it has not sent discarded, as stopLive records a live session stopped. It then clears the holder
-// directory on its host, once the host is reachable, as clearStopped does.
+// unfinished text removed, each prompt it has not sent discarded, and each owner message it is owed discarded, as stopLive records a live
+// session stopped. It then clears the holder directory on its host, once the host is reachable, as clearStopped does.
 func (m *Manager) recordStoppedWait(ctx context.Context, place placedHost, row store.EngineRow) error {
 	stopped := stateStopped
 	ops := []store.EngineOp{
-		store.EngineTextClear{ID: row.ID}, store.EnginePromptsDiscard{ID: row.ID},
+		store.EngineTextClear{ID: row.ID}, store.EnginePromptsDiscard{ID: row.ID}, store.EngineOwedDiscard{ID: row.ID},
 		store.EngineSet{ID: row.ID, Changes: store.EngineChanges{State: &stopped}},
 	}
 	if err := m.writer.Commit(ctx, row.ID, ops...); err != nil {

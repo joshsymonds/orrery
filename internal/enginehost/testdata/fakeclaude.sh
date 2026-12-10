@@ -71,6 +71,8 @@
 # answers with an empty list, {"still_queued":[],"cancelled":[]}, and writes nothing else; a plain one writes nothing.
 # DIEQUEUED streams a text block and reads the next line from stdin while its turn runs, which queues that line. It then
 # exits with status 0 without starting the line, so the process ends on its own with the line still queued (diequeued).
+# DISCARDQUEUED does the same, but first reports the queued line discarded, as Claude does when it drops a queued line
+# (discardqueued).
 #
 # Its init line lists the --agent it was given, or nothing when it was given none. A prompt that contains NOAGENT gets an
 # init line that lists nothing, as a claude that did not load the agent would.
@@ -741,6 +743,18 @@ diequeued() {
 	exit 0
 }
 
+# discardqueued streams a text block, then reads the next line from stdin while its turn runs, which queues that line, as
+# next_turn queues it. It reports each queued line discarded, then exits with status 0 without starting it.
+discardqueued() {
+	turn_open
+	text_block 0 "fake discardqueued $n" "fake discardqueued $n"
+	next_turn
+	for u in $queue; do
+		lifecycle "$u" discarded
+	done
+	exit 0
+}
+
 die() {
 	turn_open
 	printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"session_id":"session_1","parent_tool_use_id":null,"uuid":"uuid_7","api_message_id":"redacted"}'
@@ -849,6 +863,7 @@ while next; do
 				*STALL*) mode=stall ;;
 				*TERMPROOF*) mode=termproof ;;
 				*DIEQUEUED*) mode=diequeued ;;
+				*DISCARDQUEUED*) mode=discardqueued ;;
 				*DIE*) mode=die ;;
 				*BACKGROUND*) mode=background ;;
 				*BGAGENTSELF*) mode=bgagentself ;;
@@ -896,6 +911,7 @@ while next; do
 				stall) stall ;;
 				termproof) termproof ;;
 				diequeued) diequeued ;;
+				discardqueued) discardqueued ;;
 				die) die ;;
 				background) background local_bash ;;
 				bgagentself) bgagentself ;;
