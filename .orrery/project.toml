@@ -39,7 +39,7 @@ limit = 1800
 
 [[release.steps]]
 step = "4 Bring ~/nix-config up to its origin main by a fast-forward, only when it is on main with no uncommitted change to a tracked file, run `update`, and check that orreryd and orrery-serve run a build that contains the candidate."
-target = "vermissian user services and the orrery store"
+target = "the controller's user services (orreryd and orrery-serve) and the orrery store"
 undo = "Undo step 3, then run `update`; when the tag added a store migration, fix forward with a new release instead, since an older orreryd refuses the migrated store."
 kind = "command"
 on = "controller"
@@ -64,6 +64,17 @@ name = "box"
 argv = ["scripts/gate-remote.sh"]
 note = "Send heavy captures to box unless its state is down: module-wide Go tests (go test over many packages or ./...), web-check and Android tests. Run single-package or narrow Go tests locally."
 state = ["scripts/gate-remote.sh", "state"]
+
+# These are the Done gates a contract may name instead of declaring its own.
+[gates.check]
+argv = ["scripts/in-devenv", "-c", "just remote-check"]
+limit = 1800
+note = "The whole repository: lint, every Go package's tests with -race and the 80% coverage floor, doc cites, proto lint and breaking, the sqlc and generated-code diffs, the web suite and page build, the alert rules and the gate scripts' tests. It is not a superset of check_changed: it runs no Android test and not check-changed's own test. Run it when the change reaches the toolchain or its config, go.mod, proto/ or the store's SQL, cuts across packages, or changes a file check_changed selects little or nothing for (docs/, top-level testdata/, .orrery/); nothing runs it after the release integrator, and nothing at all when a release needs no merge. testdata/magnum is also read by the Android tests, which run only when android/ changed, so a fixture-only change has its Android reader checked by neither gate."
+
+[gates.check_changed]
+argv = ["scripts/in-devenv", "-c", "just remote just check-changed"]
+limit = 1800
+note = "scripts/check-changed.sh from the merge base with the local origin/main, so the epic's whole change: lint and -race tests of each changed Go package and every package that imports one (every package when go.mod, go.sum, sqlc.yaml, proto/, the store's SQL or the toolchain config changed), the scans its table lists, doc cites, and the web, alert, Android and script checks of the trees that changed. It selects by Go imports and a table of known cross-reads, so a change to a file no Go package imports (docs/, top-level testdata/, .orrery/) may select little or nothing: pick check for those. Neither gate builds the flake, so a nix/ change is checked by neither. testdata/magnum is also read by the Android tests, which run only when android/ changed, so a fixture-only change has its Android reader checked by neither gate. It reads no coverage floor."
 
 # orrery's own test_parsimony reviewer. Its prompt is the role file beside it. It keeps the seven former defaults, which
 # repeat orrery's test_parsimony defaults word for word, since a layer's must_not replaces the one below it. It reads the

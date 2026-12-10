@@ -1,0 +1,2640 @@
+{
+  "design": "cf-planet",
+  "sheets": [
+    {
+      "id": "world",
+      "kind": "world",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "Epsilon Eridani f, as surveyed",
+      "sideEffect": false,
+      "captured": true,
+      "width": 900,
+      "height": 336,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "as first drawn, with a low plain",
+          "artifactHash": "6a9c8c94b44022a44a5b3c1ba8c43059f1d6202d0b54603216bfb59e5c3b2894",
+          "firstPictureHash": "bf2ba5020680fb205900607a1734c43284c07dea63b7a087452f24c1b39a0971",
+          "finalPictureHash": "bf2ba5020680fb205900607a1734c43284c07dea63b7a087452f24c1b39a0971",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "orbit",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "ellipse",
+                    "attributes": {
+                      "cx": "171.1",
+                      "cy": "165",
+                      "rx": "105.3",
+                      "ry": "103.2"
+                    },
+                    "style": "nofill"
+                  }
+                ],
+                "label": {
+                  "x": 30,
+                  "y": 20
+                },
+                "anchor": "start",
+                "name": "Its orbit",
+                "line": "8.1 AU, 25.5 years, a little stretched"
+              }
+            },
+            {
+              "key": "crossing",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M233.4 81.8A105.3 103.2 0 0 1 233.4 248.2"
+                    },
+                    "style": "thick"
+                  }
+                ],
+                "label": {
+                  "x": 298,
+                  "y": 148
+                },
+                "anchor": "start",
+                "name": "Outside the ring",
+                "line": "about 9 years of every 25"
+              }
+            },
+            {
+              "key": "disc",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "630",
+                      "cy": "170",
+                      "r": "100"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 630,
+                  "y": 294
+                },
+                "anchor": "middle",
+                "name": "Rocky, 5,900 km",
+                "line": "no air to speak of, no rings"
+              }
+            },
+            {
+              "key": "belt",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M562 122Q606 92 672 104"
+                    },
+                    "style": "thick"
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M748 56L676 102"
+                    },
+                    "style": "wlead"
+                  }
+                ],
+                "label": {
+                  "x": 754,
+                  "y": 54
+                },
+                "anchor": "start",
+                "name": "A mountain belt",
+                "line": "42° N, between 2 plates"
+              }
+            },
+            {
+              "key": "valley",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M682 114L666 146"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M748 110L680 126"
+                    },
+                    "style": "wlead"
+                  }
+                ],
+                "label": {
+                  "x": 754,
+                  "y": 108
+                },
+                "anchor": "start",
+                "name": "One valley",
+                "line": "310 km, down its flank"
+              }
+            },
+            {
+              "key": "low",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "ellipse",
+                    "attributes": {
+                      "cx": "610",
+                      "cy": "190",
+                      "rx": "52",
+                      "ry": "32"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M748 166L664 186"
+                    },
+                    "style": "wlead"
+                  }
+                ],
+                "label": {
+                  "x": 754,
+                  "y": 164
+                },
+                "anchor": "start",
+                "name": "A low plain",
+                "line": "2,100 km across, 11° S"
+              }
+            },
+            {
+              "key": "basin",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M556 218Q584 244 630 236Q676 228 692 198"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M596 236l8-12M640 232l-4-14"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M748 224L692 210"
+                    },
+                    "style": "wlead"
+                  }
+                ],
+                "label": {
+                  "x": 754,
+                  "y": 222
+                },
+                "anchor": "start",
+                "name": "One basin",
+                "line": "drains into the plain"
+              }
+            },
+            {
+              "key": "night",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M630 70A100 100 0 0 0 630 270A48 100 0 0 1 630 70"
+                    },
+                    "style": "fill"
+                  }
+                ],
+                "label": {
+                  "x": 512,
+                  "y": 82
+                },
+                "anchor": "end",
+                "name": "Lit from one side",
+                "line": "noon is as dim as dusk"
+              }
+            },
+            {
+              "key": "haze",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "630",
+                      "cy": "170",
+                      "r": "107"
+                    },
+                    "style": "nofill"
+                  }
+                ],
+                "label": {
+                  "x": 512,
+                  "y": 258
+                },
+                "anchor": "end",
+                "name": "A thin haze at the limb",
+                "line": "seen only from orbit"
+              }
+            },
+            {
+              "key": "life",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "ellipse",
+                    "attributes": {
+                      "cx": "590",
+                      "cy": "148",
+                      "rx": "22",
+                      "ry": "12"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 512,
+                  "y": 190
+                },
+                "anchor": "end",
+                "name": "",
+                "line": ""
+              }
+            },
+            {
+              "key": "moon",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "528",
+                      "cy": "300",
+                      "r": "8"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 512,
+                  "y": 296
+                },
+                "anchor": "end",
+                "name": "",
+                "line": ""
+              }
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "sentence": "The low plain is an old impact scar now, with a broken rim. The basin drains into it.",
+          "artifactHash": "cce9a71b714cc34820356e7bf1f1896a1f63b8ea2c173ff5d11370c2f1c16ce7",
+          "firstPictureHash": "44939af15f2727f1f2c150d0af3e3836c75f5d6f7e4abfb09bd234a51fd5a39d",
+          "finalPictureHash": "3e4521a8033f469888f68b36cb36d7f8690d1d71ed0e18c984002d900394fbbc",
+          "judgeNotes": [
+            {
+              "what": "Readability",
+              "text": "Left of the disc two labels lie on each other: “Outside the ring” and “A thin haze at the limb”."
+            },
+            {
+              "what": "Contrast",
+              "text": "The haze is drawn on the disc’s own edge, so it can’t be told from it."
+            }
+          ],
+          "whatChanged": "The haze’s label moved below the others, and the haze is drawn a little outside the disc.",
+          "selfCheck": "Draft 2: nothing hard to read; colours tell apart.",
+          "regions": [
+            {
+              "key": "orbit",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "ellipse",
+                    "attributes": {
+                      "cx": "171.1",
+                      "cy": "165",
+                      "rx": "105.3",
+                      "ry": "103.2"
+                    },
+                    "style": "nofill"
+                  }
+                ],
+                "label": {
+                  "x": 30,
+                  "y": 20
+                },
+                "anchor": "start",
+                "name": "Its orbit",
+                "line": "8.1 AU, 25.5 years, a little stretched"
+              }
+            },
+            {
+              "key": "crossing",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M233.4 81.8A105.3 103.2 0 0 1 233.4 248.2"
+                    },
+                    "style": "thick"
+                  }
+                ],
+                "label": {
+                  "x": 298,
+                  "y": 148
+                },
+                "anchor": "start",
+                "name": "Outside the ring",
+                "line": "about 9 years of every 25"
+              }
+            },
+            {
+              "key": "disc",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "630",
+                      "cy": "170",
+                      "r": "100"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 630,
+                  "y": 294
+                },
+                "anchor": "middle",
+                "name": "Rocky, 5,900 km",
+                "line": "no air to speak of, no rings"
+              }
+            },
+            {
+              "key": "belt",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M562 122Q606 92 672 104"
+                    },
+                    "style": "thick"
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M748 56L676 102"
+                    },
+                    "style": "wlead"
+                  }
+                ],
+                "label": {
+                  "x": 754,
+                  "y": 54
+                },
+                "anchor": "start",
+                "name": "A mountain belt",
+                "line": "42° N, between 2 plates"
+              }
+            },
+            {
+              "key": "valley",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M682 114L666 146"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M748 110L680 126"
+                    },
+                    "style": "wlead"
+                  }
+                ],
+                "label": {
+                  "x": 754,
+                  "y": 108
+                },
+                "anchor": "start",
+                "name": "One valley",
+                "line": "310 km, down its flank"
+              }
+            },
+            {
+              "key": "low",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "ellipse",
+                    "attributes": {
+                      "cx": "610",
+                      "cy": "190",
+                      "rx": "52",
+                      "ry": "32"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M562 178A52 32 0 0 1 630 160M656 204A52 32 0 0 1 594 220"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M748 166L664 186"
+                    },
+                    "style": "wlead"
+                  }
+                ],
+                "label": {
+                  "x": 754,
+                  "y": 164
+                },
+                "anchor": "start",
+                "name": "An old impact scar",
+                "line": "2,100 km, a broken rim"
+              }
+            },
+            {
+              "key": "basin",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M556 218Q584 244 630 236Q676 228 692 198"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M596 236l8-12M640 232l-4-14"
+                    },
+                    "style": ""
+                  },
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M748 224L692 210"
+                    },
+                    "style": "wlead"
+                  }
+                ],
+                "label": {
+                  "x": 754,
+                  "y": 222
+                },
+                "anchor": "start",
+                "name": "One basin",
+                "line": "drains into the scar"
+              }
+            },
+            {
+              "key": "night",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "path",
+                    "attributes": {
+                      "d": "M630 70A100 100 0 0 0 630 270A48 100 0 0 1 630 70"
+                    },
+                    "style": "fill"
+                  }
+                ],
+                "label": {
+                  "x": 512,
+                  "y": 82
+                },
+                "anchor": "end",
+                "name": "Lit from one side",
+                "line": "noon is as dim as dusk"
+              }
+            },
+            {
+              "key": "haze",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "630",
+                      "cy": "170",
+                      "r": "107"
+                    },
+                    "style": "nofill"
+                  }
+                ],
+                "label": {
+                  "x": 512,
+                  "y": 258
+                },
+                "anchor": "end",
+                "name": "A thin haze at the limb",
+                "line": "seen only from orbit"
+              }
+            },
+            {
+              "key": "life",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "ellipse",
+                    "attributes": {
+                      "cx": "590",
+                      "cy": "148",
+                      "rx": "22",
+                      "ry": "12"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 512,
+                  "y": 190
+                },
+                "anchor": "end",
+                "name": "",
+                "line": ""
+              }
+            },
+            {
+              "key": "moon",
+              "shape": {
+                "outlines": [
+                  {
+                    "element": "circle",
+                    "attributes": {
+                      "cx": "528",
+                      "cy": "300",
+                      "r": "8"
+                    },
+                    "style": ""
+                  }
+                ],
+                "label": {
+                  "x": 512,
+                  "y": 296
+                },
+                "anchor": "end",
+                "name": "",
+                "line": ""
+              }
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "orbit",
+          "shape": {
+            "outlines": [
+              {
+                "element": "ellipse",
+                "attributes": {
+                  "cx": "171.1",
+                  "cy": "165",
+                  "rx": "105.3",
+                  "ry": "103.2"
+                },
+                "style": "nofill"
+              }
+            ],
+            "label": {
+              "x": 30,
+              "y": 20
+            },
+            "anchor": "start",
+            "name": "Its orbit",
+            "line": "8.1 AU, 25.5 years, a little stretched"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "crossing",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M233.4 81.8A105.3 103.2 0 0 1 233.4 248.2"
+                },
+                "style": "thick"
+              }
+            ],
+            "label": {
+              "x": 298,
+              "y": 148
+            },
+            "anchor": "start",
+            "name": "Outside the ring",
+            "line": "about 9 years of every 25"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "disc",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "630",
+                  "cy": "170",
+                  "r": "100"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 630,
+              "y": 294
+            },
+            "anchor": "middle",
+            "name": "Rocky, 5,900 km",
+            "line": "no air to speak of, no rings"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "belt",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M562 122Q606 92 672 104"
+                },
+                "style": "thick"
+              },
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M748 56L676 102"
+                },
+                "style": "wlead"
+              }
+            ],
+            "label": {
+              "x": 754,
+              "y": 54
+            },
+            "anchor": "start",
+            "name": "A mountain belt",
+            "line": "42° N, between 2 plates"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "valley",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M682 114L666 146"
+                },
+                "style": ""
+              },
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M748 110L680 126"
+                },
+                "style": "wlead"
+              }
+            ],
+            "label": {
+              "x": 754,
+              "y": 108
+            },
+            "anchor": "start",
+            "name": "One valley",
+            "line": "310 km, down its flank"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "low",
+          "shape": {
+            "outlines": [
+              {
+                "element": "ellipse",
+                "attributes": {
+                  "cx": "610",
+                  "cy": "190",
+                  "rx": "52",
+                  "ry": "32"
+                },
+                "style": ""
+              },
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M562 178A52 32 0 0 1 630 160M656 204A52 32 0 0 1 594 220"
+                },
+                "style": ""
+              },
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M748 166L664 186"
+                },
+                "style": "wlead"
+              }
+            ],
+            "label": {
+              "x": 754,
+              "y": 164
+            },
+            "anchor": "start",
+            "name": "An old impact scar",
+            "line": "2,100 km, a broken rim"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "basin",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M556 218Q584 244 630 236Q676 228 692 198"
+                },
+                "style": ""
+              },
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M596 236l8-12M640 232l-4-14"
+                },
+                "style": ""
+              },
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M748 224L692 210"
+                },
+                "style": "wlead"
+              }
+            ],
+            "label": {
+              "x": 754,
+              "y": 222
+            },
+            "anchor": "start",
+            "name": "One basin",
+            "line": "drains into the scar"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "night",
+          "shape": {
+            "outlines": [
+              {
+                "element": "path",
+                "attributes": {
+                  "d": "M630 70A100 100 0 0 0 630 270A48 100 0 0 1 630 70"
+                },
+                "style": "fill"
+              }
+            ],
+            "label": {
+              "x": 512,
+              "y": 82
+            },
+            "anchor": "end",
+            "name": "Lit from one side",
+            "line": "noon is as dim as dusk"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-look"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "haze",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "630",
+                  "cy": "170",
+                  "r": "107"
+                },
+                "style": "nofill"
+              }
+            ],
+            "label": {
+              "x": 512,
+              "y": 258
+            },
+            "anchor": "end",
+            "name": "A thin haze at the limb",
+            "line": "seen only from orbit"
+          },
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-look"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "life",
+          "shape": {
+            "outlines": [
+              {
+                "element": "ellipse",
+                "attributes": {
+                  "cx": "590",
+                  "cy": "148",
+                  "rx": "22",
+                  "ry": "12"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 512,
+              "y": 190
+            },
+            "anchor": "end",
+            "name": "",
+            "line": ""
+          },
+          "disposition": "REGION_DISPOSITION_WONT_BUILD",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "a biosphere. Life stays rare.",
+          "check": "checked: no such feature in its list",
+          "goesTo": ""
+        },
+        {
+          "key": "moon",
+          "shape": {
+            "outlines": [
+              {
+                "element": "circle",
+                "attributes": {
+                  "cx": "528",
+                  "cy": "300",
+                  "r": "8"
+                },
+                "style": ""
+              }
+            ],
+            "label": {
+              "x": 512,
+              "y": 296
+            },
+            "anchor": "end",
+            "name": "",
+            "line": ""
+          },
+          "disposition": "REGION_DISPOSITION_WONT_BUILD",
+          "epics": [],
+          "at": [],
+          "unchecked": true,
+          "wontBuildWhy": "moons",
+          "check": "unchecked: the sim lists no moons",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "world",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "row",
+      "kind": "code",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "Its row in the sim",
+      "sideEffect": false,
+      "captured": true,
+      "width": 720,
+      "height": 232,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "Its row in the sim",
+          "artifactHash": "da4ffa0a334f70d45b012881c79a3c64f13614ced9f4e70f1911840cb6f0444d",
+          "firstPictureHash": "df58e0c38a0b1ff742285c1e1ccb6cf997cddff654f409e04bb4175ae42b4222",
+          "finalPictureHash": "df58e0c38a0b1ff742285c1e1ccb6cf997cddff654f409e04bb4175ae42b4222",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "d",
+              "text": "(\"Epsilon Eridani d\", …, new BodyAppearance(BodyKind.Rocky, 9_000_000, …)),"
+            },
+            {
+              "key": "b",
+              "text": "(\"Epsilon Eridani b\", …, new BodyAppearance(BodyKind.Giant, 71_000_000, …)),"
+            },
+            {
+              "key": "f",
+              "text": "(\"Epsilon Eridani f\","
+            },
+            {
+              "key": "f.mu",
+              "text": "UInt128.Parse(\"282000000000000\"),"
+            },
+            {
+              "key": "f.orbit",
+              "text": "new Orbit(RanGravitationalParameter, 1_211_742_752_670, …),"
+            },
+            {
+              "key": "f.look",
+              "text": "new BodyAppearance(BodyKind.Rocky, 5_900_000, 0x7C3A19E2D04B66F1UL)),"
+            },
+            {
+              "key": "e",
+              "text": "(\"Epsilon Eridani e\", …, new BodyAppearance(BodyKind.Giant, 24_600_000, …)),"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "d",
+          "text": "(\"Epsilon Eridani d\", …, new BodyAppearance(BodyKind.Rocky, 9_000_000, …)),",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "b",
+          "text": "(\"Epsilon Eridani b\", …, new BodyAppearance(BodyKind.Giant, 71_000_000, …)),",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "f",
+          "text": "(\"Epsilon Eridani f\",",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "f.mu",
+          "text": "UInt128.Parse(\"282000000000000\"),",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "f.orbit",
+          "text": "new Orbit(RanGravitationalParameter, 1_211_742_752_670, …),",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "f.look",
+          "text": "new BodyAppearance(BodyKind.Rocky, 5_900_000, 0x7C3A19E2D04B66F1UL)),",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit",
+            "cf-planet-surface"
+          ],
+          "at": [
+            1,
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "e",
+          "text": "(\"Epsilon Eridani e\", …, new BodyAppearance(BodyKind.Giant, 24_600_000, …)),",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "code",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "reads",
+      "kind": "api",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "What Bosun reads about it",
+      "sideEffect": false,
+      "captured": true,
+      "width": 700,
+      "height": 290,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "What Bosun reads about it",
+          "artifactHash": "6e05207bbaad911054be17ea58d41dd09ea71f1a0cead532f470675dcebdf309",
+          "firstPictureHash": "2a755f0eade21cf959df10c1045cc623e4ae90d68b6d5983d5680495e0562f9d",
+          "finalPictureHash": "2a755f0eade21cf959df10c1045cc623e4ae90d68b6d5983d5680495e0562f9d",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "body",
+              "text": "{ \"name\": \"Epsilon Eridani f\", \"kind\": \"Rocky\", \"radiusKm\": 5900,"
+            },
+            {
+              "key": "body.orbit",
+              "text": "\"orbitAu\": 8.1, \"orbitalPeriodDays\": 9314, \"hillRadiusKm\": 1210000 }"
+            },
+            {
+              "key": "belt",
+              "text": "{ \"id\": \"f-belt-1\", \"kind\": \"MountainBelt\", \"latitudeDegrees\": 42.0,"
+            },
+            {
+              "key": "belt.rel",
+              "text": "\"relations\": { \"betweenPlates\": [\"f-plate-2\", \"f-plate-5\"] } }"
+            },
+            {
+              "key": "basin",
+              "text": "{ \"id\": \"f-basin-1\", \"kind\": \"DrainageBasin\", \"latitudeDegrees\": -19.5,"
+            },
+            {
+              "key": "basin.rel",
+              "text": "\"relations\": { \"drainsInto\": [\"f-low-1\"] } }"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "body",
+          "text": "{ \"name\": \"Epsilon Eridani f\", \"kind\": \"Rocky\", \"radiusKm\": 5900,",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-bosun"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "body.orbit",
+          "text": "\"orbitAu\": 8.1, \"orbitalPeriodDays\": 9314, \"hillRadiusKm\": 1210000 }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-bosun"
+          ],
+          "at": [
+            1,
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "belt",
+          "text": "{ \"id\": \"f-belt-1\", \"kind\": \"MountainBelt\", \"latitudeDegrees\": 42.0,",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "at": [
+            1,
+            1,
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "belt.rel",
+          "text": "\"relations\": { \"betweenPlates\": [\"f-plate-2\", \"f-plate-5\"] } }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "at": [
+            1,
+            1,
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "basin",
+          "text": "{ \"id\": \"f-basin-1\", \"kind\": \"DrainageBasin\", \"latitudeDegrees\": -19.5,",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "at": [
+            1,
+            2,
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "basin.rel",
+          "text": "\"relations\": { \"drainsInto\": [\"f-low-1\"] } }",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "at": [
+            1,
+            2,
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "api",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "ask",
+      "kind": "talk",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "Asking Bosun about it",
+      "sideEffect": false,
+      "captured": true,
+      "width": 720,
+      "height": 424,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "Asking Bosun about it",
+          "artifactHash": "52b158580fd7bd1786a6d3e4a7dd5f1937d9567e415adfb6d6b7c6eb3ad254df",
+          "firstPictureHash": "dcb1e90059386f6ece9b7b51df6f22dded2ddf4c7f95e4235f9ff7b23f95daa6",
+          "finalPictureHash": "dcb1e90059386f6ece9b7b51df6f22dded2ddf4c7f95e4235f9ff7b23f95daa6",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "q1",
+              "text": "What’s the farthest solid ground still inside the ring?",
+              "speaker": "Captain"
+            },
+            {
+              "key": "old",
+              "text": "Nothing past Epsilon Eridani b, Captain, 3.5 AU out. Beyond it there’s only e, and e is outside the ring.",
+              "speaker": "Bosun"
+            },
+            {
+              "key": "t1",
+              "text": "bodies",
+              "speaker": "reads"
+            },
+            {
+              "key": "a1",
+              "text": "Epsilon Eridani f, Captain. A cold rocky world 8.1 AU out, about 5,900 km in radius. I have its orbit and nothing of its surface yet.",
+              "speaker": "Bosun"
+            },
+            {
+              "key": "q2",
+              "text": "Why would I go there?",
+              "speaker": "Captain"
+            },
+            {
+              "key": "a2",
+              "text": "Its orbit is stretched. For about nine years in every twenty-five it swings out past the ring, so anything we build there is carried into the aether and back without a burn. I’m inferring that from the orbit alone. A drone flyby would settle it.",
+              "speaker": "Bosun"
+            },
+            {
+              "key": "w1",
+              "text": "I’ve been calling it Threshold.",
+              "speaker": "Bosun"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "q1",
+          "text": "What’s the farthest solid ground still inside the ring?",
+          "speaker": "Captain",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "old",
+          "text": "Nothing past Epsilon Eridani b, Captain, 3.5 AU out. Beyond it there’s only e, and e is outside the ring.",
+          "speaker": "Bosun",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": "goes"
+        },
+        {
+          "key": "t1",
+          "text": "bodies",
+          "speaker": "reads",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "a1",
+          "text": "Epsilon Eridani f, Captain. A cold rocky world 8.1 AU out, about 5,900 km in radius. I have its orbit and nothing of its surface yet.",
+          "speaker": "Bosun",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "q2",
+          "text": "Why would I go there?",
+          "speaker": "Captain",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "a2",
+          "text": "Its orbit is stretched. For about nine years in every twenty-five it swings out past the ring, so anything we build there is carried into the aether and back without a burn. I’m inferring that from the orbit alone. A drone flyby would settle it.",
+          "speaker": "Bosun",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "w1",
+          "text": "I’ve been calling it Threshold.",
+          "speaker": "Bosun",
+          "disposition": "REGION_DISPOSITION_WONT_BUILD",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "Bosun naming it. Names are the Captain’s to give.",
+          "check": "checked: the script expects no name but Epsilon Eridani f",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "talk",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "hash",
+      "kind": "cli",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "The system’s fingerprint changes",
+      "sideEffect": true,
+      "captured": true,
+      "width": 620,
+      "height": 150,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "The system’s fingerprint changes",
+          "artifactHash": "0b81625e57f914653ecdf28c4a54d808bc6bced03cd2bd72ad32e1a1f5686584",
+          "firstPictureHash": "42f5d093694734dc9e9ad3000518073d87a516092e969e26126694325a7b1869",
+          "finalPictureHash": "42f5d093694734dc9e9ad3000518073d87a516092e969e26126694325a7b1869",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "adv",
+              "text": "{\"advance\":{\"years\":10000}}"
+            },
+            {
+              "key": "old",
+              "text": "{\"expect\":{\"planets_hash\":\"9c41e07a\"}}"
+            },
+            {
+              "key": "new",
+              "text": "{\"expect\":{\"planets_hash\":\"e07a55d3\"}}"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "adv",
+          "text": "{\"advance\":{\"years\":10000}}",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "old",
+          "text": "{\"expect\":{\"planets_hash\":\"9c41e07a\"}}",
+          "disposition": "REGION_DISPOSITION_GOES",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": "goes"
+        },
+        {
+          "key": "new",
+          "text": "{\"expect\":{\"planets_hash\":\"e07a55d3\"}}",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "at": [
+            2
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "cli",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "lonely",
+      "kind": "none",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "It should feel lonely out there",
+      "sideEffect": false,
+      "captured": false,
+      "width": 900,
+      "height": 200,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "It should feel lonely out there",
+          "artifactHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "firstPictureHash": "ddb0acd916d4aeb4e2e6ea710dfe026eac4085930fb5aa0cf2952f7c1b67e0bf",
+          "finalPictureHash": "ddb0acd916d4aeb4e2e6ea710dfe026eac4085930fb5aa0cf2952f7c1b67e0bf",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": []
+        }
+      ],
+      "regions": [],
+      "goal": {
+        "words": "It should feel lonely out there",
+        "question": "I can’t capture, measure or run a feeling. What would show it’s done?",
+        "offers": [
+          {
+            "number": 1,
+            "words": "Bosun’s first words name nothing else within 4 AU",
+            "where": "a pin on the conversation",
+            "sheet": "ask"
+          }
+        ]
+      }
+    }
+  ],
+  "pins": [
+    {
+      "number": 1,
+      "sheet": "world",
+      "region": "orbit",
+      "words": "It leaves the ring for part of every orbit",
+      "requirement": "R2",
+      "epic": "cf-planet-orbit",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "about 9 years of each 25",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 2,
+      "sheet": "world",
+      "region": "orbit",
+      "words": "Its orbit holds for 10,000 years beside b and e",
+      "requirement": "R1",
+      "epic": "cf-planet-orbit",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "by the sim’s stability check",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 3,
+      "sheet": "world",
+      "region": "belt",
+      "words": "The basin drains into the scar",
+      "requirement": "R4",
+      "epic": "cf-planet-surface",
+      "movedAtRevision": 2,
+      "large": true,
+      "seen": "",
+      "firstRevision": 2,
+      "offered": false
+    },
+    {
+      "number": 4,
+      "sheet": "world",
+      "region": "belt",
+      "words": "The belt lies between two plates",
+      "requirement": "R3",
+      "epic": "cf-planet-surface",
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 5,
+      "sheet": "row",
+      "region": "f",
+      "words": "It is named Epsilon Eridani f, by the convention",
+      "requirement": "R1",
+      "epic": "cf-planet-orbit",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 6,
+      "sheet": "reads",
+      "region": "body",
+      "words": "Before a survey Bosun reads an orbit and no surface",
+      "requirement": "R5",
+      "epic": "cf-planet-bosun",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 7,
+      "sheet": "ask",
+      "region": "old",
+      "words": "Bosun says how sure it is, and what would settle it",
+      "requirement": "R6",
+      "epic": "cf-planet-bosun",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 8,
+      "sheet": "ask",
+      "region": "old",
+      "words": "It says Captain, and Epsilon Eridani, never Ran",
+      "requirement": "R6",
+      "epic": "cf-planet-bosun",
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 9,
+      "sheet": "ask",
+      "region": "old",
+      "words": "Its first words name nothing else within 4 AU",
+      "requirement": "R7",
+      "epic": "cf-planet-bosun",
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 2,
+      "offered": true
+    }
+  ],
+  "captures": [
+    {
+      "id": "c1",
+      "kind": "CAPTURE_KIND_BASE",
+      "epic": "",
+      "ordinal": 1,
+      "commit": "03b7c9e98e58215163ffa58e8684b8b2379d1893",
+      "time": 1796256000
+    },
+    {
+      "id": "c2",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-planet-shapes",
+      "ordinal": 2,
+      "commit": "85eebd00aa7a99b27cbb7ae1ce974490f1dcc009",
+      "time": 1796256000
+    },
+    {
+      "id": "c3",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "cf-planet-orbit",
+      "ordinal": 3,
+      "commit": "0973b734b46e427bb01647de2857e575491a2dd6",
+      "time": 1796342400
+    },
+    {
+      "id": "c4",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-planet-orbit",
+      "ordinal": 4,
+      "commit": "9d7e66dec5f180922dd4793216b525c6f00d4a8d",
+      "time": 1796342400
+    },
+    {
+      "id": "c5",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "cf-planet-surface",
+      "ordinal": 5,
+      "commit": "40decb93920f230e53bb9507e10c1b495628a040",
+      "time": 1796428800
+    },
+    {
+      "id": "c6",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-planet-surface",
+      "ordinal": 6,
+      "commit": "82ae51b8c51fde11e09f942ce86732ad1fe2f6b3",
+      "time": 1796428800
+    },
+    {
+      "id": "c7",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "cf-planet-bosun",
+      "ordinal": 7,
+      "commit": "f42dcf72e1ab810dc3afd56e32be91408dae9f44",
+      "time": 1796428800
+    },
+    {
+      "id": "c8",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-planet-bosun",
+      "ordinal": 8,
+      "commit": "47cf15b8b2c82c138e0fa9e492fbcec84202fb09",
+      "time": 1796428800
+    },
+    {
+      "id": "c9",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-planet-look",
+      "ordinal": 9,
+      "commit": "eb5b136ee7fca56714f5ebb41fb4b723d8027097",
+      "time": 1796515200
+    }
+  ],
+  "diffs": [
+    {
+      "capture": "c2",
+      "sheet": "row",
+      "changes": [
+        {
+          "region": "f",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "f.mu",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "f.orbit",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "f.look",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit",
+            "cf-planet-surface"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c2",
+      "sheet": "reads",
+      "changes": [
+        {
+          "region": "body",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "body.orbit",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "belt",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "belt.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "world",
+      "changes": [
+        {
+          "region": "orbit",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "crossing",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "disc",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "row",
+      "changes": [
+        {
+          "region": "f",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "f.mu",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "f.orbit",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "f.look",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit",
+            "cf-planet-surface"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "hash",
+      "changes": [
+        {
+          "region": "old",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "new",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "world",
+      "changes": [
+        {
+          "region": "orbit",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "crossing",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "disc",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "row",
+      "changes": [
+        {
+          "region": "f",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "f.mu",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "f.orbit",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "f.look",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit",
+            "cf-planet-surface"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "hash",
+      "changes": [
+        {
+          "region": "old",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        },
+        {
+          "region": "new",
+          "epics": [
+            "cf-planet-orbit"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "world",
+      "changes": [
+        {
+          "region": "belt",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "merged": false
+        },
+        {
+          "region": "valley",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "merged": false
+        },
+        {
+          "region": "low",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "row",
+      "changes": [
+        {
+          "region": "f.look",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit",
+            "cf-planet-surface"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "reads",
+      "changes": [
+        {
+          "region": "belt",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "belt.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "world",
+      "changes": [
+        {
+          "region": "belt",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "merged": false
+        },
+        {
+          "region": "valley",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "merged": false
+        },
+        {
+          "region": "low",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin",
+          "epics": [
+            "cf-planet-surface"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "row",
+      "changes": [
+        {
+          "region": "f.look",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-orbit",
+            "cf-planet-surface"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "reads",
+      "changes": [
+        {
+          "region": "belt",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "belt.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c7",
+      "sheet": "reads",
+      "changes": [
+        {
+          "region": "body",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "body.orbit",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "belt",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "belt.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c7",
+      "sheet": "ask",
+      "changes": [
+        {
+          "region": "old",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "t1",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "a1",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "a2",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "reads",
+      "changes": [
+        {
+          "region": "body",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "body.orbit",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "belt",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "belt.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "basin.rel",
+          "epics": [
+            "cf-planet-shapes",
+            "cf-planet-surface",
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c8",
+      "sheet": "ask",
+      "changes": [
+        {
+          "region": "old",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "t1",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "a1",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        },
+        {
+          "region": "a2",
+          "epics": [
+            "cf-planet-bosun"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c9",
+      "sheet": "world",
+      "changes": [
+        {
+          "region": "night",
+          "epics": [
+            "cf-planet-look"
+          ],
+          "merged": false
+        },
+        {
+          "region": "haze",
+          "epics": [
+            "cf-planet-look"
+          ],
+          "merged": false
+        }
+      ]
+    }
+  ],
+  "verdicts": [
+    {
+      "pin": 1,
+      "capture": "c4",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 2,
+      "capture": "c4",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 4,
+      "capture": "c5",
+      "outcome": "VERDICT_OUTCOME_UNDETERMINED",
+      "findings": []
+    },
+    {
+      "pin": 5,
+      "capture": "c4",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    }
+  ],
+  "landingSentences": [
+    {
+      "epic": "cf-planet-orbit",
+      "sheet": "world",
+      "will": "add the planet and its stretched orbit",
+      "did": "added the planet and its stretched orbit"
+    },
+    {
+      "epic": "cf-planet-surface",
+      "sheet": "world",
+      "will": "give it a belt, a scar, a basin and a valley",
+      "did": "gave it a belt, a scar, a basin and a valley"
+    },
+    {
+      "epic": "cf-planet-look",
+      "sheet": "world",
+      "will": "light it from one side, with a haze",
+      "did": "lit it from one side, with a haze"
+    },
+    {
+      "epic": "cf-planet-shapes",
+      "sheet": "row",
+      "will": "fix the shape of a planet’s row",
+      "did": "fixed the shape of a planet’s row"
+    },
+    {
+      "epic": "cf-planet-orbit",
+      "sheet": "row",
+      "will": "fill in its mass, orbit and size",
+      "did": "filled in its mass, orbit and size"
+    },
+    {
+      "epic": "cf-planet-surface",
+      "sheet": "row",
+      "will": "set its surface’s seed",
+      "did": "set its surface’s seed"
+    },
+    {
+      "epic": "cf-planet-shapes",
+      "sheet": "reads",
+      "will": "fix what the two tools return",
+      "did": "fixed what the two tools return"
+    },
+    {
+      "epic": "cf-planet-bosun",
+      "sheet": "reads",
+      "will": "make the tools answer for it",
+      "did": "made the tools answer for it"
+    },
+    {
+      "epic": "cf-planet-surface",
+      "sheet": "reads",
+      "will": "add its belt and its basin",
+      "did": "added its belt and its basin"
+    },
+    {
+      "epic": "cf-planet-bosun",
+      "sheet": "ask",
+      "will": "teach Bosun to name it and say why it matters",
+      "did": "taught Bosun to name it and say why it matters"
+    },
+    {
+      "epic": "cf-planet-orbit",
+      "sheet": "hash",
+      "will": "change the system’s fingerprint",
+      "did": "changed the system’s fingerprint"
+    }
+  ],
+  "strays": [],
+  "parts": [
+    {
+      "epic": "cf-planet-shapes",
+      "number": 1,
+      "title": "The shapes everything else fills",
+      "shortTitle": "Shapes",
+      "interface": true
+    },
+    {
+      "epic": "cf-planet-orbit",
+      "number": 2,
+      "title": "The planet’s orbit and its row",
+      "shortTitle": "Orbit",
+      "interface": false
+    },
+    {
+      "epic": "cf-planet-surface",
+      "number": 3,
+      "title": "Its surface: one belt, one basin",
+      "shortTitle": "Surface",
+      "interface": false
+    },
+    {
+      "epic": "cf-planet-bosun",
+      "number": 4,
+      "title": "What Bosun knows and says",
+      "shortTitle": "Bosun",
+      "interface": false
+    },
+    {
+      "epic": "cf-planet-look",
+      "number": 5,
+      "title": "How it looks from orbit",
+      "shortTitle": "Its look",
+      "interface": false
+    }
+  ]
+}

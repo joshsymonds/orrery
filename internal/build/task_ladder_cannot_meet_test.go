@@ -72,7 +72,7 @@ func TestTaskLadderCannotMeetShape(t *testing.T) {
 			t.Parallel()
 			fields := map[string]any{"decision": "cannot_meet"}
 			maps.Copy(fields, c.fields)
-			if got := check(json.RawMessage(orchReturn(t, fields))); !reflect.DeepEqual(got, c.want) {
+			if got := check(t.Context(), json.RawMessage(orchReturn(t, fields))); !reflect.DeepEqual(got, c.want) {
 				t.Errorf("check = %q, want %q", got, c.want)
 			}
 		})

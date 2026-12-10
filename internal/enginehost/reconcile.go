@@ -1558,7 +1558,10 @@ func (m *Manager) endFollowed(
 	live := &liveSession{id: row.ID, dir: row.Dir, sess: sess, requests: map[string]struct{}{}}
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
-	reply := m.replay(live, rec, lines)
+	reply, err := m.replayCalls(recordCtx, live, rec, row.ID, lines)
+	if err != nil {
+		return errors.Join(err, registerErr(row.ID, process, cause), sess.Detach())
+	}
 	for line := range sess.Lines() {
 		if !exitLine(line) {
 			reply = m.recordLine(recordCtx, live, rec, line, reply)

@@ -198,10 +198,23 @@ func messageSendKind(kind fleetv1.WorkKind) bool {
 	return kind == fleetv1.WorkKind_WORK_KIND_SEND_TEXT || kind == fleetv1.WorkKind_WORK_KIND_SEND_KEYS
 }
 
+// WatchFailedError is what Watch answers with when the host settles the watch with a failed Result: the host's stream
+// failed, and Result carries the code it failed with and its detail.
+type WatchFailedError struct {
+	Host   string
+	Result *fleetv1.Result
+}
+
+// Error names the host and gives the Result's code and detail.
+func (e *WatchFailedError) Error() string {
+	return fmt.Sprintf("watch on %s failed: %s: %s", e.Host, e.Result.GetResultCode(), e.Result.GetDetail())
+}
+
 // Watch streams the deltas of req for a pane on host to send, one delta at a time, in the order the host reported them. The
 // watch is queued whether or not host holds an open Take, and whether or not it is behind. It holds the watch open until ctx
-// ends, the host's stream ends, or send fails, and answers with send's error when send fails. A delta the host reports is
-// buffered for the watch and Report does not wait on send.
+// ends, the host's stream ends, or send fails, and answers with send's error when send fails. When the host's stream ends
+// with a failed Result, it answers, once the deltas before the Result have passed, with a *WatchFailedError that carries
+// the Result. A delta the host reports is buffered for the watch and Report does not wait on send.
 func (k *Keeper) Watch(
 	ctx context.Context,
 	host string,
@@ -236,8 +249,8 @@ func (k *Keeper) awaitCall(ctx context.Context, host string, id int64, waiting *
 
 // pushDeltas passes the deltas of the watch id of host to send, in the order Report buffered them. The watch ends when its
 // Result settles it, once the deltas buffered before the Result have passed. It also ends when ctx ends, or when send fails,
-// and then the watch is cancelled, as a call is when its caller goes. It returns send's error when send fails, and nil
-// otherwise.
+// and then the watch is cancelled, as a call is when its caller goes. It returns send's error when send fails, a
+// *WatchFailedError when the settling Result failed, and nil otherwise.
 func (k *Keeper) pushDeltas(
 	ctx context.Context,
 	host string,
@@ -266,6 +279,9 @@ func (k *Keeper) pushDeltas(
 			}
 		}
 		if ended {
+			if result := waiting.result; result != nil && !result.GetOk() {
+				return &WatchFailedError{Host: host, Result: result}
+			}
 			return nil
 		}
 	}

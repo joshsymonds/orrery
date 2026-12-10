@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.BackgroundTask
+import io.github.joshsymonds.orrery.api.BlockingCall
 import io.github.joshsymonds.orrery.api.ConversationItem
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
@@ -32,15 +33,22 @@ private const val LINE_CAP = 3
 
 private const val RUNNING = "running"
 
-/** What a running thing is: a step of one of the conversation's designs' stages, a sub-agent, or a shell left running. */
-internal enum class RunKind { STEP, AGENT, SHELL }
+// The key prefix of a blocking call's line, which its tool use id follows.
+private const val CALL_KEY_PREFIX = "call:"
+
+/**
+ * What a running thing is: a step of one of the conversation's designs' stages, a sub-agent, a shell left running, or a
+ * main-conversation call that blocks the conversation while it is open.
+ */
+internal enum class RunKind { STEP, AGENT, SHELL, CALL }
 
 /**
  * One line of a conversation's activity (round 8, D1; section 4): a step of one of its designs' stages (a research scout,
  * a reproduction, a pass of the steelman), a sub-agent, or a shell left running, with [who] runs it, [what] it is for,
  * what it is [doing], and when it [started], in unix seconds. [key] is the background task's id, which is the step's id
  * for a step. [mono] says what it is for is machine text, as a shell's command is. [design] is the id of the design a step
- * runs for, and [toolUseId] the tool use that started an agent or a shell; each is "" when the line has none.
+ * runs for, and [toolUseId] the tool use that started an agent, a shell or a blocking call; each is "" when the line has
+ * none.
  */
 internal data class ActivityLine(
     val key: String,
@@ -58,13 +66,32 @@ internal data class ActivityLine(
  * The activity lines of a conversation's [tasks]: one per task that is running, the steps of its designs' stages first,
  * then the agents, then the shells, each kind in the order its tasks started. A step goes by its kind's word, read from
  * its design's record among [records] when that holds the step, and else from the words serve gives it: a pass of the
- * steelman reads as the steelman's, any other step as a scout's.
+ * steelman reads as the steelman's, any other step as a scout's. While the conversation's [blocking] call is open, its
+ * line comes last: its tool is who it is, and its label what it is for.
  */
-internal fun activityOf(tasks: List<BackgroundTask>, records: Map<String, DesignRecordRow>): List<ActivityLine> {
+internal fun activityOf(
+    tasks: List<BackgroundTask>,
+    records: Map<String, DesignRecordRow>,
+    blocking: BlockingCall? = null,
+): List<ActivityLine> {
     val running = tasks.filter { it.status == RUNNING }
     fun of(kind: RunKind) = running.filter { kindOf(it) == kind }.sortedBy { it.started }.map { lineOf(it, kind, records) }
-    return of(RunKind.STEP) + of(RunKind.AGENT) + of(RunKind.SHELL)
+    return of(RunKind.STEP) + of(RunKind.AGENT) + of(RunKind.SHELL) + listOfNotNull(blocking?.let(::callLineOf))
 }
+
+// callLineOf is the line of a blocking call: its tool is who, its label is what it is for, machine text for a Bash call,
+// and it started when the call did.
+private fun callLineOf(call: BlockingCall): ActivityLine = ActivityLine(
+    key = "$CALL_KEY_PREFIX${call.toolUseId}",
+    kind = RunKind.CALL,
+    who = call.tool,
+    what = call.label,
+    doing = "",
+    started = call.start,
+    mono = call.tool == "Bash",
+    design = "",
+    toolUseId = call.toolUseId,
+)
 
 private val PASS_LEAD = Regex("^(discovery|closure) · ")
 
@@ -82,6 +109,7 @@ private fun lineOf(task: BackgroundTask, kind: RunKind, records: Map<String, Des
             RunKind.AGENT -> task.subagentType.ifEmpty { "agent" }
             RunKind.SHELL -> "shell"
             RunKind.STEP -> "scout"
+            RunKind.CALL -> "tool"
         },
         what = task.description,
         doing = task.activity,
@@ -123,11 +151,12 @@ internal data class RunningThing(
  * The running thing of an activity [line], or of a design's [step] while it runs when its line is not drawn (the step's
  * record is held, its conversation's stream says nothing of it), with the [items] of its conversation. An agent's brief is
  * the input of the Agent call that started it, read from the transcript by the tool use's id, and a shell's the call's
- * input the same way; else the brief is what the line says it is for. A step's brief is what it looks into, and a pass
- * that looks into nothing past its design is briefed by who it is and its design, and it is doing what its line says,
- * else what its record says it is doing. An agent or a shell was started by the conversation's turn, and a step by its
- * design. Its sub-agent's own calls are the tool items whose parent is the tool use
- * that started it, in the order the items hold them, as the web's runningcard reads them. Null when there is neither.
+ * input the same way; else the brief is what the line says it is for. A blocking call's brief is its label, in full. A
+ * step's brief is what it looks into, and a pass that looks into nothing past its design is briefed by who it is and its
+ * design, and it is doing what its line says, else what its record says it is doing. An agent, a shell or a blocking call
+ * was started by the conversation's turn, and a step by its design. Its sub-agent's own calls are the tool items whose
+ * parent is the tool use that started it, in the order the items hold them, as the web's runningcard reads them. Null
+ * when there is neither.
  */
 internal fun runningThingOf(
     line: ActivityLine?,
@@ -164,7 +193,7 @@ internal fun runningThingOf(
         kind = line.kind,
         who = line.who,
         what = line.what,
-        brief = call?.input?.ifEmpty { null } ?: line.what,
+        brief = if (line.kind == RunKind.CALL) line.what else call?.input?.ifEmpty { null } ?: line.what,
         started = line.started,
         doing = line.doing,
         starter = if (line.kind == RunKind.STEP) "the design ${contractSlug(line.design)}" else "this conversation’s turn",

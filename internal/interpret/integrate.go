@@ -717,7 +717,8 @@ func advanceBlock(
 	return "", nil
 }
 
-// parkBatch parks the batch at the run of act, and the epic with it, for reason, which is told.
+// parkBatch parks the batch at the run of act, and the epic with it as a branch park, for reason, which the planner
+// answers.
 func (r *Runner) parkBatch(ctx context.Context, epic store.EpicRow, act Action, reason string, at time.Time) error {
 	err := r.store.ParkNode(
 		ctx, epic.ID, act.Path, act.Run.Attempt, outcomeFailed, reason, store.ParkClassBranch, reason, at,

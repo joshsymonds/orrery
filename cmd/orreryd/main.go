@@ -221,6 +221,9 @@ type options struct {
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
 	dueNow func() time.Time
+	// rehomeNow is a test seam: the clock the park-question rehome at start stamps its closes and parks with. Production
+	// leaves it nil, which is time.Now.
+	rehomeNow func() time.Time
 	// relayNow is a test seam: the clock the notice relay's watching and viewing checks read as now (relay.now).
 	// Production leaves it nil, which is time.Now. A test that reports a read sets it to the read's second, so a loaded
 	// machine never ages the read out of readWindow before the test ends.
@@ -362,13 +365,6 @@ func inboxStoreReader(ctx context.Context, getenv func(string) string, logger *s
 		logger.ErrorContext(ctx, "host inbox gauge off, serving anyway", "error", err)
 		return nil
 	}
-	return store.NewReader(storePath)
-}
-
-// paneSendsReader returns the reader of the store at storePath that the Fleet service's PaneSends reads each host's
-// sends from. It opens the store only when a read is made. It is a function, not an inline literal, because serve names
-// its store local store, which shadows the package.
-func paneSendsReader(storePath string) *store.Reader {
 	return store.NewReader(storePath)
 }
 
@@ -795,16 +791,22 @@ func buildClientInbox(
 // that reads no host as
 // that name, before the sessions start; a rename, naming, notices or sessions start that fails stops serving and returns
 // its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's reports in it, which
-// the Fleet service answers from, and the controller's own name as one of its hosts.
+// the Fleet service answers from, and the controller's own name as one of its hosts. Every state file serve names is
+// derived from the store's path, store.Path: the Fleet service's PaneSends reads that store, and the notice log lies
+// beside it.
 func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(string) string) error {
 	host, err := controllerHost(opts, getenv)
 	if err != nil {
 		return err
 	}
 	opts.orrery = host
-	storePath, pushes, err := openPushes(opts, getenv)
+	pushes, err := openPushes(opts, getenv)
 	if err != nil {
 		return err
+	}
+	storePath, err := store.Path(getenv)
+	if err != nil {
+		return fmt.Errorf("state directory: %w", err)
 	}
 	noticeLog, err := route.OpenLog(filepath.Join(filepath.Dir(storePath), noticeLogName))
 	if err != nil {
@@ -848,8 +850,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Reports: fleetReports{
 			reads: hub.reads, viewing: viewing,
 		},
-		Sends: paneSendsReader(storePath),
-		Desk:  desk,
+		Sends:  store.NewReader(storePath),
+		Desk:   desk,
+		Logger: logger,
 	}, &hub.owned, &hub.hostFiles
 	opts.clientSettled = &hub.clientSettled
 	opts.clientParts = clients
@@ -891,21 +894,20 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
-// It returns the store's path too, which the notice log lies beside.
-func openPushes(opts options, getenv func(string) string) (string, *push.Publisher, error) {
-	storePath, err := push.DefaultStorePath(getenv)
+func openPushes(opts options, getenv func(string) string) (*push.Publisher, error) {
+	pushPath, err := push.DefaultStorePath(getenv)
 	if err != nil {
-		return "", nil, fmt.Errorf("push store: %w", err)
+		return nil, fmt.Errorf("push store: %w", err)
 	}
-	store, err := push.NewStore(storePath, opts.pushHosts)
+	subscriptions, err := push.NewStore(pushPath, opts.pushHosts)
 	if err != nil {
-		return "", nil, fmt.Errorf("push store: %w", err)
+		return nil, fmt.Errorf("push store: %w", err)
 	}
-	pushes, err := push.NewPublisher(store, &http.Client{Timeout: notifyTimeout}, opts.metrics)
+	pushes, err := push.NewPublisher(subscriptions, &http.Client{Timeout: notifyTimeout}, opts.metrics)
 	if err != nil {
-		return "", nil, fmt.Errorf("push publisher: %w", err)
+		return nil, fmt.Errorf("push publisher: %w", err)
 	}
-	return storePath, pushes, nil
+	return pushes, nil
 }
 
 // tidyInterval is how often the tidy runs the store's retention prune, once the store is open.
@@ -1287,8 +1289,7 @@ func startSessions(
 	getenv func(string) string,
 ) (*sessionHost, error) {
 	host := newSessionHost(logger)
-	host.epicWrites = opts.epicWrites
-	host.driveListener = opts.driveListener
+	host.epicWrites, host.driveListener = opts.epicWrites, opts.driveListener
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
@@ -1348,6 +1349,9 @@ func startSessions(
 		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, remotes)
 		host.wireStore(st, opts.clientParts)
 		commands, stepCommands = host.manager, host.steps
+		// The park questions an earlier release opened are closed and their parks handed on before any pass begins, so
+		// each park is answered as a fresh one is, and the start logs how many it closed.
+		rehomeParkQuestionsAtStart(ctx, st, opts.rehomeNow, logger)
 		host.epics, host.steering, host.contracts, host.accounts, host.failures, host.runs = st,
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
 			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
@@ -1386,6 +1390,28 @@ func startSessions(
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
+}
+
+// rehomeParkQuestionsAtStart closes the park questions of the parks an earlier release opened over st, and hands the
+// parks on, as the start does before any pass begins. It stamps the writes at rehomeNow's time, or now when rehomeNow is
+// nil, and logs how many questions it closed. A failed write is logged and the start goes on: the parks keep their
+// questions, and the next start runs the pass again.
+func rehomeParkQuestionsAtStart(
+	ctx context.Context,
+	st *store.Store,
+	rehomeNow func() time.Time,
+	logger *slog.Logger,
+) {
+	at := time.Now()
+	if rehomeNow != nil {
+		at = rehomeNow()
+	}
+	closed, err := st.RehomeParkQuestions(ctx, at)
+	if err != nil {
+		logger.ErrorContext(ctx, "rehome park questions, starting anyway", "error", err)
+		return
+	}
+	logger.InfoContext(ctx, "park questions rehomed", "closed", closed)
 }
 
 // hostLoadOf returns the HostLoad of the manager: each host reads its load from its newest health, through its
@@ -1641,11 +1667,11 @@ func readoptCheck(
 	resolve planner.Resolver,
 	hosts hostexec.Hosts,
 	getenv func(string) string,
-) func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 	plan := planner.ReadoptCheck(st, resolve)
 	integrate := interpret.ReadoptCheck(st, hosts, getenv)
 	verify := build.ReadoptCheck(st, hosts)
-	return func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		check, err := plan(ctx, row)
 		if err != nil || check != nil {
 			return check, err
@@ -1714,7 +1740,12 @@ func (h *sessionHost) reconcile(
 // cancels each held Acquire, and an Acquire canceled while the broker is open ends its grant. The broker's warden wakes
 // go to h.wardenWake, which holds them until startWarden sets the warden they reach. The broker's normal run times are
 // read from st (see normalRunTime), and h.live, which reports each registered run's machine to the broker, is built
-// with it.
+// with it. The broker sizes each gate from st's process runs (see gateExpect), and st tells it of each run it records,
+// so the gates waiting on that run's command are sized again (see grants.Broker.CommandRecorded).
+//
+// The restore asks no host, and so waits on none: it runs before the session socket and the relay serve (see
+// listenSessions), and a host of h.grantHosts answers only through those. Each stored grant of such a host is kept, and
+// its watch asks the host once it can answer (see grants.Broker.Restore).
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
 		Host:    hostName,
@@ -1729,21 +1760,12 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 			}
 			return remote.HostState(ctx)
 		},
-		Expect: func(ctx context.Context, project string, kind grants.Kind, argv []string) (grants.Expectation, error) {
-			cost, runUsec, measured, err := st.ExpectedGateCost(ctx, project, string(kind), argv)
-			if err != nil {
-				return grants.Expectation{}, fmt.Errorf("read expected cost: %w", err)
-			}
-			if !measured {
-				return grants.Expectation{}, nil
-			}
-			return grants.Expectation{
-				PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, RunUsec: runUsec, Measured: true,
-			}, nil
-		},
+		Expect: gateExpect(st),
 		Wake:   func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
 		Normal: normalRunTime(st),
 	})
+	broker := h.broker
+	st.OnProcessRunRecorded(func(run store.ProcessRun) { broker.CommandRecorded(run.Repository, run.Argv) })
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {
@@ -2059,7 +2081,8 @@ func (h *sessionHost) resumeCaptures(ctx context.Context, logger *slog.Logger) {
 // newSteps builds the steps over st, h's manager, writer and pools, with read-only steps' worktrees under stateDir and
 // their gates' holders under stateDir/gates, under the holder scope opts names. Gates run in environ, and haiku makes
 // each step's monitor and judge calls. A re-adopted step gets its return check (readoptCheck) and its agent gate
-// (readoptGate) back, and every judged return reads the gatherer's judge bar (enginehost.GathererJudgeBar). Steps run on
+// (readoptGate) back, and every judged return reads the gatherer's judge bar (enginehost.GathererJudgeBar) and the
+// state of its captures (enginehost.GathererJudgeNotes). Steps run on
 // hostName, the controller's own, unless an epic, a start or placement names another, which hosts resolves; getenv
 // resolves the Done gates a re-adopted integrator step's check reads. Each stored end or hold wakes h's caller events
 // and its step's epic. The loads a task's implementer's process runs record are read through hostLoadOf over remotes.
@@ -2092,6 +2115,7 @@ func (h *sessionHost) newSteps(
 		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
+		JudgeNotes:   enginehost.GathererJudgeNotes(st),
 		Escalation:   build.WatchEscalation(st, build.EpicProject(hosts, getenv)),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep:     st,
@@ -2126,6 +2150,7 @@ func (h *sessionHost) newNodeChecks(
 		Store:        st,
 		Hosts:        hosts,
 		Controller:   hostName,
+		Build:        orreryBuild(logger),
 		Sandbox:      opts.holderScope,
 		Pools:        h.pools,
 		Environ:      environ,
@@ -2137,6 +2162,21 @@ func (h *sessionHost) newNodeChecks(
 		Live:         h.live,
 		Roots:        roots,
 	})
+}
+
+// orreryBuild returns the build of the running orreryd: the path of its executable with symlinks resolved, which is the
+// nix store path of this build, so a build that update installs reads differently. When the path cannot be read it logs
+// a warning and returns "unknown".
+func orreryBuild(logger *slog.Logger) string {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		logger.Warn("build of orreryd unknown", "err", err)
+		return "unknown"
+	}
+	return exe
 }
 
 // resumeNodeChecks takes up the open checks a previous run left on the node checks runner. A failure to take them up is

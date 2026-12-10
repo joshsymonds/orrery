@@ -835,8 +835,8 @@ func readEpics(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow, error)
 
 // EpicListings returns every stored epic ordered by id, with only the fields a listing of epics reads: its id,
 // repository, title, phase, phase time, created and changed times, revision, seen mark, steerer and whether it is
-// heard, pause and its source, park reason, release tag and open question count. Every other field is zero, and no
-// workflow node is read. The rows come from one query.
+// heard, pause and its source, park reason and class, release tag and open question count. Every other field is zero,
+// and no workflow node is read. The rows come from one query.
 func (s *Store) EpicListings(ctx context.Context) ([]EpicRow, error) {
 	return readEpicListings(ctx, sqlcgen.New(s.read))
 }
@@ -867,6 +867,7 @@ func epicListingOf(listed sqlcgen.ListEpicListingsRow) EpicRow {
 		Paused:        listed.Paused != 0,
 		PauseSource:   listed.PauseSource,
 		Parked:        listed.Parked,
+		ParkClass:     ParkClass(listed.ParkClass),
 		OpenQuestions: listed.OpenQuestions,
 		SteererHeard:  listed.SteererHeard != 0,
 	}

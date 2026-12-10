@@ -25,6 +25,7 @@ func checkAlertID(t *testing.T, n route.Notice, want string) {
 	}
 }
 
+// A turn that frees with a park tells the steerer of it, so the notice the park routes carries the tell's notice id.
 func TestRouterInboxEpicTurnCarriesItsNoticeID(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -43,7 +44,7 @@ func TestRouterInboxEpicTurnCarriesItsNoticeID(t *testing.T) {
 	if len(router.notices) != 1 {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
-	checkAlertID(t, router.notices[0], turnNoticeID(runnerEpicID, turn, needPark))
+	checkAlertID(t, router.notices[0], tellNoticeID(runnerEpicID, 1))
 }
 
 func TestRouterInboxEpicTellCarriesItsNoticeID(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -255,6 +256,9 @@ type sessionWatch struct {
 	// designSteps is the running design steps of the session's designs, as the step's read found them (see
 	// readDesignSteps).
 	designSteps []store.DesignStep
+	// blocking is the main-conversation call the stream noticed as long and has not seen end, nil when none is open (see
+	// trackCall).
+	blocking *orreryv1.BlockingCall
 }
 
 // step reads the session once. It returns the message for the read, and true when the message is a delta: the first
@@ -735,7 +739,7 @@ func (w *sessionWatch) finishRead(
 	if err := withStepFacts(ctx, w.reader, items); err != nil {
 		return nil, 0, store.EngineHistory{}, sessionReadError(err)
 	}
-	if err := withClientMessages(ctx, w.reader, w.id, items); err != nil {
+	if err := withClientMessages(ctx, w.reader, clientsend.SessionTarget(w.id), items); err != nil {
 		return nil, 0, store.EngineHistory{}, sessionReadError(err)
 	}
 	return items, oldest, page, nil
@@ -790,9 +794,9 @@ func (w *sessionWatch) checkStep(ctx context.Context) error {
 	return nil
 }
 
-// collect tracks one event and appends its main-thread item to kept when the delta carries it. first and reset are
-// read's flags: a first read skips the items at or below the seq the client holds, and a reset keeps the newest limit.
-// An item that withholds reports is tracked but not kept, so it takes no place in the limit.
+// collect tracks one event and appends its main-thread items to kept when the delta carries them (see shownItems). first
+// and reset are read's flags: a first read skips the items at or below the seq the client holds, and a reset keeps the
+// newest limit. An item that withholds reports is tracked but not kept, so it takes no place in the limit.
 func (w *sessionWatch) collect(
 	kept []keptItem,
 	event store.EngineEvent,
@@ -805,12 +809,18 @@ func (w *sessionWatch) collect(
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read sessions")
 	}
-	if !ok || (first && event.Seq <= w.after) || w.withholds(item) {
+	shown, err := shownItems(event, item, ok && !w.withholds(item))
+	if err != nil {
+		return nil, listError(connect.CodeInternal, "read sessions")
+	}
+	if first && event.Seq <= w.after {
 		return kept, nil
 	}
-	kept = append(kept, keptItem{seq: event.Seq, item: item})
-	if reset && len(kept) > w.limit {
-		kept = kept[1:]
+	for _, shownItem := range shown {
+		kept = append(kept, keptItem{seq: event.Seq, item: shownItem})
+		if reset && len(kept) > w.limit {
+			kept = kept[1:]
+		}
 	}
 	return kept, nil
 }
@@ -818,9 +828,10 @@ func (w *sessionWatch) collect(
 // track records what an event sets for the stream: the origin, from the session's first prompt; the request, from each
 // unrefused request; the seqs that interrupting and pending read, and the time of the interrupt, from each
 // engine_interrupt, engine_turn_ended, owner prompt and engine_changed that leaves working; the turn start, from each
-// engine_added and engine_changed that sets a state (see trackState); and the background task, from each engine_task
-// (see foldTask). item and ok are sessionItem's result for event. It returns the decode error of a request, interrupt,
-// state change or task.
+// engine_added and engine_changed that sets a state (see trackState); the background task, from each engine_task (see
+// foldTask); and the open blocking call, from each engine_call_long, which a tool result of that call, a turn end or an
+// exit clears (see trackCall, trackCallLong and trackChange). item and ok are sessionItem's result for event. It returns
+// the decode error of a request, interrupt, state change, task or long call.
 func (w *sessionWatch) track(event store.EngineEvent, item *orreryv1.ConversationItem, ok bool) error {
 	switch event.Kind {
 	case store.EventEnginePrompt:
@@ -834,6 +845,7 @@ func (w *sessionWatch) track(event store.EngineEvent, item *orreryv1.Conversatio
 	case store.EventEngineTurnEnded:
 		w.turnEndSeq = event.Seq
 		w.turnEndAt, w.turnEnded = event.At, true
+		w.blocking = nil
 	case store.EventEngineAdded:
 		return w.trackAdded(event)
 	case store.EventEngineChanged:
@@ -854,12 +866,15 @@ func (w *sessionWatch) track(event store.EngineEvent, item *orreryv1.Conversatio
 		}
 	case store.EventEngineTask:
 		return w.foldTask(event)
+	default:
+		return w.trackCall(event, item, ok)
 	}
 	return nil
 }
 
 // trackChange records the seq of an engine_changed whose fields set state to a value other than working, as leaveSeq,
-// and moves the turn start for a state it sets (see trackState). It returns the decode error of the payload.
+// moves the turn start for a state it sets (see trackState), and clears the open blocking call when the state is
+// stopped or failed, since the session has exited. It returns the decode error of the payload.
 func (w *sessionWatch) trackChange(event store.EngineEvent) error {
 	changed, err := engineChanged(event.Payload)
 	if err != nil {
@@ -871,7 +886,38 @@ func (w *sessionWatch) trackChange(event store.EngineEvent) error {
 	if *changed.State != string(protocol.StateWorking) {
 		w.leaveSeq = event.Seq
 	}
+	if *changed.State == stateStopped || *changed.State == stateFailed {
+		w.blocking = nil
+	}
 	w.trackState(*changed.State, event.At)
+	return nil
+}
+
+// trackCall records the open blocking call an event sets: the call an engine_call_long names (see trackCallLong), and
+// the call a tool result of that call ends. item and ok are sessionItem's result for event. It returns the decode error
+// of an engine_call_long's payload.
+func (w *sessionWatch) trackCall(event store.EngineEvent, item *orreryv1.ConversationItem, ok bool) error {
+	switch event.Kind {
+	case store.EventEngineCallLong:
+		return w.trackCallLong(event)
+	case store.EventEngineBlock:
+		if ok && w.blocking != nil && item.GetKind() == "result" && item.GetId() == w.blocking.GetToolUseId() {
+			w.blocking = nil
+		}
+	}
+	return nil
+}
+
+// trackCallLong records the call an engine_call_long names as the open blocking call, in place of any call the stream
+// noticed before it. It returns the decode error of the payload.
+func (w *sessionWatch) trackCallLong(event store.EngineEvent) error {
+	body := &orreryv1.EngineCallLong{}
+	if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
+		return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
+	}
+	w.blocking = &orreryv1.BlockingCall{
+		ToolUseId: body.GetToolUseId(), Tool: body.GetTool(), Label: body.GetLabel(), Start: body.GetStart(),
+	}
 	return nil
 }
 
@@ -931,9 +977,10 @@ func (w *sessionWatch) requestPutOff(ctx context.Context, history store.EngineHi
 // state returns the state of the session as history reads it: its origin, its headless session without the summary
 // and newest reply, its context figure when its transcript is read, whether the owner's interrupt is running and when
 // it was made (see interrupting and interruptingSince), when the running turn started (see turnSince), the caller
-// events it is owed (pending), the background tasks it carries at the clock's time (see backgroundRows), and the open
-// request while the session waits on one. putOff is whether that request is put off, and the headless session and the
-// request carry it. The request is a copy of w.request, so w.request is not changed.
+// events it is owed (pending), the background tasks it carries at the clock's time (see backgroundRows), the open
+// blocking call it noticed (see trackCallLong), and the open request while the session waits on one. putOff is whether
+// that request is put off, and the headless session and the request carry it. The request is a copy of w.request, so
+// w.request is not changed.
 func (w *sessionWatch) state(
 	history store.EngineHistory,
 	pending []*orreryv1.PendingEvent,
@@ -974,6 +1021,7 @@ func (w *sessionWatch) state(
 		TurnSince:         turnSince,
 		Pending:           pending,
 		Background:        w.backgroundRows(w.now().Unix()),
+		Blocking:          w.blocking,
 	}
 	if w.transcript != "" {
 		state.Context = &orreryv1.ConversationContext{Tokens: w.figure.Tokens, Window: w.figure.Window}

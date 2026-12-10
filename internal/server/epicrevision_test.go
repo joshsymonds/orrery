@@ -68,7 +68,7 @@ func TestEpicsListRevisionMovesWithAPlannerQuestionAndAPark(t *testing.T) {
 	afterQuestion := listedEpic(t, client, syntheticEpicID)
 	assertRevisionMoved(t, "a planner question", beforeQuestion, afterQuestion)
 
-	if err = st.ParkEpic(ctx, syntheticEpicID, store.ParkClassBranch, "Synthetic park.",
+	if err = st.ParkEpic(ctx, syntheticEpicID, store.ParkClassHandedOver, "Synthetic park.",
 		time.Unix(1_700_000_300, 0)); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}

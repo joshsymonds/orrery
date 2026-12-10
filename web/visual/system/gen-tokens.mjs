@@ -75,6 +75,14 @@ function cssText(head) {
     for (const [key, value] of Object.entries(tokens[name])) put(`${name}-${key}`, cssRef(value));
   }
 
+  // The blueprint's inks: a colour is its variable, and the rule is its colour at its alpha, as rgba.
+  // Its six pigments are in start order.
+  group('blueprint: the drafting sheet. Its inks, then its six pigments in start order.');
+  for (const [key, value] of Object.entries(tokens.blueprint)) {
+    if (key === 'pigment') value.forEach((hex, i) => put(`blueprint-pigment-${i + 1}`, hex));
+    else put(`blueprint-${key}`, typeof value === 'string' ? cssRef(value) : `rgba(${channels(resolve(value.colour)).join(', ')}, ${resolve(value.alpha)})`);
+  }
+
   group('type: one font shorthand per level, and the label\'s tracking');
   put('font-mono', tokens.font.mono);
   put('font-inter', tokens.font.inter);
@@ -208,6 +216,13 @@ function kotlinText() {
     ...Object.entries(l).filter(([f]) => f !== 'ms').map(([f, v]) => `val ${name(k)}${cap(f)}: Float = ${float(v)}`),
   ]);
 
+  // The blueprint: each ink a Color, its rule the colour at its alpha, and its pigments a List in start order.
+  const blueprint = block('object Blueprint', Object.entries(tokens.blueprint).map(([k, v]) => {
+    if (k === 'pigment') return `val pigment: List<Color> = listOf(${v.map((hex) => colour(hex)).join(', ')})`;
+    if (typeof v === 'string') return `val ${name(k)}: Color = ${colour(v)}`;
+    return `val ${name(k)}: Color = ${colour(v.colour)}.copy(alpha = ${float(resolve(v.alpha))})`;
+  }));
+
   const top = block('object OrreryTokens', siblings([
     block('object Palette', colours(tokens.palette)),
     block('object Surface', colours(tokens.surface)),
@@ -221,6 +236,7 @@ function kotlinText() {
     block('object Prose', colours(tokens.prose)),
     block('object Syntax', colours(tokens.syntax)),
     block('object Group', colours(tokens.group)),
+    blueprint,
     block('object Rule', [
       note(`rule.series: ${tokens.rule.series.note}`),
       note(`rule.level: ${tokens.rule.level.note}`),
@@ -275,10 +291,16 @@ function kotlinText() {
   ].join('\n');
 }
 
-// rules.ts: the rule's context as plain values, typed as const. The notes of the series and the level say what the
-// colours mean, so they are written beside it.
+// rules.ts: the rule's context and the blueprint's inks as plain values, typed as const. The notes of the series and the
+// level say what the colours mean, so they are written beside it.
 function rulesText() {
   const c = tokens.rule.context;
+  // The blueprint's inks as plain values: its rule is its colour and alpha, and its pigment the six in start order.
+  const blueprint = Object.entries(tokens.blueprint).map(([k, v]) => {
+    if (k === 'pigment') return `  pigment: [${v.map((hex) => JSON.stringify(resolve(hex))).join(', ')}],`;
+    if (typeof v === 'string') return `  ${k}: ${JSON.stringify(resolve(v))},`;
+    return `  ${k}: { colour: ${JSON.stringify(resolve(v.colour))}, alpha: ${resolve(v.alpha)} },`;
+  });
   return [
     `// ${NOTE}`,
     `// rule.series: ${tokens.rule.series.note}`,
@@ -288,6 +310,11 @@ function rulesText() {
     `  limits: [${c.limits.join(', ')}],`,
     `  blocks: ${c.blocks},`,
     `  percentPerBlock: ${c.percentPerBlock},`,
+    '} as const;',
+    '',
+    '// blueprint: the drafting sheet\'s inks, and its six pigments in start order.',
+    'export const blueprint = {',
+    ...blueprint,
     '} as const;',
     '',
   ].join('\n');

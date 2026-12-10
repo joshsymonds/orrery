@@ -38,6 +38,7 @@ public  final class WatchResponse extends
     ENGINE_TEXT(14),
     ENGINE_INTERRUPT(15),
     ENGINE_TASK(16),
+    ENGINE_CALL_LONG(17),
     EVENT_NOT_SET(0);
     private final int value;
     private EventCase(int value) {
@@ -66,6 +67,7 @@ public  final class WatchResponse extends
         case 14: return ENGINE_TEXT;
         case 15: return ENGINE_INTERRUPT;
         case 16: return ENGINE_TASK;
+        case 17: return ENGINE_CALL_LONG;
         case 0: return EVENT_NOT_SET;
         default: return null;
       }
@@ -1135,6 +1137,76 @@ public  final class WatchResponse extends
    */
   private void clearEngineTask() {
     if (eventCase_ == 16) {
+      eventCase_ = 0;
+      event_ = null;
+    }
+  }
+
+  public static final int ENGINE_CALL_LONG_FIELD_NUMBER = 17;
+  /**
+   * <pre>
+   * A main-conversation call of a headless session ran long, as the engine judged it.
+   * </pre>
+   *
+   * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+   */
+  @java.lang.Override
+  public boolean hasEngineCallLong() {
+    return eventCase_ == 17;
+  }
+  /**
+   * <pre>
+   * A main-conversation call of a headless session ran long, as the engine judged it.
+   * </pre>
+   *
+   * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong getEngineCallLong() {
+    if (eventCase_ == 17) {
+       return (io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong) event_;
+    }
+    return io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong.getDefaultInstance();
+  }
+  /**
+   * <pre>
+   * A main-conversation call of a headless session ran long, as the engine judged it.
+   * </pre>
+   *
+   * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+   */
+  private void setEngineCallLong(io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong value) {
+    java.util.Objects.requireNonNull(value);
+    event_ = value;
+    eventCase_ = 17;
+  }
+  /**
+   * <pre>
+   * A main-conversation call of a headless session ran long, as the engine judged it.
+   * </pre>
+   *
+   * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+   */
+  private void mergeEngineCallLong(io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong value) {
+    java.util.Objects.requireNonNull(value);
+    if (eventCase_ == 17 &&
+        event_ != io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong.getDefaultInstance()) {
+      event_ = io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong.newBuilder((io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong) event_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      event_ = value;
+    }
+    eventCase_ = 17;
+  }
+  /**
+   * <pre>
+   * A main-conversation call of a headless session ran long, as the engine judged it.
+   * </pre>
+   *
+   * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+   */
+  private void clearEngineCallLong() {
+    if (eventCase_ == 17) {
       eventCase_ = 0;
       event_ = null;
     }
@@ -2338,6 +2410,78 @@ public  final class WatchResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * A main-conversation call of a headless session ran long, as the engine judged it.
+     * </pre>
+     *
+     * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+     */
+    @java.lang.Override
+    public boolean hasEngineCallLong() {
+      return instance.hasEngineCallLong();
+    }
+    /**
+     * <pre>
+     * A main-conversation call of a headless session ran long, as the engine judged it.
+     * </pre>
+     *
+     * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong getEngineCallLong() {
+      return instance.getEngineCallLong();
+    }
+    /**
+     * <pre>
+     * A main-conversation call of a headless session ran long, as the engine judged it.
+     * </pre>
+     *
+     * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+     */
+    public Builder setEngineCallLong(io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong value) {
+      copyOnWrite();
+      instance.setEngineCallLong(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * A main-conversation call of a headless session ran long, as the engine judged it.
+     * </pre>
+     *
+     * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+     */
+    public Builder setEngineCallLong(
+        io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong.Builder builderForValue) {
+      copyOnWrite();
+      instance.setEngineCallLong(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * A main-conversation call of a headless session ran long, as the engine judged it.
+     * </pre>
+     *
+     * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+     */
+    public Builder mergeEngineCallLong(io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong value) {
+      copyOnWrite();
+      instance.mergeEngineCallLong(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * A main-conversation call of a headless session ran long, as the engine judged it.
+     * </pre>
+     *
+     * <code>.orrery.v1.EngineCallLong engine_call_long = 17 [json_name = "engineCallLong"];</code>
+     */
+    public Builder clearEngineCallLong() {
+      copyOnWrite();
+      instance.clearEngineCallLong();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.WatchResponse)
   }
   @java.lang.Override
@@ -2372,11 +2516,13 @@ public  final class WatchResponse extends
             io.github.joshsymonds.orrery.gen.orrery.v1.EngineText.class,
             io.github.joshsymonds.orrery.gen.orrery.v1.EngineInterrupt.class,
             io.github.joshsymonds.orrery.gen.orrery.v1.EngineTask.class,
+            io.github.joshsymonds.orrery.gen.orrery.v1.EngineCallLong.class,
           };
           java.lang.String info =
-              "\u0000\u0010\u0001\u0000\u0001\u0010\u0010\u0000\u0000\u0000\u0001\u0002\u0002\u0208" +
+              "\u0000\u0011\u0001\u0000\u0001\u0011\u0011\u0000\u0000\u0000\u0001\u0002\u0002\u0208" +
               "\u0003\u0002\u0004<\u0000\u0005<\u0000\u0006<\u0000\u0007<\u0000\b<\u0000\t<\u0000" +
-              "\n<\u0000\u000b<\u0000\f<\u0000\r<\u0000\u000e<\u0000\u000f<\u0000\u0010<\u0000";
+              "\n<\u0000\u000b<\u0000\f<\u0000\r<\u0000\u000e<\u0000\u000f<\u0000\u0010<\u0000\u0011" +
+              "<\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

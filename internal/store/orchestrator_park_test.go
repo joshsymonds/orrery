@@ -157,7 +157,7 @@ func TestOrchestratorParkClaimTurnClaimsAPlannerParkAndRefusesAnOwnerPark(t *tes
 		ctx := context.Background()
 		s := openEpicStore(t)
 		createEpic(t, s, fullEpic(claimEpic))
-		if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, reason, completedAt()); err != nil {
+		if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, reason, completedAt()); err != nil {
 			t.Fatalf("ParkEpic: %v", err)
 		}
 

@@ -78,6 +78,9 @@ func restartClassOf(work *fleetv1.Work) restartClass {
 		// which the holder applies once. A cursor only acks the holder. None of them changes the host by being carried out
 		// again.
 		return restartRerun
+	case *fleetv1.Work_AgentFolder:
+		// An agent folder is only read, so carrying it out again changes nothing on the host.
+		return restartRerun
 	default:
 		return restartRerun
 	}

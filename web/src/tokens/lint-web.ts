@@ -133,6 +133,8 @@ const PX = /(?<![\w-])-?\d*\.?\d+px\b/;
 export function lintScript(file: string, text: string): Problem[] {
   // The logo draws its own colours.
   if (basename(file) === "mark.tsx") return [];
+  // rules.ts is generated from tokens.json and holds the blueprint's inks as colours, as OrreryTokens.kt does on Android.
+  if (file.endsWith("web/src/tokens/rules.ts")) return [];
   const body = text
     .split("\n")
     .map((line) => (COMMENT_LINE.test(line) ? "" : line))

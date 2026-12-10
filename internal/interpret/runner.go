@@ -569,7 +569,7 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 		}
 		// A planner park wakes the planner even when no plan run was given its turn, since no node runs on a parked epic.
 		// So does a task park whose wake trigger is pending (see taskParkWakes).
-		plannerParked := (epic.Parked != "" && !epic.ParkClass.OpensQuestion()) || taskWoken[epic.ID]
+		plannerParked := (epic.Parked != "" && !epic.ParkClass.HeldFromPlanner()) || taskWoken[epic.ID]
 		resting := statesErr == nil && Rests(flow, kinds.Rows{Epic: epic, Runs: states[epic.ID]}, r.kinds)
 		var walked flowWalk
 		if !resting {

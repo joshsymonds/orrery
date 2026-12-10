@@ -11,10 +11,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import io.github.joshsymonds.orrery.api.FakeInbox
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
+import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
+import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetResponse
@@ -28,17 +31,12 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsHistoryResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListedNotice
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeBlock
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesReadAllResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.push.PushNotifier
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -51,16 +49,17 @@ import org.robolectric.annotation.Config
 import org.robolectric.android.controller.ActivityController
 
 private const val NOW = 1_700_000_000L
+
+// The app's alert book is built on the device clock, which a test does not set, and keeps an alert timed at or after the cutoff
+// fourteen days before that clock. So these alerts are timed far past any clock a device reads, and stay in the book.
+private const val ALERT_TIME = 4_000_000_000L
 private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val HEADLESS_PATH = "/orrery.v1.Sessions/ListHeadless"
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
 private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
 private const val EPICS_HISTORY_PATH = "/orrery.v1.Epics/History"
-private const val NOTICES_LIST_PATH = "/orrery.v1.Notices/List"
-private const val NOTICES_SEEN_PATH = "/orrery.v1.Notices/Seen"
-private const val NOTICES_READ_ALL_PATH = "/orrery.v1.Notices/ReadAll"
-private const val NOTICES_WATCH_PATH = "/orrery.v1.Notices/Watch"
+private const val NOTICES_PREFIX = "/orrery.v1.Notices/"
 private const val DESIGNS_LIST_PATH = "/orrery.v1.Designs/List"
 private const val DESIGNS_GET_PATH = "/orrery.v1.Designs/Get"
 private const val DESIGN_ID = "example-repo/example-design"
@@ -83,6 +82,7 @@ class MainActivityNoticesTest {
 
     private lateinit var context: Context
     private lateinit var server: FakeOrreryServer
+    private lateinit var inbox: FakeInbox
 
     /** Every activity a test launched, destroyed after it so no screen keeps composing into the next test. */
     private val launched = mutableListOf<ActivityController<MainActivity>>()
@@ -93,6 +93,7 @@ class MainActivityNoticesTest {
         context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeOrreryServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
+        inbox = FakeInbox(server)
         server.respond(PANES_PATH, panesOf(paneProto(PANE_ID, "alpha-build"), paneProto("%2", "alpha-review")))
         server.respond(EPICS_LIST_PATH, EpicsListResponse.newBuilder().addEpics(liveEpic()).build())
         server.respond(
@@ -100,8 +101,6 @@ class MainActivityNoticesTest {
             EpicsGetResponse.newBuilder().setEpic(liveEpic()).addSteps(epicStep()).build(),
         )
         server.respond(EPICS_HISTORY_PATH, EpicsHistoryResponse.getDefaultInstance())
-        server.respond(NOTICES_SEEN_PATH, NoticesSeenResponse.getDefaultInstance())
-        server.respond(NOTICES_READ_ALL_PATH, NoticesReadAllResponse.getDefaultInstance())
         val session = HeadlessSession.newBuilder()
             .setId(SESSION_ID)
             .setDir("/home/user/beta")
@@ -204,46 +203,34 @@ class MainActivityNoticesTest {
         )
     }
 
-    /** Serves the notice history as [rows], the list the bell counts and the Notices screen shows. */
-    private fun serveNotices(vararg rows: ListedNotice) {
-        server.respond(NOTICES_LIST_PATH, NoticesListResponse.newBuilder().addAllNotices(rows.toList()).build())
+    /** Serves the alerts the inbox lists, the rows the bell counts and the Notices screen shows. */
+    private fun serveAlerts(vararg alerts: Alert) {
+        inbox.listAlerts(*alerts)
     }
 
-    private fun paneNotice(): ListedNotice = notice(NoticeKey.newBuilder().setPane(PANE_ID), "waiting", "Waiting", NOW - 600)
+    /** An alert of the client inbox, keyed [key] as the server keys it, timed [time] in unix seconds. */
+    private fun alert(id: String, key: String, state: String, title: String, time: Long, block: String = ""): Alert =
+        Alert.newBuilder()
+            .setId(id)
+            .setKey(key)
+            .setState(state)
+            .setTitle(title)
+            .setBody("")
+            .setBlock(block)
+            .setMessage(0L)
+            .setTime(time)
+            .setQuiet(false)
+            .setSeen(0L)
+            .build()
 
-    private fun sessionNotice(): ListedNotice =
-        notice(NoticeKey.newBuilder().setSession(SESSION_ID), "done", "Done", NOW - 900)
+    private fun paneAlert(): Alert = alert("pane-alpha", "pane::$PANE_ID", "waiting", "Waiting", ALERT_TIME - 600)
 
-    private fun epicNotice(block: String): ListedNotice = notice(
-        NoticeKey.newBuilder().setEpic(EPIC_ID),
-        "waiting",
-        "Waiting",
-        NOW - 300,
-        NoticeBlock.newBuilder().setKind(block).setRef("Q1").build(),
-    )
+    private fun sessionAlert(): Alert = alert("session-beta", "session:$SESSION_ID", "done", "Done", ALERT_TIME - 900)
 
-    private fun alertNotice(): ListedNotice = notice(
-        NoticeKey.newBuilder().setAlert("DiskFilling"),
-        "firing",
-        "Disk filling",
-        NOW - 100,
-    )
+    private fun epicAlert(block: String): Alert =
+        alert("epic-example", "epic:$EPIC_ID", "waiting", "Waiting", ALERT_TIME - 300, block = block)
 
-    private fun notice(
-        key: NoticeKey.Builder,
-        state: String,
-        title: String,
-        time: Long,
-        block: NoticeBlock = NoticeBlock.getDefaultInstance(),
-    ): ListedNotice = ListedNotice.newBuilder()
-        .setKey(key)
-        .setState(state)
-        .setTitle(title)
-        .setBody("")
-        .setBlock(block)
-        .setTime(time)
-        .setRead(false)
-        .build()
+    private fun alertAlert(): Alert = alert("disk-filling", "alert:DiskFilling", "firing", "Disk filling", ALERT_TIME - 100)
 
     private fun launch(intent: Intent = Intent(context, MainActivity::class.java)): ActivityController<MainActivity> =
         Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
@@ -292,7 +279,13 @@ class MainActivityNoticesTest {
         composeRule.awaitUntil { isShown(tag) }
     }
 
-    /** Lets the main thread and every request it started finish, so a Seen the row sent is on the server. */
+    /** The ids of the alerts the server has been acked seen, in the order the acks came. */
+    private fun seenIds(): List<String> = inbox.acked
+        .flatMap { it.alertsList }
+        .filter { it.state == AlertAckStateProto.ALERT_ACK_STATE_SEEN }
+        .map { it.alertId }
+
+    /** Lets the main thread and every request it started finish, so an ack the row sent is on the server. */
     private fun settle() {
         Quiescence.awaitUntil("the screen's work settles", step = { composeRule.waitForIdle() }) {
             Quiescence.inFlight() == null
@@ -301,7 +294,7 @@ class MainActivityNoticesTest {
 
     @Test
     fun theBellOpensNoticesAndTheTitleBackReturnsHome() {
-        serveNotices(alertNotice())
+        serveAlerts(alertAlert())
         launch()
         awaitNode(hasTestTag(BELL))
 
@@ -315,7 +308,7 @@ class MainActivityNoticesTest {
 
     @Test
     fun theSystemBackOnNoticesReturnsHome() {
-        serveNotices(alertNotice())
+        serveAlerts(alertAlert())
         val controller = openNoticesFromHome()
 
         controller.get().onBackPressedDispatcher.onBackPressed()
@@ -325,10 +318,10 @@ class MainActivityNoticesTest {
     }
 
     // Round 8 (audit 1 N1, N2): a notice row says its directory and its words as one line, so a row is found by the words
-    // within it.
+    // within it. The pane and the session are taken from Inbox.Take; the epic and the alerts are listed by Inbox.List.
     @Test
     fun aPaneRowOpensItsPaneAndBackReturnsToNotices() {
-        serveNotices(paneNotice())
+        inbox.pushAlert(1L, paneAlert())
         val controller = openNoticesFromHome()
         awaitNode(hasText("alpha", substring = true))
 
@@ -344,7 +337,7 @@ class MainActivityNoticesTest {
 
     @Test
     fun aSessionRowOpensItsSessionAndBackReturnsToNotices() {
-        serveNotices(sessionNotice())
+        inbox.pushAlert(1L, sessionAlert())
         val controller = openNoticesFromHome()
         awaitNode(hasText("beta", substring = true))
 
@@ -361,7 +354,7 @@ class MainActivityNoticesTest {
     @Test
     fun anEpicRowAtItsQuestionOpensTheEpicAtItsNowSectionAndBackReturnsToNotices() {
         serveEpicDetail()
-        serveNotices(epicNotice(block = "question"))
+        serveAlerts(epicAlert(block = "question"))
         val controller = openNoticesFromHome()
         awaitNode(hasText(EPIC_SLUG, substring = true))
 
@@ -378,7 +371,7 @@ class MainActivityNoticesTest {
     @Test
     fun anEpicRowAtItsContractOpensTheContractAndBackReturnsToNotices() {
         serveEpicDetail()
-        serveNotices(epicNotice(block = "contract"))
+        serveAlerts(epicAlert(block = "contract"))
         val controller = openNoticesFromHome()
         awaitNode(hasText(EPIC_SLUG, substring = true))
 
@@ -394,7 +387,7 @@ class MainActivityNoticesTest {
     @Test
     fun aReportRowOpensTheEpicAtItsTopAndBackReturnsToNotices() {
         serveEpicDetail(epic = endedEpic(), questions = emptyList())
-        serveNotices(epicNotice(block = "report"))
+        serveAlerts(epicAlert(block = "report"))
         val controller = openNoticesFromHome()
         awaitNode(hasText(EPIC_SLUG, substring = true))
 
@@ -411,7 +404,7 @@ class MainActivityNoticesTest {
     @Test
     fun aReleaseStepRowOpensTheEpicAtItsNowSectionAndBackReturnsToNotices() {
         serveEpicDetail(questions = emptyList(), parked = "synthetic park")
-        serveNotices(epicNotice(block = "release_step"))
+        serveAlerts(epicAlert(block = "release_step"))
         val controller = openNoticesFromHome()
         awaitNode(hasText(EPIC_SLUG, substring = true))
 
@@ -427,15 +420,16 @@ class MainActivityNoticesTest {
     }
 
     @Test
-    fun anAlertRowSendsSeenAndOpensNothing() {
-        serveNotices(alertNotice())
+    fun anAlertRowAcksSeenAndOpensNothing() {
+        serveAlerts(alertAlert())
         openNoticesFromHome()
         awaitNode(hasText("Disk filling"))
 
         composeRule.onNodeWithText("Disk filling").performClick()
-        composeRule.awaitUntil("the row is marked seen") { server.requests.count { it.rawPath == NOTICES_SEEN_PATH } == 1 }
+        composeRule.awaitUntil("the alert is acked seen") { seenIds().contains("disk-filling") }
         settle()
 
+        assertEquals(listOf("disk-filling"), seenIds())
         assertTrue(isShown(NOTICES_BACK))
         assertFalse(isShown("head-back"))
         assertFalse(isShown("title-back"))
@@ -453,15 +447,16 @@ class MainActivityNoticesTest {
         server.respond(DESIGNS_GET_PATH, DesignsGetResponse.newBuilder().setDesign(design).build())
     }
 
-    private fun designNotice(part: (NoticeKey.Builder) -> Unit, state: String, title: String): ListedNotice =
-        notice(NoticeKey.newBuilder().setDesign(DESIGN_ID).also(part), state, title, NOW - 200)
+    /** A design's alert, keyed by the design [DESIGN_ID] and the part [part] names, as the server keys it: 'contract:<id>'. */
+    private fun designAlert(part: String, state: String, title: String): Alert =
+        alert("design-notice", "design:$DESIGN_ID:$part", state, title, ALERT_TIME - 200)
 
     // Round 8 (audit 1 N5, flows.md): proposed contracts land on the design, as the sheet over the conversation that works
     // it; the back gesture folds the sheet, and the next returns to the notices.
     @Test
     fun aDesignsProposedContractOpensItsConversationWithTheSheetOnTheDesign() {
         serveDesign(conversation = SESSION_ID)
-        serveNotices(designNotice({ it.setDesignContract("example-repo/example-contract") }, "waiting", "Synthetic contract"))
+        serveAlerts(designAlert("contract:example-repo/example-contract", "waiting", "Synthetic contract"))
         val controller = openNoticesFromHome()
         awaitNode(hasText("Synthetic contract", substring = true))
 
@@ -482,7 +477,7 @@ class MainActivityNoticesTest {
     @Test
     fun aDesignNoConversationWorksOpensTheDesignsPage() {
         serveDesign(conversation = "")
-        serveNotices(designNotice({ it.setDesignStep("example-step") }, "waiting", "Synthetic design · steelman"))
+        serveAlerts(designAlert("step:example-step", "waiting", "Synthetic design · steelman"))
         val controller = openNoticesFromHome()
         awaitNode(hasText("Synthetic design · steelman", substring = true))
 
@@ -500,7 +495,6 @@ class MainActivityNoticesTest {
     @Test
     fun aDesignPushForProposedContractsOpensItsConversationWithTheSheetOnTheDesign() {
         serveDesign(conversation = SESSION_ID)
-        serveNotices()
 
         val controller = launch(designTap("waiting") { it.putExtra(PushNotifier.EXTRA_DESIGN_CONTRACT, "example-repo/example-contract") })
 
@@ -516,7 +510,6 @@ class MainActivityNoticesTest {
     @Test
     fun aDesignPushNoConversationWorksOpensTheDesignsPage() {
         serveDesign(conversation = "")
-        serveNotices()
         val controller = launch()
         awaitNode(hasTestTag(BELL))
 
@@ -530,7 +523,7 @@ class MainActivityNoticesTest {
 
     @Test
     fun theAppHoldsNoNoticesWatchStream() {
-        serveNotices(paneNotice(), sessionNotice())
+        serveAlerts(paneAlert(), sessionAlert())
         val controller = openNoticesFromHome()
         awaitNode(hasText("alpha", substring = true))
 
@@ -538,30 +531,23 @@ class MainActivityNoticesTest {
         awaitNode(hasTestTag("head-back"))
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNode(hasTestTag(NOTICES_BACK))
-        // The page comes back with a fresh list whose read lands after its head draws, and Mark all read waits for it.
+        // The page comes back with its rows, and Mark all read waits for the one the pane's tap has not read.
         awaitNode(hasText("Mark all read"))
 
         composeRule.onNodeWithText("Mark all read").performClick()
-        composeRule.awaitUntil("ReadAll is sent") { server.requests.any { it.rawPath == NOTICES_READ_ALL_PATH } }
+        composeRule.awaitUntil("the unread row is acked seen") { seenIds().toSet() == setOf("pane-alpha", "session-beta") }
         settle()
 
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNode(hasTestTag(BELL))
         awaitNone(hasTestTag(NOTICES_BACK))
 
-        // The home list reads the history again once a minute while started, so the clock moves past one such read.
+        // The home reads no notices on a timer: its bell counts the alert book, so the clock moves past two minutes and no
+        // Notices procedure is called, not the Notices.Watch stream either.
         settle()
-        val listedBefore = server.requests.count { it.rawPath == NOTICES_LIST_PATH }
         composeRule.mainClock.autoAdvance = false
         composeRule.mainClock.advanceTimeBy(2 * SIXTY_SECONDS, ignoreFrameDuration = true)
-        composeRule.awaitUntil("the home list reads the notices again") {
-            server.requests.count { it.rawPath == NOTICES_LIST_PATH } > listedBefore
-        }
         settle()
-
-        assertTrue(
-            "the app opened a Notices.Watch stream",
-            server.requests.none { it.rawPath == NOTICES_WATCH_PATH },
-        )
+        assertEquals(0, server.requests.count { it.rawPath.startsWith(NOTICES_PREFIX) })
     }
 }

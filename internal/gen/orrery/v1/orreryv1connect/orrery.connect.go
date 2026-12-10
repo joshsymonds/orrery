@@ -58,6 +58,8 @@ const (
 	SessionsWatchConversationProcedure = "/orrery.v1.Sessions/WatchConversation"
 	// SessionsOlderProcedure is the fully-qualified name of the Sessions's Older RPC.
 	SessionsOlderProcedure = "/orrery.v1.Sessions/Older"
+	// SessionsBlockingProcedure is the fully-qualified name of the Sessions's Blocking RPC.
+	SessionsBlockingProcedure = "/orrery.v1.Sessions/Blocking"
 	// EventsWatchProcedure is the fully-qualified name of the Events's Watch RPC.
 	EventsWatchProcedure = "/orrery.v1.Events/Watch"
 	// ControlStartProcedure is the fully-qualified name of the Control's Start RPC.
@@ -140,6 +142,9 @@ type SessionsClient interface {
 	WatchConversation(context.Context, *connect.Request[v1.SessionsWatchConversationRequest]) (*connect.ServerStreamForClient[v1.SessionsWatchConversationResponse], error)
 	// Older returns the main-thread items of one headless session older than a seq, the newest page first.
 	Older(context.Context, *connect.Request[v1.SessionsOlderRequest]) (*connect.Response[v1.SessionsOlderResponse], error)
+	// Blocking returns the turns of one engine session, a conversation's or a step's, that blocked the owner's
+	// conversation, oldest first, with the total of their blocked seconds.
+	Blocking(context.Context, *connect.Request[v1.SessionsBlockingRequest]) (*connect.Response[v1.SessionsBlockingResponse], error)
 }
 
 // NewSessionsClient constructs a client for the orrery.v1.Sessions service. By default, it uses the
@@ -177,6 +182,12 @@ func NewSessionsClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 			connect.WithSchema(sessionsMethods.ByName("Older")),
 			connect.WithClientOptions(opts...),
 		),
+		blocking: connect.NewClient[v1.SessionsBlockingRequest, v1.SessionsBlockingResponse](
+			httpClient,
+			baseURL+SessionsBlockingProcedure,
+			connect.WithSchema(sessionsMethods.ByName("Blocking")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -186,6 +197,7 @@ type sessionsClient struct {
 	listHeadless      *connect.Client[v1.ListHeadlessRequest, v1.ListHeadlessResponse]
 	watchConversation *connect.Client[v1.SessionsWatchConversationRequest, v1.SessionsWatchConversationResponse]
 	older             *connect.Client[v1.SessionsOlderRequest, v1.SessionsOlderResponse]
+	blocking          *connect.Client[v1.SessionsBlockingRequest, v1.SessionsBlockingResponse]
 }
 
 // List calls orrery.v1.Sessions.List.
@@ -208,6 +220,11 @@ func (c *sessionsClient) Older(ctx context.Context, req *connect.Request[v1.Sess
 	return c.older.CallUnary(ctx, req)
 }
 
+// Blocking calls orrery.v1.Sessions.Blocking.
+func (c *sessionsClient) Blocking(ctx context.Context, req *connect.Request[v1.SessionsBlockingRequest]) (*connect.Response[v1.SessionsBlockingResponse], error) {
+	return c.blocking.CallUnary(ctx, req)
+}
+
 // SessionsHandler is an implementation of the orrery.v1.Sessions service.
 type SessionsHandler interface {
 	// List returns every tracked session.
@@ -222,6 +239,9 @@ type SessionsHandler interface {
 	WatchConversation(context.Context, *connect.Request[v1.SessionsWatchConversationRequest], *connect.ServerStream[v1.SessionsWatchConversationResponse]) error
 	// Older returns the main-thread items of one headless session older than a seq, the newest page first.
 	Older(context.Context, *connect.Request[v1.SessionsOlderRequest]) (*connect.Response[v1.SessionsOlderResponse], error)
+	// Blocking returns the turns of one engine session, a conversation's or a step's, that blocked the owner's
+	// conversation, oldest first, with the total of their blocked seconds.
+	Blocking(context.Context, *connect.Request[v1.SessionsBlockingRequest]) (*connect.Response[v1.SessionsBlockingResponse], error)
 }
 
 // NewSessionsHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -255,6 +275,12 @@ func NewSessionsHandler(svc SessionsHandler, opts ...connect.HandlerOption) (str
 		connect.WithSchema(sessionsMethods.ByName("Older")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionsBlockingHandler := connect.NewUnaryHandler(
+		SessionsBlockingProcedure,
+		svc.Blocking,
+		connect.WithSchema(sessionsMethods.ByName("Blocking")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.v1.Sessions/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionsListProcedure:
@@ -265,6 +291,8 @@ func NewSessionsHandler(svc SessionsHandler, opts ...connect.HandlerOption) (str
 			sessionsWatchConversationHandler.ServeHTTP(w, r)
 		case SessionsOlderProcedure:
 			sessionsOlderHandler.ServeHTTP(w, r)
+		case SessionsBlockingProcedure:
+			sessionsBlockingHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -288,6 +316,10 @@ func (UnimplementedSessionsHandler) WatchConversation(context.Context, *connect.
 
 func (UnimplementedSessionsHandler) Older(context.Context, *connect.Request[v1.SessionsOlderRequest]) (*connect.Response[v1.SessionsOlderResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Sessions.Older is not implemented"))
+}
+
+func (UnimplementedSessionsHandler) Blocking(context.Context, *connect.Request[v1.SessionsBlockingRequest]) (*connect.Response[v1.SessionsBlockingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Sessions.Blocking is not implemented"))
 }
 
 // EventsClient is a client for the orrery.v1.Events service.

@@ -13,6 +13,7 @@ import { Dock, type DockHandle } from "./dock";
 import { rowFacts, stepFacts } from "./dockfacts";
 import type { StepItem } from "./epics";
 import { FindBar, type Match } from "./find";
+import { noTrouble, type Trouble } from "./follow";
 import { Head, type HeadProps } from "./head";
 import { foldOf } from "./headfold";
 import type { HeldMove } from "./held";
@@ -99,8 +100,8 @@ export interface ReaderColumnProps {
   row: Row | null;
   // The conversation the column's reader holds, when its stream belongs to row.
   conversation: Conversation | null;
-  // The server's reason for refusing row's stream, or "" when it did not refuse it.
-  refused?: string;
+  // What keeps the column's conversation from being current: the trouble of row's stream, or of the step's.
+  trouble?: Trouble;
   // The rows that keep a dock in this column. The shown row gets one before the effect that keeps it has run.
   rows: Row[];
   // The rows whose interrupt mark holds, by row key: the column reads only whether a row is marked.
@@ -190,7 +191,7 @@ export function ReaderColumn({
   now,
   row,
   conversation,
-  refused = "",
+  trouble = noTrouble,
   rows,
   interrupts,
   pageStrip,
@@ -353,7 +354,7 @@ export function ReaderColumn({
           epicCalls={epicCalls}
           contractCalls={contractCalls}
           hint={shellPane ? shellHint : undefined}
-          refused={refused}
+          trouble={trouble}
         />
       )}
       {sheet === undefined && step !== null && (
@@ -368,6 +369,7 @@ export function ReaderColumn({
           register={(handle) => {
             reader.current = handle;
           }}
+          trouble={trouble}
         />
       )}
       <div class="send" hidden={sheet !== undefined}>

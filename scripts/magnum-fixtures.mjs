@@ -68,6 +68,26 @@ const MARK = {
   },
 };
 
+// The four designs the drawing invents, as each one's header in sheets.js says what is real in it and what is invented.
+const INVENTED_MARK = {
+  'cf-planet': {
+    real: 'What a planet is in Common Frame’s code: a row in the sim’s list of Epsilon Eridani’s planets, the surface features its tools read, and the scripted turns under gameplay/.',
+    invented: 'The planet itself, Epsilon Eridani f, with its orbit, surface and look; the design’s parts, their order and tags; the batch dates after 3 Dec, the capture commits, the verdicts, what strayed, every picture and the drafter’s checks.',
+  },
+  'cf-flight': {
+    real: 'The backdrop showcase’s profile flies the play session’s legs and reports frame_ms_p99_flight and pair_mean_abs_diff, on gnomon.',
+    invented: 'Every figure, and every step’s size and spread; the design’s parts, their order and tags; the batch dates after 3 Dec, the capture commits, the verdicts and every picture.',
+  },
+  'cf-moons': {
+    real: 'Epsilon Eridani b, the gas giant with its rings; the sim’s rows; Bosun’s two tools; the scripted turns under gameplay/.',
+    invented: 'The three moons, their orbits, ice, plumes, craters and dark rock; the design’s parts, their order and tags; the batch dates after 3 Dec, the capture commits, the verdicts and every picture.',
+  },
+  'sc-link': {
+    real: 'Savecraft’s link code as its worker gives it: six digits good for 20 minutes, and the link call, which makes the poster the owner at once and hands over the saves pushed before linking.',
+    invented: 'The flaw, that nothing limits the tries; every probe; the design’s parts, their order and tags; the batch dates after 3 Dec, the capture commits, the verdicts and every picture.',
+  },
+};
+
 // ---- the scenes: the routes the wireframe opens, each built by its own model builder.
 const scenes = {
   everyday: F.build('now', blank()),
@@ -274,7 +294,9 @@ const CAPTURE_KIND = { base: 'CAPTURE_KIND_BASE', batch: 'CAPTURE_KIND_BATCH', l
 const OUTCOME = { holds: 'VERDICT_OUTCOME_HOLDS', fails: 'VERDICT_OUTCOME_FAILS', unsure: 'VERDICT_OUTCOME_UNDETERMINED' };
 const DRAWN_KINDS = ['regions', 'lines', 'says', 'calls', 'beats', 'shapes'];
 
-// elementsOf lists what a sheet draws at one revision: a box, a line of text, or a drawn statement. Keys are unique.
+// elementsOf lists what a sheet draws at one revision: a box, a line of text, a turn, a call, a beat, a world's shape or a
+// scenario's path. Keys are unique. text is what an element says in words; a turn keeps its speaker apart, and shown puts
+// the speaker back where the hash and the picture need it.
 function elementsOf(sh, rev) {
   for (const [name, fn] of Object.entries(sh)) {
     if (typeof fn === 'function' && !DRAWN_KINDS.includes(name)) throw new Error(`sheet ${sh.id} draws with ${name}, which is not carried`);
@@ -282,10 +304,13 @@ function elementsOf(sh, rev) {
   const out = [];
   if (sh.regions) for (const [key, x, y, w, h, html, o = {}] of sh.regions(rev)) out.push({ key, o, box: { x, y, width: w, height: h }, text: plain(html) });
   if (sh.lines) for (const [key, text, o = {}] of sh.lines(rev)) if (!o.head) out.push({ key, o, text: plain(text) });
-  if (sh.says) for (const [key, who, text, o = {}] of sh.says(rev)) out.push({ key, o, text: `${who}: ${plain(text)}` });
-  if (sh.calls) for (const [key, , , text, o = {}] of sh.calls(rev)) out.push({ key, o, text: plain(text) });
-  if (sh.beats) for (const [key, , , , text, o = {}] of sh.beats(rev)) out.push({ key, o, text: plain(text) });
-  if (sh.shapes) for (const [key, , , label, o = {}] of sh.shapes(rev, false)) out.push({ key, o, text: plain(label) });
+  if (sh.says) for (const [key, who, text, o = {}] of sh.says(rev)) out.push({ key, o, text: plain(text), speaker: who });
+  if (sh.calls) for (const [key, fromLane, toLane, text, o = {}] of sh.calls(rev)) out.push({ key, o, text: plain(text), fromLane, toLane });
+  if (sh.beats) for (const [key, lane, step, span, text, o = {}] of sh.beats(rev)) out.push({ key, o, text: plain(text), lane, step, span });
+  if (sh.shapes) for (const [key, markup, at, label, o = {}] of sh.shapes(rev, false)) out.push({ key, o, text: plain(label), shape: shapeOf(markup, at, label) });
+  if (sh.s) for (const [key, points, barrier, from, o = {}] of sh.s.paths) if ((o.rev || 1) <= rev) out.push({ key, o, text: `${from}: ${o.open || ''}`, path: pathOf(points, barrier, from, o) });
+  // A measure draws each epic's step as a column of its own, so each step is the region its epic changes.
+  if (sh.m) for (const s of sh.m.steps) out.push({ key: s.part, o: { by: [s.part], at: s.at }, text: '', measured: true });
   const seen = new Set();
   for (const e of out) {
     if (seen.has(e.key)) throw new Error(`sheet ${sh.id} draws ${e.key} twice`);
@@ -314,13 +339,16 @@ function elementsOfSheet(sh) {
   });
 }
 
+// shown is what an element draws in words: a turn with its speaker, and any other element with its text.
+const shown = e => (e.speaker === undefined ? e.text : `${e.speaker}: ${e.text}`);
+
 // pictureOf is a schematic of a sheet at one revision: its boxes and its lines, the wireframe having drawn no pictures.
 function pictureOf(sh, rev) {
   const els = elementsOf(sh, rev);
   const w = sh.tw || 900, h = sh.h || 300;
   const body = els.map((e, i) => (e.box
-    ? `<rect x="${e.box.x}" y="${e.box.y}" width="${e.box.width}" height="${e.box.height}"/><text x="${e.box.x + 4}" y="${e.box.y + 14}">${xml(e.text)}</text>`
-    : `<text x="4" y="${14 + i * 16}">${xml(e.text)}</text>`)).join('');
+    ? `<rect x="${e.box.x}" y="${e.box.y}" width="${e.box.width}" height="${e.box.height}"/><text x="${e.box.x + 4}" y="${e.box.y + 14}">${xml(shown(e))}</text>`
+    : `<text x="4" y="${14 + i * 16}">${xml(shown(e))}</text>`)).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
 }
 
@@ -332,6 +360,91 @@ function sentenceOf(s) {
   return { will: [doV, ...rest].join(' '), did: [didV, ...rest].join(' ') };
 }
 
+// pairOf gives a step's two sentences: a 'do|did' sentence, or the two written out as [will, did].
+const pairOf = s => (Array.isArray(s) ? { will: s[0], did: s[1] } : sentenceOf(s));
+
+// A world's shape is drawn in ellipses, circles and paths. The record keeps each one's cx, cy, rx, ry, r and d, and its class
+// as the style it is drawn in.
+const SHAPE_ELEMENT = /<(ellipse|circle|path)\b([^>]*?)\/?>/g;
+const SHAPE_ATTRIBUTE = /([\w-]+)="([^"]*)"/g;
+const SHAPE_KEPT = ['cx', 'cy', 'rx', 'ry', 'r', 'd'];
+
+// shapeOf reads a world's shape: its outlines, where its label sits and how it is anchored, and the name and line it is labelled with.
+function shapeOf(markup, [x, y, anchor], [name = '', line = ''] = []) {
+  const outlines = [...markup.matchAll(SHAPE_ELEMENT)].map(([, element, attrs]) => {
+    const attributes = {};
+    let style = '';
+    for (const [, attr, value] of attrs.matchAll(SHAPE_ATTRIBUTE)) {
+      if (attr === 'class') style = value;
+      else if (SHAPE_KEPT.includes(attr)) attributes[attr] = value;
+    }
+    return { element, attributes, style };
+  });
+  if (outlines.length !== markup.split('<').length - 1) throw new Error(`a world's shape draws an element other than an ellipse, circle or path: ${markup}`);
+  return { outlines, label: { x, y }, anchor, name, line };
+}
+
+// pathOf reads a scenario's path: the points it runs through, the barrier it stops at and the angle the barrier is drawn at, the
+// node it starts from, what stays open, and the probe that checks it, which is empty when nothing does.
+const pathOf = (points, [x, y, angle], from, o) => ({
+  points: points.map(([px, py]) => ({ x: px, y: py })), barrier: { x, y }, barrierAngle: angle, from, open: o.open || '', probe: o.probe || '',
+});
+
+// drawnOf is what an element draws, in the record's own fields: a box's place and words, a turn's speaker and words, a call's
+// lanes, a beat's lane, step and span, a world's shape, a scenario's path, or a line's text. A measure's step draws a number, not
+// words, so it has none.
+function drawnOf(e) {
+  const drawn = {};
+  if (e.box) Object.assign(drawn, { place: { x: e.box.x, y: e.box.y, width: e.box.width, height: e.box.height }, words: e.text });
+  else if (e.shape) drawn.shape = e.shape;
+  else if (e.path) drawn.path = e.path;
+  else if (!e.measured) drawn.text = e.text;
+  for (const k of ['speaker', 'fromLane', 'toLane', 'lane', 'step', 'span']) if (e[k] !== undefined) drawn[k] = e[k];
+  return drawn;
+}
+
+// measureOf reads a measure sheet: its axis, its base and band, its histogram and the steps its epics took.
+function measureOf(m) {
+  const [bandLow, bandHigh] = m.band;
+  return {
+    low: m.lo, high: m.hi, tick: m.tick, bin: m.bin, unit: m.unit, decimals: m.dp, lessIsBetter: !!m.lower,
+    base: m.base, baseSay: m.baseSay || '', bandLow, bandHigh, bandSay: m.bandSay || '',
+    histogram: m.hist.map(([value, count]) => ({ value, count })),
+    steps: m.steps.map(s => ({ epic: s.part, at: s.at, delta: s.d, spread: s.spread })),
+  };
+}
+
+// scenarioOf reads a scenario sheet's zones and nodes. A node that no revision names first shows at the first.
+function scenarioOf(s) {
+  return {
+    zones: s.zones.map(([x, y, width, height, name]) => ({ x, y, width, height, name })),
+    nodes: s.nodes.map(([key, x, y, width, height, label, first = 1]) => ({ key, x, y, width, height, label, firstRevision: first })),
+  };
+}
+
+// goalOf reads a goal with nothing to show that it is done: the goal in the owner's words, the question the conversation asks, and
+// each offer but the one that leaves the goal out, numbered from 1, each with the sheet it lands on: the sheet the goal names.
+function goalOf(sh, bp) {
+  if (!bp.sheets.some(x => x.id === sh.to)) throw new Error(`goal ${sh.goal} lands on sheet ${sh.to}, which does not exist`);
+  return {
+    words: sh.goal,
+    question: sh.ask,
+    offers: sh.offers.filter(([kind]) => kind !== 'none').map(([, words, where], i) => ({ number: i + 1, words, where, sheet: sh.to })),
+  };
+}
+
+// partsOf lists a design's epics in start order, each with the number it is known by, its title, its short title and whether it
+// is an interface epic.
+function partsOf(design, bp) {
+  return B.order(design).map((p, i) => {
+    const shortTitle = W.SHORT[p.id];
+    if (!shortTitle) throw new Error(`epic ${p.id} has no short title`);
+    return { epic: p.id, number: i + 1, title: p.nm, shortTitle, interface: (bp.iface || []).includes(p.id) };
+  });
+}
+
+// sheetsOf gives each sheet as the record holds it: its size, lanes, columns and how; its measure, scenario and goal where it has
+// them; each revision with the regions it draws; and its regions over the design's epics.
 function sheetsOf(bp) {
   return bp.sheets.map(sh => {
     const revs = sh.revs || [sh.nm];
@@ -339,16 +452,18 @@ function sheetsOf(bp) {
     const revisions = revs.map((sentence, i) => {
       const last = i === revs.length - 1;
       const check = last ? sh.check : null;
+      const els = elementsOf(sh, i + 1);
       const finalPicture = sha(pictureOf(sh, i + 1));
       return {
         number: i + 1,
         sentence,
-        artifactHash: sha(JSON.stringify(elementsOf(sh, i + 1).map(e => [e.key, e.box || null, e.text]))),
+        artifactHash: sha(JSON.stringify(els.map(e => [e.key, e.box || null, shown(e)]))),
         firstPictureHash: check ? sha(`${pictureOf(sh, i + 1)}#first`) : finalPicture,
         finalPictureHash: finalPicture,
         judgeNotes: check ? check.notes.map(([what, text]) => ({ what, text })) : [],
         whatChanged: check ? check.fixed : '',
         selfCheck: check ? `Draft ${check.drafts}: nothing hard to read; colours tell apart.` : '',
+        regions: els.map(e => ({ key: e.key, ...drawnOf(e) })),
       };
     });
     const record = {
@@ -358,30 +473,55 @@ function sheetsOf(bp) {
       name: sh.nm,
       sideEffect: !!sh.side,
       captured: sh.live === true,
+      width: sh.tw || 900,
+      height: sh.h,
+      lanes: sh.lanes || [],
+      columns: sh.cols || 0,
+      how: sh.how || '',
       revisions,
       regions: regions.map(e => {
-        const region = { key: e.key, disposition: e.disposition, epics: e.epics, unchecked: !!e.o.unck, wontBuildWhy: e.o.wont || '', check: e.o.check || '' };
-        if (e.box) region.place = { x: e.box.x, y: e.box.y, width: e.box.width, height: e.box.height };
-        else region.text = e.text;
-        return region;
+        const at = [].concat(e.o.at || []);
+        if (at.length !== e.epics.length) throw new Error(`${sh.id} region ${e.key} is changed by ${e.epics.length} epics, with ${at.length} captures`);
+        return {
+          key: e.key,
+          ...drawnOf(e),
+          disposition: e.disposition,
+          epics: e.epics,
+          at,
+          unchecked: !!e.o.unck || !!(e.path && !e.path.probe),
+          wontBuildWhy: e.o.wont || '',
+          check: e.o.check || '',
+          goesTo: e.o.gone || '',
+        };
       }),
     };
+    if (sh.m) record.measure = measureOf(sh.m);
+    if (sh.s) record.scenario = scenarioOf(sh.s);
+    if (sh.goal !== undefined) record.goal = goalOf(sh, bp);
     if (sh.live === true) record.captureRef = { artifactKind: sh.kind || '', harnessPaths: [], argv: [] };
     return record;
   });
 }
+
+// The design each record is of, as its field builds it: the real designs and the invented ones from their projects' fields, and
+// the language's worked example from its own. Each epic's tier and place in start order come from the build.
+const fieldDesigns = [scenes.everyday, F.build('now', blank(), 'commonframe'), F.build('now', blank(), 'savecraft')].flatMap(m => m.designs);
+const designOf = id => (id === 'bp-example' ? W.BP_EXAMPLE : fieldDesigns.find(d => d.id === id));
 
 // blueprintRecord turns one of the wireframe's blueprint entries into a BlueprintRecord. The pictures, artifacts and commits
 // are invented: the wireframe has none of its own, so each hash is of the schematic or of the drawn regions.
 function blueprintRecord(design) {
   const bp = W.BP[design];
   if (!bp) throw new Error(`no blueprint for ${design}`);
+  const d = designOf(design);
+  if (!d) throw new Error(`no design ${design} on any field`);
   const elementsBySheet = Object.fromEntries(bp.sheets.map(sh => [sh.id, elementsOfSheet(sh)]));
 
-  // The pins a record holds are those standing at each sheet's last revision: a pin that a later revision replaces, with
-  // until, is left out, so each number is one pin.
-  const lastRev = Object.fromEntries(bp.sheets.map(sh => [sh.id, sh.revs ? sh.revs.length : 1]));
-  const livePins = bp.pins.filter(p => (p.rev || 1) <= lastRev[p.sheet] && !(p.until && lastRev[p.sheet] >= p.until));
+  // The pins a record holds are those standing at the design's last revision, the most revisions any of its sheets has: a pin that
+  // a later revision replaces, with until, is left out, so each number is one pin. A pin an accepted offer adds stands from its
+  // revision on, as the wireframe shows it.
+  const lastRev = Math.max(...bp.sheets.map(sh => (sh.revs ? sh.revs.length : 1)));
+  const livePins = bp.pins.filter(p => (p.rev || 1) <= lastRev && !(p.until && lastRev >= p.until));
   const numbers = new Set();
   for (const p of livePins) {
     if (numbers.has(p.n)) throw new Error(`${design}: pin ${p.n} stands twice at the last revision`);
@@ -412,7 +552,19 @@ function blueprintRecord(design) {
       if (!hit) throw new Error(`${design}: pin ${p.n} is on sheet ${p.sheet}, which draws nothing`);
       region = hit.key;
     }
-    return { number: p.n, sheet: p.sheet, region, words: p.say, requirement: p.req || '', epic: p.part, movedAtRevision: p.moved || 0 };
+    return {
+      number: p.n,
+      sheet: p.sheet,
+      region,
+      words: p.say,
+      requirement: p.req || '',
+      epic: p.part,
+      movedAtRevision: p.moved || 0,
+      large: !!p.big,
+      seen: p.seen || '',
+      firstRevision: p.rev || 1,
+      offered: !!p.offer,
+    };
   });
 
   const verdicts = livePins.flatMap(p => (p.v || []).map(([i, w]) => {
@@ -439,19 +591,18 @@ function blueprintRecord(design) {
   // Each sheet says what its epics do to it. An epic with steps and no sheet of its own is said against the sheet it changes.
   const landingSentences = [];
   for (const sh of bp.sheets) {
-    for (const [epic, s] of Object.entries(sh.did || {})) landingSentences.push({ epic, sheet: sh.id, ...sentenceOf(s) });
+    for (const [epic, s] of Object.entries(sh.did || {})) landingSentences.push({ epic, sheet: sh.id, ...pairOf(s) });
   }
   const said = new Set(landingSentences.map(x => x.epic));
   for (const [epic, s] of Object.entries(bp.steps || {})) {
     if (said.has(epic)) continue;
     const owner = bp.sheets.find(sh => elementsBySheet[sh.id].some(x => x.epics.includes(epic)));
-    const pair = Array.isArray(s) ? { will: s[0], did: s[1] } : sentenceOf(s);
-    landingSentences.push({ epic, sheet: owner ? owner.id : '', ...pair });
+    landingSentences.push({ epic, sheet: owner ? owner.id : '', ...pairOf(s) });
   }
 
   const strays = (bp.strayed || []).map(s => ({ what: s.say, epic: s.part, raisedToOwner: true, plannerReason: '' }));
   const captures = series.map(({ id, kind, epic, ordinal, commit, time }) => ({ id, kind, epic, ordinal, commit, time }));
-  return { design, sheets: sheetsOf(bp), pins, captures, diffs, verdicts, landingSentences, strays };
+  return { design, sheets: sheetsOf(bp), pins, captures, diffs, verdicts, landingSentences, strays, parts: partsOf(d, bp) };
 }
 
 // ---- the three real designs' event streams: each capture, batch and landing, the judges' rulings, what strayed, and the
@@ -515,7 +666,7 @@ const protojson = (file, message, value, marks) => addFile(file, { message, form
 const stream = (file, message, value, marks) => addFile(file, { message, format: 'protojson-stream', ...marks }, value);
 const names = (file, value, marks) => addFile(file, { message: '', format: 'names', ...marks }, value);
 const fieldMarks = (scene, m) => ({ scene, real: MARK.field.real, invented: MARK.field.invented, invitedIds: invitedIds(m) });
-const blueprintMarks = scene => ({ scene, real: MARK.blueprint.real, invented: MARK.blueprint.invented });
+const blueprintMarks = (scene, mark = MARK.blueprint) => ({ scene, real: mark.real, invented: mark.invented });
 const NONE = 'None: the response carries no data of the drawing.';
 const TOKEN = 'The undo token.';
 
@@ -582,6 +733,10 @@ protojson('blueprints_language.json', 'orrery.v1.BlueprintsLanguageResponse', la
 protojson('blueprint_record_accounts_round9.json', 'orrery.v1.BlueprintRecord', accountsRecord, blueprintMarks('Round 9\'s blueprint record: the form a store is seeded from.'));
 protojson('blueprint_record_hosts_push.json', 'orrery.v1.BlueprintRecord', blueprintRecord('hosts-push'), blueprintMarks('Hosts push their state\'s blueprint record: the form a store is seeded from.'));
 protojson('blueprint_record_host_capacity.json', 'orrery.v1.BlueprintRecord', blueprintRecord('host-capacity'), blueprintMarks('Host capacity\'s blueprint record: the form a store is seeded from.'));
+protojson('blueprint_record_cf_planet.json', 'orrery.v1.BlueprintRecord', blueprintRecord('cf-planet'), blueprintMarks('Common Frame’s planet, Epsilon Eridani f: its blueprint record, the form a store is seeded from.', INVENTED_MARK['cf-planet']));
+protojson('blueprint_record_cf_flight.json', 'orrery.v1.BlueprintRecord', blueprintRecord('cf-flight'), blueprintMarks('Common Frame’s flight: frame time while flying, its measures and its picture, as its blueprint record.', INVENTED_MARK['cf-flight']));
+protojson('blueprint_record_cf_moons.json', 'orrery.v1.BlueprintRecord', blueprintRecord('cf-moons'), blueprintMarks('Three moons for Epsilon Eridani b: its blueprint record, the form a store is seeded from.', INVENTED_MARK['cf-moons']));
+protojson('blueprint_record_sc_link.json', 'orrery.v1.BlueprintRecord', blueprintRecord('sc-link'), blueprintMarks('Savecraft’s link code: its blueprint record, with the scenario of every way a stranger takes saves.', INVENTED_MARK['sc-link']));
 
 const acceptDesign = scenes.readyProposal.designs.find(d => d.id === W.ACCEPT.design);
 protojson('designs_begin.json', 'orrery.v1.DesignsBeginResponse', { epics: acceptDesign.parts.map(p => p.id) }, {

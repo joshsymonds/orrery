@@ -163,7 +163,7 @@ func TestReturnCheckSendsBackAReturnThatForgetsAnOpenQuestion(t *testing.T) {
 		{Seq: 1, Turn: 1, State: store.QuestionOpen, Label: "keep-old-tasks"},
 	}}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
-	if got, want := check(
+	if got, want := check(t.Context(),
 		callsReturn("complete", ""),
 	), []string{
 		"question_calls: Q1 " + reasonNoCall,
@@ -174,7 +174,7 @@ func TestReturnCheckSendsBackAReturnThatForgetsAnOpenQuestion(t *testing.T) {
 		t.Errorf("returnCheck of a return with no call = %q, want %q", got, want)
 	}
 	called := `[{"question":"Q1","call":"overtaken","reason":"got past it"}]`
-	if got := check(callsReturn("complete", called)); got != nil {
+	if got := check(t.Context(), callsReturn("complete", called)); got != nil {
 		t.Errorf("returnCheck of a return that calls Q1 = %q, want no refusal", got)
 	}
 }
@@ -260,7 +260,7 @@ func TestRunnerTurnThatGoesOnWithoutAnAnswerCallsItsQuestionOvertaken(t *testing
 	if want := "  last call: none\n"; !strings.Contains(start.Prompt, want) {
 		t.Errorf("prompt of turn 2 lacks %q; prompt is:\n%s", want, start.Prompt)
 	}
-	if got, want := start.ReturnCheck(
+	if got, want := start.ReturnCheck(t.Context(),
 		callsReturn("complete", ""),
 	), []string{
 		"question_calls: Q1 " + reasonNoCall,
@@ -271,7 +271,7 @@ func TestRunnerTurnThatGoesOnWithoutAnAnswerCallsItsQuestionOvertaken(t *testing
 		t.Errorf("return check of a return that forgets Q1 = %q, want %q", got, want)
 	}
 	called := callsReturn("complete", `[{"question":"Q1","call":"overtaken","reason":"the store moved on its own"}]`)
-	if got := start.ReturnCheck(called); got != nil {
+	if got := start.ReturnCheck(t.Context(), called); got != nil {
 		t.Fatalf("return check of the return that calls Q1 = %q, want no refusal", got)
 	}
 	steps.end("step-2", store.StepRow{End: "done", Result: string(called)})

@@ -586,6 +586,43 @@ func TestPaneWatchPushKeeperDeltasInOrder(t *testing.T) {
 	endTake(t, cancelTake, takeErr)
 }
 
+// TestPaneWatchPushKeeperFailedResultEndsWithIt checks that a watch the host settles with a failed Result passes the
+// deltas reported before it, then answers with a WatchFailedError that carries that Result, so the caller learns why the
+// host's stream ended and does not read the end as a clean one.
+func TestPaneWatchPushKeeperFailedResultEndsWithIt(t *testing.T) {
+	t.Parallel()
+	rig := newPaneRig(t)
+	ctx := t.Context()
+	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
+	pushed := make(chan *orreryv1.WatchConversationResponse, 8)
+	watchErr := startWatch(ctx, rig.keeper, func(delta *orreryv1.WatchConversationResponse) error {
+		pushed <- delta
+		return nil
+	})
+
+	watchID := (<-works).GetId()
+	reportFrom(t, rig.keeper, deltaReport(watchID, 1))
+	failed := &fleetv1.Result{
+		Id: watchID, ResultCode: fleetv1.ResultCode_RESULT_CODE_INTERNAL, Detail: "internal server error",
+	}
+	reportFrom(t, rig.keeper, reportOf(failed))
+
+	err := <-watchErr
+	var watchFailed *fleetctl.WatchFailedError
+	if !errors.As(err, &watchFailed) || !proto.Equal(watchFailed.Result, failed) || watchFailed.Host != paneHost {
+		t.Fatalf("Watch after a failed Result = %v, want a WatchFailedError of %s carrying %v", err, paneHost, failed)
+	}
+	select {
+	case delta := <-pushed:
+		if delta.GetSeq() != 1 {
+			t.Fatalf("pushed delta %d, want the delta reported before the Result", delta.GetSeq())
+		}
+	default:
+		t.Fatal("the delta reported before the failed Result was not passed")
+	}
+	endTake(t, cancelTake, takeErr)
+}
+
 // TestPaneWatchPushKeeperRefusesDeltaAfterCallerLeaves checks that a watch whose caller goes is cancelled: the Take sends a
 // cancel Work that names it, and a delta for it, or for an id that names no watch, is refused with ErrNoWatch.
 func TestPaneWatchPushKeeperRefusesDeltaAfterCallerLeaves(t *testing.T) {
