@@ -6,7 +6,7 @@ import { commit, type ShellState, startShell } from "../state";
 import { type OfferAnswer, type OfferClient, offerContext, type OfferSink } from "./blocked";
 import type { SheetHeadClient } from "./head";
 import type { Moment } from "./model";
-import { Sheet } from "./sheet";
+import { type FormingProps, Sheet } from "./sheet";
 
 // SheetLook is what the viewer last saw of a sheet: its latest revision's number and how many pins it had then. A sheet that has
 // gained a revision or a pin since is new to him.
@@ -16,21 +16,24 @@ export interface SheetLook {
 }
 
 // DesignSheetsProps are a design's sheets to draw: the record, what he last looked at of each sheet by its id, the room a sheet
-// is drawn in, and the clients Picture and the owner's call on a goal are made through.
+// is drawn in, the clients Picture and the owner's call on a goal are made through, and, when the sheets form, what they form with.
+// The page itself marks a sheet whose revision arrives, so the forming props carry no onArrived.
 export interface DesignSheetsProps {
   record: BlueprintRecord;
   looked: Readonly<Record<string, SheetLook>>;
   roomWidth: number;
   blueprints: SheetHeadClient & OfferClient;
+  forming?: Omit<FormingProps, "onArrived">;
 }
 
 // DesignSheets draws a design's sheets: a tab for each, and the sheet of the chosen tab drawn whole at its goal. The first sheet
-// is chosen first. A tab says new on a sheet that gained a pin or a revision since he last looked at it; a sheet he has not looked
-// at yet has nothing to be new against, and says nothing. A goal with nothing to show it answers its owner's call with the record
-// the call returned, which is drawn in place of the record it was asked of. The answer is an engine action, so the shell keeps it for
-// no undo and its toast says what it did.
-export function DesignSheets({ record: given, looked, roomWidth, blueprints }: DesignSheetsProps): JSX.Element {
+// is chosen first. A tab says new on a sheet that gained a pin or a revision since he last looked at it, and on a sheet whose
+// revision has arrived on this page; a sheet he has not looked at yet, and that has gained nothing here, says nothing. A goal with
+// nothing to show it answers its owner's call with the record the call returned, which is drawn in place of the record it was asked
+// of. The answer is an engine action, so the shell keeps it for no undo and its toast says what it did.
+export function DesignSheets({ record: given, looked, roomWidth, blueprints, forming }: DesignSheetsProps): JSX.Element {
   const [chosen, setChosen] = useState(given.sheets[0]?.id);
+  const [gained, setGained] = useState<ReadonlySet<string>>(new Set());
   const [answer, setAnswer] = useState<{ base: BlueprintRecord; record: BlueprintRecord } | null>(null);
   const [shell, setShell] = useState<ShellState>(startShell);
   // An answer stands only while the record it was asked of is the one given: a record the model sends after it is the newer.
@@ -57,7 +60,7 @@ export function DesignSheets({ record: given, looked, roomWidth, blueprints }: D
       <section class="design-sheets" data-design-sheets data-design={record.design}>
         <div class="sheets-tabs" role="tablist">
           {record.sheets.map((listed) => {
-            const fresh = isNew(record, listed, looked);
+            const fresh = isNew(record, listed, looked, gained);
             return (
               <button
                 key={listed.id}
@@ -82,6 +85,14 @@ export function DesignSheets({ record: given, looked, roomWidth, blueprints }: D
           moment={goalOf(record, sheet)}
           view={{ proposal: false, pickedPin: null, openedPart: null, roomWidth }}
           blueprints={blueprints}
+          forming={
+            forming === undefined
+              ? undefined
+              : {
+                  ...forming,
+                  onArrived: () => setGained((ids) => (ids.has(sheet.id) ? ids : new Set(ids).add(sheet.id))),
+                }
+          }
         />
         {shell.toast !== null && <p class="sheets-toast" role="status">{shell.toast.text}</p>}
       </section>
@@ -89,8 +100,16 @@ export function DesignSheets({ record: given, looked, roomWidth, blueprints }: D
   );
 }
 
-// isNew says whether a sheet has gained a revision or a pin since he last looked at it.
-function isNew(record: BlueprintRecord, sheet: SheetRecord, looked: Readonly<Record<string, SheetLook>>): boolean {
+// isNew says whether a sheet has gained a revision or a pin since he last looked at it, or has had a revision arrive on this page.
+function isNew(
+  record: BlueprintRecord,
+  sheet: SheetRecord,
+  looked: Readonly<Record<string, SheetLook>>,
+  gained: ReadonlySet<string>,
+): boolean {
+  if (gained.has(sheet.id)) {
+    return true;
+  }
   const seen = looked[sheet.id];
   if (seen === undefined) {
     return false;

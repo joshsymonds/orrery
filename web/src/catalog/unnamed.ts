@@ -193,6 +193,12 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // conversation's question, and each offer, which the owner presses to answer (round 11, INTERACTIONS 14.6). Round 6 draws no goal with
   // nothing to show it, and Sheet stands nearest, for the sheet it is drawn in.
   "blocked-goal": { replacement: "Sheet", epic: "F4" },
+  // PinNote draws the note under a pin beside the field: ON PIN and its words, a box, Cancel, and Send to the conversation's code
+  // (round 11, INTERACTIONS 14.8). Round 6 draws no note on a pin, and Sheet stands nearest, since the note is drawn under a sheet.
+  "pin-note": { replacement: "Sheet", epic: "F4" },
+  // FormingSheets draws a design's sheets as he presses a pin on them and a revision arrives: beside the field, in work, and the
+  // revision wiped in on the clock or cut (round 11, INTERACTIONS 14.8). Round 6 draws no design's sheets, and Sheet stands nearest.
+  "forming-sheets": { replacement: "Sheet", epic: "F4" },
 
   // ---- single stories of round-6 components, each the component in a state round 6 does not draw ----
 
