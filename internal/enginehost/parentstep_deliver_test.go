@@ -38,9 +38,10 @@ func neverTimer(time.Duration) (<-chan time.Time, func() bool) {
 // judge call.
 func passingReturn(context.Context, json.RawMessage) []string { return nil }
 
-// deliverRig is a parent rig wired as orreryd wires a step's end: a CallerSender over the rig's store whose DeliverStep is
-// the rig's Steps.DeliverChildEnd, a StepCallerEvents over the store that sends through it, and a CallerEvents that runs
-// that pass on its start and on each wake, whose Wake is the Steps' Stored hook. pass counts the rounds of that pass.
+// deliverRig is a parent rig wired as orreryd wires a step's end: a CallerSender over the rig's store whose
+// DeliverStep is the rig's Steps.DeliverChildEnd, a PendingWorkEvents over the store that sends through it, and a
+// CallerEvents that runs that pass on its start and on each wake, whose Wake is the Steps' Stored hook. pass counts
+// the rounds of that pass.
 type deliverRig struct {
 	parentRig
 	db   *store.Store
@@ -68,7 +69,7 @@ func newDeliverRig(t *testing.T) deliverRig {
 		Store: db,
 		Now:   fixedClock,
 	})
-	pass := &passRounds{pass: NewStepCallerEvents(StepCallerEventsConfig{Store: db, Sender: sender})}
+	pass := &passRounds{pass: stepEndPass(sender, db)}
 	events := NewCallerEvents(CallerEventsConfig{Passes: []CallerPass{pass}, NewTimer: neverTimer})
 	rig.steps.stored = events.Wake
 	ctx, cancel := context.WithCancel(t.Context())

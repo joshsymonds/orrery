@@ -4,7 +4,6 @@ import (
 	"context"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -319,15 +318,11 @@ func TestStepEventBriefPendingIsBounded(t *testing.T) {
 		t.Fatalf("ApplyEngine end step-big: %v", err)
 	}
 
-	callers, err := s.CallerSteps(ctx)
+	row, err := s.Step(ctx, "step-big")
 	if err != nil {
-		t.Fatalf("CallerSteps: %v", err)
+		t.Fatalf("Step step-big: %v", err)
 	}
-	i := slices.IndexFunc(callers, func(c CallerStep) bool { return c.Step.ID == "step-big" })
-	if i < 0 {
-		t.Fatalf("CallerSteps = %v, want step-big among them", callers)
-	}
-	_, lines := StepEndParts(callers[i].Step)
+	_, lines := StepEndParts(row)
 	want := strings.Join(lines, "\n")
 
 	got := readPending(t, path, "engine-1")

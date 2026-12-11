@@ -193,7 +193,7 @@ func TestStepQueryPlans(t *testing.T) {
 	names := map[string]bool{"steps": true}
 	for _, name := range []string{
 		"ListEpicTaskSteps", "ListEpicSteps", "ListOpenEpicSteps", "ListOpenEpicTaskSteps", "ListOpenSteps",
-		"ListLimitedSteps", "ListCallerSteps", "ListPendingCallerSteps", "ListEpicStepListings",
+		"ListLimitedSteps", "ListPendingCallerSteps", "ListEpicStepListings",
 		"ListEpicTaskStepListings", "ListOpenStepListings",
 	} {
 		text, ok := texts[name]

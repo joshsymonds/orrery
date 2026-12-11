@@ -23,11 +23,11 @@ const (
 	callerEventParkPasses = 1000
 )
 
-// TestCallerEventPassesRunInSessionsHost checks that a --sessions orreryd runs the step caller-event pass and the epic
-// caller-event pass over its store on its start, and on each wake of its caller-event delivery. The synthetic step has
-// ended under a caller whose sessions row is of kind step. The synthetic epic parks for want of a role file, under a
-// steerer of kind step, which also created the epic. A step caller receives nothing, so each pass shows its work as the
-// event's mark for its caller. The host then stops without error.
+// TestCallerEventPassesRunInSessionsHost checks that a --sessions orreryd runs the pending-work caller-event pass and
+// the epic caller-event pass over its store on its start, and on each wake of its caller-event delivery. The
+// synthetic step has ended under a caller whose sessions row is of kind step. The synthetic epic parks for want of a
+// role file, under a steerer of kind step, which also created the epic. A step caller receives nothing, so each pass
+// shows its work as the event's mark for its caller. The host then stops without error.
 func TestCallerEventPassesRunInSessionsHost(t *testing.T) {
 	ctx := t.Context()
 	st, getenv := openCallerWiringStore(t)

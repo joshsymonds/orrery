@@ -13,7 +13,7 @@ type StepRowStore interface {
 }
 
 // StepWorkKind returns the WorkKind of a step, named as the step kind dueKindStep names. Its work is the id of a step,
-// and its EndBlock is the step_end block of that step, as StepCallerEvents renders it (see store.StepEndBlock).
+// and its EndBlock is the step_end block of that step (see store.StepEndBlock).
 func StepWorkKind(steps StepRowStore) WorkKind {
 	return WorkKind{
 		Name: dueKindStep,
