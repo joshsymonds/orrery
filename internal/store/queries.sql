@@ -3054,7 +3054,7 @@ ORDER BY COALESCE(ended, started) DESC, id DESC
 LIMIT 1;
 
 -- name: MeasuredCommandSize :many
-SELECT cpu_usec, peak_bytes, run_usec, work_usec FROM process_runs
+SELECT cpu_usec, peak_bytes, run_usec, work_usec, gpu, peak_vram_bytes FROM process_runs
 WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND killed = 0
     AND kind IN ('capture', 'node check', 'step gate') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
     AND (CAST(sqlc.arg(task) AS TEXT) = '' OR (epic = CAST(sqlc.arg(epic) AS TEXT) AND task = CAST(sqlc.arg(task) AS TEXT)))
@@ -3067,13 +3067,13 @@ ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(max_runs);
 
 -- name: LatestTaskCommandMachine :one
-SELECT machine, host FROM process_runs
+SELECT machine, host, machine_instance FROM process_runs
 WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND epic = sqlc.arg(epic) AND task = sqlc.arg(task)
 ORDER BY ended DESC, id DESC
 LIMIT 1;
 
 -- name: LatestCommandMachine :one
-SELECT machine, host FROM process_runs WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv)
+SELECT machine, host, machine_instance FROM process_runs WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv)
 ORDER BY ended DESC, id DESC
 LIMIT 1;
 
