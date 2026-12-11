@@ -3,11 +3,14 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // GuidanceSource names a repository on a host by its path there. Host is resolved as Steps' Hosts resolve host names.
@@ -23,6 +26,10 @@ type GuidanceSources struct {
 
 // guidancePath is the file of the owner's guidance: prose beside project.toml, read at origin's default branch.
 const guidancePath = ".orrery/guidance.md"
+
+// guidanceBound is the most bytes of the guidance file a section gives. A longer file is cut back to its last whole
+// line within the bound (see guidanceBody), and recorded in the failure ledger (see recordLongGuidance).
+const guidanceBound = 2000
 
 // guidanceHeading is the heading of the section a judging step's prompt ends with, which names the owner's priorities.
 const guidanceHeading = "## Your owner's priorities"
@@ -53,11 +60,14 @@ func judgesWithGuidance(role string) bool {
 }
 
 // guidanceRead is what reading a repository's guidance finds: the repository's common git directory, which names it,
-// and the text of the guidance file at origin's default branch, empty when the repository records no default branch or
-// the file is missing.
+// and the guidance file at origin's default branch. Text is the file's bytes and Blob its blob id, both empty when the
+// repository records no default branch or the file is missing. Commit is the commit of the tracking ref the file was
+// read at, empty in the same cases.
 type guidanceRead struct {
-	GitDir string
-	Text   string
+	CommonDir string
+	Commit    string
+	Blob      string
+	Text      string
 }
 
 // readGuidance reads the guidance of the repository at dir on host. The file is read at the tracking ref of origin's
@@ -69,7 +79,7 @@ func readGuidance(ctx context.Context, host hostexec.Host, dir string) (guidance
 	if err != nil {
 		return guidanceRead{}, fmt.Errorf("find common git directory of %s: %w", dir, err)
 	}
-	read := guidanceRead{GitDir: gitDir}
+	read := guidanceRead{CommonDir: gitDir}
 	branch, err := hostrepo.DefaultBranch(ctx, host, dir)
 	if err != nil {
 		return guidanceRead{}, fmt.Errorf("read the default branch of %s: %w", dir, err)
@@ -78,20 +88,56 @@ func readGuidance(ctx context.Context, host hostexec.Host, dir string) (guidance
 		return read, nil
 	}
 	ref := hostrepo.TrackingRef(branch)
-	text, found, err := baseReader(ctx, host, dir, ref)(guidancePath)
+	commit, err := stepGitResolve(ctx, host, dir, ref)
+	if err != nil {
+		return guidanceRead{}, fmt.Errorf("resolve %s in %s: %w", ref, dir, err)
+	}
+	text, found, err := baseReader(ctx, host, dir, commit)(guidancePath)
 	if err != nil {
 		return guidanceRead{}, fmt.Errorf("read %s at %s in %s: %w", guidancePath, ref, dir, err)
 	}
-	if found {
-		read.Text = string(text)
+	if !found {
+		return read, nil
 	}
+	blob, err := stepGit(ctx, host, dir, "rev-parse", "--verify", "--end-of-options", commit+":"+guidancePath)
+	if err != nil {
+		return guidanceRead{}, fmt.Errorf("find the blob of %s at %s in %s: %w", guidancePath, ref, dir, err)
+	}
+	read.Commit = commit
+	read.Blob = blob
+	read.Text = string(text)
 	return read, nil
 }
 
-// guidanceBody returns the body of the section for text, the guidance file's whole text, and false when the text is
-// empty or only white space, so no section is added.
-func guidanceBody(text string) (string, bool) {
-	return text, strings.TrimSpace(text) != ""
+// guidanceIsText reports whether text is text a section can show: valid UTF-8 with no NUL byte.
+func guidanceIsText(text string) bool {
+	return utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+}
+
+// guidanceBody returns the body of the section for read's file. A file that is not text gives no section. A file of
+// guidanceBound bytes or fewer is given whole, and false when it is empty or only white space, so no section is
+// added. A longer file is given up to the end of its last whole line within the bound, followed by the engine line
+// guidanceCutLine gives. When the first line runs past the bound, that line is the whole body.
+func guidanceBody(read guidanceRead) (string, bool) {
+	text := read.Text
+	if !guidanceIsText(text) {
+		return "", false
+	}
+	if len(text) <= guidanceBound {
+		return text, strings.TrimSpace(text) != ""
+	}
+	shown := ""
+	if i := strings.LastIndexByte(text[:guidanceBound], '\n'); i >= 0 {
+		shown = text[:i+1]
+	}
+	return shown + guidanceCutLine(len(shown), len(text)) + "\n", true
+}
+
+// guidanceCutLine returns the engine line a cut section ends with: how many of the file's total bytes are shown, and
+// where the whole is.
+func guidanceCutLine(shown, total int) string {
+	return fmt.Sprintf("cut, %d of %d bytes shown, the whole is %s on origin's default branch, "+
+		"which you can read with git in your checkout", shown, total, guidancePath)
 }
 
 // guidanceSection returns what a judging step's prompt ends with for body: a blank line, guidanceHeading, the engine
@@ -108,20 +154,20 @@ func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec
 	if !judgesWithGuidance(start.Role) {
 		return start
 	}
-	var text string
+	var read guidanceRead
 	if start.Guidance != nil {
-		text = s.sourcesGuidance(ctx, start.Guidance.Repositories)
+		read.Text = s.sourcesGuidance(ctx, start.Guidance.Repositories)
 	} else {
-		read, err := readGuidance(ctx, host, start.Workspace)
+		var err error
+		read, err = readGuidance(ctx, host, start.Workspace)
 		if err != nil {
 			s.logger.WarnContext(ctx, "read owner guidance", "step", start.ID, "err", err)
 			return start
 		}
-		s.noteGuidance(ctx, hostName, read.GitDir, read.Text)
-		s.recordLongGuidance(ctx, hostName, read.GitDir, read.Text)
-		text = read.Text
+		s.noteGuidance(ctx, hostName, read.CommonDir, read.Text)
+		s.recordLongGuidance(ctx, read)
 	}
-	body, ok := guidanceBody(text)
+	body, ok := guidanceBody(read)
 	if !ok {
 		return start
 	}
@@ -208,9 +254,53 @@ func (g *GuidanceSources) add(host, repository string) {
 // stub until the guidance wake is built.
 func (s *Steps) noteGuidance(_ context.Context, _, _, _ string) {}
 
-// recordLongGuidance records the guidance text read from the repository whose common git directory is gitDir on host
-// when it is long. It is a stub until long guidance is built.
-func (s *Steps) recordLongGuidance(_ context.Context, _, _, _ string) {}
+// recordLongGuidance records the guidance file read as read in the failure ledger of its repository when the file is
+// longer than guidanceBound or is not text, as one occurrence of an item keyed by the file. The occurrence's source is
+// the file's blob, so one version is recorded once however many steps read it. A nil upkeep records none, and a write
+// that fails is logged.
+func (s *Steps) recordLongGuidance(ctx context.Context, read guidanceRead) {
+	if s.upkeep == nil || read.Blob == "" {
+		return
+	}
+	text := read.Text
+	if guidanceIsText(text) && len(text) <= guidanceBound {
+		return
+	}
+	rec := store.FailureRecord{
+		Repository: guidanceRepository(read.CommonDir),
+		Source:     "guidance:" + read.Blob,
+		Commit:     read.Commit,
+		Ruling:     store.FailureRulingUpkeep,
+		Identity: store.FailureIdentity{
+			File:        guidancePath,
+			Kind:        store.FailureKindOther,
+			Description: guidanceFailureDescription(text),
+		},
+	}
+	if err := s.upkeep.RecordFailure(ctx, rec, s.now()); err != nil {
+		s.logger.ErrorContext(ctx, "record long owner guidance", "file", guidancePath, "err", err)
+	}
+}
+
+// guidanceRepository returns the main worktree of the repository whose common git directory is commonDir: its parent
+// when commonDir ends in /.git, and commonDir itself otherwise.
+func guidanceRepository(commonDir string) string {
+	if strings.HasSuffix(commonDir, string(filepath.Separator)+".git") {
+		return filepath.Dir(commonDir)
+	}
+	return commonDir
+}
+
+// guidanceFailureDescription returns the description of the ledger item for the guidance file holding text: its size in
+// bytes against guidanceBound, or that it is not text.
+func guidanceFailureDescription(text string) string {
+	if !guidanceIsText(text) {
+		return fmt.Sprintf(
+			"%s is not text (not valid UTF-8, or holds a NUL byte); it is %d bytes and the bound is %d bytes",
+			guidancePath, len(text), guidanceBound)
+	}
+	return fmt.Sprintf("%s is %d bytes, over the %d-byte bound", guidancePath, len(text), guidanceBound)
+}
 
 // withoutGuidance returns prompt with the guidance section taken out, so the judge reads the step's own prompt: prompt
 // cut at the start of its last blank line and guidanceHeading, or unchanged when it holds none.
