@@ -105,8 +105,8 @@ func (t *designTally) addEpic(contract DesignContract, byID map[string]DesignCon
 }
 
 // stopsShort reports whether one of the contracts a held epic starts after, named by after, has stopped short of
-// shipping (PredecessorStoppedShort). byID holds the contracts of the design by id; an id it does not hold reads as a
-// contract with no state and no epic.
+// shipping (PredecessorStoppedShort). byID holds the contracts of the design by id; an id it does not hold, as a
+// predecessor that is still a draft is not, reads as a contract with no state and no epic.
 func stopsShort(after []string, byID map[string]DesignContract) bool {
 	for _, id := range after {
 		predecessor := byID[id]

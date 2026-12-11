@@ -790,6 +790,26 @@ WHERE epics.id = sqlc.arg(id) AND epics.base = sqlc.arg(from_base) AND epics.sto
     AND epics.branch = '' AND epics.candidate = ''
     AND NOT EXISTS (SELECT 1 FROM epic_tasks WHERE epic_tasks.epic = epics.id);
 
+-- name: TakeEpicMain :execrows
+UPDATE epics SET base = sqlc.arg(base), stored_base = sqlc.arg(stored_base), candidate = sqlc.arg(candidate)
+WHERE id = sqlc.arg(id) AND stored_base = sqlc.arg(from_stored_base);
+
+-- name: InsertEpicMainTake :exec
+INSERT INTO epic_main_takes (epic, seq, path, created) VALUES (?, ?, ?, ?);
+
+-- name: MaxEpicMainTakeSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_main_takes WHERE epic = ?;
+
+-- name: ListEpicMainTakes :many
+SELECT * FROM epic_main_takes WHERE epic = ? ORDER BY seq;
+
+-- name: ListEpicsTakingMain :many
+SELECT DISTINCT epic_main_takes.epic FROM epic_main_takes
+LEFT JOIN epic_node_runs
+    ON epic_node_runs.epic = epic_main_takes.epic AND epic_node_runs.path = epic_main_takes.path
+WHERE epic_node_runs.state IS NULL OR epic_node_runs.state != 'ended'
+ORDER BY epic_main_takes.epic;
+
 -- name: SetEpicCandidate :exec
 UPDATE epics SET candidate = ? WHERE id = ?;
 
@@ -2552,6 +2572,15 @@ INSERT INTO design_edges (design, contract, after, created, reason) VALUES (?, ?
 -- name: SetDesignEdgeReason :exec
 UPDATE design_edges SET reason = sqlc.arg(reason) WHERE contract = sqlc.arg(contract) AND after = sqlc.arg(after);
 
+-- name: DeleteDesignEdge :execrows
+DELETE FROM design_edges
+WHERE design = sqlc.arg(design) AND contract = sqlc.arg(contract) AND after = sqlc.arg(after);
+
+-- name: DeleteEdgesOutsideDesign :exec
+-- Deletes every edge that names member on either side and belongs to a design other than design.
+DELETE FROM design_edges
+WHERE (contract = sqlc.arg(member) OR after = sqlc.arg(member)) AND design <> sqlc.arg(design);
+
 -- name: ListContractPredecessors :many
 SELECT CAST(COALESCE(epics.phase, '') AS TEXT) AS epic_phase
 FROM design_edges AS edges
@@ -2560,15 +2589,16 @@ WHERE edges.contract = ?
 ORDER BY edges.after;
 
 -- name: ListPredecessorStates :many
+-- A predecessor that is still a draft has no contract_states row: it reads as state 'draft' since the draft's created.
 SELECT edges.after AS contract,
        CAST(COALESCE((
            SELECT newest.state FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), '') AS TEXT) AS state,
+       ), (SELECT 'draft' FROM contract_drafts AS drafts WHERE drafts.id = edges.after), '') AS TEXT) AS state,
        CAST(COALESCE((
            SELECT newest.at FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), 0) AS INTEGER) AS state_at,
+       ), (SELECT drafts.created FROM contract_drafts AS drafts WHERE drafts.id = edges.after), 0) AS INTEGER) AS state_at,
        CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase,
        CAST(COALESCE(after_epics.phase_at, 0) AS INTEGER) AS phase_at
 FROM design_edges AS edges

@@ -1176,6 +1176,41 @@ func (q *Queries) DeleteCronJob(ctx context.Context, arg DeleteCronJobParams) (i
 	return result.RowsAffected()
 }
 
+const deleteDesignEdge = `-- name: DeleteDesignEdge :execrows
+DELETE FROM design_edges
+WHERE design = ?1 AND contract = ?2 AND after = ?3
+`
+
+type DeleteDesignEdgeParams struct {
+	Design   string
+	Contract string
+	After    string
+}
+
+func (q *Queries) DeleteDesignEdge(ctx context.Context, arg DeleteDesignEdgeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteDesignEdge, arg.Design, arg.Contract, arg.After)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteEdgesOutsideDesign = `-- name: DeleteEdgesOutsideDesign :exec
+DELETE FROM design_edges
+WHERE (contract = ?1 OR after = ?1) AND design <> ?2
+`
+
+type DeleteEdgesOutsideDesignParams struct {
+	Member string
+	Design string
+}
+
+// Deletes every edge that names member on either side and belongs to a design other than design.
+func (q *Queries) DeleteEdgesOutsideDesign(ctx context.Context, arg DeleteEdgesOutsideDesignParams) error {
+	_, err := q.db.ExecContext(ctx, deleteEdgesOutsideDesign, arg.Member, arg.Design)
+	return err
+}
+
 const deleteEngineRateLimit = `-- name: DeleteEngineRateLimit :exec
 DELETE FROM engine_rate_limits WHERE session_id = ?
 `
@@ -5916,6 +5951,27 @@ func (q *Queries) InsertEpicLedgerFinding(ctx context.Context, arg InsertEpicLed
 		arg.Result,
 		arg.Unverified,
 		arg.Reason,
+	)
+	return err
+}
+
+const insertEpicMainTake = `-- name: InsertEpicMainTake :exec
+INSERT INTO epic_main_takes (epic, seq, path, created) VALUES (?, ?, ?, ?)
+`
+
+type InsertEpicMainTakeParams struct {
+	Epic    string
+	Seq     int64
+	Path    string
+	Created int64
+}
+
+func (q *Queries) InsertEpicMainTake(ctx context.Context, arg InsertEpicMainTakeParams) error {
+	_, err := q.db.ExecContext(ctx, insertEpicMainTake,
+		arg.Epic,
+		arg.Seq,
+		arg.Path,
+		arg.Created,
 	)
 	return err
 }
@@ -11352,6 +11408,38 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 	return items, nil
 }
 
+const listEpicMainTakes = `-- name: ListEpicMainTakes :many
+SELECT epic, seq, path, created FROM epic_main_takes WHERE epic = ? ORDER BY seq
+`
+
+func (q *Queries) ListEpicMainTakes(ctx context.Context, epic string) ([]EpicMainTake, error) {
+	rows, err := q.db.QueryContext(ctx, listEpicMainTakes, epic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicMainTake
+	for rows.Next() {
+		var i EpicMainTake
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Seq,
+			&i.Path,
+			&i.Created,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEpicNodeChecks = `-- name: ListEpicNodeChecks :many
 SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build FROM epic_node_checks WHERE epic = ? ORDER BY created, id
 `
@@ -13425,6 +13513,37 @@ func (q *Queries) ListEpics(ctx context.Context) ([]ListEpicsRow, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEpicsTakingMain = `-- name: ListEpicsTakingMain :many
+SELECT DISTINCT epic_main_takes.epic FROM epic_main_takes
+LEFT JOIN epic_node_runs
+    ON epic_node_runs.epic = epic_main_takes.epic AND epic_node_runs.path = epic_main_takes.path
+WHERE epic_node_runs.state IS NULL OR epic_node_runs.state != 'ended'
+ORDER BY epic_main_takes.epic
+`
+
+func (q *Queries) ListEpicsTakingMain(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listEpicsTakingMain)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var epic string
+		if err := rows.Scan(&epic); err != nil {
+			return nil, err
+		}
+		items = append(items, epic)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -16129,11 +16248,11 @@ SELECT edges.after AS contract,
        CAST(COALESCE((
            SELECT newest.state FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), '') AS TEXT) AS state,
+       ), (SELECT 'draft' FROM contract_drafts AS drafts WHERE drafts.id = edges.after), '') AS TEXT) AS state,
        CAST(COALESCE((
            SELECT newest.at FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), 0) AS INTEGER) AS state_at,
+       ), (SELECT drafts.created FROM contract_drafts AS drafts WHERE drafts.id = edges.after), 0) AS INTEGER) AS state_at,
        CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase,
        CAST(COALESCE(after_epics.phase_at, 0) AS INTEGER) AS phase_at
 FROM design_edges AS edges
@@ -16150,6 +16269,7 @@ type ListPredecessorStatesRow struct {
 	PhaseAt   int64
 }
 
+// A predecessor that is still a draft has no contract_states row: it reads as state 'draft' since the draft's created.
 func (q *Queries) ListPredecessorStates(ctx context.Context, contract string) ([]ListPredecessorStatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPredecessorStates, contract)
 	if err != nil {
@@ -19043,6 +19163,17 @@ SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_decisions WHERE epic = ?
 
 func (q *Queries) MaxEpicDecisionSeq(ctx context.Context, epic string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, maxEpicDecisionSeq, epic)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const maxEpicMainTakeSeq = `-- name: MaxEpicMainTakeSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_main_takes WHERE epic = ?
+`
+
+func (q *Queries) MaxEpicMainTakeSeq(ctx context.Context, epic string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxEpicMainTakeSeq, epic)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -22113,6 +22244,33 @@ func (q *Queries) SwapIntegrateRunResult(ctx context.Context, arg SwapIntegrateR
 		arg.Path,
 		arg.Attempt,
 		arg.Was,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const takeEpicMain = `-- name: TakeEpicMain :execrows
+UPDATE epics SET base = ?1, stored_base = ?2, candidate = ?3
+WHERE id = ?4 AND stored_base = ?5
+`
+
+type TakeEpicMainParams struct {
+	Base           string
+	StoredBase     string
+	Candidate      string
+	ID             string
+	FromStoredBase string
+}
+
+func (q *Queries) TakeEpicMain(ctx context.Context, arg TakeEpicMainParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, takeEpicMain,
+		arg.Base,
+		arg.StoredBase,
+		arg.Candidate,
+		arg.ID,
+		arg.FromStoredBase,
 	)
 	if err != nil {
 		return 0, err

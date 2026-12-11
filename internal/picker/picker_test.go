@@ -957,7 +957,11 @@ func waitUntil(t *testing.T, dirs []string, _ string, cond func() bool) {
 }
 
 // addWatches adds an inotify watch on each of dirs, and on the calls directory of each fake claude in them and that
-// directory's run directories, when they exist.
+// directory's run directories, when they exist. Each directory is watched before its entries are listed: a run
+// directory made after the watch is an event, and one made before it is listed and watched. Listing first would leave
+// a run directory made between the listing and the watch with neither, and the files the fake then writes in it would
+// signal no wait. A calls directory that does not exist yet is not an error, since its creation is an event in the
+// watched directory that holds it.
 func addWatches(t *testing.T, fd int, dirs []string) {
 	t.Helper()
 	for _, dir := range dirs {
@@ -965,15 +969,15 @@ func addWatches(t *testing.T, fd int, dirs []string) {
 			t.Fatalf("watch %s: %v", dir, err)
 		}
 		calls := filepath.Join(dir, "calls")
-		entries, err := os.ReadDir(calls)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
+		if _, err := unix.InotifyAddWatch(fd, calls, watchMask); err != nil {
+			if errors.Is(err, unix.ENOENT) {
+				continue
+			}
+			t.Fatalf("watch %s: %v", calls, err)
 		}
+		entries, err := os.ReadDir(calls)
 		if err != nil {
 			t.Fatalf("read %s: %v", calls, err)
-		}
-		if _, err := unix.InotifyAddWatch(fd, calls, watchMask); err != nil {
-			t.Fatalf("watch %s: %v", calls, err)
 		}
 		for _, entry := range entries {
 			if !strings.HasPrefix(entry.Name(), "run.") {

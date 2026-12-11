@@ -146,6 +146,15 @@ func TestEpicByPartWritesReturnAnAcknowledgement(t *testing.T) {
 		assertAcknowledgement(t, "epic_kick", outcome,
 			head+"kicked; the planner reads the words at its next plan run", epic)
 	})
+	t.Run("epic_take_main", func(t *testing.T) {
+		t.Parallel()
+		epic := largeEpic()
+		p := newPeer(t, nil, &fakeEpics{takeReply: &v1.TakeMainEpicResponse{Epic: epic}})
+
+		outcome := p.tool("epic_take_main", `{"id":"`+testEpicID+`","reason":"Main holds the new gate script."}`)
+
+		assertAcknowledgement(t, "epic_take_main", outcome, head+takeMainChange, epic)
+	})
 	t.Run("epic_pause", func(t *testing.T) {
 		t.Parallel()
 		epic := largeEpic()
@@ -376,7 +385,7 @@ func TestEpicByPartWriteToolsListSaysTheAcknowledgement(t *testing.T) {
 		"the epic id, its phase and one line naming what changed."
 	writeTools := []string{
 		"epic_create", "epic_answer", "epic_amend", "epic_kick", "epic_pause", "epic_resume", "epic_retry",
-		"epic_release", "epic_stop", "epic_close",
+		"epic_release", "epic_stop", "epic_close", "epic_take_main",
 	}
 	raw, err := os.ReadFile(toolsListFixture)
 	if err != nil {

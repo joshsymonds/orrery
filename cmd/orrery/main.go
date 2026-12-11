@@ -137,6 +137,10 @@ subcommands:
   epic kick ID TEXT                             record TEXT as your decision on an idle epic and wake its planner
                                                 with it at the epic's next plan run; refused for a paused, parked
                                                 or ended epic
+  epic take-main ID REASON                      ask an epic that is still being built to take origin's default
+                                                branch: once no batch is being integrated, merge it into the
+                                                epic's stored base, check the merge and move the epic to it;
+                                                refused for an epic in release or in a final phase
   epic retry ID [NODE]                          end an epic's park, or rerun NODE's parked runs or its failed
                                                 latest integrate run
   epic release ID                               resume a stopped release at its first unfinished step, or
@@ -762,40 +766,66 @@ func runContract(ctx context.Context, opts globals, args []string, stdout io.Wri
 	return contractCommand(ctx, contracts, args, stdout)
 }
 
+// serveOptions is the parsed command line of `orrery serve`. controlTimeout is the --control-timeout test seam: the
+// bound of each call serve forwards to orreryd, or zero for the server's default.
+type serveOptions struct {
+	listen         string
+	metricsListen  string
+	logins         listFlag
+	pushHosts      listFlag
+	fleetSecret    string
+	controlTimeout time.Duration
+}
+
+// parseServeFlags parses the arguments of `orrery serve`. --listen and at least one --allow-login are required, and no
+// --push-host gives the default push host. --control-timeout is a test seam the usage text does not list: a test that
+// runs serve as a binary bounds its forwards to orreryd with a duration no passing run reaches, so that a forward a
+// loaded machine carries out slowly is not cut off as late. A negative one is a usage error.
+func parseServeFlags(args []string) (serveOptions, error) {
+	flags := flag.NewFlagSet("orrery serve", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	var parsed serveOptions
+	flags.StringVar(&parsed.listen, "listen", "", "loopback address to serve on")
+	flags.StringVar(&parsed.metricsListen, "metrics-listen", "", "loopback address to serve /metrics on")
+	flags.Var(&parsed.logins, "allow-login", "Tailscale login the API admits, repeatable")
+	flags.Var(&parsed.pushHosts, "push-host", "push relay host a subscription may name, repeatable")
+	flags.StringVar(&parsed.fleetSecret, "fleet-secret", "",
+		"file that holds the fleet secret of the hosts.toml agents")
+	flags.DurationVar(&parsed.controlTimeout, "control-timeout", 0,
+		"test seam: bound of each call forwarded to orreryd, in place of the default")
+	if err := flags.Parse(args); err != nil {
+		return serveOptions{}, usagef("serve: %w", err)
+	}
+	switch {
+	case flags.NArg() > 0:
+		return serveOptions{}, usagef("serve: unexpected argument %q", flags.Arg(0))
+	case parsed.listen == "":
+		return serveOptions{}, usagef("serve: --listen is required")
+	case len(parsed.logins) == 0:
+		return serveOptions{}, usagef("serve: at least one --allow-login is required")
+	case parsed.controlTimeout < 0:
+		return serveOptions{}, usagef("serve: --control-timeout must not be negative")
+	}
+	if len(parsed.pushHosts) == 0 {
+		parsed.pushHosts = listFlag{push.DefaultPushHost}
+	}
+	return parsed, nil
+}
+
 // runServe runs `orrery serve`. It serves the HTTP API for the tmux server named by opts on the loopback address
 // --listen until SIGINT or SIGTERM, then shuts down and returns nil. With --metrics-listen it also serves /metrics on
 // that loopback address.
 func runServe(ctx context.Context, opts globals, args []string, getenv func(string) string,
 	stderr io.Writer) (err error) {
-	flags := flag.NewFlagSet("orrery serve", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	listen := flags.String("listen", "", "loopback address to serve on")
-	metricsListen := flags.String("metrics-listen", "", "loopback address to serve /metrics on")
-	var logins listFlag
-	flags.Var(&logins, "allow-login", "Tailscale login the API admits, repeatable")
-	var pushHosts listFlag
-	flags.Var(&pushHosts, "push-host", "push relay host a subscription may name, repeatable")
-	fleetSecret := flags.String("fleet-secret", "", "file that holds the fleet secret of the hosts.toml agents")
-	if err := flags.Parse(args); err != nil {
-		return usagef("serve: %w", err)
-	}
-	if flags.NArg() > 0 {
-		return usagef("serve: unexpected argument %q", flags.Arg(0))
-	}
-	if *listen == "" {
-		return usagef("serve: --listen is required")
-	}
-	if len(logins) == 0 {
-		return usagef("serve: at least one --allow-login is required")
-	}
-	if len(pushHosts) == 0 {
-		pushHosts = listFlag{push.DefaultPushHost}
+	parsed, err := parseServeFlags(args)
+	if err != nil {
+		return err
 	}
 	tmux, err := tmuxctl.New(opts.server)
 	if err != nil {
 		return fmt.Errorf("tmux server: %w", err)
 	}
-	pushStore, sessions, err := openServeStores(getenv, pushHosts)
+	pushStore, sessions, err := openServeStores(getenv, parsed.pushHosts)
 	if err != nil {
 		return err
 	}
@@ -804,15 +834,16 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 	defer func() { err = errors.Join(err, sessions.Close()) }()
 	cfg := serveSessionConfig(opts, getenv)
 	home := getenv("HOME")
-	metrics, handlerOptions, err := serveMetrics(*metricsListen)
+	metrics, handlerOptions, err := serveMetrics(parsed.metricsListen)
 	if err != nil {
 		return err
 	}
 	shutdown := make(chan struct{})
-	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push = handlerOptions, logins, tmux, pushStore
+	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push = handlerOptions, parsed.logins, tmux, pushStore
 	cfg.Sessions, cfg.Shutdown, cfg.Home = sessions, shutdown, home
+	cfg.ControlTimeout = parsed.controlTimeout
 	cfg.Devices = sessions
-	if err := setServeHosts(&cfg, getenv, *fleetSecret); err != nil {
+	if err := setServeHosts(&cfg, getenv, parsed.fleetSecret); err != nil {
 		return err
 	}
 	cfg.Picker = servePickerConfig(tmux, getenv)
@@ -825,7 +856,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 		return fmt.Errorf("serve: %w", err)
 	}
 
-	return serveListening(ctx, *listen, *metricsListen, handler, shutdown, metrics, stderr)
+	return serveListening(ctx, parsed.listen, parsed.metricsListen, handler, shutdown, metrics, stderr)
 }
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket

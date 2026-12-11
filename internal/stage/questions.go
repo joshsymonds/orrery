@@ -195,7 +195,7 @@ func (s *Service) Answer(
 		return nil, internalError(fmt.Errorf("store answer to question %d of design %s: %w", seq, design, err))
 	}
 	err = s.logCall(ctx, design, loggedCall{
-		Maker: maker, Session: answerer, What: "answered", IDs: []string{questionID(seq)}, Words: stored.Answer,
+		Maker: maker, Session: answerer, What: answeredWhat, IDs: []string{questionID(seq)}, Words: stored.Answer,
 	})
 	if err != nil {
 		return nil, err

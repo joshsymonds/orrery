@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"connectrpc.com/connect"
 
@@ -99,6 +100,8 @@ func epicNamedBy(msg any) string {
 		return req.GetId()
 	case *v1.KickEpicRequest:
 		return req.GetId()
+	case *v1.TakeMainEpicRequest:
+		return req.GetId()
 	case *v1.ReleaseEpicRequest:
 		return req.GetId()
 	case *v1.CloseEpicRequest:
@@ -131,11 +134,21 @@ func epicCallerOf(header http.Header) (store.EpicCaller, bool) {
 	return store.EpicCaller{Server: "-S " + socket, Pane: pane, Host: header.Get(protocol.HeaderHost)}, true
 }
 
-// epicCallName returns the name a call of procedure records: "epic_" and the lowercased verb of its method, the verb
-// being the method less its Epic or Evidence noun, so "/orrery.engine.v1.Epics/CreateEpic" records "epic_create" and
-// "/orrery.engine.v1.Epics/AmendEvidence" records "epic_amend".
+// epicCallName returns the name a call of procedure records: "epic_" and the verb of its method in lower case, its
+// words joined with "_", the verb being the method less its Epic or Evidence noun. So
+// "/orrery.engine.v1.Epics/CreateEpic" records "epic_create", "/orrery.engine.v1.Epics/AmendEvidence" records
+// "epic_amend" and "/orrery.engine.v1.Epics/TakeMainEpic" records "epic_take_main", each the name of the tool that
+// makes the call.
 func epicCallName(procedure string) string {
 	method := procedure[strings.LastIndex(procedure, "/")+1:]
 	verb := strings.TrimSuffix(strings.TrimSuffix(method, "Epic"), "Evidence")
-	return "epic_" + strings.ToLower(verb)
+	var name strings.Builder
+	name.WriteString("epic")
+	for _, letter := range verb {
+		if unicode.IsUpper(letter) {
+			name.WriteByte('_')
+		}
+		name.WriteRune(unicode.ToLower(letter))
+	}
+	return name.String()
 }

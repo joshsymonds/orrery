@@ -18,6 +18,9 @@ import (
 // epicKickForm names the form of `orrery epic kick`.
 const epicKickForm = "kick ID TEXT"
 
+// epicTakeMainForm names the form of `orrery epic take-main`.
+const epicTakeMainForm = "take-main ID REASON"
+
 // epicRetryForm names the form of `orrery epic retry`.
 const epicRetryForm = "retry ID [NODE]"
 
@@ -40,8 +43,8 @@ const epicGetForm = "get ID [--part PART] [--task T<n>] [--question Q<n>] [--dec
 // epicForms names every form of `orrery epic`, for the usage error of a missing or unknown verb.
 const epicForms = "create FILE|-, " + epicGetForm + ", list, follow, " +
 	epicAnswerForm + ", " +
-	"pause ID, resume ID, stop ID, steer ID, " + epicKickForm + ", " + epicRetryForm + ", " + epicReleaseForm + ", " +
-	epicCloseForm + ", " + epicAmendForm + ", " + epicLineageForm
+	"pause ID, resume ID, stop ID, steer ID, " + epicKickForm + ", " + epicTakeMainForm + ", " + epicRetryForm + ", " +
+	epicReleaseForm + ", " + epicCloseForm + ", " + epicAmendForm + ", " + epicLineageForm
 
 // epicAnswerForm names the form of `orrery epic answer`. --check and --max name the wait a choice that waits holds.
 const epicAnswerForm = "answer EPIC --id ID [--question QN] [--choice C] [TEXT] [--check D] [--max D]"
@@ -77,6 +80,12 @@ type epicRetryArgs struct {
 type epicKickArgs struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
+}
+
+// epicTakeMainArgs is the arguments of epic_take_main: the epic's id and why it takes origin's default branch.
+type epicTakeMainArgs struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
 }
 
 // epicCloseArgs is the arguments of epic_close. By is omitted when the form names none.
@@ -132,12 +141,11 @@ func epicCommand(
 	case "get":
 		return epicGet(ctx, epics, rest, stdout)
 	case "pause", "resume", "stop", "steer":
-		if len(rest) != 1 {
-			return epicForm(verb + " ID")
-		}
-		return epicInvoke(ctx, epics, "epic_"+verb, epicIDArgs{ID: rest[0]}, stdout)
+		return epicByID(ctx, epics, verb, rest, stdout)
 	case "kick":
 		return epicKick(ctx, epics, rest, stdout)
+	case "take-main":
+		return epicTakeMain(ctx, epics, rest, stdout)
 	case "retry":
 		return epicRetry(ctx, epics, rest, stdout)
 	case "release":
@@ -151,6 +159,17 @@ func epicCommand(
 	default:
 		return epicForm(epicForms)
 	}
+}
+
+// epicByID implements a form of verb that takes the epic's id alone, `pause ID`, `resume ID`, `stop ID` or `steer ID`:
+// it calls the tool epic_<verb> with the id, or returns the usage error of verb when rest is not one argument.
+func epicByID(
+	ctx context.Context, epics enginev1connect.EpicsClient, verb string, rest []string, stdout io.Writer,
+) error {
+	if len(rest) != 1 {
+		return epicForm(verb + " ID")
+	}
+	return epicInvoke(ctx, epics, "epic_"+verb, epicIDArgs{ID: rest[0]}, stdout)
 }
 
 // epicNoArgs implements a form of verb that takes no arguments: it calls tool with value, or returns the usage error of
@@ -204,6 +223,15 @@ func epicKick(ctx context.Context, epics enginev1connect.EpicsClient, rest []str
 		return epicForm(epicKickForm)
 	}
 	return epicInvoke(ctx, epics, "epic_kick", epicKickArgs{ID: rest[0], Text: rest[1]}, stdout)
+}
+
+// epicTakeMain implements `take-main ID REASON`. REASON says why the epic takes origin's default branch now, and is
+// recorded on the epic's decision.
+func epicTakeMain(ctx context.Context, epics enginev1connect.EpicsClient, rest []string, stdout io.Writer) error {
+	if len(rest) != 2 {
+		return epicForm(epicTakeMainForm)
+	}
+	return epicInvoke(ctx, epics, "epic_take_main", epicTakeMainArgs{ID: rest[0], Reason: rest[1]}, stdout)
 }
 
 // epicRetry implements `retry ID [NODE]`. With NODE, that node reruns: its parked runs, or its latest integrate run when

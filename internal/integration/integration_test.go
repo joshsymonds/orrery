@@ -77,6 +77,11 @@ const (
 	// that stops orreryd with a judge still in flight waits on it at shutdown. route's own tests check the default bound
 	// on fake timers.
 	judgeTimeout = "1h"
+	// controlTimeout is the --control-timeout test seam every serve a test starts runs with: a bound no forward of a
+	// passing run reaches, so a command that orreryd carries out slowly on a loaded machine, as a session start that
+	// spawns a holder and a claude is, is not cut off as late, as the 10-second default cut one off on the gate box.
+	// server's own tests check the default bound and the answer of a forward that outlives it.
+	controlTimeout = "1h"
 	// openTreeErrorLog starts the line an attached orrery open writes when its tree's popup command fails.
 	openTreeErrorLog = "orrery open: tree: "
 	// serveListeningLog starts the stderr line orrery serve writes once its API listener is bound, before the address.
@@ -3800,7 +3805,7 @@ func startServe(t *testing.T, stateHome, configHome, socket, name string, logins
 		loginFlags = append(loginFlags, "--allow-login", login)
 	}
 	args := slices.Concat([]string{"-L", name, "--socket", socket, "serve", "--listen", loopbackListen(t),
-		"--push-host", servePushHost}, loginFlags)
+		"--control-timeout", controlTimeout, "--push-host", servePushHost}, loginFlags)
 	p := startBinary(t, "orrery", scrubbedEnv("XDG_STATE_HOME="+stateHome, "XDG_CONFIG_HOME="+configHome), args...)
 	addr := p.serveAddr(t)
 	return p, addr
