@@ -1814,9 +1814,10 @@ func (h *sessionHost) reconcile(
 }
 
 // startBroker builds the grants broker for hostName over st, gives it the fleet hosts st holds (see
-// grants.Broker.SetStoredInstances), and restores the grants a previous run stored. A restore
-// that succeeds makes the broker the host's pools. A restore that fails is logged and leaves the pools nil, so no Pools
-// are served; the broker is still closed at shutdown, since its restore may have started member commands. The broker
+// grants.Broker.SetStoredInstances), sets its class lists to the launchers of the classes (see wireListing), and restores
+// the grants a previous run stored. A restore that succeeds makes the broker the host's pools. A restore that fails is
+// logged and leaves the pools nil, so no Pools are served; the broker is still closed at shutdown, since its restore may
+// have started member commands. The broker
 // closes as soon as ctx ends: the signal that ends ctx also starts Serve's shutdown, whose Close after shutdownWait
 // cancels each held Acquire, and an Acquire canceled while the broker is open ends its grant. The broker's warden wakes
 // go to h.wardenWake, which holds them until startWarden sets the warden they reach. The broker's normal run times are
@@ -1856,12 +1857,43 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		h.broker.SetStoredInstances(stored)
 	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
+	h.wireListing(ctx, h.controllerHosts, st, logger)
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {
 		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", err)
 		return
 	}
 	h.pools = h.broker
+}
+
+// wireListing sets the broker's OnList to list the launched class it names: the class's machines are listed on its
+// launcher through routing and reconciled with the fleet hosts of st (see enginehost.Reconciler). The broker calls it
+// before a run goes to an idle instance of the class, and the list answers through the broker's SetInstances. A name the
+// classes file does not give a launched class is answered with that as the list's failure, so the call is never left open.
+// The lists run under ctx, which ends with the start's shutdown, and a list that fails is logged.
+func (h *sessionHost) wireListing(ctx context.Context, routing hostexec.Hosts, st *store.Store, logger *slog.Logger) {
+	reconciler := enginehost.Reconciler{
+		Lister: enginehost.LauncherLister{Hosts: routing}, Store: st, Broker: h.broker, Now: time.Now,
+	}
+	h.broker.OnList(func(name string) {
+		class, ok := classNamed(h.broker.Status().Classes, name)
+		if !ok {
+			h.broker.SetInstances(name, nil, fmt.Sprintf("no launched class %s in the classes file", name))
+			return
+		}
+		if err := reconciler.Reconcile(ctx, class); err != nil {
+			logger.ErrorContext(ctx, "list machines of class", "class", name, "error", err)
+		}
+	})
+}
+
+// classNamed returns the class named name among classes, and false when none is.
+func classNamed(classes []hosts.Class, name string) (hosts.Class, bool) {
+	i := slices.IndexFunc(classes, func(class hosts.Class) bool { return class.Name == name })
+	if i < 0 {
+		return hosts.Class{}, false
+	}
+	return classes[i], true
 }
 
 // grantHosts returns the processes of each remote host, by the host's name, which the grants broker follows for the grants

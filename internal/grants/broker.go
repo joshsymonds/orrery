@@ -1612,20 +1612,21 @@ func (b *Broker) useLocked(def pools.Pool) {
 }
 
 // settleLocked runs after every change to the broker: it removes the ended grants the store still holds, starts the
-// statuses that waiting requests need, then grants the requests Plan grants, prepares the members Plan reserves, sets
-// the status deadlines the waiting requests need, and forgets the pools nothing uses. Plan judges the requests on the
-// host samples, the settling runs, the granted runs and the machine sizes. It arms a retry when a grant is left ending,
-// then wakes the warden for the facts that hold (see wardenLocked), judges the granted runs at their exceptional points
-// (see judgeExceptionalLocked), and then samples the hosts (see sampleLocked). It does nothing once the broker is
-// closed.
+// statuses that waiting requests need, then grants the requests Plan grants, prepares the members Plan reserves, asks for
+// the lists that requests waiting for listing need (see askListsLocked), sets the status deadlines the waiting requests
+// need, and forgets the pools nothing uses. Plan judges the requests on the host samples, the settling runs, the granted
+// runs and the machine sizes. It arms a retry when a grant is left ending, then wakes the warden for the facts that hold
+// (see wardenLocked), judges the granted runs at their exceptional points (see judgeExceptionalLocked), and then samples
+// the hosts (see sampleLocked). It does nothing once the broker is closed.
 func (b *Broker) settleLocked(ctx context.Context) {
 	if b.closed {
 		return
 	}
 	b.endPendingLocked(ctx)
 	b.startStatusesLocked(ctx)
+	waiting := b.waitingViewsLocked()
 	decision := Plan(
-		b.poolViewsLocked(), b.waitingViewsLocked(), b.hostViewsLocked(), b.settlingLocked(), b.runningLocked(),
+		b.poolViewsLocked(), waiting, b.hostViewsLocked(), b.settlingLocked(), b.runningLocked(),
 		b.judgedMachinesLocked(),
 	)
 	b.recordReasonsLocked(decision.Waits)
@@ -1635,6 +1636,7 @@ func (b *Broker) settleLocked(ctx context.Context) {
 	for _, reserved := range decision.Prepare {
 		b.prepareLocked(ctx, reserved)
 	}
+	b.askListsLocked(waiting, decision.Waits)
 	b.deadlinesLocked(ctx)
 	b.forgetLocked()
 	b.armEndingRetryLocked()
@@ -2045,12 +2047,15 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		}
 		kind := b.admitKind(entry.req)
 		var candidates []Candidate
+		var unlisted []string
 		if kind != "" {
 			candidates = b.candidatesLocked(entry.req)
+			unlisted = b.unlistedLocked(candidates)
 		}
 		views = append(views, Waiting{
 			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
 			Expected: entry.expected, AdmitUnread: entry.unreadAdmit.Request != "", Candidates: candidates,
+			Unlisted: unlisted,
 		})
 	}
 	return views
@@ -2138,6 +2143,7 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 	queued.stop = make(chan struct{})
 	queued.requeued = make(chan struct{})
 	b.attached[id] = queued
+	b.listTakenLocked(assignment.Placed)
 	b.dequeueLocked(ctx, queued)
 	if b.normal != nil && queued.req.Kind != "" {
 		b.readNormalLocked(ctx, queued)

@@ -269,6 +269,7 @@ func statusResponse(st grants.Status) (*v1.PoolsStatusResponse, error) {
 		if err != nil {
 			return nil, err
 		}
+		pc.ListError = st.ListErrs[class.Name]
 		resp.Classes = append(resp.Classes, pc)
 	}
 	resp.ClassesError = st.ClassesErr

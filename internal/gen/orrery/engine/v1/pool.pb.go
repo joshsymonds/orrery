@@ -744,7 +744,10 @@ type PoolClass struct {
 	// How many seconds a launch of a launched class may run. Zero for a fixed class.
 	LimitSeconds int64 `protobuf:"varint,9,opt,name=limit_seconds,json=limitSeconds,proto3" json:"limit_seconds,omitempty"`
 	// How many machines of a launched class may be live at once. Zero for a fixed class.
-	Most          int32 `protobuf:"varint,10,opt,name=most,proto3" json:"most,omitempty"`
+	Most int32 `protobuf:"varint,10,opt,name=most,proto3" json:"most,omitempty"`
+	// Why the class's last list failed, empty when it read or has never been listed. While it stands, the class's idle
+	// instances are not candidates.
+	ListError     string `protobuf:"bytes,11,opt,name=list_error,json=listError,proto3" json:"list_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -847,6 +850,13 @@ func (x *PoolClass) GetMost() int32 {
 		return x.Most
 	}
 	return 0
+}
+
+func (x *PoolClass) GetListError() string {
+	if x != nil {
+		return x.ListError
+	}
+	return ""
 }
 
 // HostSample is one host's state as the broker last sampled it.
@@ -1649,7 +1659,7 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\x05holds\x18\x02 \x03(\v2\x1a.orrery.engine.v1.PoolHoldR\x05holds\x122\n" +
 	"\x05hosts\x18\x03 \x03(\v2\x1c.orrery.engine.v1.HostSampleR\x05hosts\x125\n" +
 	"\aclasses\x18\x04 \x03(\v2\x1b.orrery.engine.v1.PoolClassR\aclasses\x12#\n" +
-	"\rclasses_error\x18\x05 \x01(\tR\fclassesError\"\xfe\x01\n" +
+	"\rclasses_error\x18\x05 \x01(\tR\fclassesError\"\x9d\x02\n" +
 	"\tPoolClass\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x14\n" +
@@ -1661,7 +1671,9 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\x04list\x18\b \x03(\tR\x04list\x12#\n" +
 	"\rlimit_seconds\x18\t \x01(\x03R\flimitSeconds\x12\x12\n" +
 	"\x04most\x18\n" +
-	" \x01(\x05R\x04most\"\x96\x03\n" +
+	" \x01(\x05R\x04most\x12\x1d\n" +
+	"\n" +
+	"list_error\x18\v \x01(\tR\tlistError\"\x96\x03\n" +
 	"\n" +
 	"HostSample\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1d\n" +

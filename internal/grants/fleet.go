@@ -118,11 +118,17 @@ type FleetBoardClass struct {
 }
 
 // fleetState is the fleet the broker holds: the classes the classes file names, the error that read gave, and the
-// instances each class's list read, by class name.
+// instances each class's list read, by class name. listed holds the classes whose last list read stands for the next run
+// that goes to an idle instance of the class: a class is in it once a list reads it, and leaves it when a run goes to one
+// of its instances. asked holds the classes OnList was called for whose list has not answered, and onList is the function
+// OnList set, nil when none is set.
 type fleetState struct {
 	classes    []hosts.Class
 	classesErr string
 	instances  map[string]classInstances
+	listed     map[string]bool
+	asked      map[string]bool
+	onList     func(class string)
 }
 
 // classInstances is what one class's list read: its instances, and the error the list gave, empty when it read.
@@ -145,10 +151,25 @@ func (b *Broker) SetClasses(classes []hosts.Class, readErr string) {
 
 // SetInstances records the instances class's list read, and listErr, the error the list gave, empty when it read. Each
 // instance is recorded as of class, whatever its Class says. It replaces the instances recorded for class before, so
-// the board shows what the last list read. It settles, so the waiting requests see the instances it records.
+// the board shows what the last list read. A list that read answers the call for it (see OnList), and its instances
+// stand for the next run that goes to an idle instance of class; a list that failed leaves none of them candidates. It
+// settles, so the waiting requests see the instances it records.
 func (b *Broker) SetInstances(class string, instances []FleetInstance, listErr string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.recordInstancesLocked(class, instances, listErr)
+	if b.fleet.listed == nil {
+		b.fleet.listed = make(map[string]bool)
+	}
+	b.fleet.listed[class] = listErr == ""
+	delete(b.fleet.asked, class)
+	// The store writes and member commands a settle starts run on a context that never ends, as CommandRecorded's do.
+	b.settleLocked(context.Background())
+}
+
+// recordInstancesLocked replaces the instances recorded for class with instances, each recorded as of class, and records
+// listErr for class.
+func (b *Broker) recordInstancesLocked(class string, instances []FleetInstance, listErr string) {
 	if b.fleet.instances == nil {
 		b.fleet.instances = make(map[string]classInstances)
 	}
@@ -158,13 +179,12 @@ func (b *Broker) SetInstances(class string, instances []FleetInstance, listErr s
 		listed[i] = inst
 	}
 	b.fleet.instances[class] = classInstances{instances: listed, listErr: listErr}
-	// The store writes and member commands a settle starts run on a context that never ends, as CommandRecorded's do.
-	b.settleLocked(context.Background())
 }
 
 // SetStoredInstances records the fleet hosts the store holds as the instances of their classes, so the board shows them
 // from the start, before any list reads. Each class's instances replace those recorded for it before, as SetInstances
-// does, and no list error is recorded, since no list has read them yet.
+// does, and no list error is recorded, since no list has read them yet. Their classes are unlisted until a list reads
+// them, so a run that is to go to one of them waits for that list.
 func (b *Broker) SetStoredInstances(stored []store.FleetHost) {
 	byClass := make(map[string][]FleetInstance)
 	for _, host := range stored {
@@ -173,9 +193,14 @@ func (b *Broker) SetStoredInstances(stored []store.FleetHost) {
 			MemBytes: host.MemBytes, GPUs: host.GPUs, VRAMBytes: host.VRAMBytes,
 		})
 	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	for _, class := range slices.Sorted(maps.Keys(byClass)) {
-		b.SetInstances(class, byClass[class], "")
+		b.recordInstancesLocked(class, byClass[class], "")
+		delete(b.fleet.listed, class)
 	}
+	// The store writes and member commands a settle starts run on a context that never ends, as CommandRecorded's do.
+	b.settleLocked(context.Background())
 }
 
 // FleetBoard returns the fleet's board at the time of the call. Its machines are each heard host and each listed
@@ -451,6 +476,80 @@ func (b *Broker) LaunchEnded(_ string, _ bool, _ string) {}
 // nothing.
 func (b *Broker) MachineLost(_ string, _ []string) {}
 
-// OnList sets the function called with the name of a class whose machines are to be listed. It is a stub, not built
-// yet: it changes nothing.
-func (b *Broker) OnList(_ func(class string)) {}
+// OnList sets the function called with the name of a launched class whose machines are to be listed. The broker calls it,
+// outside its lock, when a request waits for the listing of a class before a run goes to one of its idle instances (see
+// askListsLocked). The list answers the call through SetInstances. A nil function, the default, asks for no list.
+func (b *Broker) OnList(list func(class string)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.fleet.onList = list
+}
+
+// unlistedLocked returns the classes among candidates whose list does not stand for a run to an idle instance, in
+// candidate order, each once. Only an instance candidate of a launched class names such a class.
+func (b *Broker) unlistedLocked(candidates []Candidate) []string {
+	var unlisted []string
+	for _, candidate := range candidates {
+		if candidate.Instance != "" && !b.fleet.listed[candidate.Class] && !slices.Contains(unlisted, candidate.Class) {
+			unlisted = append(unlisted, candidate.Class)
+		}
+	}
+	return unlisted
+}
+
+// listTakenLocked records that a run went to placed. When placed is an instance of a launched class, the class's list no
+// longer stands for the next run to an idle instance of the class, so that run waits for a list.
+func (b *Broker) listTakenLocked(placed Candidate) {
+	if placed.Instance != "" {
+		delete(b.fleet.listed, placed.Class)
+	}
+}
+
+// askListsLocked calls the function OnList set for each class that a request waiting for listing needs: each class of its
+// instance candidates whose list does not stand and that has not been asked yet. It runs after the settle's grants, so a
+// class whose list a grant of this settle took is asked. The call runs as a command, outside the lock, and the list it
+// leads to answers through SetInstances. It does nothing when no function is set.
+func (b *Broker) askListsLocked(waiting []Waiting, waits []Wait) {
+	if b.fleet.onList == nil {
+		return
+	}
+	listing := make(map[string]bool)
+	for _, wait := range waits {
+		if wait.Reason == WaitListing {
+			listing[wait.Request] = true
+		}
+	}
+	for _, view := range waiting {
+		if !listing[view.ID] {
+			continue
+		}
+		for _, candidate := range view.Candidates {
+			if candidate.Instance == "" || b.fleet.listed[candidate.Class] || b.fleet.asked[candidate.Class] {
+				continue
+			}
+			if b.fleet.asked == nil {
+				b.fleet.asked = make(map[string]bool)
+			}
+			b.fleet.asked[candidate.Class] = true
+			list, class := b.fleet.onList, candidate.Class
+			b.commands.Go(func() { list(class) })
+		}
+	}
+}
+
+// listErrsLocked returns the error each launched class's last list gave, by class name, for each class whose last list
+// failed. It is nil when no list failed.
+func (b *Broker) listErrsLocked() map[string]string {
+	var errs map[string]string
+	for _, class := range slices.Sorted(maps.Keys(b.fleet.instances)) {
+		listErr := b.fleet.instances[class].listErr
+		if listErr == "" {
+			continue
+		}
+		if errs == nil {
+			errs = make(map[string]string)
+		}
+		errs[class] = listErr
+	}
+	return errs
+}
