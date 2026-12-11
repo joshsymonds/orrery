@@ -23,11 +23,16 @@ const commandStartHost = "host-a"
 // commandStartStep is the step a command start test's caller is: a step on commandStartHost, with no epic.
 const commandStartStep = "step-a"
 
-// commandStartNow is the time a command start test's clock reads.
-var commandStartNow = time.Unix(1700000000, 0)
+// commandStartUnix is the Unix second a command start test's clock reads.
+const commandStartUnix = 1700000000
 
-// commandStartFixture is a CommandRuns over a store that holds commandStartStep, whose machine pool file is written with
-// the pools given. Its launch is replaced by one that counts each call and sends the run on launched.
+// commandStartTime returns the time a command start test's clock reads.
+func commandStartTime() time.Time {
+	return time.Unix(commandStartUnix, 0)
+}
+
+// commandStartFixture is a CommandRuns over a store that holds commandStartStep, whose machine pool file is written
+// with the pools given. Its launch is replaced by one that counts each call and sends the run on launched.
 type commandStartFixture struct {
 	runs     *CommandRuns
 	store    *store.Store
@@ -42,20 +47,21 @@ func newCommandStartFixture(t *testing.T, pools string) commandStartFixture {
 	t.Helper()
 	st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	add := store.StepAdd{ID: commandStartStep, Agent: "implementer", Prompt: "do it", Host: commandStartHost}
-	if err := st.ApplyEngine(t.Context(), []store.EngineOp{add}, commandStartNow); err != nil {
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{add}, commandStartTime()); err != nil {
 		t.Fatalf("ApplyEngine add step %s: %v", commandStartStep, err)
 	}
 	home := t.TempDir()
 	machine := filepath.Join(home, "orrery", "pools.toml")
 	stepGateWriteFile(t, machine, pools)
 	f := commandStartFixture{
-		store: st, launched: make(chan store.CommandRun, 1), calls: new(atomic.Int32), dir: t.TempDir(), machine: machine,
+		store: st, launched: make(chan store.CommandRun, 1), calls: new(atomic.Int32), dir: t.TempDir(),
+		machine: machine,
 	}
 	f.runs = NewCommandRuns(CommandRunsConfig{
 		Store:   st,
 		Hosts:   hostexec.Map{commandStartHost: hostexec.NewLocal()},
 		Environ: gateEnv("XDG_CONFIG_HOME=" + home),
-		Now:     func() time.Time { return commandStartNow },
+		Now:     commandStartTime,
 	})
 	f.runs.launchRun = func(_ context.Context, run store.CommandRun) error {
 		f.calls.Add(1)
@@ -209,9 +215,9 @@ func TestCommandRunStartStoresRunAnswersIDAndLaunchesOnce(t *testing.T) {
 	if !reflect.DeepEqual(row.Argv, argv) || !reflect.DeepEqual(row.Run, argv) {
 		t.Fatalf("stored argv and run = %q and %q, want %q for both", row.Argv, row.Run, argv)
 	}
-	if row.Limit != 90*time.Second || row.State != store.CommandQueued || !row.Created.Equal(commandStartNow) {
+	if row.Limit != 90*time.Second || row.State != store.CommandQueued || !row.Created.Equal(commandStartTime()) {
 		t.Fatalf("stored limit, state and created = %v, %q, %v, want 90s, queued, %v",
-			row.Limit, row.State, row.Created, commandStartNow)
+			row.Limit, row.State, row.Created, commandStartTime())
 	}
 	if launched.ID != row.ID {
 		t.Fatalf("launched run id = %d, want the stored run id %d", launched.ID, row.ID)

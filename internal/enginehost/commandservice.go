@@ -31,14 +31,19 @@ type commandService struct {
 // otherwise.
 func (s *commandService) refuse() error {
 	if s.runs == nil {
-		return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New(commandUnavailableMessage)))
+		return commandRPCError(connect.CodeUnavailable, errors.New(commandUnavailableMessage))
 	}
-	return errors.Join(connect.NewError(connect.CodeUnimplemented, errors.New(commandUnimplementedMessage)))
+	return commandRPCError(connect.CodeUnimplemented, errors.New(commandUnimplementedMessage))
 }
 
-// RunCommand queues the command run the request asks for, for the session in protocol.HeaderSession, and answers its id.
-// A refusal is InvalidArgument, or FailedPrecondition when it is about the caller's host, and carries its reason. A
-// limit of zero or less is passed to Start as no limit, so Start refuses it as missing.
+// commandRPCError returns the connect error with code and err as its message, joined the way refuse joins its errors.
+func commandRPCError(code connect.Code, err error) error {
+	return errors.Join(connect.NewError(code, err))
+}
+
+// RunCommand queues the command run the request asks for, for the session in protocol.HeaderSession, and answers its
+// id. A refusal is InvalidArgument, or FailedPrecondition when it is about the caller's host, and carries its reason.
+// A limit of zero or less is passed to Start as no limit, so Start refuses it as missing.
 func (s *commandService) RunCommand(
 	ctx context.Context,
 	req *connect.Request[v1.RunCommandRequest],
@@ -48,7 +53,7 @@ func (s *commandService) RunCommand(
 	}
 	seconds := req.Msg.GetLimit()
 	if seconds > maxCommandLimitSeconds {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(
+		return nil, commandRPCError(connect.CodeInvalidArgument, fmt.Errorf(
 			"%w: --limit %d seconds is longer than a command run may be", ErrCommandRefused, seconds,
 		))
 	}
@@ -59,11 +64,11 @@ func (s *commandService) RunCommand(
 	id, err := s.runs.Start(ctx, req.Header().Get(protocol.HeaderSession), req.Msg.GetArgv(), limit, req.Msg.GetDir())
 	switch {
 	case errors.Is(err, errCommandHostSide):
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		return nil, commandRPCError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, ErrCommandRefused):
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, commandRPCError(connect.CodeInvalidArgument, err)
 	case err != nil:
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, commandRPCError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&v1.RunCommandResponse{Id: id}), nil
 }
@@ -80,11 +85,11 @@ func (s *commandService) StopCommand(
 	err := s.runs.Stop(ctx, req.Msg.GetId(), req.Msg.GetReason())
 	switch {
 	case errors.Is(err, ErrCommandNotFound):
-		return nil, connect.NewError(connect.CodeNotFound, err)
+		return nil, commandRPCError(connect.CodeNotFound, err)
 	case errors.Is(err, errors.ErrUnsupported):
-		return nil, connect.NewError(connect.CodeUnimplemented, err)
+		return nil, commandRPCError(connect.CodeUnimplemented, err)
 	case err != nil:
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, commandRPCError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&v1.StopCommandResponse{}), nil
 }

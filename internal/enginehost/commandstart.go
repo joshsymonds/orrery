@@ -15,21 +15,22 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// errCommandHostSide marks a refusal of a command run that is about the host it runs on: the caller's host is not known,
-// dir is missing there, or its pool files declare no gate pool. RunCommand answers it FailedPrecondition, and every other
-// refusal InvalidArgument. Each refusal matches ErrCommandRefused as well.
+// errCommandHostSide marks a refusal of a command run that is about the host it runs on: the caller's host is not
+// known, dir is missing there, or its pool files declare no gate pool. RunCommand answers it FailedPrecondition, and
+// every other refusal InvalidArgument. Each refusal matches ErrCommandRefused as well.
 var errCommandHostSide = errors.New("command run refused by its host")
 
-// Start queues a command run for caller that runs argv from dir on the caller's host, for at most limit, and returns its
-// id, "c" and the row id. The run is stored with its own argv, the run argv commandArgv gives, the repository, host, dir,
-// limit and caller, and launched on a context that outlives ctx. A refusal matches ErrCommandRefused, names its reason,
-// and stores nothing. Nothing is chosen here: the run is on the caller's host, from dir as it stands.
+// Start queues a command run for caller that runs argv from dir on the caller's host, for at most limit, and returns
+// its id, "c" and the row id. The run is stored with its own argv, the run argv commandArgv gives, the repository,
+// host, dir, limit and caller, and launched on a context that outlives ctx. A refusal matches ErrCommandRefused, names
+// its reason, and stores nothing. Nothing is chosen here: the run is on the caller's host, from dir as it stands.
 func (c *CommandRuns) Start(
 	ctx context.Context, caller string, argv []string, limit time.Duration, dir string,
 ) (string, error) {
 	if caller == "" {
 		return "", fmt.Errorf(
-			"%w: orrery command run must run from a session orrery started, whose environment names it", ErrCommandRefused,
+			"%w: orrery command run must run from a session orrery started, whose environment names it",
+			ErrCommandRefused,
 		)
 	}
 	if len(argv) == 0 {
@@ -45,10 +46,10 @@ func (c *CommandRuns) Start(
 	if err != nil {
 		return "", err
 	}
-	if err = requireDirOn(ctx, hostName, host, dir); err != nil {
+	if err := requireDirOn(ctx, hostName, host, dir); err != nil {
 		return "", err
 	}
-	if err = requireGatePool(ctx, hostName, host, dir, c.cfg.Environ); err != nil {
+	if err := requireGatePool(ctx, hostName, host, dir, c.cfg.Environ); err != nil {
 		return "", err
 	}
 	run, repository, err := commandArgv(ctx, host, dir, argv)
@@ -67,7 +68,7 @@ func (c *CommandRuns) Start(
 	launchCtx := context.WithoutCancel(ctx)
 	go func() {
 		if launchErr := c.launchRun(launchCtx, stored); launchErr != nil {
-			c.cfg.Logger.Error("launch command run", "id", stored.ID, "err", launchErr)
+			c.cfg.Logger.ErrorContext(launchCtx, "launch command run", "id", stored.ID, "err", launchErr)
 		}
 	}()
 	return fmt.Sprintf("c%d", id), nil
@@ -81,7 +82,8 @@ func (c *CommandRuns) callerHost(ctx context.Context, caller string) (string, ho
 	switch {
 	case errors.Is(err, store.ErrNoStep):
 		return "", nil, fmt.Errorf(
-			"%w: %w: %s is no step orrery started, so no host is its own", ErrCommandRefused, errCommandHostSide, caller,
+			"%w: %w: %s is no step orrery started, so no host is its own",
+			ErrCommandRefused, errCommandHostSide, caller,
 		)
 	case err != nil:
 		return "", nil, fmt.Errorf("command run: read caller %s: %w", caller, err)
@@ -106,9 +108,10 @@ func requireDirOn(ctx context.Context, hostName string, host hostexec.Host, dir 
 	return nil
 }
 
-// requireGatePool returns the refusal of a command run whose pool files on host declare no gate pool, the pool a command
-// takes its member from (gates.DefaultPool). The pools are read as gateGrant reads them, from dir, with environ. The
-// refusal names the project and machine pool files, and a pool file that does not load is refused with its cause.
+// requireGatePool returns the refusal of a command run whose pool files on host declare no gate pool, the pool a
+// command takes its member from (gates.DefaultPool). The pools are read as gateGrant reads them, from dir, with
+// environ. The refusal names the project and machine pool files, and a pool file that does not load is refused with
+// its cause.
 func requireGatePool(
 	ctx context.Context, hostName string, host hostexec.Host, dir string, environ []string,
 ) error {
@@ -116,7 +119,8 @@ func requireGatePool(
 	_, defs, err := pools.Load(ctx, host, dir, getenv)
 	if err != nil {
 		return fmt.Errorf(
-			"%w: %w: the pool files of %s on %s do not load: %w", ErrCommandRefused, errCommandHostSide, dir, hostName, err,
+			"%w: %w: the pool files of %s on %s do not load: %w",
+			ErrCommandRefused, errCommandHostSide, dir, hostName, err,
 		)
 	}
 	if slices.ContainsFunc(defs, func(p pools.Pool) bool { return p.Name == gates.DefaultPool }) {
@@ -127,17 +131,17 @@ func requireGatePool(
 		return fmt.Errorf("command run: pool files of %s on %s: %w", dir, hostName, err)
 	}
 	return fmt.Errorf(
-		"%w: %w: no pool file on %s declares the %q pool a command takes its member from; project pool file: %s; "+
-			"machine pool file: %s",
-		ErrCommandRefused, errCommandHostSide, hostName, gates.DefaultPool, poolFileText(files.ProjectFile),
-		poolFileText(files.MachineFile),
+		"%w: %w: no pool file on %s declares the %q pool a command takes its member from; "+
+			"project pool file: %s; machine pool file: %s",
+		ErrCommandRefused, errCommandHostSide, hostName, gates.DefaultPool,
+		poolFileText(files.ProjectFile), poolFileText(files.MachineFile),
 	)
 }
 
-// poolFileText returns the path of a pool file, or "none" when there is no such file.
+// poolFileText returns the path of a pool file, or "no such file" when there is none.
 func poolFileText(path string) string {
 	if path == "" {
-		return "none"
+		return "no such file"
 	}
 	return path
 }
