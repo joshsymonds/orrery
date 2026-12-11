@@ -468,13 +468,13 @@ func (a admission) place(request Waiting) (Candidate, WaitReason) {
 	var mostReason WaitReason
 	for i, candidate := range request.Candidates {
 		l := a.of(candidate.Machine)
-		r, _ := l.free()
+		spare, _ := l.free()
 		reason := l.fits(request.Expected, request.AdmitUnread, candidate.Instance != "")
-		if i == 0 || r.cores > mostCores {
-			mostCores, mostReason = r.cores, reason
+		if i == 0 || spare.cores > mostCores {
+			mostCores, mostReason = spare.cores, reason
 		}
-		if reason == "" && (chosen < 0 || r.cores > chosenCores) {
-			chosen, chosenCores = i, r.cores
+		if reason == "" && (chosen < 0 || spare.cores > chosenCores) {
+			chosen, chosenCores = i, spare.cores
 		}
 	}
 	if chosen < 0 {
@@ -504,7 +504,7 @@ func judgedOn(request Waiting) []string {
 // machine fits when its room holds it (see room.lacks), and it waits for the host when the machine has neither a
 // reading nor a size. The memory pressure of a host holds no request: it is shown on the board for the warden to weigh.
 func (l *hostLedger) fits(exp Expectation, admitUnread, instance bool) WaitReason {
-	r, known := l.free()
+	spare, known := l.free()
 	if instance && !known {
 		if l.busy() {
 			return WaitSettling
@@ -526,7 +526,7 @@ func (l *hostLedger) fits(exp Expectation, admitUnread, instance bool) WaitReaso
 	if !known {
 		return WaitHostUnread
 	}
-	return r.lacks(exp)
+	return spare.lacks(exp)
 }
 
 // free is the room the machine has for a sized request: from its reading when it has one read, else from its size, and

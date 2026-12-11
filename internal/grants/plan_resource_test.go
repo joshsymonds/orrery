@@ -104,7 +104,7 @@ func TestPlanResourceGPURequestPlacedOnlyWhereAGPUIsFree(t *testing.T) {
 		}},
 	}
 	machines := []MachineSize{{Machine: "gnomon", CPUs: 16, MemBytes: 64 * gib, GPUs: 4}}
-	candidates := []Candidate{requestingCandidate, fixedCandidate, gnomonCandidate}
+	candidates := []Candidate{requestingCandidate(), fixedCandidate(), gnomonCandidate()}
 	runAdmitCases(t, []admitCase{
 		{
 			name:     "a GPU request is placed on the instance with a GPU free, past the requesting host with more cores",
@@ -112,7 +112,7 @@ func TestPlanResourceGPURequestPlacedOnlyWhereAGPUIsFree(t *testing.T) {
 			hosts:    hosts,
 			machines: machines,
 			waiting:  []Waiting{placeRequest("r1", gpuExp(1, 0), candidates...)},
-			want:     Decision{Grants: []Assignment{placedGrant("r1", "x1", gnomonCandidate)}},
+			want:     Decision{Grants: []Assignment{placedGrant("r1", "x1", gnomonCandidate())}},
 		},
 		{
 			name:     "a GPU request no machine has the GPUs free for waits for gpu",
