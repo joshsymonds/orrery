@@ -46,11 +46,10 @@ func (s passTurnsStore) FreeTurn(
 	return s.Store.FreeTurn(ctx, epic, turn, free, at)
 }
 
-// passTurnsRig is orreryd as orreryd runs it over one controller host, with the one epic a pass gives a turn.
+// passTurnsRig is orreryd as orreryd runs it over one controller host, with the one epic a pass gives a turn. Its waits
+// are those of a passRig over that epic.
 type passTurnsRig struct {
-	st   *store.Store
-	logs *logBuffer
-	rec  *passCallRecorder
+	*passRig
 }
 
 // startPassTurnsRig stores the epic on the controller host and starts the controller. role, when set, names the planner
@@ -73,11 +72,14 @@ func startPassTurnsRig(t *testing.T, role, park bool) *passTurnsRig {
 	st := openPaneStore(t, path)
 	repo, base := buildWiringRepo(t)
 	createPassEpic(t, st, passTurnsEpic, passTurnsHost, repo, base, time.Unix(passWiringStamp, 0))
-	rig := &passTurnsRig{st: st, logs: &logBuffer{}, rec: &passCallRecorder{}}
+	rig := &passTurnsRig{&passRig{
+		st: st, logs: &logBuffer{}, recorder: &passCallRecorder{}, controllers: []string{passTurnsEpic},
+	}}
 	opts := options{
 		socket:   filepath.Join(t.TempDir(), "orreryd.sock"),
-		hostWrap: rig.rec.wrap,
+		hostWrap: rig.recorder.wrap,
 	}
+	rig.wake = passWake(t, st, &opts)
 	if park {
 		opts.plannerWrap = func(inner planner.Store, hosts hostexec.Hosts) planner.Store {
 			return passTurnsStore{Store: inner, hosts: hosts, repo: repo}
@@ -140,7 +142,7 @@ func (rig *passTurnsRig) assertNoTurnCall(t *testing.T, turn string) {
 	if calls := rig.passTurnsCalls(); len(calls) != 0 {
 		t.Errorf("the %s made host calls on the pass, the guard logged %q", turn, calls)
 	}
-	if calls := rig.rec.seen(); len(calls) != 0 {
+	if calls := rig.recorder.seen(); len(calls) != 0 {
 		t.Errorf("the %s made host calls on the pass, the recorder saw %q", turn, calls)
 	}
 }
@@ -149,15 +151,18 @@ func (rig *passTurnsRig) assertNoTurnCall(t *testing.T, turn string) {
 // on the pass. Each subtest gives its epic a turn from the pass, waits until the turn settles, and checks that orreryd
 // logged no guard line and the recorder saw no call on the pass.
 func TestPassNoHostCallPlannerAndParkTurns(t *testing.T) {
+	t.Parallel()
 	t.Run("planner_turn", func(t *testing.T) {
+		t.Parallel()
 		rig := startPassTurnsRig(t, true, false)
-		awaitPassWiring(t, func() bool { return rig.turnSettled(t) })
+		awaitPassWiring(t, rig.passRig, "the planner turn to settle", func() bool { return rig.turnSettled(t) })
 		rig.assertNoTurnCall(t, "planner turn")
 	})
 
 	t.Run("park_turn", func(t *testing.T) {
+		t.Parallel()
 		rig := startPassTurnsRig(t, false, true)
-		awaitPassWiring(t, func() bool { return rig.turnSettled(t) })
+		awaitPassWiring(t, rig.passRig, "the park turn to settle", func() bool { return rig.turnSettled(t) })
 		if row := rig.epic(t); row.Parked == "" {
 			t.Fatalf("the pass did not park epic %s, so it gave no park turn", passTurnsEpic)
 		}

@@ -19,6 +19,8 @@ const failureUnavailableText = "orrery failure ledger is unavailable: there is n
 // with protojson, which refuses an unknown key, so the struct is never decoded into.
 type failureListArgs struct {
 	Repository string `json:"repository,omitempty" jsonschema:"the repository whose items are listed; omitted lists the items of every repository"`
+	Open       bool   `json:"open,omitempty"       jsonschema:"list only the items in state open"`
+	Search     string `json:"search,omitempty"     jsonschema:"list only the items whose package, test, file, sign, kind or description holds this text, compared without case"`
 }
 
 // failureGetArgs is the arguments of failure_get, described for its input schema as failureListArgs is.
@@ -59,7 +61,8 @@ func failureTools(failures enginev1connect.FailuresClient) ([]Tool, error) {
 			Name: "failure_list",
 			Description: "List the failure ledger: each gate failure an epic did not cause, recorded once per repository " +
 				"by what failed. repository limits the list to one repository; omitted, it lists every repository's " +
-				"items, most recently changed first.",
+				"items, most recently changed first. open lists only open items, and search only the items whose " +
+				"package, test, file, sign, kind or description holds its text, compared without case.",
 			InputSchema: listInput,
 			Handler:     failureListHandler(failures),
 		},

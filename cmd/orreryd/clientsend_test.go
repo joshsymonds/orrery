@@ -280,6 +280,7 @@ func requireOneWork(t *testing.T, st *store.Store) int64 {
 // it is sent. The test's Keeper has no PaneResult hook, so the pane message's Result is handed to the relay that the
 // hook would call.
 func TestSendDedupesByIDThroughOrreryd(t *testing.T) {
+	t.Parallel()
 	st, getenv, path := openEventWakeStore(t)
 	fx := newSendFixture(path, getenv)
 	host, stop := startSendHost(t, st, fx)
@@ -346,6 +347,7 @@ func TestSendDedupesByIDThroughOrreryd(t *testing.T) {
 // Inbox.Ack, on its session socket as unavailable: no store means no client sender and no client inbox handlers, so no
 // part is set for either call.
 func TestClientSendWired(t *testing.T) {
+	t.Parallel()
 	env := map[string]string{"XDG_STATE_HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()}
 	getenv := func(key string) string { return env[key] }
 	opts := options{

@@ -26,44 +26,85 @@ const ReportEnv = "ORRERY_GATE_REPORT"
 // RunUsec is the run's own run time in microseconds, CPUUsec and PeakBytes the CPU time and memory peak of the run's
 // scope, and CPUs and MemBytes the machine's CPU count and memory. Each is zero when the run did not report it. HasCost
 // is whether the run reported both CPUUsec and PeakBytes, which is when it reports a cost.
+//
+// GPUs, VRAMBytes and VRAMUsed are the machine's GPU count and its GPUs' video memory and the part of it in use, in
+// bytes. GPUBusy is the GPUs in use, GPUUsec the GPU time of the run's scope and PeakVRAMBytes its video memory
+// peak. Each is zero when the run did not report it. HasGPU is whether the run reported both GPUUsec and PeakVRAMBytes,
+// which is when it reports a GPU use.
 type Info struct {
-	Machine   string
-	Instance  string
-	LoadStart *float64
-	LoadEnd   *float64
-	RunUsec   int64
-	CPUUsec   int64
-	PeakBytes int64
-	CPUs      int64
-	MemBytes  int64
-	HasCost   bool
+	Machine       string
+	Instance      string
+	LoadStart     *float64
+	LoadEnd       *float64
+	RunUsec       int64
+	CPUUsec       int64
+	PeakBytes     int64
+	CPUs          int64
+	MemBytes      int64
+	HasCost       bool
+	GPUs          int64
+	VRAMBytes     int64
+	VRAMUsed      int64
+	GPUUsec       int64
+	PeakVRAMBytes int64
+	GPUBusy       float64
+	HasGPU        bool
+}
+
+// setNumber sets the number key of info to value: a load, or the GPUs in use. It is an error when value is not a number,
+// naming key.
+func (info *Info) setNumber(key, value string) error {
+	number, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		return fmt.Errorf("runinfo: %s: %w", key, err)
+	}
+	switch key {
+	case "load_start":
+		info.LoadStart = &number
+	case "load_end":
+		info.LoadEnd = &number
+	case "gpu_busy":
+		info.GPUBusy = number
+	}
+	return nil
 }
 
 // Parse reads the machine information in data and returns it.
 //
 // The file is one key=value pair per line, with these keys:
 //
-//	machine     the machine's name
-//	instance    the machine's instance
-//	load_start  the one-minute load at the start of the run, as a percent of the machine's CPUs
-//	load_end    the one-minute load at the end of the run, as a percent of the machine's CPUs
-//	run_usec    the run's own run time, in microseconds
-//	cpu_usec    the CPU time of the run's scope, in microseconds
-//	peak_bytes  the memory peak of the run's scope, in bytes
-//	cpus        the machine's CPU count
-//	mem_bytes   the machine's memory, in bytes
+//	machine          the machine's name
+//	instance         the machine's instance
+//	load_start       the one-minute load at the start of the run, as a percent of the machine's CPUs
+//	load_end         the one-minute load at the end of the run, as a percent of the machine's CPUs
+//	run_usec         the run's own run time, in microseconds
+//	cpu_usec         the CPU time of the run's scope, in microseconds
+//	peak_bytes       the memory peak of the run's scope, in bytes
+//	cpus             the machine's CPU count
+//	mem_bytes        the machine's memory, in bytes
+//	gpus             the machine's GPU count
+//	vram_bytes       the machine's GPUs' video memory, in bytes
+//	gpu_busy         the GPUs in use, as a number
+//	vram_used        the part of the machine's video memory in use, in bytes
+//	gpu_usec         the GPU time of the run's scope, in microseconds
+//	peak_vram_bytes  the video memory peak of the run's scope, in bytes
 //
-// A load is a number, the same figure hostload.Read computes as LoadPercent. The other measures are integers. A later
-// line for a key replaces an earlier one. Blank lines and unknown keys are ignored. A load or a measure that is not a
-// number of its kind is an error naming its key.
+// A load is a number, the same figure hostload.Read computes as LoadPercent, and gpu_busy is a number of GPUs. The other
+// measures are integers. A later line for a key replaces an earlier one. Blank lines and unknown keys are ignored. A
+// load or a measure that is not a number of its kind is an error naming its key.
 func Parse(data []byte) (Info, error) {
 	var info Info
 	ints := map[string]*int64{
-		"run_usec":   &info.RunUsec,
-		"cpu_usec":   &info.CPUUsec,
-		"peak_bytes": &info.PeakBytes,
-		"cpus":       &info.CPUs,
-		"mem_bytes":  &info.MemBytes,
+		"run_usec":        &info.RunUsec,
+		"cpu_usec":        &info.CPUUsec,
+		"peak_bytes":      &info.PeakBytes,
+		"cpus":            &info.CPUs,
+		"mem_bytes":       &info.MemBytes,
+		"gpus":            &info.GPUs,
+		"vram_bytes":      &info.VRAMBytes,
+		"vram_used":       &info.VRAMUsed,
+		"gpu_usec":        &info.GPUUsec,
+		"peak_vram_bytes": &info.PeakVRAMBytes,
 	}
 	given := make(map[string]bool)
 	for _, line := range strings.Split(string(data), "\n") {
@@ -87,18 +128,13 @@ func Parse(data []byte) (Info, error) {
 			info.Machine = value
 		case "instance":
 			info.Instance = value
-		case "load_start", "load_end":
-			load, err := strconv.ParseFloat(value, 64)
-			if err != nil {
-				return Info{}, fmt.Errorf("runinfo: %s: %w", key, err)
-			}
-			if key == "load_start" {
-				info.LoadStart = &load
-			} else {
-				info.LoadEnd = &load
+		case "load_start", "load_end", "gpu_busy":
+			if err := info.setNumber(key, value); err != nil {
+				return Info{}, err
 			}
 		}
 	}
 	info.HasCost = given["cpu_usec"] && given["peak_bytes"]
+	info.HasGPU = given["gpu_usec"] && given["peak_vram_bytes"]
 	return info, nil
 }

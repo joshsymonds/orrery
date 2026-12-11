@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const deleteFleetWait = `-- name: DeleteFleetWait :exec
@@ -42,6 +43,42 @@ type InsertFleetWaitParams struct {
 func (q *Queries) InsertFleetWait(ctx context.Context, arg InsertFleetWaitParams) error {
 	_, err := q.db.ExecContext(ctx, insertFleetWait, arg.Request, arg.Arrival)
 	return err
+}
+
+const listFleetHosts = `-- name: ListFleetHosts :many
+SELECT name, class, state, cpus, mem_bytes, gpus, vram_bytes, listed FROM fleet_hosts ORDER BY name
+`
+
+func (q *Queries) ListFleetHosts(ctx context.Context) ([]FleetHost, error) {
+	rows, err := q.db.QueryContext(ctx, listFleetHosts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FleetHost
+	for rows.Next() {
+		var i FleetHost
+		if err := rows.Scan(
+			&i.Name,
+			&i.Class,
+			&i.State,
+			&i.Cpus,
+			&i.MemBytes,
+			&i.Gpus,
+			&i.VramBytes,
+			&i.Listed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listFleetMachines = `-- name: ListFleetMachines :many
@@ -101,6 +138,81 @@ func (q *Queries) ListFleetWaits(ctx context.Context) ([]FleetWait, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const setFleetHostState = `-- name: SetFleetHostState :execrows
+UPDATE fleet_hosts SET state = ?, listed = ? WHERE name = ?
+`
+
+type SetFleetHostStateParams struct {
+	State  string
+	Listed sql.NullInt64
+	Name   string
+}
+
+func (q *Queries) SetFleetHostState(ctx context.Context, arg SetFleetHostStateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setFleetHostState, arg.State, arg.Listed, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const sizeFleetHost = `-- name: SizeFleetHost :execrows
+UPDATE fleet_hosts SET cpus = ?, mem_bytes = ?, gpus = ?, vram_bytes = ? WHERE name = ?
+`
+
+type SizeFleetHostParams struct {
+	Cpus      sql.NullInt64
+	MemBytes  sql.NullInt64
+	Gpus      sql.NullInt64
+	VramBytes sql.NullInt64
+	Name      string
+}
+
+func (q *Queries) SizeFleetHost(ctx context.Context, arg SizeFleetHostParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sizeFleetHost,
+		arg.Cpus,
+		arg.MemBytes,
+		arg.Gpus,
+		arg.VramBytes,
+		arg.Name,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const upsertFleetHost = `-- name: UpsertFleetHost :exec
+INSERT INTO fleet_hosts (name, class, state, cpus, mem_bytes, gpus, vram_bytes, listed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (name) DO UPDATE SET class = excluded.class, state = excluded.state, cpus = excluded.cpus,
+    mem_bytes = excluded.mem_bytes, gpus = excluded.gpus, vram_bytes = excluded.vram_bytes, listed = excluded.listed
+`
+
+type UpsertFleetHostParams struct {
+	Name      string
+	Class     string
+	State     string
+	Cpus      sql.NullInt64
+	MemBytes  sql.NullInt64
+	Gpus      sql.NullInt64
+	VramBytes sql.NullInt64
+	Listed    sql.NullInt64
+}
+
+func (q *Queries) UpsertFleetHost(ctx context.Context, arg UpsertFleetHostParams) error {
+	_, err := q.db.ExecContext(ctx, upsertFleetHost,
+		arg.Name,
+		arg.Class,
+		arg.State,
+		arg.Cpus,
+		arg.MemBytes,
+		arg.Gpus,
+		arg.VramBytes,
+		arg.Listed,
+	)
+	return err
 }
 
 const upsertFleetMachine = `-- name: UpsertFleetMachine :exec

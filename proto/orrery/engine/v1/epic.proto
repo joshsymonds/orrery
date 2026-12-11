@@ -321,6 +321,22 @@ message EpicGate {
 
   // What the gate covers, for the judge that picks a candidate's verification to read; empty for none.
   string note = 9;
+
+  // The CPUs the gate needs free on its machine before it starts, a number above zero; zero for none. A command gate
+  // only.
+  double cores = 10;
+
+  // The memory the gate needs free on its machine before it starts, a whole number and a binary K, M, G or T suffix such
+  // as 3G; empty for none. A command gate only.
+  string memory = 11;
+
+  // The GPUs the gate needs free on its machine before it starts, a number above zero; zero for none. A command gate
+  // only.
+  double gpu = 12;
+
+  // The video memory the gate needs free on its machine before it starts, a byte size as memory is; empty for none. A
+  // command gate only.
+  string vram = 13;
 }
 
 // EvidenceItem is how a requirement or task shows its evidence: a capture a gate runs, or files the agent supplied.

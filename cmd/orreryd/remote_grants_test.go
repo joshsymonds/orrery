@@ -239,7 +239,7 @@ func newRemoteGrantRig(t *testing.T) remoteGrantRig {
 	}}
 	agent.start(t)
 	t.Cleanup(func() { agent.stop(t) })
-	awaitTakeOpen(t, keeper, remoteGrantAgent, nil)
+	awaitTakeOpen(t, keeper, remoteGrantAgent, nil, nil)
 	return remoteGrantRig{
 		sh: sh, root: root, stateB: stateB, host: remote.Exec(), remote: remote, clock: clock, asks: &atomic.Int64{},
 	}
@@ -862,7 +862,9 @@ func relayAcquire(ctx context.Context, addr string, pool pools.Pool, pid int, gr
 // alive, and freed once the client ends. The restart's restore keeps each grant of b without asking b, and the grant's
 // watch asks b afterwards.
 func TestRemoteGrants(t *testing.T) {
+	t.Parallel()
 	t.Run("pool in b's own pools.toml naming b is admitted", func(t *testing.T) {
+		t.Parallel()
 		rig := newRemoteGrantRig(t)
 		xdg := filepath.Join(rig.root, "xdg")
 		remoteGrantPoolsFile(t, xdg, remoteGrantPool, rig.sh)
@@ -917,6 +919,7 @@ func TestRemoteGrants(t *testing.T) {
 
 	t.Run("gate of b through Steps kept across a restart while its holder lives, freed once b reports it gone",
 		func(t *testing.T) {
+			t.Parallel()
 			f := newGateStepFixture(t, "sleep 3600")
 			f.returnDone(t, f.start(t))
 			grant := fireUntil(t, f.rig.clock, f.signal.granted, f.stepEnded)
@@ -951,6 +954,7 @@ func TestRemoteGrants(t *testing.T) {
 		})
 
 	t.Run("gate of b started through Steps freed once its exit is read", func(t *testing.T) {
+		t.Parallel()
 		f := newGateStepFixture(t, "exit 0")
 		f.returnDone(t, f.start(t))
 		grant := fireUntil(t, f.rig.clock, f.signal.granted, f.stepEnded)
@@ -967,6 +971,7 @@ func TestRemoteGrants(t *testing.T) {
 	})
 
 	t.Run("relayed grant of b kept across restart, freed when its client ends", func(t *testing.T) {
+		t.Parallel()
 		rig := newRemoteGrantRig(t)
 		st := remoteGrantStore(t)
 		pool := remoteGrantPoolOf(rig.sh)

@@ -73,7 +73,7 @@ func TestOrrerydFlowWakeStoreWriteWakesInterpreter(t *testing.T) {
 	addOpenStep(t, st, flowWakeWiringStep, attentionWiringEpic)
 	requireFlowWakeWiringCalls(t, rec, nil)
 
-	clearStoreHooks(st)
+	clearStoreHooks(st, host)
 	if err := st.SetEpicBranch(ctx, attentionWiringEpic, flowWakeWiringBranch); err != nil {
 		t.Fatalf("set branch of epic %s: %v", attentionWiringEpic, err)
 	}

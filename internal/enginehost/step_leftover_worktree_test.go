@@ -84,7 +84,7 @@ func (h restartingHosts) Host(string) (hostexec.Host, error) {
 // worktree add reached the host stores no step and leaves the worktree, and git refuses to add over it: on 2026-12-08 the
 // triage of an integrate run's failed Done gate failed to start 13 times over seven hours on `already exists`, so the
 // run stayed running with nothing driving it. The next start under the id clears what the cut one left and runs.
-func TestStepsStartUnderAnIDWhoseCutStartLeftItsWorktreeRuns(t *testing.T) {
+func TestStepWorktreeFreshAfterACutStart(t *testing.T) {
 	t.Parallel()
 	host := &restartingHost{Host: hostexec.NewLocal()}
 	f := newStepStartFixtureOn(t, restartingHosts{host: host})

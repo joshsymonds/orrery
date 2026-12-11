@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,7 +52,7 @@ type Store interface {
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
 	EpicsTakingMain(ctx context.Context) (map[string]bool, error)
 	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
-	KnownFailures(ctx context.Context, q store.KnownFailureQuery) ([]store.KnownFailure, error)
+	KnownFailures(ctx context.Context, epic string) (store.LedgerSlice, error)
 }
 
 // Steps starts planner steps, subscribes to their ends and holds, and stops them. *enginehost.Steps satisfies it.
@@ -384,6 +383,7 @@ func (r *Runner) startStep(
 		Revision:    revision,
 		ReadOnly:    true,
 		Epic:        row.ID,
+		Role:        "planner",
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
 		ReturnCheck: withTaskParks(returnCheck(ctx, row, review, r.resolve, held.Waiting, givenGaps(triggers)), woken),
 	})
@@ -401,32 +401,15 @@ func (r *Runner) startStep(
 	return id, nil
 }
 
-// knownFailures returns the known failures planner turn seq of row is shown, as the store chooses them. A failed read is
-// logged and returned, and the turn goes on with the failure stated in its Known failures section.
-func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64) ([]store.KnownFailure, error) {
-	known, err := r.store.KnownFailures(ctx, knownFailureQuery(row))
+// knownFailures returns the slice of the failure ledger planner turn seq of row is shown, as the store chooses it. A
+// failed read is logged and returned, and the turn goes on with the failure stated in its Known failures section.
+func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64) (store.LedgerSlice, error) {
+	known, err := r.store.KnownFailures(ctx, row.ID)
 	if err != nil {
 		err = fmt.Errorf("read known failures of epic %s: %w", row.ID, err)
 		r.logger.ErrorContext(ctx, "read known failures of planner turn", "turn", seq, "err", err)
 	}
 	return known, err
-}
-
-// knownFailureQuery returns the query of the known failures a planner turn of row is shown. Its directories are the
-// directories of the files of the epic's tasks that are not failed or split, each once, and it is a first turn when the
-// epic has no task.
-func knownFailureQuery(row store.EpicRow) store.KnownFailureQuery {
-	var dirs []string
-	for _, task := range row.Tasks {
-		if task.Status == taskFailed || task.Status == store.TaskSplit {
-			continue
-		}
-		for _, file := range task.Files {
-			dirs = append(dirs, path.Dir(file))
-		}
-	}
-	slices.Sort(dirs)
-	return store.KnownFailureQuery{Epic: row.ID, Dirs: slices.Compact(dirs), FirstTurn: len(row.Tasks) == 0}
 }
 
 // recordStep records step id on turn seq of epic. A record the store refuses as busy is tried again stepRecordRetry

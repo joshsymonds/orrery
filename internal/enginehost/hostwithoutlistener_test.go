@@ -613,13 +613,14 @@ func hwlStoredPools(t *testing.T, gate pools.Pool) string {
 }
 
 // hwlGrantRow stores a grant of hwlHost that the broker restores, held by member of the pool stored names, with its
-// client and holder.
+// client and holder. Its client runs on hwlHost too, so the broker asks the host about it.
 func hwlGrantRow(id string, client int, holderDir, member, stored string) store.GrantRow {
 	return store.GrantRow{
 		ID:          id,
 		Project:     "hwl",
 		Holder:      holderDir,
 		Host:        hwlHost,
+		ClientHost:  hwlHost,
 		ClientPID:   client,
 		ClientStart: 0,
 		Pools:       stored,
@@ -642,10 +643,24 @@ func hwlStoredGrants(t *testing.T, st *store.Store) []string {
 	return ids
 }
 
-// hwlGrants checks the grants a broker restores from its store, by their client and holder on hwlHost. Restore keeps
-// each one and asks the host nothing: a host answers only through what the controller serves once it has started. Each
-// grant's watch then asks the host through its inbox. A grant whose client or holder lives on the host is kept, and a
-// grant that neither keeps alive ends in the store, which frees its member for the request that waits for it.
+// hwlClock is the AfterFunc of the broker in hwlGrants. Each wait a watch arms is queued for the test, which fires it to
+// let the watch's poll run.
+type hwlClock struct {
+	waits chan func()
+}
+
+// after queues f as a wait for the test to fire. Its stop reports that the wait was ended, as a timer's does when it stops
+// before it fires.
+func (c hwlClock) after(_ time.Duration, f func()) func() bool {
+	c.waits <- f
+	return func() bool { return true }
+}
+
+// hwlGrants checks the grants a broker restores from its store, by their client and holder on hwlHost. Restore keeps each
+// one and asks the host nothing: a host answers only through what the controller serves once it has started. Each grant's
+// watches then ask the host about its client and its holder when their polls fire. The grant whose client and holder are
+// gone ends in the store, which frees its member for the request that waits for it; the one whose client lives and the one
+// whose holder lives are kept.
 func hwlGrants(t *testing.T) {
 	t.Helper()
 	rig := newHWLRig(t)
@@ -669,22 +684,14 @@ func hwlGrants(t *testing.T) {
 			t.Fatalf("store grant %s: %v", row.ID, err)
 		}
 	}
-	// Each wait the broker arms is handed to the test, which ends the waits of the grants' watches itself, so a watch
-	// asks the host only when the test says.
-	waits := make(chan func(), 16)
+	clock := hwlClock{waits: make(chan func(), 16)}
 	broker := grants.NewBroker(grants.Config{
-		Host:    hwlController,
-		Hosts:   map[string]grants.HostProcesses{hwlHost: procs},
-		Store:   rig.store,
-		Environ: []string{"PATH=" + os.Getenv("PATH")},
-		Now:     fixedClock,
-		AfterFunc: func(_ time.Duration, fire func()) func() bool {
-			select {
-			case waits <- fire:
-			default:
-			}
-			return func() bool { return true }
-		},
+		Host:      hwlController,
+		Hosts:     map[string]grants.HostProcesses{hwlHost: procs},
+		Store:     rig.store,
+		Environ:   []string{"PATH=" + os.Getenv("PATH")},
+		Now:       fixedClock,
+		AfterFunc: clock.after,
 	})
 	t.Cleanup(broker.Close)
 	restoreBefore := rig.fleet.RoundTrips(t, hwlHost)
@@ -701,30 +708,40 @@ func hwlGrants(t *testing.T) {
 		)
 	}
 	if asks := procs.snapshot(); len(asks) != 0 {
-		t.Fatalf("Restore asked %s about %v, want no ask: the host answers only once the controller serves",
-			hwlHost, asks)
+		t.Fatalf("Restore asked %s %v, want no ask: the host answers only once the controller serves", hwlHost, asks)
 	}
 	if kept, want := hwlStoredGrants(t, rig.store), []string{"ended", "held", "kept"}; !sameSet(kept, want) {
 		t.Fatalf("grants after Restore = %v, want %v: each kept until its host answers", kept, want)
 	}
 
-	// Each grant's watch waits once before it asks, and the watches of the two grants the host keeps wait again.
-	before := rig.fleet.RoundTrips(t, hwlHost)
-	for range hwlGateMembers() {
-		(<-waits)()
+	// Each grant has a poll for its client and one for its holder, all on hwlHost, so six waits are armed. Firing them
+	// lets each watch ask the host.
+	fires := make([]func(), 0, 6)
+	for range 6 {
+		fires = append(fires, <-clock.waits)
 	}
-	<-waits
-	<-waits
-	rig.hwlRoundTrips(t, before, "the grants' process and holder checks")
-	if !procs.askedAbout(fmt.Sprintf("process %d", live)) {
-		t.Fatalf("the broker did not ask %s whether client process %d lives: asks %v",
-			hwlHost, live, procs.snapshot())
+	for _, fire := range fires {
+		fire()
 	}
-	if !procs.askedAbout("holder " + heldDir) {
-		t.Fatalf("the broker did not ask %s whether holder %s lives: asks %v", hwlHost, heldDir, procs.snapshot())
+	waittest.Until(t, nil, "the watch ends the grant whose client and holder are gone", func() bool {
+		return !slices.Contains(hwlStoredGrants(t, rig.store), "ended")
+	})
+	if want := []string{"held", "kept"}; !sameSet(hwlStoredGrants(t, rig.store), want) {
+		t.Fatalf(
+			"grants after the watches = %v, want %v: the one whose client lives and the one whose holder lives",
+			hwlStoredGrants(t, rig.store),
+			want,
+		)
 	}
+	waittest.Until(t, nil, "the watches ask the host about each client and holder", func() bool {
+		return procs.askedAbout(fmt.Sprintf("process %d", live)) &&
+			procs.askedAbout(fmt.Sprintf("process %d", dead)) &&
+			procs.askedAbout("holder "+heldDir) &&
+			procs.askedAbout("holder "+emptyDir)
+	})
+	rig.hwlRoundTrips(t, restoreBefore, "the watches' client and holder checks")
 
-	// The grant that neither its client nor its holder keeps alive ends, so its member goes to the next request.
+	// The grant that neither its client nor its holder keeps alive has ended, so its member goes to the next request.
 	probeCtx, cancelProbe := context.WithCancel(ctx)
 	defer cancelProbe()
 	granted := make(chan *grants.Grant, 1)

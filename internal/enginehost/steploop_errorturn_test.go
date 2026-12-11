@@ -71,8 +71,9 @@ func translatedTurnEnds(t *testing.T, stdout string) []session.TurnEnded {
 	return ends
 }
 
-// TestErrorTurnEndNamesItsError checks that a step whose turn ends in error with no return says so: its schema check
-// and its end reason hold the error's text, and a turn that ends with no error and no return still reads as missing.
+// TestErrorTurnEndNamesItsError checks that a step whose turn ends in error with no return says so: its turn check,
+// which takes the schema check's place, and its end reason hold the error's text, and a turn that ends with no error and
+// no return still reads as missing on its schema check.
 func TestErrorTurnEndNamesItsError(t *testing.T) {
 	t.Parallel()
 	t.Run("prompt_too_long", func(t *testing.T) {
@@ -87,16 +88,17 @@ func TestErrorTurnEndNamesItsError(t *testing.T) {
 		waitRunEnd(t, done)
 
 		row := f.row(t)
-		const detail = "$: the turn ended in error with no return: Prompt is too long"
+		// The turn check's detail is the terminal reason and the error text; the result line gives no terminal reason.
+		const detail = ": Prompt is too long"
 		if len(row.Checks) != 2 {
-			t.Fatalf("checks = %+v, want one schema check per round", row.Checks)
+			t.Fatalf("checks = %+v, want one turn check per round", row.Checks)
 		}
 		for _, check := range row.Checks {
-			if check.Name != stepLoopSchemaName || check.OK || check.Detail != detail {
-				t.Errorf("round %d check = %+v, want a failing schema check with detail %q", check.Round, check, detail)
+			if check.Name != stepLoopTurnName || check.OK || check.Detail != detail {
+				t.Errorf("round %d check = %+v, want a failing turn check with detail %q", check.Round, check, detail)
 			}
 		}
-		t.Logf("schema check detail: %q", row.Checks[0].Detail)
+		t.Logf("turn check detail: %q", row.Checks[0].Detail)
 		t.Logf("step end: %s, reason: %q", row.End, row.Reason)
 		if row.End != stepLoopEndChecksFailed || !strings.Contains(row.Reason, "Prompt is too long") {
 			t.Errorf("end = %q reason %q, want checks_failed naming %q", row.End, row.Reason, "Prompt is too long")

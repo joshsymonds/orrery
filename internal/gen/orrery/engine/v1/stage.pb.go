@@ -705,7 +705,9 @@ type StageLedgerItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The item's id, counted from 1 within its design.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The id of the contract the item concerns, empty when it concerns none.
+	// The id of the contract, or of the contract element (an F, R, P or D row or a section), that the item concerns, as
+	// the pass gave it; empty when it concerns none. A ledger item from a pass that tested one contract names that
+	// contract when the pass gave something that is not the id of a contract or draft of the design.
 	Contract string `protobuf:"bytes,2,opt,name=contract,proto3" json:"contract,omitempty"`
 	// Where the item came from: discovery for the steelman's discovery pass, or closure for its closure pass.
 	Origin string `protobuf:"bytes,3,opt,name=origin,proto3" json:"origin,omitempty"`
@@ -1143,7 +1145,9 @@ type StageSteelmanFinding struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The finding's id, as the pass gave it.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The id of the contract element the finding concerns.
+	// The id of the contract, or of the contract element (an F, R, P or D row or a section), that the finding concerns, as
+	// the pass gave it. A ledger item from a pass that tested one contract names that contract when the pass gave
+	// something that is not the id of a contract or draft of the design.
 	Contract string `protobuf:"bytes,2,opt,name=contract,proto3" json:"contract,omitempty"`
 	// What the finding would change if it held.
 	Impact string `protobuf:"bytes,3,opt,name=impact,proto3" json:"impact,omitempty"`
@@ -1235,7 +1239,9 @@ type StageSteelmanConcern struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The concern's id, as the pass gave it.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The id of the contract element the concern concerns.
+	// The id of the contract, or of the contract element (an F, R, P or D row or a section), that the concern concerns, as
+	// the pass gave it. A ledger item from a pass that tested one contract names that contract when the pass gave
+	// something that is not the id of a contract or draft of the design.
 	Contract string `protobuf:"bytes,2,opt,name=contract,proto3" json:"contract,omitempty"`
 	// The text of the concern.
 	Text string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
@@ -2023,6 +2029,70 @@ func (x *StageRowWrite) GetStep() string {
 	return ""
 }
 
+// StageContractPasses is what a design's counted passes read of one contract of the design, or of one of its drafts.
+type StageContractPasses struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the contract or draft of the design.
+	Contract string `protobuf:"bytes,1,opt,name=contract,proto3" json:"contract,omitempty"`
+	// The ids of the counted discovery steps whose recorded reads name the contract, in step order.
+	Discoveries []string `protobuf:"bytes,2,rep,name=discoveries,proto3" json:"discoveries,omitempty"`
+	// The ids of the counted closure steps whose recorded reads name the contract, in step order.
+	Closures      []string `protobuf:"bytes,3,rep,name=closures,proto3" json:"closures,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StageContractPasses) Reset() {
+	*x = StageContractPasses{}
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StageContractPasses) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StageContractPasses) ProtoMessage() {}
+
+func (x *StageContractPasses) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StageContractPasses.ProtoReflect.Descriptor instead.
+func (*StageContractPasses) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *StageContractPasses) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
+func (x *StageContractPasses) GetDiscoveries() []string {
+	if x != nil {
+		return x.Discoveries
+	}
+	return nil
+}
+
+func (x *StageContractPasses) GetClosures() []string {
+	if x != nil {
+		return x.Closures
+	}
+	return nil
+}
+
 // DesignStage is the stage of one design: the steps it started, the questions it asked, the ledger of its findings and
 // the counts of its passes.
 type DesignStage struct {
@@ -2048,14 +2118,16 @@ type DesignStage struct {
 	// The log of the design's stage, oldest first.
 	Log []*StageLogLine `protobuf:"bytes,11,rep,name=log,proto3" json:"log,omitempty"`
 	// The owner's delegations of the design's decisions to the conversation, oldest first.
-	Delegations   []*StageDelegation `protobuf:"bytes,12,rep,name=delegations,proto3" json:"delegations,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Delegations []*StageDelegation `protobuf:"bytes,12,rep,name=delegations,proto3" json:"delegations,omitempty"`
+	// One entry per contract of the design in position order, then per draft in created order.
+	ContractPasses []*StageContractPasses `protobuf:"bytes,13,rep,name=contract_passes,json=contractPasses,proto3" json:"contract_passes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *DesignStage) Reset() {
 	*x = DesignStage{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2067,7 +2139,7 @@ func (x *DesignStage) String() string {
 func (*DesignStage) ProtoMessage() {}
 
 func (x *DesignStage) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2080,7 +2152,7 @@ func (x *DesignStage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignStage.ProtoReflect.Descriptor instead.
 func (*DesignStage) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{19}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *DesignStage) GetDesign() string {
@@ -2160,6 +2232,13 @@ func (x *DesignStage) GetDelegations() []*StageDelegation {
 	return nil
 }
 
+func (x *DesignStage) GetContractPasses() []*StageContractPasses {
+	if x != nil {
+		return x.ContractPasses
+	}
+	return nil
+}
+
 // ResearchRequest asks for a scout step on a design.
 type ResearchRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2167,7 +2246,9 @@ type ResearchRequest struct {
 	Design string `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
 	// The absolute path of the git repository the scout reads.
 	Repository string `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
-	// The committed revision the scout reads at.
+	// The committed revision the scout reads at, used as given. Empty reads the commit checked out in the checkout the
+	// design's working conversation works in, when that is a checkout of repository, and otherwise HEAD of repository's
+	// checkout on the design's host. The step's revision names the commit read.
 	Revision string `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
 	// The question the scout answers.
 	Question      string `protobuf:"bytes,4,opt,name=question,proto3" json:"question,omitempty"`
@@ -2177,7 +2258,7 @@ type ResearchRequest struct {
 
 func (x *ResearchRequest) Reset() {
 	*x = ResearchRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[20]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2189,7 +2270,7 @@ func (x *ResearchRequest) String() string {
 func (*ResearchRequest) ProtoMessage() {}
 
 func (x *ResearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[20]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2202,7 +2283,7 @@ func (x *ResearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResearchRequest.ProtoReflect.Descriptor instead.
 func (*ResearchRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{20}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ResearchRequest) GetDesign() string {
@@ -2244,7 +2325,7 @@ type ResearchResponse struct {
 
 func (x *ResearchResponse) Reset() {
 	*x = ResearchResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[21]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2256,7 +2337,7 @@ func (x *ResearchResponse) String() string {
 func (*ResearchResponse) ProtoMessage() {}
 
 func (x *ResearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[21]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2269,7 +2350,7 @@ func (x *ResearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResearchResponse.ProtoReflect.Descriptor instead.
 func (*ResearchResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{21}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ResearchResponse) GetStep() *StageStep {
@@ -2296,7 +2377,7 @@ type ReproduceRequest struct {
 
 func (x *ReproduceRequest) Reset() {
 	*x = ReproduceRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[22]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2308,7 +2389,7 @@ func (x *ReproduceRequest) String() string {
 func (*ReproduceRequest) ProtoMessage() {}
 
 func (x *ReproduceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[22]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2321,7 +2402,7 @@ func (x *ReproduceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReproduceRequest.ProtoReflect.Descriptor instead.
 func (*ReproduceRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{22}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ReproduceRequest) GetDesign() string {
@@ -2363,7 +2444,7 @@ type ReproduceResponse struct {
 
 func (x *ReproduceResponse) Reset() {
 	*x = ReproduceResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[23]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2375,7 +2456,7 @@ func (x *ReproduceResponse) String() string {
 func (*ReproduceResponse) ProtoMessage() {}
 
 func (x *ReproduceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[23]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2388,7 +2469,7 @@ func (x *ReproduceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReproduceResponse.ProtoReflect.Descriptor instead.
 func (*ReproduceResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{23}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ReproduceResponse) GetStep() *StageStep {
@@ -2406,14 +2487,17 @@ type SteelmanRequest struct {
 	// The delta a closure pass checks against the frozen ledger; empty for the discovery pass.
 	Delta string `protobuf:"bytes,2,opt,name=delta,proto3" json:"delta,omitempty"`
 	// When true, the pass is a new discovery pass whose findings join the ledger open.
-	Fresh         bool `protobuf:"varint,6,opt,name=fresh,proto3" json:"fresh,omitempty"`
+	Fresh bool `protobuf:"varint,6,opt,name=fresh,proto3" json:"fresh,omitempty"`
+	// The id of the contract or draft of the design the pass tests; required when the design holds more than one
+	// contract and draft, and may be empty for a design of one.
+	Contract      string `protobuf:"bytes,7,opt,name=contract,proto3" json:"contract,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SteelmanRequest) Reset() {
 	*x = SteelmanRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[24]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2425,7 +2509,7 @@ func (x *SteelmanRequest) String() string {
 func (*SteelmanRequest) ProtoMessage() {}
 
 func (x *SteelmanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[24]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2438,7 +2522,7 @@ func (x *SteelmanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SteelmanRequest.ProtoReflect.Descriptor instead.
 func (*SteelmanRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{24}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SteelmanRequest) GetDesign() string {
@@ -2462,6 +2546,13 @@ func (x *SteelmanRequest) GetFresh() bool {
 	return false
 }
 
+func (x *SteelmanRequest) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
 // SteelmanResponse carries the step SteelmanRequest started and whether the pass counted.
 type SteelmanResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2475,7 +2566,7 @@ type SteelmanResponse struct {
 
 func (x *SteelmanResponse) Reset() {
 	*x = SteelmanResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[25]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2487,7 +2578,7 @@ func (x *SteelmanResponse) String() string {
 func (*SteelmanResponse) ProtoMessage() {}
 
 func (x *SteelmanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[25]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2500,7 +2591,7 @@ func (x *SteelmanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SteelmanResponse.ProtoReflect.Descriptor instead.
 func (*SteelmanResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{25}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SteelmanResponse) GetStep() *StageStep {
@@ -2544,7 +2635,7 @@ type AskRequest struct {
 
 func (x *AskRequest) Reset() {
 	*x = AskRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[26]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2556,7 +2647,7 @@ func (x *AskRequest) String() string {
 func (*AskRequest) ProtoMessage() {}
 
 func (x *AskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[26]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2569,7 +2660,7 @@ func (x *AskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskRequest.ProtoReflect.Descriptor instead.
 func (*AskRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{26}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *AskRequest) GetDesign() string {
@@ -2646,7 +2737,7 @@ type AskResponse struct {
 
 func (x *AskResponse) Reset() {
 	*x = AskResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[27]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2658,7 +2749,7 @@ func (x *AskResponse) String() string {
 func (*AskResponse) ProtoMessage() {}
 
 func (x *AskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[27]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2671,7 +2762,7 @@ func (x *AskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskResponse.ProtoReflect.Descriptor instead.
 func (*AskResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{27}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *AskResponse) GetQuestion() *StageQuestion {
@@ -2704,7 +2795,7 @@ type StageAnswerRequest struct {
 
 func (x *StageAnswerRequest) Reset() {
 	*x = StageAnswerRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[28]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2716,7 +2807,7 @@ func (x *StageAnswerRequest) String() string {
 func (*StageAnswerRequest) ProtoMessage() {}
 
 func (x *StageAnswerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[28]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2729,7 +2820,7 @@ func (x *StageAnswerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageAnswerRequest.ProtoReflect.Descriptor instead.
 func (*StageAnswerRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{28}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *StageAnswerRequest) GetDesign() string {
@@ -2792,7 +2883,7 @@ type StageAnswerResponse struct {
 
 func (x *StageAnswerResponse) Reset() {
 	*x = StageAnswerResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[29]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2804,7 +2895,7 @@ func (x *StageAnswerResponse) String() string {
 func (*StageAnswerResponse) ProtoMessage() {}
 
 func (x *StageAnswerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[29]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2817,7 +2908,7 @@ func (x *StageAnswerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageAnswerResponse.ProtoReflect.Descriptor instead.
 func (*StageAnswerResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{29}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *StageAnswerResponse) GetQuestion() *StageQuestion {
@@ -2846,7 +2937,7 @@ type AnswerDecisionRequest struct {
 
 func (x *AnswerDecisionRequest) Reset() {
 	*x = AnswerDecisionRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[30]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2858,7 +2949,7 @@ func (x *AnswerDecisionRequest) String() string {
 func (*AnswerDecisionRequest) ProtoMessage() {}
 
 func (x *AnswerDecisionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[30]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2871,7 +2962,7 @@ func (x *AnswerDecisionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerDecisionRequest.ProtoReflect.Descriptor instead.
 func (*AnswerDecisionRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{30}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *AnswerDecisionRequest) GetContract() string {
@@ -2922,7 +3013,7 @@ type AnswerDecisionResponse struct {
 
 func (x *AnswerDecisionResponse) Reset() {
 	*x = AnswerDecisionResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[31]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2934,7 +3025,7 @@ func (x *AnswerDecisionResponse) String() string {
 func (*AnswerDecisionResponse) ProtoMessage() {}
 
 func (x *AnswerDecisionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[31]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2947,7 +3038,7 @@ func (x *AnswerDecisionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerDecisionResponse.ProtoReflect.Descriptor instead.
 func (*AnswerDecisionResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{31}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *AnswerDecisionResponse) GetVersion() int64 {
@@ -2987,7 +3078,7 @@ type DisposeRequest struct {
 
 func (x *DisposeRequest) Reset() {
 	*x = DisposeRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[32]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2999,7 +3090,7 @@ func (x *DisposeRequest) String() string {
 func (*DisposeRequest) ProtoMessage() {}
 
 func (x *DisposeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[32]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3012,7 +3103,7 @@ func (x *DisposeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisposeRequest.ProtoReflect.Descriptor instead.
 func (*DisposeRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{32}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *DisposeRequest) GetDesign() string {
@@ -3075,7 +3166,7 @@ type DisposeResponse struct {
 
 func (x *DisposeResponse) Reset() {
 	*x = DisposeResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[33]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3087,7 +3178,7 @@ func (x *DisposeResponse) String() string {
 func (*DisposeResponse) ProtoMessage() {}
 
 func (x *DisposeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[33]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3100,7 +3191,7 @@ func (x *DisposeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisposeResponse.ProtoReflect.Descriptor instead.
 func (*DisposeResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{33}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *DisposeResponse) GetItem() *StageLedgerItem {
@@ -3121,7 +3212,7 @@ type GetStageRequest struct {
 
 func (x *GetStageRequest) Reset() {
 	*x = GetStageRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[34]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3133,7 +3224,7 @@ func (x *GetStageRequest) String() string {
 func (*GetStageRequest) ProtoMessage() {}
 
 func (x *GetStageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[34]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3146,7 +3237,7 @@ func (x *GetStageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStageRequest.ProtoReflect.Descriptor instead.
 func (*GetStageRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{34}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *GetStageRequest) GetDesign() string {
@@ -3167,7 +3258,7 @@ type GetStageResponse struct {
 
 func (x *GetStageResponse) Reset() {
 	*x = GetStageResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[35]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3179,7 +3270,7 @@ func (x *GetStageResponse) String() string {
 func (*GetStageResponse) ProtoMessage() {}
 
 func (x *GetStageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[35]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3192,7 +3283,7 @@ func (x *GetStageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStageResponse.ProtoReflect.Descriptor instead.
 func (*GetStageResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{35}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *GetStageResponse) GetStage() *DesignStage {
@@ -3231,7 +3322,7 @@ type ApproachRequest struct {
 
 func (x *ApproachRequest) Reset() {
 	*x = ApproachRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[36]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3243,7 +3334,7 @@ func (x *ApproachRequest) String() string {
 func (*ApproachRequest) ProtoMessage() {}
 
 func (x *ApproachRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[36]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3256,7 +3347,7 @@ func (x *ApproachRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproachRequest.ProtoReflect.Descriptor instead.
 func (*ApproachRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{36}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ApproachRequest) GetDesign() string {
@@ -3340,7 +3431,7 @@ type ApproachResponse struct {
 
 func (x *ApproachResponse) Reset() {
 	*x = ApproachResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[37]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3352,7 +3443,7 @@ func (x *ApproachResponse) String() string {
 func (*ApproachResponse) ProtoMessage() {}
 
 func (x *ApproachResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[37]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3365,7 +3456,7 @@ func (x *ApproachResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproachResponse.ProtoReflect.Descriptor instead.
 func (*ApproachResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{37}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ApproachResponse) GetApproach() *StageApproach {
@@ -3392,7 +3483,7 @@ type ChooseRequest struct {
 
 func (x *ChooseRequest) Reset() {
 	*x = ChooseRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[38]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3404,7 +3495,7 @@ func (x *ChooseRequest) String() string {
 func (*ChooseRequest) ProtoMessage() {}
 
 func (x *ChooseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[38]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3417,7 +3508,7 @@ func (x *ChooseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChooseRequest.ProtoReflect.Descriptor instead.
 func (*ChooseRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{38}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ChooseRequest) GetDesign() string {
@@ -3459,7 +3550,7 @@ type ChooseResponse struct {
 
 func (x *ChooseResponse) Reset() {
 	*x = ChooseResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[39]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3471,7 +3562,7 @@ func (x *ChooseResponse) String() string {
 func (*ChooseResponse) ProtoMessage() {}
 
 func (x *ChooseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[39]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3484,7 +3575,7 @@ func (x *ChooseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChooseResponse.ProtoReflect.Descriptor instead.
 func (*ChooseResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{39}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ChooseResponse) GetChoice() *StageChoice {
@@ -3509,7 +3600,7 @@ type DelegateRequest struct {
 
 func (x *DelegateRequest) Reset() {
 	*x = DelegateRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[40]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3521,7 +3612,7 @@ func (x *DelegateRequest) String() string {
 func (*DelegateRequest) ProtoMessage() {}
 
 func (x *DelegateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[40]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3534,7 +3625,7 @@ func (x *DelegateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DelegateRequest.ProtoReflect.Descriptor instead.
 func (*DelegateRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{40}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *DelegateRequest) GetDesign() string {
@@ -3569,7 +3660,7 @@ type DelegateResponse struct {
 
 func (x *DelegateResponse) Reset() {
 	*x = DelegateResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[41]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3581,7 +3672,7 @@ func (x *DelegateResponse) String() string {
 func (*DelegateResponse) ProtoMessage() {}
 
 func (x *DelegateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[41]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3594,7 +3685,7 @@ func (x *DelegateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DelegateResponse.ProtoReflect.Descriptor instead.
 func (*DelegateResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{41}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *DelegateResponse) GetDelegation() *StageDelegation {
@@ -3631,7 +3722,7 @@ type WriteRowRequest struct {
 
 func (x *WriteRowRequest) Reset() {
 	*x = WriteRowRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[42]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3643,7 +3734,7 @@ func (x *WriteRowRequest) String() string {
 func (*WriteRowRequest) ProtoMessage() {}
 
 func (x *WriteRowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[42]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3656,7 +3747,7 @@ func (x *WriteRowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteRowRequest.ProtoReflect.Descriptor instead.
 func (*WriteRowRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{42}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *WriteRowRequest) GetContract() string {
@@ -3733,7 +3824,7 @@ type WriteRowResponse struct {
 
 func (x *WriteRowResponse) Reset() {
 	*x = WriteRowResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[43]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3745,7 +3836,7 @@ func (x *WriteRowResponse) String() string {
 func (*WriteRowResponse) ProtoMessage() {}
 
 func (x *WriteRowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[43]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3758,7 +3849,7 @@ func (x *WriteRowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteRowResponse.ProtoReflect.Descriptor instead.
 func (*WriteRowResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{43}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *WriteRowResponse) GetWrite() *StageRowWrite {
@@ -3785,7 +3876,7 @@ type KeepRequest struct {
 
 func (x *KeepRequest) Reset() {
 	*x = KeepRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[44]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3797,7 +3888,7 @@ func (x *KeepRequest) String() string {
 func (*KeepRequest) ProtoMessage() {}
 
 func (x *KeepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[44]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3810,7 +3901,7 @@ func (x *KeepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeepRequest.ProtoReflect.Descriptor instead.
 func (*KeepRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{44}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *KeepRequest) GetContract() string {
@@ -3852,7 +3943,7 @@ type KeepResponse struct {
 
 func (x *KeepResponse) Reset() {
 	*x = KeepResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[45]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3864,7 +3955,7 @@ func (x *KeepResponse) String() string {
 func (*KeepResponse) ProtoMessage() {}
 
 func (x *KeepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[45]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3877,7 +3968,7 @@ func (x *KeepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeepResponse.ProtoReflect.Descriptor instead.
 func (*KeepResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{45}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *KeepResponse) GetWrite() *StageRowWrite {
@@ -3904,7 +3995,7 @@ type StrikeRequest struct {
 
 func (x *StrikeRequest) Reset() {
 	*x = StrikeRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[46]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3916,7 +4007,7 @@ func (x *StrikeRequest) String() string {
 func (*StrikeRequest) ProtoMessage() {}
 
 func (x *StrikeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[46]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3929,7 +4020,7 @@ func (x *StrikeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StrikeRequest.ProtoReflect.Descriptor instead.
 func (*StrikeRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{46}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *StrikeRequest) GetContract() string {
@@ -3973,7 +4064,7 @@ type StrikeResponse struct {
 
 func (x *StrikeResponse) Reset() {
 	*x = StrikeResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[47]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3985,7 +4076,7 @@ func (x *StrikeResponse) String() string {
 func (*StrikeResponse) ProtoMessage() {}
 
 func (x *StrikeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[47]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3998,7 +4089,7 @@ func (x *StrikeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StrikeResponse.ProtoReflect.Descriptor instead.
 func (*StrikeResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{47}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *StrikeResponse) GetWrite() *StageRowWrite {
@@ -4030,7 +4121,7 @@ type ShownRequest struct {
 
 func (x *ShownRequest) Reset() {
 	*x = ShownRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[48]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4042,7 +4133,7 @@ func (x *ShownRequest) String() string {
 func (*ShownRequest) ProtoMessage() {}
 
 func (x *ShownRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[48]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4055,7 +4146,7 @@ func (x *ShownRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShownRequest.ProtoReflect.Descriptor instead.
 func (*ShownRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{48}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ShownRequest) GetContract() string {
@@ -4090,7 +4181,7 @@ type ShownResponse struct {
 
 func (x *ShownResponse) Reset() {
 	*x = ShownResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[49]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4102,7 +4193,7 @@ func (x *ShownResponse) String() string {
 func (*ShownResponse) ProtoMessage() {}
 
 func (x *ShownResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[49]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4115,7 +4206,7 @@ func (x *ShownResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShownResponse.ProtoReflect.Descriptor instead.
 func (*ShownResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{49}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ShownResponse) GetRows() []string {
@@ -4136,7 +4227,7 @@ type ContinueDesignRequest struct {
 
 func (x *ContinueDesignRequest) Reset() {
 	*x = ContinueDesignRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[50]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4148,7 +4239,7 @@ func (x *ContinueDesignRequest) String() string {
 func (*ContinueDesignRequest) ProtoMessage() {}
 
 func (x *ContinueDesignRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[50]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4161,7 +4252,7 @@ func (x *ContinueDesignRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinueDesignRequest.ProtoReflect.Descriptor instead.
 func (*ContinueDesignRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{50}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ContinueDesignRequest) GetDesign() string {
@@ -4184,7 +4275,7 @@ type ContinueDesignResponse struct {
 
 func (x *ContinueDesignResponse) Reset() {
 	*x = ContinueDesignResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[51]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4196,7 +4287,7 @@ func (x *ContinueDesignResponse) String() string {
 func (*ContinueDesignResponse) ProtoMessage() {}
 
 func (x *ContinueDesignResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[51]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4209,7 +4300,7 @@ func (x *ContinueDesignResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinueDesignResponse.ProtoReflect.Descriptor instead.
 func (*ContinueDesignResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{51}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ContinueDesignResponse) GetDesign() string {
@@ -4243,7 +4334,7 @@ type StageSayRequest struct {
 
 func (x *StageSayRequest) Reset() {
 	*x = StageSayRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[52]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4255,7 +4346,7 @@ func (x *StageSayRequest) String() string {
 func (*StageSayRequest) ProtoMessage() {}
 
 func (x *StageSayRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[52]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4268,7 +4359,7 @@ func (x *StageSayRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageSayRequest.ProtoReflect.Descriptor instead.
 func (*StageSayRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{52}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *StageSayRequest) GetDesign() string {
@@ -4310,7 +4401,7 @@ type StageSayResponse struct {
 
 func (x *StageSayResponse) Reset() {
 	*x = StageSayResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[53]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4322,7 +4413,7 @@ func (x *StageSayResponse) String() string {
 func (*StageSayResponse) ProtoMessage() {}
 
 func (x *StageSayResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[53]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4335,7 +4426,7 @@ func (x *StageSayResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageSayResponse.ProtoReflect.Descriptor instead.
 func (*StageSayResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{53}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *StageSayResponse) GetLine() *StageLogLine {
@@ -4360,7 +4451,7 @@ type StageReplyRequest struct {
 
 func (x *StageReplyRequest) Reset() {
 	*x = StageReplyRequest{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[54]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4372,7 +4463,7 @@ func (x *StageReplyRequest) String() string {
 func (*StageReplyRequest) ProtoMessage() {}
 
 func (x *StageReplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[54]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4385,7 +4476,7 @@ func (x *StageReplyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageReplyRequest.ProtoReflect.Descriptor instead.
 func (*StageReplyRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{54}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *StageReplyRequest) GetDesign() string {
@@ -4420,7 +4511,7 @@ type StageReplyResponse struct {
 
 func (x *StageReplyResponse) Reset() {
 	*x = StageReplyResponse{}
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[55]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4432,7 +4523,7 @@ func (x *StageReplyResponse) String() string {
 func (*StageReplyResponse) ProtoMessage() {}
 
 func (x *StageReplyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_stage_proto_msgTypes[55]
+	mi := &file_orrery_engine_v1_stage_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4445,7 +4536,7 @@ func (x *StageReplyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageReplyResponse.ProtoReflect.Descriptor instead.
 func (*StageReplyResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{55}
+	return file_orrery_engine_v1_stage_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *StageReplyResponse) GetLine() *StageLogLine {
@@ -4635,7 +4726,11 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\asession\x18\b \x01(\tR\asession\x12\x0e\n" +
 	"\x02at\x18\t \x01(\x03R\x02at\x12\x12\n" +
 	"\x04step\x18\n" +
-	" \x01(\tR\x04step\"\xc6\x04\n" +
+	" \x01(\tR\x04step\"o\n" +
+	"\x13StageContractPasses\x12\x1a\n" +
+	"\bcontract\x18\x01 \x01(\tR\bcontract\x12 \n" +
+	"\vdiscoveries\x18\x02 \x03(\tR\vdiscoveries\x12\x1a\n" +
+	"\bclosures\x18\x03 \x03(\tR\bclosures\"\x96\x05\n" +
 	"\vDesignStage\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x121\n" +
 	"\x05steps\x18\x02 \x03(\v2\x1b.orrery.engine.v1.StageStepR\x05steps\x12=\n" +
@@ -4650,7 +4745,8 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\x06choice\x18\n" +
 	" \x01(\v2\x1d.orrery.engine.v1.StageChoiceR\x06choice\x120\n" +
 	"\x03log\x18\v \x03(\v2\x1e.orrery.engine.v1.StageLogLineR\x03log\x12C\n" +
-	"\vdelegations\x18\f \x03(\v2!.orrery.engine.v1.StageDelegationR\vdelegationsJ\x04\b\x06\x10\aR\x0fclosure_skipped\"\x81\x01\n" +
+	"\vdelegations\x18\f \x03(\v2!.orrery.engine.v1.StageDelegationR\vdelegations\x12N\n" +
+	"\x0fcontract_passes\x18\r \x03(\v2%.orrery.engine.v1.StageContractPassesR\x0econtractPassesJ\x04\b\x06\x10\aR\x0fclosure_skipped\"\x81\x01\n" +
 	"\x0fResearchRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1e\n" +
 	"\n" +
@@ -4668,11 +4764,12 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\brevision\x18\x03 \x01(\tR\brevision\x12\x18\n" +
 	"\acommand\x18\x04 \x01(\tR\acommand\"D\n" +
 	"\x11ReproduceResponse\x12/\n" +
-	"\x04step\x18\x01 \x01(\v2\x1b.orrery.engine.v1.StageStepR\x04step\"\x84\x01\n" +
+	"\x04step\x18\x01 \x01(\v2\x1b.orrery.engine.v1.StageStepR\x04step\"\xa0\x01\n" +
 	"\x0fSteelmanRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x14\n" +
 	"\x05delta\x18\x02 \x01(\tR\x05delta\x12\x14\n" +
-	"\x05fresh\x18\x06 \x01(\bR\x05freshJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\fskip_closureR\x06reasonR\x05maker\"W\n" +
+	"\x05fresh\x18\x06 \x01(\bR\x05fresh\x12\x1a\n" +
+	"\bcontract\x18\a \x01(\tR\bcontractJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\fskip_closureR\x06reasonR\x05maker\"W\n" +
 	"\x10SteelmanResponse\x12/\n" +
 	"\x04step\x18\x01 \x01(\v2\x1b.orrery.engine.v1.StageStepR\x04step\x12\x12\n" +
 	"\x04pass\x18\x02 \x01(\bR\x04pass\"\xbc\x02\n" +
@@ -4838,7 +4935,7 @@ func file_orrery_engine_v1_stage_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_stage_proto_rawDescData
 }
 
-var file_orrery_engine_v1_stage_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
+var file_orrery_engine_v1_stage_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
 var file_orrery_engine_v1_stage_proto_goTypes = []any{
 	(*StageMaker)(nil),             // 0: orrery.engine.v1.StageMaker
 	(*StageStep)(nil),              // 1: orrery.engine.v1.StageStep
@@ -4859,43 +4956,44 @@ var file_orrery_engine_v1_stage_proto_goTypes = []any{
 	(*StageDecision)(nil),          // 16: orrery.engine.v1.StageDecision
 	(*StageLogLine)(nil),           // 17: orrery.engine.v1.StageLogLine
 	(*StageRowWrite)(nil),          // 18: orrery.engine.v1.StageRowWrite
-	(*DesignStage)(nil),            // 19: orrery.engine.v1.DesignStage
-	(*ResearchRequest)(nil),        // 20: orrery.engine.v1.ResearchRequest
-	(*ResearchResponse)(nil),       // 21: orrery.engine.v1.ResearchResponse
-	(*ReproduceRequest)(nil),       // 22: orrery.engine.v1.ReproduceRequest
-	(*ReproduceResponse)(nil),      // 23: orrery.engine.v1.ReproduceResponse
-	(*SteelmanRequest)(nil),        // 24: orrery.engine.v1.SteelmanRequest
-	(*SteelmanResponse)(nil),       // 25: orrery.engine.v1.SteelmanResponse
-	(*AskRequest)(nil),             // 26: orrery.engine.v1.AskRequest
-	(*AskResponse)(nil),            // 27: orrery.engine.v1.AskResponse
-	(*StageAnswerRequest)(nil),     // 28: orrery.engine.v1.StageAnswerRequest
-	(*StageAnswerResponse)(nil),    // 29: orrery.engine.v1.StageAnswerResponse
-	(*AnswerDecisionRequest)(nil),  // 30: orrery.engine.v1.AnswerDecisionRequest
-	(*AnswerDecisionResponse)(nil), // 31: orrery.engine.v1.AnswerDecisionResponse
-	(*DisposeRequest)(nil),         // 32: orrery.engine.v1.DisposeRequest
-	(*DisposeResponse)(nil),        // 33: orrery.engine.v1.DisposeResponse
-	(*GetStageRequest)(nil),        // 34: orrery.engine.v1.GetStageRequest
-	(*GetStageResponse)(nil),       // 35: orrery.engine.v1.GetStageResponse
-	(*ApproachRequest)(nil),        // 36: orrery.engine.v1.ApproachRequest
-	(*ApproachResponse)(nil),       // 37: orrery.engine.v1.ApproachResponse
-	(*ChooseRequest)(nil),          // 38: orrery.engine.v1.ChooseRequest
-	(*ChooseResponse)(nil),         // 39: orrery.engine.v1.ChooseResponse
-	(*DelegateRequest)(nil),        // 40: orrery.engine.v1.DelegateRequest
-	(*DelegateResponse)(nil),       // 41: orrery.engine.v1.DelegateResponse
-	(*WriteRowRequest)(nil),        // 42: orrery.engine.v1.WriteRowRequest
-	(*WriteRowResponse)(nil),       // 43: orrery.engine.v1.WriteRowResponse
-	(*KeepRequest)(nil),            // 44: orrery.engine.v1.KeepRequest
-	(*KeepResponse)(nil),           // 45: orrery.engine.v1.KeepResponse
-	(*StrikeRequest)(nil),          // 46: orrery.engine.v1.StrikeRequest
-	(*StrikeResponse)(nil),         // 47: orrery.engine.v1.StrikeResponse
-	(*ShownRequest)(nil),           // 48: orrery.engine.v1.ShownRequest
-	(*ShownResponse)(nil),          // 49: orrery.engine.v1.ShownResponse
-	(*ContinueDesignRequest)(nil),  // 50: orrery.engine.v1.ContinueDesignRequest
-	(*ContinueDesignResponse)(nil), // 51: orrery.engine.v1.ContinueDesignResponse
-	(*StageSayRequest)(nil),        // 52: orrery.engine.v1.StageSayRequest
-	(*StageSayResponse)(nil),       // 53: orrery.engine.v1.StageSayResponse
-	(*StageReplyRequest)(nil),      // 54: orrery.engine.v1.StageReplyRequest
-	(*StageReplyResponse)(nil),     // 55: orrery.engine.v1.StageReplyResponse
+	(*StageContractPasses)(nil),    // 19: orrery.engine.v1.StageContractPasses
+	(*DesignStage)(nil),            // 20: orrery.engine.v1.DesignStage
+	(*ResearchRequest)(nil),        // 21: orrery.engine.v1.ResearchRequest
+	(*ResearchResponse)(nil),       // 22: orrery.engine.v1.ResearchResponse
+	(*ReproduceRequest)(nil),       // 23: orrery.engine.v1.ReproduceRequest
+	(*ReproduceResponse)(nil),      // 24: orrery.engine.v1.ReproduceResponse
+	(*SteelmanRequest)(nil),        // 25: orrery.engine.v1.SteelmanRequest
+	(*SteelmanResponse)(nil),       // 26: orrery.engine.v1.SteelmanResponse
+	(*AskRequest)(nil),             // 27: orrery.engine.v1.AskRequest
+	(*AskResponse)(nil),            // 28: orrery.engine.v1.AskResponse
+	(*StageAnswerRequest)(nil),     // 29: orrery.engine.v1.StageAnswerRequest
+	(*StageAnswerResponse)(nil),    // 30: orrery.engine.v1.StageAnswerResponse
+	(*AnswerDecisionRequest)(nil),  // 31: orrery.engine.v1.AnswerDecisionRequest
+	(*AnswerDecisionResponse)(nil), // 32: orrery.engine.v1.AnswerDecisionResponse
+	(*DisposeRequest)(nil),         // 33: orrery.engine.v1.DisposeRequest
+	(*DisposeResponse)(nil),        // 34: orrery.engine.v1.DisposeResponse
+	(*GetStageRequest)(nil),        // 35: orrery.engine.v1.GetStageRequest
+	(*GetStageResponse)(nil),       // 36: orrery.engine.v1.GetStageResponse
+	(*ApproachRequest)(nil),        // 37: orrery.engine.v1.ApproachRequest
+	(*ApproachResponse)(nil),       // 38: orrery.engine.v1.ApproachResponse
+	(*ChooseRequest)(nil),          // 39: orrery.engine.v1.ChooseRequest
+	(*ChooseResponse)(nil),         // 40: orrery.engine.v1.ChooseResponse
+	(*DelegateRequest)(nil),        // 41: orrery.engine.v1.DelegateRequest
+	(*DelegateResponse)(nil),       // 42: orrery.engine.v1.DelegateResponse
+	(*WriteRowRequest)(nil),        // 43: orrery.engine.v1.WriteRowRequest
+	(*WriteRowResponse)(nil),       // 44: orrery.engine.v1.WriteRowResponse
+	(*KeepRequest)(nil),            // 45: orrery.engine.v1.KeepRequest
+	(*KeepResponse)(nil),           // 46: orrery.engine.v1.KeepResponse
+	(*StrikeRequest)(nil),          // 47: orrery.engine.v1.StrikeRequest
+	(*StrikeResponse)(nil),         // 48: orrery.engine.v1.StrikeResponse
+	(*ShownRequest)(nil),           // 49: orrery.engine.v1.ShownRequest
+	(*ShownResponse)(nil),          // 50: orrery.engine.v1.ShownResponse
+	(*ContinueDesignRequest)(nil),  // 51: orrery.engine.v1.ContinueDesignRequest
+	(*ContinueDesignResponse)(nil), // 52: orrery.engine.v1.ContinueDesignResponse
+	(*StageSayRequest)(nil),        // 53: orrery.engine.v1.StageSayRequest
+	(*StageSayResponse)(nil),       // 54: orrery.engine.v1.StageSayResponse
+	(*StageReplyRequest)(nil),      // 55: orrery.engine.v1.StageReplyRequest
+	(*StageReplyResponse)(nil),     // 56: orrery.engine.v1.StageReplyResponse
 }
 var file_orrery_engine_v1_stage_proto_depIdxs = []int32{
 	2,  // 0: orrery.engine.v1.StageStep.reads:type_name -> orrery.engine.v1.StageStepRead
@@ -4924,71 +5022,72 @@ var file_orrery_engine_v1_stage_proto_depIdxs = []int32{
 	14, // 23: orrery.engine.v1.DesignStage.choice:type_name -> orrery.engine.v1.StageChoice
 	17, // 24: orrery.engine.v1.DesignStage.log:type_name -> orrery.engine.v1.StageLogLine
 	15, // 25: orrery.engine.v1.DesignStage.delegations:type_name -> orrery.engine.v1.StageDelegation
-	1,  // 26: orrery.engine.v1.ResearchResponse.step:type_name -> orrery.engine.v1.StageStep
-	1,  // 27: orrery.engine.v1.ReproduceResponse.step:type_name -> orrery.engine.v1.StageStep
-	1,  // 28: orrery.engine.v1.SteelmanResponse.step:type_name -> orrery.engine.v1.StageStep
-	4,  // 29: orrery.engine.v1.AskRequest.choices:type_name -> orrery.engine.v1.StageOption
-	5,  // 30: orrery.engine.v1.AskRequest.concerns:type_name -> orrery.engine.v1.StageRowRef
-	6,  // 31: orrery.engine.v1.AskResponse.question:type_name -> orrery.engine.v1.StageQuestion
-	0,  // 32: orrery.engine.v1.StageAnswerRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	6,  // 33: orrery.engine.v1.StageAnswerResponse.question:type_name -> orrery.engine.v1.StageQuestion
-	0,  // 34: orrery.engine.v1.AnswerDecisionRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	0,  // 35: orrery.engine.v1.DisposeRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	7,  // 36: orrery.engine.v1.DisposeResponse.item:type_name -> orrery.engine.v1.StageLedgerItem
-	19, // 37: orrery.engine.v1.GetStageResponse.stage:type_name -> orrery.engine.v1.DesignStage
-	13, // 38: orrery.engine.v1.ApproachResponse.approach:type_name -> orrery.engine.v1.StageApproach
-	0,  // 39: orrery.engine.v1.ChooseRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	14, // 40: orrery.engine.v1.ChooseResponse.choice:type_name -> orrery.engine.v1.StageChoice
-	15, // 41: orrery.engine.v1.DelegateResponse.delegation:type_name -> orrery.engine.v1.StageDelegation
-	0,  // 42: orrery.engine.v1.WriteRowRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	18, // 43: orrery.engine.v1.WriteRowResponse.write:type_name -> orrery.engine.v1.StageRowWrite
-	0,  // 44: orrery.engine.v1.KeepRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	18, // 45: orrery.engine.v1.KeepResponse.write:type_name -> orrery.engine.v1.StageRowWrite
-	0,  // 46: orrery.engine.v1.StrikeRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	18, // 47: orrery.engine.v1.StrikeResponse.write:type_name -> orrery.engine.v1.StageRowWrite
-	17, // 48: orrery.engine.v1.StageSayResponse.line:type_name -> orrery.engine.v1.StageLogLine
-	17, // 49: orrery.engine.v1.StageReplyResponse.line:type_name -> orrery.engine.v1.StageLogLine
-	20, // 50: orrery.engine.v1.Stage.Research:input_type -> orrery.engine.v1.ResearchRequest
-	22, // 51: orrery.engine.v1.Stage.Reproduce:input_type -> orrery.engine.v1.ReproduceRequest
-	24, // 52: orrery.engine.v1.Stage.Steelman:input_type -> orrery.engine.v1.SteelmanRequest
-	26, // 53: orrery.engine.v1.Stage.Ask:input_type -> orrery.engine.v1.AskRequest
-	28, // 54: orrery.engine.v1.Stage.Answer:input_type -> orrery.engine.v1.StageAnswerRequest
-	52, // 55: orrery.engine.v1.Stage.Say:input_type -> orrery.engine.v1.StageSayRequest
-	54, // 56: orrery.engine.v1.Stage.Reply:input_type -> orrery.engine.v1.StageReplyRequest
-	30, // 57: orrery.engine.v1.Stage.AnswerDecision:input_type -> orrery.engine.v1.AnswerDecisionRequest
-	32, // 58: orrery.engine.v1.Stage.Dispose:input_type -> orrery.engine.v1.DisposeRequest
-	34, // 59: orrery.engine.v1.Stage.GetStage:input_type -> orrery.engine.v1.GetStageRequest
-	36, // 60: orrery.engine.v1.Stage.Approach:input_type -> orrery.engine.v1.ApproachRequest
-	38, // 61: orrery.engine.v1.Stage.Choose:input_type -> orrery.engine.v1.ChooseRequest
-	40, // 62: orrery.engine.v1.Stage.Delegate:input_type -> orrery.engine.v1.DelegateRequest
-	42, // 63: orrery.engine.v1.Stage.WriteRow:input_type -> orrery.engine.v1.WriteRowRequest
-	44, // 64: orrery.engine.v1.Stage.Keep:input_type -> orrery.engine.v1.KeepRequest
-	46, // 65: orrery.engine.v1.Stage.Strike:input_type -> orrery.engine.v1.StrikeRequest
-	48, // 66: orrery.engine.v1.Stage.Shown:input_type -> orrery.engine.v1.ShownRequest
-	50, // 67: orrery.engine.v1.Stage.ContinueDesign:input_type -> orrery.engine.v1.ContinueDesignRequest
-	21, // 68: orrery.engine.v1.Stage.Research:output_type -> orrery.engine.v1.ResearchResponse
-	23, // 69: orrery.engine.v1.Stage.Reproduce:output_type -> orrery.engine.v1.ReproduceResponse
-	25, // 70: orrery.engine.v1.Stage.Steelman:output_type -> orrery.engine.v1.SteelmanResponse
-	27, // 71: orrery.engine.v1.Stage.Ask:output_type -> orrery.engine.v1.AskResponse
-	29, // 72: orrery.engine.v1.Stage.Answer:output_type -> orrery.engine.v1.StageAnswerResponse
-	53, // 73: orrery.engine.v1.Stage.Say:output_type -> orrery.engine.v1.StageSayResponse
-	55, // 74: orrery.engine.v1.Stage.Reply:output_type -> orrery.engine.v1.StageReplyResponse
-	31, // 75: orrery.engine.v1.Stage.AnswerDecision:output_type -> orrery.engine.v1.AnswerDecisionResponse
-	33, // 76: orrery.engine.v1.Stage.Dispose:output_type -> orrery.engine.v1.DisposeResponse
-	35, // 77: orrery.engine.v1.Stage.GetStage:output_type -> orrery.engine.v1.GetStageResponse
-	37, // 78: orrery.engine.v1.Stage.Approach:output_type -> orrery.engine.v1.ApproachResponse
-	39, // 79: orrery.engine.v1.Stage.Choose:output_type -> orrery.engine.v1.ChooseResponse
-	41, // 80: orrery.engine.v1.Stage.Delegate:output_type -> orrery.engine.v1.DelegateResponse
-	43, // 81: orrery.engine.v1.Stage.WriteRow:output_type -> orrery.engine.v1.WriteRowResponse
-	45, // 82: orrery.engine.v1.Stage.Keep:output_type -> orrery.engine.v1.KeepResponse
-	47, // 83: orrery.engine.v1.Stage.Strike:output_type -> orrery.engine.v1.StrikeResponse
-	49, // 84: orrery.engine.v1.Stage.Shown:output_type -> orrery.engine.v1.ShownResponse
-	51, // 85: orrery.engine.v1.Stage.ContinueDesign:output_type -> orrery.engine.v1.ContinueDesignResponse
-	68, // [68:86] is the sub-list for method output_type
-	50, // [50:68] is the sub-list for method input_type
-	50, // [50:50] is the sub-list for extension type_name
-	50, // [50:50] is the sub-list for extension extendee
-	0,  // [0:50] is the sub-list for field type_name
+	19, // 26: orrery.engine.v1.DesignStage.contract_passes:type_name -> orrery.engine.v1.StageContractPasses
+	1,  // 27: orrery.engine.v1.ResearchResponse.step:type_name -> orrery.engine.v1.StageStep
+	1,  // 28: orrery.engine.v1.ReproduceResponse.step:type_name -> orrery.engine.v1.StageStep
+	1,  // 29: orrery.engine.v1.SteelmanResponse.step:type_name -> orrery.engine.v1.StageStep
+	4,  // 30: orrery.engine.v1.AskRequest.choices:type_name -> orrery.engine.v1.StageOption
+	5,  // 31: orrery.engine.v1.AskRequest.concerns:type_name -> orrery.engine.v1.StageRowRef
+	6,  // 32: orrery.engine.v1.AskResponse.question:type_name -> orrery.engine.v1.StageQuestion
+	0,  // 33: orrery.engine.v1.StageAnswerRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	6,  // 34: orrery.engine.v1.StageAnswerResponse.question:type_name -> orrery.engine.v1.StageQuestion
+	0,  // 35: orrery.engine.v1.AnswerDecisionRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	0,  // 36: orrery.engine.v1.DisposeRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	7,  // 37: orrery.engine.v1.DisposeResponse.item:type_name -> orrery.engine.v1.StageLedgerItem
+	20, // 38: orrery.engine.v1.GetStageResponse.stage:type_name -> orrery.engine.v1.DesignStage
+	13, // 39: orrery.engine.v1.ApproachResponse.approach:type_name -> orrery.engine.v1.StageApproach
+	0,  // 40: orrery.engine.v1.ChooseRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	14, // 41: orrery.engine.v1.ChooseResponse.choice:type_name -> orrery.engine.v1.StageChoice
+	15, // 42: orrery.engine.v1.DelegateResponse.delegation:type_name -> orrery.engine.v1.StageDelegation
+	0,  // 43: orrery.engine.v1.WriteRowRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	18, // 44: orrery.engine.v1.WriteRowResponse.write:type_name -> orrery.engine.v1.StageRowWrite
+	0,  // 45: orrery.engine.v1.KeepRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	18, // 46: orrery.engine.v1.KeepResponse.write:type_name -> orrery.engine.v1.StageRowWrite
+	0,  // 47: orrery.engine.v1.StrikeRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	18, // 48: orrery.engine.v1.StrikeResponse.write:type_name -> orrery.engine.v1.StageRowWrite
+	17, // 49: orrery.engine.v1.StageSayResponse.line:type_name -> orrery.engine.v1.StageLogLine
+	17, // 50: orrery.engine.v1.StageReplyResponse.line:type_name -> orrery.engine.v1.StageLogLine
+	21, // 51: orrery.engine.v1.Stage.Research:input_type -> orrery.engine.v1.ResearchRequest
+	23, // 52: orrery.engine.v1.Stage.Reproduce:input_type -> orrery.engine.v1.ReproduceRequest
+	25, // 53: orrery.engine.v1.Stage.Steelman:input_type -> orrery.engine.v1.SteelmanRequest
+	27, // 54: orrery.engine.v1.Stage.Ask:input_type -> orrery.engine.v1.AskRequest
+	29, // 55: orrery.engine.v1.Stage.Answer:input_type -> orrery.engine.v1.StageAnswerRequest
+	53, // 56: orrery.engine.v1.Stage.Say:input_type -> orrery.engine.v1.StageSayRequest
+	55, // 57: orrery.engine.v1.Stage.Reply:input_type -> orrery.engine.v1.StageReplyRequest
+	31, // 58: orrery.engine.v1.Stage.AnswerDecision:input_type -> orrery.engine.v1.AnswerDecisionRequest
+	33, // 59: orrery.engine.v1.Stage.Dispose:input_type -> orrery.engine.v1.DisposeRequest
+	35, // 60: orrery.engine.v1.Stage.GetStage:input_type -> orrery.engine.v1.GetStageRequest
+	37, // 61: orrery.engine.v1.Stage.Approach:input_type -> orrery.engine.v1.ApproachRequest
+	39, // 62: orrery.engine.v1.Stage.Choose:input_type -> orrery.engine.v1.ChooseRequest
+	41, // 63: orrery.engine.v1.Stage.Delegate:input_type -> orrery.engine.v1.DelegateRequest
+	43, // 64: orrery.engine.v1.Stage.WriteRow:input_type -> orrery.engine.v1.WriteRowRequest
+	45, // 65: orrery.engine.v1.Stage.Keep:input_type -> orrery.engine.v1.KeepRequest
+	47, // 66: orrery.engine.v1.Stage.Strike:input_type -> orrery.engine.v1.StrikeRequest
+	49, // 67: orrery.engine.v1.Stage.Shown:input_type -> orrery.engine.v1.ShownRequest
+	51, // 68: orrery.engine.v1.Stage.ContinueDesign:input_type -> orrery.engine.v1.ContinueDesignRequest
+	22, // 69: orrery.engine.v1.Stage.Research:output_type -> orrery.engine.v1.ResearchResponse
+	24, // 70: orrery.engine.v1.Stage.Reproduce:output_type -> orrery.engine.v1.ReproduceResponse
+	26, // 71: orrery.engine.v1.Stage.Steelman:output_type -> orrery.engine.v1.SteelmanResponse
+	28, // 72: orrery.engine.v1.Stage.Ask:output_type -> orrery.engine.v1.AskResponse
+	30, // 73: orrery.engine.v1.Stage.Answer:output_type -> orrery.engine.v1.StageAnswerResponse
+	54, // 74: orrery.engine.v1.Stage.Say:output_type -> orrery.engine.v1.StageSayResponse
+	56, // 75: orrery.engine.v1.Stage.Reply:output_type -> orrery.engine.v1.StageReplyResponse
+	32, // 76: orrery.engine.v1.Stage.AnswerDecision:output_type -> orrery.engine.v1.AnswerDecisionResponse
+	34, // 77: orrery.engine.v1.Stage.Dispose:output_type -> orrery.engine.v1.DisposeResponse
+	36, // 78: orrery.engine.v1.Stage.GetStage:output_type -> orrery.engine.v1.GetStageResponse
+	38, // 79: orrery.engine.v1.Stage.Approach:output_type -> orrery.engine.v1.ApproachResponse
+	40, // 80: orrery.engine.v1.Stage.Choose:output_type -> orrery.engine.v1.ChooseResponse
+	42, // 81: orrery.engine.v1.Stage.Delegate:output_type -> orrery.engine.v1.DelegateResponse
+	44, // 82: orrery.engine.v1.Stage.WriteRow:output_type -> orrery.engine.v1.WriteRowResponse
+	46, // 83: orrery.engine.v1.Stage.Keep:output_type -> orrery.engine.v1.KeepResponse
+	48, // 84: orrery.engine.v1.Stage.Strike:output_type -> orrery.engine.v1.StrikeResponse
+	50, // 85: orrery.engine.v1.Stage.Shown:output_type -> orrery.engine.v1.ShownResponse
+	52, // 86: orrery.engine.v1.Stage.ContinueDesign:output_type -> orrery.engine.v1.ContinueDesignResponse
+	69, // [69:87] is the sub-list for method output_type
+	51, // [51:69] is the sub-list for method input_type
+	51, // [51:51] is the sub-list for extension type_name
+	51, // [51:51] is the sub-list for extension extendee
+	0,  // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_stage_proto_init() }
@@ -5002,7 +5101,7 @@ func file_orrery_engine_v1_stage_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_stage_proto_rawDesc), len(file_orrery_engine_v1_stage_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   56,
+			NumMessages:   57,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

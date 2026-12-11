@@ -484,7 +484,8 @@ func runControl(
 ) ([]string, error) {
 	switch action.Kind {
 	case ActionRetryNode:
-		return nil, rerunNodeIn(ctx, queries, action.Epic, action.Node)
+		retry := retryOf{by: "the planner's retry_node", at: at}
+		return nil, rerunNodeIn(ctx, queries, action.Epic, action.Node, retry)
 	case ActionRetryEpic:
 		return nil, retryEpicIn(ctx, queries, action.Epic, at)
 	case ActionRetryTask:

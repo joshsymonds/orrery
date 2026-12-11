@@ -51,13 +51,15 @@ func measuredPeak(peak int64) Expectation {
 
 // readHost is a host whose state was read, with memAvailable bytes available and no memory pressure.
 func readHost(host string, memAvailable uint64) HostView {
-	return HostView{Host: host, Read: true, State: HostState{PressureRead: true, MemAvailable: memAvailable}}
+	return HostView{Host: host, Read: true, State: HostState{
+		PressureRead: true, MemTotal: admitTotal, MemAvailable: memAvailable,
+	}}
 }
 
 // stalledHost is a host whose state was read, with memAvailable bytes available and its memory pressure above zero.
 func stalledHost(host string, memAvailable uint64) HostView {
 	return HostView{Host: host, Read: true, State: HostState{
-		PressureRead: true, PressureSomeAvg10: 1.5, MemAvailable: memAvailable,
+		PressureRead: true, PressureSomeAvg10: 1.5, MemTotal: admitTotal, MemAvailable: memAvailable,
 	}}
 }
 

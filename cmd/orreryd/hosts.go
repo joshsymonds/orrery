@@ -34,10 +34,21 @@ import (
 // hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous controller's
 // callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That cancel is not
 // cut short by ctx, since a signal that ends the start must not leave the work unsettled. A hosts file that does not
-// load, or a failure to cancel that work, is an error.
+// load, or a failure to cancel that work, is an error. An await of a host the start refuses is logged with its host and
+// the kind of its Work. newHostKeeper calls no start-await seam.
 func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
 	getenv func(string) string,
+) (*fleetctl.Keeper, error) {
+	return newHostKeeperOn(ctx, st, hub, now, time.After, logger, getenv, nil)
+}
+
+// newHostKeeperOn is newHostKeeper with the timer of each host's offline deadline set to after, the clock orreryd reads its
+// intervals from (see attachHostKeeper). A nil after is time.After. An await of a host the start refuses is logged with
+// its host and the kind of its Work, and then startAwait, when set, is called with the same host and kind.
+func newHostKeeperOn(
+	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, after func(time.Duration) <-chan time.Time,
+	logger *slog.Logger, getenv func(string) string, startAwait func(host, kind string),
 ) (*fleetctl.Keeper, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
@@ -52,6 +63,7 @@ func newHostKeeper(
 		Store: st,
 		Hosts: names,
 		Now:   now,
+		After: after,
 		Transitions: func(host string, event node.PaneEvent) {
 			hub.observeRemote(ctx, host, event)
 		},
@@ -69,6 +81,12 @@ func newHostKeeper(
 				logger.ErrorContext(ctx, "settle the message of a pane work", "work", work, "error", err)
 			}
 		},
+		StartAwait: func(host, kind string) {
+			logger.ErrorContext(ctx, "host work refused under orreryd's start", "host", host, "kind", kind)
+			if startAwait != nil {
+				startAwait(host, kind)
+			}
+		},
 		Logger: logger,
 	})
 	hub.panes = keeper
@@ -84,7 +102,13 @@ func newHostKeeper(
 func attachHostKeeper(
 	ctx context.Context, opts options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
 ) error {
-	keeper, err := newHostKeeper(ctx, st, hub, time.Now, logger, getenv)
+	// The Keeper's offline deadlines are timers on the clock orreryd reads its intervals from, which is the wall clock unless
+	// ORRERY_CLOCK names a driven clock (see opts.intervals).
+	after := time.After
+	if opts.intervals != nil {
+		after = opts.intervals.After
+	}
+	keeper, err := newHostKeeperOn(ctx, st, hub, time.Now, after, logger, getenv, opts.startAwait)
 	if err != nil {
 		return err
 	}
@@ -199,6 +223,37 @@ func loadHostsFile(getenv func(string) string) (hosts.File, error) {
 		file = loaded
 	}
 	return file, nil
+}
+
+// loadClassesOf returns the classes that the classes file beside the hosts file getenv locates names, checked against
+// file, the hosts file, and the reason that file did not load, empty when it loaded or when it is missing. A file that
+// does not load names no class, and orreryd serves on without one. When no path can be located there is no classes
+// file, so it names no class and gives no reason.
+func loadClassesOf(getenv func(string) string, file hosts.File) ([]hosts.Class, string) {
+	if _, pathErr := hosts.ClassesPath(getenv); pathErr != nil {
+		return nil, ""
+	}
+	classes, err := hosts.LoadClasses(getenv, file)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return classes, ""
+}
+
+// setClasses gives the grants broker the classes that loadClassesOf reads against the hosts file that getenv locates,
+// and the reason they did not load, so the broker's status shows both. A hosts file that does not load gives the broker
+// no class and that reason. It sets nothing when the host has no broker, which is when there is no store.
+func (h *sessionHost) setClasses(getenv func(string) string) {
+	if h.broker == nil {
+		return
+	}
+	file, err := loadHostsFile(getenv)
+	if err != nil {
+		h.broker.SetClasses(nil, err.Error())
+		return
+	}
+	classes, reason := loadClassesOf(getenv, file)
+	h.broker.SetClasses(classes, reason)
 }
 
 // remoteHosts returns one fleethost.Host for each name of own and of each host of the hosts file that getenv locates,

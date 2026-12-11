@@ -210,7 +210,8 @@ func (fx designHostFixture) wantStepOn(t *testing.T, step, host string) {
 }
 
 // TestDesignHostResearchStartsOnDesignHost checks that a design that names no host stores the default b, and that its
-// research step starts on b, at the HEAD commit of the controller's repository, which b's checkout holds.
+// research step starts on b. Its working conversation works in a directory that is no git checkout, so the step reads
+// HEAD of b's checkout of the repository.
 func TestDesignHostResearchStartsOnDesignHost(t *testing.T) {
 	t.Parallel()
 	fx := newDesignHostFixture(t, "b")
@@ -222,8 +223,114 @@ func TestDesignHostResearchStartsOnDesignHost(t *testing.T) {
 		t.Fatalf("Research: %v", err)
 	}
 	fx.wantStepOn(t, reply.Msg.GetStep().GetStep(), "b")
-	if got, want := fx.starter.starts[0].Revision, fx.controllerHead(t); got != want {
-		t.Errorf("revision of the step = %q, want the controller's HEAD %q", got, want)
+	checkout := filepath.Join(fx.fleet.Roots["b"], "repo")
+	if got, want := fx.starter.starts[0].Revision, gitOn(t, checkout, "rev-parse", "HEAD"); got != want {
+		t.Errorf("revision of the step = %q, want HEAD %q of b's checkout", got, want)
+	}
+	if got := reply.Msg.GetStep().GetRevision(); got != fx.starter.starts[0].Revision {
+		t.Errorf("revision of the stored step = %q, want the commit the step reads, %q", got,
+			fx.starter.starts[0].Revision)
+	}
+}
+
+// conversationWorktree adds a worktree of the controller's repository on the branch design-work, makes one commit there,
+// stores conversation-one, the working conversation of designHostID, as working in it on the controller, and returns
+// the worktree's top and the commit.
+func (fx designHostFixture) conversationWorktree(t *testing.T) (string, string) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "design-work")
+	gitOn(t, fx.repo, "worktree", "add", "-q", "-b", "design-work", dir)
+	commit := commitOn(t, dir, "design work")
+	work := gitOn(t, dir, "rev-parse", "--show-toplevel")
+	addEngineSession(t, fx.store, "conversation-one", work, fx.fleet.Controller)
+	return work, commit
+}
+
+// TestDesignHostResearchReadsTheConversationsCommitOnTheDesignHost checks that a design on host b whose working
+// conversation works in a checkout on the controller reads that checkout's commit, in b's checkout, which holds it once
+// the commit is on origin.
+func TestDesignHostResearchReadsTheConversationsCommitOnTheDesignHost(t *testing.T) {
+	t.Parallel()
+	fx := newDesignHostFixture(t, "b")
+	fx.createDesign(t, "b")
+	work, commit := fx.conversationWorktree(t)
+	gitOn(t, work, "push", "-q", "origin", "design-work")
+
+	reply, err := fx.service.Research(t.Context(), connect.NewRequest(&v1.ResearchRequest{
+		Design: designHostID, Repository: fx.repo, Question: "Does Foo call Bar?",
+	}))
+	if err != nil {
+		t.Fatalf("Research: %v", err)
+	}
+	fx.wantStepOn(t, reply.Msg.GetStep().GetStep(), "b")
+	if got := fx.starter.starts[0].Revision; got != commit {
+		t.Errorf("revision of the step = %q, want %q, HEAD of the conversation's checkout", got, commit)
+	}
+	if prompt := fx.starter.starts[0].Prompt; !strings.Contains(prompt, "HEAD of "+work+" on host controller") {
+		t.Errorf("prompt does not say the commit is HEAD of %s on the controller:\n%s", work, prompt)
+	}
+}
+
+// TestDesignHostResearchRefusesTheConversationsCommitTheHostLacks checks that a design on host b whose working
+// conversation's commit is not on origin is refused as a failed precondition that names the commit and what is possible
+// instead, and carries git's error, with no step started or stored.
+func TestDesignHostResearchRefusesTheConversationsCommitTheHostLacks(t *testing.T) {
+	t.Parallel()
+	fx := newDesignHostFixture(t, "b")
+	fx.createDesign(t, "b")
+	_, commit := fx.conversationWorktree(t)
+
+	_, err := fx.service.Research(t.Context(), connect.NewRequest(&v1.ResearchRequest{
+		Design: designHostID, Repository: fx.repo, Question: "Does Foo call Bar?",
+	}))
+	if code := connect.CodeOf(err); code != connect.CodeFailedPrecondition {
+		t.Fatalf("Research code = %v, want %v; error %v", code, connect.CodeFailedPrecondition, err)
+	}
+	for _, want := range []string{"revision: empty reads commit " + commit, "push the commit to origin"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not say %q", err, want)
+		}
+	}
+	var gitErr *hostexec.GitError
+	if !errors.As(err, &gitErr) {
+		t.Errorf("error %q carries no git error", err)
+	}
+	if len(fx.starter.starts) != 0 {
+		t.Errorf("the refused start made %d starts, want none", len(fx.starter.starts))
+	}
+	rows, err := fx.store.DesignSteps(t.Context(), designHostID)
+	if err != nil {
+		t.Fatalf("DesignSteps: %v", err)
+	}
+	if len(rows) != 0 {
+		t.Errorf("the refused start stored %d design step rows, want none", len(rows))
+	}
+}
+
+// TestDesignHostResearchReadsTheConversationsCheckoutOnItsHost checks that a design on host b whose working conversation
+// works in a checkout on b reads that checkout's commit, with the step's worktree cut from that checkout.
+func TestDesignHostResearchReadsTheConversationsCheckoutOnItsHost(t *testing.T) {
+	t.Parallel()
+	fx := newDesignHostFixture(t, "b")
+	fx.createDesign(t, "b")
+	gitOn(t, fx.fleet.Roots["b"], "clone", "-q", fx.fleet.Origin, "work")
+	work := gitOn(t, filepath.Join(fx.fleet.Roots["b"], "work"), "rev-parse", "--show-toplevel")
+	commit := commitOn(t, work, "work on b")
+	addEngineSession(t, fx.store, "conversation-one", work, "b")
+
+	reply, err := fx.service.Research(t.Context(), connect.NewRequest(&v1.ResearchRequest{
+		Design: designHostID, Repository: fx.repo, Question: "Does Foo call Bar?",
+	}))
+	if err != nil {
+		t.Fatalf("Research: %v", err)
+	}
+	start := fx.starter.starts[0]
+	if start.Host != "b" || start.Workspace != work || start.Revision != commit {
+		t.Errorf("start on %q in %q at %q, want on b in %q at %q", start.Host, start.Workspace, start.Revision, work,
+			commit)
+	}
+	if got := reply.Msg.GetStep().GetRevision(); got != commit {
+		t.Errorf("revision of the stored step = %q, want %q", got, commit)
 	}
 }
 
@@ -332,7 +439,9 @@ func TestDesignHostSteelmanRunsInARepositoryThatHasACheckout(t *testing.T) {
 	fx.proposeRepoContract(t, "contract-lone-repo", lone)
 	fx.proposeRepoContract(t, "contract-host", fx.repo)
 
-	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{Design: designHostID}))
+	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{
+		Design: designHostID, Contract: "contract-lone-repo",
+	}))
 	if err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
@@ -376,7 +485,9 @@ func TestDesignHostSteelmanNamesARepositoryWithNoCheckout(t *testing.T) {
 		t.Fatalf("ProposeContractInDesign: %v", err)
 	}
 
-	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{Design: designHostID}))
+	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{
+		Design: designHostID, Contract: "contract-host",
+	}))
 	if err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}

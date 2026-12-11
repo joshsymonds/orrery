@@ -86,6 +86,15 @@ type ProcessRun struct {
 	// are not kept with the run; RecordProcessRun keeps them in the fleet's machines instead. Zero when not reported.
 	MachineCPUs     int
 	MachineMemBytes int64
+	// Runner is the runner the run went through, empty for the requesting host. GPU is the GPUs the run kept busy and
+	// PeakVRAMBytes its peak video memory, nil when not measured. MachineGPUs and MachineVRAMBytes are the GPUs and video
+	// memory of its machine as the run reported them; RecordProcessRun keeps them in the fleet host the run ran on, and
+	// they are not kept with the run.
+	Runner           string
+	GPU              *float64
+	PeakVRAMBytes    *int64
+	MachineGPUs      int
+	MachineVRAMBytes int64
 	// MachineLoadStart and MachineLoadEnd are the machine's one-minute load, as a percent of its CPUs, at the start and
 	// at the end of the run, as the run reported it.
 	MachineLoadStart *float64
@@ -134,8 +143,9 @@ func CommandKey(command []string, workspace string) string {
 // RecordProcessRun records a finite process run and returns its id. It sets the run's CommandKey from Argv and Workspace,
 // or from Command when Argv is empty, and ignores any CommandKey the caller set. The run's kind, host and times are kept
 // as given. In the same write it records the size of the run's machine in the fleet's machines when the run reported
-// both its CPUs and its memory (see recordFleetMachine). Once the write commits, the hook OnProcessRunRecorded sets is
-// called with the run as recorded.
+// both its CPUs and its memory (see recordFleetMachine), and the size of its fleet host when the run names one and
+// reported the same (see recordFleetHostSize). Once the write commits, the hook OnProcessRunRecorded sets is called with
+// the run as recorded.
 func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, error) {
 	argv, err := encodeList(run.Argv)
 	if err != nil {
@@ -161,11 +171,15 @@ func (s *Store) RecordProcessRun(ctx context.Context, run ProcessRun) (int64, er
 			MachineLoadStart: floatColumn(run.MachineLoadStart), MachineLoadEnd: floatColumn(run.MachineLoadEnd),
 			Output:   run.Output,
 			QueuedAt: unixMilli(run.QueuedAt), GrantedAt: unixMilli(run.GrantedAt), WorkUsec: workColumn(run.WorkUsec),
+			Runner: run.Runner, Gpu: floatColumn(run.GPU), PeakVramBytes: vramColumn(run.PeakVRAMBytes),
 		})
 		if insertErr != nil {
 			return fmt.Errorf("insert %s process run in %s: %w", run.Kind, run.Repository, insertErr)
 		}
-		return recordFleetMachine(ctx, queries, run)
+		if machineErr := recordFleetMachine(ctx, queries, run); machineErr != nil {
+			return machineErr
+		}
+		return recordFleetHostSize(ctx, queries, run)
 	})
 	if err != nil {
 		return 0, err
@@ -384,6 +398,7 @@ func processRunOf(row sqlcgen.ProcessRun) (ProcessRun, error) {
 		HostLoadStart: floatOfColumn(row.HostLoadStart), HostLoadEnd: floatOfColumn(row.HostLoadEnd),
 		Machine: row.Machine, MachineInstance: row.MachineInstance,
 		MachineLoadStart: floatOfColumn(row.MachineLoadStart), MachineLoadEnd: floatOfColumn(row.MachineLoadEnd),
+		Runner: row.Runner, GPU: floatOfColumn(row.Gpu), PeakVRAMBytes: vramOfColumn(row.PeakVramBytes),
 		Output: row.Output,
 	}, nil
 }
@@ -452,6 +467,23 @@ func floatColumn(v *float64) sql.NullFloat64 {
 		return sql.NullFloat64{}
 	}
 	return sql.NullFloat64{Float64: *v, Valid: true}
+}
+
+// vramColumn returns the column holding v, or NULL when v is nil.
+func vramColumn(v *int64) sql.NullInt64 {
+	if v == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *v, Valid: true}
+}
+
+// vramOfColumn returns the int64 a column holds, or nil when it is NULL.
+func vramOfColumn(column sql.NullInt64) *int64 {
+	if !column.Valid {
+		return nil
+	}
+	v := column.Int64
+	return &v
 }
 
 // floatOfColumn returns the float a column holds, or nil when it is NULL.

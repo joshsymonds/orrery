@@ -11,16 +11,14 @@ import (
 )
 
 // ResolveGate returns the gate named name for epic the way the plan check resolves it: from the epic's gates, else from
-// the repository's project file, which is read on host. A name neither defines is an error that names the gate and
-// wraps gates.ErrUnknown.
-func ResolveGate(
-	ctx context.Context, host hostexec.Host, epic store.EpicRow, name string, getenv func(string) string,
-) (gates.Gate, error) {
+// the project file the epic's base commit holds, read from git on host. A name neither defines is an error that names
+// the gate and wraps gates.ErrUnknown.
+func ResolveGate(ctx context.Context, host hostexec.Host, epic store.EpicRow, name string) (gates.Gate, error) {
 	defined, err := planner.DefineEpicGates(epic.Gates)
 	if err != nil {
 		return gates.Gate{}, fmt.Errorf("resolve gate %s: %w", name, err)
 	}
-	resolved, err := gates.ResolveDefined(ctx, host, name, defined, epic.Repository, getenv)
+	resolved, err := gates.ResolveAtBase(ctx, host, name, defined, epic.Repository, epic.Base)
 	if err != nil {
 		return gates.Gate{}, fmt.Errorf("resolve gate %s: %w", name, err)
 	}

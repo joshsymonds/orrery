@@ -747,7 +747,19 @@ type EpicGate struct {
 	// only, since an agent gate is never a Done gate.
 	Always bool `protobuf:"varint,8,opt,name=always,proto3" json:"always,omitempty"`
 	// What the gate covers, for the judge that picks a candidate's verification to read; empty for none.
-	Note          string `protobuf:"bytes,9,opt,name=note,proto3" json:"note,omitempty"`
+	Note string `protobuf:"bytes,9,opt,name=note,proto3" json:"note,omitempty"`
+	// The CPUs the gate needs free on its machine before it starts, a number above zero; zero for none. A command gate
+	// only.
+	Cores float64 `protobuf:"fixed64,10,opt,name=cores,proto3" json:"cores,omitempty"`
+	// The memory the gate needs free on its machine before it starts, a whole number and a binary K, M, G or T suffix such
+	// as 3G; empty for none. A command gate only.
+	Memory string `protobuf:"bytes,11,opt,name=memory,proto3" json:"memory,omitempty"`
+	// The GPUs the gate needs free on its machine before it starts, a number above zero; zero for none. A command gate
+	// only.
+	Gpu float64 `protobuf:"fixed64,12,opt,name=gpu,proto3" json:"gpu,omitempty"`
+	// The video memory the gate needs free on its machine before it starts, a byte size as memory is; empty for none. A
+	// command gate only.
+	Vram          string `protobuf:"bytes,13,opt,name=vram,proto3" json:"vram,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -841,6 +853,34 @@ func (x *EpicGate) GetAlways() bool {
 func (x *EpicGate) GetNote() string {
 	if x != nil {
 		return x.Note
+	}
+	return ""
+}
+
+func (x *EpicGate) GetCores() float64 {
+	if x != nil {
+		return x.Cores
+	}
+	return 0
+}
+
+func (x *EpicGate) GetMemory() string {
+	if x != nil {
+		return x.Memory
+	}
+	return ""
+}
+
+func (x *EpicGate) GetGpu() float64 {
+	if x != nil {
+		return x.Gpu
+	}
+	return 0
+}
+
+func (x *EpicGate) GetVram() string {
+	if x != nil {
+		return x.Vram
 	}
 	return ""
 }
@@ -8131,7 +8171,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\fdisagreement\x18\t \x01(\tR\fdisagreement\"8\n" +
 	"\fEpicGateNeed\x12\x12\n" +
 	"\x04pool\x18\x01 \x01(\tR\x04pool\x12\x14\n" +
-	"\x05count\x18\x02 \x01(\x03R\x05count\"\xef\x01\n" +
+	"\x05count\x18\x02 \x01(\x03R\x05count\"\xc3\x02\n" +
 	"\bEpicGate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\x12\x14\n" +
@@ -8141,7 +8181,12 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x04must\x18\x06 \x03(\tR\x04must\x12\x19\n" +
 	"\bmust_not\x18\a \x03(\tR\amustNot\x12\x16\n" +
 	"\x06always\x18\b \x01(\bR\x06always\x12\x12\n" +
-	"\x04note\x18\t \x01(\tR\x04note\"\xb9\x02\n" +
+	"\x04note\x18\t \x01(\tR\x04note\x12\x14\n" +
+	"\x05cores\x18\n" +
+	" \x01(\x01R\x05cores\x12\x16\n" +
+	"\x06memory\x18\v \x01(\tR\x06memory\x12\x10\n" +
+	"\x03gpu\x18\f \x01(\x01R\x03gpu\x12\x12\n" +
+	"\x04vram\x18\r \x01(\tR\x04vram\"\xb9\x02\n" +
 	"\fEvidenceItem\x12\x18\n" +
 	"\acapture\x18\x01 \x03(\tR\acapture\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x03R\x05limit\x12\x1c\n" +

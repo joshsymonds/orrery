@@ -385,12 +385,19 @@ message ReopenContractResponse {
 message GetContractRequest {
   // The id of the contract to read.
   string id = 1;
+
+  // When true, the response also carries text, and the id may name a draft.
+  bool newest = 2;
 }
 
 // GetContractResponse carries the stored contract with its versions and state changes.
 message GetContractResponse {
   // The stored contract, with its versions and state changes.
   StoredContract contract = 1;
+
+  // With newest, the contract at its newest version with its open decisions, or the draft with its open decisions,
+  // rendered as a steelman packet renders a contract (contracttext.Render). Empty otherwise.
+  string text = 2;
 }
 
 // ListContractsRequest asks for every stored contract. It has no fields.

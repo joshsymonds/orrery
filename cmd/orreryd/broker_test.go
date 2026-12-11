@@ -19,6 +19,7 @@ import (
 // broker startBroker starts holds a grant for this test's own process. Its context ends, as a signal ends it, and the
 // held call must return ErrClosed: a call whose own context ends first ends its grant, which deletes the stored row.
 func TestShutdownKeepsLiveClientsGrant(t *testing.T) {
+	t.Parallel()
 	const host = "box"
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	storetest.Seed(t, path)

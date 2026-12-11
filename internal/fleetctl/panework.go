@@ -13,6 +13,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -101,7 +102,13 @@ func newWatchWaiter(host string) *waiter {
 // open Take, and whether or not it is behind. It waits for the host however long that takes: a Take that ends or is
 // replaced leaves it unsettled for the next Take to send, and no timer ends the wait. Only the asker's ctx ending withdraws
 // it. Then the item is cancelled as host work is, and Call answers with the ctx's error.
+//
+// Under the start context (see internal/startctx) Call answers at once with a *StartAwaitError that names host and the Work's kind,
+// and it queues nothing. It calls Config.StartAwait once for the refusal.
 func (k *Keeper) Call(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	if startctx.Starting(ctx) {
+		return nil, k.refuseStart(host, workKindName(work))
+	}
 	kind, body, err := encodeWork(work)
 	if err != nil {
 		return nil, fmt.Errorf("call on %s: %w", host, err)
@@ -180,6 +187,7 @@ func (k *Keeper) SendMessage(
 		return 0, false, fmt.Errorf("send message %s to %s: %w", message, host, err)
 	}
 	if queued {
+		k.callQueued(host, id)
 		k.signalTakeLocked(host)
 	}
 	return id, k.takes[host] != nil, nil
@@ -362,6 +370,7 @@ func (k *Keeper) queuePane(
 	if err != nil {
 		return 0, false, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
+	k.callQueued(host, id)
 	k.waiters[id] = waiting
 	k.signalTakeLocked(host)
 	return id, k.takes[host] != nil, nil

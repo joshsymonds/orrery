@@ -72,13 +72,18 @@ func deskHelloHost(t *testing.T, socket string) string {
 	if got := desk.Msg().GetLineKind(); got != fleetv1.DeskLineKind_DESK_LINE_KIND_HELLO {
 		t.Fatalf("first desk line kind = %v, want hello", got)
 	}
-	return desk.Msg().GetHost()
+	host := desk.Msg().GetHost()
+	if err := desk.Close(); err != nil {
+		t.Errorf("close desk stream: %v", err)
+	}
+	return host
 }
 
 // TestControllerOneNameEverywhere runs orreryd with a hosts file whose top-level name differs from the machine's host
 // name, and checks that each place orreryd names the controller's host names the one name: controllerHost, the
 // Placement, the desk stream's hello, the step row and the engine row the start names, and the grants broker's host.
 func TestControllerOneNameEverywhere(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "name = \""+hostMigrationFileName+"\"\n")
 	name, err := controllerHost(options{host: hostMigrationName}, getenv)
 	if err != nil {
@@ -113,11 +118,12 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	stop := startHostMigrationServe(t, getenv, opts)
-	startSocketNode(t, socket, name, opts, getenv)
+	stopNode := startSocketNode(t, socket, name, opts, getenv)
 	if got := deskHelloHost(t, socket); got != name {
 		t.Errorf("desk hello host = %q, want %q", got, name)
 	}
 	id := startHostMigrationSession(t, socket)
+	stopNode()
 	if err := stop(); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
@@ -166,11 +172,14 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 // TestControllerOneNameDefault shows that with no name in the hosts file, or no hosts file, the controller's one name is
 // the machine's host name, and the Placement places the controller by it.
 func TestControllerOneNameDefault(t *testing.T) {
+	t.Parallel()
 	t.Run("no hosts file", func(t *testing.T) {
+		t.Parallel()
 		getenv, _ := hostMigrationEnv(t, "")
 		assertOneNameIsHost(t, options{host: hostMigrationName}, getenv)
 	})
 	t.Run("a hosts file with no name", func(t *testing.T) {
+		t.Parallel()
 		getenv, _ := hostMigrationEnv(t,
 			"default = \""+fleetSecretAgentName+"\"\n"+fleetSecretHostsFile("synthetic-agent.example:7443"))
 		opts := options{host: hostMigrationName, fleetSecret: fleetSecretFileWith(t, fleetSecretText)}
@@ -202,6 +211,7 @@ func assertOneNameIsHost(t *testing.T, opts options, getenv func(string) string)
 // stored before the controller had one name: a row that names the machine's host name is renamed to the one name at
 // start and read as the controller's, a row that reads no host is named the one name, and a row of another host stays.
 func TestControllerOneNameOldRows(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "name = \""+hostMigrationFileName+"\"\n")
 	path, err := store.Path(getenv)
 	if err != nil {

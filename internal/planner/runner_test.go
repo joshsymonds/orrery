@@ -143,7 +143,7 @@ func newFakeSteps() *fakeSteps {
 // watchStore makes each epic write that moves an epic's revision in s notify changeNotice, so a waiter on it checks
 // again once the store has changed.
 func (f *fakeSteps) watchStore(s *store.Store) {
-	s.OnEpicsChanged(func([]string) { f.changeNotice.notify() })
+	s.ListenEpicsChanged(func([]string) { f.changeNotice.notify() })
 }
 
 func (f *fakeSteps) Start(_ context.Context, start enginehost.StepStart) (string, error) {

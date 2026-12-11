@@ -19,3 +19,17 @@ DELETE FROM fleet_waits WHERE request = ?;
 
 -- name: ListFleetWaits :many
 SELECT * FROM fleet_waits ORDER BY arrival, request;
+
+-- name: UpsertFleetHost :exec
+INSERT INTO fleet_hosts (name, class, state, cpus, mem_bytes, gpus, vram_bytes, listed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (name) DO UPDATE SET class = excluded.class, state = excluded.state, cpus = excluded.cpus,
+    mem_bytes = excluded.mem_bytes, gpus = excluded.gpus, vram_bytes = excluded.vram_bytes, listed = excluded.listed;
+
+-- name: SetFleetHostState :execrows
+UPDATE fleet_hosts SET state = ?, listed = ? WHERE name = ?;
+
+-- name: SizeFleetHost :execrows
+UPDATE fleet_hosts SET cpus = ?, mem_bytes = ?, gpus = ?, vram_bytes = ? WHERE name = ?;
+
+-- name: ListFleetHosts :many
+SELECT * FROM fleet_hosts ORDER BY name;

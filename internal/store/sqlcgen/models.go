@@ -620,12 +620,6 @@ type DueResume struct {
 	Chain   int64
 }
 
-type EnginePromptFailed struct {
-	SessionID string
-	PromptID  string
-	Reason    string
-}
-
 type EngineRateLimit struct {
 	SessionID string
 	Status    string
@@ -801,6 +795,10 @@ type EpicGate struct {
 	MustNot      string
 	Always       int64
 	Note         string
+	Cores        float64
+	Memory       string
+	Gpu          float64
+	Vram         string
 }
 
 type EpicGateList struct {
@@ -1532,6 +1530,17 @@ type FieldReorganizeMove struct {
 	CellRow    int64
 }
 
+type FleetHost struct {
+	Name      string
+	Class     string
+	State     string
+	Cpus      sql.NullInt64
+	MemBytes  sql.NullInt64
+	Gpus      sql.NullInt64
+	VramBytes sql.NullInt64
+	Listed    sql.NullInt64
+}
+
 type FleetMachine struct {
 	Machine  string
 	Cpus     int64
@@ -1566,6 +1575,9 @@ type Grant struct {
 	Command     string
 	Holder      string
 	Host        string
+	ClientHost  sql.NullString
+	Kind        sql.NullString
+	Expectation sql.NullString
 }
 
 type GrantMember struct {
@@ -1778,6 +1790,9 @@ type ProcessRun struct {
 	QueuedAt         sql.NullInt64
 	GrantedAt        sql.NullInt64
 	WorkUsec         sql.NullInt64
+	Runner           string
+	Gpu              sql.NullFloat64
+	PeakVramBytes    sql.NullInt64
 }
 
 type ProcessRunTest struct {
@@ -1923,6 +1938,7 @@ type Session struct {
 	Place               string
 	Description         string
 	TitleByOwner        bool
+	Carried             string
 }
 
 type Step struct {
@@ -1985,6 +2001,9 @@ type Step struct {
 	Fault           string
 	TriageGate      int64
 	LoopEscalated   string
+	Role            string
+	PromptBytes     int64
+	PromptSections  string
 }
 
 type StepCallerWake struct {

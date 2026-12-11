@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,6 +72,9 @@ type gateRun struct {
 	// ticks on, time.After when nil (see LiveRuns.register). Production's nil Live registers nothing.
 	Live  *LiveRuns
 	After func(d time.Duration) <-chan time.Time
+	// Lost, when set, judges a gate that ends with store.EnvironmentExit on a machine it was sent to: a gone machine's gate is
+	// queued again as a first run, and is not judged (see gateCourse.requeueLost). A nil Lost judges every end as it is.
+	Lost *MachineLoss
 	// launched is a test seam: when set, it runs once Launch has attached the gate's holder, just before the gate is
 	// watched, so a test acts on the watched gate. Production leaves it nil.
 	launched func()
@@ -84,7 +88,8 @@ type gateRun struct {
 // output, the members of the grant the attempt that produced it held, and the gate's holder directory. The holder
 // directory keeps the gate's exit record until its caller clears it. A cap's kills are also the last line of Stderr, as
 // the holder records them. A gate whose holder an older orrery ran has no key lines. Cost is nil unless the gate ended on
-// its own and its exit record measured it, so a gate that did not end on its own reads as not measured. started is when
+// its own and its exit record measured it, so a gate that did not end on its own reads as not measured. gpu is the GPU
+// use the holder sampled, nil when it sampled none, and it is set with Cost. started is when
 // the gate started running under its grant, and zero when that is not known, which reads as unmeasured run time. Run is
 // the id of the process run the gate's end entered, and zero when none was: the gate did not end on its own, or its write
 // failed. hostLoadStart is the engine host's load read just before the gate launched, nil when it was not read. report
@@ -92,11 +97,13 @@ type gateRun struct {
 // ruling ended the gate, as "killed by a ruling: <the ruling's reason>", and is empty for any other end. queued and granted
 // are when the grant the gate ran under was queued and when it was granted, as the grant gives them, zero when not known. A
 // re-adopted gate has no queued time, and its granted time is the start its grant was stored with (see readoptStarted).
+// placed is the place the gate's grant held, which the gate ran on (see placedGateRun), and zero when the grant had none.
 type gateResult struct {
 	Exit          int
 	TimedOut      bool
 	MemoryKills   int
 	Cost          *store.GateCost
+	gpu           *gateGPU
 	Stdout        string
 	Stderr        string
 	KeyLines      []string
@@ -109,6 +116,7 @@ type gateResult struct {
 	granted       time.Time
 	hostLoadStart *float64
 	report        testreport.Declaration
+	placed        grants.Candidate
 }
 
 // gateMoved is the place a gate's Move readies on another host: Name is that host's name, Host its hostexec.Host, Dir the
@@ -169,9 +177,10 @@ func gateRunUsec(started, ended time.Time) int64 {
 // otherwise req's kind; req's project, its epic when run.Run names none, its host and its argv; the gate's directory as
 // its workspace; the start under its grant and the end, which the ledger's clock gives, with the run time between them;
 // the exit; the queued and granted times of the grant; whether the gate was killed at its limit or its scope's memory cap
-// killed any of its processes; the cost, nil when the record measured none; and the engine host's load at the start and
-// at the end. The machine is the one the run reported in its run-info file, and the engine host when it reported none,
-// and the run-info file may also replace the cost and set the work the run did (see reportedMachine). A failed write is
+// killed any of its processes; the cost, nil when the record measured none; the GPU fields, which come from the GPU use
+// the record measured (see gpuOfRun); and the engine host's load at the start and at the end. The machine is the one
+// the run reported in its run-info file, and the engine host when it reported none, and the run-info file may also
+// replace the cost and the GPU use and set the work the run did (see reportedMachine). A failed write is
 // logged and changes nothing about the gate's outcome. It returns the id of the run entered, or zero when none was.
 func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request, result gateResult) int64 {
 	if l.ledger == nil {
@@ -201,10 +210,17 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 	killed := result.TimedOut || result.MemoryKills > 0
 	entry.Killed = &killed
 	entry.Cost = result.Cost
+	entry.GPU, entry.PeakVRAMBytes = gpuOfRun(result.gpu, entry.RunUsec)
 	entry.HostLoadStart = result.hostLoadStart
 	entry.HostLoadEnd = l.hostLoad(ctx, req.Host)
 	entry.Machine = req.Host
 	l.reportedMachine(ctx, run.Host, result.Holder, req.Host, &entry)
+	if result.placed.Machine != "" {
+		// A run the grant placed counts on the machine it was placed on, whatever the run reported of its own.
+		entry.Runner = result.placed.Runner
+		entry.Machine = result.placed.Machine
+		entry.MachineInstance = result.placed.Instance
+	}
 	id, err := l.ledger.RecordProcessRun(ctx, entry)
 	if err != nil {
 		l.log().WarnContext(ctx, "gate run not recorded", "project", req.Project, "kind", entry.Kind, "err", err)
@@ -221,9 +237,11 @@ func (l gateLedger) record(ctx context.Context, run gateRun, req grants.Request,
 // holder directory is cleared, and it leaves entry as it is too.
 //
 // The file's cost and work are the run's own, and they replace the holder scope's cost: a file that gives both cpu_usec
-// and peak_bytes records that cost, and its run_usec as the work the run did (WorkUsec). A file that names a machine
-// other than engineHost, the host the run was requested on, and gives no cost records no cost, since the holder scope's
-// cost was measured on the engine host, not on that machine. The machine's name is the part before its first slash.
+// and peak_bytes records that cost, and its run_usec as the work the run did (WorkUsec). Its GPU use replaces the
+// holder's in the same way, when it gives both gpu_usec and peak_vram_bytes, and records none otherwise. A file that
+// names a machine other than engineHost, the host the run was requested on, and gives no cost records no cost or GPU
+// use, since the holder scope's were measured on the engine host, not on that machine. The machine's name is the part
+// before its first slash, and the file's GPUs and video memory are the machine's.
 func (l gateLedger) reportedMachine(
 	ctx context.Context,
 	host hostexec.Host,
@@ -254,14 +272,49 @@ func (l gateLedger) reportedMachine(
 		entry.MachineLoadEnd = info.LoadEnd
 		entry.MachineCPUs = int(info.CPUs)
 		entry.MachineMemBytes = info.MemBytes
+		entry.MachineGPUs = int(info.GPUs)
+		entry.MachineVRAMBytes = info.VRAMBytes
 	}
 	switch {
 	case info.HasCost:
 		entry.Cost = &store.GateCost{CPUUsec: info.CPUUsec, PeakBytes: info.PeakBytes}
 		entry.WorkUsec = info.RunUsec
+		entry.GPU, entry.PeakVRAMBytes = gpuOfRun(infoGPU(info), entry.RunUsec)
 	case info.Machine != "" && machineHost(info.Machine) != engineHost:
 		entry.Cost = nil
+		entry.GPU, entry.PeakVRAMBytes = nil, nil
 	}
+}
+
+// gateGPU is the GPU use a gate's run measured: the GPU time its scope's processes used, in microseconds, and the most
+// video memory they held at once, in bytes.
+type gateGPU struct {
+	usec     int64
+	peakVRAM int64
+}
+
+// infoGPU returns the GPU use the run info reports, or nil when it reports none.
+func infoGPU(info runinfo.Info) *gateGPU {
+	if !info.HasGPU {
+		return nil
+	}
+	return &gateGPU{usec: info.GPUUsec, peakVRAM: info.PeakVRAMBytes}
+}
+
+// gpuOfRun returns the GPU fields of a process run whose wall time is runUsec and whose GPU use is use: GPU, the GPUs
+// the run kept busy, which is its GPU time over its wall time, and PeakVRAMBytes, its video memory peak. Both are nil
+// when the GPU was not measured, and GPU is nil too when the wall time is not known, as a run's wall time is not when
+// its start is not.
+func gpuOfRun(use *gateGPU, runUsec int64) (*float64, *int64) {
+	if use == nil {
+		return nil, nil
+	}
+	peak := use.peakVRAM
+	if runUsec <= 0 {
+		return nil, &peak
+	}
+	busy := float64(use.usec) / float64(runUsec)
+	return &busy, &peak
 }
 
 // machineHost returns the host part of a machine's name: the name before its first slash, as a box's machine is
@@ -387,6 +440,15 @@ func runGrantedGateAttempts(ctx context.Context, pools PoolCommands, course *gat
 	}
 	for {
 		result, stop, err := gateAttempt(ctx, pools, course.req, course.run)
+		if err == nil && stop == nil {
+			requeued, requeueErr := course.requeueLost(ctx, result)
+			if requeueErr != nil {
+				return gateResult{}, requeueErr
+			}
+			if requeued {
+				continue
+			}
+		}
 		if err != nil || stop == nil {
 			return result, err
 		}
@@ -422,10 +484,32 @@ func (c *gateCourse) removeMoved(ctx context.Context) {
 	}
 }
 
-// rule carries out the ruling a stopped attempt was stopped with. A ruling that ends the gate makes the gate's result, and
-// ended is true. A ruling that names a host moves the gate there, and a gate that cannot move ends as not run. Any other
-// stop, an owner hold's included, reruns the gate on the grant the stop reclaims, so ended is false.
+// requeueLost queues again the run whose end result is an environment exit on a machine that is gone (see MachineLoss). The
+// result is not judged: its holder's directory is cleared, and the course's next attempt is a first run, which the broker
+// places afresh. It reports whether the run was queued again, which happens only for such an end.
+func (c *gateCourse) requeueLost(ctx context.Context, result gateResult) (bool, error) {
+	if c.run.Lost == nil || !store.EnvironmentExited(result.Exit, result.TimedOut) {
+		return false, nil
+	}
+	if !c.run.Lost.endedGone(ctx, result.placed) {
+		return false, nil
+	}
+	if err := gateClear(ctx, c.run.Host, result.Holder); err != nil {
+		return true, err
+	}
+	c.req.GrantID = ""
+	return true, nil
+}
+
+// rule carries out the ruling a stopped attempt was stopped with. A stop that a gone machine made queues the run again as a
+// first run, with no ruling's end and no failure. A ruling that ends the gate makes the gate's result, and ended is true. A
+// ruling that names a host moves the gate there, and a gate that cannot move ends as not run. Any other stop, an owner hold's
+// included, reruns the gate on the grant the stop reclaims, so ended is false.
 func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool, error) {
+	if c.run.Lost != nil && c.run.Lost.takeQueued(stop.grant.ID) {
+		c.req.GrantID = ""
+		return gateResult{}, false, nil
+	}
 	ruling := stop.ruling
 	switch {
 	case ruling != nil && ruling.End:
@@ -467,9 +551,11 @@ func (c *gateCourse) move(ctx context.Context, host string) error {
 		return fmt.Errorf("enginehost: gate not run: move to host %s: %w", host, err)
 	}
 	// The host-dependent fields come from gateGrant on the named host. The identity the caller set after gateGrant (its
-	// epic, ref, task, repository and limit) is kept, and the workspace is the readied place on the host.
+	// epic, ref, task, repository, limit and starting requirement) is kept, and the workspace is the readied place on the
+	// host.
 	req.Epic, req.Ref = c.req.Epic, c.req.Ref
 	req.Task, req.Repository, req.Limit = c.req.Task, c.req.Repository, c.req.Limit
+	req.Starting = c.req.Starting
 	req.Workspace = moved.Dir
 	c.req = req
 	c.run.Host = moved.Host
@@ -498,6 +584,7 @@ func gateKilledResult(stop gateStop) gateResult {
 		granted:       stop.plan.granted,
 		hostLoadStart: stop.plan.hostLoadStart,
 		report:        stop.plan.report,
+		placed:        stop.grant.Placed,
 	}
 }
 
@@ -586,7 +673,9 @@ func startGateCall(ctx context.Context, pools PoolCommands, req grants.Request, 
 
 // await waits until the call's grant holds, and returns it. The attempt fails when the call ends first, or when ctx ends
 // while the request queues; the call is then ended. A scoped call the broker closes while the request queues fails the
-// attempt with errGateDetach, since nothing has launched.
+// attempt with errGateDetach, since nothing has launched. A call the broker refuses because no machine fits the request
+// fails the attempt with the refusal, which names what the request requires; that is no fault of the grant, so it is not
+// errGateUngranted, and the gate ends with it rather than rerunning.
 func (c *gateCall) await(ctx context.Context) (grants.Grant, error) {
 	select {
 	case held := <-c.granted:
@@ -595,6 +684,9 @@ func (c *gateCall) await(ctx context.Context) (grants.Grant, error) {
 		c.cancel()
 		if c.closedDetach() {
 			return grants.Grant{}, fmt.Errorf("enginehost: gate left queued by the broker's close: %w", errGateDetach)
+		}
+		if errors.Is(c.err, grants.ErrNoFit) {
+			return grants.Grant{}, fmt.Errorf("enginehost: gate refused its grant: %w", c.err)
 		}
 		return grants.Grant{}, errors.Join(errGateUngranted, c.err)
 	case <-ctx.Done():
@@ -649,6 +741,15 @@ func gateAttempt(
 	if err = gateGrantGone(ctx, call); err != nil {
 		return gateResult{}, nil, errors.Join(err, call.release())
 	}
+	// The gate runs on the place its grant holds, which is set on each grant, so a rerun is placed afresh with its grant.
+	run, err = placedGateRun(run, req.Routes, held.Placed)
+	if err != nil {
+		return gateResult{}, nil, errors.Join(err, call.release())
+	}
+	plan.program, err = gateProgram(run)
+	if err != nil {
+		return gateResult{}, nil, errors.Join(err, call.release())
+	}
 	if run.Started != nil {
 		if err = run.Started(ctx, held.ID, plan.dir); err != nil {
 			return gateResult{}, nil, errors.Join(fmt.Errorf("enginehost: start gate: %w", err), call.release())
@@ -658,6 +759,68 @@ func gateAttempt(
 	plan.report = prepareGateReport(ctx, run)
 	plan.hostLoadStart = run.Ledger.hostLoad(ctx, req.Host)
 	return gateHeld(ctx, call, held, plan, run)
+}
+
+// placedGateRun returns run as it runs on the place its grant held, placed. A place with a runner runs run's argv behind
+// the argv of that runner's route, which the request carries as routes, and its environment sets the route's machine
+// variable to the place's address when the route names one. A place with no runner is the requesting host, and a grant with
+// no place is not placed: run runs as it is. A place whose runner no route names is an error, since the grant and the
+// request disagree. The run's Argv is the gate's own argv in run, so the process run keeps it unprefixed.
+func placedGateRun(run gateRun, routes []grants.Route, placed grants.Candidate) (gateRun, error) {
+	if placed.Runner == "" {
+		return run, nil
+	}
+	i := slices.IndexFunc(routes, func(route grants.Route) bool { return route.Runner == placed.Runner })
+	if i < 0 {
+		return gateRun{}, fmt.Errorf(
+			"enginehost: gate placed on runner %s, which no route of its request names",
+			placed.Runner,
+		)
+	}
+	route := routes[i]
+	run.Argv = slices.Concat(route.Argv, run.Argv)
+	if route.MachineEnv != "" {
+		run.Environ = withEnv(run.Environ, route.MachineEnv, placed.Address)
+	}
+	return run, nil
+}
+
+// withEnv returns environ with name set to value: every entry for name is dropped, and name=value comes last, so the value
+// is the one a process reads.
+func withEnv(environ []string, name, value string) []string {
+	kept := make([]string, 0, len(environ)+1)
+	for _, entry := range environ {
+		if key, _, _ := strings.Cut(entry, "="); key != name {
+			kept = append(kept, entry)
+		}
+	}
+	return append(kept, name+"="+value)
+}
+
+// runnerRoute returns the route a runner that names machines gives a request: the argv it runs, the variable it reads its
+// machine from, and the classes it reaches.
+func runnerRoute(runner ProjectRunner) grants.Route {
+	return grants.Route{Runner: runner.Name, Argv: runner.Argv, MachineEnv: runner.MachineEnv, Classes: runner.Machines}
+}
+
+// baseRoutes returns the routes a gate of the epic row runs under, from the runners its project names at the epic's base,
+// read on host: one for each runner that names machines, in the order the project lists them. An epic with no base has no
+// project file at base, and a release step's argv runs where it runs today, so both have none.
+func baseRoutes(ctx context.Context, host hostexec.Host, row store.EpicRow, argv []string) ([]grants.Route, error) {
+	if row.Base == "" || releaseStepArgv(argv) {
+		return nil, nil
+	}
+	runners, err := ReadProjectRunners(ctx, host, row.Repository, row.Base)
+	if err != nil {
+		return nil, fmt.Errorf("runners of epic %s: %w", row.ID, err)
+	}
+	var routes []grants.Route
+	for _, runner := range runners {
+		if len(runner.Machines) > 0 {
+			routes = append(routes, runnerRoute(runner))
+		}
+	}
+	return routes, nil
 }
 
 // gateHeld launches the gate under its holder on plan's Host, in plan's directory, for the grant held, and waits for the
@@ -768,6 +931,15 @@ func readoptGrantedGate(
 ) (gateResult, error) {
 	course := &gateCourse{req: req, run: run}
 	result, err := readoptGrantedGateEnd(ctx, pools, course, grantID)
+	if err == nil {
+		requeued, requeueErr := course.requeueLost(ctx, result)
+		switch {
+		case requeueErr != nil:
+			err = requeueErr
+		case requeued:
+			result, err = runGrantedGateAttempts(ctx, pools, course)
+		}
+	}
 	return course.end(ctx, result, err)
 }
 
@@ -985,9 +1157,13 @@ func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateRe
 		granted:       plan.granted,
 		hostLoadStart: plan.hostLoadStart,
 		report:        plan.report,
+		placed:        held.Placed,
 	}
 	if gateEndedOnItsOwn(exit) && exit.Cost != nil {
 		result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
+		if use := exit.Cost.GPU; use != nil {
+			result.gpu = &gateGPU{usec: use.GPUUsec, peakVRAM: use.PeakVRAMBytes}
+		}
 	}
 	return result
 }

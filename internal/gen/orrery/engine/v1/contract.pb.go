@@ -1613,7 +1613,9 @@ func (x *ReopenContractResponse) GetContract() *StoredContract {
 type GetContractRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The id of the contract to read.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// When true, the response also carries text, and the id may name a draft.
+	Newest        bool `protobuf:"varint,2,opt,name=newest,proto3" json:"newest,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1655,11 +1657,21 @@ func (x *GetContractRequest) GetId() string {
 	return ""
 }
 
+func (x *GetContractRequest) GetNewest() bool {
+	if x != nil {
+		return x.Newest
+	}
+	return false
+}
+
 // GetContractResponse carries the stored contract with its versions and state changes.
 type GetContractResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The stored contract, with its versions and state changes.
-	Contract      *StoredContract `protobuf:"bytes,1,opt,name=contract,proto3" json:"contract,omitempty"`
+	Contract *StoredContract `protobuf:"bytes,1,opt,name=contract,proto3" json:"contract,omitempty"`
+	// With newest, the contract at its newest version with its open decisions, or the draft with its open decisions,
+	// rendered as a steelman packet renders a contract (contracttext.Render). Empty otherwise.
+	Text          string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1699,6 +1711,13 @@ func (x *GetContractResponse) GetContract() *StoredContract {
 		return x.Contract
 	}
 	return nil
+}
+
+func (x *GetContractResponse) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
 }
 
 // ListContractsRequest asks for every stored contract. It has no fields.
@@ -2253,11 +2272,13 @@ const file_orrery_engine_v1_contract_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05words\x18\x02 \x01(\tR\x05words\"V\n" +
 	"\x16ReopenContractResponse\x12<\n" +
-	"\bcontract\x18\x01 \x01(\v2 .orrery.engine.v1.StoredContractR\bcontract\"$\n" +
+	"\bcontract\x18\x01 \x01(\v2 .orrery.engine.v1.StoredContractR\bcontract\"<\n" +
 	"\x12GetContractRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"S\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06newest\x18\x02 \x01(\bR\x06newest\"g\n" +
 	"\x13GetContractResponse\x12<\n" +
-	"\bcontract\x18\x01 \x01(\v2 .orrery.engine.v1.StoredContractR\bcontract\"\x16\n" +
+	"\bcontract\x18\x01 \x01(\v2 .orrery.engine.v1.StoredContractR\bcontract\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\x16\n" +
 	"\x14ListContractsRequest\"W\n" +
 	"\x15ListContractsResponse\x12>\n" +
 	"\tcontracts\x18\x01 \x03(\v2 .orrery.engine.v1.StoredContractR\tcontracts\"\x97\x02\n" +

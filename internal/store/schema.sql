@@ -20,7 +20,7 @@ CREATE TABLE sessions (
     tool TEXT NOT NULL DEFAULT '',
     claude_session TEXT NOT NULL DEFAULT '',
     transcript TEXT NOT NULL DEFAULT ''
-, kind TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', consumed INTEGER, replay_from INTEGER NOT NULL DEFAULT 0, background BOOLEAN NOT NULL DEFAULT 0, turn_output TEXT NOT NULL DEFAULT '', prompts_from INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', headline TEXT NOT NULL DEFAULT '', headline_at INTEGER NOT NULL DEFAULT 0, awaited BOOLEAN NOT NULL DEFAULT 0, latest_reply TEXT NOT NULL DEFAULT '', newest_reply_at INTEGER NOT NULL DEFAULT 0, first_prompt_text TEXT NOT NULL DEFAULT '', latest_request_id TEXT NOT NULL DEFAULT '', held BOOLEAN NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL DEFAULT 0, conversation_summary TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', colour TEXT NOT NULL DEFAULT '', symbol TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', title_by_owner BOOLEAN NOT NULL DEFAULT 0);
+, kind TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', consumed INTEGER, replay_from INTEGER NOT NULL DEFAULT 0, background BOOLEAN NOT NULL DEFAULT 0, turn_output TEXT NOT NULL DEFAULT '', prompts_from INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', headline TEXT NOT NULL DEFAULT '', headline_at INTEGER NOT NULL DEFAULT 0, awaited BOOLEAN NOT NULL DEFAULT 0, latest_reply TEXT NOT NULL DEFAULT '', newest_reply_at INTEGER NOT NULL DEFAULT 0, first_prompt_text TEXT NOT NULL DEFAULT '', latest_request_id TEXT NOT NULL DEFAULT '', held BOOLEAN NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL DEFAULT 0, conversation_summary TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', colour TEXT NOT NULL DEFAULT '', symbol TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', title_by_owner BOOLEAN NOT NULL DEFAULT 0, carried TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL,
@@ -39,12 +39,6 @@ CREATE TABLE engine_text (
     PRIMARY KEY (session_id, message_id, block_index, parent_tool_use_id)
 );
 CREATE INDEX events_session ON events (session_id, seq);
-CREATE TABLE engine_prompt_failed (
-    session_id TEXT NOT NULL,
-    prompt_id TEXT NOT NULL,
-    reason TEXT NOT NULL,
-    PRIMARY KEY (session_id, prompt_id)
-);
 CREATE TABLE steps (
     id TEXT PRIMARY KEY,
     agent TEXT NOT NULL,
@@ -65,7 +59,7 @@ CREATE TABLE steps (
     end_value TEXT NOT NULL,
     reason TEXT NOT NULL,
     ended INTEGER NOT NULL
-, model_limit INTEGER NOT NULL DEFAULT 0, doing TEXT NOT NULL DEFAULT '', verdicts TEXT NOT NULL DEFAULT '[]', epic TEXT NOT NULL DEFAULT '', task TEXT NOT NULL DEFAULT '', gate_name TEXT NOT NULL DEFAULT '', gate_source TEXT NOT NULL DEFAULT '', gate_needs TEXT NOT NULL DEFAULT '[]', loop_round INTEGER NOT NULL DEFAULT 0, loop_nudge TEXT NOT NULL DEFAULT '', loop_owner_nudge TEXT NOT NULL DEFAULT '', loop_nudged BOOLEAN NOT NULL DEFAULT 0, loop_held BOOLEAN NOT NULL DEFAULT 0, loop_seq INTEGER NOT NULL DEFAULT 0, gate_grant TEXT NOT NULL DEFAULT '', gate_holder TEXT NOT NULL DEFAULT '', gate_round INTEGER NOT NULL DEFAULT 0, loop_limited BOOLEAN NOT NULL DEFAULT 0, loop_limit_kind TEXT NOT NULL DEFAULT '', loop_limit_resets INTEGER NOT NULL DEFAULT 0, loop_gate_from INTEGER NOT NULL DEFAULT 0, checkout_head TEXT NOT NULL DEFAULT '', checkout_hash TEXT NOT NULL DEFAULT '', loop_stage TEXT NOT NULL DEFAULT '', loop_stage_from INTEGER NOT NULL DEFAULT 0, agents TEXT NOT NULL DEFAULT '', unowned INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', lines_counted INTEGER NOT NULL DEFAULT 0, lines_files INTEGER NOT NULL DEFAULT 0, lines_added INTEGER NOT NULL DEFAULT 0, lines_removed INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', loop_failures TEXT NOT NULL DEFAULT '[]', loop_judged TEXT NOT NULL DEFAULT '[]', unjudged INTEGER NOT NULL DEFAULT 0, fault TEXT NOT NULL DEFAULT '', triage_gate INTEGER NOT NULL DEFAULT 0, loop_escalated TEXT NOT NULL DEFAULT '');
+, model_limit INTEGER NOT NULL DEFAULT 0, doing TEXT NOT NULL DEFAULT '', verdicts TEXT NOT NULL DEFAULT '[]', epic TEXT NOT NULL DEFAULT '', task TEXT NOT NULL DEFAULT '', gate_name TEXT NOT NULL DEFAULT '', gate_source TEXT NOT NULL DEFAULT '', gate_needs TEXT NOT NULL DEFAULT '[]', loop_round INTEGER NOT NULL DEFAULT 0, loop_nudge TEXT NOT NULL DEFAULT '', loop_owner_nudge TEXT NOT NULL DEFAULT '', loop_nudged BOOLEAN NOT NULL DEFAULT 0, loop_held BOOLEAN NOT NULL DEFAULT 0, loop_seq INTEGER NOT NULL DEFAULT 0, gate_grant TEXT NOT NULL DEFAULT '', gate_holder TEXT NOT NULL DEFAULT '', gate_round INTEGER NOT NULL DEFAULT 0, loop_limited BOOLEAN NOT NULL DEFAULT 0, loop_limit_kind TEXT NOT NULL DEFAULT '', loop_limit_resets INTEGER NOT NULL DEFAULT 0, loop_gate_from INTEGER NOT NULL DEFAULT 0, checkout_head TEXT NOT NULL DEFAULT '', checkout_hash TEXT NOT NULL DEFAULT '', loop_stage TEXT NOT NULL DEFAULT '', loop_stage_from INTEGER NOT NULL DEFAULT 0, agents TEXT NOT NULL DEFAULT '', unowned INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', lines_counted INTEGER NOT NULL DEFAULT 0, lines_files INTEGER NOT NULL DEFAULT 0, lines_added INTEGER NOT NULL DEFAULT 0, lines_removed INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', loop_failures TEXT NOT NULL DEFAULT '[]', loop_judged TEXT NOT NULL DEFAULT '[]', unjudged INTEGER NOT NULL DEFAULT 0, fault TEXT NOT NULL DEFAULT '', triage_gate INTEGER NOT NULL DEFAULT 0, loop_escalated TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT '', prompt_bytes INTEGER NOT NULL DEFAULT 0, prompt_sections TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE grants (
     id TEXT PRIMARY KEY,
     project TEXT NOT NULL,
@@ -73,7 +67,7 @@ CREATE TABLE grants (
     client_start INTEGER NOT NULL,
     pools TEXT NOT NULL,
     granted INTEGER NOT NULL
-, command TEXT NOT NULL DEFAULT '[]', holder TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
+, command TEXT NOT NULL DEFAULT '[]', holder TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', client_host TEXT, kind TEXT, expectation TEXT);
 CREATE TABLE pending_notices (
     id INTEGER PRIMARY KEY,
     pane TEXT NOT NULL,
@@ -251,7 +245,7 @@ CREATE TABLE epic_gates (
     needs TEXT NOT NULL,
     agent TEXT NOT NULL,
     must TEXT NOT NULL,
-    must_not TEXT NOT NULL, always INTEGER NOT NULL DEFAULT 0 CHECK (always IN (0, 1)), note TEXT NOT NULL DEFAULT '',
+    must_not TEXT NOT NULL, always INTEGER NOT NULL DEFAULT 0 CHECK (always IN (0, 1)), note TEXT NOT NULL DEFAULT '', cores REAL NOT NULL DEFAULT 0, memory TEXT NOT NULL DEFAULT '', gpu REAL NOT NULL DEFAULT 0, vram TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_gate_lists (
@@ -1469,7 +1463,7 @@ CREATE TABLE process_runs (
     machine_load_start REAL,
     machine_load_end REAL,
     output TEXT NOT NULL DEFAULT ''
-, queued_at INTEGER, granted_at INTEGER, work_usec INTEGER);
+, queued_at INTEGER, granted_at INTEGER, work_usec INTEGER, runner TEXT NOT NULL DEFAULT '', gpu REAL, peak_vram_bytes INTEGER);
 CREATE INDEX process_runs_repository_ended ON process_runs (repository, ended);
 CREATE INDEX process_runs_repository_argv ON process_runs (repository, argv);
 CREATE INDEX process_runs_repository_kind ON process_runs (repository, kind);
@@ -1770,6 +1764,16 @@ CREATE TABLE fleet_waits (
     request TEXT PRIMARY KEY,
     arrival INTEGER NOT NULL
 );
+CREATE TABLE fleet_hosts (
+    name TEXT PRIMARY KEY,
+    class TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('launching', 'live', 'gone')),
+    cpus INTEGER,
+    mem_bytes INTEGER,
+    gpus INTEGER,
+    vram_bytes INTEGER,
+    listed INTEGER
+);
 CREATE TABLE epic_main_takes (
     epic TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -1894,7 +1898,14 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (200,21
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (201,214,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (202,215,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (203,216,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (204,217,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (205,218,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (206,219,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (207,220,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (208,221,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (209,222,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (210,223,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (24,23,1);

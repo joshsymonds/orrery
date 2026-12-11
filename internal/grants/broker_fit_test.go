@@ -251,9 +251,9 @@ func TestBrokerAdmitSizesFromFleetMachines(t *testing.T) {
 }
 
 // TestBrokerAdmitRestoredGrantCountsOnItsJudgedMachine checks that a grant a restart kept counts on the machine its
-// command is judged on, once its reclaim names its request. A store row keeps no expectation, so the reclaimed grant
-// reads its own: a gate measured on the box at 48 cores. A gate of 24 cores that queues after the reclaim would pass
-// the box's 64 cores beside it, so it waits with the reason cores.
+// command is judged on, once its reclaim names its request. A store row keeps the expectation the grant was granted
+// with, so the reclaimed grant has its own: a gate measured on the box at 48 cores. A gate of 24 cores that queues
+// after the reclaim would pass the box's 64 cores beside it, so it waits with the reason cores.
 func TestBrokerAdmitRestoredGrantCountsOnItsJudgedMachine(t *testing.T) {
 	s := openStore(t)
 	fitBoxSize(t, s, fitBoxCPUs, fitBoxMem)
@@ -345,11 +345,13 @@ func TestBrokerAdmitUnsizedRemoteGatesTakeTheBoxTurnUntilSized(t *testing.T) {
 	fitQueue(t.Context(), t, b, ends, fitRequest(def, "l", "local-check"))
 	wantRuns(t, b, "with the host's own unsized turn free", "a", "l")
 
+	idle := 50.0
 	if _, err := s.RecordProcessRun(t.Context(), store.ProcessRun{
 		Kind: store.ProcessRunStepGate, Repository: fitProject, Argv: remote, Host: testHost,
 		Machine: fitBox + "/64", RunUsec: 9_000_000, WorkUsec: 2_000_000,
 		Cost:   &store.GateCost{CPUUsec: 48_000_000, PeakBytes: 8 << 30},
 		Killed: &notKilled, Ended: fixedNow().Add(time.Second), MachineCPUs: fitBoxCPUs, MachineMemBytes: fitBoxMem,
+		MachineLoadStart: &idle, MachineLoadEnd: &idle,
 	}); err != nil {
 		t.Fatalf("RecordProcessRun of the box run after the release: %v", err)
 	}

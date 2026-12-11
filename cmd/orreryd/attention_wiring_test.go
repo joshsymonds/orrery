@@ -126,6 +126,7 @@ func createAttentionEpic(t *testing.T, st *store.Store, steerer string) {
 // exactly one epic-keyed notice that says so, which ends on the line a retry of the epic ends the park. The host then
 // stops, and the loop ends with its notice given.
 func TestSessionsHostRoutesParkedEpicNotice(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	env := map[string]string{
 		"XDG_STATE_HOME":  t.TempDir(),
@@ -190,6 +191,7 @@ func TestSessionsHostRoutesParkedEpicNotice(t *testing.T) {
 // sending, so the router raises its alert in the inbox again when it attaches, and the alert's push carries the stored
 // body.
 func TestRouterRestoresEpicNotice(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	source, err := json.Marshal(map[string]string{

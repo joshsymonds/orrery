@@ -27,7 +27,7 @@ type designGuideArgs struct{}
 type designResearchArgs struct {
 	Design     string `json:"design"             jsonschema:"the id of the design or contract the step researches for"`
 	Repository string `json:"repository"         jsonschema:"the absolute path of the git repository the scout reads"`
-	Revision   string `json:"revision,omitempty" jsonschema:"the committed revision the scout reads at, empty for HEAD"`
+	Revision   string `json:"revision,omitempty" jsonschema:"the committed revision the scout reads at, used as given; empty reads the commit checked out where the design's working conversation works, when that is a checkout of repository, and otherwise HEAD of repository's checkout on the design's host"`
 	Question   string `json:"question"           jsonschema:"the question the scout answers"`
 }
 
@@ -106,12 +106,13 @@ type designDisposeArgs struct {
 	Delegation  string `json:"delegation,omitempty"  jsonschema:"the owner's words it decides on, for conversation"`
 }
 
-// designSteelmanArgs is the arguments of design_steelman, described for its input schema. Fresh asks for a new discovery
-// pass whatever the design holds.
+// designSteelmanArgs is the arguments of design_steelman, described for its input schema. Contract names the contract or
+// draft of the design the pass tests, and Fresh asks for a new discovery pass whatever the design holds.
 type designSteelmanArgs struct {
-	Design string `json:"design"          jsonschema:"the design or contract the pass checks"`
-	Delta  string `json:"delta,omitempty" jsonschema:"what the revision changed since the last pass, for the closure pass"`
-	Fresh  bool   `json:"fresh,omitempty" jsonschema:"true to run a new discovery pass whose findings join the ledger open"`
+	Design   string `json:"design"             jsonschema:"the design or contract the pass checks"`
+	Contract string `json:"contract,omitempty" jsonschema:"the contract or draft of the design the pass tests; required when the design holds more than one, empty for a design of one"`
+	Delta    string `json:"delta,omitempty"    jsonschema:"what the revision changed since the last pass, for the closure pass"`
+	Fresh    bool   `json:"fresh,omitempty"    jsonschema:"true to run a new discovery pass whose findings join the ledger open"`
 }
 
 // stageTools returns the stage tools, each calling stage. A nil stage answers each call with a tool error.
@@ -161,7 +162,10 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 		{
 			Name: "design_research",
 			Description: "Start a read-only scout step that answers question about repository at revision, for design, " +
-				"and store the step on the design. Returns the step; its report is in design_stage once the step returns.",
+				"and store the step on the design. The scout reads in a temporary worktree at that commit, so later " +
+				"edits and branch switches in the checkout it came from do not change what it reads. Returns the step, " +
+				"whose revision is the commit read; its report is in design_stage once the step returns, and says how " +
+				"far that commit is behind origin's default branch.",
 			InputSchema: research,
 			Handler:     designResearchHandler(stage),
 		},
@@ -175,7 +179,8 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 		{
 			Name: "design_stage",
 			Description: "Return the contract stage of a design: the research and reproduction steps it started, each " +
-				"with its status and its report once it returns.",
+				"with its status and its report once it returns, and each contract's and draft's counted steelman " +
+				"passes.",
 			InputSchema: read,
 			Handler:     designStageHandler(stage),
 		},
@@ -199,12 +204,14 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 		},
 		{
 			Name: "design_steelman",
-			Description: "Run one steelman pass on design. With no counted discovery, or with fresh, it is a discovery " +
-				"pass whose findings join the ledger open; otherwise it is the closure pass on delta against the frozen " +
-				"ledger, and delta is required. Passes have no budget: each call runs one, and a design may run as many " +
-				"as its work needs. Returns the step; its verdict is in design_stage once it returns. A pass whose " +
-				"verdict is BLOCKED, or that returns nothing, does not count. A pass is refused only while another pass " +
-				"of the design is still running.",
+			Description: "Run one steelman pass on the contract or draft named by contract, of design; a design of one " +
+				"may leave contract empty. Each pass tests one contract, whole, with its siblings in brief. A call " +
+				"is a discovery pass when that contract has no counted discovery or fresh is set, and its findings " +
+				"join the ledger open; otherwise it is the closure pass on delta against the frozen ledger's items " +
+				"that name the contract or none, and delta is required. Passes have no budget: each call runs one, " +
+				"and a design may run as many as its work needs. Returns the step; its verdict is in design_stage " +
+				"once it returns. A pass whose verdict is BLOCKED, or that returns nothing, does not count. A pass " +
+				"is refused only while another pass of the same contract is still running.",
 			InputSchema: steelman,
 			Handler:     designSteelmanHandler(stage),
 		},
@@ -427,7 +434,7 @@ func designSteelmanHandler(stage enginev1connect.StageClient) ToolHandler {
 			return stageUnavailable(), nil
 		}
 		steelman, err := stage.Steelman(ctx, connect.NewRequest(&v1.SteelmanRequest{
-			Design: args.Design, Delta: args.Delta, Fresh: args.Fresh,
+			Design: args.Design, Contract: args.Contract, Delta: args.Delta, Fresh: args.Fresh,
 		}))
 		if err != nil {
 			return toolFailure(err), nil

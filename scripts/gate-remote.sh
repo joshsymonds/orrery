@@ -12,7 +12,8 @@
 #          ${XDG_RUNTIME_DIR:-/tmp}/orrery-gate-wake.log), then reads the host file again and probes the box it names.
 #          The wait ends when the wake ends: with a box, with a launch that failed, or with a launch in progress that
 #          failed. Only when no box answers after the wake does the command run here (step 6), with the wake's last line
-#          as the reason. A $ORRERY_GATE_DEST that does not answer runs the command here without a wake;
+#          as the reason. With $ORRERY_GATE_DEST set, that destination is the only box: it is never woken, and a run that
+#          cannot use it ends with exit 75 and a line naming it and the cause (see Exit codes) where it would run here;
 #       2. on the box, under ~/gate: removes the checkouts least recently prepared while 30 GB are not free (only one whose
 #          lock is free and whose .meta is over 10 minutes old), makes the object store ~/gate/objects.git and this work
 #          tree's checkout ~/gate/<dir>-<hash>, a repository whose objects come from the store, and reports the box's
@@ -48,7 +49,8 @@
 #       6. a run here goes through $ORRERY_GATE_LOCAL (default /tmp/claude-1000/heavy when it is executable, else the
 #          command runs directly).
 #       When steps 2-4 fail because the box stopped answering, it goes back to step 1 once; when they fail on a box that
-#       still answers, or fail a second time, the command runs here. Before the command starts it prints one line on
+#       still answers, or fail a second time, the command runs here (with ORRERY_GATE_DEST set, it ends with exit 75
+#       instead). Before the command starts it prints one line on
 #       stderr, "gate-remote: running <command> on <destination>" or "gate-remote: running <command> here (<why>)", with
 #       the load average and nproc of the machine that runs it; when it ends, "gate-remote: <command> exited <status>
 #       after <seconds>s on <destination>|here".
@@ -63,7 +65,9 @@
 #       launch ends it with the same failure, so concurrent wakes make one launch between them. A holder that ended
 #       without a result leaves the waiter to find a box itself. Finding one, in order:
 #       - the box the host file names, when it answers;
-#       - a running orrery-gate box from `ec2 ls` that answers;
+#       - a running orrery-gate box from `ec2 ls` that answers. `ec2 ls` lists the pending and running boxes alike: a listed
+#         orrery-gate box that does not answer yet is waited for, and nothing is launched meanwhile. The wake polls it
+#         every 10 s on ORRERY_GATE_CLOCK until it answers or `ec2 ls` no longer lists an orrery-gate box;
 #       - `ec2 up orrery-gate --spot-only`, once: never on-demand, never retried. ec2's output goes to the wake's output
 #         as it runs. A refused launch prints "gate-remote: orrery-gate launch refused: <ec2's last line>" and exits 1.
 #
@@ -72,12 +76,14 @@
 #       the host file names, or $ORRERY_GATE_DEST, as step 1 of a run does, and reads the wake's last result from
 #       orrery-gate-wake.result beside the wake lock; it never runs the wake and never calls ec2 or launches a box. It
 #       prints "up: <destination>" when a box answers and ORRERY_GATE_REMOTE is not 0. It prints
-#       "down: <why>; a capture under box runs here" when ORRERY_GATE_REMOTE=0, when $ORRERY_GATE_DEST does not answer,
-#       or when the last wake failed (its refusal is named; a run would try the wake once more). Otherwise, when no box
-#       answers, it prints "asleep: <why>; a capture under box wakes one first".
+#       "down: <why>; a capture under box runs here" when ORRERY_GATE_REMOTE=0 or when the last wake failed (its refusal is
+#       named; a run would try the wake once more). When $ORRERY_GATE_DEST does not answer it prints "down: ORRERY_GATE_DEST
+#       <destination> did not answer; a capture under box ends with exit 75", since such a run never runs here. Otherwise,
+#       when no box answers, it prints "asleep: <why>; a capture under box wakes one first".
 #
 # Environment (each command variable is split into words; the destination is appended as the last word):
-#   ORRERY_GATE_DEST       ssh destination of the box, in place of the host file
+#   ORRERY_GATE_DEST       ssh destination of the box, in place of the host file; with it set a run uses that box only:
+#                          no host file, no wake and no run here
 #   ORRERY_GATE_HOST_FILE  host file (default ${XDG_CONFIG_HOME:-$HOME/.config}/orrery/gate-host)
 #   ORRERY_GATE_SSH        ssh command for every connection (default: ssh in batch mode, 5 s connect timeout, accept-new
 #                          host keys, keepalives that notice a lost box within a minute)
@@ -92,26 +98,38 @@
 #   ORRERY_GATE_STOP_SECS  seconds a stop of the run waits for the box to answer (default 20; 0 waits without a bound)
 #   ORRERY_GATE_REMOTE=0   never use the box
 #   ORRERY_GATE_BASE       when set, passed to the command on the box, which sees the same value; none when unset
-#   ORRERY_RUN_INFO        file the run writes before its command starts: machine=, instance= and load_start=, then
-#                          load_end= when the command ends; a box's machine is orrery-gate/<nproc>, a run here's is
-#                          <hostname>/<nproc>; a file that cannot be written is said so, and the run goes on. A box run
-#                          also gets run_usec= (the command's wall-clock time, in microseconds), cpu_usec= and
-#                          peak_bytes= (its scope's CPU usage and memory peak, read inside the scope), cpus= (the box's
-#                          nproc) and mem_bytes= (its MemTotal, in bytes) once the command ends; a value that cannot be
-#                          read is left out, with one line on stderr, and the command's status is unchanged
-#   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec= and peak_bytes= are read from (default: the
-#                          cgroup of the command's scope, under /sys/fs/cgroup)
-#   ORRERY_GATE_REPORT     path, relative to the work tree, of a file the command leaves in the box's checkout: a box
-#                          run copies it back to the same path here after the command ends; a missing file copies none
+#   ORRERY_RUN_INFO        file the run writes before its command starts: machine=, instance= and load_start= (a box
+#                          run also cpus= and mem_bytes=, its CPU count and memory in bytes; with nvidia-smi on the box,
+#                          gpus=, its GPU count, vram_bytes=, its GPUs' total memory in bytes, gpu_busy=, its GPUs'
+#                          utilization in GPUs (each GPU's utilization.gpu over 100, summed, so 40% and 60% give 1.00)
+#                          and vram_used=, the memory they use in bytes; none without nvidia-smi), then load_end= when
+#                          the command ends; a box's machine is orrery-gate/<nproc>, a run here's is <hostname>/<nproc>;
+#                          a file that cannot be written is said so, and the run goes on. A box run also gets run_usec=
+#                          (the command's wall-clock time, in microseconds), cpu_usec= and peak_bytes= (its scope's CPU
+#                          usage and memory peak, in microseconds and bytes, read inside the scope), cpus= (the box's
+#                          nproc) and mem_bytes= (its MemTotal, in bytes) once the command ends; with nvidia-smi on the
+#                          box also gpu_usec= (the GPU time of the command's own processes, in microseconds, sampled
+#                          while it runs) and peak_vram_bytes= (the most memory those processes used at once, in bytes);
+#                          a value that cannot be read is left out, with one line on stderr, and the command's status is
+#                          unchanged
+#   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec=, peak_bytes=, gpu_usec= and peak_vram_bytes=
+#                          are read from (default: the cgroup of the command's scope, under /sys/fs/cgroup)
+#   ORRERY_GATE_NVIDIA_SMI the nvidia-smi the box reads its GPUs with and samples the command's GPU use with (default:
+#                          nvidia-smi on its PATH); a box without one writes none of the GPU keys
+#   ORRERY_GATE_REPORT     path, relative to the work tree, of a file the command leaves in the box's checkout: passed
+#                          to the command on the box, which sees the same value; none when unset. A box run copies the
+#                          file back to the same path here after the command ends; a missing file copies none
 #
 # Exit codes: the command's status, wherever it ran, also when its connections dropped while the box stayed up and the
 # run was collected after a reconnect. 75 is an environment result, and the line before it says which: the box went
 # away after the command started (a spot interruption, for one; a wake starts so the next run finds the replacement
-# box); the connections stayed down for $ORRERY_GATE_COLLECT_SECS while the box still answers (the run is stopped
-# there); the run ended on the box without recording its exit, as when it was killed there (what is left of it is
-# stopped); or the box no longer knows the run. It is never a test failure; run again. A checkout the box cannot set up
-# in step 5, or a box without a user manager for the scope, runs the command here. A signal that ends the script ends it
-# with 128 + the signal. 2 for bad usage or outside a git work tree.
+# box, unless ORRERY_GATE_DEST is set); the connections stayed down for $ORRERY_GATE_COLLECT_SECS while the box still
+# answers (the run is stopped there); the run ended on the box without recording its exit, as when it was killed there
+# (what is left of it is stopped); or the box no longer knows the run. It is never a test failure; run again. A checkout
+# the box cannot set up in step 5, or a box without a user manager for the scope, runs the command here, and so does a
+# box that cannot be prepared. With ORRERY_GATE_DEST set none of these runs the command here or wakes a box: each ends
+# with 75, and the line before it names the destination and the cause; so does a destination that does not answer at
+# the start. A signal that ends the script ends it with 128 + the signal. 2 for bad usage or outside a git work tree.
 
 set -euo pipefail
 
@@ -243,16 +261,42 @@ here_load() {
     echo "$one $(nproc)"
 }
 
-# run_info_begin <machine> <instance> <one-minute load> <cpus> <box or empty>: writes the run info before the command
-# starts. A file that cannot be written is said so, and the run goes on without one.
+# gpu_info_lines <gpu line>: the run info lines for a box's GPUs, from the line host_prepare prints, "gpu <gpus> <vram
+# bytes> <mean busy percent> <vram used bytes>". It fails when the line does not read.
+gpu_info_lines() {
+    local tag gpus vram busy used
+    read -r tag gpus vram busy used <<<"$1" || return 1
+    [ "$tag" = gpu ] || return 1
+    [[ $gpus =~ ^[0-9]+$ && $vram =~ ^[0-9]+$ && $busy =~ ^[0-9]+(\.[0-9]+)?$ && $used =~ ^[0-9]+$ ]] || return 1
+    printf 'gpus=%s\nvram_bytes=%s\ngpu_busy=%s\nvram_used=%s\n' "$gpus" "$vram" "$busy" "$used"
+}
+
+# run_info_begin <machine> <instance> <one-minute load> <cpus> <box or empty> <memory in bytes or empty> <gpu line or empty>:
+# writes the run info before the command starts. A box run's CPU count and memory go in with it, and its GPUs when the
+# box has nvidia-smi (none otherwise). A file that cannot be written is said so, and the run goes on without one.
 run_info_begin() {
     [ -n "${ORRERY_RUN_INFO:-}" ] || return 0
-    local start
+    local start size="" gpus_text=""
     start="$(load_percent "$3" "$4")" || {
         echo "gate-remote: no load to write to $ORRERY_RUN_INFO; the run goes on" >&2
         return 0
     }
-    if printf 'machine=%s\ninstance=%s\nload_start=%s\n' "$1" "$2" "$start" >"$ORRERY_RUN_INFO" 2>/dev/null; then
+    if [ -n "$5" ]; then
+        size="cpus=$4"$'\n'
+        if [[ $6 =~ ^[0-9]+$ ]]; then
+            size+="mem_bytes=$6"$'\n'
+        else
+            echo "gate-remote: cannot read the memory of $5 for the run info; the run info gets it when the run ends" >&2
+        fi
+        if [ -n "${7:-}" ]; then
+            if gpus_text="$(gpu_info_lines "$7")"; then
+                size+="$gpus_text"$'\n'
+            else
+                echo "gate-remote: cannot read the GPUs of $5 for the run info; the run info gets none of gpus, vram_bytes, gpu_busy or vram_used" >&2
+            fi
+        fi
+    fi
+    if printf 'machine=%s\ninstance=%s\nload_start=%s\n%s' "$1" "$2" "$start" "$size" >"$ORRERY_RUN_INFO" 2>/dev/null; then
         run_info_file="$ORRERY_RUN_INFO"
         run_info_box="$5"
     else
@@ -266,12 +310,12 @@ run_info_here() {
     pair="$(here_load)" || return 0
     read -r one cpus <<<"$pair" || return 0
     host="$(uname -n)"
-    run_info_begin "$host/$cpus" "$host" "$one" "$cpus" ""
+    run_info_begin "$host/$cpus" "$host" "$one" "$cpus" "" ""
 }
 
-# run_info_end: appends the box run's measures, which the scope wrote on the box (run_usec, cpu_usec, peak_bytes, cpus and
-# mem_bytes), then load_end, once the command has ended, read from the box it ran on or from this machine. Nothing is
-# appended when the box no longer answers.
+# run_info_end: appends the box run's measures, which the scope wrote on the box (run_usec, cpu_usec, peak_bytes, cpus,
+# mem_bytes and, with nvidia-smi on the box, gpu_usec and peak_vram_bytes), then load_end, once the command has ended,
+# read from the box it ran on or from this machine. Nothing is appended when the box no longer answers.
 run_info_end() {
     [ -n "$run_info_file" ] || return 0
     local pair="" one cpus end usage=""
@@ -281,7 +325,7 @@ run_info_end() {
             printf '%s\n' "$usage" >>"$run_info_file" 2>/dev/null \
                 || echo "gate-remote: cannot append the run's measures to $run_info_file" >&2
         else
-            echo "gate-remote: cannot read the run's measures on $run_info_box; the run info gets none of run_usec, cpu_usec, peak_bytes, cpus or mem_bytes" >&2
+            echo "gate-remote: cannot read the run's measures on $run_info_box; the run info gets none of run_usec, cpu_usec, peak_bytes, cpus, mem_bytes, gpu_usec or peak_vram_bytes" >&2
         fi
         pair="$("${ssh_cmd[@]}" "$run_info_box" "$(box_load)" </dev/null 2>/dev/null)" || pair=""
     else
@@ -315,6 +359,19 @@ run_here() {
     finished "$status" here "$@"
     run_info_end
     exit "$status"
+}
+
+# fall_back <cause> <command...>: what a run does when its box cannot take it. Without ORRERY_GATE_DEST the command runs
+# here, with the cause as its reason. With ORRERY_GATE_DEST set that destination is the only box, so nothing runs here:
+# the run ends with the environment exit and a line naming the destination and the cause.
+fall_back() {
+    local cause="$1"
+    shift
+    if [ -n "${ORRERY_GATE_DEST:-}" ]; then
+        echo "gate-remote: $cause; environment result, not a test failure (exit $environment_exit)" >&2
+        exit "$environment_exit"
+    fi
+    run_here "$cause" "$@"
 }
 
 # The script the box runs as `bash -s -- <checkout> <free-kib>`: step 2. It touches the checkout's .meta before the
@@ -362,8 +419,26 @@ mkdir -p "$sub"
 cd "$sub"
 [ -d .git ] || git init -q
 printf '%s\n' "$HOME/gate/objects.git/objects" >.git/objects/info/alternates
+nvidia="${ORRERY_GATE_NVIDIA_SMI:-nvidia-smi}"
+if command -v "$nvidia" >/dev/null 2>&1; then
+    gpu="$("$nvidia" --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits 2>/dev/null \
+        | awk -F', *' '
+            $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ { bad = 1 }
+            { n++; total += $1; used += $2; busy += $3 }
+            END {
+                if (bad || n == 0) exit 1
+                printf "gpu %d %.0f %.2f %.0f\n", n, total * 1048576, busy / 100, used * 1048576
+            }')" || gpu=""
+    if [ -n "$gpu" ]; then
+        echo "$gpu"
+    else
+        echo "gate-remote: cannot read the GPUs of $(uname -n) with nvidia-smi; the run info gets none of gpus, vram_bytes, gpu_busy or vram_used" >&2
+    fi
+fi
 read -r one five fifteen _ </proc/loadavg
-echo "load $one $five $fifteen nproc $(nproc)"
+mem="$(sed -n 's/^MemTotal: *\([0-9]*\) kB/\1/p' /proc/meminfo)"
+if [[ $mem =~ ^[0-9]+$ ]]; then mem=$((mem * 1024)); else mem=""; fi
+echo "load $one $five $fifteen nproc $(nproc) mem $mem"
 EOF
 }
 
@@ -396,13 +471,77 @@ fi
 # wrap is the scope's shell: it times the command, then reads the scope's CPU usage and memory peak (cgroup v2, of the
 # cgroup this shell is in, unless ORRERY_GATE_CGROUP names it) before the scope is removed, and writes each measure it
 # could read to $usage. A measure it cannot read is left out with a line on stderr. Its status is the command's.
+# With nvidia-smi on the box, a sampler runs beside the command (gpu_watch in wrap) and is stopped once the command has
+# ended, before the scope is removed; its totals are the GPU measures, gpu_usec and peak_vram_bytes.
 wrap='usage=$1
 shift
 start=$(date +%s%6N)
+cg=${ORRERY_GATE_CGROUP:-/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)}
+nvidia=${ORRERY_GATE_NVIDIA_SMI:-nvidia-smi}
+gpu_state="$usage.gpu"
+gpu_stop=""
+# gpu_read reads the GPU use of the run now. It takes the pids of the scope from its cgroup.procs and those of its child
+# cgroups, reads the compute apps and pmon reports, and keeps only the rows of those pids. It sets own_sm to the sm
+# percent of those rows summed and own_mib to their used memory in MiB summed. It fails, and the sample is skipped, when
+# a report does not read.
+gpu_read() {
+    local p mib gpu type sm rest apps pmon pids
+    declare -A own=()
+    pids="$(find "$cg" -name cgroup.procs -exec cat {} +)" || return 1
+    while read -r p; do
+        [ -z "$p" ] || own[$p]=1
+    done <<<"$pids"
+    apps="$("$nvidia" --query-compute-apps=pid,used_memory --format=csv,noheader,nounits 2>/dev/null)" || return 1
+    pmon="$("$nvidia" pmon -s um -c 1 2>/dev/null)" || return 1
+    own_mib=0
+    while IFS=", " read -r p mib; do
+        [ -n "$p" ] && [ -n "${own[$p]:-}" ] || continue
+        [[ $mib =~ ^[0-9]+$ ]] || return 1
+        own_mib=$((own_mib + mib))
+    done <<<"$apps"
+    own_sm=0
+    while read -r gpu p type sm rest; do
+        [[ $gpu != \#* ]] || continue
+        [ -n "$p" ] && [ -n "${own[$p]:-}" ] || continue
+        [ "$sm" != - ] || sm=0
+        [[ $sm =~ ^[0-9]+$ ]] || return 1
+        own_sm=$((own_sm + sm))
+    done <<<"$pmon"
+}
+# gpu_watch runs beside the command, in a shell of its own. Each sample that reads adds own_sm percent of the
+# microseconds since the previous sample (so the total is in percent-microseconds) and raises the peak to own_mib in
+# bytes when that is more. After each sample it writes "<percent-microseconds> <peak bytes>" to $gpu_state. A sample is
+# taken about once a second; TERM ends the watch once the sample it is in has been read.
+gpu_watch() {
+    local prev now pct=0 peak=0 own_sm own_mib
+    trap "gpu_stop=1" TERM
+    prev=$(date +%s%6N)
+    while [ -z "$gpu_stop" ]; do
+        if gpu_read; then
+            now=$(date +%s%6N)
+            pct=$((pct + own_sm * (now - prev)))
+            prev=$now
+            if [ $((own_mib * 1048576)) -gt "$peak" ]; then peak=$((own_mib * 1048576)); fi
+            echo "$pct $peak" >"$gpu_state"
+        fi
+        [ -n "$gpu_stop" ] || sleep 1
+    done
+}
+gpu_pid=""
+if command -v "$nvidia" >/dev/null 2>&1; then
+    echo "0 0" >"$gpu_state"
+    gpu_watch &
+    gpu_pid=$!
+fi
 "$@"
 status=$?
 end=$(date +%s%6N)
-cg=${ORRERY_GATE_CGROUP:-/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)}
+if [ -n "$gpu_pid" ]; then
+    kill -TERM "$gpu_pid" 2>/dev/null
+    wait "$gpu_pid" 2>/dev/null
+    read -r gpu_pct gpu_peak <"$gpu_state"
+    rm -f "$gpu_state"
+fi
 : >"$usage"
 measure() {
     if [[ $2 =~ ^[0-9]+$ ]]; then
@@ -418,6 +557,10 @@ measure cpus "$(nproc)" "the CPU count"
 mem="$(sed -n "s/^MemTotal: *\([0-9]*\) kB/\1/p" /proc/meminfo 2>/dev/null)"
 [[ $mem =~ ^[0-9]+$ ]] && mem=$((mem * 1024))
 measure mem_bytes "$mem" "MemTotal"
+if [ -n "$gpu_pid" ]; then
+    measure gpu_usec "${gpu_pct:+$((gpu_pct / 100))}" "the GPU time of the processes of the run"
+    measure peak_vram_bytes "$gpu_peak" "the GPU memory peak of the processes of the run"
+fi
 exit $status'
 systemd-run --user --scope --quiet --collect -p TimeoutStopSec=15 --unit="$unit" -- \
     scripts/in-devenv -c "$wrap" orrery-gate-run "$usage" "$@" &
@@ -464,9 +607,10 @@ EOF
 }
 
 # What the box runs to start a run, as
-# `bash -c <this> orrery-gate-launch <run> <checkout> <runner> <base set> <base value> <runner args...>`. The base words
-# say whether ORRERY_GATE_BASE was set on this machine and what it held: the runner and the command it runs see the
-# variable exactly when it was set, and none of it otherwise, whatever the box's own environment holds. It starts the
+# `bash -c <this> orrery-gate-launch <run> <checkout> <runner> <base set> <base value> <report set> <report value>
+# <runner args...>`. The base words say whether ORRERY_GATE_BASE was set on this machine and what it held, and the report
+# words do the same for ORRERY_GATE_REPORT: the runner and the command it runs see each variable exactly when it was
+# set, and none of it otherwise, whatever the box's own environment holds. It starts the
 # runner in a session of its own with its output in the .meta's out and err, so the run goes on whatever happens to the
 # connection, and records "<run> <pid>" in the .meta's runner. A run that is already recorded there is never started
 # again, so the launch can be repeated after a dropped connection. It ends at once; nothing it starts writes to the
@@ -478,7 +622,9 @@ sub="$2"
 runner="$3"
 base_set="$4"
 base_value="$5"
-shift 5
+report_set="$6"
+report_value="$7"
+shift 7
 cd "gate/$sub" || exit 1
 m="../$sub.meta"
 read -r current _ 2>/dev/null <"$m/runner" || current=""
@@ -491,6 +637,7 @@ fi
 rm -f "$m/exit" "$m/out" "$m/err" "$m/usage"
 : >"$m/out" && : >"$m/err" && echo "$id" >"$m/runner" || exit 1
 if [ "$base_set" = 1 ]; then export ORRERY_GATE_BASE="$base_value"; else unset ORRERY_GATE_BASE; fi
+if [ "$report_set" = 1 ]; then export ORRERY_GATE_REPORT="$report_value"; else unset ORRERY_GATE_REPORT; fi
 setsid bash -c "$runner" orrery-gate-runner "$id" "$sub" "$@" </dev/null >>"$m/out" 2>>"$m/err" &
 echo "$id $!" >"$m/runner.new" && mv "$m/runner.new" "$m/runner"
 EOF
@@ -716,19 +863,20 @@ run_remote() {
     for round in 1 2; do
         if ! find_box; then
             exec 8>&-
-            run_here "$why" "$@"
+            fall_back "$why" "$@"
         fi
         if prepare; then
             break
         fi
         if [ "$round" -eq 2 ] || probe "$dest"; then
             exec 8>&-
-            run_here "$dest could not be prepared" "$@"
+            fall_back "$dest could not be prepared" "$@"
         fi
         echo "gate-remote: $dest stopped answering while it was prepared" >&2
     done
-    local one five fifteen cpus
-    read -r _ one five fifteen _ cpus <<<"$(tail -n 1 <<<"$prepared")"
+    local one five fifteen cpus mem gpu_line
+    read -r _ one five fifteen _ cpus _ mem <<<"$(tail -n 1 <<<"$prepared")"
+    gpu_line="$(grep -m 1 '^gpu ' <<<"$prepared" || true)"
 
     run_id="$(date +%s)-$$-$RANDOM"
     collect="$meta/collect"
@@ -738,11 +886,15 @@ run_remote() {
     # ORRERY_GATE_BASE reaches the command on the box as whether it is set and its value, each one word.
     local base_set=0
     if [ -n "${ORRERY_GATE_BASE+set}" ]; then base_set=1; fi
+    # ORRERY_GATE_REPORT reaches the command on the box the same way.
+    local report_set=0
+    if [ -n "${ORRERY_GATE_REPORT+set}" ]; then report_set=1; fi
     launch="$(remote_command "$(host_launch)" orrery-gate-launch "$run_id" "$sub" "$(host_runner)" \
-        "$base_set" "${ORRERY_GATE_BASE-}" "$(box_run)" "$origin_main" "$head" "$@")"
+        "$base_set" "${ORRERY_GATE_BASE-}" "$report_set" "${ORRERY_GATE_REPORT-}" \
+        "$(box_run)" "$origin_main" "$head" "$@")"
 
     echo "gate-remote: running $(printf '%q ' "$@")on $dest (load $one $five $fifteen, nproc $cpus)" >&2
-    run_info_begin "orrery-gate/$cpus" "${dest##*@}" "$one" "$cpus" "$dest"
+    run_info_begin "orrery-gate/$cpus" "${dest##*@}" "$one" "$cpus" "$dest" "$mem" "$gpu_line"
     started="$(date +%s)"
     # A signal while the run is collected ends its connections and stops the run on the box, as the connection's end
     # stopped it when the run lived and died with its connection.
@@ -810,7 +962,10 @@ run_remote() {
                 fi
             else
                 echo "gate-remote: $dest went away after the command started (a spot interruption or the box ended); environment result, not a test failure (exit $environment_exit)" >&2
-                start_wake
+                # With ORRERY_GATE_DEST set the destination is the only box, so no wake starts for it.
+                if [ -z "${ORRERY_GATE_DEST:-}" ]; then
+                    start_wake
+                fi
             fi
             run_info_end
             exit "$environment_exit"
@@ -830,11 +985,11 @@ run_remote() {
             ;;
         setup)
             exec 8>&-
-            run_here "$dest could not set up its checkout" "$@"
+            fall_back "$dest could not set up its checkout" "$@"
             ;;
         noscope)
             exec 8>&-
-            run_here "$dest has no user manager for the run's scope" "$@"
+            fall_back "$dest has no user manager for the run's scope" "$@"
             ;;
     esac
     finished "$record" "on $dest" "$@"
@@ -870,10 +1025,13 @@ wake_failed() {
     exit 1
 }
 
+# The seconds between two listings while a listed orrery-gate box that does not answer is waited for (ORRERY_GATE_CLOCK).
+wait_box_secs=10
+
 wake() {
     local -a ec2
     read -ra ec2 <<<"${ORRERY_GATE_EC2:-ec2}"
-    local user="${ORRERY_GATE_USER:-orrery}" listing name known before="" after="" kind rest out status
+    local user="${ORRERY_GATE_USER:-orrery}" listing name known before="" after="" kind rest out status pending="" waiting=""
     wake_id="$(date +%s)-$$-$RANDOM"
 
     export EC2_FLEET_AWS_ENV_FILE="${EC2_FLEET_AWS_ENV_FILE:-/run/user/$UID/agenix/ec2-fleet-aws}"
@@ -903,13 +1061,25 @@ wake() {
         wake_found "$known"
     fi
 
-    listing="$("${ec2[@]}" ls)" || wake_failed "ec2 ls failed"
-    while IFS= read -r name; do
-        if [ -n "$name" ] && probe "$user@$name"; then
-            echo "$(date -Is) gate-remote: adopting $name"
-            wake_found "$user@$name"
+    # ec2 ls lists the pending and running boxes. A listed orrery-gate box that answers is adopted. One that does not is
+    # pending, so nothing is launched beside it: the wake waits, polling on the clock, until it answers or ec2 ls no
+    # longer lists an orrery-gate box, and only then launches.
+    while :; do
+        listing="$("${ec2[@]}" ls)" || wake_failed "ec2 ls failed"
+        pending="$(awk '$2 == "orrery-gate" { print $1 }' <<<"$listing")"
+        [ -n "$pending" ] || break
+        while IFS= read -r name; do
+            if [ -n "$name" ] && probe "$user@$name"; then
+                echo "$(date -Is) gate-remote: adopting $name"
+                wake_found "$user@$name"
+            fi
+        done <<<"$pending"
+        if [ -z "$waiting" ]; then
+            echo "$(date -Is) gate-remote: waiting for the orrery-gate box ${pending//$'\n'/, } to answer; nothing is launched meanwhile"
+            waiting=1
         fi
-    done < <(awk '$2 == "orrery-gate" { print $1 }' <<<"$listing")
+        clock_wait "$wait_box_secs"
+    done
 
     echo "$(date -Is) gate-remote: launching an orrery-gate box"
     out="$(mktemp)"
@@ -945,7 +1115,7 @@ state() {
         exit 0
     fi
     if [ -n "${ORRERY_GATE_DEST:-}" ]; then
-        echo "down: ORRERY_GATE_DEST $dest did not answer; a capture under box runs here"
+        echo "down: ORRERY_GATE_DEST $dest did not answer; a capture under box ends with exit 75"
         exit 0
     fi
     last="$(cat "$result_file" 2>/dev/null || true)"

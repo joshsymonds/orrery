@@ -83,6 +83,18 @@ func steelmanPass(
 	return reply.Msg, nil
 }
 
+// seedContractADiscovery stores result as the kept return of a counted discovery step on contract A, which ended when it
+// was created, as seedLedgerStep stores one. The step's subject and its read are contract A, so the step counts on it
+// as a pass the steelman runs on contract A does.
+func seedContractADiscovery(t *testing.T, fx stageResearchFixture, result string) {
+	t.Helper()
+	created := nextLedgerStepTime(t, fx)
+	seedStandalonePass(t, fx, standalonePass{
+		step: ledgerDiscovery, kind: store.StepDiscovery, subject: steelmanIDA, result: result,
+		reads: []string{steelmanIDA}, created: created, ended: created,
+	})
+}
+
 // returnSteelmanStep stores result as the kept return of the steelman step, and ends the step done, as a pass that
 // returns does.
 func returnSteelmanStep(t *testing.T, fx stageResearchFixture, step, result string) {
@@ -107,7 +119,7 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 		t.Fatalf("ReviseContract: %v", err)
 	}
 
-	// The draft created first is listed first, though its id sorts after the other draft's id.
+	// The pass tests draft zeta, created before alpha: zeta is whole, and each other contract and draft is a brief line.
 	zeta := steelmanFixtureContract("draft-zeta", "Zeta draft")
 	alpha := steelmanFixtureContract("draft-alpha", "Alpha draft")
 	decisions := []store.ContractDecision{
@@ -129,7 +141,7 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 		}
 	}
 
-	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{}); err != nil {
+	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: zeta.GetId()}); err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
 	// The open decision is asked; the answered one is not.
@@ -137,18 +149,16 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 		Id: "D1", Question: "Which queue?", Options: []string{"fifo", "lifo"}, Recommendation: "fifo",
 		Reason: "ordering", Row: "R1",
 	}}
-	packet := strings.Join([]string{
-		contracttext.Render(revised, nil),
-		contracttext.Render(steelmanFixtureContract(steelmanIDB, "Contract B"), nil),
-		contracttext.Render(zeta, open),
-		contracttext.Render(alpha, nil),
-	}, "\n")
+	siblings := "## The design's other contracts and drafts\n" +
+		"- contract-a (Contract A, revised, proposed): intent of Contract A, revised\n" +
+		"- contract-b (Contract B, proposed): intent of Contract B\n" +
+		"- draft-alpha (Alpha draft, draft): intent of Alpha draft\n\n" + siblingsCommand
 	want := steelmanContract + "Pass: discovery\n\n" +
 		steelmanRepositories("- /repo (your working directory is a checkout of it): contract-a, contract-b, "+
-			"draft-zeta, draft-alpha") + packet
+			"draft-zeta, draft-alpha") + contracttext.Render(zeta, open) + "\n" + siblings
 	wantStart := enginehost.StepStart{
 		Agent: "steelman-agent", Prompt: want, Schema: steelmanSchema, Workspace: "/repo", ReadOnly: true,
-		DoneValue: "done",
+		DoneValue: "done", Role: "steelman",
 	}
 	if len(fx.starter.starts) != 1 || !reflect.DeepEqual(fx.starter.starts[0], wantStart) {
 		t.Fatalf("starts = %+v, want one discovery start with the packet", fx.starter.starts)
@@ -156,18 +166,24 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 }
 
 // TestStageSteelmanPacketGivesTheDesignsOrder checks that a design whose contracts start after one another gives the
-// discovery pass its order, each edge with its reason, after the contracts, so the pass can judge whether an edge waits
-// on a whole contract for interfaces alone.
+// discovery pass on a contract the order's edges that name it, each with its reason, after the contract and its
+// siblings, so the pass can judge whether an edge waits on a whole contract for interfaces alone. An edge that names
+// neither the tested contract nor the one it starts after is left out.
 func TestStageSteelmanPacketGivesTheDesignsOrder(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)
 	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
 	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDB, "Contract B"))
+	proposeSteelmanContract(t, fx, steelmanFixtureContract("contract-c", "Contract C"))
 	if err := fx.store.AddDesignEdge(t.Context(), stageDesign, steelmanIDB, steelmanIDA,
 		"B sends the messages A defines", stageResearchNow()); err != nil {
 		t.Fatalf("AddDesignEdge: %v", err)
 	}
-	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{}); err != nil {
+	if err := fx.store.AddDesignEdge(t.Context(), stageDesign, "contract-c", steelmanIDB,
+		"C reads what B stores", stageResearchNow()); err != nil {
+		t.Fatalf("AddDesignEdge: %v", err)
+	}
+	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: steelmanIDA}); err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
 	if len(fx.starter.starts) != 1 {
@@ -179,6 +195,10 @@ func TestStageSteelmanPacketGivesTheDesignsOrder(t *testing.T) {
 	if !strings.HasSuffix(prompt, order) {
 		t.Errorf("the discovery prompt does not end with the design's order %q; its end is %q", order,
 			prompt[max(0, len(prompt)-len(order)-40):])
+	}
+	if strings.Contains(prompt, "contract-c starts after") {
+		t.Errorf("the discovery prompt on %s gives the edge contract-c starts after contract-b, which names neither",
+			steelmanIDA)
 	}
 }
 
@@ -211,8 +231,9 @@ func steelmanRepositories(lines ...string) string {
 }
 
 // TestStageSteelmanPacketNamesEveryRepository checks that a design whose contracts and drafts are based in several
-// repositories is steelmanned in the first one's checkout, with a packet that names every repository, its checkout and
-// the contracts and drafts based in it, in the order they first appear.
+// repositories is steelmanned in the checkout of the tested contract's repository, with a packet that names every
+// repository, its checkout and the contracts and drafts based in it, the tested contract's repository first and the
+// others in the order they first appear.
 func TestStageSteelmanPacketNamesEveryRepository(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)
@@ -230,19 +251,19 @@ func TestStageSteelmanPacketNamesEveryRepository(t *testing.T) {
 		t.Fatalf("DraftContract: %v", err)
 	}
 
-	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{}); err != nil {
+	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: steelmanIDB}); err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
 	if len(fx.starter.starts) != 1 {
 		t.Fatalf("starts = %d, want one discovery start", len(fx.starter.starts))
 	}
 	start := fx.starter.starts[0]
-	if start.Workspace != "/repo" {
-		t.Errorf("workspace = %q, want the first contract's repository /repo", start.Workspace)
+	if start.Workspace != "/other" {
+		t.Errorf("workspace = %q, want the tested contract's repository /other", start.Workspace)
 	}
 	opening := steelmanContract + "Pass: discovery\n\n" + steelmanRepositories(
-		"- /repo (your working directory is a checkout of it): contract-a",
-		"- /other (checked out at /other): contract-b",
+		"- /other (your working directory is a checkout of it): contract-b",
+		"- /repo (checked out at /repo): contract-a",
 		"- /third (checked out at /third): draft-third",
 	)
 	if !strings.HasPrefix(start.Prompt, opening) {
@@ -319,11 +340,12 @@ func TestStageSteelmanRefusesPassWhileAStepRuns(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)
 	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
-	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{}); err != nil {
+	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: steelmanIDA}); err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
-	_, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{})
-	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "another pass of the design is still running")
+	_, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: steelmanIDA})
+	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "another pass of the design is still running on "+
+		steelmanIDA)
 	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "design_stage shows it")
 	if len(fx.starter.starts) != 1 {
 		t.Fatalf("starts = %d, want none while the discovery runs", len(fx.starter.starts))
@@ -335,7 +357,7 @@ func TestStageSteelmanClosurePromptCarriesLedgerAndDelta(t *testing.T) {
 	fx := newStageSteelmanFixture(t)
 	contract := steelmanFixtureContract(steelmanIDA, "Contract A")
 	proposeSteelmanContract(t, fx, contract)
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
+	seedContractADiscovery(t, fx, ledgerDiscoveryReturn(t))
 	for _, msg := range []*v1.DisposeRequest{
 		{Item: "S1", Disposition: store.DispositionAdopted, Maker: &v1.StageMaker{Kind: store.StageMakerOwnerServe}},
 		{Item: "S2", Disposition: store.DispositionRejected, Reason: "out of scope",
@@ -365,11 +387,12 @@ func TestStageSteelmanClosurePromptCarriesLedgerAndDelta(t *testing.T) {
 		contracttext.Render(contract, nil)) {
 		t.Fatalf("closure prompt does not open with the closure pass and the packet:\n%s", prompt)
 	}
+	// The discovery that found the items is a pass on contract A, so each finding it made names A.
 	for _, row := range []string{
-		"| S1 | R1 | impact of S1 | adopted |  |  |",
-		"| S2 | R2 | impact of S2 | rejected | out of scope |  |",
-		"| S3 | P1 | impact of S3 | deferred |  | phase two |",
-		"| S4 | D1 | impact of S4 | open |  |  |",
+		"| S1 | contract-a | impact of S1 | adopted |  |  |",
+		"| S2 | contract-a | impact of S2 | rejected | out of scope |  |",
+		"| S3 | contract-a | impact of S3 | deferred |  | phase two |",
+		"| S4 | contract-a | impact of S4 | open |  |  |",
 	} {
 		if !strings.Contains(prompt, row+"\n") {
 			t.Fatalf("closure prompt lacks the ledger row %q:\n%s", row, prompt)
@@ -390,7 +413,7 @@ func TestStageSteelmanCountedClosureDoesNotEndPasses(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)
 	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
+	seedContractADiscovery(t, fx, ledgerDiscoveryReturn(t))
 	reply, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Delta: "a delta"})
 	if err != nil {
 		t.Fatalf("Steelman closure: %v", err)
@@ -437,7 +460,7 @@ func TestStageSteelmanRefusesBlankDeltaAndUnknownOrEmptyDesigns(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)
 	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
+	seedContractADiscovery(t, fx, ledgerDiscoveryReturn(t))
 	_, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{})
 	requireLedgerRefusal(t, err, connect.CodeInvalidArgument, "delta is required")
 

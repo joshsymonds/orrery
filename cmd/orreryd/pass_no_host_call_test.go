@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -18,7 +18,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // Synthetic names and values only. The controller runs two epics on its own repositories, so their host work reaches
@@ -287,6 +289,8 @@ type passRig struct {
 	replies     *sync.WaitGroup
 	recorder    *passCallRecorder
 	host        *sessionHost
+	// wake is what the rig's waits block on: the store's epic writes and the host drives send to it (see passWake).
+	wake chan struct{}
 	// stop stops host once, so a test may stop it before the rig's cleanup does.
 	stop func() error
 }
@@ -339,6 +343,7 @@ func startPassRig(t *testing.T) *passRig {
 		fleet:     &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper},
 		hostWrap:  rig.recorder.wrap,
 	}
+	rig.wake = passWake(t, st, &opts)
 	reportHeartbeat(t, keeper, passWiringController)
 	runNodeOn(t, keeper, passWiringController, opts, getenv)
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
@@ -434,16 +439,78 @@ func (rig *passRig) callOutcome(t *testing.T, epic string, seq int64) string {
 	return outcome.String
 }
 
-// awaitPassWiring polls until ok holds. Each poll yields, so the goroutines of the flow run, and the wait ends when the
-// test's context does, which fails the test.
-func awaitPassWiring(t *testing.T, ok func() bool) {
+// passWake returns the wake a pass wait blocks on: a channel of one, which each signal sends to without blocking, so a
+// signal that comes while one is pending is the same wake. The store's epics-changed listener sends to it on each write
+// that moves an epic, and opts' driveListener sends to it on each host drive's start and end, so each change a wait
+// reads is signaled. The listener stops at the test's cleanup.
+func passWake(t *testing.T, st *store.Store, opts *options) chan struct{} {
 	t.Helper()
-	for !ok() {
-		if err := t.Context().Err(); err != nil {
-			t.Fatalf("the wait ended before its condition held: %v", err)
+	wake := make(chan struct{}, 1)
+	signal := func() {
+		select {
+		case wake <- struct{}{}:
+		default:
 		}
-		runtime.Gosched()
 	}
+	t.Cleanup(st.ListenEpicsChanged(func([]string) { signal() }))
+	opts.driveListener = func(interpret.DriveEvent) { signal() }
+	return wake
+}
+
+// awaitPassWiring waits until ok holds, as awaitSignal does on rig's wake. When the test's guard fires first, it fails
+// the test, naming what it waited on and each epic's state.
+func awaitPassWiring(t *testing.T, rig *passRig, what string, ok func() bool) {
+	t.Helper()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	if !awaitSignal(rig.wake, guard, ok) {
+		t.Fatal(rig.waitFailure(t, what))
+	}
+}
+
+// awaitSignal reads ok at once, then once per receive from wake, and returns true as soon as ok holds. It blocks
+// between reads, on wake or on guard, so it reads nothing on a clock. It returns false when guard fires first, since
+// the signal the wait is on did not come.
+func awaitSignal(wake <-chan struct{}, guard <-chan time.Time, ok func() bool) bool {
+	for !ok() {
+		select {
+		case <-wake:
+		case <-guard:
+			return false
+		}
+	}
+	return true
+}
+
+// waitFailure is the failure of a wait whose guard fired: what it waited on, then the state of each controller epic and
+// each remote epic.
+func (rig *passRig) waitFailure(t *testing.T, what string) string {
+	t.Helper()
+	states := make([]string, 0, len(rig.controllers)+len(rig.remotes))
+	for _, id := range rig.controllers {
+		states = append(states, rig.epicState(t, id))
+	}
+	for _, host := range slices.Sorted(maps.Keys(rig.remotes)) {
+		states = append(states, rig.epicState(t, rig.remotes[host]))
+	}
+	return fmt.Sprintf("%s never happened: the guard fired before its signal came; epics: %s",
+		what, strings.Join(states, "; "))
+}
+
+// epicState describes epic id as the store holds it: its phase, its park, its open host call and its node runs.
+func (rig *passRig) epicState(t *testing.T, id string) string {
+	t.Helper()
+	s := rig.state(t, id)
+	call := "none"
+	if s.open {
+		call = fmt.Sprintf("%d %s on %s", s.call.Seq, s.call.Call, s.call.Host)
+	}
+	runs := make([]string, 0, len(s.runs))
+	for _, run := range s.runs {
+		runs = append(runs, fmt.Sprintf("%s %s %s", run.Path, run.State, run.Outcome))
+	}
+	return fmt.Sprintf("%s phase=%s park=%q open_call=%s runs=[%s]",
+		id, s.row.Phase, s.row.Parked, call, strings.Join(runs, ", "))
 }
 
 // waiting reports whether every controller epic has been passed to its planner park, and every remote epic waits on its
@@ -488,7 +555,8 @@ func (rig *passRig) assertNoPassCall(t *testing.T) {
 // hostEnded waits until the host call seq of epic ends, and returns its outcome.
 func (rig *passRig) hostEnded(t *testing.T, epic string, seq int64) string {
 	t.Helper()
-	awaitPassWiring(t, func() bool { return rig.callOutcome(t, epic, seq) != "" })
+	what := fmt.Sprintf("host call %d of %s to end", seq, epic)
+	awaitPassWiring(t, rig, what, func() bool { return rig.callOutcome(t, epic, seq) != "" })
 	return rig.callOutcome(t, epic, seq)
 }
 
@@ -509,11 +577,13 @@ func passedRun(runs []store.NodeRun, path string) bool {
 // one has an open Take that never answers a git. Each waits on its own host call without a pass call, the controller's
 // epics advance in the same passes, and each host call runs its epic on once it completes. The last subtest makes a
 // call of the pass through the Hosts the components are given, which both the guard and the recorder must report.
+// Serial: its subtests run in order on one rig, and the tparallel lint refuses a parallel test with serial subtests.
 func TestPassNoHostCallWired(t *testing.T) {
 	rig := startPassRig(t)
 
 	t.Run("no_call_from_the_pass", func(t *testing.T) {
-		awaitPassWiring(t, func() bool { return rig.waiting(t) })
+		awaitPassWiring(t, rig, "each controller epic to park and each remote epic to wait on its host call",
+			func() bool { return rig.waiting(t) })
 		rig.assertNoPassCall(t)
 	})
 
@@ -615,5 +685,6 @@ func (rig *passRig) runsOn(t *testing.T, host string, call store.HostCall) {
 	if outcome := rig.hostEnded(t, epic, call.Seq); outcome != store.HostCallDone {
 		t.Errorf("host call %d of %s ended %q, want done", call.Seq, epic, outcome)
 	}
-	awaitPassWiring(t, func() bool { return passedRun(rig.state(t, epic).runs, "cost") })
+	what := fmt.Sprintf("the cost run of %s to pass", epic)
+	awaitPassWiring(t, rig, what, func() bool { return passedRun(rig.state(t, epic).runs, "cost") })
 }

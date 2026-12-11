@@ -930,6 +930,21 @@ message HostReadings {
 
   // The host's network as its agent samples it. Unset when the agent read none.
   HostNet net = 13;
+
+  // The CPUs in use between the agent's last two samples of /proc/stat. It is 0 when not read.
+  double busy_cpus = 14;
+
+  // The number of the host's GPUs the NVIDIA driver reports. It is 0 when the host has no nvidia-smi.
+  int64 gpus = 15;
+
+  // The GPUs busy over the host, summed over its GPUs: each GPU's utilization over 100. It is 0 when not read.
+  double gpu_busy = 16;
+
+  // The host's total GPU memory in bytes, summed over its GPUs. It is 0 when not read.
+  uint64 vram_total = 17;
+
+  // The host's GPU memory in use in bytes, summed over its GPUs. It is 0 when not read.
+  uint64 vram_used = 18;
 }
 
 // HostCpu is the host's cpu as its agent samples it.

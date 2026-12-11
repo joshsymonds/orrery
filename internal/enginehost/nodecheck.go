@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/gates"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
@@ -66,6 +67,9 @@ type NodeChecksConfig struct {
 	// Live is the LiveRuns each check's gate is registered in while it runs (see gateRun.Live). A nil Live registers none.
 	Live  *LiveRuns
 	Roots map[string]hostrepo.RootLister
+	// Lost judges each check's gate that ends on a machine it was sent to and that is gone (see gateRun.Lost). A nil Lost
+	// judges none.
+	Lost *MachineLoss
 }
 
 // NodeChecks runs gate and command checks, and the test runs agent gates ask for. Each check is stored once under its
@@ -89,6 +93,7 @@ type NodeChecks struct {
 	sandbox      string
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
 	live         *LiveRuns
+	lost         *MachineLoss
 
 	mu      sync.Mutex
 	closed  bool
@@ -134,6 +139,7 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		sandbox:      cfg.Sandbox,
 		hostLoad:     cfg.HostLoad,
 		live:         cfg.Live,
+		lost:         cfg.Lost,
 		cancels:      map[string]context.CancelCauseFunc{},
 		ends:         map[string]chan struct{}{},
 	}
@@ -369,7 +375,8 @@ func (n *NodeChecks) run(
 			return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 		}
 	}
-	if err := addStepWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
+	// addStartWorktree clears what an earlier run of this check left at worktree, and refuses a path orrery did not make.
+	if err := addStartWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}
 	runArgv := check.Argv
@@ -439,7 +446,8 @@ func (n *NodeChecks) notStarted(
 // request returns the grant request check queues in worktree: the pools its needs name, or one member of the default gate
 // pool when it names none. Its pools are read through host, the host the check runs on, and the request names that
 // host, by hostName, the name it is stored under, as its host. It names the check's epic, the check's id as its unit,
-// and the task it runs for (see checkTask). checkRequest names the repository too.
+// and the task it runs for (see checkTask). It carries the starting requirement of the gate the check runs (see
+// checkStarting), and the routes of that check (see checkRoutes). checkRequest names the repository too.
 func (n *NodeChecks) request(
 	ctx context.Context, host hostexec.Host, hostName, worktree string, check store.NodeCheck,
 ) (grants.Request, error) {
@@ -461,8 +469,79 @@ func (n *NodeChecks) request(
 	if err != nil {
 		return grants.Request{}, err
 	}
+	starting, err := n.checkStarting(ctx, host, check)
+	if err != nil {
+		return grants.Request{}, err
+	}
 	req.Epic, req.Ref, req.Task = check.Epic, check.ID, task
+	req.Starting = starting
+	req.Routes, err = n.checkRoutes(ctx, host, check)
+	if err != nil {
+		return grants.Request{}, err
+	}
 	return req, nil
+}
+
+// checkRoutes returns the routes the grant request of check carries. A check that runs a named gate has the routes of its
+// epic's base (see baseRoutes), so orreryd may place it on one of the machines of those runners. A check that names no gate,
+// a command node or a reproduction, has none, and runs where it runs today.
+func (n *NodeChecks) checkRoutes(
+	ctx context.Context,
+	host hostexec.Host,
+	check store.NodeCheck,
+) ([]grants.Route, error) {
+	if check.Gate == "" {
+		return nil, nil
+	}
+	epic, err := n.store.Epic(ctx, check.Epic)
+	if err != nil {
+		return nil, fmt.Errorf("routes of node check %s: epic %s: %w", check.ID, check.Epic, err)
+	}
+	return baseRoutes(ctx, host, epic, check.Argv)
+}
+
+// checkStarting returns the starting requirement of the gate check runs, zero for a check that runs no gate. The gate is
+// resolved as its epic resolves it at base, as the check's argv was when the check was started (see interpret's
+// withGate), so the requirement is the gate's own and is read from the store, not from the check, which holds none. An
+// epic with no base has no project file to read at base, so only a gate it defines has a requirement there; a gate it
+// neither defines nor can read has none.
+func (n *NodeChecks) checkStarting(
+	ctx context.Context, host hostexec.Host, check store.NodeCheck,
+) (grants.Requirement, error) {
+	if check.Gate == "" {
+		return grants.Requirement{}, nil
+	}
+	epic, err := n.store.Epic(ctx, check.Epic)
+	if err != nil {
+		return grants.Requirement{}, fmt.Errorf("starting of node check %s of epic %s: %w", check.ID, check.Epic, err)
+	}
+	epicGates := make([]*v1.EpicGate, 0, len(epic.Gates))
+	for _, gate := range epic.Gates {
+		epicGates = append(epicGates, epicGateMessage(gate))
+	}
+	defined, err := checkEpicGates(epicGates)
+	if err != nil {
+		return grants.Requirement{}, fmt.Errorf("starting of node check %s: %w", check.ID, err)
+	}
+	if epic.Base == "" {
+		return definedStarting(defined, check.Gate), nil
+	}
+	resolved, err := gates.ResolveAtBase(ctx, host, check.Gate, defined, epic.Repository, epic.Base)
+	if err != nil {
+		return grants.Requirement{}, fmt.Errorf("starting of node check %s: %w", check.ID, err)
+	}
+	return grants.Requirement(resolved.Starting), nil
+}
+
+// definedStarting returns the starting requirement of the gate named name in defined, and the zero requirement when
+// defined names no gate so.
+func definedStarting(defined []gates.Gate, name string) grants.Requirement {
+	for _, gate := range defined {
+		if gate.Name == name {
+			return grants.Requirement(gate.Starting)
+		}
+	}
+	return grants.Requirement{}
 }
 
 // checkRequest returns the grant request check queues in worktree, as request does, which names repo, the repository
@@ -524,6 +603,7 @@ func (n *NodeChecks) gate(
 		Tail:     store.NodeOutputMax,
 		Ledger:   gateLedger{ledger: n.store, load: n.hostLoad, logger: n.logger, now: n.now},
 		Live:     n.live,
+		Lost:     n.lost,
 		Run: store.ProcessRun{
 			Epic: check.Epic, Step: check.Step, Revision: check.Revision, Output: "node check " + check.ID,
 		},

@@ -164,7 +164,7 @@ func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, pr
 // keeps the scope, and with it the holder, running past a kill at that cap, so the holder records it in the exit
 // record. A gate's scope runs in GateSlice, beside the conversations' scopes, and takes no CPUWeight of its own: the
 // slice's weight is GateCPUWeight, set as the host starts, so a check or evidence run yields the CPU to conversations
-// while both want it.
+// while both want it. The scope's arguments are scopeFlags's.
 func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []string) {
 	argv := []string{"holder", "--session", cfg.Session, "--state-dir", stateDir}
 	if cfg.GateLimit > 0 {
@@ -181,12 +181,20 @@ func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []s
 	if cfg.Scope == "" {
 		return orrery, argv
 	}
-	scoped := []string{"--user", "--scope", "--collect", "-p", "OOMPolicy=continue"}
-	if cfg.GateLimit > 0 {
-		scoped = append(scoped, "--slice", GateSlice)
-	}
-	scoped = append(scoped, "--unit", unit, orrery)
+	scoped := append(scopeFlags(cfg.GateLimit > 0, unit), orrery)
 	return cfg.Scope, append(scoped, argv...)
+}
+
+// scopeFlags returns the systemd-run arguments that run a command in a user scope named unit, in GateSlice for a gate.
+// They expand no variable in the command: systemd-run expands $NAME and ${NAME} in a scope's command line itself, and
+// turns $$ into $, unless told not to, and the holder's argv carries the child's shell scripts verbatim. A test run's
+// sandbox guard is one, which checks "$$" and reads ${link##*/}.
+func scopeFlags(gate bool, unit string) []string {
+	flags := []string{"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue"}
+	if gate {
+		flags = append(flags, "--slice", GateSlice)
+	}
+	return append(flags, "--unit", unit)
 }
 
 // GateCPUWeight is the CPUWeight of GateSlice: a fifth of the default 100 every other scope keeps, so gates take the

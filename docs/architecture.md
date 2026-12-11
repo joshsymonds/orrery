@@ -147,7 +147,7 @@ sequenceDiagram
   S-->>C: EngineTurnEnded message
 ```
 
-[`Manager.Say`](../internal/enginehost/manager.go) returns once the session has accepted the prompt, not once the reply is complete. The reply reaches clients as events. An open content block is stored as an `engine_text` row, so a client can show its text before the block ends. [`session.Session.Prompt`](../internal/engine/session/session.go) sends the message under the prompt's write id, and the holder answers a repeated id as a duplicate, so a retried prompt is not sent twice.
+[`Manager.Say`](../internal/enginehost/manager.go) returns once the session has accepted the prompt, not once the reply is complete. The reply reaches clients as events. An open content block is stored as an `engine_text` row, so a client can show its text before the block ends. A `Say` succeeds once its message is recorded: a transmit that fails after the record fails the session and leaves the message owed, so the session's next launch writes it. [`session.Session.Prompt`](../internal/engine/session/session.go) sends the message under the prompt's write id, and the holder answers a repeated id as a duplicate, so a retried prompt is not sent twice.
 
 ## Connect surface
 
@@ -267,7 +267,6 @@ Every table lives in `orrery.db`. The migrations under `internal/store/migration
 | Panes and sessions | `sessions` | One row per pane (`kind` empty), per headless session (`kind` `engine`) and per step (`kind` `step`). Ten option columns mirror the pane's options. |
 | | `events` | The change log that `Events.Watch` reads. `seq` is the cursor. |
 | | `engine_text` | The text so far of each open content block. |
-| | `engine_prompt_failed` | A prompt whose send failed, so a retry returns the stored failure. |
 | | `engine_rate_limits` | A session's rejected rate limit, which marks a step as limited. |
 | | `due_resumes` | A limited step or epic, its reset time, or for a limit with no known reset a probe row resumed on a limit reading or a backoff, and a state of `due` until its automatic resume is done. |
 | Notices | `pending_notices`, `pending_notice_ids` | Notices that no rule has ended yet, with the phase each is in. |

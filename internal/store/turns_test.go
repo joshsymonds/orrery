@@ -159,17 +159,6 @@ func queryPlanOf(t *testing.T, db *sql.DB, query string) []string {
 	return details
 }
 
-// indexExists reports whether the store schema holds an index named name.
-func indexExists(t *testing.T, db *sql.DB, name string) bool {
-	t.Helper()
-	var count int
-	if err := db.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, name).Scan(&count); err != nil {
-		t.Fatalf("read index %s: %v", name, err)
-	}
-	return count == 1
-}
-
 func TestLastTurnEndsReadsThroughTurnEndIndex(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -212,71 +201,5 @@ func TestLastTurnEndsReadsThroughTurnEndIndex(t *testing.T) {
 	plan := strings.Join(queryPlanOf(t, s.db.DB, lastTurnEndsSQL), "\n")
 	if !strings.Contains(plan, "events_turn_end") {
 		t.Fatalf("LastTurnEnds plan: got %q, want it to name events_turn_end", plan)
-	}
-}
-
-func TestLastTurnEndsAppliesTurnEndIndexToStoreWithEvents(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-
-	fixture := openStoreAtVersion(t, path, 23)
-	events := []struct {
-		id, kind, payload string
-		sec               int64
-	}{
-		{"orrery-1", "session_changed", `{"fields":{"state":"done"}}`, 0},
-		{"orrery-1", "session_changed", `{"fields":{"state":"working"}}`, 10},
-		{"orrery-1", "session_changed", `{"fields":{"state":"done"}}`, 20},
-		{"orrery-2", "session_changed", `{"fields":{"label":"x"}}`, 25},
-		{"engine-1", EventEngineChanged, `{"fields":{"state":"done"}}`, 30},
-	}
-	for _, e := range events {
-		if _, err := fixture.ExecContext(ctx,
-			`INSERT INTO events (session_id, kind, at, payload) VALUES (?, ?, ?, ?)`,
-			e.id, e.kind, turnTime(e.sec).Unix(), e.payload); err != nil {
-			fixture.Close()
-			t.Fatalf("seed fixture event: %v", err)
-		}
-	}
-	if err := fixture.Close(); err != nil {
-		t.Fatalf("close fixture: %v", err)
-	}
-
-	s, err := Open(ctx, path, noSync())
-	if err != nil {
-		t.Fatalf("Open at version 23: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Errorf("Close writer: %v", err)
-		}
-	})
-	if !indexExists(t, s.db.DB, "events_turn_end") {
-		t.Fatalf("events_turn_end after Open at version 23: absent, want present")
-	}
-
-	want := map[string]int64{"orrery-1": turnTime(20).Unix()}
-	if got := lastTurnEndsOf(t, path); !reflect.DeepEqual(got, want) {
-		t.Fatalf("turn ends: got %v, want %v", got, want)
-	}
-}
-
-// turnEndIndexDownAndUp is the walk's check of 00024_turn_end_index.sql: its Down removes the events_turn_end index,
-// and its Up restores it.
-func turnEndIndexDownAndUp() migrationCheck {
-	return migrationCheck{
-		down: func(t *testing.T, s *Store) {
-			t.Helper()
-			if indexExists(t, s.db.DB, "events_turn_end") {
-				t.Errorf("events_turn_end after Down: present, want absent")
-			}
-		},
-		up: func(t *testing.T, s *Store) {
-			t.Helper()
-			if !indexExists(t, s.db.DB, "events_turn_end") {
-				t.Errorf("events_turn_end after Up: absent, want present")
-			}
-		},
 	}
 }
