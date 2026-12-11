@@ -114,11 +114,20 @@ func liveHeap() uint64 {
 	return stats.HeapAlloc
 }
 
-// TestOversizedInboundLineEndsTheSessionWithBoundedMemory checks that one inbound line over 1 MiB ends the session
+// TestOversizedInboundLineEndsTheSessionWithBoundedMemory runs the oversized-line check on a server with no tools.
+func TestOversizedInboundLineEndsTheSessionWithBoundedMemory(t *testing.T) {
+	server, err := NewServer(nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	assertOversizedLineEndsSession(t, server)
+}
+
+// assertOversizedLineEndsSession checks, for the server under test, that one inbound line over 1 MiB ends the session
 // with an error, that the server answers nothing for it, that the server reads no more than 1 MiB of it, and that the
 // heap grows by far less than the 8 MiB line would take if it were held whole. It reads process-wide heap statistics, so
 // it does not run in parallel.
-func TestOversizedInboundLineEndsTheSessionWithBoundedMemory(t *testing.T) {
+func assertOversizedLineEndsSession(t *testing.T, server *Server) {
 	const (
 		lineBytes    = 8 << 20
 		maxLineBytes = 1 << 20
@@ -127,10 +136,6 @@ func TestOversizedInboundLineEndsTheSessionWithBoundedMemory(t *testing.T) {
 		// doubles its buffer to about 2 MiB, so the bound leaves room for that buffer and is still half the line.
 		maxGrowthBytes = 4 * maxLineBytes
 	)
-	server, err := NewServer(nil, nil, nil, nil)
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
 	var line bytes.Buffer
 	line.WriteString(`{"jsonrpc":"2.0","id":1,"method":"ping","params":{"padding":"`)
 	line.Write(bytes.Repeat([]byte("p"), lineBytes))
