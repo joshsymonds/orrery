@@ -24,6 +24,10 @@ public  final class Region extends
     wontBuildWhy_ = "";
     check_ = "";
     epics_ = emptyProtobufList();
+    goesTo_ = "";
+    words_ = "";
+    speaker_ = "";
+    at_ = emptyIntList();
   }
   public interface PlaceOrBuilder extends
       // @@protoc_insertion_point(interface_extends:orrery.v1.Region.Place)
@@ -1140,6 +1144,630 @@ public  final class Region extends
     epics_.add(value.toStringUtf8());
   }
 
+  public static final int GOES_TO_FIELD_NUMBER = 9;
+  private java.lang.String goesTo_;
+  /**
+   * <pre>
+   * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+   * </pre>
+   *
+   * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+   * @return The goesTo.
+   */
+  @java.lang.Override
+  public java.lang.String getGoesTo() {
+    return goesTo_;
+  }
+  /**
+   * <pre>
+   * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+   * </pre>
+   *
+   * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+   * @return The bytes for goesTo.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGoesToBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(goesTo_);
+  }
+  /**
+   * <pre>
+   * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+   * </pre>
+   *
+   * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+   * @param value The goesTo to set.
+   */
+  private void setGoesTo(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    goesTo_ = value;
+  }
+  /**
+   * <pre>
+   * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+   * </pre>
+   *
+   * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+   */
+  private void clearGoesTo() {
+
+    goesTo_ = getDefaultInstance().getGoesTo();
+  }
+  /**
+   * <pre>
+   * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+   * </pre>
+   *
+   * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+   * @param value The bytes for goesTo to set.
+   */
+  private void setGoesToBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    goesTo_ = value.toStringUtf8();
+
+  }
+
+  public static final int WORDS_FIELD_NUMBER = 10;
+  private java.lang.String words_;
+  /**
+   * <pre>
+   * The words a placed region shows, the page's own words.
+   * </pre>
+   *
+   * <code>string words = 10 [json_name = "words"];</code>
+   * @return The words.
+   */
+  @java.lang.Override
+  public java.lang.String getWords() {
+    return words_;
+  }
+  /**
+   * <pre>
+   * The words a placed region shows, the page's own words.
+   * </pre>
+   *
+   * <code>string words = 10 [json_name = "words"];</code>
+   * @return The bytes for words.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getWordsBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(words_);
+  }
+  /**
+   * <pre>
+   * The words a placed region shows, the page's own words.
+   * </pre>
+   *
+   * <code>string words = 10 [json_name = "words"];</code>
+   * @param value The words to set.
+   */
+  private void setWords(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    words_ = value;
+  }
+  /**
+   * <pre>
+   * The words a placed region shows, the page's own words.
+   * </pre>
+   *
+   * <code>string words = 10 [json_name = "words"];</code>
+   */
+  private void clearWords() {
+
+    words_ = getDefaultInstance().getWords();
+  }
+  /**
+   * <pre>
+   * The words a placed region shows, the page's own words.
+   * </pre>
+   *
+   * <code>string words = 10 [json_name = "words"];</code>
+   * @param value The bytes for words to set.
+   */
+  private void setWordsBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    words_ = value.toStringUtf8();
+
+  }
+
+  public static final int SPEAKER_FIELD_NUMBER = 11;
+  private java.lang.String speaker_;
+  /**
+   * <pre>
+   * Who speaks a turn in a conversation.
+   * </pre>
+   *
+   * <code>string speaker = 11 [json_name = "speaker"];</code>
+   * @return The speaker.
+   */
+  @java.lang.Override
+  public java.lang.String getSpeaker() {
+    return speaker_;
+  }
+  /**
+   * <pre>
+   * Who speaks a turn in a conversation.
+   * </pre>
+   *
+   * <code>string speaker = 11 [json_name = "speaker"];</code>
+   * @return The bytes for speaker.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getSpeakerBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(speaker_);
+  }
+  /**
+   * <pre>
+   * Who speaks a turn in a conversation.
+   * </pre>
+   *
+   * <code>string speaker = 11 [json_name = "speaker"];</code>
+   * @param value The speaker to set.
+   */
+  private void setSpeaker(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    speaker_ = value;
+  }
+  /**
+   * <pre>
+   * Who speaks a turn in a conversation.
+   * </pre>
+   *
+   * <code>string speaker = 11 [json_name = "speaker"];</code>
+   */
+  private void clearSpeaker() {
+
+    speaker_ = getDefaultInstance().getSpeaker();
+  }
+  /**
+   * <pre>
+   * Who speaks a turn in a conversation.
+   * </pre>
+   *
+   * <code>string speaker = 11 [json_name = "speaker"];</code>
+   * @param value The bytes for speaker to set.
+   */
+  private void setSpeakerBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    speaker_ = value.toStringUtf8();
+
+  }
+
+  public static final int FROM_LANE_FIELD_NUMBER = 12;
+  private int fromLane_;
+  /**
+   * <pre>
+   * The lane a call starts in, for a who-calls-whom sheet.
+   * </pre>
+   *
+   * <code>int32 from_lane = 12 [json_name = "fromLane"];</code>
+   * @return The fromLane.
+   */
+  @java.lang.Override
+  public int getFromLane() {
+    return fromLane_;
+  }
+  /**
+   * <pre>
+   * The lane a call starts in, for a who-calls-whom sheet.
+   * </pre>
+   *
+   * <code>int32 from_lane = 12 [json_name = "fromLane"];</code>
+   * @param value The fromLane to set.
+   */
+  private void setFromLane(int value) {
+    
+    fromLane_ = value;
+  }
+  /**
+   * <pre>
+   * The lane a call starts in, for a who-calls-whom sheet.
+   * </pre>
+   *
+   * <code>int32 from_lane = 12 [json_name = "fromLane"];</code>
+   */
+  private void clearFromLane() {
+
+    fromLane_ = 0;
+  }
+
+  public static final int TO_LANE_FIELD_NUMBER = 13;
+  private int toLane_;
+  /**
+   * <pre>
+   * The lane a call ends in, for a who-calls-whom sheet.
+   * </pre>
+   *
+   * <code>int32 to_lane = 13 [json_name = "toLane"];</code>
+   * @return The toLane.
+   */
+  @java.lang.Override
+  public int getToLane() {
+    return toLane_;
+  }
+  /**
+   * <pre>
+   * The lane a call ends in, for a who-calls-whom sheet.
+   * </pre>
+   *
+   * <code>int32 to_lane = 13 [json_name = "toLane"];</code>
+   * @param value The toLane to set.
+   */
+  private void setToLane(int value) {
+    
+    toLane_ = value;
+  }
+  /**
+   * <pre>
+   * The lane a call ends in, for a who-calls-whom sheet.
+   * </pre>
+   *
+   * <code>int32 to_lane = 13 [json_name = "toLane"];</code>
+   */
+  private void clearToLane() {
+
+    toLane_ = 0;
+  }
+
+  public static final int LANE_FIELD_NUMBER = 14;
+  private int lane_;
+  /**
+   * <pre>
+   * The lane a fault beat is in.
+   * </pre>
+   *
+   * <code>int32 lane = 14 [json_name = "lane"];</code>
+   * @return The lane.
+   */
+  @java.lang.Override
+  public int getLane() {
+    return lane_;
+  }
+  /**
+   * <pre>
+   * The lane a fault beat is in.
+   * </pre>
+   *
+   * <code>int32 lane = 14 [json_name = "lane"];</code>
+   * @param value The lane to set.
+   */
+  private void setLane(int value) {
+    
+    lane_ = value;
+  }
+  /**
+   * <pre>
+   * The lane a fault beat is in.
+   * </pre>
+   *
+   * <code>int32 lane = 14 [json_name = "lane"];</code>
+   */
+  private void clearLane() {
+
+    lane_ = 0;
+  }
+
+  public static final int STEP_FIELD_NUMBER = 15;
+  private int step_;
+  /**
+   * <pre>
+   * The first step a fault beat is at.
+   * </pre>
+   *
+   * <code>int32 step = 15 [json_name = "step"];</code>
+   * @return The step.
+   */
+  @java.lang.Override
+  public int getStep() {
+    return step_;
+  }
+  /**
+   * <pre>
+   * The first step a fault beat is at.
+   * </pre>
+   *
+   * <code>int32 step = 15 [json_name = "step"];</code>
+   * @param value The step to set.
+   */
+  private void setStep(int value) {
+    
+    step_ = value;
+  }
+  /**
+   * <pre>
+   * The first step a fault beat is at.
+   * </pre>
+   *
+   * <code>int32 step = 15 [json_name = "step"];</code>
+   */
+  private void clearStep() {
+
+    step_ = 0;
+  }
+
+  public static final int SPAN_FIELD_NUMBER = 16;
+  private int span_;
+  /**
+   * <pre>
+   * The number of steps a fault beat spans.
+   * </pre>
+   *
+   * <code>int32 span = 16 [json_name = "span"];</code>
+   * @return The span.
+   */
+  @java.lang.Override
+  public int getSpan() {
+    return span_;
+  }
+  /**
+   * <pre>
+   * The number of steps a fault beat spans.
+   * </pre>
+   *
+   * <code>int32 span = 16 [json_name = "span"];</code>
+   * @param value The span to set.
+   */
+  private void setSpan(int value) {
+    
+    span_ = value;
+  }
+  /**
+   * <pre>
+   * The number of steps a fault beat spans.
+   * </pre>
+   *
+   * <code>int32 span = 16 [json_name = "span"];</code>
+   */
+  private void clearSpan() {
+
+    span_ = 0;
+  }
+
+  public static final int SHAPE_FIELD_NUMBER = 17;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape shape_;
+  /**
+   * <pre>
+   * The shape of a world's region.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+   */
+  @java.lang.Override
+  public boolean hasShape() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * The shape of a world's region.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape getShape() {
+    return shape_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape.getDefaultInstance() : shape_;
+  }
+  /**
+   * <pre>
+   * The shape of a world's region.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+   */
+  private void setShape(io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape value) {
+    java.util.Objects.requireNonNull(value);
+    shape_ = value;
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * The shape of a world's region.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeShape(io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape value) {
+    java.util.Objects.requireNonNull(value);
+    if (shape_ != null &&
+        shape_ != io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape.getDefaultInstance()) {
+      shape_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape.newBuilder(shape_).mergeFrom(value).buildPartial();
+    } else {
+      shape_ = value;
+    }
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * The shape of a world's region.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+   */
+  private void clearShape() {
+    shape_ = null;
+    bitField0_ = (bitField0_ & ~0x00000002);
+  }
+
+  public static final int PATH_FIELD_NUMBER = 18;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath path_;
+  /**
+   * <pre>
+   * The path a scenario's region follows.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+   */
+  @java.lang.Override
+  public boolean hasPath() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * The path a scenario's region follows.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath getPath() {
+    return path_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath.getDefaultInstance() : path_;
+  }
+  /**
+   * <pre>
+   * The path a scenario's region follows.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+   */
+  private void setPath(io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath value) {
+    java.util.Objects.requireNonNull(value);
+    path_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * The path a scenario's region follows.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergePath(io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath value) {
+    java.util.Objects.requireNonNull(value);
+    if (path_ != null &&
+        path_ != io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath.getDefaultInstance()) {
+      path_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath.newBuilder(path_).mergeFrom(value).buildPartial();
+    } else {
+      path_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * The path a scenario's region follows.
+   * </pre>
+   *
+   * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+   */
+  private void clearPath() {
+    path_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int AT_FIELD_NUMBER = 19;
+  private com.google.protobuf.Internal.IntList at_;
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   * @return A list containing the at.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.Integer>
+      getAtList() {
+    return at_;
+  }
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   * @return The count of at.
+   */
+  @java.lang.Override
+  public int getAtCount() {
+    return at_.size();
+  }
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   * @param index The index of the element to return.
+   * @return The at at the given index.
+   */
+  @java.lang.Override
+  public int getAt(int index) {
+    return at_.getInt(index);
+  }
+  private int atMemoizedSerializedSize = -1;
+  private void ensureAtIsMutable() {
+    com.google.protobuf.Internal.IntList tmp = at_;
+    if (!tmp.isModifiable()) {
+      at_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   * @param index The index to set the value at.
+   * @param value The at to set.
+   */
+  private void setAt(
+      int index, int value) {
+    ensureAtIsMutable();
+    at_.setInt(index, value);
+  }
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   * @param value The at to add.
+   */
+  private void addAt(int value) {
+    ensureAtIsMutable();
+    at_.addInt(value);
+  }
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   * @param values The at to add.
+   */
+  private void addAllAt(
+      java.lang.Iterable<? extends java.lang.Integer> values) {
+    ensureAtIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, at_);
+  }
+  /**
+   * <pre>
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   * </pre>
+   *
+   * <code>repeated int32 at = 19 [json_name = "at"];</code>
+   */
+  private void clearAt() {
+    at_ = emptyIntList();
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Region parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1823,6 +2451,652 @@ public  final class Region extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+     * </pre>
+     *
+     * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+     * @return The goesTo.
+     */
+    @java.lang.Override
+    public java.lang.String getGoesTo() {
+      return instance.getGoesTo();
+    }
+    /**
+     * <pre>
+     * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+     * </pre>
+     *
+     * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+     * @return The bytes for goesTo.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGoesToBytes() {
+      return instance.getGoesToBytes();
+    }
+    /**
+     * <pre>
+     * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+     * </pre>
+     *
+     * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+     * @param value The goesTo to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoesTo(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setGoesTo(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+     * </pre>
+     *
+     * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGoesTo() {
+      copyOnWrite();
+      instance.clearGoesTo();
+      return this;
+    }
+    /**
+     * <pre>
+     * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+     * </pre>
+     *
+     * <code>string goes_to = 9 [json_name = "goesTo"];</code>
+     * @param value The bytes for goesTo to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoesToBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setGoesToBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The words a placed region shows, the page's own words.
+     * </pre>
+     *
+     * <code>string words = 10 [json_name = "words"];</code>
+     * @return The words.
+     */
+    @java.lang.Override
+    public java.lang.String getWords() {
+      return instance.getWords();
+    }
+    /**
+     * <pre>
+     * The words a placed region shows, the page's own words.
+     * </pre>
+     *
+     * <code>string words = 10 [json_name = "words"];</code>
+     * @return The bytes for words.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getWordsBytes() {
+      return instance.getWordsBytes();
+    }
+    /**
+     * <pre>
+     * The words a placed region shows, the page's own words.
+     * </pre>
+     *
+     * <code>string words = 10 [json_name = "words"];</code>
+     * @param value The words to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWords(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setWords(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The words a placed region shows, the page's own words.
+     * </pre>
+     *
+     * <code>string words = 10 [json_name = "words"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWords() {
+      copyOnWrite();
+      instance.clearWords();
+      return this;
+    }
+    /**
+     * <pre>
+     * The words a placed region shows, the page's own words.
+     * </pre>
+     *
+     * <code>string words = 10 [json_name = "words"];</code>
+     * @param value The bytes for words to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWordsBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setWordsBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Who speaks a turn in a conversation.
+     * </pre>
+     *
+     * <code>string speaker = 11 [json_name = "speaker"];</code>
+     * @return The speaker.
+     */
+    @java.lang.Override
+    public java.lang.String getSpeaker() {
+      return instance.getSpeaker();
+    }
+    /**
+     * <pre>
+     * Who speaks a turn in a conversation.
+     * </pre>
+     *
+     * <code>string speaker = 11 [json_name = "speaker"];</code>
+     * @return The bytes for speaker.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getSpeakerBytes() {
+      return instance.getSpeakerBytes();
+    }
+    /**
+     * <pre>
+     * Who speaks a turn in a conversation.
+     * </pre>
+     *
+     * <code>string speaker = 11 [json_name = "speaker"];</code>
+     * @param value The speaker to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSpeaker(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSpeaker(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Who speaks a turn in a conversation.
+     * </pre>
+     *
+     * <code>string speaker = 11 [json_name = "speaker"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSpeaker() {
+      copyOnWrite();
+      instance.clearSpeaker();
+      return this;
+    }
+    /**
+     * <pre>
+     * Who speaks a turn in a conversation.
+     * </pre>
+     *
+     * <code>string speaker = 11 [json_name = "speaker"];</code>
+     * @param value The bytes for speaker to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSpeakerBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setSpeakerBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The lane a call starts in, for a who-calls-whom sheet.
+     * </pre>
+     *
+     * <code>int32 from_lane = 12 [json_name = "fromLane"];</code>
+     * @return The fromLane.
+     */
+    @java.lang.Override
+    public int getFromLane() {
+      return instance.getFromLane();
+    }
+    /**
+     * <pre>
+     * The lane a call starts in, for a who-calls-whom sheet.
+     * </pre>
+     *
+     * <code>int32 from_lane = 12 [json_name = "fromLane"];</code>
+     * @param value The fromLane to set.
+     * @return This builder for chaining.
+     */
+    public Builder setFromLane(int value) {
+      copyOnWrite();
+      instance.setFromLane(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The lane a call starts in, for a who-calls-whom sheet.
+     * </pre>
+     *
+     * <code>int32 from_lane = 12 [json_name = "fromLane"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearFromLane() {
+      copyOnWrite();
+      instance.clearFromLane();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The lane a call ends in, for a who-calls-whom sheet.
+     * </pre>
+     *
+     * <code>int32 to_lane = 13 [json_name = "toLane"];</code>
+     * @return The toLane.
+     */
+    @java.lang.Override
+    public int getToLane() {
+      return instance.getToLane();
+    }
+    /**
+     * <pre>
+     * The lane a call ends in, for a who-calls-whom sheet.
+     * </pre>
+     *
+     * <code>int32 to_lane = 13 [json_name = "toLane"];</code>
+     * @param value The toLane to set.
+     * @return This builder for chaining.
+     */
+    public Builder setToLane(int value) {
+      copyOnWrite();
+      instance.setToLane(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The lane a call ends in, for a who-calls-whom sheet.
+     * </pre>
+     *
+     * <code>int32 to_lane = 13 [json_name = "toLane"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearToLane() {
+      copyOnWrite();
+      instance.clearToLane();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The lane a fault beat is in.
+     * </pre>
+     *
+     * <code>int32 lane = 14 [json_name = "lane"];</code>
+     * @return The lane.
+     */
+    @java.lang.Override
+    public int getLane() {
+      return instance.getLane();
+    }
+    /**
+     * <pre>
+     * The lane a fault beat is in.
+     * </pre>
+     *
+     * <code>int32 lane = 14 [json_name = "lane"];</code>
+     * @param value The lane to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLane(int value) {
+      copyOnWrite();
+      instance.setLane(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The lane a fault beat is in.
+     * </pre>
+     *
+     * <code>int32 lane = 14 [json_name = "lane"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLane() {
+      copyOnWrite();
+      instance.clearLane();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The first step a fault beat is at.
+     * </pre>
+     *
+     * <code>int32 step = 15 [json_name = "step"];</code>
+     * @return The step.
+     */
+    @java.lang.Override
+    public int getStep() {
+      return instance.getStep();
+    }
+    /**
+     * <pre>
+     * The first step a fault beat is at.
+     * </pre>
+     *
+     * <code>int32 step = 15 [json_name = "step"];</code>
+     * @param value The step to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStep(int value) {
+      copyOnWrite();
+      instance.setStep(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The first step a fault beat is at.
+     * </pre>
+     *
+     * <code>int32 step = 15 [json_name = "step"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearStep() {
+      copyOnWrite();
+      instance.clearStep();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The number of steps a fault beat spans.
+     * </pre>
+     *
+     * <code>int32 span = 16 [json_name = "span"];</code>
+     * @return The span.
+     */
+    @java.lang.Override
+    public int getSpan() {
+      return instance.getSpan();
+    }
+    /**
+     * <pre>
+     * The number of steps a fault beat spans.
+     * </pre>
+     *
+     * <code>int32 span = 16 [json_name = "span"];</code>
+     * @param value The span to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSpan(int value) {
+      copyOnWrite();
+      instance.setSpan(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The number of steps a fault beat spans.
+     * </pre>
+     *
+     * <code>int32 span = 16 [json_name = "span"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSpan() {
+      copyOnWrite();
+      instance.clearSpan();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The shape of a world's region.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+     */
+    @java.lang.Override
+    public boolean hasShape() {
+      return instance.hasShape();
+    }
+    /**
+     * <pre>
+     * The shape of a world's region.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape getShape() {
+      return instance.getShape();
+    }
+    /**
+     * <pre>
+     * The shape of a world's region.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+     */
+    public Builder setShape(io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape value) {
+      copyOnWrite();
+      instance.setShape(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The shape of a world's region.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+     */
+    public Builder setShape(
+        io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape.Builder builderForValue) {
+      copyOnWrite();
+      instance.setShape(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The shape of a world's region.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+     */
+    public Builder mergeShape(io.github.joshsymonds.orrery.gen.orrery.v1.RegionShape value) {
+      copyOnWrite();
+      instance.mergeShape(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The shape of a world's region.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionShape shape = 17 [json_name = "shape"];</code>
+     */
+    public Builder clearShape() {  copyOnWrite();
+      instance.clearShape();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The path a scenario's region follows.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+     */
+    @java.lang.Override
+    public boolean hasPath() {
+      return instance.hasPath();
+    }
+    /**
+     * <pre>
+     * The path a scenario's region follows.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath getPath() {
+      return instance.getPath();
+    }
+    /**
+     * <pre>
+     * The path a scenario's region follows.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+     */
+    public Builder setPath(io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath value) {
+      copyOnWrite();
+      instance.setPath(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The path a scenario's region follows.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+     */
+    public Builder setPath(
+        io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath.Builder builderForValue) {
+      copyOnWrite();
+      instance.setPath(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The path a scenario's region follows.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+     */
+    public Builder mergePath(io.github.joshsymonds.orrery.gen.orrery.v1.RegionPath value) {
+      copyOnWrite();
+      instance.mergePath(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The path a scenario's region follows.
+     * </pre>
+     *
+     * <code>.orrery.v1.RegionPath path = 18 [json_name = "path"];</code>
+     */
+    public Builder clearPath() {  copyOnWrite();
+      instance.clearPath();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+     * </pre>
+     *
+     * <code>repeated int32 at = 19 [json_name = "at"];</code>
+     * @return A list containing the at.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.Integer>
+        getAtList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getAtList());
+    }
+    /**
+     * <pre>
+     * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+     * </pre>
+     *
+     * <code>repeated int32 at = 19 [json_name = "at"];</code>
+     * @return The count of at.
+     */
+    @java.lang.Override
+    public int getAtCount() {
+      return instance.getAtCount();
+    }
+    /**
+     * <pre>
+     * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+     * </pre>
+     *
+     * <code>repeated int32 at = 19 [json_name = "at"];</code>
+     * @param index The index of the element to return.
+     * @return The at at the given index.
+     */
+    @java.lang.Override
+    public int getAt(int index) {
+      return instance.getAt(index);
+    }
+    /**
+     * <pre>
+     * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+     * </pre>
+     *
+     * <code>repeated int32 at = 19 [json_name = "at"];</code>
+     * @param value The at to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAt(
+        int index, int value) {
+      copyOnWrite();
+      instance.setAt(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+     * </pre>
+     *
+     * <code>repeated int32 at = 19 [json_name = "at"];</code>
+     * @param value The at to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAt(int value) {
+      copyOnWrite();
+      instance.addAt(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+     * </pre>
+     *
+     * <code>repeated int32 at = 19 [json_name = "at"];</code>
+     * @param values The at to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllAt(
+        java.lang.Iterable<? extends java.lang.Integer> values) {
+      copyOnWrite();
+      instance.addAllAt(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+     * </pre>
+     *
+     * <code>repeated int32 at = 19 [json_name = "at"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAt() {
+      copyOnWrite();
+      instance.clearAt();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Region)
   }
   @java.lang.Override
@@ -1848,10 +3122,23 @@ public  final class Region extends
             "check_",
             "unchecked_",
             "epics_",
+            "goesTo_",
+            "words_",
+            "speaker_",
+            "fromLane_",
+            "toLane_",
+            "lane_",
+            "step_",
+            "span_",
+            "shape_",
+            "path_",
+            "at_",
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0001\u0000\u0001\u0208\u0002\u1009\u0000\u0003" +
-              "\u0208\u0004\f\u0005\u0208\u0006\u0208\u0007\u0007\b\u021a";
+              "\u0000\u0013\u0000\u0001\u0001\u0013\u0013\u0000\u0002\u0000\u0001\u0208\u0002\u1009" +
+              "\u0000\u0003\u0208\u0004\f\u0005\u0208\u0006\u0208\u0007\u0007\b\u021a\t\u0208\n" +
+              "\u0208\u000b\u0208\f\u0004\r\u0004\u000e\u0004\u000f\u0004\u0010\u0004\u0011\u1009" +
+              "\u0001\u0012\u1009\u0002\u0013\'";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

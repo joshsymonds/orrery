@@ -27,10 +27,8 @@
 #       5. points the checkout's HEAD, origin/main and tags at this work tree's, rebuilds its index from HEAD plus this
 #          work tree's staged changes, then runs the command, each argument one word and never evaluated, from the top of
 #          the checkout through scripts/in-devenv, under a shell named orrery-gate-run (the box's busyCommand looks for
-#          it), once it holds one of the box's slots: `just check`, `just android-test` and `just cover` share about 3
-#          full-check slots on 64 cores and every other command shares wider light-check slots; a run that finds every
-#          slot held says it is queued and waits for one (box_run below). The run holds the checkout's lock through
-#          flock -o, so only flock holds it and nothing the command starts inherits it. The command runs in its own
+#          it), as soon as the checkout is ready (box_run below). The run holds the checkout's lock through flock -o, so
+#          only flock holds it and nothing the command starts inherits it. The command runs in its own
 #          systemd user scope, orrery-gate-<run>.scope, which is stopped when the run ends or is stopped: whatever the
 #          command left behind (a timed-out test's daemons, a Gradle daemon) ends with it, since a process stays in its
 #          scope's cgroup however it detaches. A box whose user manager does not answer runs nothing.
@@ -88,8 +86,6 @@
 #   ORRERY_GATE_LOCAL      prefix for a local run (default above; empty runs the command directly)
 #   ORRERY_GATE_EC2        fleet tool `wake` calls (default ec2)
 #   ORRERY_GATE_USER       user `wake` puts in the destination (default orrery)
-#   ORRERY_GATE_FULL_SLOTS   full-check slots on the box (default: its nproc / 20, at least 1)
-#   ORRERY_GATE_LIGHT_SLOTS  light-check slots on the box (default: its nproc / 8, at least 1)
 #   ORRERY_GATE_COLLECT_SECS seconds a run keeps reconnecting after its connections drop before it gives up (default 120)
 #   ORRERY_GATE_CLOCK      clock the reconnects read and wait on: `<clock> now` prints Unix seconds and
 #                          `<clock> wait <seconds>` returns once that many have passed (default: date and sleep)
@@ -98,7 +94,13 @@
 #   ORRERY_GATE_BASE       when set, passed to the command on the box, which sees the same value; none when unset
 #   ORRERY_RUN_INFO        file the run writes before its command starts: machine=, instance= and load_start=, then
 #                          load_end= when the command ends; a box's machine is orrery-gate/<nproc>, a run here's is
-#                          <hostname>/<nproc>; a file that cannot be written is said so, and the run goes on
+#                          <hostname>/<nproc>; a file that cannot be written is said so, and the run goes on. A box run
+#                          also gets run_usec= (the command's wall-clock time, in microseconds), cpu_usec= and
+#                          peak_bytes= (its scope's CPU usage and memory peak, read inside the scope), cpus= (the box's
+#                          nproc) and mem_bytes= (its MemTotal, in bytes) once the command ends; a value that cannot be
+#                          read is left out, with one line on stderr, and the command's status is unchanged
+#   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec= and peak_bytes= are read from (default: the
+#                          cgroup of the command's scope, under /sys/fs/cgroup)
 #   ORRERY_GATE_REPORT     path, relative to the work tree, of a file the command leaves in the box's checkout: a box
 #                          run copies it back to the same path here after the command ends; a missing file copies none
 #
@@ -107,10 +109,9 @@
 # away after the command started (a spot interruption, for one; a wake starts so the next run finds the replacement
 # box); the connections stayed down for $ORRERY_GATE_COLLECT_SECS while the box still answers (the run is stopped
 # there); the run ended on the box without recording its exit, as when it was killed there (what is left of it is
-# stopped); or the box no longer knows the run. It is never a test failure; run again. The box also ends a run with 75
-# when it cannot hold or wait for its slots, saying why. A checkout the box cannot set up in step 5, or a box without a
-# user manager for the scope, runs the command here. A signal that ends the script ends it with 128 + the signal. 2
-# for bad usage or outside a git work tree.
+# stopped); or the box no longer knows the run. It is never a test failure; run again. A checkout the box cannot set up
+# in step 5, or a box without a user manager for the scope, runs the command here. A signal that ends the script ends it
+# with 128 + the signal. 2 for bad usage or outside a git work tree.
 
 set -euo pipefail
 
@@ -268,12 +269,20 @@ run_info_here() {
     run_info_begin "$host/$cpus" "$host" "$one" "$cpus" ""
 }
 
-# run_info_end: appends load_end once the command has ended, read from the box it ran on or from this machine. Nothing
-# is appended when the box no longer answers.
+# run_info_end: appends the box run's measures, which the scope wrote on the box (run_usec, cpu_usec, peak_bytes, cpus and
+# mem_bytes), then load_end, once the command has ended, read from the box it ran on or from this machine. Nothing is
+# appended when the box no longer answers.
 run_info_end() {
     [ -n "$run_info_file" ] || return 0
-    local pair="" one cpus end
+    local pair="" one cpus end usage=""
     if [ -n "$run_info_box" ]; then
+        usage="$("${ssh_cmd[@]}" "$run_info_box" "cat $(printf '%q' "$remote.meta/usage")" </dev/null 2>/dev/null)" || usage=""
+        if [ -n "$usage" ]; then
+            printf '%s\n' "$usage" >>"$run_info_file" 2>/dev/null \
+                || echo "gate-remote: cannot append the run's measures to $run_info_file" >&2
+        else
+            echo "gate-remote: cannot read the run's measures on $run_info_box; the run info gets none of run_usec, cpu_usec, peak_bytes, cpus or mem_bytes" >&2
+        fi
         pair="$("${ssh_cmd[@]}" "$run_info_box" "$(box_load)" </dev/null 2>/dev/null)" || pair=""
     else
         pair="$(here_load)" || pair=""
@@ -358,109 +367,20 @@ echo "load $one $five $fifteen nproc $(nproc)"
 EOF
 }
 
-# What the box runs, holding the checkout's lock, as
-# `bash -c <this> orrery-gate-run <unit> <full slots> <light slots> <command...>`.
+# What the box runs, holding the checkout's lock, as `bash -c <this> orrery-gate-run <unit> <usage> <command...>`.
 #
-# First it takes a slot. `just check`, `just android-test` and `just cover` are full checks and share the full-check
-# slots, <full slots> of them (empty: nproc / 20, at least 1, so 3 on 64 cores), and so does a `just check-changed`
-# whose `scripts/check-changed.sh --weight` says full, since its Go selection is every package; every other command
-# shares the light-check slots (empty: nproc / 8, at least 1). Slot i is a flock on ~/gate/slots/<full|light>-<i>, held by this
-# shell and closed for the command, so nothing the command leaves behind holds it. When every slot is held it says so
-# once on stderr and waits: one waiter per slot blocks in flock on it and writes to a pipe once it gets it, so the wait
-# ends as soon as a slot is let go or its holder dies, never on a timer. It then tries the slots again, since another
-# run may have taken the one that came free. It says which slot it took and after how long. When the slots cannot be
-# held or waited for (the slot directory or a slot file cannot be made or opened, or every waiter ends without a slot)
-# it says why and exits 75, never going round the wait again.
-#
-# Then it runs the command in its own user scope, stopped whenever this shell ends, so nothing the command started
-# outlives the run. The command runs in the background and this shell waits for it, so a hangup or TERM (a run that is
-# stopped) is acted on at once.
+# It runs the command in its own user scope, stopped whenever this shell ends, so nothing the command started outlives
+# the run. The command runs in the background and this shell waits for it, so a hangup or TERM (a run that is stopped)
+# is acted on at once. The scope's own shell writes the run's measures to <usage> once the command has ended, before
+# the scope is removed (wrap below).
 box_run() {
     cat <<'EOF'
 unit="$1"
-full="$2"
-light="$3"
-shift 3
-class=light
-label=light-check
-if [ "${1:-}" = just ]; then
-    for arg in "${@:2}"; do
-        case "$arg" in
-            check | android-test | cover) class=full label=full-check ;;
-        esac
-    done
-fi
-# A check-changed whose selection is every package runs the whole Go suite, so it takes a full-check slot. Its weight
-# reads only git; a weight that cannot be read leaves it light.
-if [ "$class" = light ] && [ "${1:-}" = just ] && [ "${2:-}" = check-changed ] && [ -f scripts/check-changed.sh ]; then
-    if [ "$(bash scripts/check-changed.sh --weight "${3:-}" 2>/dev/null || true)" = full ]; then
-        class=full
-        label=full-check
-    fi
-fi
-if [ "$class" = full ]; then
-    slots="${full:-$(($(nproc) / 20))}"
-else
-    slots="${light:-$(($(nproc) / 8))}"
-fi
-[ "$slots" -ge 1 ] || slots=1
-dir="$HOME/gate/slots"
-# Ends the run when its slots cannot be held or waited for: an environment result, never another round of the wait.
-slot_failed() {
-    echo "gate-remote: $1 on $(uname -n); the run ends without a slot (exit 75)" >&2
-    exit 75
-}
-mkdir -p "$dir" 2>/dev/null || slot_failed "cannot make the slot directory $dir"
-waiters=""
-wake_fd=""
-end_waiters() {
-    [ -z "$waiters" ] || kill -- "-$waiters" 2>/dev/null || true
-    waiters=""
-    if [ -n "$wake_fd" ]; then
-        exec {wake_fd}<&-
-        wake_fd=""
-    fi
-}
-trap 'end_waiters; systemctl --user stop "$unit.scope" 2>/dev/null || true' EXIT
+usage="$2"
+shift 2
+trap 'systemctl --user stop "$unit.scope" 2>/dev/null || true' EXIT
 trap 'exit 129' HUP
 trap 'exit 143' TERM
-start=$(date +%s)
-queued=""
-slot_fd=""
-while [ -z "$slot_fd" ]; do
-    for ((i = 1; i <= slots; i++)); do
-        if ! { exec {fd}>"$dir/$class-$i"; } 2>/dev/null; then
-            [ -d "$dir" ] || slot_failed "the slot directory $dir is gone"
-            slot_failed "cannot open the slot file $dir/$class-$i"
-        fi
-        if flock -n "$fd"; then
-            slot_fd=$fd
-            slot=$i
-            break
-        fi
-        exec {fd}>&-
-    done
-    [ -z "$slot_fd" ] || break
-    if [ -z "$queued" ]; then
-        echo "gate-remote: every $label slot on $(uname -n) is held ($slots); queued until one is let go" >&2
-        queued=1
-    fi
-    # One waiter per slot, in a session of their own, blocks in flock on it and prints the slot's number once it gets
-    # it. They write to an anonymous pipe, so the read ends with the first number, or at end of file once every waiter
-    # has ended without one, as when the slot files are gone.
-    exec {wake_fd}< <(exec setsid bash -c 'for ((i = 1; i <= $3; i++)); do { flock "$1/$2-$i" true && echo "$i"; } & done; wait' \
-        _ "$dir" "$class" "$slots" 2>/dev/null) || slot_failed "cannot start the slot waiters"
-    waiters=$!
-    if ! read -r _ <&"$wake_fd"; then
-        end_waiters
-        # A gone directory also ends the waiters (one that had not yet opened its slot file fails at once), so it is
-        # checked first and named as the cause whichever of the two was seen first.
-        [ -d "$dir" ] || slot_failed "the slot directory $dir is gone"
-        slot_failed "every slot waiter ended without a slot in $dir"
-    fi
-    end_waiters
-done
-echo "gate-remote: took $label slot $slot of $slots on $(uname -n) after $(($(date +%s) - start))s" >&2
 # The command runs under scripts/box-cache.sh run when the box mounts the fleet S3 cache, so a fresh box starts from the
 # caches an earlier box saved. ORRERY_BOX_CACHE_ROOT names the cache root in place of the mount (empty: no cache).
 if [ -n "${ORRERY_BOX_CACHE_ROOT+x}" ]; then
@@ -473,15 +393,41 @@ fi
 if [ -n "$cache_root" ] && [ -x scripts/box-cache.sh ]; then
     set -- scripts/box-cache.sh run "$cache_root" "$@"
 fi
+# wrap is the scope's shell: it times the command, then reads the scope's CPU usage and memory peak (cgroup v2, of the
+# cgroup this shell is in, unless ORRERY_GATE_CGROUP names it) before the scope is removed, and writes each measure it
+# could read to $usage. A measure it cannot read is left out with a line on stderr. Its status is the command's.
+wrap='usage=$1
+shift
+start=$(date +%s%6N)
+"$@"
+status=$?
+end=$(date +%s%6N)
+cg=${ORRERY_GATE_CGROUP:-/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)}
+: >"$usage"
+measure() {
+    if [[ $2 =~ ^[0-9]+$ ]]; then
+        echo "$1=$2" >>"$usage"
+    else
+        echo "gate-remote: cannot read $1 for the run info ($3); the run info goes on without it" >&2
+    fi
+}
+measure run_usec $((end - start)) "wall-clock time"
+measure cpu_usec "$(sed -n "s/^usage_usec //p" "$cg/cpu.stat" 2>/dev/null)" "the scope CPU usage"
+measure peak_bytes "$(cat "$cg/memory.peak" 2>/dev/null)" "the scope memory peak"
+measure cpus "$(nproc)" "the CPU count"
+mem="$(sed -n "s/^MemTotal: *\([0-9]*\) kB/\1/p" /proc/meminfo 2>/dev/null)"
+[[ $mem =~ ^[0-9]+$ ]] && mem=$((mem * 1024))
+measure mem_bytes "$mem" "MemTotal"
+exit $status'
 systemd-run --user --scope --quiet --collect -p TimeoutStopSec=15 --unit="$unit" -- \
-    scripts/in-devenv -c '"$@"; exit $?' orrery-gate-run "$@" {slot_fd}>&- &
+    scripts/in-devenv -c "$wrap" orrery-gate-run "$usage" "$@" &
 wait "$!"
 EOF
 }
 
 # The run on the box, detached from every connection, as
-# `bash -c <this> orrery-gate-runner <run> <checkout> <box_run> <full> <light> <origin/main> <HEAD> <command...>` from
-# the checkout, with its stdout and stderr in the .meta's out and err and the .meta's runner.lock held on fd 9, which it
+# `bash -c <this> orrery-gate-runner <run> <checkout> <box_run> <origin/main> <HEAD> <command...>` from the checkout, with
+# its stdout and stderr in the .meta's out and err and the .meta's runner.lock held on fd 9, which it
 # keeps for as long as it lives and closes for everything it starts. It points the checkout at HEAD, origin/main, the
 # tags and the staged patch (step 5), checks that the user manager answers, then runs box_run holding the checkout's
 # lock. It records "<run> <status>" in the .meta's exit, or "<run> setup" or "<run> noscope" when nothing ran, before
@@ -491,12 +437,11 @@ host_runner() {
 id="$1"
 sub="$2"
 box_run="$3"
-full="$4"
-light="$5"
-origin_main="$6"
-head="$7"
-shift 7
+origin_main="$4"
+head="$5"
+shift 5
 m="../$sub.meta"
+usage="$(pwd)/$m/usage"
 (
     git fetch -q --prune --no-write-fetch-head ../objects.git '+refs/tags/*:refs/tags/*' \
         && { [ -z "$origin_main" ] || git update-ref refs/remotes/origin/main "$origin_main"; } \
@@ -511,7 +456,7 @@ systemctl --user show-environment >/dev/null 2>&1 9>&- || {
     echo "$id noscope" >"$m/exit"
     exit 1
 }
-flock -o -x "../$sub.lock" bash -c "$box_run" orrery-gate-run "orrery-gate-$id" "$full" "$light" "$@" 9>&-
+flock -o -x "../$sub.lock" bash -c "$box_run" orrery-gate-run "orrery-gate-$id" "$usage" "$@" 9>&-
 rc=$?
 echo "$id $rc" >"$m/exit"
 exit "$rc"
@@ -543,7 +488,7 @@ if ! flock -w 30 9; then
     echo "gate-remote: the run before this one still holds $m/runner.lock on $(uname -n)" >&2
     exit 1
 fi
-rm -f "$m/exit" "$m/out" "$m/err"
+rm -f "$m/exit" "$m/out" "$m/err" "$m/usage"
 : >"$m/out" && : >"$m/err" && echo "$id" >"$m/runner" || exit 1
 if [ "$base_set" = 1 ]; then export ORRERY_GATE_BASE="$base_value"; else unset ORRERY_GATE_BASE; fi
 setsid bash -c "$runner" orrery-gate-runner "$id" "$sub" "$@" </dev/null >>"$m/out" 2>>"$m/err" &
@@ -794,8 +739,7 @@ run_remote() {
     local base_set=0
     if [ -n "${ORRERY_GATE_BASE+set}" ]; then base_set=1; fi
     launch="$(remote_command "$(host_launch)" orrery-gate-launch "$run_id" "$sub" "$(host_runner)" \
-        "$base_set" "${ORRERY_GATE_BASE-}" "$(box_run)" \
-        "${ORRERY_GATE_FULL_SLOTS:-}" "${ORRERY_GATE_LIGHT_SLOTS:-}" "$origin_main" "$head" "$@")"
+        "$base_set" "${ORRERY_GATE_BASE-}" "$(box_run)" "$origin_main" "$head" "$@")"
 
     echo "gate-remote: running $(printf '%q ' "$@")on $dest (load $one $five $fifteen, nproc $cpus)" >&2
     run_info_begin "orrery-gate/$cpus" "${dest##*@}" "$one" "$cpus" "$dest"

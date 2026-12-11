@@ -257,11 +257,11 @@ func (w *integrateWorld) requireParked(reason string, pending int) {
 	if got := epicOf(w.t, w.s).Parked; got != reason {
 		w.t.Errorf("epic parked = %q, want %q", got, reason)
 	}
-	if tells := nodeTells(w.t, w.path); !slices.Contains(tells, reason) {
-		w.t.Errorf("tells = %q, want %q", tells, reason)
+	if tells := nodeTells(w.t, w.path); len(tells) != 0 {
+		w.t.Errorf("tells = %q, want none: a planner park tells no one", tells)
 	}
-	if got := w.pending(); got != pending {
-		w.t.Errorf("pending triggers = %d, want %d: a park wakes no planner", got, pending)
+	if got := w.pending(); got != pending+1 {
+		w.t.Errorf("pending triggers = %d, want %d: the park wakes the planner", got, pending+1)
 	}
 }
 
@@ -380,7 +380,8 @@ func integrateFailedGateKeepsBranchAndNextBatchComposesOnCandidate(images *world
 }
 
 // integrateMovedOrCheckedOutBranchParksBatch: a branch another commit moved, or one checked out in a worktree, parks
-// the batch and the epic with a tell, and the branch does not move. No other ref moves either.
+// the batch and the epic as a planner park, which adds no tell and wakes the planner, and the branch does not move. No
+// other ref moves either.
 func integrateMovedOrCheckedOutBranchParksBatch(images *worldImages) func(t *testing.T) {
 	return func(t *testing.T) {
 		t.Parallel()

@@ -61,8 +61,7 @@ func requireNoWake(t *testing.T, s *Store, when string) {
 }
 
 // TestPlannerKnownFailuresWakeSecondTask checks that a second task's report of an open item adds one pending trigger to
-// the epic's planner, named known:<item>:<task>, whose cause names the item, both tasks and the earlier report's
-// description.
+// the epic's planner, named known:<item>, whose cause names the item, both tasks and the earlier report's description.
 func TestPlannerKnownFailuresWakeSecondTask(t *testing.T) {
 	t.Parallel()
 	s := openWakeEpic(t)
@@ -74,7 +73,7 @@ func TestPlannerKnownFailuresWakeSecondTask(t *testing.T) {
 	item := ledgerItems(t, s, ledgerRepo, 1)[0]
 	want := [][]any{
 		{
-			fmt.Sprintf("known:%d:T2", item.ID),
+			fmt.Sprintf("known:%d", item.ID),
 			fmt.Sprintf(
 				"T2 reported open ledger item %d (example.com/synthetic/pkg TestWake) that T1 reported: boom from T1",
 				item.ID,
@@ -84,6 +83,31 @@ func TestPlannerKnownFailuresWakeSecondTask(t *testing.T) {
 	}
 	if got := wakeTriggers(t, s); !reflect.DeepEqual(got, want) {
 		t.Errorf("known triggers after the second task's report = %v, want %v", got, want)
+	}
+}
+
+// TestPlannerKnownFailuresWakeOncePerItem checks that an item wakes the epic's planner once: after the second task's
+// report adds known:<item> and a turn claims it, reports of the same item by a third and a fourth task add nothing,
+// however many tasks meet it.
+func TestPlannerKnownFailuresWakeOncePerItem(t *testing.T) {
+	t.Parallel()
+	s := openWakeEpic(t)
+	for i, task := range []string{"T1", "T2", "T3", "T4"} {
+		wakeStep(t, s, "step-"+task, task, 1_700_000_100+int64(i))
+	}
+	wakeReport(t, s, "step-T1", "T1", ledgerIdentity("TestWake", "boom from T1"), 1_700_000_200)
+	wakeReport(t, s, "step-T2", "T2", ledgerIdentity("TestWake", "boom from T2"), 1_700_000_300)
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if _, err := s.ClaimTurn(context.Background(), wakeEpic, time.Unix(1_700_000_350, 0)); err != nil {
+		t.Fatalf("ClaimTurn: %v", err)
+	}
+	wakeReport(t, s, "step-T3", "T3", ledgerIdentity("TestWake", "boom from T3"), 1_700_000_400)
+	wakeReport(t, s, "step-T4", "T4", ledgerIdentity("TestWake", "boom from T4"), 1_700_000_500)
+
+	got := wakeTriggers(t, s)
+	if len(got) != 1 || got[0][0] != fmt.Sprintf("known:%d", item.ID) || got[0][2] != "claimed" {
+		t.Errorf("known triggers after four tasks reported item %d = %v, want only the claimed known:%d", item.ID,
+			got, item.ID)
 	}
 }
 

@@ -25,22 +25,22 @@ import (
 // holder is never left unwatched.
 const exitWatchRetry = 5 * time.Second
 
-// remotePoll is how long a watch of a process or holder on another host waits between its asks of that host.
+// remotePoll is how long the watch of a grant on another host waits before each of its asks of that host.
 const remotePoll = 10 * time.Second
 
 // remoteClientWatch watches the client process with pid that started at start on processes, the processes of another
-// host. exited closes once that host reports the process gone, and stop ends the watch without closing exited. The
-// watch asks each remotePoll on afterFunc's clock, bounds each ask on clk, and asks again after an ask that fails.
+// host. exited closes once that host reports the process gone, and stop ends the watch without closing exited. done
+// closes once the watch's goroutine has ended. The watch asks each remotePoll on afterFunc's clock, and asks again
+// after an ask that fails.
 func remoteClientWatch(
 	ctx context.Context,
-	clk clock.Clock,
 	logger *slog.Logger,
 	afterFunc func(time.Duration, func()) func() bool,
 	processes HostProcesses,
 	pid int,
 	start int64,
-) (<-chan struct{}, func()) {
-	return pollWatch(ctx, clk, logger, afterFunc, fmt.Sprintf("client process %d", pid),
+) (exited <-chan struct{}, stop func(), done <-chan struct{}) {
+	return pollWatch(ctx, logger, afterFunc, fmt.Sprintf("client process %d", pid),
 		func(askCtx context.Context) (bool, error) {
 			alive, err := processes.ProcessAlive(askCtx, pid, start)
 			if err != nil {
@@ -51,16 +51,15 @@ func remoteClientWatch(
 }
 
 // remoteHolderWatch watches the holder directory dir on processes, the processes of another host, as remoteClientWatch
-// watches a client process: exited closes once that host reports the holder gone.
+// watches a client process: exited closes once that host reports the holder gone, and done once the watch has ended.
 func remoteHolderWatch(
 	ctx context.Context,
-	clk clock.Clock,
 	logger *slog.Logger,
 	afterFunc func(time.Duration, func()) func() bool,
 	processes HostProcesses,
 	dir string,
-) (<-chan struct{}, func()) {
-	return pollWatch(ctx, clk, logger, afterFunc, "holder directory "+dir,
+) (exited <-chan struct{}, stop func(), done <-chan struct{}) {
+	return pollWatch(ctx, logger, afterFunc, "holder directory "+dir,
 		func(askCtx context.Context) (bool, error) {
 			alive, err := processes.HolderAlive(askCtx, dir)
 			if err != nil {
@@ -71,21 +70,25 @@ func remoteHolderWatch(
 }
 
 // pollWatch starts a watch that asks gone each time a remotePoll wait on afterFunc's clock ends. gone reports whether
-// the watched thing is gone, or an error when the host did not answer. exited closes once gone reports it gone, and
-// stop ends the watch without closing exited. Each ask is bounded by remoteAskBound on clk. A failed ask is logged, and
-// the watch waits and asks again, so a host that does not answer never closes exited.
+// the watched thing is gone, or an error when the host did not answer. exited closes once gone reports it gone. stop
+// ends the watch without closing exited, and cancels the ask that runs, so the ask is withdrawn; done closes once the
+// watch's goroutine has ended. An ask is not bounded by a clock: a host that never answers leaves its one ask
+// outstanding until stop withdraws it. A failed ask is logged, and the watch waits and asks again, so a host that does
+// not answer never closes exited.
 func pollWatch(
 	ctx context.Context,
-	clk clock.Clock,
 	logger *slog.Logger,
 	afterFunc func(time.Duration, func()) func() bool,
 	what string,
 	gone func(context.Context) (bool, error),
-) (<-chan struct{}, func()) {
+) (<-chan struct{}, func(), <-chan struct{}) {
 	exited := make(chan struct{})
 	stopped := make(chan struct{})
+	done := make(chan struct{})
+	askCtx, cancelAsk := context.WithCancel(ctx)
 	var stopOnce sync.Once
 	go func() {
+		defer close(done)
 		for {
 			fired := make(chan struct{})
 			cancelWait := afterFunc(remotePoll, func() { close(fired) })
@@ -95,9 +98,13 @@ func pollWatch(
 				return
 			case <-fired:
 			}
-			askCtx, cancelAsk := clock.WithTimeout(ctx, clk, remoteAskBound)
 			isGone, err := gone(askCtx)
-			cancelAsk()
+			select {
+			case <-stopped:
+				// The ask was withdrawn by stop, or it answered after stop: either way the watch has ended.
+				return
+			default:
+			}
 			if err != nil {
 				logger.WarnContext(ctx, "remote exit watch failed; trying again", "watch", what, "err", err)
 				continue
@@ -113,7 +120,7 @@ func pollWatch(
 			return
 		}
 	}()
-	return exited, func() { stopOnce.Do(func() { close(stopped) }) }
+	return exited, func() { stopOnce.Do(func() { close(stopped); cancelAsk() }) }, done
 }
 
 // holderEvents are the inotify events a holder watch waits for: a close of the holder's lock file. The holder's close

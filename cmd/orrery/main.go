@@ -183,8 +183,11 @@ subcommands:
   evidence attach CAPTURE RUN...                as an epic's evidence gatherer, attach a capture to its briefs
   evidence captures --commit SHA                list the captures at a commit, one rendered line each
   evidence leave RUN... --reason TEXT           leave evidence runs unattached for the reason; print each run left
-  failures [--repository PATH]                  list the failure ledger's items, each under its repository, or only
-                                                the items of the repository PATH
+  failures [--repository PATH] [--open] [--search WORD]
+                                                list the failure ledger's items, each with its description and
+                                                under its repository, or only the items of the repository PATH;
+                                                --open lists only open items, --search only those whose package,
+                                                test, file, sign, kind or description holds WORD
   failures show ITEM                            print a ledger item's identity, description, state, words and maker,
                                                 then each of its occurrences
   failures set [--epic EPIC] [--quote TEXT | --reason TEXT [--design ID --delegation N]] ITEM STATE WORDS...

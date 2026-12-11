@@ -380,7 +380,7 @@ class SessionScreenTest {
             )
             setScreen(server)
 
-            composeRule.awaitExactlyOne(hasText(REFRESH_FAILED))
+            composeRule.awaitExactlyOne(hasText("$REFRESH_FAILED: synthetic failure"))
             composeRule.awaitUntil { watchRequests(server).size >= 2 }
 
             val reconnect = watchRequests(server)[1]
@@ -405,7 +405,7 @@ class SessionScreenTest {
             )
             setScreen(server)
 
-            composeRule.awaitExactlyOne(hasText(REFRESH_FAILED))
+            composeRule.awaitExactlyOne(hasText("$REFRESH_FAILED: synthetic outage"))
             composeRule.awaitUntil { watchRequests(server).size >= 2 }
 
             val reconnect = watchRequests(server)[1]

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -18,6 +17,7 @@ import (
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/server"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // startRootedHost runs the host loop of routingHost for rig until the test ends. It is rig.startHost, except that the
@@ -236,13 +236,21 @@ func TestPublicHostsStartUnreachableHost(t *testing.T) {
 		}))
 		answers <- err
 	}()
-	for rig.inboxKinds(t, routingHost)["check_folder"] == 0 {
+	// The check must be queued in the host's inbox before the caller leaves. The loop reads the inbox once per signal of a
+	// queued item, and it ends once the check is queued, or fails at the first answer or at the guard.
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	kinds := rig.inboxKinds(t, routingHost)
+	for kinds["check_folder"] == 0 {
 		select {
 		case err := <-answers:
 			t.Fatalf("Start answered %v before its caller left, want it to wait on host %s", err, routingHost)
-		default:
+		case <-rig.queued:
+		case <-guard:
+			t.Fatalf("Start on %s queued %v in the inbox, want its check_folder queued before the caller leaves",
+				routingHost, kinds)
 		}
-		runtime.Gosched()
+		kinds = rig.inboxKinds(t, routingHost)
 	}
 	leave()
 	if code := connect.CodeOf(<-answers); code != connect.CodeCanceled {

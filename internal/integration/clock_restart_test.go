@@ -5,21 +5,22 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// clearWaitLog is the text a clear of a stopped holder carries when the host it clears on holds no open take any more,
-// so no Result of the session's stop can come (see fleetctl's AwaitStops). orreryd logs the clear with it.
-const clearWaitLog = "the host holds no take, so no Result comes"
-
-// clearDeadlineLog is the text the same clear carries when it ends on its bound, clearTimeout, instead.
+// clearDeadlineLog is the text a clear of a holder carries when it ends on its bound, clearTimeout.
 const clearDeadlineLog = "context deadline exceeded"
 
 // TestClockOrrerydRestart proves that orreryd stops and restarts as the kill tests stop and restart it without waiting
-// out a bound on the real clock. The first orreryd runs on the wall clock, as the kill tests' first orreryd does, and
-// runs a step to done. Its stop clears the step's holder, and that clear ends on the host's take closing, not on
-// clearTimeout. The restart runs on the test's driven clock and restores a grant of the controller's host, whose node
-// cannot answer before the session socket listens. Its first host call, the restore's ask, stays open while the test
-// holds the clock still, and ends once the test advances the clock past the ask's bound.
+// out a wait on the real clock. The first half runs on the wall clock, as the kill tests' first orreryd does: it runs a
+// step to done and stops with exit 0. Origin retires a done step's session before the stop, so the stop clears no
+// holder for that step and logs no `clear holder` line for it; no such line may carry clearTimeout's text, so the stop
+// waited out no clearTimeout. The restart runs on the test's driven clock and keeps a grant of the controller's own
+// host, whose watch of its holder waits remotePoll on that clock before it asks the host. Its sockets come up while the
+// test holds the clock still, and the host is asked only once the test advances the clock by that wait.
 func TestClockOrrerydRestart(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
@@ -34,18 +35,14 @@ func TestClockOrrerydRestart(t *testing.T) {
 	r.requireDone(t, r.awaitEnd(t, daemon, id))
 
 	wantExit(t, daemon.stop(t), 0)
-	cleared := clearLine(daemon.stderr.String(), id)
-	if cleared == "" {
-		t.Fatalf("orreryd's stop logged no clear of step %s's holder; stderr %q", id, daemon.stderr.String())
+	for line := range strings.Lines(daemon.stderr.String()) {
+		if strings.Contains(line, `msg="clear holder"`) && strings.Contains(line, clearDeadlineLog) {
+			t.Fatalf("orreryd's stop waited out clearTimeout on a holder: %s", strings.TrimSpace(line))
+		}
 	}
-	if !strings.Contains(cleared, clearWaitLog) || strings.Contains(cleared, clearDeadlineLog) {
-		t.Fatalf("the clear of step %s's holder did not end on the host's take closing, want %q: %s",
-			id, clearWaitLog, cleared)
-	}
-	t.Logf("orreryd stopped; the clear of step %s's holder ended on the host's take closing, not on clearTimeout: %s",
-		id, cleared)
+	t.Logf("orreryd stopped with no clear of a holder ending on clearTimeout")
 
-	// The restart restores a grant of the controller's host, so its first host call is that grant's ask.
+	// The restart keeps a grant of the controller's own host, and the watch of that grant's holder asks the host.
 	seedControllerGrant(t, r.f)
 	driver := newClockDriver(t)
 	args := []string{
@@ -62,54 +59,51 @@ func TestClockOrrerydRestart(t *testing.T) {
 		r.scope,
 	}
 	restarted := startBinary(t, "orreryd", clockEnv(r.f.env, driver), args...)
-	// The wait ends once orreryd has armed the ask, or at once when orreryd exits.
+	restarted.waitForListener(t, r.f.socket)
+	restarted.waitForStoreOpen(t)
+	restarted.waitForListener(t, r.f.sessions)
+
+	// The wait ends at once when orreryd exits, so a restart that fails does not leave the test waiting on the clock.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() {
 		<-restarted.done
 		cancel()
 	}()
+	if err := driver.AwaitWaitOf(ctx, remotePoll); err != nil {
+		t.Fatalf("restarted orreryd armed no wait of %v on the test clock: %v; stderr %q",
+			remotePoll, err, restarted.stderr.String())
+	}
 	held := driver.Now()
-	length, err := driver.AwaitWait(ctx, hostAskBound)
+	st, err := store.Open(t.Context(), r.f.dbPath, storetest.NoSync())
 	if err != nil {
-		t.Fatalf("restarted orreryd armed no ask of %v on the test clock: %v; stderr %q",
-			hostAskBound, err, restarted.stderr.String())
+		t.Fatalf("open store: %v", err)
 	}
-	if strings.Contains(restarted.stderr.String(), hostNoAnswerLog) {
-		t.Fatalf("restarted orreryd's ask ended while the test held its clock at %v; stderr %q",
-			held, restarted.stderr.String())
+	t.Cleanup(func() {
+		if closeErr := st.Close(); closeErr != nil {
+			t.Errorf("close store: %v", closeErr)
+		}
+	})
+	if asks := holderAsks(t, st); asks != 0 {
+		t.Fatalf("restarted orreryd asked its host %d times while the test held its clock at %v, want none", asks, held)
 	}
-	t.Logf("restarted orreryd's first host call, the restore's ask, is armed as a wait of %v and still open "+
-		"while the test holds its clock at %v", length, held)
-	if err = driver.Advance(length); err != nil {
-		t.Fatalf("advance the test clock past the ask: %v", err)
+	t.Logf("restarted orreryd's watch of the grant armed a wait of %v, and its host is asked nothing while the test "+
+		"holds its clock at %v", remotePoll, held)
+	if err = driver.Advance(remotePoll); err != nil {
+		t.Fatalf("advance the test clock past the wait: %v", err)
 	}
-	waitUntil(t, func() bool { return strings.Contains(restarted.stderr.String(), hostNoAnswerLog) })
-	t.Logf("restarted orreryd's first host call ended once the test advanced its clock to %v: %s",
-		driver.Now(), logLineWith(restarted.stderr.String(), hostNoAnswerLog))
-
-	restarted.waitForListener(t, r.f.socket)
-	restarted.waitForStoreOpen(t)
-	restarted.waitForListener(t, r.f.sessions)
+	waitUntil(t, func() bool { return holderAsks(t, st) > 0 })
+	t.Logf("restarted orreryd asked its host once the test advanced its clock to %v", driver.Now())
 	wantExit(t, restarted.stop(t), 0)
 }
 
-// clearLine returns the line of log that reports the clear of session id's holder, or "" when there is none.
-func clearLine(log, id string) string {
-	for line := range strings.Lines(log) {
-		if strings.Contains(line, `msg="clear holder"`) && strings.Contains(line, id) {
-			return strings.TrimSpace(line)
-		}
+// holderAsks returns how many HolderAlive items the controller's host holds in st: the record each ask of a holder that
+// orreryd's keeper makes of that host leaves in the host's inbox.
+func holderAsks(t *testing.T, st *store.Store) int {
+	t.Helper()
+	items, err := st.InboxItemsOfKind(t.Context(), testHost, fleetv1.WorkKind_WORK_KIND_HOLDER_ALIVE)
+	if err != nil {
+		t.Fatalf("list HolderAlive items of %s: %v", testHost, err)
 	}
-	return ""
-}
-
-// logLineWith returns the first line of log that holds text, or "" when none does.
-func logLineWith(log, text string) string {
-	for line := range strings.Lines(log) {
-		if strings.Contains(line, text) {
-			return strings.TrimSpace(line)
-		}
-	}
-	return ""
+	return len(items)
 }

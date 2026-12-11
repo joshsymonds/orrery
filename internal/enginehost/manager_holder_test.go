@@ -28,7 +28,7 @@ func fakeSystemdRunPath(t *testing.T) string {
 // scopeArgs returns the arguments that put a holder in its own user scope named unit, before the holder's argv.
 func scopeArgs(unit string) []string {
 	return []string{
-		"--user", "--scope", "--collect", "-p", "OOMPolicy=continue",
+		"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue",
 		"--unit", unit,
 	}
 }

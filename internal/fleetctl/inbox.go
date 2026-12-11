@@ -547,6 +547,7 @@ func (k *Keeper) QueueUpdate(
 	if err != nil {
 		return "", false, fmt.Errorf("queue update on %s: %w", host, err)
 	}
+	k.callQueued(host, id)
 	k.wakeHost(host)
 	return strconv.FormatInt(id, 10), true, nil
 }

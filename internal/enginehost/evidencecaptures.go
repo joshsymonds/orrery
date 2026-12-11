@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/redact"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -297,9 +298,12 @@ func (c *Captures) Resume(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(append(errs, fmt.Errorf("resume captures: %w", err))...)
 	}
+	// The drives a restart starts wait for their hosts as they do outside the start, so they run on ctx left of
+	// the start mark (see startctx.Leave).
+	drives := startctx.Leave(ctx)
 	for _, capture := range ended {
 		if _, err = c.begin(
-			ctx,
+			drives,
 			capture.ID,
 			func(driveCtx context.Context) { c.deliverEnd(driveCtx, capture) },
 		); err != nil {
@@ -493,7 +497,7 @@ func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) err
 	}
 	key := captureTurnKey{host: name, repository: row.Repository, commit: capture.Commit}
 	entry := c.turns.queue(key, capture.ID, capture.Created, capture.Grant != "")
-	started, err := c.begin(ctx, capture.ID, func(driveCtx context.Context) {
+	started, err := c.begin(startctx.Leave(ctx), capture.ID, func(driveCtx context.Context) {
 		prefix, found, prefixErr := runnerPrefix(driveCtx, host, row, capture.Runner)
 		switch {
 		case prefixErr != nil:

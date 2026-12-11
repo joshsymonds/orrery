@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -39,6 +40,10 @@ const (
 	magnumCaptureSheet  = "tree"
 	magnumCaptureKind   = "gate"
 )
+
+// magnumTreeEpicWrites is how many of magnumPieces' writes name the Android tree epic or its question: the three epic
+// pieces and the three question pieces.
+const magnumTreeEpicWrites = 6
 
 // magnumReversible returns the reversibility of the replay's question: its first choice can be undone, its second
 // cannot.
@@ -243,13 +248,19 @@ func magnumPieces() []magnumPiece {
 	}
 }
 
-// openMagnumHeadStore returns a store at the newest version holding the rows seedMagnumRows writes at version 207, then
-// migrated up, so each new column reads its default. Every design contract of the seed is given a state, as a stored
-// contract always has one, so the store's reads of the design succeed. The store is not closed, as the migration
-// tests' stores are not: its Close would check for writes made outside a store write, and the seed writes rows directly.
+// openMagnumHeadStore returns a store at the newest version, opened on a migrated store and holding the rows
+// seedMagnumRows writes, so each new column reads its empty default. Every design contract of the seed is given a
+// state, as a stored contract always has one, so the store's reads of the design succeed. The store is not closed: its
+// Close would check for writes made outside a store write, and the seed writes rows directly.
 func openMagnumHeadStore(ctx context.Context, t *testing.T) *Store {
 	t.Helper()
-	s, provider := openMagnumAt207(ctx, t)
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	seedMigrated(t, path)
+	s, err := Open(ctx, path, noSync())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	seedMagnumRows(ctx, t, s)
 	for _, m := range magnumMembersSeed() {
 		if m.design != magnumDesign {
 			continue
@@ -259,9 +270,6 @@ func openMagnumHeadStore(ctx context.Context, t *testing.T) *Store {
 		if _, err := s.db.ExecContext(ctx, query, m.contract, ContractProposed, magnumDay); err != nil {
 			t.Fatalf("seed a state of contract %s: %v", m.contract, err)
 		}
-	}
-	if _, err := provider.Up(ctx); err != nil {
-		t.Fatalf("Up to the newest version: %v", err)
 	}
 	return s
 }
@@ -445,6 +453,9 @@ func TestMagnumMigrationsColumnsStore(t *testing.T) {
 			}
 		}
 		after := readMagnumExisting(ctx, t, s)
+		// The store's epic revision counts each write that names the epic, so the writes that name the Android tree
+		// epic or its question move its revision by one each. No other existing value moves.
+		before.epic.Revision += magnumTreeEpicWrites
 		if !reflect.DeepEqual(after, before) {
 			t.Errorf("existing reads after the writes = %+v, want %+v", after, before)
 		}

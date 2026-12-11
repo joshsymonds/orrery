@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -86,8 +87,16 @@ type stepStartFixture struct {
 	worktrees string
 }
 
-// newStepStartFixture returns a fixture whose Steps starts its loops on contexts the test cancels at cleanup.
+// newStepStartFixture returns a fixture whose Steps starts its loops on contexts the test cancels at cleanup, and runs
+// its steps on this machine.
 func newStepStartFixture(t *testing.T) *stepStartFixture {
+	t.Helper()
+	return newStepStartFixtureOn(t, nil)
+}
+
+// newStepStartFixtureOn is newStepStartFixture with a Steps whose host names resolve through hosts. A nil hosts
+// resolves every name to this machine.
+func newStepStartFixtureOn(t *testing.T, hosts hostexec.Hosts) *stepStartFixture {
 	t.Helper()
 	s, _ := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
@@ -102,6 +111,7 @@ func newStepStartFixture(t *testing.T) *stepStartFixture {
 		Environ:      []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
 		Logger:       slog.New(slog.DiscardHandler),
 		GateStateDir: gateShortStateDir(t),
+		Hosts:        hosts,
 	})
 	t.Cleanup(func() {
 		steps.mu.Lock()
@@ -261,6 +271,7 @@ func TestStepsStartWritingHandsStartStepTheStepAndRunsItsLoop(t *testing.T) {
 		GateLimit:  stepDefaultGateLimit,
 		ModelLimit: stepDefaultModelLimit,
 	}
+	want.PromptBytes = int64(len(start.Prompt))
 	if len(step.Ops) != 1 || !reflect.DeepEqual(step.Ops[0], want) {
 		t.Fatalf("StartStep ops = %#v, want the one StepAdd %#v", step.Ops, want)
 	}
@@ -305,6 +316,7 @@ func TestStepsStartWritingDefaultsDoneValueGateLimitAndRevision(t *testing.T) {
 		GateLimit:  stepDefaultGateLimit,
 		ModelLimit: stepDefaultModelLimit,
 	}
+	want.PromptBytes = int64(len(start.Prompt))
 	got, ok := f.sessions.first(t).Ops[0].(store.StepAdd)
 	if !ok {
 		t.Fatalf("StartStep op is %T, want store.StepAdd", f.sessions.first(t).Ops[0])

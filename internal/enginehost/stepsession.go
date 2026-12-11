@@ -30,7 +30,8 @@ type StepObserver interface {
 // StepSession is one step session: its id, its directory, the prompt it starts with, the claude agent it runs, the JSON
 // object of inline agent definitions claude is started with, the JSON schema its result must match, the engine ops
 // written with its row, and the observer of its hand-offs. A nil Observer receives nothing. Host and Files are the host
-// the step runs on and that host's file system, which its agent is resolved through.
+// the step runs on and that host's file system, which its agent is resolved through. Role and Section are the role and
+// the section its prompt's bytes are observed under (see StartStep).
 type StepSession struct {
 	ID       string
 	Dir      string
@@ -45,6 +46,10 @@ type StepSession struct {
 	// Files is the file system of the step's host, the host its epic runs on, which the step's agent folders, settings
 	// and plugin files are read through. Nil reads none, so only an agent its Agents defines resolves.
 	Files hostexec.Files
+	// Role is the stable name of the builder that wrote Prompt, or "" for a step a session started. Section is the
+	// folded name of Prompt's largest top-level `## ` heading, and "" when Role is "" or Prompt has no such heading.
+	Role    string
+	Section string
 }
 
 // ErrBadAgent reports a StartStep whose agent is empty or is not 1 to 64 bytes of letters, digits and . _ - [ ] : that
@@ -70,7 +75,8 @@ func (r stepRefusedError) Unwrap() error { return r.err }
 // unknown is refused before anything is stored. A step is listed as a step, never as a session, and sends no notice. A
 // step refused before anything is stored, for a bad step, an unknown host, an agent that does not resolve or a closed
 // manager, returns its error and stores nothing. A failure after the row is written, a record, spawn or send failure,
-// records the row failed and returns the error.
+// records the row failed and returns the error. The prompt is observed by its step's role and section just before it is
+// sent (see telemetry.Daemon.PromptSent).
 func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 	defer m.calls.enter()()
 	if err := checkStep(ctx, step); err != nil {
@@ -118,6 +124,7 @@ func (m *Manager) StartStep(ctx context.Context, step StepSession) error {
 		return m.abandonStep(ctx, live, fmt.Errorf("record prompt of step %s: %w", step.ID, err))
 	}
 	m.setTurning(live, true)
+	m.metrics.PromptSent(ctx, step.Role, step.Section, int64(len(step.Prompt)))
 	if err = live.sess.Prompt(writeID, step.Prompt); err != nil {
 		m.setTurning(live, false)
 		return m.abandonStep(ctx, live, fmt.Errorf("send prompt of step %s: %w", step.ID, err))
@@ -148,6 +155,9 @@ func (m *Manager) Release(ctx context.Context, id string) error {
 	m.mu.Unlock()
 	stopErr := live.sess.Stop()
 	waitErr := m.waitPump(ctx, live)
+	if waitErr == nil {
+		m.untrackStopped(ctx, live)
+	}
 	m.endStop(live)
 	if err := errors.Join(stopErr, waitErr); err != nil {
 		return fmt.Errorf("release session %s: %w", id, err)

@@ -204,6 +204,23 @@ func (w *Writer) Put(ctx context.Context, id string, ops ...store.EngineOp) erro
 	return err
 }
 
+// Queue queues op for session id, as Put does, but does not wait for room under the limit, so it takes no context. It is for
+// the one op a call's stuck clock queues when it fires, which has no caller to wait for: each call queues at most one, so the
+// unstored ops it adds are bounded by the calls open. It returns ErrWriterStopped once Run has begun its last flush.
+func (w *Writer) Queue(id string, op store.EngineOp) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closing {
+		return ErrWriterStopped
+	}
+	w.enqueueLocked(id, op)
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
 // Commit queues ops for session id like Put, then returns once they are stored. It returns an error wrapping
 // store.ErrNoEngineSession or store.ErrNoStep when one of the ops was dropped because its session or step row is
 // gone.
@@ -378,8 +395,9 @@ func (w *Writer) coalesceLocked(id string, text store.EngineText) (*outcome, boo
 
 // coalesceConsumedLocked merges consumed into the queued EngineConsumed of the same session, and reports whether it
 // did. The merged op takes the later offset, and each optional field takes consumed's value when set. The search stops
-// at a queued EngineAdd or EngineLaunch of the session: EngineAdd creates the row the offset is written to, and
-// EngineLaunch resets the offset, so moving consumed back past either one would change what the store keeps.
+// at a queued EngineAdd, EngineLaunch or EngineUntrack of the session: EngineAdd creates the row the offset is written
+// to, and EngineLaunch and EngineUntrack reset the offset, so moving consumed back past any one of them would change what
+// the store keeps.
 func (w *Writer) coalesceConsumedLocked(id string, consumed store.EngineConsumed) (*outcome, bool) {
 	for i := len(w.queue) - 1; i >= 0; i-- {
 		queued := &w.queue[i]
@@ -387,7 +405,7 @@ func (w *Writer) coalesceConsumedLocked(id string, consumed store.EngineConsumed
 			continue
 		}
 		switch prev := queued.op.(type) {
-		case store.EngineAdd, store.EngineLaunch:
+		case store.EngineAdd, store.EngineLaunch, store.EngineUntrack:
 			return nil, false
 		case store.EngineConsumed:
 			prev.Consumed = consumed.Consumed
@@ -587,11 +605,11 @@ func opsOf(batch []entry) []store.EngineOp {
 	return ops
 }
 
-// countsAgainstLimit reports whether op counts against a session's limit. The unfinished-text ops and the consumed
-// offset do not.
+// countsAgainstLimit reports whether op counts against a session's limit. The unfinished-text ops, the consumed offset and
+// its untrack do not.
 func countsAgainstLimit(op store.EngineOp) bool {
 	switch op.(type) {
-	case store.EngineText, store.EngineTextDone, store.EngineTextClear, store.EngineConsumed:
+	case store.EngineText, store.EngineTextDone, store.EngineTextClear, store.EngineConsumed, store.EngineUntrack:
 		return false
 	default:
 		return true

@@ -107,10 +107,10 @@ func TestPassRefMoveIsToldInTheMoveWrite(t *testing.T) {
 	f.expectGreenAt(commit)
 }
 
-// TestPassParkingRefCheckWritesItsOtherTellsWithThePark covers R3 and R4: a move that parks the epic and a move that
-// does not, both onto the implementer's commit, reach the store in the park's write, the non-parking move's tell with
-// the park's reason.
-func TestPassParkingRefCheckWritesItsOtherTellsWithThePark(t *testing.T) {
+// TestPassParkingRefCheckHandsItsOtherTellsToThePark covers R3 and R4: a move that parks the epic and a move that does
+// not, both onto the implementer's commit, reach the store in the park's write. The store parks the epic as a planner
+// park, which drops the move tells it is handed with, so the store keeps none of them.
+func TestPassParkingRefCheckHandsItsOtherTellsToThePark(t *testing.T) {
 	t.Parallel()
 	f := newImplementerFixture(t)
 	commit := buildObject(t, f.repo, f.base)
@@ -133,10 +133,8 @@ func TestPassParkingRefCheckWritesItsOtherTellsWithThePark(t *testing.T) {
 		t.Errorf("ParkTask tells = %q, want the move of refs/heads/feature to %s in the park's write",
 			tells.parks, commit)
 	}
-	stored := f.tells()
-	if !slices.Contains(stored, reason) ||
-		!slices.ContainsFunc(stored, func(text string) bool { return isFeatureMove(text, commit) }) {
-		t.Errorf("stored tells = %v, want the park reason and the move of refs/heads/feature to %s", stored, commit)
+	if stored := f.tells(); len(stored) != 0 {
+		t.Errorf("stored tells = %v, want none: a planner park drops its move tells", stored)
 	}
 }
 

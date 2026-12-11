@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -279,10 +280,30 @@ func (m *Manager) leftAlone(row store.EngineRow, unlisted map[string]bool) bool 
 	return err != nil || unlisted[place.name]
 }
 
-// resumeQueue holds the rows a pass settles while it holds a host's lock. Each row's resume or notice takes that lock itself
-// (see resumeSession), so the pass runs them once it has released the lock.
+// resumeQueue holds the rows a pass settles while it holds a host's lock, and the losses it records of rows whose turn was
+// running (see tellLost). Each row's resume or notice takes that lock itself (see resumeSession), so the pass runs them once
+// it has released the lock (see run).
 type resumeQueue struct {
 	rows []store.EngineRow
+	lost []lostResume
+}
+
+// lostResume is a loss a pass recorded of row, whose turn was running, as class says, and whose recovery waits for the pass to
+// release its host's lock (see tellLost).
+type lostResume struct {
+	row   store.EngineRow
+	class lossClass
+}
+
+// run carries out what queue holds, once the pass that filled it has released its host's lock: each settled row is resumed or
+// noticed (see resumeOrNotify), and each recorded loss is recovered (see resumeLost).
+func (queue *resumeQueue) run(ctx context.Context, m *Manager) {
+	for _, row := range queue.rows {
+		m.resumeOrNotify(ctx, row)
+	}
+	for _, lost := range queue.lost {
+		m.resumeLost(context.WithoutCancel(ctx), lost.row, lost.class, false)
+	}
 }
 
 // resumeQueueKey is the context key a resumeQueue is carried under.
@@ -300,14 +321,15 @@ func deferResumes(ctx context.Context) (context.Context, *resumeQueue) {
 // the pass does not wait for. changed closes at the next change of the host's reach, as the Reach that read the host
 // unreachable or unlisted returned it. A host has one watcher, and no watcher starts once Close has begun. Close cancels
 // each watcher, and so each reconcile it runs. The watcher keeps ctx's values, not its cancellation, since it outlives
-// the call that starts it.
+// the call that starts it. It is not under the start context (see startctx.Leave), so its host work waits for the host
+// as it does outside the start.
 func (m *Manager) watchHostAdopting(ctx context.Context, held placedHost, changed <-chan struct{}) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, watched := m.watching[held.name]; m.closed || watched {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	ctx, cancel := context.WithCancel(startctx.Leave(context.WithoutCancel(ctx)))
 	m.watching[held.name] = cancel
 	m.watchers.Add(1)
 	go m.watchReach(ctx, held, changed)
@@ -336,9 +358,7 @@ func (m *Manager) adoptRows(ctx context.Context, held placedHost) {
 		lock.Lock()
 		_, rowErr := m.reconcileHolder(passCtx, held, row.ID, false)
 		lock.Unlock()
-		for _, queued := range queue.rows {
-			m.resumeOrNotify(ctx, queued)
-		}
+		queue.run(ctx, m)
 		if rowErr != nil {
 			m.logger.WarnContext(ctx, "adopt session", "session", row.ID, "err", rowErr)
 		}
@@ -452,9 +472,7 @@ func (m *Manager) reconcileSessionOnReach(
 	m.settleOnReach(passCtx, queue, held, id, holder, text)
 	lost := m.releaseUnlisted(ctx, id)
 	lock.Unlock()
-	for _, row := range queue.rows {
-		m.resumeOrNotify(ctx, row)
-	}
+	queue.run(ctx, m)
 	if lost {
 		m.exitLost(id)
 	}
@@ -685,7 +703,9 @@ func (m *Manager) readoptHolder(ctx context.Context, row store.EngineRow, listed
 	ado.mu.Lock()
 	ado.timer = time.AfterFunc(clearTimeout, func() { m.holdAdoption(ado) })
 	ado.mu.Unlock()
-	go m.adopt(ctx, runCtx, ado, row, listed)
+	// The re-adoption outlives this call, so it runs outside the start context (see startctx.Leave), and its host work
+	// waits for the host as it does outside the start.
+	go m.adopt(startctx.Leave(ctx), startctx.Leave(runCtx), ado, row, listed)
 	select {
 	case <-ado.heldCh:
 	case <-ado.doneCh:
@@ -788,9 +808,7 @@ func (m *Manager) settleHeld(ctx context.Context, ado *adoption, row store.Engin
 		m.endUnsettledHeld(ctx, row, listed, queue, err)
 	}
 	ado.finish(readopted, drained)
-	for _, queued := range queue.rows {
-		m.resumeOrNotify(ctx, queued)
-	}
+	queue.run(ctx, m)
 }
 
 // endUnsettledHeld ends the held re-adoption of row, which neither re-adopted row's session nor drained it, and whose readopt returned err.
@@ -933,7 +951,7 @@ func (m *Manager) attached(ctx context.Context, ado *adoption, process holderhos
 	ado.process = process
 	ado.mu.Unlock()
 	if waiter, ok := process.(hostexec.AttachWaiter); ok {
-		go m.watchWait(context.WithoutCancel(ctx), ado, waiter)
+		go m.watchWait(startctx.Leave(context.WithoutCancel(ctx)), ado, waiter)
 	}
 }
 
@@ -1457,7 +1475,7 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow, ado *adoptio
 		From: row.ReplayFrom, Consumed: row.Consumed, Written: written, Owed: owed,
 	})
 	if err != nil {
-		return fmt.Errorf("replay session %s: %w", row.ID, err)
+		return replayErr(row.ID, process, err)
 	}
 	// A held step whose follow settled while its attach waited is not registered: the step ends as its holder ended, with
 	// errEndedWaiting (see endUnsettledHeld), and its session is detached as a failed register is.
@@ -1544,7 +1562,10 @@ func (m *Manager) endFollowed(
 	live := &liveSession{id: row.ID, dir: row.Dir, sess: sess, requests: map[string]struct{}{}}
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
-	reply := m.replay(live, rec, lines)
+	reply, err := m.replayCalls(recordCtx, live, rec, row.ID, lines)
+	if err != nil {
+		return errors.Join(err, registerErr(row.ID, process, cause), sess.Detach())
+	}
 	for line := range sess.Lines() {
 		if !exitLine(line) {
 			reply = m.recordLine(recordCtx, live, rec, line, reply)
@@ -1561,6 +1582,36 @@ func exitLine(line session.Line) bool {
 		}
 	}
 	return false
+}
+
+// settler is a process that reports when its follow has settled with the host's word, as a remote session's follow process
+// does (see fleethost.followProcess).
+type settler interface {
+	Settled() <-chan struct{}
+}
+
+// replayErr is the error of the replay of session id on process that failed with err. A replay whose stream ended because the
+// follow settled, before it reached the row's consumed offset, failed for the host's word on the holder, which process.Wait
+// reports, so that word is returned as registerErr returns it: a holder the host reports gone or with no exit record is lost
+// (see drainOrLose), and one it cannot attach is stopped and drained. The word is read only once the follow has settled, so
+// the read never waits. Any other failure is returned as the replay's.
+func replayErr(id string, process holderhost.Process, err error) error {
+	replay := fmt.Errorf("replay session %s: %w", id, err)
+	settled, ok := process.(settler)
+	if !ok || !errors.Is(err, transport.ErrStdoutEnded) {
+		return replay
+	}
+	select {
+	case <-settled.Settled():
+	default:
+		return replay
+	}
+	word := process.Wait()
+	if errors.Is(word, holder.ErrUnattachable) || errors.Is(word, holder.ErrGone) ||
+		errors.Is(word, holder.ErrNoExitRecord) {
+		return fmt.Errorf("%w; its follow settled before the replay reached its consumed offset: %w", replay, word)
+	}
+	return replay
 }
 
 // registerErr is the error of a register of session id on process that failed with err. A write to a follow that has settled
@@ -1713,13 +1764,14 @@ func (m *Manager) StepLive(id string) bool {
 	return (ok && live.step) || m.kept[id] != nil || m.unlisted[id] || waiting
 }
 
-// reconcileRow settles row in one write as a restart leaves it (see settleOps). The drain of its holder on host has
-// read that holder to its end, so the holder directory is cleared on host next, before a resume starts a new holder in
-// it. Then the owner is told of the row's interruption, or the row is resumed (see resumeOrNotify). A pass that carries a
+// reconcileRow settles row in one write as a restart leaves it (see settleOps), and untracks it, since its holder has ended
+// (see store.EngineUntrack). The drain of its holder on host has read that holder to its end, so the holder directory is
+// cleared on host next, before a resume starts a new holder in it. Then the owner is told of the row's interruption, or the row is resumed (see resumeOrNotify). A pass that carries a
 // resumeQueue has the row queued instead, since its resume takes the lock the pass holds (see reconcileSessionOnReach). It
 // returns the error of the write.
 func (m *Manager) reconcileRow(ctx context.Context, host holderhost.Host, row store.EngineRow) error {
-	if err := m.writer.Commit(ctx, row.ID, settleOps(row)...); err != nil {
+	ops := append(settleOps(row), store.EngineUntrack{ID: row.ID})
+	if err := m.writer.Commit(ctx, row.ID, ops...); err != nil {
 		return fmt.Errorf("reconcile session %s: %w", row.ID, err)
 	}
 	m.clearHolder(ctx, host, row.ID)

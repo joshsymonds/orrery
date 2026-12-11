@@ -213,7 +213,7 @@ func judgeCaptureLines(run store.EvidenceRun, capture store.Capture, others ...s
 
 // judgeStart returns the read-only start of the judge step of run at repo. The step runs at run's revision under the
 // judge gate of run's item, with prompt, and is labeled with run's epic and the run's evidence task. The gate supplies
-// the agent, schema and done value.
+// the agent, schema and done value. Its role is evidence-judge.
 func judgeStart(run store.EvidenceRun, repo, prompt string) StepStart {
 	gate := judgeGate(run.Spec)
 	return StepStart{
@@ -225,8 +225,12 @@ func judgeStart(run store.EvidenceRun, repo, prompt string) StepStart {
 		Epic:      run.Epic,
 		Task:      "evidence-" + run.ID,
 		Purpose:   judgePurpose(run),
+		Role:      evidenceJudgeRole,
 	}
 }
+
+// evidenceJudgeRole is the role a judge step is started as, the stable name its step row stores.
+const evidenceJudgeRole = "evidence-judge"
 
 // The places a judge phase is judged at: a red run at the task's base, any other run at head.
 const (

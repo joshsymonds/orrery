@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.joshsymonds.orrery.api.AlertBook
 import io.github.joshsymonds.orrery.api.DesignKey
 import io.github.joshsymonds.orrery.api.LiveStreams
 import io.github.joshsymonds.orrery.api.LocalLiveStreams
@@ -52,6 +53,7 @@ import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.push.PushNotifier
 import io.github.joshsymonds.orrery.push.PushSetup
+import io.github.joshsymonds.orrery.push.ackAlertSeen
 import io.github.joshsymonds.orrery.ui.AccountsScreen
 import io.github.joshsymonds.orrery.ui.AskedQuestion
 import io.github.joshsymonds.orrery.ui.ContractScreen
@@ -139,7 +141,7 @@ class MainActivity : ComponentActivity() {
                     var hasServer by remember { mutableStateOf(settings.hasServer) }
                     // The phone's live streams, one holder per client. They run while the activity is started, once a server
                     // is set, and the screens reach them through LocalLiveStreams.
-                    val live = remember(client) { LiveStreams(client, settings.device) }
+                    val live = remember(client) { LiveStreams(client, settings.device, AlertBook(this), PushNotifier(this)) }
                     val lifecycle = LocalLifecycleOwner.current.lifecycle
                     LaunchedEffect(live, lifecycle, hasServer) {
                         if (!hasServer) return@LaunchedEffect
@@ -523,6 +525,12 @@ class MainActivity : ComponentActivity() {
      * [openExtra] gives at once. An intent that names nothing leaves the screen as it is.
      */
     private fun open(intent: Intent) {
+        val alert = intent.getStringExtra(PushNotifier.EXTRA_ALERT_ID).orEmpty()
+        if (alert.isNotEmpty()) {
+            PushNotifier(this).cancelAlert(alert)
+            val app = applicationContext
+            BackgroundWork.run("alert seen") { ackAlertSeen(app, alert) }
+        }
         val design = intent.getStringExtra(PushNotifier.EXTRA_DESIGN).orEmpty()
         if (design.isEmpty()) {
             openExtra(intent)?.let { screen = it }

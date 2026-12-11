@@ -13,6 +13,7 @@ import io.github.joshsymonds.orrery.api.NoAnswerException
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
+import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ALERT_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_DIR
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_HOST
@@ -84,7 +85,7 @@ class ReplyReceiver : BroadcastReceiver() {
             return
         }
         manager.cancel(id)
-        markSeen(client, intent)
+        markSeen(context, intent)
     }
 
     /** Sends the answer an option names, and returns null when it landed. */
@@ -155,20 +156,11 @@ class ReplyReceiver : BroadcastReceiver() {
     }
 
     /**
-     * Records that the owner opened the notice, once its action landed. A Seen that fails changes nothing shown: the
-     * action landed and the notice has already left.
+     * Acks the alert of the notice seen, once its action landed. The notice has already left, so an ack that does not
+     * reach the server changes nothing shown; it is kept for the next call. A notice with no alert id acks nothing.
      */
-    private fun markSeen(client: OrreryClient, intent: Intent) {
-        val session = intent.getStringExtra(EXTRA_SESSION)
-        val pane = intent.getStringExtra(EXTRA_PANE)
-        try {
-            if (!session.isNullOrEmpty()) {
-                client.sessionNoticeSeen(session)
-            } else if (!pane.isNullOrEmpty()) {
-                client.paneNoticeSeen(pane)
-            }
-        } catch (error: IOException) {
-            // The action landed and the notice has left; a Seen that fails shows nothing.
-        }
+    private fun markSeen(context: Context, intent: Intent) {
+        val alert = intent.getStringExtra(EXTRA_ALERT_ID).orEmpty()
+        if (alert.isNotEmpty()) ackAlertSeen(context, alert)
     }
 }

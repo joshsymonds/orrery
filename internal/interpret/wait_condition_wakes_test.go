@@ -110,7 +110,7 @@ func newRefsRig(t *testing.T, s *store.Store, hosts hostexec.Hosts, refs WaitRef
 
 // start wires the store's epic changes to the runner's wakes, then starts Run.
 func (r *refsRig) start() {
-	r.s.OnEpicsChanged(r.runner.Wake)
+	r.s.ListenEpicsChanged(r.runner.Wake)
 	go func() {
 		r.runner.Run(r.ctx)
 		close(r.done)

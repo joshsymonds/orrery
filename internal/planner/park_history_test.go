@@ -195,15 +195,15 @@ func TestParkHistoryRunnerTurnOnAThirdPark(t *testing.T) {
 			"passed, and the stored base did not move.\n",
 		"## Spent lines\n",
 	)
-	if got := starts[0].ReturnCheck(json.RawMessage(waitReturn(retryAction))); len(got) != 0 {
+	if got := starts[0].ReturnCheck(t.Context(), json.RawMessage(waitReturn(retryAction))); len(got) != 0 {
 		t.Errorf("return check of a return with a retry = %q, want none", got)
 	}
 	want := []string{"actions: the epic is parked (" + historyParkReason(3) +
 		"); return an action for the park, a wait, or a catastrophe question"}
-	if got := starts[0].ReturnCheck(json.RawMessage(waitReturn(""))); !reflect.DeepEqual(got, want) {
+	if got := starts[0].ReturnCheck(t.Context(), json.RawMessage(waitReturn(""))); !reflect.DeepEqual(got, want) {
 		t.Errorf("return check of a return with no action = %q, want %q", got, want)
 	}
-	if got := starts[0].ReturnCheck(json.RawMessage(waitReturn(otherAction))); len(got) != 0 {
+	if got := starts[0].ReturnCheck(t.Context(), json.RawMessage(waitReturn(otherAction))); len(got) != 0 {
 		t.Errorf("return check of a return with an action the engine will refuse = %q, want none", got)
 	}
 

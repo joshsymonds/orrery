@@ -14,16 +14,11 @@ import (
 )
 
 // knownItem returns a known failure of the ledger item id, in package pkg and of test test in file, of kind, with
-// occurrences occurrences, chosen for why, and described by description.
-func knownItem(
-	id int64, pkg, test, file, kind string, occurrences int, why, description string,
-) store.KnownFailure {
-	return store.KnownFailure{
-		FailureItem: store.FailureItem{
-			ID: id, Occurrences: occurrences,
-			Identity: store.FailureIdentity{Package: pkg, Test: test, File: file, Kind: kind, Description: description},
-		},
-		Why: why,
+// occurrences occurrences, and described by description.
+func knownItem(id int64, pkg, test, file, kind string, occurrences int, description string) store.FailureItem {
+	return store.FailureItem{
+		ID: id, Occurrences: occurrences,
+		Identity: store.FailureIdentity{Package: pkg, Test: test, File: file, Kind: kind, Description: description},
 	}
 }
 
@@ -57,50 +52,46 @@ func checkKnownSection(t *testing.T, held Held, want []string) {
 	}
 }
 
-// TestPlannerKnownFailuresSectionReportedByEpic checks that the reported selection renders each item on one line with
-// its id, package, test, file, kind, occurrence count, reason and description, and that an item with no package
-// renders with (none) for each empty field.
+// knownRepo is the repository the Known failures section's slices are cut from.
+const knownRepo = "/work/known-repo"
+
+// knownOthers returns the line the Known failures section ends with for a slice of knownRepo that leaves others open
+// items out (store.LedgerSlice.OthersLine).
+func knownOthers(others int) string {
+	return store.LedgerSlice{Repository: knownRepo, Others: others}.OthersLine()
+}
+
+// TestPlannerKnownFailuresSectionReportedByEpic checks that each item the epic reported renders on one line with its
+// id, package, test, file, kind, occurrence count and description, that an item with no package renders with (none)
+// for each empty field, that a description over several lines renders on one, and that the section ends with the
+// count of the other open items.
 func TestPlannerKnownFailuresSectionReportedByEpic(t *testing.T) {
 	t.Parallel()
-	checkKnownSection(t, Held{Known: []store.KnownFailure{
+	checkKnownSection(t, Held{Known: store.LedgerSlice{Repository: knownRepo, Others: 5, Items: []store.FailureItem{
 		knownItem(12, "internal/planner", "TestPlannerAlpha", "internal/planner/alpha_test.go", "assertion", 3,
-			store.KnownFailureReported, "expected 3, got 2"),
-		knownItem(14, "", "", "", "build", 1, store.KnownFailureReported, "go vet failed:\n\tvet: x.go:1"),
-	}}, []string{
+			"expected 3, got 2"),
+		knownItem(14, "", "", "", "build", 1, "go vet failed:\n\tvet: x.go:1"),
+	}}}, []string{
 		"- item 12: package internal/planner, test TestPlannerAlpha, file internal/planner/alpha_test.go, " +
-			"kind assertion, 3 occurrences, reported by this epic: expected 3, got 2",
-		"- item 14: package (none), test (none), file (none), kind build, 1 occurrence, reported by this epic: " +
-			"go vet failed: vet: x.go:1",
+			"kind assertion, 3 occurrences: expected 3, got 2",
+		"- item 14: package (none), test (none), file (none), kind build, 1 occurrence: go vet failed: vet: x.go:1",
+		knownOthers(5),
 	})
 }
 
-// TestPlannerKnownFailuresSectionInDirectory checks that the directory selection renders its items with the reason
-// that they are in a directory of the plan's files, and that a description over several lines renders on one.
-func TestPlannerKnownFailuresSectionInDirectory(t *testing.T) {
+// TestKnownFailuresSlice_NoneListedCountsOthers checks that a section that lists no item whole still states how many
+// open items the repository holds and the commands that search them and read one.
+func TestKnownFailuresSlice_NoneListedCountsOthers(t *testing.T) {
 	t.Parallel()
-	checkKnownSection(t, Held{Known: []store.KnownFailure{
-		knownItem(20, "internal/planner/sub", "TestBeta", "internal/planner/sub/beta_test.go", "panic", 2,
-			store.KnownFailureDirectory, "synthetic failure\n\twith a second line"),
-	}}, []string{
-		"- item 20: package internal/planner/sub, test TestBeta, file internal/planner/sub/beta_test.go, " +
-			"kind panic, 2 occurrences, in a directory of the plan's files: synthetic failure with a second line",
+	checkKnownSection(t, Held{Known: store.LedgerSlice{Repository: knownRepo, Others: 1000}}, []string{
+		"1000 other open items of the failure ledger of " + knownRepo + " are not listed here. To search them, " +
+			"`orrery failures --repository " + knownRepo + " --open --search <word>` prints each open item whose " +
+			"package, test, file, sign, kind or description holds the word, with its description, and " +
+			"`orrery failures show <item>` prints one item whole, with its occurrences.",
 	})
 }
 
-// TestPlannerKnownFailuresSectionRepository checks that the repository selection renders its items with the reason
-// that they are open items of the repository.
-func TestPlannerKnownFailuresSectionRepository(t *testing.T) {
-	t.Parallel()
-	checkKnownSection(t, Held{Known: []store.KnownFailure{
-		knownItem(31, "internal/store", "TestGamma", "internal/store/gamma_test.go", "hang", 5,
-			store.KnownFailureRepository, "timed out after 120s"),
-	}}, []string{
-		"- item 31: package internal/store, test TestGamma, file internal/store/gamma_test.go, kind hang, " +
-			"5 occurrences, an open item of the repository: timed out after 120s",
-	})
-}
-
-// TestPlannerKnownFailuresSectionNone checks that the section says None when no known failure is chosen.
+// TestPlannerKnownFailuresSectionNone checks that the section says None when the repository holds no open item.
 func TestPlannerKnownFailuresSectionNone(t *testing.T) {
 	t.Parallel()
 	checkKnownSection(t, Held{}, []string{none})
@@ -115,49 +106,36 @@ func TestPlannerKnownFailuresSectionReadFailed(t *testing.T) {
 	})
 }
 
-// TestPlannerKnownFailuresSectionQuery checks the query a turn is shown: the directories of its tasks' files that are
-// not failed or split, each once in order, and a first turn only when the epic has no task.
-func TestPlannerKnownFailuresSectionQuery(t *testing.T) {
-	t.Parallel()
-	epic := store.EpicRow{ID: "epic-1", Tasks: []store.EpicTask{
-		{Seq: 1, Status: taskOpen, Files: []string{"internal/planner/prompt.go", "internal/planner/runner.go"}},
-		{Seq: 2, Status: taskDone, Files: []string{"internal/store/failures.go"}},
-		{Seq: 3, Status: taskFailed, Files: []string{"internal/build/build.go"}},
-		{Seq: 4, Status: store.TaskSplit, Files: []string{"internal/enginehost/split.go"}},
-		{Seq: 5, Status: taskGap, Files: []string{"go.mod", "docs/contract.md"}},
-	}}
-	got := knownFailureQuery(epic)
-	want := store.KnownFailureQuery{Epic: "epic-1", Dirs: []string{".", "docs", "internal/planner", "internal/store"}}
-	if got.Epic != want.Epic || got.FirstTurn || !slices.Equal(got.Dirs, want.Dirs) {
-		t.Errorf("knownFailureQuery = %+v, want %+v", got, want)
-	}
+// knownLedgerSize is the number of open items the large ledger of the KnownFailuresSlice tests holds.
+const knownLedgerSize = 1000
 
-	first := knownFailureQuery(store.EpicRow{ID: "epic-2"})
-	if !first.FirstTurn || len(first.Dirs) != 0 || first.Epic != "epic-2" {
-		t.Errorf("knownFailureQuery of an epic with no task = %+v, want a first turn with no directory", first)
+// recordKnownLedger records knownLedgerSize open items under runnerRepo, as upkeep with no epic: one test each, in ten
+// packages internal/noise/p0 to p9.
+func recordKnownLedger(t *testing.T, s *store.Store) {
+	t.Helper()
+	for n := range knownLedgerSize {
+		if err := s.RecordFailure(context.Background(), store.FailureRecord{
+			Repository: runnerRepo, Source: fmt.Sprintf("upkeep:%d", n), Commit: "c0ffee",
+			Ruling: store.FailureRulingUpkeep,
+			Identity: store.FailureIdentity{
+				Package: fmt.Sprintf("internal/noise/p%d", n%10), Test: fmt.Sprintf("TestNoise%04d", n),
+				Kind: store.FailureKindAssertion, Description: fmt.Sprintf("noise failure %04d", n),
+			},
+		}, claimedAt().Add(-time.Hour)); err != nil {
+			t.Fatalf("RecordFailure %d: %v", n, err)
+		}
 	}
 }
 
-// TestPlannerKnownFailuresSectionFromTheLedger starts a planner turn of an epic with no task over a ledger holding one
-// open item of the repository, and checks that the step's prompt lists the item in the Known failures section.
-func TestPlannerKnownFailuresSectionFromTheLedger(t *testing.T) {
+// TestKnownFailuresSlice_FirstTurnListsNone starts the first planner turn of an epic with no task over a ledger of
+// 1,000 open items of its repository, none of which it reported, and checks that the step's prompt lists none of them
+// whole and ends its Known failures section with their count and the commands that search them and read one.
+func TestKnownFailuresSlice_FirstTurnListsNone(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
-	if err := s.RecordFailure(ctx, store.FailureRecord{
-		Repository: runnerRepo, Source: "upkeep: go test", Commit: "c0ffee", Ruling: store.FailureRulingUpkeep,
-		Identity: store.FailureIdentity{
-			Package: "internal/planner", Test: "TestPlannerLedger", File: "ledger_test.go",
-			Kind: store.FailureKindAssertion, Description: "synthetic ledger failure",
-		},
-	}, claimedAt().Add(-time.Second)); err != nil {
-		t.Fatalf("RecordFailure: %v", err)
-	}
-	items, err := s.FailureItems(ctx, runnerRepo)
-	if err != nil || len(items) != 1 {
-		t.Fatalf("FailureItems = %d items, %v, want one", len(items), err)
-	}
+	recordKnownLedger(t, s)
 	turn, err := s.ClaimTurn(ctx, runnerEpicID, claimedAt())
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
@@ -171,10 +149,44 @@ func TestPlannerKnownFailuresSectionFromTheLedger(t *testing.T) {
 	if len(steps.starts) != 1 {
 		t.Fatalf("started %d steps, want 1", len(steps.starts))
 	}
-	want := fmt.Sprintf("- item %d: package internal/planner, test TestPlannerLedger, file ledger_test.go, "+
-		"kind assertion, 1 occurrence, an open item of the repository: synthetic ledger failure", items[0].ID)
-	if got := knownSectionLines(t, steps.starts[0].Prompt); !slices.Contains(got, want) {
-		t.Errorf("Known failures section = %q, want it to list %q", got, want)
+	want := []string{store.LedgerSlice{Repository: runnerRepo, Others: knownLedgerSize}.OthersLine()}
+	if got := knownSectionLines(t, steps.starts[0].Prompt); !slices.Equal(got, want) {
+		t.Errorf("Known failures section = %q, want only %q", got, want)
+	}
+	if strings.Contains(steps.starts[0].Prompt, "TestNoise") {
+		t.Errorf("prompt names an item of the ledger, want none listed whole")
+	}
+}
+
+// TestKnownFailuresSlice_LaterTurnListsOnlyReported checks a later turn over the same ledger, of an epic that
+// reported one item and whose task works in internal/noise/p3, where 100 open items sit: its Known failures section
+// lists only the reported item whole and counts the other 1,000. No item is listed for the directory it is in.
+func TestKnownFailuresSlice_LaterTurnListsOnlyReported(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openRunnerStore(t)
+	createRunnerEpic(t, s)
+	recordKnownLedger(t, s)
+	if err := s.RecordFailure(ctx, store.FailureRecord{
+		Epic: runnerEpicID, Source: "gate:reported", Commit: "c0ffee", Ruling: store.FailureRulingBase,
+		Identity: store.FailureIdentity{
+			Package: "internal/noise/p3", Test: "TestReported", Kind: store.FailureKindHang,
+			Description: "reported here",
+		},
+	}, claimedAt().Add(-time.Minute)); err != nil {
+		t.Fatalf("RecordFailure of the reported item: %v", err)
+	}
+	known, err := s.KnownFailures(ctx, runnerEpicID)
+	if err != nil {
+		t.Fatalf("KnownFailures: %v", err)
+	}
+	lines := knownSectionLines(t, knownPrompt(t, Held{Known: known}))
+	want := []string{
+		"- item 1001: package internal/noise/p3, test TestReported, file (none), kind hang, 1 occurrence: reported here",
+		(store.LedgerSlice{Repository: runnerRepo, Others: knownLedgerSize}).OthersLine(),
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("Known failures section = %q, want %q", lines, want)
 	}
 }
 
@@ -184,11 +196,28 @@ func TestPlannerKnownFailuresSectionFromTheLedger(t *testing.T) {
 func TestPlannerKnownFailuresRoleNamesTheSectionAndItsTask(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"The Known failures section lists the failures the ledger already holds, each by its item id.",
+		"The Known failures section lists whole the open items of the ledger this epic reported, each by its item id,",
 		"A listed failure that the tasks' gates or captures will run through is a task of its own, " +
 			"planned first with no depends_on, so it starts before the other tasks meet it",
 		"Its evidence shows the fix, not a lucky pass",
 		"Other tasks name its id, item <n>, when they report it.",
+	} {
+		if !strings.Contains(role, want) {
+			t.Errorf("role text lacks %q", want)
+		}
+	}
+}
+
+// TestKnownFailuresSlice_RoleNamesTheSearch asserts that the role text tells the planner the section counts the other
+// open items, and to search them with the listing's --open and --search flags, and read one with show, when a task's
+// gate or capture runs code the section does not cover.
+func TestKnownFailuresSlice_RoleNamesTheSearch(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{
+		"and ends with how many other items of the repository are open",
+		"When a task's gate or capture runs code the section does not cover, search those others first:",
+		"`orrery failures --repository <path> --open --search <word>`",
+		"`orrery failures show <item>`",
 	} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)

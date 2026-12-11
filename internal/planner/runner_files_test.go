@@ -37,7 +37,7 @@ func TestReturnCheckAcceptsFilesOfTasksOfEveryStatus(t *testing.T) {
 		filesTaskJSON("Touch c", "internal/c.go"),
 	}, ",") + `],"outline":"o","questions":[],"outcome":"work"}`
 
-	if got := check(json.RawMessage(plan)); got != nil {
+	if got := check(t.Context(), json.RawMessage(plan)); got != nil {
 		t.Errorf("ReturnCheck of a plan touching an open, a done and a failed task = %q, want none", got)
 	}
 }

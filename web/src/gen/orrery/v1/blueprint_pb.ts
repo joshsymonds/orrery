@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/blueprint.proto.
  */
 export const file_orrery_v1_blueprint: GenFile = /*@__PURE__*/
-  fileDesc("ChlvcnJlcnkvdjEvYmx1ZXByaW50LnByb3RvEglvcnJlcnkudjEiSAoKQ2FwdHVyZVJlZhIVCg1hcnRpZmFjdF9raW5kGAEgASgJEhUKDWhhcm5lc3NfcGF0aHMYAiADKAkSDAoEYXJndhgDIAMoCSL2AQoFU2hlZXQSCgoCaWQYASABKAkSDAoEa2luZBgCIAEoCRImCgZmYW1pbHkYAyABKA4yFi5vcnJlcnkudjEuU2hlZXRGYW1pbHkSDAoEbmFtZRgEIAEoCRITCgtzaWRlX2VmZmVjdBgFIAEoCBIQCghjYXB0dXJlZBgGIAEoCBIqCgtjYXB0dXJlX3JlZhgHIAEoCzIVLm9ycmVyeS52MS5DYXB0dXJlUmVmEiYKCXJldmlzaW9ucxgIIAMoCzITLm9ycmVyeS52MS5SZXZpc2lvbhIiCgdyZWdpb25zGAkgAygLMhEub3JyZXJ5LnYxLlJlZ2lvbiKCAgoIUmV2aXNpb24SDgoGbnVtYmVyGAEgASgFEhAKCHNlbnRlbmNlGAIgASgJEhUKDWFydGlmYWN0X2hhc2gYAyABKAkSGgoSZmlyc3RfcGljdHVyZV9oYXNoGAQgASgJEhoKEmZpbmFsX3BpY3R1cmVfaGFzaBgFIAEoCRIyCgtqdWRnZV9ub3RlcxgGIAMoCzIdLm9ycmVyeS52MS5SZXZpc2lvbi5KdWRnZU5vdGUSFAoMd2hhdF9jaGFuZ2VkGAcgASgJEhIKCnNlbGZfY2hlY2sYCCABKAkaJwoJSnVkZ2VOb3RlEgwKBHdoYXQYASABKAkSDAoEdGV4dBgCIAEoCSKFAgoGUmVnaW9uEgsKA2tleRgBIAEoCRImCgVwbGFjZRgCIAEoCzIXLm9ycmVyeS52MS5SZWdpb24uUGxhY2USDAoEdGV4dBgDIAEoCRIxCgtkaXNwb3NpdGlvbhgEIAEoDjIcLm9ycmVyeS52MS5SZWdpb25EaXNwb3NpdGlvbhIWCg53b250X2J1aWxkX3doeRgFIAEoCRINCgVjaGVjaxgGIAEoCRIRCgl1bmNoZWNrZWQYByABKAgSDQoFZXBpY3MYCCADKAkaPAoFUGxhY2USCQoBeBgBIAEoARIJCgF5GAIgASgBEg0KBXdpZHRoGAMgASgBEg4KBmhlaWdodBgEIAEoASKKAQoMQmx1ZXByaW50UGluEg4KBm51bWJlchgBIAEoBRINCgVzaGVldBgCIAEoCRIOCgZyZWdpb24YAyABKAkSDQoFd29yZHMYBCABKAkSEwoLcmVxdWlyZW1lbnQYBSABKAkSDAoEZXBpYxgGIAEoCRIZChFtb3ZlZF9hdF9yZXZpc2lvbhgHIAEoBSJ4CgdDYXB0dXJlEgoKAmlkGAEgASgJEiQKBGtpbmQYAiABKA4yFi5vcnJlcnkudjEuQ2FwdHVyZUtpbmQSDAoEZXBpYxgDIAEoCRIPCgdvcmRpbmFsGAQgASgFEg4KBmNvbW1pdBgFIAEoCRIMCgR0aW1lGAYgASgDIj8KCFJlc3R5bGVkEhkKEWJhc2VfcGljdHVyZV9oYXNoGAEgASgJEhgKEHRpcF9waWN0dXJlX2hhc2gYAiABKAkirwEKBERpZmYSDwoHY2FwdHVyZRgBIAEoCRINCgVzaGVldBgCIAEoCRInCgdjaGFuZ2VzGAMgAygLMhYub3JyZXJ5LnYxLkRpZmYuQ2hhbmdlGl4KBkNoYW5nZRIOCgZyZWdpb24YASABKAkSDQoFZXBpY3MYAiADKAkSDgoGbWVyZ2VkGAMgASgIEiUKCHJlc3R5bGVkGAQgASgLMhMub3JyZXJ5LnYxLlJlc3R5bGVkIr8BCgdWZXJkaWN0EgsKA3BpbhgBIAEoBRIPCgdjYXB0dXJlGAIgASgJEioKB291dGNvbWUYAyABKA4yGS5vcnJlcnkudjEuVmVyZGljdE91dGNvbWUSLAoIZmluZGluZ3MYBCADKAsyGi5vcnJlcnkudjEuVmVyZGljdC5GaW5kaW5nGjwKB0ZpbmRpbmcSDQoFY2xhaW0YASABKAkSEAoIb2JzZXJ2ZWQYAiABKAkSEAoIbWF0ZXJpYWwYAyABKAgiSQoPTGFuZGluZ1NlbnRlbmNlEgwKBGVwaWMYASABKAkSDQoFc2hlZXQYAiABKAkSDAoEd2lsbBgDIAEoCRILCgNkaWQYBCABKAkiVAoFU3RyYXkSDAoEd2hhdBgBIAEoCRIMCgRlcGljGAIgASgJEhcKD3JhaXNlZF90b19vd25lchgDIAEoCBIWCg5wbGFubmVyX3JlYXNvbhgEIAEoCSKvAgoPQmx1ZXByaW50UmVjb3JkEg4KBmRlc2lnbhgBIAEoCRIgCgZzaGVldHMYAiADKAsyEC5vcnJlcnkudjEuU2hlZXQSJQoEcGlucxgDIAMoCzIXLm9ycmVyeS52MS5CbHVlcHJpbnRQaW4SJAoIY2FwdHVyZXMYBCADKAsyEi5vcnJlcnkudjEuQ2FwdHVyZRIeCgVkaWZmcxgFIAMoCzIPLm9ycmVyeS52MS5EaWZmEiQKCHZlcmRpY3RzGAYgAygLMhIub3JyZXJ5LnYxLlZlcmRpY3QSNQoRbGFuZGluZ19zZW50ZW5jZXMYByADKAsyGi5vcnJlcnkudjEuTGFuZGluZ1NlbnRlbmNlEiAKBnN0cmF5cxgIIAMoCzIQLm9ycmVyeS52MS5TdHJheSp4CgtTaGVldEZhbWlseRIcChhTSEVFVF9GQU1JTFlfVU5TUEVDSUZJRUQQABIWChJTSEVFVF9GQU1JTFlfU0hBUEUQARIYChRTSEVFVF9GQU1JTFlfTUVBU1VSRRACEhkKFVNIRUVUX0ZBTUlMWV9TQ0VOQVJJTxADKtIBChFSZWdpb25EaXNwb3NpdGlvbhIiCh5SRUdJT05fRElTUE9TSVRJT05fVU5TUEVDSUZJRUQQABIcChhSRUdJT05fRElTUE9TSVRJT05fU1RBWVMQARIbChdSRUdJT05fRElTUE9TSVRJT05fR09FUxACEhwKGFJFR0lPTl9ESVNQT1NJVElPTl9DT01FUxADEh0KGVJFR0lPTl9ESVNQT1NJVElPTl9WQVJJRVMQBBIhCh1SRUdJT05fRElTUE9TSVRJT05fV09OVF9CVUlMRBAFKt0BCgtDYXB0dXJlS2luZBIcChhDQVBUVVJFX0tJTkRfVU5TUEVDSUZJRUQQABIVChFDQVBUVVJFX0tJTkRfQkFTRRABEhYKEkNBUFRVUkVfS0lORF9CQVRDSBACEhgKFENBUFRVUkVfS0lORF9MQU5ESU5HEAMSGgoWQ0FQVFVSRV9LSU5EX0NBTkRJREFURRAEEh0KGUNBUFRVUkVfS0lORF9QT1NUX1JFTEVBU0UQBRIUChBDQVBUVVJFX0tJTkRfR0FQEAYSFgoSQ0FQVFVSRV9LSU5EX1JFQ1VUEAcqiQEKDlZlcmRpY3RPdXRjb21lEh8KG1ZFUkRJQ1RfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhkKFVZFUkRJQ1RfT1VUQ09NRV9IT0xEUxABEhkKFVZFUkRJQ1RfT1VUQ09NRV9GQUlMUxACEiAKHFZFUkRJQ1RfT1VUQ09NRV9VTkRFVEVSTUlORUQQA2IGcHJvdG8z");
+  fileDesc("ChlvcnJlcnkvdjEvYmx1ZXByaW50LnByb3RvEglvcnJlcnkudjEiSAoKQ2FwdHVyZVJlZhIVCg1hcnRpZmFjdF9raW5kGAEgASgJEhUKDWhhcm5lc3NfcGF0aHMYAiADKAkSDAoEYXJndhgDIAMoCSLAAwoFU2hlZXQSCgoCaWQYASABKAkSDAoEa2luZBgCIAEoCRImCgZmYW1pbHkYAyABKA4yFi5vcnJlcnkudjEuU2hlZXRGYW1pbHkSDAoEbmFtZRgEIAEoCRITCgtzaWRlX2VmZmVjdBgFIAEoCBIQCghjYXB0dXJlZBgGIAEoCBIqCgtjYXB0dXJlX3JlZhgHIAEoCzIVLm9ycmVyeS52MS5DYXB0dXJlUmVmEiYKCXJldmlzaW9ucxgIIAMoCzITLm9ycmVyeS52MS5SZXZpc2lvbhIiCgdyZWdpb25zGAkgAygLMhEub3JyZXJ5LnYxLlJlZ2lvbhINCgV3aWR0aBgKIAEoARIOCgZoZWlnaHQYCyABKAESDQoFbGFuZXMYDCADKAkSDwoHY29sdW1ucxgNIAEoBRILCgNob3cYDiABKAkSKAoHbWVhc3VyZRgPIAEoCzIXLm9ycmVyeS52MS5TaGVldE1lYXN1cmUSKgoIc2NlbmFyaW8YECABKAsyGC5vcnJlcnkudjEuU2hlZXRTY2VuYXJpbxImCgRnb2FsGBEgASgLMhgub3JyZXJ5LnYxLkJsdWVwcmludEdvYWwipgIKCFJldmlzaW9uEg4KBm51bWJlchgBIAEoBRIQCghzZW50ZW5jZRgCIAEoCRIVCg1hcnRpZmFjdF9oYXNoGAMgASgJEhoKEmZpcnN0X3BpY3R1cmVfaGFzaBgEIAEoCRIaChJmaW5hbF9waWN0dXJlX2hhc2gYBSABKAkSMgoLanVkZ2Vfbm90ZXMYBiADKAsyHS5vcnJlcnkudjEuUmV2aXNpb24uSnVkZ2VOb3RlEhQKDHdoYXRfY2hhbmdlZBgHIAEoCRISCgpzZWxmX2NoZWNrGAggASgJEiIKB3JlZ2lvbnMYCSADKAsyES5vcnJlcnkudjEuUmVnaW9uGicKCUp1ZGdlTm90ZRIMCgR3aGF0GAEgASgJEgwKBHRleHQYAiABKAki3AMKBlJlZ2lvbhILCgNrZXkYASABKAkSJgoFcGxhY2UYAiABKAsyFy5vcnJlcnkudjEuUmVnaW9uLlBsYWNlEgwKBHRleHQYAyABKAkSMQoLZGlzcG9zaXRpb24YBCABKA4yHC5vcnJlcnkudjEuUmVnaW9uRGlzcG9zaXRpb24SFgoOd29udF9idWlsZF93aHkYBSABKAkSDQoFY2hlY2sYBiABKAkSEQoJdW5jaGVja2VkGAcgASgIEg0KBWVwaWNzGAggAygJEg8KB2dvZXNfdG8YCSABKAkSDQoFd29yZHMYCiABKAkSDwoHc3BlYWtlchgLIAEoCRIRCglmcm9tX2xhbmUYDCABKAUSDwoHdG9fbGFuZRgNIAEoBRIMCgRsYW5lGA4gASgFEgwKBHN0ZXAYDyABKAUSDAoEc3BhbhgQIAEoBRIlCgVzaGFwZRgRIAEoCzIWLm9ycmVyeS52MS5SZWdpb25TaGFwZRIjCgRwYXRoGBIgASgLMhUub3JyZXJ5LnYxLlJlZ2lvblBhdGgSCgoCYXQYEyADKAUaPAoFUGxhY2USCQoBeBgBIAEoARIJCgF5GAIgASgBEg0KBXdpZHRoGAMgASgBEg4KBmhlaWdodBgEIAEoASIiCgpTaGVldFBvaW50EgkKAXgYASABKAESCQoBeRgCIAEoASK0AgoLUmVnaW9uU2hhcGUSMAoIb3V0bGluZXMYASADKAsyHi5vcnJlcnkudjEuUmVnaW9uU2hhcGUuT3V0bGluZRIkCgVsYWJlbBgCIAEoCzIVLm9ycmVyeS52MS5TaGVldFBvaW50Eg4KBmFuY2hvchgDIAEoCRIMCgRuYW1lGAQgASgJEgwKBGxpbmUYBSABKAkaoAEKB091dGxpbmUSDwoHZWxlbWVudBgBIAEoCRJCCgphdHRyaWJ1dGVzGAIgAygLMi4ub3JyZXJ5LnYxLlJlZ2lvblNoYXBlLk91dGxpbmUuQXR0cmlidXRlc0VudHJ5Eg0KBXN0eWxlGAMgASgJGjEKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIp0BCgpSZWdpb25QYXRoEiUKBnBvaW50cxgBIAMoCzIVLm9ycmVyeS52MS5TaGVldFBvaW50EiYKB2JhcnJpZXIYAiABKAsyFS5vcnJlcnkudjEuU2hlZXRQb2ludBIVCg1iYXJyaWVyX2FuZ2xlGAMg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R29hbBINCgV3b3JkcxgBIAEoCRIQCghxdWVzdGlvbhgCIAEoCRIuCgZvZmZlcnMYAyADKAsyHi5vcnJlcnkudjEuQmx1ZXByaW50R29hbC5PZmZlchpECgVPZmZlchIOCgZudW1iZXIYASABKAUSDQoFd29yZHMYAiABKAkSDQoFd2hlcmUYAyABKAkSDQoFc2hlZXQYBCABKAki2AIKD0JsdWVwcmludFJlY29yZBIOCgZkZXNpZ24YASABKAkSIAoGc2hlZXRzGAIgAygLMhAub3JyZXJ5LnYxLlNoZWV0EiUKBHBpbnMYAyADKAsyFy5vcnJlcnkudjEuQmx1ZXByaW50UGluEiQKCGNhcHR1cmVzGAQgAygLMhIub3JyZXJ5LnYxLkNhcHR1cmUSHgoFZGlmZnMYBSADKAsyDy5vcnJlcnkudjEuRGlmZhIkCgh2ZXJkaWN0cxgGIAMoCzISLm9ycmVyeS52MS5WZXJkaWN0EjUKEWxhbmRpbmdfc2VudGVuY2VzGAcgAygLMhoub3JyZXJ5LnYxLkxhbmRpbmdTZW50ZW5jZRIgCgZzdHJheXMYCCADKAsyEC5vcnJlcnkudjEuU3RyYXkSJwoFcGFydHMYCSADKAsyGC5vcnJlcnkudjEuQmx1ZXByaW50UGFydCp4CgtTaGVldEZhbWlseRIcChhTSEVFVF9GQU1JTFlfVU5TUEVDSUZJRUQQABIWChJTSEVFVF9GQU1JTFlfU0hBUEUQARIYChRTSEVFVF9GQU1JTFlfTUVBU1VSRRACEhkKFVNIRUVUX0ZBTUlMWV9TQ0VOQVJJTxADKtIBChFSZWdpb25EaXNwb3NpdGlvbhIiCh5SRUdJT05fRElTUE9TSVRJT05fVU5TUEVDSUZJRUQQABIcChhSRUdJT05fRElTUE9TSVRJT05fU1RBWVMQARIbChdSRUdJT05fRElTUE9TSVRJT05fR09FUxACEhwKGFJFR0lPTl9ESVNQT1NJVElPTl9DT01FUxADEh0KGVJFR0lPTl9ESVNQT1NJVElPTl9WQVJJRVMQBBIhCh1SRUdJT05fRElTUE9TSVRJT05fV09OVF9CVUlMRBAFKt0BCgtDYXB0dXJlS2luZBIcChhDQVBUVVJFX0tJTkRfVU5TUEVDSUZJRUQQABIVChFDQVBUVVJFX0tJTkRfQkFTRRABEhYKEkNBUFRVUkVfS0lORF9CQVRDSBACEhgKFENBUFRVUkVfS0lORF9MQU5ESU5HEAMSGgoWQ0FQVFVSRV9LSU5EX0NBTkRJREFURRAEEh0KGUNBUFRVUkVfS0lORF9QT1NUX1JFTEVBU0UQBRIUChBDQVBUVVJFX0tJTkRfR0FQEAYSFgoSQ0FQVFVSRV9LSU5EX1JFQ1VUEAcqiQEKDlZlcmRpY3RPdXRjb21lEh8KG1ZFUkRJQ1RfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhkKFVZFUkRJQ1RfT1VUQ09NRV9IT0xEUxABEhkKFVZFUkRJQ1RfT1VUQ09NRV9GQUlMUxACEiAKHFZFUkRJQ1RfT1VUQ09NRV9VTkRFVEVSTUlORUQQA2IGcHJvdG8z");
 
 /**
  * CaptureRef names the artifact a sheet is captured as, and what its capture needs.
@@ -115,6 +115,62 @@ export type Sheet = Message<"orrery.v1.Sheet"> & {
    * @generated from field: repeated orrery.v1.Region regions = 9;
    */
   regions: Region[];
+
+  /**
+   * The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+   *
+   * @generated from field: double width = 10;
+   */
+  width: number;
+
+  /**
+   * The height of the sheet's drawing, in its units.
+   *
+   * @generated from field: double height = 11;
+   */
+  height: number;
+
+  /**
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   *
+   * @generated from field: repeated string lanes = 12;
+   */
+  lanes: string[];
+
+  /**
+   * The number of steps a fault sheet shows.
+   *
+   * @generated from field: int32 columns = 13;
+   */
+  columns: number;
+
+  /**
+   * What a measure measures: its scene, its machine and its runs, in a line.
+   *
+   * @generated from field: string how = 14;
+   */
+  how: string;
+
+  /**
+   * The measure a measure sheet is drawn from.
+   *
+   * @generated from field: orrery.v1.SheetMeasure measure = 15;
+   */
+  measure?: SheetMeasure | undefined;
+
+  /**
+   * The scenario a scenario sheet runs.
+   *
+   * @generated from field: orrery.v1.SheetScenario scenario = 16;
+   */
+  scenario?: SheetScenario | undefined;
+
+  /**
+   * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+   *
+   * @generated from field: orrery.v1.BlueprintGoal goal = 17;
+   */
+  goal?: BlueprintGoal | undefined;
 };
 
 /**
@@ -185,6 +241,13 @@ export type Revision = Message<"orrery.v1.Revision"> & {
    * @generated from field: string self_check = 8;
    */
   selfCheck: string;
+
+  /**
+   * The regions the revision draws, as the revision draws them.
+   *
+   * @generated from field: repeated orrery.v1.Region regions = 9;
+   */
+  regions: Region[];
 };
 
 /**
@@ -283,6 +346,83 @@ export type Region = Message<"orrery.v1.Region"> & {
    * @generated from field: repeated string epics = 8;
    */
   epics: string[];
+
+  /**
+   * The tag of a region that goes, such as 'moves into the account band' or 'goes'.
+   *
+   * @generated from field: string goes_to = 9;
+   */
+  goesTo: string;
+
+  /**
+   * The words a placed region shows, the page's own words.
+   *
+   * @generated from field: string words = 10;
+   */
+  words: string;
+
+  /**
+   * Who speaks a turn in a conversation.
+   *
+   * @generated from field: string speaker = 11;
+   */
+  speaker: string;
+
+  /**
+   * The lane a call starts in, for a who-calls-whom sheet.
+   *
+   * @generated from field: int32 from_lane = 12;
+   */
+  fromLane: number;
+
+  /**
+   * The lane a call ends in, for a who-calls-whom sheet.
+   *
+   * @generated from field: int32 to_lane = 13;
+   */
+  toLane: number;
+
+  /**
+   * The lane a fault beat is in.
+   *
+   * @generated from field: int32 lane = 14;
+   */
+  lane: number;
+
+  /**
+   * The first step a fault beat is at.
+   *
+   * @generated from field: int32 step = 15;
+   */
+  step: number;
+
+  /**
+   * The number of steps a fault beat spans.
+   *
+   * @generated from field: int32 span = 16;
+   */
+  span: number;
+
+  /**
+   * The shape of a world's region.
+   *
+   * @generated from field: orrery.v1.RegionShape shape = 17;
+   */
+  shape?: RegionShape | undefined;
+
+  /**
+   * The path a scenario's region follows.
+   *
+   * @generated from field: orrery.v1.RegionPath path = 18;
+   */
+  path?: RegionPath | undefined;
+
+  /**
+   * For each epic in epics, the number of that epic's own capture that first shows the change, from 1.
+   *
+   * @generated from field: repeated int32 at = 19;
+   */
+  at: number[];
 };
 
 /**
@@ -333,6 +473,496 @@ export type Region_Place = Message<"orrery.v1.Region.Place"> & {
  */
 export const Region_PlaceSchema: GenMessage<Region_Place> = /*@__PURE__*/
   messageDesc(file_orrery_v1_blueprint, 3, 0);
+
+/**
+ * SheetPoint is a point on a sheet, in the sheet's own units.
+ *
+ * @generated from message orrery.v1.SheetPoint
+ */
+export type SheetPoint = Message<"orrery.v1.SheetPoint"> & {
+  /**
+   * The distance of the point from the sheet's left edge.
+   *
+   * @generated from field: double x = 1;
+   */
+  x: number;
+
+  /**
+   * The distance of the point from the sheet's top edge.
+   *
+   * @generated from field: double y = 2;
+   */
+  y: number;
+};
+
+/**
+ * Describes the message orrery.v1.SheetPoint.
+ * Use `create(SheetPointSchema)` to create a new message.
+ */
+export const SheetPointSchema: GenMessage<SheetPoint> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 4);
+
+/**
+ * RegionShape is the outline a world's region is drawn with, and where its label sits.
+ *
+ * @generated from message orrery.v1.RegionShape
+ */
+export type RegionShape = Message<"orrery.v1.RegionShape"> & {
+  /**
+   * The elements that draw the region's outline, in the order they are drawn.
+   *
+   * @generated from field: repeated orrery.v1.RegionShape.Outline outlines = 1;
+   */
+  outlines: RegionShape_Outline[];
+
+  /**
+   * Where the region's label sits.
+   *
+   * @generated from field: orrery.v1.SheetPoint label = 2;
+   */
+  label?: SheetPoint | undefined;
+
+  /**
+   * The anchor the region's label is set on.
+   *
+   * @generated from field: string anchor = 3;
+   */
+  anchor: string;
+
+  /**
+   * The name the region is known by.
+   *
+   * @generated from field: string name = 4;
+   */
+  name: string;
+
+  /**
+   * The line the region's label is set on.
+   *
+   * @generated from field: string line = 5;
+   */
+  line: string;
+};
+
+/**
+ * Describes the message orrery.v1.RegionShape.
+ * Use `create(RegionShapeSchema)` to create a new message.
+ */
+export const RegionShapeSchema: GenMessage<RegionShape> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 5);
+
+/**
+ * One element of an outline: a shape drawn on the sheet.
+ *
+ * @generated from message orrery.v1.RegionShape.Outline
+ */
+export type RegionShape_Outline = Message<"orrery.v1.RegionShape.Outline"> & {
+  /**
+   * The element drawn: an ellipse, a circle or a path.
+   *
+   * @generated from field: string element = 1;
+   */
+  element: string;
+
+  /**
+   * The element's attributes, only cx, cy, rx, ry, r and d.
+   *
+   * @generated from field: map<string, string> attributes = 2;
+   */
+  attributes: { [key: string]: string };
+
+  /**
+   * The style the element is drawn in, such as nofill, thick or leader.
+   *
+   * @generated from field: string style = 3;
+   */
+  style: string;
+};
+
+/**
+ * Describes the message orrery.v1.RegionShape.Outline.
+ * Use `create(RegionShape_OutlineSchema)` to create a new message.
+ */
+export const RegionShape_OutlineSchema: GenMessage<RegionShape_Outline> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 5, 0);
+
+/**
+ * RegionPath is the path a scenario's region follows, where its probe starts and what stays open along it.
+ *
+ * @generated from message orrery.v1.RegionPath
+ */
+export type RegionPath = Message<"orrery.v1.RegionPath"> & {
+  /**
+   * The points the path runs through, in order.
+   *
+   * @generated from field: repeated orrery.v1.SheetPoint points = 1;
+   */
+  points: SheetPoint[];
+
+  /**
+   * The barrier the path stops at.
+   *
+   * @generated from field: orrery.v1.SheetPoint barrier = 2;
+   */
+  barrier?: SheetPoint | undefined;
+
+  /**
+   * The angle the barrier is drawn at.
+   *
+   * @generated from field: double barrier_angle = 3;
+   */
+  barrierAngle: number;
+
+  /**
+   * The node the probe starts at.
+   *
+   * @generated from field: string from = 4;
+   */
+  from: string;
+
+  /**
+   * What stays open today.
+   *
+   * @generated from field: string open = 5;
+   */
+  open: string;
+
+  /**
+   * The probe that checks the path. Empty when nothing probes it.
+   *
+   * @generated from field: string probe = 6;
+   */
+  probe: string;
+};
+
+/**
+ * Describes the message orrery.v1.RegionPath.
+ * Use `create(RegionPathSchema)` to create a new message.
+ */
+export const RegionPathSchema: GenMessage<RegionPath> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 6);
+
+/**
+ * SheetMeasure is the axis a measure sheet draws its number on, with its base, its band, its histogram and its steps.
+ *
+ * @generated from message orrery.v1.SheetMeasure
+ */
+export type SheetMeasure = Message<"orrery.v1.SheetMeasure"> & {
+  /**
+   * The low end of the axis.
+   *
+   * @generated from field: double low = 1;
+   */
+  low: number;
+
+  /**
+   * The high end of the axis.
+   *
+   * @generated from field: double high = 2;
+   */
+  high: number;
+
+  /**
+   * The distance between two ticks on the axis.
+   *
+   * @generated from field: double tick = 3;
+   */
+  tick: number;
+
+  /**
+   * The width of one histogram bin, in the axis's units.
+   *
+   * @generated from field: double bin = 4;
+   */
+  bin: number;
+
+  /**
+   * The unit the axis is measured in.
+   *
+   * @generated from field: string unit = 5;
+   */
+  unit: string;
+
+  /**
+   * The number of decimals the axis's numbers are shown with.
+   *
+   * @generated from field: int32 decimals = 6;
+   */
+  decimals: number;
+
+  /**
+   * Whether a smaller number is the better one.
+   *
+   * @generated from field: bool less_is_better = 7;
+   */
+  lessIsBetter: boolean;
+
+  /**
+   * The base number the measure is compared with.
+   *
+   * @generated from field: double base = 8;
+   */
+  base: number;
+
+  /**
+   * What the base is, in a line.
+   *
+   * @generated from field: string base_say = 9;
+   */
+  baseSay: string;
+
+  /**
+   * The low end of the band.
+   *
+   * @generated from field: double band_low = 10;
+   */
+  bandLow: number;
+
+  /**
+   * The high end of the band.
+   *
+   * @generated from field: double band_high = 11;
+   */
+  bandHigh: number;
+
+  /**
+   * What the band is, in a line.
+   *
+   * @generated from field: string band_say = 12;
+   */
+  bandSay: string;
+
+  /**
+   * The histogram's bins, in order along the axis.
+   *
+   * @generated from field: repeated orrery.v1.SheetMeasure.Bin histogram = 13;
+   */
+  histogram: SheetMeasure_Bin[];
+
+  /**
+   * The steps the measure took, one for each epic that moved it.
+   *
+   * @generated from field: repeated orrery.v1.SheetMeasure.Step steps = 14;
+   */
+  steps: SheetMeasure_Step[];
+};
+
+/**
+ * Describes the message orrery.v1.SheetMeasure.
+ * Use `create(SheetMeasureSchema)` to create a new message.
+ */
+export const SheetMeasureSchema: GenMessage<SheetMeasure> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 7);
+
+/**
+ * One bin of a histogram.
+ *
+ * @generated from message orrery.v1.SheetMeasure.Bin
+ */
+export type SheetMeasure_Bin = Message<"orrery.v1.SheetMeasure.Bin"> & {
+  /**
+   * The value at the bin's place on the axis.
+   *
+   * @generated from field: double value = 1;
+   */
+  value: number;
+
+  /**
+   * The number of runs in the bin.
+   *
+   * @generated from field: int32 count = 2;
+   */
+  count: number;
+};
+
+/**
+ * Describes the message orrery.v1.SheetMeasure.Bin.
+ * Use `create(SheetMeasure_BinSchema)` to create a new message.
+ */
+export const SheetMeasure_BinSchema: GenMessage<SheetMeasure_Bin> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 7, 0);
+
+/**
+ * One step the measure took: an epic's change, and the spread of the runs at it.
+ *
+ * @generated from message orrery.v1.SheetMeasure.Step
+ */
+export type SheetMeasure_Step = Message<"orrery.v1.SheetMeasure.Step"> & {
+  /**
+   * The epic that made the step, by id.
+   *
+   * @generated from field: string epic = 1;
+   */
+  epic: string;
+
+  /**
+   * The number of the epic's own captures that first shows the step, from 1.
+   *
+   * @generated from field: int32 at = 2;
+   */
+  at: number;
+
+  /**
+   * How far the step moved the measure.
+   *
+   * @generated from field: double delta = 3;
+   */
+  delta: number;
+
+  /**
+   * The spread of the runs at the step.
+   *
+   * @generated from field: double spread = 4;
+   */
+  spread: number;
+};
+
+/**
+ * Describes the message orrery.v1.SheetMeasure.Step.
+ * Use `create(SheetMeasure_StepSchema)` to create a new message.
+ */
+export const SheetMeasure_StepSchema: GenMessage<SheetMeasure_Step> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 7, 1);
+
+/**
+ * SheetScenario is the scenario a scenario sheet runs: the zones it is drawn in and the nodes it runs through.
+ *
+ * @generated from message orrery.v1.SheetScenario
+ */
+export type SheetScenario = Message<"orrery.v1.SheetScenario"> & {
+  /**
+   * The zones drawn behind the nodes.
+   *
+   * @generated from field: repeated orrery.v1.SheetScenario.Zone zones = 1;
+   */
+  zones: SheetScenario_Zone[];
+
+  /**
+   * The nodes the scenario runs through.
+   *
+   * @generated from field: repeated orrery.v1.SheetScenario.Node nodes = 2;
+   */
+  nodes: SheetScenario_Node[];
+};
+
+/**
+ * Describes the message orrery.v1.SheetScenario.
+ * Use `create(SheetScenarioSchema)` to create a new message.
+ */
+export const SheetScenarioSchema: GenMessage<SheetScenario> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 8);
+
+/**
+ * One zone of a scenario: an area drawn behind the nodes, with its name.
+ *
+ * @generated from message orrery.v1.SheetScenario.Zone
+ */
+export type SheetScenario_Zone = Message<"orrery.v1.SheetScenario.Zone"> & {
+  /**
+   * The distance of the zone's left edge from the sheet's left edge.
+   *
+   * @generated from field: double x = 1;
+   */
+  x: number;
+
+  /**
+   * The distance of the zone's top edge from the sheet's top edge.
+   *
+   * @generated from field: double y = 2;
+   */
+  y: number;
+
+  /**
+   * The width of the zone.
+   *
+   * @generated from field: double width = 3;
+   */
+  width: number;
+
+  /**
+   * The height of the zone.
+   *
+   * @generated from field: double height = 4;
+   */
+  height: number;
+
+  /**
+   * The zone's name.
+   *
+   * @generated from field: string name = 5;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message orrery.v1.SheetScenario.Zone.
+ * Use `create(SheetScenario_ZoneSchema)` to create a new message.
+ */
+export const SheetScenario_ZoneSchema: GenMessage<SheetScenario_Zone> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 8, 0);
+
+/**
+ * One node of a scenario: a place the scenario runs through.
+ *
+ * @generated from message orrery.v1.SheetScenario.Node
+ */
+export type SheetScenario_Node = Message<"orrery.v1.SheetScenario.Node"> & {
+  /**
+   * The node's key, stable across revisions.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The distance of the node's left edge from the sheet's left edge.
+   *
+   * @generated from field: double x = 2;
+   */
+  x: number;
+
+  /**
+   * The distance of the node's top edge from the sheet's top edge.
+   *
+   * @generated from field: double y = 3;
+   */
+  y: number;
+
+  /**
+   * The width of the node.
+   *
+   * @generated from field: double width = 4;
+   */
+  width: number;
+
+  /**
+   * The height of the node.
+   *
+   * @generated from field: double height = 5;
+   */
+  height: number;
+
+  /**
+   * The words the node shows.
+   *
+   * @generated from field: string label = 6;
+   */
+  label: string;
+
+  /**
+   * The revision that first shows the node, from 1.
+   *
+   * @generated from field: int32 first_revision = 7;
+   */
+  firstRevision: number;
+};
+
+/**
+ * Describes the message orrery.v1.SheetScenario.Node.
+ * Use `create(SheetScenario_NodeSchema)` to create a new message.
+ */
+export const SheetScenario_NodeSchema: GenMessage<SheetScenario_Node> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 8, 1);
 
 /**
  * BlueprintPin is one thing that must be true, placed on a region of a sheet and numbered on it.
@@ -388,6 +1018,34 @@ export type BlueprintPin = Message<"orrery.v1.BlueprintPin"> & {
    * @generated from field: int32 moved_at_revision = 7;
    */
   movedAtRevision: number;
+
+  /**
+   * Whether the pin is large, so it is seen in the way seen says.
+   *
+   * @generated from field: bool large = 8;
+   */
+  large: boolean;
+
+  /**
+   * How a large pin will be seen, in a line.
+   *
+   * @generated from field: string seen = 9;
+   */
+  seen: string;
+
+  /**
+   * The revision the pin was first drawn at, from 1.
+   *
+   * @generated from field: int32 first_revision = 10;
+   */
+  firstRevision: number;
+
+  /**
+   * Whether the pin is one an accepted offer added.
+   *
+   * @generated from field: bool offered = 11;
+   */
+  offered: boolean;
 };
 
 /**
@@ -395,7 +1053,7 @@ export type BlueprintPin = Message<"orrery.v1.BlueprintPin"> & {
  * Use `create(BlueprintPinSchema)` to create a new message.
  */
 export const BlueprintPinSchema: GenMessage<BlueprintPin> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 4);
+  messageDesc(file_orrery_v1_blueprint, 9);
 
 /**
  * Capture is one capture in a design's series: the base, a batch or a landing, or a gap or recut in it.
@@ -451,7 +1109,7 @@ export type Capture = Message<"orrery.v1.Capture"> & {
  * Use `create(CaptureSchema)` to create a new message.
  */
 export const CaptureSchema: GenMessage<Capture> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 5);
+  messageDesc(file_orrery_v1_blueprint, 10);
 
 /**
  * Restyled marks a region whose look changed while its outline stayed, with the pictures of it before and after.
@@ -479,7 +1137,7 @@ export type Restyled = Message<"orrery.v1.Restyled"> & {
  * Use `create(RestyledSchema)` to create a new message.
  */
 export const RestyledSchema: GenMessage<Restyled> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 6);
+  messageDesc(file_orrery_v1_blueprint, 11);
 
 /**
  * Diff gives, for one capture of one sheet, the regions that changed and which epics' base-to-tip diffs touched them.
@@ -514,7 +1172,7 @@ export type Diff = Message<"orrery.v1.Diff"> & {
  * Use `create(DiffSchema)` to create a new message.
  */
 export const DiffSchema: GenMessage<Diff> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 7);
+  messageDesc(file_orrery_v1_blueprint, 12);
 
 /**
  * One region that changed.
@@ -556,7 +1214,7 @@ export type Diff_Change = Message<"orrery.v1.Diff.Change"> & {
  * Use `create(Diff_ChangeSchema)` to create a new message.
  */
 export const Diff_ChangeSchema: GenMessage<Diff_Change> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 7, 0);
+  messageDesc(file_orrery_v1_blueprint, 12, 0);
 
 /**
  * Verdict is a judge's ruling on one pin at one capture, with what the judge found.
@@ -598,7 +1256,7 @@ export type Verdict = Message<"orrery.v1.Verdict"> & {
  * Use `create(VerdictSchema)` to create a new message.
  */
 export const VerdictSchema: GenMessage<Verdict> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 8);
+  messageDesc(file_orrery_v1_blueprint, 13);
 
 /**
  * One claim a judge checked, with what it observed.
@@ -633,7 +1291,7 @@ export type Verdict_Finding = Message<"orrery.v1.Verdict.Finding"> & {
  * Use `create(Verdict_FindingSchema)` to create a new message.
  */
 export const Verdict_FindingSchema: GenMessage<Verdict_Finding> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 8, 0);
+  messageDesc(file_orrery_v1_blueprint, 13, 0);
 
 /**
  * LandingSentence is what one epic does to one sheet: what it will do, and what it did once it landed.
@@ -675,7 +1333,7 @@ export type LandingSentence = Message<"orrery.v1.LandingSentence"> & {
  * Use `create(LandingSentenceSchema)` to create a new message.
  */
 export const LandingSentenceSchema: GenMessage<LandingSentence> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 9);
+  messageDesc(file_orrery_v1_blueprint, 14);
 
 /**
  * Stray names a change made outside the contract and the epic that made it.
@@ -717,7 +1375,133 @@ export type Stray = Message<"orrery.v1.Stray"> & {
  * Use `create(StraySchema)` to create a new message.
  */
 export const StraySchema: GenMessage<Stray> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 10);
+  messageDesc(file_orrery_v1_blueprint, 15);
+
+/**
+ * BlueprintPart is one epic of a design, in start order, with the names it is known by.
+ *
+ * @generated from message orrery.v1.BlueprintPart
+ */
+export type BlueprintPart = Message<"orrery.v1.BlueprintPart"> & {
+  /**
+   * The epic, by id.
+   *
+   * @generated from field: string epic = 1;
+   */
+  epic: string;
+
+  /**
+   * The epic's place in start order, from 1.
+   *
+   * @generated from field: int32 number = 2;
+   */
+  number: number;
+
+  /**
+   * The epic's title.
+   *
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * The name the epic is known by on the sheets.
+   *
+   * @generated from field: string short_title = 4;
+   */
+  shortTitle: string;
+
+  /**
+   * Whether the epic is an interface epic, whose changes are a skeleton.
+   *
+   * @generated from field: bool interface = 5;
+   */
+  interface: boolean;
+};
+
+/**
+ * Describes the message orrery.v1.BlueprintPart.
+ * Use `create(BlueprintPartSchema)` to create a new message.
+ */
+export const BlueprintPartSchema: GenMessage<BlueprintPart> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 16);
+
+/**
+ * BlueprintGoal is the goal a design sets out to reach, in the owner's words, with the question the conversation asks.
+ *
+ * @generated from message orrery.v1.BlueprintGoal
+ */
+export type BlueprintGoal = Message<"orrery.v1.BlueprintGoal"> & {
+  /**
+   * The goal in the owner's words.
+   *
+   * @generated from field: string words = 1;
+   */
+  words: string;
+
+  /**
+   * The question the conversation asks.
+   *
+   * @generated from field: string question = 2;
+   */
+  question: string;
+
+  /**
+   * The offers the conversation makes, in the order they were made.
+   *
+   * @generated from field: repeated orrery.v1.BlueprintGoal.Offer offers = 3;
+   */
+  offers: BlueprintGoal_Offer[];
+};
+
+/**
+ * Describes the message orrery.v1.BlueprintGoal.
+ * Use `create(BlueprintGoalSchema)` to create a new message.
+ */
+export const BlueprintGoalSchema: GenMessage<BlueprintGoal> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 17);
+
+/**
+ * One offer the conversation makes: a pin it adds when accepted.
+ *
+ * @generated from message orrery.v1.BlueprintGoal.Offer
+ */
+export type BlueprintGoal_Offer = Message<"orrery.v1.BlueprintGoal.Offer"> & {
+  /**
+   * The offer's number, from 1.
+   *
+   * @generated from field: int32 number = 1;
+   */
+  number: number;
+
+  /**
+   * The offer's words.
+   *
+   * @generated from field: string words = 2;
+   */
+  words: string;
+
+  /**
+   * Where the offer lands, such as 'a pin on the conversation'.
+   *
+   * @generated from field: string where = 3;
+   */
+  where: string;
+
+  /**
+   * The sheet that gains the pin, by id.
+   *
+   * @generated from field: string sheet = 4;
+   */
+  sheet: string;
+};
+
+/**
+ * Describes the message orrery.v1.BlueprintGoal.Offer.
+ * Use `create(BlueprintGoal_OfferSchema)` to create a new message.
+ */
+export const BlueprintGoal_OfferSchema: GenMessage<BlueprintGoal_Offer> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_blueprint, 17, 0);
 
 /**
  * BlueprintRecord is a design's blueprints: its sheets, pins, captures, diffs, verdicts, landing sentences and strays.
@@ -780,6 +1564,13 @@ export type BlueprintRecord = Message<"orrery.v1.BlueprintRecord"> & {
    * @generated from field: repeated orrery.v1.Stray strays = 8;
    */
   strays: Stray[];
+
+  /**
+   * The design's epics in start order, each with the names it is known by.
+   *
+   * @generated from field: repeated orrery.v1.BlueprintPart parts = 9;
+   */
+  parts: BlueprintPart[];
 };
 
 /**
@@ -787,7 +1578,7 @@ export type BlueprintRecord = Message<"orrery.v1.BlueprintRecord"> & {
  * Use `create(BlueprintRecordSchema)` to create a new message.
  */
 export const BlueprintRecordSchema: GenMessage<BlueprintRecord> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_blueprint, 11);
+  messageDesc(file_orrery_v1_blueprint, 18);
 
 /**
  * SheetFamily is what a sheet's artifact is: a shape to capture, a number to measure, or a scenario to run.

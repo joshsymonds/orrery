@@ -20,7 +20,8 @@ const roleTriage = "triage"
 
 // TriageSchema is the schema a gate triage returns: its status, its verdict, the evidence it quotes for an environment
 // or flake verdict, the failing line it cites for a change, its reason, and optionally the open ledger item the failure
-// is or the identity of the failure. The kind enum is store.FailureKinds with "" for no identity.
+// is or the identity of the failure. The kind enum is store.FailureKinds, other for a failure no other kind fits, and
+// offers no empty kind, since an identity with no kind is not kept.
 const TriageSchema = `{
   "title": "Gate triage return",
   "type": "object",
@@ -40,7 +41,7 @@ const TriageSchema = `{
     "reason": {"type": "string", "description": "Why, in one or two sentences."},
     "item": {
       "type": "integer",
-      "description": "The id of the open ledger item this failure is, as the Open ledger items section lists it. Leave out when it is none of them."
+      "description": "The id of the open ledger item of the repository this failure is, whether the Open ledger items section lists it or the orrery failures search found it. Leave out when it is none of them."
     },
     "identity": {
       "type": "object",
@@ -62,8 +63,8 @@ const TriageSchema = `{
         },
         "kind": {
           "type": "string",
-          "enum": ["assertion", "hang", "panic", "build", "lint", "cleanup", "environment", "cost", "clock", "other", ""],
-          "description": "The kind of the failure: assertion, hang, panic, build, lint, cleanup, environment, cost, clock or other. Empty when you cannot tell."
+          "enum": ["assertion", "hang", "panic", "build", "lint", "cleanup", "environment", "cost", "clock", "other"],
+          "description": "The kind of the failure: assertion, hang, panic, build, lint, cleanup, environment, cost, clock, or other when no other kind fits."
         },
         "description": {"type": "string", "description": "What the failure said, in a line or two."}
       }
@@ -90,7 +91,9 @@ func (r *Runner) triage(ctx context.Context, epic store.EpicRow, act Action, at 
 // kinds.TriageFailures, so a quote the check's output does not hold is sent back to be fixed. A role that does not
 // resolve, and a start refused for good, would be refused the same way on every later try, so nothing can judge the
 // failure: the triage is recorded change at once with why, the check fails as it would with no triage, and the planner
-// reads why. Any other start error is returned, and the start is tried again on the next pass.
+// reads why. Any other start error is recorded (recordTriageStart) and returned: the start is tried again on a later pass,
+// and once it fails the same way again with the epic unchanged, the walk starts nothing and the stall check judges the
+// epic, so the planner reads the failure.
 func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if r.steps == nil {
 		return missingService("steps")
@@ -114,17 +117,21 @@ func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action
 	start := enginehost.StepStart{
 		ID: act.IDs[0], Agent: agent, Prompt: triagePrompt(facts), Schema: TriageSchema, Workspace: epic.Repository,
 		Revision: check.Revision, ReadOnly: true, Epic: epic.ID, Task: act.Path,
+		Role:    "triage",
 		Purpose: fmt.Sprintf("Triage the failed %s of %s.", facts.what(), build.Slug(epic.ID)),
-		ReturnCheck: func(value json.RawMessage) []string {
+		ReturnCheck: func(_ context.Context, value json.RawMessage) []string {
 			return kinds.TriageFailures(check, value)
 		},
 	}
 	if _, err = r.steps.Start(ctx, start); err != nil {
 		if !refusedForGood(err) {
+			r.recordTriageStart(ctx, epic.ID, act.Path, start.ID, err)
 			return fmt.Errorf("start triage %s: %w", start.ID, err)
 		}
+		r.clearTriageStart(epic.ID, start.ID)
 		return r.refuseTriage(ctx, epic, act, "the triage did not start: "+err.Error(), at)
 	}
+	r.clearTriageStart(epic.ID, start.ID)
 	return nil
 }
 
@@ -139,7 +146,7 @@ func readoptTriageCheck(
 		EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
 	},
 	row store.StepRow,
-) (func(json.RawMessage) []string, error) {
+) (func(context.Context, json.RawMessage) []string, error) {
 	flow, err := epics.EpicFlow(ctx, row.Epic)
 	if err != nil {
 		return nil, fmt.Errorf("read epic %s: %w", row.Epic, err)
@@ -149,7 +156,7 @@ func readoptTriageCheck(
 		return nil, fmt.Errorf("triage step %s of epic %s triages no check of node run %s", row.ID, row.Epic, row.Task)
 	}
 	check, _ := checkOf(flow.Checks, id)
-	return func(value json.RawMessage) []string {
+	return func(_ context.Context, value json.RawMessage) []string {
 		return kinds.TriageFailures(check, value)
 	}, nil
 }

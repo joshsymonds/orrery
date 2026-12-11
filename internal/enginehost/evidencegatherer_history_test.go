@@ -98,7 +98,7 @@ func gathererTestHistory(t *testing.T, st *store.Store, repo, commit string) {
 // gathererTestHistoryLines are the lines a block of an R1 brief gives for the runs gathererTestHistory stores at
 // commit: every judged run of R1, oldest first, with the argv each capture ran, the undetermined one among them.
 func gathererTestHistoryLines(commit string) string {
-	return "  earlier judged runs of R1, oldest first:\n" +
+	return "Earlier judged runs of each item, oldest first:\n  R1:\n" +
 		"    judged-1 at " + commit + ", phase red: argv [\"oldest\"], exit 0, verdict fails: the oldest\n" +
 		"    judged-2 at " + commit + ", phase red: argv [\"go\",\"test\",\"-run\",\"TestMissing\",\"./...\"], exit 0, " +
 		"verdict fails: the run matched no test: every package printed [no tests to run]\n" +
@@ -155,8 +155,8 @@ func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 }
 
 // TestGathererDeliversTheEarlierJudgedRunsWithABrief files a brief of R1 while the gatherer runs, over an epic that
-// holds judged runs of R1. The block delivered for it lists the same earlier judged runs a prompt's block does, and the
-// runners follow it.
+// holds judged runs of R1. The text delivered for it holds its block under its commit, then the same earlier judged
+// runs a prompt lists, and the runners follow them.
 func TestGathererDeliversTheEarlierJudgedRunsWithABrief(t *testing.T) {
 	t.Parallel()
 	repo, base := captureTestRepo(t)
@@ -182,7 +182,8 @@ func TestGathererDeliversTheEarlierJudgedRunsWithABrief(t *testing.T) {
 
 	text := deliveries.requests()[0].Text
 	history := "\n" + gathererTestHistoryLines(base) + "\n\nRunners."
-	if !strings.HasPrefix(text, "Brief brief-2:\n") || !strings.Contains(text, history) {
+	if !strings.HasPrefix(text, "Commit "+base+":\n") || !strings.Contains(text, "\n  Brief brief-2:\n") ||
+		!strings.Contains(text, history) {
 		t.Fatalf("delivered text = %q, want brief-2's block ending in its earlier judged runs, then the runners:\n%s",
 			text, gathererTestHistoryLines(base))
 	}

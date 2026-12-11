@@ -364,7 +364,7 @@ func TestStepReadoptSigkillDuringGateHoldsMemberOnce(t *testing.T) {
 	}
 
 	killOrreryd(t, daemon)
-	// The restart's start waits on the ask of the gate's host, bounded on the test's clock, so the test owns that clock.
+	// The restart runs on the test's clock, so the waits its grants arm end when the test advances that clock.
 	driver := newClockDriver(t)
 	restarted := restartOrrerydOnClock(t, r.f, driver, "--holder-scope", r.scope)
 	if end := r.step(t, id).GetEnd(); end != "" {
@@ -389,11 +389,8 @@ func TestStepReadoptSigkillDuringGateHoldsMemberOnce(t *testing.T) {
 }
 
 // restartOrrerydOnClock starts orreryd on the fixture's sessions as f.startOrreryd does, with the driven clock of driver
-// in its environment. A start restores the stored grants before its session socket listens, and an ask of a grant's
-// host is bounded by hostAskBound on that clock. Not every start arms such an ask, so the start waits for its sockets
-// while advanceHostAsk waits for the ask, which it advances past once if the start arms one. Once the start's session
-// socket listens, no restore ask is still coming, and the clock then follows the wall clock, so the daemon's later
-// intervals, such as its broker's samples and retries, run at wall pace.
+// in its environment. The start waits for its sockets, which listen without the test advancing the clock, and then the
+// clock follows the wall clock, so the waits its grants and broker arm after the start end as their wall time passes.
 func restartOrrerydOnClock(t *testing.T, f *engineFixture, driver *clock.Driver, extra ...string) *orreryProcess {
 	t.Helper()
 	args := make([]string, 0, 9+len(extra))
@@ -401,45 +398,11 @@ func restartOrrerydOnClock(t *testing.T, f *engineFixture, driver *clock.Driver,
 		"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude, "--sessions", "--session-shell", f.shell)
 	args = append(args, extra...)
 	daemon := startBinary(t, "orreryd", clockEnv(f.env, driver), args...)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	asked := make(chan error, 1)
-	go func() { asked <- advanceHostAsk(ctx, driver, daemon) }()
 	daemon.waitForListener(t, f.socket)
 	daemon.waitForStoreOpen(t)
 	daemon.waitForListener(t, f.sessions)
-	cancel()
-	if err := <-asked; err != nil {
-		t.Fatalf("advance the test clock past orreryd's host ask: %v; stderr %q", err, daemon.stderr.String())
-	}
 	followWallClock(t, driver, daemon)
 	return daemon
-}
-
-// advanceHostAsk waits until daemon arms the wait of an ask of a host's processes, exactly hostAskBound long on the test
-// clock, and advances the clock by that length once, so only that ask's bound passes. ctx ends the wait without an
-// error, as does daemon's exit: a start that has seen its session socket listen has armed no restore ask, and a daemon
-// that dies does not leave the test waiting on the clock. Any other failure of the wait or the advance is returned.
-func advanceHostAsk(ctx context.Context, driver *clock.Driver, daemon *orreryProcess) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		select {
-		case <-daemon.done:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-	if err := driver.AwaitWaitOf(ctx, hostAskBound); err != nil {
-		if errors.Is(err, context.Canceled) {
-			return nil
-		}
-		return fmt.Errorf("await the host ask of %v: %w", hostAskBound, err)
-	}
-	if err := driver.Advance(hostAskBound); err != nil {
-		return fmt.Errorf("advance the test clock by %v: %w", hostAskBound, err)
-	}
-	return nil
 }
 
 // followWallClock makes driver's clock follow the wall clock until daemon exits or the test ends, so the waits daemon

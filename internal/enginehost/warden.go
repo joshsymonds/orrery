@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -142,6 +143,9 @@ const (
 	wardenAgentFallback = "planner"
 )
 
+// wardenStepRole is the role a warden step is started as, the stable name its step row stores.
+const wardenStepRole = "warden"
+
 // wardenMaxCheckSeconds is the longest delay a check can name: the whole seconds a time.Duration holds.
 const wardenMaxCheckSeconds = math.MaxInt64 / int64(time.Second)
 
@@ -249,7 +253,9 @@ func (w *Warden) Resume(ctx context.Context) error {
 		w.taken[step.ID] = true
 		state := w.hostLocked(host)
 		state.adopt = append(state.adopt, step.ID)
-		w.driveLocked(ctx, host, state)
+		// The drive waits for its host as it does outside the start, so it runs on ctx left of the start mark (see
+		// startctx.Leave).
+		w.driveLocked(startctx.Leave(ctx), host, state)
 	}
 	return nil
 }
@@ -411,6 +417,7 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 		Host:        w.cfg.Controller,
 		ReturnCheck: wardenReturnCheck(in.Board, w.cfg.Hosts),
 		Unjudged:    true,
+		Role:        wardenStepRole,
 	})
 	if err != nil {
 		if step == "" {
@@ -647,7 +654,7 @@ func (w *Warden) logFailure(ctx context.Context, err error, doing string, attrs 
 // wardenReturnCheck returns the return check of a warden step that read board, which resolves the hosts a move may
 // name with hosts. A return whose ids name nothing on board, or that lacks the fields its choice needs, fails the check
 // with a line for each fault, and the step is sent back to return again.
-func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(json.RawMessage) []string {
+func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(context.Context, json.RawMessage) []string {
 	waiting := map[string]grants.WaitReason{}
 	captures := map[string]bool{}
 	epics := map[string]bool{}
@@ -668,7 +675,7 @@ func wardenReturnCheck(board grants.Board, hosts hostexec.Hosts) func(json.RawMe
 			runs[run.Grant] = run
 		}
 	}
-	return func(value json.RawMessage) []string {
+	return func(_ context.Context, value json.RawMessage) []string {
 		var ret WardenReturn
 		if err := json.Unmarshal(value, &ret); err != nil {
 			return []string{"return is not a warden choice: " + err.Error()}

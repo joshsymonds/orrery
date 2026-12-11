@@ -359,7 +359,7 @@ func (r *Runner) startIntegrator(ctx context.Context, epic store.EpicRow, act Ac
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
 		ID: id, Agent: agent, Prompt: prompt, Schema: IntegratorSchema, Workspace: merge.worktree,
 		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path,
-		ReturnCheck: check, Purpose: purpose,
+		ReturnCheck: check, Purpose: purpose, Role: "release-integrator",
 	})
 	if err == nil {
 		return nil
@@ -626,14 +626,13 @@ func mergeTreeOf(ctx context.Context, host hostexec.Host, merge integratorMerge)
 // git's own merge writes is computed once, here.
 func integratorCheck(
 	ctx context.Context, host hostexec.Host, merge integratorMerge, facts integratorFacts,
-) (func(json.RawMessage) []string, error) {
+) (func(context.Context, json.RawMessage) []string, error) {
 	tree, err := mergeTreeOf(ctx, host, merge)
 	if err != nil {
 		return nil, err
 	}
-	checkCtx := context.WithoutCancel(ctx)
 	gates, listed := doneGatesOf(facts.gates), reviewerNames(facts.earlier)
-	return func(value json.RawMessage) []string {
+	return func(ctx context.Context, value json.RawMessage) []string {
 		ret, decodeErr := parseIntegratorReturn(value)
 		if decodeErr != nil {
 			return []string{"release integrator return: " + decodeErr.Error()}
@@ -643,7 +642,7 @@ func integratorCheck(
 			return failures
 		}
 		failures = append(failures, integratorChoiceShape(ret, gates, listed)...)
-		return append(failures, integratorFailures(checkCtx, host, merge, tree, ret)...)
+		return append(failures, integratorFailures(ctx, host, merge, tree, ret)...)
 	}, nil
 }
 
@@ -983,8 +982,8 @@ func ReadoptCheck(
 	},
 	hosts hostexec.Hosts,
 	getenv func(string) string,
-) func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
-	return func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
+) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
+	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		if row.Schema == TriageSchema {
 			return readoptTriageCheck(ctx, epics, row)
 		}

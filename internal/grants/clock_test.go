@@ -1,32 +1,16 @@
 package grants
 
 import (
-	"context"
 	"log/slog"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/clock"
 )
 
-// silentHost is a host whose processes never answer: each ask waits until its context ends, and then fails.
-type silentHost struct{}
-
-// ProcessAlive waits until ctx ends, and reports the end as the failed ask.
-func (silentHost) ProcessAlive(ctx context.Context, _ int, _ int64) (bool, error) {
-	<-ctx.Done()
-	return false, ctx.Err()
-}
-
-// HolderAlive waits until ctx ends, and reports the end as the failed ask.
-func (silentHost) HolderAlive(ctx context.Context, _ string) (bool, error) {
-	<-ctx.Done()
-	return false, ctx.Err()
-}
-
-// TestClockBrokerAskBoundIsReadFromItsClock checks that the bound of an ask of another host's processes is a wait on the
-// broker's clock: the ask of a host that never answers stays open until the test's clock passes remoteAskBound, and
-// then the grant is kept.
-func TestClockBrokerAskBoundIsReadFromItsClock(t *testing.T) {
+// TestClockBrokerRemoteWatchWaitsOnItsClock checks that the watch of a grant on another host arms its wait on the
+// broker's clock: while the test holds the clock still, the host is asked nothing, and once the test advances the clock
+// by remotePoll, the host receives the watch's one ask. The host never answers, so stopping the watch withdraws the ask.
+func TestClockBrokerRemoteWatchWaitsOnItsClock(t *testing.T) {
 	t.Parallel()
 	drv, err := clock.NewDriver(t.TempDir(), fixedNow())
 	if err != nil {
@@ -41,32 +25,31 @@ func TestClockBrokerAskBoundIsReadFromItsClock(t *testing.T) {
 			t.Errorf("close driven clock: %v", closeErr)
 		}
 	})
+	const other = "other"
+	host := newQuietHost()
 	b := NewBroker(Config{
-		Host: testHost, Hosts: map[string]HostProcesses{testHost: silentHost{}}, Environ: commandEnv(),
+		Host: testHost, Hosts: map[string]HostProcesses{other: host}, Environ: commandEnv(),
 		Now: fixedNow, Logger: slog.New(slog.DiscardHandler), Clock: driven,
 	})
 	t.Cleanup(b.Close)
 
-	kept := make(chan bool, 1)
-	go func() {
-		kept <- b.lastsOf(t.Context(), testHost, 1, 0, "")
-	}()
-	length, err := drv.AwaitWait(t.Context(), remoteAskBound)
-	if err != nil {
-		t.Fatalf("AwaitWait: %v", err)
-	}
-	if length != remoteAskBound {
-		t.Fatalf("the ask armed a wait of %v on the clock, want remoteAskBound %v", length, remoteAskBound)
+	entry := &waiter{req: Request{Host: other, ClientHost: other, ClientPID: 1}}
+	_, stop := b.clientWatchOf(t.Context(), entry)
+	if err = drv.AwaitWaitOf(t.Context(), remotePoll); err != nil {
+		t.Fatalf("AwaitWaitOf: %v", err)
 	}
 	select {
-	case <-kept:
-		t.Fatal("the ask of a silent host ended before the clock passed its bound")
+	case <-host.asks:
+		t.Fatal("the host was asked before the clock passed remotePoll")
 	default:
 	}
-	if err = drv.Advance(remoteAskBound); err != nil {
+	if err = drv.Advance(remotePoll); err != nil {
 		t.Fatalf("Advance: %v", err)
 	}
-	if !<-kept {
-		t.Fatal("the ask of a silent host failed and the grant was not kept")
+	<-host.asks
+	stop()
+	<-host.withdrawn
+	if n := host.outstanding.Load(); n != 0 {
+		t.Fatalf("%d asks outstanding after stop, want none", n)
 	}
 }

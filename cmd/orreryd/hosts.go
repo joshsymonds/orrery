@@ -34,19 +34,21 @@ import (
 // hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous controller's
 // callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That cancel is not
 // cut short by ctx, since a signal that ends the start must not leave the work unsettled. A hosts file that does not
-// load, or a failure to cancel that work, is an error.
+// load, or a failure to cancel that work, is an error. An await of a host the start refuses is logged with its host and
+// the kind of its Work. newHostKeeper calls no start-await seam.
 func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
 	getenv func(string) string,
 ) (*fleetctl.Keeper, error) {
-	return newHostKeeperOn(ctx, st, hub, now, time.After, logger, getenv)
+	return newHostKeeperOn(ctx, st, hub, now, time.After, logger, getenv, nil)
 }
 
 // newHostKeeperOn is newHostKeeper with the timer of each host's offline deadline set to after, the clock orreryd reads its
-// intervals from (see attachHostKeeper). A nil after is time.After.
+// intervals from (see attachHostKeeper). A nil after is time.After. An await of a host the start refuses is logged with
+// its host and the kind of its Work, and then startAwait, when set, is called with the same host and kind.
 func newHostKeeperOn(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, after func(time.Duration) <-chan time.Time,
-	logger *slog.Logger, getenv func(string) string,
+	logger *slog.Logger, getenv func(string) string, startAwait func(host, kind string),
 ) (*fleetctl.Keeper, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
@@ -79,6 +81,12 @@ func newHostKeeperOn(
 				logger.ErrorContext(ctx, "settle the message of a pane work", "work", work, "error", err)
 			}
 		},
+		StartAwait: func(host, kind string) {
+			logger.ErrorContext(ctx, "host work refused under orreryd's start", "host", host, "kind", kind)
+			if startAwait != nil {
+				startAwait(host, kind)
+			}
+		},
 		Logger: logger,
 	})
 	hub.panes = keeper
@@ -100,7 +108,7 @@ func attachHostKeeper(
 	if opts.intervals != nil {
 		after = opts.intervals.After
 	}
-	keeper, err := newHostKeeperOn(ctx, st, hub, time.Now, after, logger, getenv)
+	keeper, err := newHostKeeperOn(ctx, st, hub, time.Now, after, logger, getenv, opts.startAwait)
 	if err != nil {
 		return err
 	}

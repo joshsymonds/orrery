@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"log/slog"
 	"path/filepath"
 	"reflect"
@@ -55,11 +54,11 @@ func TestCallerEventPassesRunInSessionsHost(t *testing.T) {
 		}
 		wakeCallerRound(host, passed)
 	}
-	// This round began after the park was stored, so it sends the park question.
+	// This round began after the park was stored, so it sends the park's tell to the steerer.
 	wakeCallerRound(host, passed)
 
 	stepEvent := "step:" + callerEventStep
-	epicEvent := fmt.Sprintf("epic:%s:Q%d", attentionWiringEpic, parkSeq(t, st))
+	epicEvent := store.EpicTellEvent(attentionWiringEpic, tellSeq(t, st))
 	for _, mark := range []struct{ event, session string }{
 		{stepEvent, callerEventCaller},
 		{epicEvent, callerEventCreator},
@@ -290,22 +289,16 @@ func endAttentionEpic(t *testing.T, st *store.Store, phase string) {
 	}
 }
 
-// parkSeq returns the seq of the open park question of the synthetic epic, which is its only open question.
-func parkSeq(t *testing.T, st *store.Store) int64 {
+// tellSeq returns the seq of the synthetic epic's tell, which its orchestrator park adds for the steerer and which is
+// its only tell.
+func tellSeq(t *testing.T, st *store.Store) int64 {
 	t.Helper()
-	entries, err := st.Attention(t.Context())
+	history, err := st.EpicHistory(t.Context(), attentionWiringEpic)
 	if err != nil {
-		t.Fatalf("attention: %v", err)
+		t.Fatalf("epic history of %s: %v", attentionWiringEpic, err)
 	}
-	for _, entry := range entries {
-		if entry.Epic != attentionWiringEpic {
-			continue
-		}
-		if len(entry.Open) != 1 || entry.Open[0].Label != store.ParkLabel {
-			t.Fatalf("open questions of epic %s = %+v, want one park question", attentionWiringEpic, entry.Open)
-		}
-		return entry.Open[0].Seq
+	if len(history.Tells) != 1 {
+		t.Fatalf("tells of epic %s = %+v, want the one its park adds", attentionWiringEpic, history.Tells)
 	}
-	t.Fatalf("epic %s is not listed by attention", attentionWiringEpic)
-	return 0
+	return history.Tells[0].Seq
 }
