@@ -48,12 +48,14 @@ section_of() {
 	awk -v id="$2" '/^[^ ]/ && !/^run / { heading = $0 } $0 == "run " id { print heading; exit }' <<<"$1"
 }
 
-# The fixture repository: a base, the release commit that adds the script, a later build, and a revision off the base
-# that lacks the release. The script is copied in as the release would have it.
+# The fixture repository: a base; the epic's commit that adds the script; a later commit of the epic, before its
+# release; the release commit, tagged v0.0.1; a later build; and a revision off the base that lacks the release. The
+# script is copied in as the release would have it.
 fix=$work/repo
 git init -q "$fix"
 gitc() {
-	git -C "$fix" -c user.name=gate-tail-test -c user.email=gate-tail-test@example.invalid -c commit.gpgSign=false "$@"
+	git -C "$fix" -c user.name=gate-tail-test -c user.email=gate-tail-test@example.invalid -c commit.gpgSign=false \
+		-c tag.gpgSign=false "$@"
 }
 echo base >"$fix/README"
 gitc add README
@@ -63,8 +65,16 @@ mkdir -p "$fix/scripts/verify"
 cp "$here/gate-tail.sh" "$fix/scripts/verify/gate-tail.sh"
 chmod +x "$fix/scripts/verify/gate-tail.sh"
 gitc add scripts/verify/gate-tail.sh
-gitc commit -q -m "release: gate-tail reads the gate runs"
+gitc commit -q -m "task: gate-tail reads the gate runs"
+echo pre >"$fix/PRE"
+gitc add PRE
+gitc commit -q -m "task: before the release"
+pre=$(gitc rev-parse HEAD)
+echo release >"$fix/RELEASE"
+gitc add RELEASE
+gitc commit -q -m "release candidate"
 released=$(gitc rev-parse HEAD)
+gitc tag -a v0.0.1 -m release
 echo later >"$fix/NOTES"
 gitc add NOTES
 gitc commit -q -m later
@@ -176,6 +186,7 @@ printf '%s\n' \
 	printf '%s\n' "6 step gate 2026-12-08T10:10:00Z 3m0s 0 vermissian/12 scripts/gate-remote.sh just check-changed"
 	printf '%s\n' "7 node check 2026-12-08T10:10:00Z 1m0s 0 orrery-gate/64 scripts/gate-remote.sh just check"
 	printf '%s\n' "8 capture 2026-12-08T10:10:00Z 1m0s 0 orrery-gate/64 scripts/evidence.sh"
+	printf '%s\n' "9 node check 2026-12-08T10:10:00Z 30m0s 143 orrery-gate/64 scripts/gate-remote.sh just check"
 } >"$data/list"
 show_run 1 "node check" "orrery-gate/64" "$built" "10m5.5s" 0 false "$data/out-1" - \
 	"scripts/gate-remote.sh just check" "$longest" >"$data/show-1"
@@ -191,6 +202,8 @@ show_run 6 "step gate" "vermissian/12" "$built" "3m0s" 0 false "$data/out-6" che
 	"scripts/gate-remote.sh just check-changed" "5s pass ./internal/h TestOne" >"$data/show-6"
 show_run 7 "node check" "orrery-gate/64" "$other" "1m0s" 0 false - - \
 	"scripts/gate-remote.sh just check" >"$data/show-7"
+show_run 9 "node check" "orrery-gate/64" "$pre" "30m0s" 143 true - - \
+	"scripts/gate-remote.sh just check" >"$data/show-9"
 
 # The box runs, one of each kind, each with its five longest tests and no more.
 tail_run
@@ -300,8 +313,16 @@ pass "fallback runs and check_changed runs that ran android-test listed apart wi
 if [[ $out == *"run 7"* ]]; then
 	fail "other revision: run 7 is shown"
 fi
-contains "other revision: count" "$out" "not counted, at revisions without the released commit: check 1, check_changed 0"
+contains "other revision: count" "$out" "not counted, at revisions without the released commit: check 2, check_changed 0"
 pass "a run at a revision that does not contain the released commit is not counted"
+
+# A run of the releasing epic's own branch, after the commit that added the script but before the release, is not
+# counted: the released commit is the release tag's, not the adding commit.
+if [[ $out == *"run 9"* ]]; then
+	fail "pre-release revision: run 9 is shown"
+fi
+contains "pre-release revision: tag named" "$out" "(tag v0.0.1)"
+pass "a run of the releasing epic's branch before its release tag is not counted"
 
 # Fewer than 10 check and 30 check_changed runs are reported as not yet.
 contains "not yet: check" "$out" "check: not yet, 3 run(s) at the released commit (10 needed)"
@@ -317,6 +338,16 @@ if [[ $rc -eq 0 ]]; then
 fi
 contains "build without the release: named" "$out" "does not contain the released commit"
 pass "a running build that does not contain the released commit is reported and exits non-zero"
+
+# A running build that holds the script but no release tag has not had the release either.
+set_build "$pre"
+tail_run
+set_build "$built"
+if [[ $rc -eq 0 ]]; then
+	fail "build before the release tag: exit 0"
+fi
+contains "build before the release tag: named" "$out" "no v* tag in its history holds"
+pass "a running build that holds the script but no release tag is reported and exits non-zero"
 
 # The script reads no argument and changes no file.
 snapshot() {

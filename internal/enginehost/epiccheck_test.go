@@ -141,8 +141,11 @@ func TestCheckEpicAcceptsValidContract(t *testing.T) {
 func TestCheckEpicResolvesDoneGateFromProjectFile(t *testing.T) {
 	t.Parallel()
 	repo := stepGitTestRepo(t)
-	stepGitTestWrite(t, repo, ".orrery/project.toml", "[gates.project_check]\nargv = [\"scripts/check\"]\nlimit = 60\n")
+	base := stepGitTestCommit(t, repo, map[string]string{
+		".orrery/project.toml": "[gates.project_check]\nargv = [\"scripts/check\"]\nlimit = 60\n",
+	})
 	req := epicTestRequest(repo)
+	req.Contract.Base = base
 	req.Contract.DoneGates = []string{"project_check"}
 	if err := checkEpic(t.Context(), hostexec.NewLocal(), req.Contract, req.Decisions, epicTestGetenv); err != nil {
 		t.Fatalf("checkEpic refused a done gate the project file defines: %v", err)
