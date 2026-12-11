@@ -1291,9 +1291,9 @@ func gateKillHolder(ctx context.Context, killer hostexec.Killer, dir string) err
 }
 
 // gateStopHolder stops the holder serving dir on host, if one does. It runs whatever state ctx is in, and waits no longer
-// than clearTimeout.
+// than holderStopWait.
 func gateStopHolder(ctx context.Context, host hostexec.Host, dir string) error {
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), holderStopWait)
 	defer cancel()
 	if err := host.Stop(stopCtx, dir); err != nil {
 		return fmt.Errorf("enginehost: stop gate holder: %w", err)

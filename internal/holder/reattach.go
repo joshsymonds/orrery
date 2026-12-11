@@ -381,10 +381,10 @@ func (h *attachedHolder) Stderr() string {
 	return h.gone.Stderr()
 }
 
-// Stop stops the holder serving dir, as Stop does, and gives it holderStopTimeout to end. Process uses it only when the
+// Stop stops the holder serving dir, as Stop does, and gives it StopTimeout to end. Process uses it only when the
 // holder's socket refuses a stop.
 func (h *attachedHolder) Stop() error {
-	ctx, cancel := context.WithTimeout(context.Background(), holderStopTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), StopTimeout)
 	defer cancel()
 	return Stop(ctx, h.dir)
 }

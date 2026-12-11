@@ -432,8 +432,9 @@ func TestHolderStopEndsChildGroupThenWritesExitAndAnswersStopped(t *testing.T) {
 	if err := run.wait(t); err != nil {
 		t.Fatalf("Run = %v, want nil", err)
 	}
-	if exit.Reason != ReasonStopped || exit.Code != -1 || exit.Signal != childSignalTerm {
-		t.Errorf("exit = %+v, want reason %q, code -1, signal %q", exit, ReasonStopped, childSignalTerm)
+	// The fake claude ends on QUIT with status 0, so a child that ended on TERM would show a signal here instead.
+	if exit.Reason != ReasonStopped || exit.Code != 0 || exit.Signal != "" {
+		t.Errorf("exit = %+v, want reason %q, code 0 and no signal, as the fake ends on QUIT", exit, ReasonStopped)
 	}
 	requireChildGroupGone(t, pid)
 	requireNoSocket(t, sock)
@@ -544,8 +545,9 @@ func TestHolderContextEndStopsChildWithReasonStopped(t *testing.T) {
 		t.Fatalf("Run = %v, want nil", err)
 	}
 	exit := readExitFile(t, cfg.Dir)
-	if exit.Reason != ReasonStopped || exit.Signal != childSignalTerm {
-		t.Errorf("exit = %+v, want reason %q, signal %q", exit, ReasonStopped, childSignalTerm)
+	// The fake claude ends on QUIT with status 0, so a child that ended on TERM would show a signal here instead.
+	if exit.Reason != ReasonStopped || exit.Code != 0 || exit.Signal != "" {
+		t.Errorf("exit = %+v, want reason %q, code 0 and no signal, as the fake ends on QUIT", exit, ReasonStopped)
 	}
 	requireChildGroupGone(t, pid)
 	requireNoSocket(t, sock)
