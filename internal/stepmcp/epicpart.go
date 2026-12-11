@@ -32,8 +32,8 @@ const (
 // epicPartNames names the parts epic_get accepts, in the order its refusal of an unknown part lists them.
 const epicPartNames = "tasks, turns, decisions, questions, history, contract, workflow, report, task, question, decision, turn"
 
-// The limits of epic_get. A list part's limit counts items, and a text part's or an item's limit counts runes; an absent
-// or zero limit is the default of the part's kind. itemTextCap is the rune cap of an item line's text.
+// The limits of epic_get and design_stage. A list part's limit counts items, and a text part's or an item's limit counts
+// runes; an absent or zero limit is the default of the part's kind. itemTextCap is the rune cap of an item line's text.
 const (
 	listLimitDefault = 50
 	textLimitDefault = 8000
@@ -51,19 +51,24 @@ func checkEpicGetArgs(args epicGetArgs) error {
 	if err := checkItemArgs(args); err != nil {
 		return err
 	}
-	if args.Part == "" {
-		if args.Offset != nil {
+	return checkPageArgs(args.Part, pageArgs{offset: args.Offset, limit: args.Limit})
+}
+
+// checkPageArgs refuses the offset and limit no read of part can answer: either given with no part, and a negative one.
+func checkPageArgs(part string, paged pageArgs) error {
+	if part == "" {
+		if paged.offset != nil {
 			return errors.New("offset needs a part")
 		}
-		if args.Limit != nil {
+		if paged.limit != nil {
 			return errors.New("limit needs a part")
 		}
 		return nil
 	}
-	if args.Offset != nil && *args.Offset < 0 {
+	if paged.offset != nil && *paged.offset < 0 {
 		return errors.New("offset must not be negative")
 	}
-	if args.Limit != nil && *args.Limit < 0 {
+	if paged.limit != nil && *paged.limit < 0 {
 		return errors.New("limit must not be negative")
 	}
 	return nil
@@ -150,32 +155,33 @@ func epicGetText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 // epicPartText returns the text of the part args names, paged as its kind pages. A task, question, decision or turn the
 // epic lacks is an error.
 func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
+	paged := pageArgs{offset: args.Offset, limit: args.Limit}
 	switch args.Part {
 	case partTasks:
-		return pageList(partTasks, mapItems(epic.GetTasks(), taskItem), args), nil
+		return pageList(partTasks, mapItems(epic.GetTasks(), taskItem), paged), nil
 	case partTurns:
-		return pageList(partTurns, mapItems(epic.GetTurns(), turnItem), args), nil
+		return pageList(partTurns, mapItems(epic.GetTurns(), turnItem), paged), nil
 	case partDecisions:
-		return pageList(partDecisions, mapItems(epic.GetDecisions(), decisionItem), args), nil
+		return pageList(partDecisions, mapItems(epic.GetDecisions(), decisionItem), paged), nil
 	case partQuestions:
-		return pageList(partQuestions, mapItems(epic.GetQuestions(), questionItem), args), nil
+		return pageList(partQuestions, mapItems(epic.GetQuestions(), questionItem), paged), nil
 	case partHistory:
 		lines := slices.Concat(mapItems(epic.GetTriggers(), triggerItem), mapItems(epic.GetTells(), tellItem))
-		return pageList(partHistory, lines, args), nil
+		return pageList(partHistory, lines, paged), nil
 	case partContract:
 		text, err := contractText(epic.GetContract())
 		if err != nil {
 			return "", err
 		}
-		return pageText(partContract, text, args), nil
+		return pageText(partContract, text, paged), nil
 	case partWorkflow:
-		return pageText(partWorkflow, workflowText(epic.GetWorkflow()), args), nil
+		return pageText(partWorkflow, workflowText(epic.GetWorkflow()), paged), nil
 	case partReport:
 		text, err := reportText(epic.GetReport())
 		if err != nil {
 			return "", err
 		}
-		return pageText(partReport, text, args), nil
+		return pageText(partReport, text, paged), nil
 	default: // The part is task, question, decision or turn: checkEpicGetArgs accepts no other part here.
 		return itemPartText(args, epic)
 	}
@@ -184,19 +190,20 @@ func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 // itemPartText returns the text of the one item args names, which is a task, decision or turn, or else a question. An
 // item the epic lacks is an error.
 func itemPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
+	paged := pageArgs{offset: args.Offset, limit: args.Limit}
 	switch args.Part {
 	case partTask:
 		task, ok := itemNamed(epic.GetTasks(), args.Task)
 		if !ok {
 			return "", fmt.Errorf("task: no task %s in epic %s", args.Task, args.ID)
 		}
-		return pageItem(partTask, task, args)
+		return pageItem(partTask, task, paged)
 	case partDecision:
 		decision, ok := itemNamed(epic.GetDecisions(), args.Decision)
 		if !ok {
 			return "", fmt.Errorf("decision: no decision %s in epic %s", args.Decision, args.ID)
 		}
-		return pageItem(partDecision, decision, args)
+		return pageItem(partDecision, decision, paged)
 	case partTurn:
 		seq, err := turnSeq(args.Turn)
 		if err != nil {
@@ -206,13 +213,13 @@ func itemPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("turn: no turn %d in epic %s", seq, args.ID)
 		}
-		return pageItem(partTurn, turn, args)
+		return pageItem(partTurn, turn, paged)
 	default: // The part is question: checkEpicGetArgs accepts no other part here.
 		question, ok := itemNamed(epic.GetQuestions(), args.Question)
 		if !ok {
 			return "", fmt.Errorf("question: no question %s in epic %s", args.Question, args.ID)
 		}
-		return pageItem(partQuestion, question, args)
+		return pageItem(partQuestion, question, paged)
 	}
 }
 
@@ -237,12 +244,18 @@ func turnNamed(turns []*v1.EpicTurn, seq int64) (*v1.EpicTurn, bool) {
 }
 
 // pageItem returns the protobuf JSON of item, paged as the text of part is.
-func pageItem(part string, item proto.Message, args epicGetArgs) (string, error) {
+func pageItem(part string, item proto.Message, paged pageArgs) (string, error) {
 	text, err := indentedJSON(item)
 	if err != nil {
 		return "", err
 	}
-	return pageText(part, text, args), nil
+	return pageText(part, text, paged), nil
+}
+
+// pageArgs is the offset and limit a read of a part was called with, each nil when the call gave none.
+type pageArgs struct {
+	offset *int
+	limit  *int
 }
 
 // page is the offset and limit of one read of a part: the first item or rune read, and how many.
@@ -252,20 +265,20 @@ type page struct {
 }
 
 // pageOf returns the page args asks for, where an absent or zero limit is defaultLimit.
-func pageOf(args epicGetArgs, defaultLimit int) page {
+func pageOf(args pageArgs, defaultLimit int) page {
 	paged := page{limit: defaultLimit}
-	if args.Offset != nil {
-		paged.offset = *args.Offset
+	if args.offset != nil {
+		paged.offset = *args.offset
 	}
-	if args.Limit != nil && *args.Limit != 0 {
-		paged.limit = *args.Limit
+	if args.limit != nil && *args.limit != 0 {
+		paged.limit = *args.limit
 	}
 	return paged
 }
 
 // pageList returns the page of a list part: its header, which names the items the page holds and the offset it starts
 // at, then the lines of those items. When items remain past the page, its last line names the offset that continues.
-func pageList(part string, items []string, args epicGetArgs) string {
+func pageList(part string, items []string, args pageArgs) string {
 	paged := pageOf(args, listLimitDefault)
 	start := min(paged.offset, len(items))
 	end := start + min(paged.limit, len(items)-start)
@@ -281,7 +294,7 @@ func pageList(part string, items []string, args epicGetArgs) string {
 // pageText returns the page of a text part or an item: the runes of text from the offset, up to the limit. When text
 // remains past them, a last line names the offset that continues. An empty text is none, and an offset at or past the
 // end of a text is named as such.
-func pageText(part, text string, args epicGetArgs) string {
+func pageText(part, text string, args pageArgs) string {
 	if text == "" {
 		return part + ": none"
 	}
