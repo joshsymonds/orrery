@@ -73,7 +73,7 @@ func requireRunning(t *testing.T, run *running) {
 func TestHolderKeepsItsChildWithNoControllerAttached(t *testing.T) {
 	t.Parallel()
 
-	cfg, clock, childClock := newWatchedConfig(t)
+	cfg, clock, _ := newWatchedConfig(t)
 	run := startHolder(t.Context(), t, cfg)
 	pid := awaitChildPid(t, run, cfg.Child.Dir)
 	sock := socketOf(t, cfg.Dir)
@@ -100,8 +100,8 @@ func TestHolderKeepsItsChildWithNoControllerAttached(t *testing.T) {
 	stopper := dialHolder(t, run, sock)
 	stopper.hello(WireVersion)
 	stopper.send(Frame{Type: TypeStop})
-	// The stopped frame comes once the child has ended, which SIGTERM does once the stop's grace has passed.
-	passChildGrace(t, childClock, run)
+	// The stopped frame comes once the child has ended, which the stop's QUIT does at once: the fake claude ends on QUIT
+	// with status 0, so no grace is passed and the exit shows no signal.
 	if got := stopper.read(); got.Type != TypeStopped {
 		t.Fatalf("answer to stop = %+v, want a stopped frame", got)
 	}
@@ -109,8 +109,8 @@ func TestHolderKeepsItsChildWithNoControllerAttached(t *testing.T) {
 	if err := run.wait(t); err != nil {
 		t.Fatalf("Run = %v, want nil", err)
 	}
-	if exit.Reason != ReasonStopped || exit.Signal != childSignalTerm {
-		t.Errorf("exit = %+v, want reason %q by %s", exit, ReasonStopped, childSignalTerm)
+	if exit.Reason != ReasonStopped || exit.Code != 0 || exit.Signal != "" {
+		t.Errorf("exit = %+v, want reason %q, code 0 and no signal", exit, ReasonStopped)
 	}
 	requireChildGroupGone(t, pid)
 }
@@ -122,7 +122,7 @@ func TestHolderKeepsItsChildWithNoControllerAttached(t *testing.T) {
 func TestHolderStopsItsChildOnceItsDirectoryIsRemoved(t *testing.T) {
 	t.Parallel()
 
-	cfg, clock, childClock := newWatchedConfig(t)
+	cfg, clock, _ := newWatchedConfig(t)
 	run := startHolder(t.Context(), t, cfg)
 	pid := awaitChildPid(t, run, cfg.Child.Dir)
 	dialHolder(t, run, socketOf(t, cfg.Dir)).hello(WireVersion)
@@ -135,15 +135,14 @@ func TestHolderStopsItsChildOnceItsDirectoryIsRemoved(t *testing.T) {
 	requireRunning(t, run)
 	requireChildGroupAlive(t, pid)
 
-	// The check that finds the directory gone stops the child. The fake claude ignores QUIT, so SIGTERM ends it once the
-	// stop's grace has passed on the child's clock.
+	// The check that finds the directory gone stops the child. The fake claude ends on the stop's QUIT with status 0, so
+	// the child's clock is not advanced: a grace would race the child's own end.
 	clock.Advance(time.Nanosecond)
-	passChildGrace(t, childClock, run)
 	if err := run.wait(t); err != nil {
 		t.Fatalf("Run = %v, want nil", err)
 	}
-	if run.exit.Reason != ReasonStopped || run.exit.Code != -1 || run.exit.Signal != childSignalTerm {
-		t.Errorf("exit = %+v, want reason %q, code -1, signal %q", run.exit, ReasonStopped, childSignalTerm)
+	if run.exit.Reason != ReasonStopped || run.exit.Code != 0 || run.exit.Signal != "" {
+		t.Errorf("exit = %+v, want reason %q, code 0 and no signal", run.exit, ReasonStopped)
 	}
 	if want := dirGoneLine(cfg.Dir); !strings.HasSuffix(run.exit.Stderr, want) {
 		t.Errorf("exit stderr = %q, want it to end with %q", run.exit.Stderr, want)
@@ -161,7 +160,7 @@ func TestHolderStopsItsChildOnceItsDirectoryIsRemoved(t *testing.T) {
 func TestHolderWhoseDirectoryIsReplacedLeavesTheNewHolder(t *testing.T) {
 	t.Parallel()
 
-	cfg, clock, childClock := newWatchedConfig(t)
+	cfg, clock, _ := newWatchedConfig(t)
 	run := startHolder(t.Context(), t, cfg)
 	pid := awaitChildPid(t, run, cfg.Child.Dir)
 	sock := socketOf(t, cfg.Dir)
@@ -177,14 +176,13 @@ func TestHolderWhoseDirectoryIsReplacedLeavesTheNewHolder(t *testing.T) {
 	nextPid := awaitChildPid(t, nextRun, next.Child.Dir)
 	dialHolder(t, nextRun, sock).hello(WireVersion)
 
-	// The first holder's check stops its child, which ignores QUIT, so SIGTERM ends it once the grace has passed.
+	// The first holder's check stops its child, which ends on the stop's QUIT with status 0, so no grace is passed.
 	clock.Advance(dirCheckEvery)
-	passChildGrace(t, childClock, run)
 	if err := run.wait(t); err != nil {
 		t.Fatalf("first Run = %v, want nil", err)
 	}
-	if run.exit.Reason != ReasonStopped || run.exit.Signal != childSignalTerm {
-		t.Errorf("first exit = %+v, want reason %q by %s", run.exit, ReasonStopped, childSignalTerm)
+	if run.exit.Reason != ReasonStopped || run.exit.Code != 0 || run.exit.Signal != "" {
+		t.Errorf("first exit = %+v, want reason %q, code 0 and no signal", run.exit, ReasonStopped)
 	}
 	requireChildGroupGone(t, pid)
 	assertDirNames(t, cfg.Dir, PidsName, LockName, SocketName, segmentName(0), WireName)

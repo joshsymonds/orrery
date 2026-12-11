@@ -364,13 +364,11 @@ func TestChildStopEndsItsProcessGroup(t *testing.T) {
 	})
 	child.Stop()
 	child.Stop()
-	// The fake claude ignores QUIT, so SIGTERM ends it once the grace has passed on the clock.
-	clock.waitArmed(t, 1)
-	clock.Advance(DefaultGrace)
+	// The fake claude ends on the stop's QUIT with status 0, so no grace is passed on the clock.
 	awaitChildDone(t, child)
 	exit := child.Exit(ReasonStopped)
-	if exit.Signal != childSignalTerm || exit.Code != -1 {
-		t.Errorf("Code, Signal = %d, %q; want -1, %q", exit.Code, exit.Signal, childSignalTerm)
+	if exit.Code != 0 || exit.Signal != "" {
+		t.Errorf("Code, Signal = %d, %q; want 0 and no signal, as the fake ends on QUIT", exit.Code, exit.Signal)
 	}
 	requireChildGroupGone(t, child.Pid())
 }
@@ -568,17 +566,16 @@ func TestChildStopWhileCappedClosesDoneWithRestSpooled(t *testing.T) {
 	child := startFakeChild(t, spool, ChildConfig{Clock: clock})
 	floodToCap(t, spool, child)
 	child.Stop()
-	// The fake claude ignores QUIT, so SIGTERM ends it once the grace has passed on the clock.
-	clock.waitArmed(t, 1)
-	clock.Advance(DefaultGrace)
+	// The fake claude ends on QUIT with status 0 at once: the flood fits the pipe, so it is not blocked writing, and no
+	// grace passes on the clock.
 	awaitChildDone(t, child)
 	if end := spool.End(); end <= childTestCap {
 		t.Errorf("spool holds %d bytes after Stop, want more than the cap %d: the pipe's rest was not spooled",
 			end, childTestCap)
 	}
 	exit := child.Exit(ReasonStopped)
-	if exit.Signal != childSignalTerm {
-		t.Errorf("Signal = %q, want %q", exit.Signal, childSignalTerm)
+	if exit.Code != 0 || exit.Signal != "" {
+		t.Errorf("Code, Signal = %d, %q; want 0 and no signal, as the fake ends on QUIT", exit.Code, exit.Signal)
 	}
 	if exit.StdoutEnd != spool.End() {
 		t.Errorf("StdoutEnd = %d, want the spool's End %d", exit.StdoutEnd, spool.End())
