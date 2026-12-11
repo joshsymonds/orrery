@@ -203,8 +203,8 @@ func (m *GuidanceMatcher) Match(ctx context.Context, host, gitDir string) func(p
 		}
 		common, err := m.commonDir(ctx, pairHost, repository)
 		if err != nil {
-			m.logger.WarnContext(ctx, "resolve repository of owner guidance", "host", pairHost, "repository", repository,
-				"err", err)
+			m.logger.WarnContext(ctx, "resolve repository of owner guidance",
+				"host", pairHost, "repository", repository, "err", err)
 			return false
 		}
 		return common == gitDir
