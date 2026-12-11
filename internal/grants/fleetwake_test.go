@@ -138,10 +138,12 @@ func TestFleetWardenWakeNoRoomOnceForEachRequest(t *testing.T) {
 // TestFleetWardenWakeNoRoomNoWakeAtMost checks that no room wakes no one for a class at its most. The class has its most
 // machines up or launching, one live and one launching, so a request that fits no candidate wakes the Warden for
 // nothing. Once the launching machine is gone and the class is below its most, the same request wakes it, once.
+// testHost has 8 CPUs, all busy, so the request of 8 cores fits it when idle and waits rather than being refused, while
+// the class's machines of 4 CPUs never fit it.
 func TestFleetWardenWakeNoRoomNoWakeAtMost(t *testing.T) {
 	s := openStore(t)
 	states := newAdmitHosts()
-	states.set(testHost, placeState(2, 0))
+	states.set(testHost, placeState(8, 8))
 	sizes := newFitSizes()
 	sizes.set("wide", placeCores(8))
 	b, ends := fitBroker(t, s, states, sizes.expect, nil, nil)

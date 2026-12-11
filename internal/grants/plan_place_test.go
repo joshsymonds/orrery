@@ -27,10 +27,10 @@ func placePool() []PoolView {
 func placeHosts(aCPUs, vCPUs int, vBusy float64) []HostView {
 	return []HostView{
 		{Host: "a", Read: true, State: HostState{
-			PressureRead: true, MemAvailable: 64 * gib, CPUs: aCPUs,
+			PressureRead: true, MemTotal: 64 * gib, MemAvailable: 64 * gib, CPUs: aCPUs,
 		}},
 		{Host: "vermissian", Read: true, State: HostState{
-			PressureRead: true, MemAvailable: 64 * gib, CPUs: vCPUs, BusyCPUs: vBusy,
+			PressureRead: true, MemTotal: 64 * gib, MemAvailable: 64 * gib, CPUs: vCPUs, BusyCPUs: vBusy,
 		}},
 	}
 }
@@ -164,8 +164,12 @@ func TestPlanPlaceNoFitWaitsWithItsReason(t *testing.T) {
 			name:  "a request that fits nowhere waits with the reason of the candidate with the most free cores",
 			pools: placePool(),
 			hosts: []HostView{
-				{Host: "a", Read: true, State: HostState{PressureRead: true, MemAvailable: 64 * gib, CPUs: 8}},
-				{Host: "vermissian", Read: true, State: HostState{PressureRead: true, MemAvailable: 1 * gib, CPUs: 32}},
+				{Host: "a", Read: true, State: HostState{
+					PressureRead: true, MemTotal: 64 * gib, MemAvailable: 64 * gib, CPUs: 8,
+				}},
+				{Host: "vermissian", Read: true, State: HostState{
+					PressureRead: true, MemTotal: 64 * gib, MemAvailable: 1 * gib, CPUs: 32,
+				}},
 			},
 			waiting: []Waiting{placeRequest("r1", gateRun("", 4*gib, 16),
 				requestingCandidate(), fixedCandidate())},
@@ -175,8 +179,12 @@ func TestPlanPlaceNoFitWaitsWithItsReason(t *testing.T) {
 			name:  "the reason is the most free candidate's even when it is not the first candidate",
 			pools: placePool(),
 			hosts: []HostView{
-				{Host: "a", Read: true, State: HostState{PressureRead: true, MemAvailable: 1 * gib, CPUs: 64}},
-				{Host: "vermissian", Read: true, State: HostState{PressureRead: true, MemAvailable: 64 * gib, CPUs: 8}},
+				{Host: "a", Read: true, State: HostState{
+					PressureRead: true, MemTotal: 64 * gib, MemAvailable: 1 * gib, CPUs: 64,
+				}},
+				{Host: "vermissian", Read: true, State: HostState{
+					PressureRead: true, MemTotal: 64 * gib, MemAvailable: 64 * gib, CPUs: 8,
+				}},
 			},
 			waiting: []Waiting{placeRequest("r1", gateRun("", 4*gib, 16), fixedCandidate(), requestingCandidate())},
 			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitMemory}}},

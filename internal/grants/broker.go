@@ -30,6 +30,11 @@ import (
 // host in use holds.
 var ErrRefused = errors.New("request refused")
 
+// ErrNoFit reports a request that no machine it may run on could fit even when idle: some resource it requires exceeds
+// what every such machine provides in total (see Plan). The request is refused at its grant. Its error wraps ErrRefused
+// as well, and names what the request requires and what each machine provides.
+var ErrNoFit = errors.New("no machine fits the request")
+
 // ErrBadNeed reports a request with no needs, a need the request's pools cannot meet, or a need for a pool the request
 // does not define.
 var ErrBadNeed = errors.New("bad need")
@@ -1640,6 +1645,10 @@ func (b *Broker) settleLocked(ctx context.Context) {
 		b.judgedMachinesLocked(),
 	)
 	b.recordReasonsLocked(decision.Waits)
+	for _, refusal := range decision.Refused {
+		b.failLocked(ctx, b.queuedLocked(refusal.Request),
+			fmt.Errorf("%w: %w: %s", ErrRefused, ErrNoFit, refusal.Reason))
+	}
 	for _, assignment := range decision.Grants {
 		b.grantLocked(ctx, assignment)
 	}
@@ -1805,6 +1814,18 @@ func (b *Broker) readHostsLocked(entry *waiter) []string {
 		}
 	}
 	return append(hosts, b.routedHostsLocked(entry.req)...)
+}
+
+// unsampledOfLocked returns the hosts entry is read on (see readHostsLocked) that no sample has read or failed on yet, in
+// the order readHostsLocked gives them. A host whose sample failed has been sampled, and Plan judges it unread.
+func (b *Broker) unsampledOfLocked(entry *waiter) []string {
+	var hosts []string
+	for _, host := range b.readHostsLocked(entry) {
+		if _, ok := b.samples[host]; !ok && !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	return hosts
 }
 
 // sampledHostsLocked returns the hosts the armed sample reads, sorted and each once: the hosts the waiting requests
@@ -2063,10 +2084,14 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 			candidates = b.candidatesLocked(entry.req)
 			unlisted = b.unlistedLocked(candidates)
 		}
+		var unsampled []string
+		if kind != "" {
+			unsampled = b.unsampledOfLocked(entry)
+		}
 		views = append(views, Waiting{
 			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
 			Expected: entry.expected, AdmitUnread: entry.unreadAdmit.Request != "", Candidates: candidates,
-			Unlisted: unlisted,
+			Unlisted: unlisted, Unsampled: unsampled,
 		})
 	}
 	return views
