@@ -128,6 +128,7 @@ func TestOversizedInboundLineEndsTheSessionWithBoundedMemory(t *testing.T) {
 // heap grows by far less than the 8 MiB line would take if it were held whole. It reads process-wide heap statistics, so
 // it does not run in parallel.
 func assertOversizedLineEndsSession(t *testing.T, server *Server) {
+	t.Helper()
 	const (
 		lineBytes    = 8 << 20
 		maxLineBytes = 1 << 20
