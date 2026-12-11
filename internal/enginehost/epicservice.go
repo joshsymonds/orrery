@@ -1307,8 +1307,8 @@ func epicRowOf(
 }
 
 // epicGateOf returns the store form of gate: its argv, its limit in seconds, its needs in order, its agent with the
-// must and must not it asks, whether it is always run, and its note trimmed of surrounding white space, as gates.Define
-// reads it.
+// must and must not it asks, whether it is always run, its note trimmed of surrounding white space and its starting
+// requirement, as gates.Define reads them.
 func epicGateOf(gate *v1.EpicGate) store.EpicGate {
 	return store.EpicGate{
 		Name:  gate.GetName(),
@@ -1322,6 +1322,10 @@ func epicGateOf(gate *v1.EpicGate) store.EpicGate {
 		MustNot: gate.GetMustNot(),
 		Always:  gate.GetAlways(),
 		Note:    strings.TrimSpace(gate.GetNote()),
+		Cores:   gate.GetCores(),
+		Memory:  gate.GetMemory(),
+		GPU:     gate.GetGpu(),
+		VRAM:    gate.GetVram(),
 	}
 }
 
@@ -1848,7 +1852,7 @@ func requirementItemMessage(item evidence.Item) *v1.EvidenceItem {
 }
 
 // epicGateMessage returns the EpicGate message of gate: its argv, its limit in seconds, its needs in order, its agent
-// with the must and must not it asks, whether it is always run, and its note.
+// with the must and must not it asks, whether it is always run, its note and its starting requirement.
 func epicGateMessage(gate store.EpicGate) *v1.EpicGate {
 	return &v1.EpicGate{
 		Name:  gate.Name,
@@ -1862,6 +1866,10 @@ func epicGateMessage(gate store.EpicGate) *v1.EpicGate {
 		MustNot: gate.MustNot,
 		Always:  gate.Always,
 		Note:    gate.Note,
+		Cores:   gate.Cores,
+		Memory:  gate.Memory,
+		Gpu:     gate.GPU,
+		Vram:    gate.VRAM,
 	}
 }
 

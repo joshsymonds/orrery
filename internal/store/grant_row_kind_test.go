@@ -153,7 +153,8 @@ func TestGrantRowKindMigrationUpDown(t *testing.T) {
 			row.KindStored, row.Kind, row.Expectation)
 	}
 
-	if _, err := provider.Down(ctx); err != nil {
+	// Open migrated the store to its head, so Down to the version before 00220 rolls back every later migration first.
+	if _, err := provider.DownTo(ctx, grantKindExpectationVersion-1); err != nil {
 		t.Fatalf("Down of 00220: %v", err)
 	}
 	if got := rowsOf(t, db, "grants"); !reflect.DeepEqual(got, rowsBefore) {

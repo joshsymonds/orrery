@@ -245,7 +245,7 @@ CREATE TABLE epic_gates (
     needs TEXT NOT NULL,
     agent TEXT NOT NULL,
     must TEXT NOT NULL,
-    must_not TEXT NOT NULL, always INTEGER NOT NULL DEFAULT 0 CHECK (always IN (0, 1)), note TEXT NOT NULL DEFAULT '',
+    must_not TEXT NOT NULL, always INTEGER NOT NULL DEFAULT 0 CHECK (always IN (0, 1)), note TEXT NOT NULL DEFAULT '', cores REAL NOT NULL DEFAULT 0, memory TEXT NOT NULL DEFAULT '', gpu REAL NOT NULL DEFAULT 0, vram TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_gate_lists (
@@ -1885,6 +1885,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (204,21
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (205,218,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (206,219,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (207,220,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (208,221,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);
