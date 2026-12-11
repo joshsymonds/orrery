@@ -648,7 +648,11 @@ type PoolsStatusResponse struct {
 	// Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
 	Holds []*PoolHold `protobuf:"bytes,2,rep,name=holds,proto3" json:"holds,omitempty"`
 	// The last sample of each host's state.
-	Hosts         []*HostSample `protobuf:"bytes,3,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	Hosts []*HostSample `protobuf:"bytes,3,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	// The classes the classes file names, in file order. Empty when the file names none or does not load.
+	Classes []*PoolClass `protobuf:"bytes,4,rep,name=classes,proto3" json:"classes,omitempty"`
+	// Why the classes file did not load, empty when it loaded or is missing.
+	ClassesError  string `protobuf:"bytes,5,opt,name=classes_error,json=classesError,proto3" json:"classes_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -704,6 +708,147 @@ func (x *PoolsStatusResponse) GetHosts() []*HostSample {
 	return nil
 }
 
+func (x *PoolsStatusResponse) GetClasses() []*PoolClass {
+	if x != nil {
+		return x.Classes
+	}
+	return nil
+}
+
+func (x *PoolsStatusResponse) GetClassesError() string {
+	if x != nil {
+		return x.ClassesError
+	}
+	return ""
+}
+
+// PoolClass is one class of machines the classes file names: the machines a runner may be sent to.
+type PoolClass struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The class's name.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// What a runner is given to reach a machine of the class, with {name} for the machine's name.
+	Address string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	// The hosts whose runs may go to the class's machines.
+	Reach []string `protobuf:"bytes,3,rep,name=reach,proto3" json:"reach,omitempty"`
+	// The hosts of a fixed class, empty for a launched class.
+	Hosts []string `protobuf:"bytes,4,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	// The host that launches and retires the class's machines, empty for a fixed class.
+	Launcher string `protobuf:"bytes,5,opt,name=launcher,proto3" json:"launcher,omitempty"`
+	// The argv that launches one machine of a launched class. Empty for a fixed class.
+	Launch []string `protobuf:"bytes,6,rep,name=launch,proto3" json:"launch,omitempty"`
+	// The argv that retires one machine of a launched class, given the machine's name last. Empty for a fixed class.
+	Retire []string `protobuf:"bytes,7,rep,name=retire,proto3" json:"retire,omitempty"`
+	// The argv that prints one machine name a line, for a launched class. Empty for a fixed class.
+	List []string `protobuf:"bytes,8,rep,name=list,proto3" json:"list,omitempty"`
+	// How many seconds a launch of a launched class may run. Zero for a fixed class.
+	LimitSeconds int64 `protobuf:"varint,9,opt,name=limit_seconds,json=limitSeconds,proto3" json:"limit_seconds,omitempty"`
+	// How many machines of a launched class may be live at once. Zero for a fixed class.
+	Most          int32 `protobuf:"varint,10,opt,name=most,proto3" json:"most,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PoolClass) Reset() {
+	*x = PoolClass{}
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PoolClass) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PoolClass) ProtoMessage() {}
+
+func (x *PoolClass) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PoolClass.ProtoReflect.Descriptor instead.
+func (*PoolClass) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *PoolClass) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PoolClass) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *PoolClass) GetReach() []string {
+	if x != nil {
+		return x.Reach
+	}
+	return nil
+}
+
+func (x *PoolClass) GetHosts() []string {
+	if x != nil {
+		return x.Hosts
+	}
+	return nil
+}
+
+func (x *PoolClass) GetLauncher() string {
+	if x != nil {
+		return x.Launcher
+	}
+	return ""
+}
+
+func (x *PoolClass) GetLaunch() []string {
+	if x != nil {
+		return x.Launch
+	}
+	return nil
+}
+
+func (x *PoolClass) GetRetire() []string {
+	if x != nil {
+		return x.Retire
+	}
+	return nil
+}
+
+func (x *PoolClass) GetList() []string {
+	if x != nil {
+		return x.List
+	}
+	return nil
+}
+
+func (x *PoolClass) GetLimitSeconds() int64 {
+	if x != nil {
+		return x.LimitSeconds
+	}
+	return 0
+}
+
+func (x *PoolClass) GetMost() int32 {
+	if x != nil {
+		return x.Most
+	}
+	return 0
+}
+
 // HostSample is one host's state as the broker last sampled it.
 type HostSample struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -736,7 +881,7 @@ type HostSample struct {
 
 func (x *HostSample) Reset() {
 	*x = HostSample{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[10]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -748,7 +893,7 @@ func (x *HostSample) String() string {
 func (*HostSample) ProtoMessage() {}
 
 func (x *HostSample) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[10]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -761,7 +906,7 @@ func (x *HostSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostSample.ProtoReflect.Descriptor instead.
 func (*HostSample) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{10}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *HostSample) GetHost() string {
@@ -861,7 +1006,7 @@ type PoolStatus struct {
 
 func (x *PoolStatus) Reset() {
 	*x = PoolStatus{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[11]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -873,7 +1018,7 @@ func (x *PoolStatus) String() string {
 func (*PoolStatus) ProtoMessage() {}
 
 func (x *PoolStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[11]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -886,7 +1031,7 @@ func (x *PoolStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolStatus.ProtoReflect.Descriptor instead.
 func (*PoolStatus) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{11}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PoolStatus) GetName() string {
@@ -941,7 +1086,7 @@ type PoolMemberStatus struct {
 
 func (x *PoolMemberStatus) Reset() {
 	*x = PoolMemberStatus{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[12]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -953,7 +1098,7 @@ func (x *PoolMemberStatus) String() string {
 func (*PoolMemberStatus) ProtoMessage() {}
 
 func (x *PoolMemberStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[12]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -966,7 +1111,7 @@ func (x *PoolMemberStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolMemberStatus.ProtoReflect.Descriptor instead.
 func (*PoolMemberStatus) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{12}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PoolMemberStatus) GetName() string {
@@ -1018,7 +1163,7 @@ type PoolHolder struct {
 
 func (x *PoolHolder) Reset() {
 	*x = PoolHolder{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[13]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1030,7 +1175,7 @@ func (x *PoolHolder) String() string {
 func (*PoolHolder) ProtoMessage() {}
 
 func (x *PoolHolder) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[13]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1043,7 +1188,7 @@ func (x *PoolHolder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolHolder.ProtoReflect.Descriptor instead.
 func (*PoolHolder) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{13}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PoolHolder) GetGrantId() string {
@@ -1115,7 +1260,7 @@ type PoolWaiter struct {
 
 func (x *PoolWaiter) Reset() {
 	*x = PoolWaiter{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[14]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1127,7 +1272,7 @@ func (x *PoolWaiter) String() string {
 func (*PoolWaiter) ProtoMessage() {}
 
 func (x *PoolWaiter) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[14]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1140,7 +1285,7 @@ func (x *PoolWaiter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolWaiter.ProtoReflect.Descriptor instead.
 func (*PoolWaiter) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{14}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PoolWaiter) GetPosition() int32 {
@@ -1221,7 +1366,7 @@ type PoolHold struct {
 
 func (x *PoolHold) Reset() {
 	*x = PoolHold{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[15]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1233,7 +1378,7 @@ func (x *PoolHold) String() string {
 func (*PoolHold) ProtoMessage() {}
 
 func (x *PoolHold) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[15]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1246,7 +1391,7 @@ func (x *PoolHold) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolHold.ProtoReflect.Descriptor instead.
 func (*PoolHold) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{15}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PoolHold) GetMember() string {
@@ -1284,7 +1429,7 @@ type PoolsHoldRequest struct {
 
 func (x *PoolsHoldRequest) Reset() {
 	*x = PoolsHoldRequest{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[16]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1296,7 +1441,7 @@ func (x *PoolsHoldRequest) String() string {
 func (*PoolsHoldRequest) ProtoMessage() {}
 
 func (x *PoolsHoldRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[16]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1309,7 +1454,7 @@ func (x *PoolsHoldRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsHoldRequest.ProtoReflect.Descriptor instead.
 func (*PoolsHoldRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{16}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PoolsHoldRequest) GetMember() string {
@@ -1335,7 +1480,7 @@ type PoolsHoldResponse struct {
 
 func (x *PoolsHoldResponse) Reset() {
 	*x = PoolsHoldResponse{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[17]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1347,7 +1492,7 @@ func (x *PoolsHoldResponse) String() string {
 func (*PoolsHoldResponse) ProtoMessage() {}
 
 func (x *PoolsHoldResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[17]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1360,7 +1505,7 @@ func (x *PoolsHoldResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsHoldResponse.ProtoReflect.Descriptor instead.
 func (*PoolsHoldResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{17}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{18}
 }
 
 // PoolsFreeRequest asks for a held member of a host to be freed.
@@ -1376,7 +1521,7 @@ type PoolsFreeRequest struct {
 
 func (x *PoolsFreeRequest) Reset() {
 	*x = PoolsFreeRequest{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[18]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1388,7 +1533,7 @@ func (x *PoolsFreeRequest) String() string {
 func (*PoolsFreeRequest) ProtoMessage() {}
 
 func (x *PoolsFreeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[18]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1401,7 +1546,7 @@ func (x *PoolsFreeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsFreeRequest.ProtoReflect.Descriptor instead.
 func (*PoolsFreeRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{18}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *PoolsFreeRequest) GetMember() string {
@@ -1427,7 +1572,7 @@ type PoolsFreeResponse struct {
 
 func (x *PoolsFreeResponse) Reset() {
 	*x = PoolsFreeResponse{}
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1439,7 +1584,7 @@ func (x *PoolsFreeResponse) String() string {
 func (*PoolsFreeResponse) ProtoMessage() {}
 
 func (x *PoolsFreeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_pool_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_pool_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1452,7 +1597,7 @@ func (x *PoolsFreeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolsFreeResponse.ProtoReflect.Descriptor instead.
 func (*PoolsFreeResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{19}
+	return file_orrery_engine_v1_pool_proto_rawDescGZIP(), []int{20}
 }
 
 var File_orrery_engine_v1_pool_proto protoreflect.FileDescriptor
@@ -1498,11 +1643,25 @@ const file_orrery_engine_v1_pool_proto_rawDesc = "" +
 	"\amembers\x18\x02 \x03(\tR\amembers\"'\n" +
 	"\vAcquireStop\x12\x18\n" +
 	"\amembers\x18\x01 \x03(\tR\amembers\"\x14\n" +
-	"\x12PoolsStatusRequest\"\xaf\x01\n" +
+	"\x12PoolsStatusRequest\"\x8b\x02\n" +
 	"\x13PoolsStatusResponse\x122\n" +
 	"\x05pools\x18\x01 \x03(\v2\x1c.orrery.engine.v1.PoolStatusR\x05pools\x120\n" +
 	"\x05holds\x18\x02 \x03(\v2\x1a.orrery.engine.v1.PoolHoldR\x05holds\x122\n" +
-	"\x05hosts\x18\x03 \x03(\v2\x1c.orrery.engine.v1.HostSampleR\x05hosts\"\x96\x03\n" +
+	"\x05hosts\x18\x03 \x03(\v2\x1c.orrery.engine.v1.HostSampleR\x05hosts\x125\n" +
+	"\aclasses\x18\x04 \x03(\v2\x1b.orrery.engine.v1.PoolClassR\aclasses\x12#\n" +
+	"\rclasses_error\x18\x05 \x01(\tR\fclassesError\"\xfe\x01\n" +
+	"\tPoolClass\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x14\n" +
+	"\x05reach\x18\x03 \x03(\tR\x05reach\x12\x14\n" +
+	"\x05hosts\x18\x04 \x03(\tR\x05hosts\x12\x1a\n" +
+	"\blauncher\x18\x05 \x01(\tR\blauncher\x12\x16\n" +
+	"\x06launch\x18\x06 \x03(\tR\x06launch\x12\x16\n" +
+	"\x06retire\x18\a \x03(\tR\x06retire\x12\x12\n" +
+	"\x04list\x18\b \x03(\tR\x04list\x12#\n" +
+	"\rlimit_seconds\x18\t \x01(\x03R\flimitSeconds\x12\x12\n" +
+	"\x04most\x18\n" +
+	" \x01(\x05R\x04most\"\x96\x03\n" +
 	"\n" +
 	"HostSample\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1d\n" +
@@ -1582,7 +1741,7 @@ func file_orrery_engine_v1_pool_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_pool_proto_rawDescData
 }
 
-var file_orrery_engine_v1_pool_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_orrery_engine_v1_pool_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_orrery_engine_v1_pool_proto_goTypes = []any{
 	(*AcquireRequest)(nil),      // 0: orrery.engine.v1.AcquireRequest
 	(*PoolDefinition)(nil),      // 1: orrery.engine.v1.PoolDefinition
@@ -1594,16 +1753,17 @@ var file_orrery_engine_v1_pool_proto_goTypes = []any{
 	(*AcquireStop)(nil),         // 7: orrery.engine.v1.AcquireStop
 	(*PoolsStatusRequest)(nil),  // 8: orrery.engine.v1.PoolsStatusRequest
 	(*PoolsStatusResponse)(nil), // 9: orrery.engine.v1.PoolsStatusResponse
-	(*HostSample)(nil),          // 10: orrery.engine.v1.HostSample
-	(*PoolStatus)(nil),          // 11: orrery.engine.v1.PoolStatus
-	(*PoolMemberStatus)(nil),    // 12: orrery.engine.v1.PoolMemberStatus
-	(*PoolHolder)(nil),          // 13: orrery.engine.v1.PoolHolder
-	(*PoolWaiter)(nil),          // 14: orrery.engine.v1.PoolWaiter
-	(*PoolHold)(nil),            // 15: orrery.engine.v1.PoolHold
-	(*PoolsHoldRequest)(nil),    // 16: orrery.engine.v1.PoolsHoldRequest
-	(*PoolsHoldResponse)(nil),   // 17: orrery.engine.v1.PoolsHoldResponse
-	(*PoolsFreeRequest)(nil),    // 18: orrery.engine.v1.PoolsFreeRequest
-	(*PoolsFreeResponse)(nil),   // 19: orrery.engine.v1.PoolsFreeResponse
+	(*PoolClass)(nil),           // 10: orrery.engine.v1.PoolClass
+	(*HostSample)(nil),          // 11: orrery.engine.v1.HostSample
+	(*PoolStatus)(nil),          // 12: orrery.engine.v1.PoolStatus
+	(*PoolMemberStatus)(nil),    // 13: orrery.engine.v1.PoolMemberStatus
+	(*PoolHolder)(nil),          // 14: orrery.engine.v1.PoolHolder
+	(*PoolWaiter)(nil),          // 15: orrery.engine.v1.PoolWaiter
+	(*PoolHold)(nil),            // 16: orrery.engine.v1.PoolHold
+	(*PoolsHoldRequest)(nil),    // 17: orrery.engine.v1.PoolsHoldRequest
+	(*PoolsHoldResponse)(nil),   // 18: orrery.engine.v1.PoolsHoldResponse
+	(*PoolsFreeRequest)(nil),    // 19: orrery.engine.v1.PoolsFreeRequest
+	(*PoolsFreeResponse)(nil),   // 20: orrery.engine.v1.PoolsFreeResponse
 }
 var file_orrery_engine_v1_pool_proto_depIdxs = []int32{
 	1,  // 0: orrery.engine.v1.AcquireRequest.pools:type_name -> orrery.engine.v1.PoolDefinition
@@ -1612,25 +1772,26 @@ var file_orrery_engine_v1_pool_proto_depIdxs = []int32{
 	5,  // 3: orrery.engine.v1.AcquireResponse.granted:type_name -> orrery.engine.v1.AcquireGranted
 	7,  // 4: orrery.engine.v1.AcquireResponse.stop:type_name -> orrery.engine.v1.AcquireStop
 	6,  // 5: orrery.engine.v1.AcquireGranted.pools:type_name -> orrery.engine.v1.PoolMembers
-	11, // 6: orrery.engine.v1.PoolsStatusResponse.pools:type_name -> orrery.engine.v1.PoolStatus
-	15, // 7: orrery.engine.v1.PoolsStatusResponse.holds:type_name -> orrery.engine.v1.PoolHold
-	10, // 8: orrery.engine.v1.PoolsStatusResponse.hosts:type_name -> orrery.engine.v1.HostSample
-	12, // 9: orrery.engine.v1.PoolStatus.members:type_name -> orrery.engine.v1.PoolMemberStatus
-	14, // 10: orrery.engine.v1.PoolStatus.waiters:type_name -> orrery.engine.v1.PoolWaiter
-	13, // 11: orrery.engine.v1.PoolMemberStatus.holder:type_name -> orrery.engine.v1.PoolHolder
-	0,  // 12: orrery.engine.v1.Pools.Acquire:input_type -> orrery.engine.v1.AcquireRequest
-	8,  // 13: orrery.engine.v1.Pools.Status:input_type -> orrery.engine.v1.PoolsStatusRequest
-	16, // 14: orrery.engine.v1.Pools.Hold:input_type -> orrery.engine.v1.PoolsHoldRequest
-	18, // 15: orrery.engine.v1.Pools.Free:input_type -> orrery.engine.v1.PoolsFreeRequest
-	3,  // 16: orrery.engine.v1.Pools.Acquire:output_type -> orrery.engine.v1.AcquireResponse
-	9,  // 17: orrery.engine.v1.Pools.Status:output_type -> orrery.engine.v1.PoolsStatusResponse
-	17, // 18: orrery.engine.v1.Pools.Hold:output_type -> orrery.engine.v1.PoolsHoldResponse
-	19, // 19: orrery.engine.v1.Pools.Free:output_type -> orrery.engine.v1.PoolsFreeResponse
-	16, // [16:20] is the sub-list for method output_type
-	12, // [12:16] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	12, // 6: orrery.engine.v1.PoolsStatusResponse.pools:type_name -> orrery.engine.v1.PoolStatus
+	16, // 7: orrery.engine.v1.PoolsStatusResponse.holds:type_name -> orrery.engine.v1.PoolHold
+	11, // 8: orrery.engine.v1.PoolsStatusResponse.hosts:type_name -> orrery.engine.v1.HostSample
+	10, // 9: orrery.engine.v1.PoolsStatusResponse.classes:type_name -> orrery.engine.v1.PoolClass
+	13, // 10: orrery.engine.v1.PoolStatus.members:type_name -> orrery.engine.v1.PoolMemberStatus
+	15, // 11: orrery.engine.v1.PoolStatus.waiters:type_name -> orrery.engine.v1.PoolWaiter
+	14, // 12: orrery.engine.v1.PoolMemberStatus.holder:type_name -> orrery.engine.v1.PoolHolder
+	0,  // 13: orrery.engine.v1.Pools.Acquire:input_type -> orrery.engine.v1.AcquireRequest
+	8,  // 14: orrery.engine.v1.Pools.Status:input_type -> orrery.engine.v1.PoolsStatusRequest
+	17, // 15: orrery.engine.v1.Pools.Hold:input_type -> orrery.engine.v1.PoolsHoldRequest
+	19, // 16: orrery.engine.v1.Pools.Free:input_type -> orrery.engine.v1.PoolsFreeRequest
+	3,  // 17: orrery.engine.v1.Pools.Acquire:output_type -> orrery.engine.v1.AcquireResponse
+	9,  // 18: orrery.engine.v1.Pools.Status:output_type -> orrery.engine.v1.PoolsStatusResponse
+	18, // 19: orrery.engine.v1.Pools.Hold:output_type -> orrery.engine.v1.PoolsHoldResponse
+	20, // 20: orrery.engine.v1.Pools.Free:output_type -> orrery.engine.v1.PoolsFreeResponse
+	17, // [17:21] is the sub-list for method output_type
+	13, // [13:17] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_pool_proto_init() }
@@ -1649,7 +1810,7 @@ func file_orrery_engine_v1_pool_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_pool_proto_rawDesc), len(file_orrery_engine_v1_pool_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
