@@ -16,9 +16,6 @@ import (
 // commandUnavailableMessage is the message every Commands RPC is refused with when there are no command runs.
 const commandUnavailableMessage = "command runs unavailable"
 
-// commandUnimplementedMessage is the message every Commands RPC is refused with until its behavior lands.
-const commandUnimplementedMessage = "command runs are not implemented yet"
-
 // maxCommandLimitSeconds is the largest limit, in seconds, whose duration fits in a time.Duration.
 const maxCommandLimitSeconds = math.MaxInt64 / int64(time.Second)
 
@@ -27,13 +24,9 @@ type commandService struct {
 	runs CommandRunner
 }
 
-// refuse returns the refusal every Commands RPC gets: unavailable when there are no command runs, and unimplemented
-// otherwise.
-func (s *commandService) refuse() error {
-	if s.runs == nil {
-		return commandRPCError(connect.CodeUnavailable, errors.New(commandUnavailableMessage))
-	}
-	return commandRPCError(connect.CodeUnimplemented, errors.New(commandUnimplementedMessage))
+// refuse returns the refusal every Commands RPC gets when there are no command runs: unavailable.
+func (*commandService) refuse() error {
+	return commandRPCError(connect.CodeUnavailable, errors.New(commandUnavailableMessage))
 }
 
 // commandRPCError returns the connect error with code and err as its message, joined the way refuse joins its errors.
@@ -94,11 +87,85 @@ func (s *commandService) StopCommand(
 	return connect.NewResponse(&v1.StopCommandResponse{}), nil
 }
 
-// WatchCommand answers unimplemented, or unavailable with no command runs.
+// WatchCommand streams the events of the command run the request names, from the offsets the request gives, until the run
+// ends. An id that names no command run is NotFound. Without command runs it answers as unavailable.
 func (s *commandService) WatchCommand(
-	context.Context,
-	*connect.Request[v1.WatchCommandRequest],
-	*connect.ServerStream[v1.WatchCommandResponse],
+	ctx context.Context,
+	req *connect.Request[v1.WatchCommandRequest],
+	stream *connect.ServerStream[v1.WatchCommandResponse],
 ) error {
-	return s.refuse()
+	if s.runs == nil {
+		return s.refuse()
+	}
+	from := CommandOffsets{Stdout: req.Msg.GetStdoutOffset(), Stderr: req.Msg.GetStderrOffset()}
+	err := s.runs.Watch(ctx, req.Msg.GetId(), from, func(ev CommandEvent) error {
+		msg, msgErr := watchResponse(ev)
+		if msgErr != nil {
+			return msgErr
+		}
+		return stream.Send(msg)
+	})
+	switch {
+	case errors.Is(err, ErrCommandNotFound):
+		return commandRPCError(connect.CodeNotFound, err)
+	case err != nil:
+		return commandRPCError(connect.CodeInternal, err)
+	}
+	return nil
+}
+
+// watchResponse returns the WatchCommandResponse of ev, one of the four events a watch sends.
+func watchResponse(ev CommandEvent) (*v1.WatchCommandResponse, error) {
+	switch {
+	case ev.Queued != nil:
+		return &v1.WatchCommandResponse{Event: &v1.WatchCommandResponse_Queued{Queued: &v1.CommandQueued{
+			Cpus: ev.Queued.CPUs, MemoryBytes: ev.Queued.MemoryBytes, Machine: ev.Queued.Machine,
+			Reason: ev.Queued.Reason, Again: ev.Queued.Again,
+		}}}, nil
+	case ev.Running != nil:
+		return &v1.WatchCommandResponse{Event: &v1.WatchCommandResponse_Running{Running: &v1.CommandRunning{
+			Machine: ev.Running.Machine, Runner: ev.Running.Runner,
+		}}}, nil
+	case ev.Output != nil:
+		return &v1.WatchCommandResponse{Event: &v1.WatchCommandResponse_Output{Output: &v1.CommandOutput{
+			Stream: commandStreamOf(ev.Output.Stream), Offset: ev.Output.Offset, Data: ev.Output.Data,
+		}}}, nil
+	case ev.Ended != nil:
+		exit, err := int32Of("exit", ev.Ended.Exit)
+		if err != nil {
+			return nil, err
+		}
+		return &v1.WatchCommandResponse{Event: &v1.WatchCommandResponse_Ended{Ended: &v1.CommandEnded{
+			State: commandEndStateOf(ev.Ended.State), Exit: exit, Reason: ev.Ended.Reason,
+		}}}, nil
+	}
+	return nil, fmt.Errorf("command run event of no kind")
+}
+
+// commandStreamOf returns the wire stream of the output stream name, which is unspecified for a name no stream has.
+func commandStreamOf(stream string) v1.CommandStream {
+	switch stream {
+	case commandStdout:
+		return v1.CommandStream_COMMAND_STREAM_STDOUT
+	case commandStderr:
+		return v1.CommandStream_COMMAND_STREAM_STDERR
+	}
+	return v1.CommandStream_COMMAND_STREAM_UNSPECIFIED
+}
+
+// commandEndStateOf returns the wire state of the stored end state, which is unspecified for a state no run ends in.
+func commandEndStateOf(state string) v1.CommandEndState {
+	switch state {
+	case commandExited:
+		return v1.CommandEndState_COMMAND_END_STATE_EXITED
+	case commandLimit:
+		return v1.CommandEndState_COMMAND_END_STATE_LIMIT
+	case commandStopped:
+		return v1.CommandEndState_COMMAND_END_STATE_STOPPED
+	case commandNotRun:
+		return v1.CommandEndState_COMMAND_END_STATE_NOT_RUN
+	case commandLost:
+		return v1.CommandEndState_COMMAND_END_STATE_LOST
+	}
+	return v1.CommandEndState_COMMAND_END_STATE_UNSPECIFIED
 }

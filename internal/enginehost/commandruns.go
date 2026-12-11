@@ -47,9 +47,12 @@ type CommandRuns struct {
 	// launchRun is what Start launches a stored run with. NewCommandRuns sets it to launch, and a test replaces it to
 	// watch the launch without running a gate.
 	launchRun func(context.Context, store.CommandRun) error
-	// mu guards running, the command runs launch is running now, by row id.
-	mu      sync.Mutex
-	running map[int64]*commandRunning
+	// mu guards running, the command runs launch is running now, by row id; latest, the latest queued or running event of
+	// each command run, by row id; and watchers, the watches open on each command run, by row id.
+	mu       sync.Mutex
+	running  map[int64]*commandRunning
+	latest   map[int64]CommandEvent
+	watchers map[int64]map[*commandWatcher]struct{}
 }
 
 // NewCommandRuns returns the command runs cfg describes. A nil Now is time.Now, and a nil Logger discards.
