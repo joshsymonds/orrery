@@ -64,7 +64,8 @@ type Need struct {
 // Waiting is a request for members from Project, made of Needs in order. Kind is what the request runs for, and Host is
 // the host its processes run on, empty or the broker's own host for a local request. Expected is what it is expected to
 // cost. AdmitUnread is set when a ruling admits the request on its hosts although their state cannot be read (see
-// UnreadAdmit).
+// UnreadAdmit). Candidates lists the places the request may run, in the order its routes give them; it is empty when
+// the request has no routes.
 type Waiting struct {
 	ID          string
 	Project     string
@@ -73,12 +74,27 @@ type Waiting struct {
 	Host        string
 	Expected    Expectation
 	AdmitUnread bool
+	Candidates  []Candidate
 }
 
-// Assignment grants Members to the request named Request.
+// Assignment grants Members to the request named Request. Placed is the candidate the grant runs on, zero when the
+// request has no routes.
 type Assignment struct {
 	Request string
 	Members []Member
+	Placed  Candidate
+}
+
+// Candidate is a place a request may run. Machine is the machine it counts on, with no /cpus suffix. Runner is the
+// runner the place is reached through, empty for the requesting host. Address is the address the place is reached at.
+// Class is the class the machine belongs to, empty for the requesting host, and Instance is the instance of a launched
+// class's machine, empty otherwise.
+type Candidate struct {
+	Machine  string
+	Runner   string
+	Address  string
+	Class    string
+	Instance string
 }
 
 // Kind is what a request runs for. The empty Kind is a request orreryd did not launch, such as orrery run or orrery
@@ -98,14 +114,19 @@ const KindStepGate Kind = "step gate"
 // its wall-clock run time in microseconds. Measured reports whether PeakBytes and CPUUsec were measured. RunUsec is the
 // measured wall-clock run time, and it is zero when the run time was not measured. WorkUsec is the command's own run
 // time a box reported, and it is zero when none was reported. Machine is the name of the machine the request is judged
-// on, with no /cpus suffix; empty means each host the request's needs name.
+// on, with no /cpus suffix; empty means each host the request's needs name. GPU is the GPUs the command is expected to
+// keep busy and VRAMBytes its video memory in bytes, both zero when not measured. Instance is the instance of a
+// launched class's machine that the command's newest run reported, empty when none did.
 type Expectation struct {
-	PeakBytes int64  `json:"peakBytes"`
-	CPUUsec   int64  `json:"cpuUsec"`
-	RunUsec   int64  `json:"runUsec"`
-	WorkUsec  int64  `json:"workUsec"`
-	Measured  bool   `json:"measured"`
-	Machine   string `json:"machine"`
+	PeakBytes int64   `json:"peakBytes"`
+	CPUUsec   int64   `json:"cpuUsec"`
+	RunUsec   int64   `json:"runUsec"`
+	WorkUsec  int64   `json:"workUsec"`
+	Measured  bool    `json:"measured"`
+	Machine   string  `json:"machine"`
+	GPU       float64 `json:"gpu,omitempty"`
+	VRAMBytes int64   `json:"vramBytes,omitempty"`
+	Instance  string  `json:"instance,omitempty"`
 }
 
 // Cores is the number of cores the command was expected to keep busy: its CPU time over WorkUsec when WorkUsec is set,
@@ -125,7 +146,8 @@ func (e Expectation) Cores() float64 {
 // /proc/pressure/memory. MemTotal and MemAvailable are in bytes. BusyCPUs is the number of the host's CPUs in use
 // between its node agent's last two /proc/stat samples, and zero when none was read. GateSliceCPUUsec and
 // GateSliceMemory are the gate slice's cpu.stat usage_usec and memory.current, and Scopes holds each scope unit under
-// the slice by name, with its memory.current.
+// the slice by name, with its memory.current. GPUs is the host's GPU count, GPUBusy the GPUs in use, and VRAMBytes and
+// VRAMUsed the GPUs' video memory and the part of it in use, in bytes; each is zero when the host has none.
 type HostState struct {
 	PressureSomeAvg10 float64           `json:"pressureSomeAvg10"`
 	PressureRead      bool              `json:"pressureRead"`
@@ -136,6 +158,10 @@ type HostState struct {
 	GateSliceCPUUsec  uint64            `json:"gateSliceCpuUsec"`
 	GateSliceMemory   uint64            `json:"gateSliceMemory"`
 	Scopes            map[string]uint64 `json:"scopes"`
+	GPUs              int               `json:"gpus,omitempty"`
+	GPUBusy           float64           `json:"gpuBusy,omitempty"`
+	VRAMBytes         uint64            `json:"vramBytes,omitempty"`
+	VRAMUsed          uint64            `json:"vramUsed,omitempty"`
 }
 
 // HostView is a host's state as the broker holds it. Read reports whether State was read, and Unread says why it was
@@ -166,17 +192,20 @@ type Running struct {
 }
 
 // MachineSize is a machine's size as fleet_machines keeps it: its CPUs and its memory in bytes. Machine names it with
-// no /cpus suffix.
+// no /cpus suffix. GPUs and VRAMBytes are the machine's GPU count and video memory in bytes, zero when it has none.
 type MachineSize struct {
-	Machine  string
-	CPUs     int
-	MemBytes int64
+	Machine   string
+	CPUs      int
+	MemBytes  int64
+	GPUs      int
+	VRAMBytes int64
 }
 
 // WaitReason is why a waiting request is not granted yet.
 type WaitReason string
 
-// Reasons a request waits.
+// Reasons a request waits. WaitGPU and WaitVRAM are a request that waits for GPUs or video memory a machine has free,
+// and WaitListing is a request that waits for a class's machines to be listed.
 const (
 	WaitMemory     WaitReason = "memory"
 	WaitCores      WaitReason = "cores"
@@ -184,6 +213,9 @@ const (
 	WaitSettling   WaitReason = "settling"
 	WaitMembers    WaitReason = "members"
 	WaitHostUnread WaitReason = "host unread"
+	WaitGPU        WaitReason = "gpu"
+	WaitVRAM       WaitReason = "vram"
+	WaitListing    WaitReason = "listing"
 )
 
 // Wait says why the request named Request waits.

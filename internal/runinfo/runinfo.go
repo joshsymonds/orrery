@@ -26,17 +26,27 @@ const ReportEnv = "ORRERY_GATE_REPORT"
 // RunUsec is the run's own run time in microseconds, CPUUsec and PeakBytes the CPU time and memory peak of the run's
 // scope, and CPUs and MemBytes the machine's CPU count and memory. Each is zero when the run did not report it. HasCost
 // is whether the run reported both CPUUsec and PeakBytes, which is when it reports a cost.
+//
+// GPUs, VRAMBytes and VRAMUsed are the machine's GPU count and its GPUs' video memory and the part of it in use, in
+// bytes. GPUBusy is the GPUs in use, GPUUsec the GPU time of the run's scope and PeakVRAMBytes its video memory
+// peak. Each is zero when the run did not report it.
 type Info struct {
-	Machine   string
-	Instance  string
-	LoadStart *float64
-	LoadEnd   *float64
-	RunUsec   int64
-	CPUUsec   int64
-	PeakBytes int64
-	CPUs      int64
-	MemBytes  int64
-	HasCost   bool
+	Machine       string
+	Instance      string
+	LoadStart     *float64
+	LoadEnd       *float64
+	RunUsec       int64
+	CPUUsec       int64
+	PeakBytes     int64
+	CPUs          int64
+	MemBytes      int64
+	HasCost       bool
+	GPUs          int64
+	VRAMBytes     int64
+	VRAMUsed      int64
+	GPUUsec       int64
+	PeakVRAMBytes int64
+	GPUBusy       float64
 }
 
 // Parse reads the machine information in data and returns it.

@@ -47,11 +47,15 @@ const commandSizeRuns = 10
 // the machine the command's newest run of any outcome ran on. Measured is false when the command has no uncrowded
 // measured run, and then its peak, CPU time, run time and work are zero. When Measured is true, Machine is that run's
 // machine, or its host when the machine is empty; when Measured is false, Machine is the name of that run's machine
-// only, with no host, so it is empty when the run's machine is empty.
+// only, with no host, so it is empty when the run's machine is empty. GPU and VRAMBytes are the GPUs and video memory
+// the command is sized at, and Instance is the instance of its machine; they are unused until the runs record them.
 type CommandSize struct {
 	PeakBytes, CPUUsec, RunUsec, WorkUsec int64
 	Measured                              bool
 	Machine                               string
+	GPU                                   float64
+	VRAMBytes                             int64
+	Instance                              string
 }
 
 // CommandSize returns the size of the command argv of project. Its measured runs are the runs of kind capture, node

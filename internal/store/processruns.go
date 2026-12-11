@@ -86,6 +86,14 @@ type ProcessRun struct {
 	// are not kept with the run; RecordProcessRun keeps them in the fleet's machines instead. Zero when not reported.
 	MachineCPUs     int
 	MachineMemBytes int64
+	// Runner is the runner the run went through, empty for the requesting host. GPU is the GPUs the run kept busy and
+	// PeakVRAMBytes its peak video memory, nil when not measured. MachineGPUs and MachineVRAMBytes are the GPUs and video
+	// memory of its machine as the run reported them. They are unused until the fleet records them.
+	Runner           string
+	GPU              *float64
+	PeakVRAMBytes    *int64
+	MachineGPUs      int
+	MachineVRAMBytes int64
 	// MachineLoadStart and MachineLoadEnd are the machine's one-minute load, as a percent of its CPUs, at the start and
 	// at the end of the run, as the run reported it.
 	MachineLoadStart *float64
