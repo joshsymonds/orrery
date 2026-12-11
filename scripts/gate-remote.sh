@@ -99,17 +99,23 @@
 #   ORRERY_GATE_REMOTE=0   never use the box
 #   ORRERY_GATE_BASE       when set, passed to the command on the box, which sees the same value; none when unset
 #   ORRERY_RUN_INFO        file the run writes before its command starts: machine=, instance= and load_start= (a box
-#                          run also cpus= and mem_bytes=, its CPU count and memory, and with nvidia-smi on the box
-#                          gpus=, vram_bytes=, gpu_busy= and vram_used=, its GPUs, their memory in bytes, their mean
-#                          utilization in percent and the memory they use in bytes; none without nvidia-smi), then
-#                          load_end= when the command ends; a box's machine is orrery-gate/<nproc>, a run here's is
-#                          <hostname>/<nproc>; a file that cannot be written is said so, and the run goes on. A box run
-#                          also gets run_usec= (the command's wall-clock time, in microseconds), cpu_usec= and
-#                          peak_bytes= (its scope's CPU usage and memory peak, read inside the scope), cpus= (the box's
-#                          nproc) and mem_bytes= (its MemTotal, in bytes) once the command ends; a value that cannot be
-#                          read is left out, with one line on stderr, and the command's status is unchanged
-#   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec= and peak_bytes= are read from (default: the
-#                          cgroup of the command's scope, under /sys/fs/cgroup)
+#                          run also cpus= and mem_bytes=, its CPU count and memory in bytes; with nvidia-smi on the box,
+#                          gpus=, its GPU count, vram_bytes=, its GPUs' total memory in bytes, gpu_busy=, its GPUs'
+#                          utilization in GPUs (each GPU's utilization.gpu over 100, summed, so 40% and 60% give 1.00)
+#                          and vram_used=, the memory they use in bytes; none without nvidia-smi), then load_end= when
+#                          the command ends; a box's machine is orrery-gate/<nproc>, a run here's is <hostname>/<nproc>;
+#                          a file that cannot be written is said so, and the run goes on. A box run also gets run_usec=
+#                          (the command's wall-clock time, in microseconds), cpu_usec= and peak_bytes= (its scope's CPU
+#                          usage and memory peak, in microseconds and bytes, read inside the scope), cpus= (the box's
+#                          nproc) and mem_bytes= (its MemTotal, in bytes) once the command ends; with nvidia-smi on the
+#                          box also gpu_usec= (the GPU time of the command's own processes, in microseconds, sampled
+#                          while it runs) and peak_vram_bytes= (the most memory those processes used at once, in bytes);
+#                          a value that cannot be read is left out, with one line on stderr, and the command's status is
+#                          unchanged
+#   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec=, peak_bytes=, gpu_usec= and peak_vram_bytes=
+#                          are read from (default: the cgroup of the command's scope, under /sys/fs/cgroup)
+#   ORRERY_GATE_NVIDIA_SMI the nvidia-smi the box reads its GPUs with and samples the command's GPU use with (default:
+#                          nvidia-smi on its PATH); a box without one writes none of the GPU keys
 #   ORRERY_GATE_REPORT     path, relative to the work tree, of a file the command leaves in the box's checkout: passed
 #                          to the command on the box, which sees the same value; none when unset. A box run copies the
 #                          file back to the same path here after the command ends; a missing file copies none
@@ -307,9 +313,9 @@ run_info_here() {
     run_info_begin "$host/$cpus" "$host" "$one" "$cpus" "" ""
 }
 
-# run_info_end: appends the box run's measures, which the scope wrote on the box (run_usec, cpu_usec, peak_bytes, cpus and
-# mem_bytes), then load_end, once the command has ended, read from the box it ran on or from this machine. Nothing is
-# appended when the box no longer answers.
+# run_info_end: appends the box run's measures, which the scope wrote on the box (run_usec, cpu_usec, peak_bytes, cpus,
+# mem_bytes and, with nvidia-smi on the box, gpu_usec and peak_vram_bytes), then load_end, once the command has ended,
+# read from the box it ran on or from this machine. Nothing is appended when the box no longer answers.
 run_info_end() {
     [ -n "$run_info_file" ] || return 0
     local pair="" one cpus end usage=""
@@ -319,7 +325,7 @@ run_info_end() {
             printf '%s\n' "$usage" >>"$run_info_file" 2>/dev/null \
                 || echo "gate-remote: cannot append the run's measures to $run_info_file" >&2
         else
-            echo "gate-remote: cannot read the run's measures on $run_info_box; the run info gets none of run_usec, cpu_usec, peak_bytes, cpus or mem_bytes" >&2
+            echo "gate-remote: cannot read the run's measures on $run_info_box; the run info gets none of run_usec, cpu_usec, peak_bytes, cpus, mem_bytes, gpu_usec or peak_vram_bytes" >&2
         fi
         pair="$("${ssh_cmd[@]}" "$run_info_box" "$(box_load)" </dev/null 2>/dev/null)" || pair=""
     else
@@ -413,14 +419,15 @@ mkdir -p "$sub"
 cd "$sub"
 [ -d .git ] || git init -q
 printf '%s\n' "$HOME/gate/objects.git/objects" >.git/objects/info/alternates
-if command -v nvidia-smi >/dev/null 2>&1; then
-    gpu="$(nvidia-smi --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits 2>/dev/null \
+nvidia="${ORRERY_GATE_NVIDIA_SMI:-nvidia-smi}"
+if command -v "$nvidia" >/dev/null 2>&1; then
+    gpu="$("$nvidia" --query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits 2>/dev/null \
         | awk -F', *' '
             $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ { bad = 1 }
             { n++; total += $1; used += $2; busy += $3 }
             END {
                 if (bad || n == 0) exit 1
-                printf "gpu %d %.0f %.2f %.0f\n", n, total * 1048576, busy / n, used * 1048576
+                printf "gpu %d %.0f %.2f %.0f\n", n, total * 1048576, busy / 100, used * 1048576
             }')" || gpu=""
     if [ -n "$gpu" ]; then
         echo "$gpu"
@@ -464,13 +471,77 @@ fi
 # wrap is the scope's shell: it times the command, then reads the scope's CPU usage and memory peak (cgroup v2, of the
 # cgroup this shell is in, unless ORRERY_GATE_CGROUP names it) before the scope is removed, and writes each measure it
 # could read to $usage. A measure it cannot read is left out with a line on stderr. Its status is the command's.
+# With nvidia-smi on the box, a sampler runs beside the command (gpu_watch in wrap) and is stopped once the command has
+# ended, before the scope is removed; its totals are the GPU measures, gpu_usec and peak_vram_bytes.
 wrap='usage=$1
 shift
 start=$(date +%s%6N)
+cg=${ORRERY_GATE_CGROUP:-/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)}
+nvidia=${ORRERY_GATE_NVIDIA_SMI:-nvidia-smi}
+gpu_state="$usage.gpu"
+gpu_stop=""
+# gpu_read reads the GPU use of the run now. It takes the pids of the scope from its cgroup.procs and those of its child
+# cgroups, reads the compute apps and pmon reports, and keeps only the rows of those pids. It sets own_sm to the sm
+# percent of those rows summed and own_mib to their used memory in MiB summed. It fails, and the sample is skipped, when
+# a report does not read.
+gpu_read() {
+    local p mib gpu type sm rest apps pmon pids
+    declare -A own=()
+    pids="$(find "$cg" -name cgroup.procs -exec cat {} +)" || return 1
+    while read -r p; do
+        [ -z "$p" ] || own[$p]=1
+    done <<<"$pids"
+    apps="$("$nvidia" --query-compute-apps=pid,used_memory --format=csv,noheader,nounits 2>/dev/null)" || return 1
+    pmon="$("$nvidia" pmon -s um -c 1 2>/dev/null)" || return 1
+    own_mib=0
+    while IFS=", " read -r p mib; do
+        [ -n "$p" ] && [ -n "${own[$p]:-}" ] || continue
+        [[ $mib =~ ^[0-9]+$ ]] || return 1
+        own_mib=$((own_mib + mib))
+    done <<<"$apps"
+    own_sm=0
+    while read -r gpu p type sm rest; do
+        [[ $gpu != \#* ]] || continue
+        [ -n "$p" ] && [ -n "${own[$p]:-}" ] || continue
+        [ "$sm" != - ] || sm=0
+        [[ $sm =~ ^[0-9]+$ ]] || return 1
+        own_sm=$((own_sm + sm))
+    done <<<"$pmon"
+}
+# gpu_watch runs beside the command, in a shell of its own. Each sample that reads adds own_sm percent of the
+# microseconds since the previous sample (so the total is in percent-microseconds) and raises the peak to own_mib in
+# bytes when that is more. After each sample it writes "<percent-microseconds> <peak bytes>" to $gpu_state. A sample is
+# taken about once a second; TERM ends the watch once the sample it is in has been read.
+gpu_watch() {
+    local prev now pct=0 peak=0 own_sm own_mib
+    trap "gpu_stop=1" TERM
+    prev=$(date +%s%6N)
+    while [ -z "$gpu_stop" ]; do
+        if gpu_read; then
+            now=$(date +%s%6N)
+            pct=$((pct + own_sm * (now - prev)))
+            prev=$now
+            if [ $((own_mib * 1048576)) -gt "$peak" ]; then peak=$((own_mib * 1048576)); fi
+            echo "$pct $peak" >"$gpu_state"
+        fi
+        [ -n "$gpu_stop" ] || sleep 1
+    done
+}
+gpu_pid=""
+if command -v "$nvidia" >/dev/null 2>&1; then
+    echo "0 0" >"$gpu_state"
+    gpu_watch &
+    gpu_pid=$!
+fi
 "$@"
 status=$?
 end=$(date +%s%6N)
-cg=${ORRERY_GATE_CGROUP:-/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)}
+if [ -n "$gpu_pid" ]; then
+    kill -TERM "$gpu_pid" 2>/dev/null
+    wait "$gpu_pid" 2>/dev/null
+    read -r gpu_pct gpu_peak <"$gpu_state"
+    rm -f "$gpu_state"
+fi
 : >"$usage"
 measure() {
     if [[ $2 =~ ^[0-9]+$ ]]; then
@@ -486,6 +557,10 @@ measure cpus "$(nproc)" "the CPU count"
 mem="$(sed -n "s/^MemTotal: *\([0-9]*\) kB/\1/p" /proc/meminfo 2>/dev/null)"
 [[ $mem =~ ^[0-9]+$ ]] && mem=$((mem * 1024))
 measure mem_bytes "$mem" "MemTotal"
+if [ -n "$gpu_pid" ]; then
+    measure gpu_usec "${gpu_pct:+$((gpu_pct / 100))}" "the GPU time of the processes of the run"
+    measure peak_vram_bytes "$gpu_peak" "the GPU memory peak of the processes of the run"
+fi
 exit $status'
 systemd-run --user --scope --quiet --collect -p TimeoutStopSec=15 --unit="$unit" -- \
     scripts/in-devenv -c "$wrap" orrery-gate-run "$usage" "$@" &
