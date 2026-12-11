@@ -1173,6 +1173,9 @@ type sessionHost struct {
 	evidence   *enginehost.Evidence
 	captures   *enginehost.Captures  // the capture runner over the store, the steps and the pools, nil without a store
 	gatherers  *enginehost.Gatherers // the gatherer runner over the store and the steps, nil without a store
+	// commandRuns runs the command runs of orrery command run over the store, the pools and the hosts, nil without a store
+	// (see buildCommandRuns).
+	commandRuns *enginehost.CommandRuns
 	// warden is the short-lived model that reads a host's board when the grants broker wakes it, nil without a store (see
 	// startWarden). wardenWake hands the broker's wakes to it.
 	warden     *enginehost.Warden
@@ -1713,6 +1716,10 @@ func (h *sessionHost) serveConfig(
 		cfg.Lister = h.evidence
 		cfg.Leaver = h.evidence
 	}
+	// A nil *CommandRuns in the interface would not refuse RunCommand as unavailable, so it stays unset without a store.
+	if h.commandRuns != nil {
+		cfg.CommandRuns = h.commandRuns
+	}
 	return cfg
 }
 
@@ -2101,10 +2108,12 @@ func (h *sessionHost) startEvidence(
 	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
 	// runners run their state argvs in the capture runner's worktrees.
 	h.buildCaptures(st, stateDir, opts, environ, hosts, hostName, hostLoadOf(remotes), rootListers(remotes), logger)
+	h.buildCommandRuns(st, stateDir, opts, environ, hosts, logger)
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}
 	h.resumeCaptures(ctx, logger)
+	h.resumeCommandRuns(ctx, logger)
 	if err := h.gatherers.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume gatherers, serving anyway", "error", err)
 	}
@@ -2160,6 +2169,37 @@ func (h *sessionHost) buildCaptures(
 		Roots:        roots,
 	})
 	h.captureWorktrees.Store(h.captures)
+}
+
+// buildCommandRuns builds the command runs over st, the pools and hosts, with their gates' holders under stateDir/gates,
+// under the holder scope opts names and in environ, and with the live runs and machine loss the captures are given. Its
+// runs are served by the Commands service (see serveConfig). It runs after startBroker, so the pools are up.
+func (h *sessionHost) buildCommandRuns(
+	st *store.Store,
+	stateDir string,
+	opts options,
+	environ []string,
+	hosts hostexec.Hosts,
+	logger *slog.Logger,
+) {
+	h.commandRuns = enginehost.NewCommandRuns(enginehost.CommandRunsConfig{
+		Store:        st,
+		Pools:        h.pools,
+		Hosts:        hosts,
+		Live:         h.live,
+		Lost:         h.lost,
+		GateStateDir: filepath.Join(stateDir, "gates"),
+		GateScope:    opts.holderScope,
+		Environ:      environ,
+		Logger:       logger,
+	})
+}
+
+// resumeCommandRuns takes up the command runs a previous run left. A failure to take them up is logged and serving goes on.
+func (h *sessionHost) resumeCommandRuns(ctx context.Context, logger *slog.Logger) {
+	if err := h.commandRuns.Resume(ctx); err != nil {
+		logger.ErrorContext(ctx, "resume command runs, serving anyway", "error", err)
+	}
 }
 
 // startWarden builds the warden over the grants broker, the captures, the gatherers, steps and st, with hostLoad reading the
