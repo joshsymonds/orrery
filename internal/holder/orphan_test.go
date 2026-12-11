@@ -473,9 +473,9 @@ func TestOrphanStopOrphanFailsOnceItsContextIsDone(t *testing.T) {
 }
 
 // awaitLockHolderRun runs awaitLockHolder on a session lock the test holds, with find naming no holder on its first read
-// and then naming next, and failing any read after those, under a fake clock. It returns the clock, the channel the result arrives on, a channel that closes
-// once awaitLockHolder has returned, and the held lock. The first read names no holder, so awaitLockHolder must arm its
-// retry before it can return.
+// and then naming next on every read after it, under a fake clock. It returns the clock, the channel the result arrives
+// on, a channel that closes once awaitLockHolder has returned, and the held lock. The first read names no holder, so
+// awaitLockHolder must arm its retry before it can return.
 func awaitLockHolderRun(t *testing.T, next int) (*fakeClock, <-chan lockHolderResult, <-chan struct{}, *os.File) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), LockName)
@@ -485,15 +485,15 @@ func awaitLockHolderRun(t *testing.T, next int) (*fakeClock, <-chan lockHolderRe
 	}
 	t.Cleanup(func() { _ = lock.Close() })
 	reads := 0
-	find := func(string) (int, error) {
-		reads++
-		switch reads {
-		case 1:
-			return 0, nil
-		case 2:
-			return next, nil
+	find := func(got string) (int, error) {
+		if got != path {
+			return 0, fmt.Errorf("read the holder of %s, want the test's lock %s", got, path)
 		}
-		return 0, fmt.Errorf("read %d of the lock's holder, want at most 2", reads)
+		reads++
+		if reads == 1 {
+			return 0, nil
+		}
+		return next, nil
 	}
 	clock := newFakeClock()
 	result := make(chan lockHolderResult, 1)
@@ -541,7 +541,11 @@ func TestAwaitLockHolderReturnsNoHolderOnceTheLockIsFree(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatalf("free the lock: %v", err)
 	}
-	clock.Advance(clearLockRetry)
+	// Advance past each retry awaitLockHolder arms until it returns. A read that still sees the lock held arms another
+	// retry, so one advance is not always enough.
+	for clock.waitArmedOr(1, returned) {
+		clock.Advance(clearLockRetry)
+	}
 	if got := <-result; got.holder != 0 || got.err != nil {
 		t.Fatalf("awaitLockHolder of a freed lock = %d, %v, want 0, nil", got.holder, got.err)
 	}
