@@ -324,7 +324,7 @@ type inboxCounter struct {
 
 // CallHost queues work in host's inbox, and counts the round trip.
 func (k *inboxCounter) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
-	k.count(host)
+	k.count(ctx, host)
 	res, err := k.Keeper.CallHost(ctx, host, work)
 	if err != nil {
 		return nil, fmt.Errorf("fleettest: call host %s: %w", host, err)
@@ -334,7 +334,7 @@ func (k *inboxCounter) CallHost(ctx context.Context, host string, work *fleetv1.
 
 // Follow queues a follow Work in host's inbox, and counts the round trip.
 func (k *inboxCounter) Follow(ctx context.Context, host string, work *fleetv1.Work) (string, error) {
-	k.count(host)
+	k.count(ctx, host)
 	id, err := k.Keeper.Follow(ctx, host, work)
 	if err != nil {
 		return "", fmt.Errorf("fleettest: follow on host %s: %w", host, err)
@@ -344,7 +344,7 @@ func (k *inboxCounter) Follow(ctx context.Context, host string, work *fleetv1.Wo
 
 // Cursor stores a follow's cursor in host's inbox, and counts the round trip.
 func (k *inboxCounter) Cursor(ctx context.Context, host, follow string, consumed, replayFrom int64) error {
-	k.count(host)
+	k.count(ctx, host)
 	if err := k.Keeper.Cursor(ctx, host, follow, consumed, replayFrom); err != nil {
 		return fmt.Errorf("fleettest: cursor on host %s: %w", host, err)
 	}
@@ -358,7 +358,7 @@ func (k *inboxCounter) StoreFollowWork(ctx context.Context, host, follow string,
 	if !ok {
 		return fmt.Errorf("fleettest: the keeper of host %s stores no work without its Result", host)
 	}
-	k.count(host)
+	k.count(ctx, host)
 	if err := keeper.StoreFollowWork(ctx, host, follow, work); err != nil {
 		return fmt.Errorf("fleettest: store work on host %s: %w", host, err)
 	}
@@ -399,11 +399,49 @@ func (k *inboxCounter) swap(keeper fleethost.Keeper) {
 	k.Keeper = keeper
 }
 
-// count adds one round trip to host's count.
-func (k *inboxCounter) count(host string) {
+// count adds one round trip to host's count, and to the Caller that ctx is marked for, if any.
+func (k *inboxCounter) count(ctx context.Context, host string) {
 	k.mu.Lock()
-	defer k.mu.Unlock()
 	k.calls[host]++
+	k.mu.Unlock()
+	if c, ok := ctx.Value(callerKey{}).(*Caller); ok {
+		c.add(host)
+	}
+}
+
+// Caller counts the round trips that one caller makes to the fleet's hosts. A call made under a context that WithCaller
+// marks counts for the Caller as well as for the fleet, so the count holds that caller's calls and no other caller's.
+type Caller struct {
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+// callerKey is the context key of the Caller that a context is marked for.
+type callerKey struct{}
+
+// NewCaller returns a Caller that has made no round trips.
+func NewCaller() *Caller {
+	return &Caller{calls: make(map[string]int)}
+}
+
+// WithCaller returns ctx marked for c: each call made under the result that queues work in a host's inbox counts one
+// round trip for c.
+func WithCaller(ctx context.Context, c *Caller) context.Context {
+	return context.WithValue(ctx, callerKey{}, c)
+}
+
+// Count returns how many round trips c has made to the host named name.
+func (c *Caller) Count(name string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls[name]
+}
+
+// add adds one round trip to host's count.
+func (c *Caller) add(host string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls[host]++
 }
 
 // fleetService is the Fleet service of the test controller. Take and Report answer from the controller's current Keeper, as the
