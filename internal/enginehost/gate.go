@@ -72,6 +72,9 @@ type gateRun struct {
 	// ticks on, time.After when nil (see LiveRuns.register). Production's nil Live registers nothing.
 	Live  *LiveRuns
 	After func(d time.Duration) <-chan time.Time
+	// Lost, when set, judges a gate that ends with store.EnvironmentExit on a machine it was sent to: a gone machine's gate is
+	// queued again as a first run, and is not judged (see gateCourse.requeueLost). A nil Lost judges every end as it is.
+	Lost *MachineLoss
 	// launched is a test seam: when set, it runs once Launch has attached the gate's holder, just before the gate is
 	// watched, so a test acts on the watched gate. Production leaves it nil.
 	launched func()
@@ -437,6 +440,15 @@ func runGrantedGateAttempts(ctx context.Context, pools PoolCommands, course *gat
 	}
 	for {
 		result, stop, err := gateAttempt(ctx, pools, course.req, course.run)
+		if err == nil && stop == nil {
+			requeued, requeueErr := course.requeueLost(ctx, result)
+			if requeueErr != nil {
+				return gateResult{}, requeueErr
+			}
+			if requeued {
+				continue
+			}
+		}
 		if err != nil || stop == nil {
 			return result, err
 		}
@@ -472,10 +484,32 @@ func (c *gateCourse) removeMoved(ctx context.Context) {
 	}
 }
 
-// rule carries out the ruling a stopped attempt was stopped with. A ruling that ends the gate makes the gate's result, and
-// ended is true. A ruling that names a host moves the gate there, and a gate that cannot move ends as not run. Any other
-// stop, an owner hold's included, reruns the gate on the grant the stop reclaims, so ended is false.
+// requeueLost queues again the run whose end result is an environment exit on a machine that is gone (see MachineLoss). The
+// result is not judged: its holder's directory is cleared, and the course's next attempt is a first run, which the broker
+// places afresh. It reports whether the run was queued again, which happens only for such an end.
+func (c *gateCourse) requeueLost(ctx context.Context, result gateResult) (bool, error) {
+	if c.run.Lost == nil || !store.EnvironmentExited(result.Exit, result.TimedOut) {
+		return false, nil
+	}
+	if !c.run.Lost.endedGone(ctx, result.placed) {
+		return false, nil
+	}
+	if err := gateClear(ctx, c.run.Host, result.Holder); err != nil {
+		return true, err
+	}
+	c.req.GrantID = ""
+	return true, nil
+}
+
+// rule carries out the ruling a stopped attempt was stopped with. A stop that a gone machine made queues the run again as a
+// first run, with no ruling's end and no failure. A ruling that ends the gate makes the gate's result, and ended is true. A
+// ruling that names a host moves the gate there, and a gate that cannot move ends as not run. Any other stop, an owner hold's
+// included, reruns the gate on the grant the stop reclaims, so ended is false.
 func (c *gateCourse) rule(ctx context.Context, stop gateStop) (gateResult, bool, error) {
+	if c.run.Lost != nil && c.run.Lost.takeQueued(stop.grant.ID) {
+		c.req.GrantID = ""
+		return gateResult{}, false, nil
+	}
 	ruling := stop.ruling
 	switch {
 	case ruling != nil && ruling.End:
@@ -897,6 +931,15 @@ func readoptGrantedGate(
 ) (gateResult, error) {
 	course := &gateCourse{req: req, run: run}
 	result, err := readoptGrantedGateEnd(ctx, pools, course, grantID)
+	if err == nil {
+		requeued, requeueErr := course.requeueLost(ctx, result)
+		switch {
+		case requeueErr != nil:
+			err = requeueErr
+		case requeued:
+			result, err = runGrantedGateAttempts(ctx, pools, course)
+		}
+	}
 	return course.end(ctx, result, err)
 }
 

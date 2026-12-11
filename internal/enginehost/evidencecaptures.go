@@ -131,6 +131,9 @@ type CapturesConfig struct {
 	// none.
 	Live  *LiveRuns
 	Roots map[string]hostrepo.RootLister
+	// Lost judges each capture's gate that ends on a machine it was sent to and that is gone (see gateRun.Lost). A nil Lost
+	// judges none.
+	Lost *MachineLoss
 }
 
 // Captures runs the commands that CaptureEvidence asks for, records each as a capture, and tells the step that asked for it
@@ -198,6 +201,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			ledger:       cfg.Store,
 			load:         cfg.HostLoad,
 			live:         cfg.Live,
+			lost:         cfg.Lost,
 			logger:       logger,
 			now:          now,
 			hosts:        hosts,

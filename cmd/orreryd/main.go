@@ -1185,6 +1185,9 @@ type sessionHost struct {
 	// live is the LiveRuns the steps', node checks' and captures' gates register in while they run, and the warden reads
 	// (see startBroker). Each run's machine is reported to the broker.
 	live *enginehost.LiveRuns
+	// lost judges the gates that end with an environment exit on a machine they were sent to, and queues the runs of a gone
+	// machine again (see startBroker). The steps', node checks' and captures' gates are judged by it.
+	lost *enginehost.MachineLoss
 
 	// fleetHosts holds the fleethost.Host of each hosts.toml host by name, whose host state the grants broker samples (see
 	// startBroker).
@@ -1858,6 +1861,10 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 	}
 	h.live = enginehost.NewLiveRuns(h.broker.ReportMachine)
 	h.wireListing(ctx, h.controllerHosts, st, logger)
+	h.lost = &enginehost.MachineLoss{
+		Lister: enginehost.LauncherLister{Hosts: h.controllerHosts}, Heard: h.fleetHostHeard, Store: st,
+		Broker: h.broker, Logger: logger,
+	}
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {
 		logger.ErrorContext(ctx, "restore grants, serving without pools", "error", err)
@@ -1885,6 +1892,18 @@ func (h *sessionHost) wireListing(ctx context.Context, routing hostexec.Hosts, s
 			logger.ErrorContext(ctx, "list machines of class", "class", name, "error", err)
 		}
 	})
+}
+
+// fleetHostHeard reports whether the node of the hosts.toml host named host is heard now: its fleet host reads reachable. A
+// host with no fleet host is not heard. It is the Heard of the machine loss judge (see enginehost.MachineLoss), which judges
+// a fixed class's host by it.
+func (h *sessionHost) fleetHostHeard(host string) bool {
+	remote, ok := h.fleetHosts[host]
+	if !ok {
+		return false
+	}
+	reachable, _ := remote.Reach()
+	return reachable
 }
 
 // classNamed returns the class named name among classes, and false when none is.
@@ -2131,6 +2150,7 @@ func (h *sessionHost) buildCaptures(
 		Logger:       logger,
 		HostLoad:     hostLoad,
 		Live:         h.live,
+		Lost:         h.lost,
 		Roots:        roots,
 	})
 	h.captureWorktrees.Store(h.captures)
@@ -2247,7 +2267,7 @@ func (h *sessionHost) newSteps(
 		GateTriage: triage,
 		Metrics:    opts.metrics,
 		Host:       hostName, Hosts: hosts, Placement: placement,
-		HostLoad: hostLoadOf(remotes), Live: h.live,
+		HostLoad: hostLoadOf(remotes), Live: h.live, Lost: h.lost,
 		Roots: rootListers(remotes),
 	})
 	triage.SetSteps(steps)
@@ -2286,6 +2306,7 @@ func (h *sessionHost) newNodeChecks(
 		Logger:       logger,
 		HostLoad:     hostLoad,
 		Live:         h.live,
+		Lost:         h.lost,
 		Roots:        roots,
 	})
 }

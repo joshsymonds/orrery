@@ -195,6 +195,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		hostName:   row.Host,
 		hostLoad:   s.hostLoad,
 		live:       s.live,
+		lost:       s.lost,
 		hosts:      s.hosts,
 		roots:      s.roots,
 		holderWait: s.holderWaitOf(),
