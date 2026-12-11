@@ -1049,7 +1049,7 @@
   },
   {
     "name": "design_order",
-    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after, with reason, why it starts after it, when given. Ordering an edge that is already stored replaces its reason when reason is given. The edge takes effect when the contract's epic is created, and no tool removes an edge. Returns the design with the edge and its reason.",
+    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after, with reason, why it starts after it, when given. Ordering an edge that is already stored replaces its reason when reason is given. With remove true, the stored edge that contract starts after after is removed instead and reason is ignored; removing an edge that is not stored is an error naming both contracts. An edge is read when the contract's epic is created, and again at each check while that epic is held: a held epic waits on an edge added while it holds, and once an edge is removed it starts when the contracts it still starts after have shipped, at once when none is left. No edge holds an epic that has started. Returns the design as it now stands.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1066,8 +1066,12 @@
           "type": "string"
         },
         "reason": {
-          "description": "why the contract starts after the other, optional; given on an edge already stored, it replaces that edge's reason",
+          "description": "why the contract starts after the other, optional; given on an edge already stored, it replaces that edge's reason; ignored with remove",
           "type": "string"
+        },
+        "remove": {
+          "description": "true to remove the stored edge that the contract starts after the other, in place of recording it; an edge that is not stored is an error",
+          "type": "boolean"
         }
       },
       "required": [

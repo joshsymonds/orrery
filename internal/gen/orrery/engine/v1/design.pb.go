@@ -324,18 +324,21 @@ func (x *ListDesignsResponse) GetDesigns() []*StoredDesign {
 	return nil
 }
 
-// OrderDesignRequest sets the contracts one contract of a design starts after.
+// OrderDesignRequest adds or removes starts-after edges from one contract of a design.
 type OrderDesignRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The design the contract belongs to.
 	Design string `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
-	// The contract whose starts-after edges are set.
+	// The contract whose starts-after edges are added or removed.
 	Contract string `protobuf:"bytes,2,opt,name=contract,proto3" json:"contract,omitempty"`
-	// The contracts the contract starts after, all of the same design. They replace its earlier ones, and empty names
-	// none.
+	// The contracts of the same design the edges join contract to. Each is added as an edge beside the contract's earlier
+	// ones, or removed when remove is set. Empty adds or removes none.
 	After []string `protobuf:"bytes,3,rep,name=after,proto3" json:"after,omitempty"`
-	// Why the contract starts after the contracts in after. Empty gives none.
-	Reason        string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// Why the contract starts after the contracts in after. Empty gives none. It is ignored when remove is set.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// Remove deletes the stored edge from contract to each contract in after, in place of adding it. An edge that is not
+	// stored is refused as not found, with a message that names both contracts.
+	Remove        bool `protobuf:"varint,5,opt,name=remove,proto3" json:"remove,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -396,6 +399,13 @@ func (x *OrderDesignRequest) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *OrderDesignRequest) GetRemove() bool {
+	if x != nil {
+		return x.Remove
+	}
+	return false
 }
 
 // OrderDesignResponse carries the design OrderDesign returns.
@@ -857,12 +867,13 @@ const file_orrery_engine_v1_design_proto_rawDesc = "" +
 	"\x06design\x18\x01 \x01(\v2\x1e.orrery.engine.v1.StoredDesignR\x06design\"\x14\n" +
 	"\x12ListDesignsRequest\"O\n" +
 	"\x13ListDesignsResponse\x128\n" +
-	"\adesigns\x18\x01 \x03(\v2\x1e.orrery.engine.v1.StoredDesignR\adesigns\"v\n" +
+	"\adesigns\x18\x01 \x03(\v2\x1e.orrery.engine.v1.StoredDesignR\adesigns\"\x8e\x01\n" +
 	"\x12OrderDesignRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x14\n" +
 	"\x05after\x18\x03 \x03(\tR\x05after\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\"M\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x16\n" +
+	"\x06remove\x18\x05 \x01(\bR\x06remove\"M\n" +
 	"\x13OrderDesignResponse\x126\n" +
 	"\x06design\x18\x01 \x01(\v2\x1e.orrery.engine.v1.StoredDesignR\x06design\"^\n" +
 	"\x14SetDesignIdeaRequest\x12\x16\n" +

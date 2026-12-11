@@ -160,7 +160,7 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"not for convenience, not to avoid a merge conflict, not to see the earlier contract's real data first, " +
 				"and not because two contracts change the same files, which integration merges",
 			"Contracts with no edge between them build at once",
-			"No tool removes an edge once it is recorded, so a chosen wait stays on the design's critical path",
+			"A recorded edge stands until design_order with remove deletes it, so a chosen wait stays on the design's critical path until then",
 			"An edge whose reason is not a behavior the later contract needs is a finding there",
 		}},
 		{name: "the repository's stated principles", phrases: []string{

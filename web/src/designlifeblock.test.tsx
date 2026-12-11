@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import type { Conversation } from "./conversation";
 import type { DesignRecord } from "./designrecords";
 import { at } from "./fixtures/clock";
-import { closureStep, designId, designOf, discoveryStep, lifeLines, proposedAll, recordOf } from "./fixtures/design";
+import { closureStep, designId, designOf, discoveryStep, lifeLines, proposedAll, recordOf, unorderedLine } from "./fixtures/design";
 import type { DesignLogLine, DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import { type ConversationItem, ConversationItemSchema } from "./gen/orrery/v1/orrery_pb";
 import { type DesignCalls, Reader, withDesignCalls } from "./reader";
@@ -128,6 +128,13 @@ test("DesignBlockWeb: an ordered line that orders the same contract again, after
     const record = recordOf(designOf(proposedAll), { log: Object.values(lifeLines) });
     draw(container, withDesignCalls(callsOf(record), readerOf([itemOf(lifeLines.reordered)])));
     assert.deepEqual(linesOf(container), [["engine", "design", "Design", "Ordered change-feed."]], "only the first ordered line of the log splits");
+  }));
+
+test("DesignBlockWeb: an unordered line reads that its contract no longer starts after the contract whose edge was removed", () =>
+  withDom((container) => {
+    const record = recordOf(designOf(proposedAll), { log: [...Object.values(lifeLines), unorderedLine] });
+    draw(container, withDesignCalls(callsOf(record), readerOf([itemOf(unorderedLine)])));
+    assert.deepEqual(linesOf(container), [["engine", "design", "Design", "office-alerts no longer starts after change-feed."]]);
   }));
 
 test("DesignBlockWeb: a discovery pass that returned needs your decision draws its verdict in round 8's words, in the attention tone", () =>

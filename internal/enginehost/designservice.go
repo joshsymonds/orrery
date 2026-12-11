@@ -27,12 +27,13 @@ type DesignStore interface {
 	Design(ctx context.Context, id string) (store.DesignRecord, error)
 	Designs(ctx context.Context) ([]store.DesignRecord, error)
 	AddDesignEdge(ctx context.Context, designID, contract, after, reason string, at time.Time) error
+	RemoveDesignEdge(ctx context.Context, designID, contract, after string, maker store.Maker, at time.Time) error
 	SetDesignIdea(ctx context.Context, id string, idea store.DesignIdea) error
 	AppendDesignLog(ctx context.Context, line store.DesignLogLine) error
 }
 
 // Designs is what orreryd's Designs service answers with. Now is the clock every stored time is read from: a design's
-// creation and each starts-after edge it orders.
+// creation and each starts-after edge it orders or removes.
 type Designs struct {
 	Store DesignStore
 	Now   func() time.Time
@@ -143,8 +144,10 @@ func (s *designService) ListDesigns(
 }
 
 // OrderDesign adds a starts-after edge from the contract to each contract in after, all of the design, each with the
-// reason given. An edge already stored has its reason replaced when a reason is given. The design, the contract and
-// each after id must not be blank. The reply is the design read back.
+// reason given, and logs the design's 'ordered' line. An edge already stored has its reason replaced when a reason is
+// given. With remove set it removes the stored edge from the contract to each contract in after instead, ignoring the
+// reason, and logs an 'unordered' line (order). The design, the contract and each after id must not be blank. An
+// order with no after changes nothing and logs nothing. The reply is the design read back.
 func (s *designService) OrderDesign(
 	ctx context.Context,
 	req *connect.Request[v1.OrderDesignRequest],
@@ -153,7 +156,6 @@ func (s *designService) OrderDesign(
 		return nil, err
 	}
 	design, contract, afters := req.Msg.GetDesign(), req.Msg.GetContract(), req.Msg.GetAfter()
-	reason := req.Msg.GetReason()
 	if isBlank(design) {
 		return nil, refuseBlank("design")
 	}
@@ -165,22 +167,10 @@ func (s *designService) OrderDesign(
 			return nil, refuseBlank(fmt.Sprintf("after[%d]", i))
 		}
 	}
-	for _, after := range afters {
-		if err := s.designs.Store.AddDesignEdge(ctx, design, contract, after, reason, s.designs.Now()); err != nil {
-			return nil, orderRefusal(err)
-		}
-	}
-	// An order with no after stores no edge, so it logs nothing.
+	// An order with no after changes no edge, so it logs nothing.
 	if len(afters) > 0 {
-		session, err := s.callerSession(ctx, req.Header())
-		if err != nil {
+		if err := s.order(ctx, req.Header(), req.Msg); err != nil {
 			return nil, err
-		}
-		if err = s.designs.Store.AppendDesignLog(ctx, store.DesignLogLine{
-			Design: design, At: s.designs.Now().Unix(), Maker: store.LogMakerConversation, Session: session,
-			What: "ordered", IDs: append([]string{contract}, afters...),
-		}); err != nil {
-			return nil, epicStoreError(err)
 		}
 	}
 	stored, err := s.read(ctx, design)
@@ -298,13 +288,50 @@ func (s *designService) read(ctx context.Context, id string) (*v1.StoredDesign, 
 	return storedDesignOf(record), nil
 }
 
-// orderRefusal returns the refusal a starts-after edge the store refuses gets. An unknown design is not found. A
-// contract outside its design, an edge across designs and a cycle are a failed precondition whose message is the
-// store's, which names why. Any other error is internal.
+// order adds or removes the starts-after edges of req, whose after is not empty, made by the caller's session as a
+// conversation, then logs the design's line for it: 'ordered' for edges added, each with req's reason
+// (store.Store.AddDesignEdge), and 'unordered' for edges removed (store.Store.RemoveDesignEdge), its ids the contract and
+// then each contract in after. An edge the store refuses is refused as orderRefusal gives, and logs nothing.
+func (s *designService) order(ctx context.Context, header http.Header, req *v1.OrderDesignRequest) error {
+	session, err := s.callerSession(ctx, header)
+	if err != nil {
+		return err
+	}
+	design, contract, afters := req.GetDesign(), req.GetContract(), req.GetAfter()
+	what := "ordered"
+	if req.GetRemove() {
+		what = "unordered"
+	}
+	maker := store.Maker{By: store.MakerConversation, Session: session}
+	for _, after := range afters {
+		if req.GetRemove() {
+			err = s.designs.Store.RemoveDesignEdge(ctx, design, contract, after, maker, s.designs.Now())
+		} else {
+			err = s.designs.Store.AddDesignEdge(ctx, design, contract, after, req.GetReason(), s.designs.Now())
+		}
+		if err != nil {
+			return orderRefusal(err)
+		}
+	}
+	if err = s.designs.Store.AppendDesignLog(ctx, store.DesignLogLine{
+		Design: design, At: s.designs.Now().Unix(), Maker: store.LogMakerConversation, Session: session,
+		What: what, IDs: append([]string{contract}, afters...),
+	}); err != nil {
+		return epicStoreError(err)
+	}
+	return nil
+}
+
+// orderRefusal returns the refusal a starts-after edge the store refuses gets. An unknown design is not found. An edge
+// to remove that is not stored is not found too, with the store's message, which names both contracts. A contract
+// outside its design, an edge across designs and a cycle are a failed precondition whose message is the store's, which
+// names why. Any other error is internal.
 func orderRefusal(err error) error {
 	switch {
 	case errors.Is(err, store.ErrNoDesign):
 		return refuseEpic(connect.CodeNotFound, designNotFoundMessage)
+	case errors.Is(err, store.ErrNoDesignEdge):
+		return refuseEpic(connect.CodeNotFound, err.Error())
 	case errors.Is(err, store.ErrDesignMember),
 		errors.Is(err, store.ErrDesignAcross),
 		errors.Is(err, store.ErrDesignCycle):

@@ -44,7 +44,7 @@ A design has four parts:
 
 The edge "contract C starts after contract A" is stored as the pair (C, A). A is a predecessor of C. An edge joins two contracts of one design. Both contracts may sit in different repositories.
 
-`design_order` takes `design`, `contract` (C), `after` (A) and an optional `reason`, why C starts after A. It refuses the edge in this order, and stores nothing when one holds:
+`design_order` takes `design`, `contract` (C), `after` (A), an optional `reason`, why C starts after A, and an optional `remove`. Without `remove` it adds the edge, and refuses it in this order, storing nothing when one holds:
 
 | Code | When | Message |
 |---|---|---|
@@ -56,9 +56,11 @@ The edge "contract C starts after contract A" is stored as the pair (C, A). A is
 - Adding an edge that is already stored with no reason changes nothing. The call succeeds and writes nothing.
 - Adding an edge that is already stored with a reason replaces the edge's reason with it. The call succeeds and changes nothing else.
 - Each edge is served with its reason by `design_get` and `design_list`, and the reason is "" for an edge ordered with none.
-- No call removes an edge.
-- An edge takes effect at epic creation only (section 4). It changes nothing about an epic already created.
-- `design_order` answers the design read back (section 6), with the edge in its contracts' `predecessors`.
+- With `remove` set, `design_order` deletes the stored edge (C, A) and ignores `reason` (`store.Store.RemoveDesignEdge`). Removing an edge that is not stored is `not_found`, with a message that names both contracts: `design <design>: contract <C> does not start after contract <A>: no such starts-after edge`. An unknown design is `not_found` too. A removed edge can be added again.
+- An order that adds edges logs the design's line `ordered`, and one that removes them logs `unordered`, each with the ids C and then each A (`enginehost.designService.order`).
+- When C's epic is held, the write that removes an edge appends to that epic the decision `held-unordered`, made by the caller's conversation, whose text names A and the design. The decision moves the epic, so the write wakes the held check (4.4).
+- An edge is read when its contract's epic is created (4.2), and again at each check while that epic is held (4.1): an edge added while the epic is held holds it on that predecessor too, and a removed edge holds it no more. No edge changes an epic that has started.
+- `design_order` answers the design read back (section 6), as it now stands: with an added edge in its contracts' `predecessors`, and without a removed one.
 
 ## 4. Held epics
 
@@ -98,7 +100,7 @@ Each check that finds a predecessor stopped short decides on the stopped-short p
 
 When the epic leaves `held` by any other write, its open held question is closed unanswered, as `overtaken`, with orreryd's decision `overtaken:Q<n>` and a tell to the steering conversation that it takes no answer: a start once its predecessors shipped overtakes it in the start's write, and a `CloseEpic` overtakes it as a close overtakes every open question. An answer to an overtaken question is refused.
 
-No call removes a starts-after edge (section 3), so a held epic whose predecessor never ships leaves `held` only through a `start` or `close` answer, or a `CloseEpic`. Both choices are carried out: `close` closes the epic in the answer's write (`store.answerHeldQuestion`), and `start` starts it at the next check (4.4).
+A held epic whose predecessor never ships leaves `held` through a `start` or `close` answer, a `CloseEpic`, or the removal of that predecessor's edge (section 3), after which it waits only on the predecessors left (4.4). A removed predecessor is no longer read, so a held question that named it as stopped short does not stay open on its account: the next check overtakes the question when no predecessor left has stopped short, asks a new one when the stopped-short predecessors left differ from those the question names, and the start overtakes it when the epic starts. Both choices are carried out: `close` closes the epic in the answer's write (`store.answerHeldQuestion`), and `start` starts it at the next check (4.4).
 
 ### 4.4 Start
 
@@ -107,8 +109,9 @@ A held epic starts, moving from `held` to `accepted`, in any of these cases:
 - Its last predecessor ships. The shipping write runs a check, and the check starts the epic.
 - Its newest held question is answered `start`.
 - A check at orreryd's start finds that every predecessor has shipped, which happens when a predecessor shipped while orreryd was down.
+- The edge of a predecessor that has not shipped is removed (section 3), and every predecessor left has shipped, or none is left. The removal's write moves the held epic, and the check it runs starts the epic (`interpret.startsHeld`).
 
-To start, orreryd reads origin's default branch, the branch origin's `HEAD` names, with `git ls-remote --symref origin HEAD` as the release reads it, and fetches it on the host the epic lives on, so the epic's base is the newest commit of that branch when the start runs (`enginehost.FetchOriginHeadOn`). The fetch also records the branch in the checkout's `refs/remotes/origin/HEAD`. The `held-start` decision names the base and why the epic started: its last predecessor shipped, or the `start` answer to its held question. The base, the phase `accepted` and `phase_at` are written in one write, and the created trigger then runs its planner turn as it does for any epic that has a base. A `start` answer and an automatic start use the same fetch. If the fetch fails, nothing is written. The epic stays held, and a `start` answer that could not start it is kept and tried again at the next check, which the held retry arms on the runner's timer. When a retry fails with the same error, normalized as the no-progress backstops normalize a failure, and with the epic's predecessors and held question unchanged since the last try, the steering conversation is told once for that failure: the error, that the engine keeps trying, and what fixes it. A different failure is told once it repeats, and a start forgets the failure. No count decides the tell (`interpret.Runner.heldStartFailed`, `interpret.heldFailureKey`).
+To start, orreryd reads origin's default branch, the branch origin's `HEAD` names, with `git ls-remote --symref origin HEAD` as the release reads it, and fetches it on the host the epic lives on, so the epic's base is the newest commit of that branch when the start runs (`enginehost.FetchOriginHeadOn`). The fetch also records the branch in the checkout's `refs/remotes/origin/HEAD`. The `held-start` decision names the base and why the epic started: every contract it starts after had shipped, it had no starts-after edge left once its every edge was removed, or the `start` answer to its held question (`interpret.heldStartWhy`). The base, the phase `accepted` and `phase_at` are written in one write, and the created trigger then runs its planner turn as it does for any epic that has a base. A `start` answer and an automatic start use the same fetch. If the fetch fails, nothing is written. The epic stays held, and a `start` answer that could not start it is kept and tried again at the next check, which the held retry arms on the runner's timer. When a retry fails with the same error, normalized as the no-progress backstops normalize a failure, and with the epic's predecessors and held question unchanged since the last try, the steering conversation is told once for that failure: the error, that the engine keeps trying, and what fixes it. A different failure is told once it repeats, and a start forgets the failure. No count decides the tell (`interpret.Runner.heldStartFailed`, `interpret.heldFailureKey`).
 
 ### 4.5 Survival
 
@@ -116,7 +119,7 @@ The hold, its held question and each start are stored. An orreryd restart leaves
 
 ### 4.6 Epics with no predecessor
 
-An epic with no predecessor starts exactly as before. The held phase, the check at each predecessor's change, and the start rule apply only to an epic whose contract has predecessors.
+An epic with no predecessor starts exactly as before. The held phase, the check at each predecessor's change, and the start rule apply only to an epic whose contract has predecessors when the epic is created. A held epic whose every edge is removed has no predecessor left, and starts at the next check (4.4).
 
 ## 5. The state phrase
 
@@ -158,7 +161,7 @@ Every call that answers a design answers this shape: `id`, `title`, `conversatio
 | `design_create` | `id`, `title` | the design read back | `Designs.CreateDesign` |
 | `design_get` | `id` | the design read back. The id of a contract answers that contract's design of one. An unknown id is `not_found`: `design: no design <id>`. | `Designs.GetDesign` |
 | `design_list` | none | every design, explicit and of one, ordered by `id` | `Designs.ListDesigns` |
-| `design_order` | `design`, `contract`, `after`, `reason` (optional) | the design read back, after the edge and its reason are stored (section 3) | `Designs.OrderDesign` |
+| `design_order` | `design`, `contract`, `after`, `reason` (optional), `remove` (optional) | the design read back, after the edge and its reason are stored, or, with `remove`, after the edge is deleted (section 3) | `Designs.OrderDesign` |
 | `contract_propose` | its arguments, with `design` | a short acknowledgement of the contract `ProposeContract` stores (section 2): its id, state, version and open decisions, and its length warning when it has one; `contract_get` reads the stored contract | `Contracts.ProposeContract` |
 
 ### 6.3 Engine Designs service
@@ -193,7 +196,7 @@ This design's own epics are started by hand by the Director, so they are not hel
 - `design_contracts`: `contract` (the primary key, the contract's id) and `design`, with `position`, unique within `design`. A contract with no row here is a design of one.
 - `design_edges`: `contract` and `after`, the primary key. Each row joins two contracts of one design. The write that adds it checks membership and the cycle rule of section 3 in the same transaction.
 - A held epic is an `epics` row with phase `held` and no base. Its held question is an epic question with label `held`.
-- Each write that adds a design, a member or an edge is one transaction.
+- Each write that adds a design, a member or an edge, or removes an edge, is one transaction.
 
 ## 9. Magnum
 
