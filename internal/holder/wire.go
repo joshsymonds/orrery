@@ -123,7 +123,8 @@ type Frame struct {
 }
 
 // GateCost is what a gate cost its holder's scope while it ran: the CPU time the scope used, the most memory it
-// reached, and what its processes used of the GPUs.
+// reached, what its processes used of the GPUs, the longest stall of its run and the time its CPU pressure counted as
+// full.
 type GateCost struct {
 	// CPUUsec is the scope's CPU time in microseconds, from the usage_usec of its cpu.stat.
 	CPUUsec int64
@@ -132,6 +133,10 @@ type GateCost struct {
 	// GPU is what the scope's processes used of the GPUs while the gate ran, as the holder sampled it. It is nil when no
 	// GPU was sampled: no nvidia-smi ran, or no sample of one succeeded.
 	GPU *GPUUse
+	// LongestStallUsec is the longest stall of the gate's run in microseconds. It is nil when the holder sampled no stall.
+	LongestStallUsec *int64
+	// HeldUsec is the time the scope's cpu.pressure counts as full, in microseconds. It is nil when it was not read.
+	HeldUsec *int64
 }
 
 // GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
