@@ -54,15 +54,17 @@ func ClassesPath(getenv func(string) string) (string, error) {
 	return filepath.Join(filepath.Dir(path), "classes.toml"), nil
 }
 
-// classKeys are the keys a class table may have. launchKeys are those that only a launched class takes; a fixed class
-// that has one of them is refused.
-var (
-	classKeys  = []string{"name", "address", "reach", "hosts", "launcher", "launch", "retire", "list", "limit", "most"}
-	launchKeys = []string{"launch", "retire", "list", "limit", "most"}
-)
-
 // maxLimit is the largest limit in seconds that a Duration holds.
 const maxLimit = math.MaxInt64 / int64(time.Second)
+
+// classKey reports whether key is one a class table may have.
+func classKey(key string) bool {
+	switch key {
+	case "name", "address", "reach", "hosts", "launcher", "launch", "retire", "list", "limit", "most":
+		return true
+	}
+	return false
+}
 
 // classesFile is the classes file as the decoder reads it. Each table of the classes array keeps its keys raw, so that
 // each key is read alone and a refusal names the key it is for.
@@ -104,8 +106,9 @@ func LoadClasses(getenv func(string) string, known File) ([]Class, error) {
 	}
 	classes := make([]Class, 0, len(file.Classes))
 	seen := make(map[string]bool, len(file.Classes))
+	var class Class
 	for i, keys := range file.Classes {
-		class, err := decodeClass(path, meta, keys, i, known)
+		class, err = decodeClass(path, meta, keys, i, known)
 		if err != nil {
 			return nil, err
 		}
@@ -118,8 +121,8 @@ func LoadClasses(getenv func(string) string, known File) ([]Class, error) {
 	return classes, nil
 }
 
-// classTable is one table of the classes array as it is read: the file's path, the class's label for a refusal, and
-// the table's raw keys.
+// classTable is one table of the classes array as it is read: the file's path, the class's label for a refusal, the
+// decoder that reads the table's values, and the table's raw keys.
 type classTable struct {
 	path  string
 	class string
@@ -127,144 +130,164 @@ type classTable struct {
 	keys  map[string]toml.Primitive
 }
 
+// refuse is the error that refuses key of the table's class.
+func (table classTable) refuse(key, format string, args ...any) error {
+	return classRefusal(table.path, table.class, key, format, args...)
+}
+
 // classRefusal is the error that refuses key of class, in the classes file at path.
 func classRefusal(path, class, key, format string, args ...any) error {
 	return fmt.Errorf("classes file %s: class %s: key %s: %s", path, class, key, fmt.Sprintf(format, args...))
 }
 
-// read decodes the value of key in t as a T. A key that is missing, or whose value is not a T, is refused.
-func read[T any](t classTable, key string) (T, error) {
+// read decodes the value of key in table as a T. A key that is missing, or whose value is not a T, is refused.
+func read[T any](table classTable, key string) (T, error) {
 	var value T
-	raw, ok := t.keys[key]
+	raw, ok := table.keys[key]
 	if !ok {
-		return value, classRefusal(t.path, t.class, key, "missing")
+		return value, table.refuse(key, "missing")
 	}
-	if err := t.meta.PrimitiveDecode(raw, &value); err != nil {
-		return value, classRefusal(t.path, t.class, key, "%v", err)
+	if err := table.meta.PrimitiveDecode(raw, &value); err != nil {
+		return value, table.refuse(key, "%v", err)
 	}
 	return value, nil
 }
 
-// argv reads key of t as the argv of a launched class: a list with at least one word.
-func argv(t classTable, key string) ([]string, error) {
-	words, err := read[[]string](t, key)
+// argv reads key of table as the argv of a launched class: a list with at least one word.
+func argv(table classTable, key string) ([]string, error) {
+	words, err := read[[]string](table, key)
 	if err != nil {
 		return nil, err
 	}
 	if len(words) == 0 {
-		return nil, classRefusal(t.path, t.class, key, "is an empty argv")
+		return nil, table.refuse(key, "is an empty argv")
 	}
 	return words, nil
 }
 
 // decodeClass reads the table of the class at index, and checks it against known. Its name is read first, so that
 // every later refusal names the class; until it is valid, the class is named by its position in the file.
-func decodeClass(path string, meta toml.MetaData, keys map[string]toml.Primitive, index int, known File) (Class, error) {
-	t := classTable{path: path, class: strconv.Itoa(index + 1), meta: meta, keys: keys}
-	name, err := read[string](t, "name")
+func decodeClass(
+	path string, meta toml.MetaData, keys map[string]toml.Primitive, index int, known File,
+) (Class, error) {
+	table := classTable{path: path, class: strconv.Itoa(index + 1), meta: meta, keys: keys}
+	name, err := read[string](table, "name")
 	if err != nil {
 		return Class{}, err
 	}
 	if !validName(name) {
-		return Class{}, classRefusal(path, t.class, "name", "%q is not lowercase letters, digits and hyphens", name)
+		return Class{}, table.refuse("name", "%q is not lowercase letters, digits and hyphens", name)
 	}
-	t.class = strconv.Quote(name)
+	table.class = strconv.Quote(name)
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		if !slices.Contains(classKeys, key) {
-			return Class{}, classRefusal(path, t.class, key, "unknown key")
+		if !classKey(key) {
+			return Class{}, table.refuse(key, "unknown key")
 		}
 	}
-	c := Class{Name: name}
-	if c.Address, err = read[string](t, "address"); err != nil {
+	class, err := sharedKeys(table, name, known)
+	if err != nil {
 		return Class{}, err
-	}
-	if !strings.Contains(c.Address, "{name}") {
-		return Class{}, classRefusal(path, t.class, "address", "%q does not contain {name}", c.Address)
-	}
-	if c.Reach, err = read[[]string](t, "reach"); err != nil {
-		return Class{}, err
-	}
-	if len(c.Reach) == 0 {
-		return Class{}, classRefusal(path, t.class, "reach", "names no host")
-	}
-	for _, reach := range c.Reach {
-		if !controllerOrHost(known, reach) {
-			return Class{}, classRefusal(path, t.class, "reach",
-				"unknown host %q: it is neither the controller nor a host of the hosts file", reach)
-		}
 	}
 	_, fixed := keys["hosts"]
 	_, launched := keys["launcher"]
 	switch {
 	case fixed && launched:
-		return Class{}, classRefusal(path, t.class, "hosts", "names both hosts and a launcher; a class has one or the other")
+		return Class{}, table.refuse("hosts",
+			"names both hosts and a launcher; a class has one or the other")
 	case !fixed && !launched:
-		return Class{}, classRefusal(path, t.class, "hosts", "names neither hosts nor a launcher; a class has one or the other")
+		return Class{}, table.refuse("hosts",
+			"names neither hosts nor a launcher; a class has one or the other")
 	case fixed:
-		return fixedClass(t, c, known)
+		return fixedClass(table, class, known)
 	default:
-		return launchedClass(t, c, known)
+		return launchedClass(table, class, known)
 	}
 }
 
-// fixedClass completes c, a class with hosts, from its table t.
-func fixedClass(t classTable, c Class, known File) (Class, error) {
-	for _, key := range launchKeys {
-		if _, ok := t.keys[key]; ok {
-			return Class{}, classRefusal(t.path, t.class, key, "a fixed class takes no %s", key)
+// sharedKeys reads the keys every class has, address and reach, into a class named name.
+func sharedKeys(table classTable, name string, known File) (Class, error) {
+	class := Class{Name: name}
+	var err error
+	if class.Address, err = read[string](table, "address"); err != nil {
+		return Class{}, err
+	}
+	if !strings.Contains(class.Address, "{name}") {
+		return Class{}, table.refuse("address", "%q does not contain {name}", class.Address)
+	}
+	if class.Reach, err = read[[]string](table, "reach"); err != nil {
+		return Class{}, err
+	}
+	if len(class.Reach) == 0 {
+		return Class{}, table.refuse("reach", "names no host")
+	}
+	for _, reach := range class.Reach {
+		if !controllerOrHost(known, reach) {
+			return Class{}, table.refuse("reach",
+				"unknown host %q: it is neither the controller nor a host of the hosts file", reach)
 		}
 	}
-	members, err := read[[]string](t, "hosts")
+	return class, nil
+}
+
+// fixedClass completes class, a class with hosts, from its table.
+func fixedClass(table classTable, class Class, known File) (Class, error) {
+	for _, key := range []string{"launch", "retire", "list", "limit", "most"} {
+		if _, ok := table.keys[key]; ok {
+			return Class{}, table.refuse(key, "a fixed class takes no %s", key)
+		}
+	}
+	members, err := read[[]string](table, "hosts")
 	if err != nil {
 		return Class{}, err
 	}
 	if len(members) == 0 {
-		return Class{}, classRefusal(t.path, t.class, "hosts", "names no host")
+		return Class{}, table.refuse("hosts", "names no host")
 	}
 	for _, host := range members {
 		if !hostNamed(known, host) {
-			return Class{}, classRefusal(t.path, t.class, "hosts", "unknown host %q: not a host of the hosts file", host)
+			return Class{}, table.refuse("hosts",
+				"unknown host %q: not a host of the hosts file", host)
 		}
 	}
-	c.Hosts = members
-	return c, nil
+	class.Hosts = members
+	return class, nil
 }
 
-// launchedClass completes c, a class with a launcher, from its table t.
-func launchedClass(t classTable, c Class, known File) (Class, error) {
-	launcher, err := read[string](t, "launcher")
+// launchedClass completes class, a class with a launcher, from its table.
+func launchedClass(table classTable, class Class, known File) (Class, error) {
+	launcher, err := read[string](table, "launcher")
 	if err != nil {
 		return Class{}, err
 	}
 	if !controllerOrHost(known, launcher) {
-		return Class{}, classRefusal(t.path, t.class, "launcher",
+		return Class{}, table.refuse("launcher",
 			"unknown launcher %q: it is neither the controller nor a host of the hosts file", launcher)
 	}
-	c.Launcher = launcher
-	if c.Launch, err = argv(t, "launch"); err != nil {
+	class.Launcher = launcher
+	if class.Launch, err = argv(table, "launch"); err != nil {
 		return Class{}, err
 	}
-	if c.Retire, err = argv(t, "retire"); err != nil {
+	if class.Retire, err = argv(table, "retire"); err != nil {
 		return Class{}, err
 	}
-	if c.List, err = argv(t, "list"); err != nil {
+	if class.List, err = argv(table, "list"); err != nil {
 		return Class{}, err
 	}
-	seconds, err := read[int64](t, "limit")
+	seconds, err := read[int64](table, "limit")
 	if err != nil {
 		return Class{}, err
 	}
 	if seconds < 1 || seconds > maxLimit {
-		return Class{}, classRefusal(t.path, t.class, "limit", "%d is not from 1 to %d seconds", seconds, maxLimit)
+		return Class{}, table.refuse("limit", "%d is not from 1 to %d seconds", seconds, maxLimit)
 	}
-	c.Limit = time.Duration(seconds) * time.Second
-	if c.Most, err = read[int](t, "most"); err != nil {
+	class.Limit = time.Duration(seconds) * time.Second
+	if class.Most, err = read[int](table, "most"); err != nil {
 		return Class{}, err
 	}
-	if c.Most < 1 {
-		return Class{}, classRefusal(t.path, t.class, "most", "%d is below 1", c.Most)
+	if class.Most < 1 {
+		return Class{}, table.refuse("most", "%d is below 1", class.Most)
 	}
-	return c, nil
+	return class, nil
 }
 
 // hostNamed reports whether name is the name of a host of the hosts file. The controller is not a host.
