@@ -151,12 +151,17 @@ result_file="$runtime/orrery-gate-wake.result"
 
 probe() {
     local -a command
-    if [ -n "${ORRERY_GATE_PROBE:-}" ]; then
-        read -ra command <<<"$ORRERY_GATE_PROBE"
-        "${command[@]}" "$1" </dev/null >/dev/null 2>&1
-    else
-        "${ssh_cmd[@]}" "$1" true </dev/null >/dev/null 2>&1
-    fi
+    # A QUIT to this script's group is for the run, not for the probe: the probe ignores it, so it cannot look as if the
+    # box were gone.
+    (
+        trap '' QUIT
+        if [ -n "${ORRERY_GATE_PROBE:-}" ]; then
+            read -ra command <<<"$ORRERY_GATE_PROBE"
+            "${command[@]}" "$1" </dev/null >/dev/null 2>&1
+        else
+            "${ssh_cmd[@]}" "$1" true </dev/null >/dev/null 2>&1
+        fi
+    )
 }
 
 # The destination the host file names, or nothing.
@@ -397,7 +402,8 @@ if [ -s "$sub.meta/runner" ] && ! flock -n -s "$sub.meta/runner.lock" true 2>/de
     read -r old pid _ <"$sub.meta/runner" || true
     if [ -n "${pid:-}" ] && tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | grep -qx orrery-gate-runner; then
         echo "gate-remote: stopping run $old on $(uname -n), left running by a run that is gone" >&2
-        kill -TERM -- "-$pid" 2>/dev/null || true
+        kill -QUIT -- "-$pid" 2>/dev/null || true
+        flock -w 5 -s "$sub.meta/runner.lock" true || kill -TERM -- "-$pid" 2>/dev/null || true
         flock -w 30 -s "$sub.meta/runner.lock" true || kill -KILL -- "-$pid" 2>/dev/null || true
         systemctl --user stop "orrery-gate-$old.scope" 2>/dev/null || true
     fi
@@ -527,6 +533,10 @@ gpu_watch() {
         [ -n "$gpu_stop" ] || sleep 1
     done
 }
+# A QUIT to the group of the run reaches this shell as well as the command. The shell survives it, so it still writes the
+# measures and the command status, and the command takes the QUIT for its own dump: a trap is reset to its default in
+# what the shell starts.
+trap : QUIT
 gpu_pid=""
 if command -v "$nvidia" >/dev/null 2>&1; then
     echo "0 0" >"$gpu_state"
@@ -562,7 +572,10 @@ if [ -n "$gpu_pid" ]; then
     measure peak_vram_bytes "$gpu_peak" "the GPU memory peak of the processes of the run"
 fi
 exit $status'
-systemd-run --user --scope --quiet --collect -p TimeoutStopSec=15 --unit="$unit" -- \
+# systemd-run starts under env --default-signal=QUIT: a command started with & in a shell without job control begins with
+# QUIT ignored, and a non-interactive shell cannot trap a signal it was started with ignored, so the command could never
+# trap the QUIT that asks it to dump. The default lets the command inherit QUIT at its default.
+env --default-signal=QUIT systemd-run --user --scope --quiet --collect -p TimeoutStopSec=15 --unit="$unit" -- \
     scripts/in-devenv -c "$wrap" orrery-gate-run "$usage" "$@" &
 wait "$!"
 EOF
@@ -678,13 +691,18 @@ exit "$status"
 EOF
 }
 
-# What the box runs to stop a run, as `bash -c <this> orrery-gate-stop <checkout> <run>`: it ends the runner's session
-# (box_run's trap stops the command's scope) and stops the scope too, in case box_run is already gone.
+# What the box runs to stop a run, as `bash -c <this> orrery-gate-stop <checkout> <run> <QUIT|TERM>`. QUIT goes to the run's
+# group, so the command can write what it dumps on QUIT, and stops nothing else. TERM ends the runner's session (box_run's
+# trap stops the command's scope) and stops the scope too, in case box_run is already gone.
 host_stop() {
     cat <<'EOF'
 cd "gate/$1.meta" 2>/dev/null || exit 0
 read -r current pid _ <runner 2>/dev/null || exit 0
 [ "$current" = "$2" ] && [ -n "$pid" ] || exit 0
+if [ "$3" = QUIT ]; then
+    kill -QUIT -- "-$pid" 2>/dev/null
+    exit 0
+fi
 kill -TERM -- "-$pid" 2>/dev/null
 systemctl --user stop --no-block "orrery-gate-$2.scope" 2>/dev/null
 exit 0
@@ -719,6 +737,9 @@ collect=""
 run_id=""
 collect_secs="${ORRERY_GATE_COLLECT_SECS:-120}"
 stop_secs="${ORRERY_GATE_STOP_SECS:-20}"
+# stop_grace is how long the command has to end on the QUIT of a stop the script decides itself, before its TERM: as long
+# as the holder's grace, which it also gives a child on QUIT.
+stop_grace=5
 stream_pids=()
 
 # The reconnects' clock: $ORRERY_GATE_CLOCK when it is set, so a test's fake clock decides when they give up, else date
@@ -790,27 +811,54 @@ stream_logs() {
         ssh_pid[$log]=$!
         stream_pids+=("$!")
     done
-    status=0
-    wait -n -p first "${ssh_pid[out]}" "${ssh_pid[err]}" || status=$?
+    # A QUIT's trap interrupts a wait, which then sets no first (it stays unset) and returns above 128 while both connections
+    # run, so the wait is repeated until one of them ends.
+    while :; do
+        status=0
+        wait -n -p first "${ssh_pid[out]}" "${ssh_pid[err]}" || status=$?
+        if [ -n "${first:-}" ] || [ "$status" -le 128 ]; then break; fi
+    done
     other="${ssh_pid[out]}"
-    [ "$first" != "$other" ] || other="${ssh_pid[err]}"
+    [ "${first:-}" != "$other" ] || other="${ssh_pid[err]}"
     if [ "$status" -ne 0 ]; then
         failed=1
         kill -TERM "$other" 2>/dev/null || true
     fi
-    status=0
-    wait "$other" || status=$?
-    [ "$status" -eq 0 ] || failed=1
+    wait_ended "$other"
+    [ "$waited" -eq 0 ] || failed=1
     exec {hold_out}>&- {hold_err}>&-
-    wait "${readers[@]}" || true
+    wait_ended "${readers[@]}"
     stream_pids=()
     streamed=$((1 - failed))
 }
 
-# Stops this run on the box, as far as the box answers within $stop_secs (timeout reads 0 as no bound).
+# wait_ended <pid>...: waits until each pid has ended, and leaves the status of the last one in waited. A trapped signal
+# interrupts a wait at once, with a status above 128 while the pid still runs, so the wait is then repeated.
+wait_ended() {
+    local pid
+    waited=0
+    for pid in "$@"; do
+        while :; do
+            waited=0
+            wait "$pid" 2>/dev/null || waited=$?
+            if [ "$waited" -le 128 ] || ! kill -0 "$pid" 2>/dev/null; then break; fi
+        done
+    done
+}
+
+# Stops this run on the box, as far as the box answers within $stop_secs (timeout reads 0 as no bound). $1 is the signal:
+# QUIT reaches the run's group there and the run goes on to its end, TERM stops the run.
 stop_remote() {
-    timeout --foreground "$stop_secs" "${ssh_cmd[@]}" "$dest" "$(remote_command "$(host_stop)" orrery-gate-stop "$sub" "$run_id")" \
+    timeout --foreground "$stop_secs" "${ssh_cmd[@]}" "$dest" "$(remote_command "$(host_stop)" orrery-gate-stop "$sub" "$run_id" "$1")" \
         </dev/null >/dev/null 2>&1 || true
+}
+
+# Stops this run on the box as the script decides itself (a limit or a failure of its own): QUIT first, so the command can
+# write what it dumps on QUIT, then TERM once stop_grace has passed.
+stop_own() {
+    stop_remote QUIT
+    clock_wait "$stop_grace" || true
+    stop_remote TERM
 }
 
 # Collecting is over: a signal no longer stops the run on the box.
@@ -898,9 +946,12 @@ run_remote() {
     started="$(date +%s)"
     # A signal while the run is collected ends its connections and stops the run on the box, as the connection's end
     # stopped it when the run lived and died with its connection.
-    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; run_info_end; exit 143' TERM
-    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; run_info_end; exit 130' INT
-    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; run_info_end; exit 129' HUP
+    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote TERM; run_info_end; exit 143' TERM
+    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote TERM; run_info_end; exit 130' INT
+    trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote TERM; run_info_end; exit 129' HUP
+    # A QUIT is the holder's first word on a stop: it is passed on to the run's group on the box, and collection goes on, so
+    # the command's dump comes back and the run's status with it. The TERM that follows stops the run.
+    trap 'stop_remote QUIT' QUIT
     local launched=0 deadline=0 delay=1 now begun shown connected out_state err_state record="" state
     while :; do
         begun="$(clock_now)"
@@ -954,7 +1005,7 @@ run_remote() {
         if [ "$now" -ge "$deadline" ]; then
             stop_collecting
             if probe "$dest"; then
-                stop_remote
+                stop_own
                 if [ "$launched" -eq 1 ]; then
                     echo "gate-remote: lost the connection to $dest after the command started and could not collect the run within ${collect_secs}s; environment result, not a test failure (exit $environment_exit)" >&2
                 else
@@ -970,7 +1021,8 @@ run_remote() {
             run_info_end
             exit "$environment_exit"
         fi
-        clock_wait "$((delay < deadline - now ? delay : deadline - now))"
+        # A QUIT ends this wait, which is then only a shorter one: the loop goes on collecting.
+        clock_wait "$((delay < deadline - now ? delay : deadline - now))" || true
         delay=$((delay * 2 > 16 ? 16 : delay * 2))
     done
     stop_collecting
@@ -978,7 +1030,7 @@ run_remote() {
     # The box recorded this run's exit; a run that ended without one was killed there.
     case "$record" in
         "")
-            stop_remote
+            stop_own
             echo "gate-remote: the run on $dest ended without recording its exit (it was killed there); environment result, not a test failure (exit $environment_exit)" >&2
             run_info_end
             exit "$environment_exit"

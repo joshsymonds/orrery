@@ -185,8 +185,21 @@ while [ "$#" -gt 0 ]; do
         *) shift ;;
     esac
 done
-echo "$unit $$" >>"$FAKE_ROOT/scopes"
-exec setsid "$@"
+# The command leads a group of its own, which the scope's stop ends. It is a job of this shell under job control, so it keeps
+# the default signal dispositions. A QUIT to the group this systemd-run is in is passed on to the command's group, as a
+# machine where the command shares the run's group passes it on, so the command gets the QUIT of a run's stop.
+set -m
+"$@" &
+command=$!
+echo "$unit $command" >>"$FAKE_ROOT/scopes"
+trap 'kill -QUIT -- "-$command" 2>/dev/null' QUIT
+waited=0
+while :; do
+    waited=0
+    wait "$command" || waited=$?
+    if [ "$waited" -le 128 ] || ! kill -0 "$command" 2>/dev/null; then break; fi
+done
+exit "$waited"
 EOF
 cat >"$root/boxbin/systemctl" <<'EOF'
 #!/usr/bin/env bash
@@ -753,10 +766,13 @@ expect_line "$root/run-info" '^cpu_usec=77$' "a box run still writes the measure
 expect_no_line "$root/run-info" '^peak_bytes=' "a box run leaves out the measure it cannot read"
 
 # gone <pid>: true once the process has ended; the scope's stop signals it, so wait for its exit with waitpid, which
-# watches the process itself, bounded only by the guard.
+# watches the process itself, bounded only by the guard. waitpid returns at the exit, before the parent reaps it, so a
+# zombie (exited, awaiting its reap) counts as ended: it is not running, and the reap comes a moment later.
 gone() {
     waitpid -e "$1" 2>/dev/null || true
-    ! kill -0 "$1" 2>/dev/null
+    local state
+    state="$(sed -n 's/^.*) \(.\).*/\1/p' "/proc/$1/stat" 2>/dev/null)" || true
+    [ -z "$state" ] || [ "$state" = Z ]
 }
 
 # The command runs in its own scope, which is stopped when the run ends: a child the command left behind ends with it,
@@ -1146,6 +1162,53 @@ ends "$spawned"
 expect "a stopped run ends with 143" test "${rc:-none}" = 143
 expect "stopping the script stops the run on the box" gone "$(cat "$root/long-pid")"
 expect "nothing of a stopped run is left on the box" box_idle
+
+# stop_signals_since <line>: the signals of the run's stops the fake ssh logged after its first <line> lines, in order.
+stop_signals_since() {
+    { tail -n +"$(($1 + 1))" "$root/ssh.log" | grep -oE 'orrery-gate-stop .* (QUIT|TERM)$' | awk '{ print $NF }'; } \
+        | paste -sd, - || true
+}
+
+# The holder's stop comes as QUIT to the script's group: the box's run gets the QUIT, the command writes its dump there,
+# and the script goes on collecting, so the dump comes back and the run's status with it.
+dumping=$(cat <<'EOF'
+sleep 1000 >/dev/null 2>&1 &
+s=$!
+trap 'echo dumped; kill $s; exit 3' QUIT
+echo "$$" >"$FAKE_ROOT/long-pid"
+while :; do wait $s; done
+EOF
+)
+rm -f "$root/long-pid" "$root/woke" "$root/ran-here"
+# The script starts with QUIT at its default, as the holder starts it: a job of this shell would begin with QUIT ignored,
+# and the script could not trap it.
+spawn "$root/out" "$root/err" "$work" env --default-signal=QUIT scripts/gate-remote.sh bash -c "$dumping"
+appears "$root/long-pid"
+kill -QUIT -- "-$spawned"
+rc=""
+ends "$spawned"
+expect_status 3 "a QUIT to the script ends the run with the command's status"
+expect_line "$root/out" '^dumped$' "a QUIT to the script brings the command's dump back"
+expect "nothing of a run stopped by QUIT is left on the box" box_idle
+
+# A TERM to the script stops the run with TERM alone: the box gets no QUIT for it.
+long_run
+before="$(wc -l <"$root/ssh.log")"
+kill -TERM "$spawned"
+rc=""
+ends "$spawned"
+expect "a TERM to the script sends the box TERM alone" test "$(stop_signals_since "$before")" = TERM
+
+# The script's own stop (here, a run whose runner is killed, so it records no exit) sends the box QUIT, then TERM.
+long_run
+runner="$(runner_pid)"
+expect "the runner of a run the script stops itself is found" test -n "$runner"
+before="$(wc -l <"$root/ssh.log")"
+[ -z "$runner" ] || kill -KILL "$runner"
+rc=""
+ends "$spawned"
+expect "the script's own stop sends QUIT, then TERM" test "$(stop_signals_since "$before")" = QUIT,TERM
+expect "nothing of a run the script stopped itself is left on the box" box_idle
 
 # The script is killed outright (SIGKILL, no cleanup) while the run goes on: the next run from the work tree stops the
 # one left running before it syncs, then runs.
