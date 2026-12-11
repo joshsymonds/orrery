@@ -306,26 +306,6 @@ reap-test-holders:
 check-changed BASE="": reap-test-tmux reap-test-holders
     scripts/check-changed.sh {{BASE}}
 
-# Run a gate command on the orrery-gate EC2 box. When the box is gone it waits for the one its wake brings up, and runs
-# here through /tmp/claude-1000/heavy only when no box can come up; see scripts/gate-remote.sh for the steps, the
-# environment and the exit codes (75 is an environment result, such as a spot interruption, never a test failure).
-# For example: just remote just check, just remote nix flake check.
-[positional-arguments]
-remote *args:
-    scripts/gate-remote.sh "$@"
-
-# `just check` on the orrery-gate box.
-remote-check:
-    scripts/gate-remote.sh just check
-
-# `just android-test` on the orrery-gate box.
-remote-android-test:
-    scripts/gate-remote.sh just android-test
-
-# `nix flake check` on the orrery-gate box.
-remote-flake-check:
-    scripts/gate-remote.sh nix flake check
-
 # Test scripts/gate-remote.sh against a fake box: a directory and a fake ssh, no AWS and no network.
 gate-remote-test:
     scripts/gate-remote-test.sh
@@ -380,13 +360,13 @@ test-budget-update: reap-test-tmux reap-test-holders
     # The baseline goes to stdout too, which is how remote-test-budget-update brings it back from the box.
     cat testdata/test-budget.json
 
-# A run that fails writes nothing. When no box can come up, test-budget-update runs here instead.
-# Run test-budget-update on the orrery-gate box, where the gate's check-changed runs, and write its baseline here.
+# A run that fails writes nothing. It runs wherever orreryd places it, through `orrery command run --limit 3600 -- just
+# test-budget-update`, and writes the baseline that run prints here.
 [script]
 remote-test-budget-update:
     out=$(mktemp)
     trap 'rm -f "$out" "$out.json"' EXIT
-    scripts/gate-remote.sh just test-budget-update >"$out"
+    orrery command run --limit 3600 -- just test-budget-update >"$out"
     # The baseline is the last block from a line "{" to a line "}" on the run's stdout.
     awk '/^\{$/ { block = ""; on = 1 } on { block = block $0 "\n" } /^\}$/ { on = 0; last = block } END { printf "%s", last }' "$out" >"$out.json"
     if ! jq -e 'type == "object" and length > 0' "$out.json" >/dev/null 2>&1; then
