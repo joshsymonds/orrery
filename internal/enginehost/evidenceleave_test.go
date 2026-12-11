@@ -66,7 +66,7 @@ func leaveSetup(t *testing.T, pools PoolCommands, briefs ...string) leaveRig {
 	stepGateWriteFile(t, filepath.Join(home, "orrery", "pools.toml"), stepGatePoolsText("gate"))
 	capSteps := captureTestSteps{}
 	captures := NewCaptures(CapturesConfig{
-		Store: st, Steps: capSteps, Briefs: ev, Deliver: (&captureTestDeliveries{}).deliver, Pools: pools,
+		Store: st, Steps: capSteps, Briefs: ev, Pools: pools,
 		Environ: gateEnv("XDG_CONFIG_HOME=" + home), StateDir: stateDir, GateStateDir: gateShortStateDir(t),
 		Now: briefOpenNow, NewTimer: leaveNoTimerArm,
 	})
@@ -94,13 +94,12 @@ func (r leaveRig) startCapture(t *testing.T, step string) store.Capture {
 	return capture
 }
 
-// awaitDelivered waits until the capture id has ended and been delivered to its step, which is after its briefs are
-// settled, and returns it as stored.
+// awaitDelivered waits until the capture id has ended and recorded its end in its pending work, which is after its briefs
+// are settled, and returns it as stored.
 func (r leaveRig) awaitDelivered(t *testing.T, id string) store.Capture {
 	t.Helper()
-	waittest.Until(t, nil, "capture "+id+" is delivered", func() bool {
-		stored, err := r.st.Capture(t.Context(), id)
-		return err == nil && stored.Delivered
+	waittest.Until(t, nil, "capture "+id+" has recorded its end", func() bool {
+		return captureEndRecorded(t.Context(), captureTestStore{Store: r.st}, id)
 	})
 	stored, err := r.st.Capture(t.Context(), id)
 	if err != nil {

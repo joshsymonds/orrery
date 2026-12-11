@@ -55,9 +55,8 @@ func TestGathererRiskResumeWithUnknownRunnerSettlesTheBriefs(t *testing.T) {
 
 	reason := "could not resume: runner box is no longer named by the project at " + head
 	stored := captureTestStored(t, st, id)
-	if stored.State != "ended" || stored.NotCaptured != reason || !stored.Delivered {
-		t.Fatalf("capture = %s, not captured %q, delivered %t; want ended %q and delivered",
-			stored.State, stored.NotCaptured, stored.Delivered, reason)
+	if stored.State != "ended" || stored.NotCaptured != reason {
+		t.Fatalf("capture = %s, not captured %q; want ended %q", stored.State, stored.NotCaptured, reason)
 	}
 	run, err := st.EvidenceRun(ctx, briefs[0])
 	if err != nil || run.State != store.RunWaiting || run.Gatherer != "" {
@@ -73,7 +72,7 @@ func TestGathererRiskResumeWithUnknownRunnerSettlesTheBriefs(t *testing.T) {
 	if woken := gatherers.woken(); !slices.Equal(woken, []string{captureTestEpic}) {
 		t.Fatalf("gatherers woken = %v, want the epic's once", woken)
 	}
-	delivered := rig.deliveries.requests()
+	delivered := captureTestDelivered(t, c, rig.ends, 1)
 	if len(delivered) != 1 || delivered[0].ID != captureTestStep || delivered[0].PromptID != captureEventPrefix+id {
 		t.Fatalf("delivered = %+v, want the capture's end told to %s", delivered, captureTestStep)
 	}
@@ -100,7 +99,7 @@ func gathererRiskBarNames(t *testing.T, st *store.Store, moment string, want ...
 // TestGathererRiskSettledUndeliveredCaptureNoLongerPassesTheBar has the running gatherer hold a brief whose only capture
 // ends not captured. While the capture's end waits to be settled, the brief is in flight and the bar does not name
 // it. Once the capture's briefs are settled, the brief stays with the running gatherer, and the bar names it at once,
-// though the capture's end has not been delivered, as when its step is busy or the delivery is left for a restart.
+// though the capture's end is not recorded yet, as when the store refuses the record and it is left for a restart.
 func TestGathererRiskSettledUndeliveredCaptureNoLongerPassesTheBar(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -129,10 +128,12 @@ func TestGathererRiskSettledUndeliveredCaptureNoLongerPassesTheBar(t *testing.T)
 	if err != nil || len(moved) != 0 {
 		t.Fatalf("SettleCaptureBriefs = %+v, %v; want the brief left with its running gatherer", moved, err)
 	}
-	if stored := captureTestStored(t, captureTestStore{Store: st}, capture); stored.Delivered {
-		t.Fatalf("capture %s is delivered, want its end undelivered", capture)
+	if work, listed := captureTestOpenEnd(t, captureTestStore{Store: st}, gathererRiskGatherer, capture); !listed ||
+		!work.Ended.IsZero() {
+		t.Fatalf("capture %s: its end is recorded in its pending work (listed %t, ended %v), want it not recorded",
+			capture, listed, work.Ended)
 	}
-	gathererRiskBarNames(t, st, "the capture settled and not delivered", gathererDeliversUnserved)
+	gathererRiskBarNames(t, st, "the capture settled and its end not recorded", gathererDeliversUnserved)
 }
 
 // gathererRiskSteps is the EvidenceSteps of the start retry test. Start fails the first failures starts, then returns

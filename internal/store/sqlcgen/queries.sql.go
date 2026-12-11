@@ -17839,65 +17839,6 @@ func (q *Queries) ListUndeliveredEpicTells(ctx context.Context) ([]ListUndeliver
 	return items, nil
 }
 
-const listUndeliveredEvidenceCaptures = `-- name: ListUndeliveredEvidenceCaptures :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind, host FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id
-`
-
-func (q *Queries) ListUndeliveredEvidenceCaptures(ctx context.Context) ([]EvidenceCapture, error) {
-	rows, err := q.db.QueryContext(ctx, listUndeliveredEvidenceCaptures)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []EvidenceCapture
-	for rows.Next() {
-		var i EvidenceCapture
-		if err := rows.Scan(
-			&i.ID,
-			&i.Epic,
-			&i.Repository,
-			&i.Step,
-			&i.Role,
-			&i.Runner,
-			&i.CommitSha,
-			&i.Argv,
-			&i.Files,
-			&i.LimitSeconds,
-			&i.State,
-			&i.GrantID,
-			&i.Holder,
-			&i.Exit,
-			&i.TimedOut,
-			&i.NotCaptured,
-			&i.LogHash,
-			&i.LogBytes,
-			&i.StderrHash,
-			&i.StderrBytes,
-			&i.Delivered,
-			&i.Created,
-			&i.Ended,
-			&i.Started,
-			&i.CpuUsec,
-			&i.PeakBytes,
-			&i.Settled,
-			&i.Design,
-			&i.Sheet,
-			&i.Kind,
-			&i.Host,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listUnfinishedEngineText = `-- name: ListUnfinishedEngineText :many
 SELECT session_id, message_id, block_index, parent_tool_use_id, kind, text FROM engine_text
 ORDER BY session_id, message_id, parent_tool_use_id, block_index
@@ -18065,6 +18006,68 @@ func (q *Queries) ListUnreadNoticeHistoryKeys(ctx context.Context) ([]ListUnread
 	return items, nil
 }
 
+const listUnrecordedEvidenceCaptureEnds = `-- name: ListUnrecordedEvidenceCaptureEnds :many
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes, settled, design, sheet, kind, host FROM evidence_captures WHERE state = 'ended' AND EXISTS (
+    SELECT 1 FROM pending_work WHERE pending_work.kind = 'capture' AND pending_work.work = evidence_captures.id
+    AND pending_work.ended = 0)
+ORDER BY ended, id
+`
+
+func (q *Queries) ListUnrecordedEvidenceCaptureEnds(ctx context.Context) ([]EvidenceCapture, error) {
+	rows, err := q.db.QueryContext(ctx, listUnrecordedEvidenceCaptureEnds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EvidenceCapture
+	for rows.Next() {
+		var i EvidenceCapture
+		if err := rows.Scan(
+			&i.ID,
+			&i.Epic,
+			&i.Repository,
+			&i.Step,
+			&i.Role,
+			&i.Runner,
+			&i.CommitSha,
+			&i.Argv,
+			&i.Files,
+			&i.LimitSeconds,
+			&i.State,
+			&i.GrantID,
+			&i.Holder,
+			&i.Exit,
+			&i.TimedOut,
+			&i.NotCaptured,
+			&i.LogHash,
+			&i.LogBytes,
+			&i.StderrHash,
+			&i.StderrBytes,
+			&i.Delivered,
+			&i.Created,
+			&i.Ended,
+			&i.Started,
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.Settled,
+			&i.Design,
+			&i.Sheet,
+			&i.Kind,
+			&i.Host,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnreportedEpics = `-- name: ListUnreportedEpics :many
 SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag, number, colour_index, short_title, description, sigil, landing FROM epics
 WHERE (phase IN ('released', 'done', 'ended_with_gaps')
@@ -18182,7 +18185,8 @@ const listUnservedBriefsOfGatherer = `-- name: ListUnservedBriefsOfGatherer :man
 SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0 AND NOT EXISTS (
+        SELECT 1 FROM pending_work AS w WHERE w.kind = 'capture' AND w.work = c.id AND w.ended <> 0))))
 ORDER BY created, id
 `
 
@@ -18243,7 +18247,8 @@ SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') 
 FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
 WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
+    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0 AND NOT EXISTS (
+        SELECT 1 FROM pending_work AS w WHERE w.kind = 'capture' AND w.work = c.id AND w.ended <> 0))))
 ORDER BY r.created, r.id
 `
 
@@ -18751,15 +18756,6 @@ func (q *Queries) MarkEpicTurnTold(ctx context.Context, arg MarkEpicTurnToldPara
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const markEvidenceCaptureDelivered = `-- name: MarkEvidenceCaptureDelivered :exec
-UPDATE evidence_captures SET delivered = 1 WHERE id = ?
-`
-
-func (q *Queries) MarkEvidenceCaptureDelivered(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, markEvidenceCaptureDelivered, id)
-	return err
 }
 
 const markEvidenceCaptureSettled = `-- name: MarkEvidenceCaptureSettled :exec

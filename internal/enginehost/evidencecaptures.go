@@ -16,7 +16,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/node"
-	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -44,14 +43,8 @@ func (w wardenCancelError) Error() string {
 	return store.NotCapturedWardenCancel + string(w)
 }
 
-// captureDeliverRetry is how long a capture's end waits before it is delivered again to a step that is busy or running its
-// gate.
-const captureDeliverRetry = 5 * time.Second
-
-// captureBlockLines is how many of the newest lines of each log the block that tells a step of a capture's end shows.
-const captureBlockLines = 200
-
-// captureEventPrefix heads the PromptID of a capture's end: the prefix and the capture id.
+// captureEventPrefix heads the event of a capture's end: the prefix and the capture id. The pending work of the capture
+// carries it as its event, and the block of the end carries it as its id.
 const captureEventPrefix = "capture:"
 
 // The roles a step that asks for a capture holds: a gatherer's capture, or any other step's.
@@ -76,10 +69,10 @@ type CaptureStore interface {
 	AddCapture(ctx context.Context, capture store.Capture) error
 	SetCaptureGrant(ctx context.Context, id, grant, holder string, at time.Time) error
 	RecordCaptureEnd(ctx context.Context, id string, end store.EvidenceCapture) error
-	MarkCaptureDelivered(ctx context.Context, id string) error
+	RecordWorkEnd(ctx context.Context, kind, work string, at time.Time) error
 	Capture(ctx context.Context, id string) (store.Capture, error)
 	RunningCaptures(ctx context.Context) ([]store.Capture, error)
-	UndeliveredCaptures(ctx context.Context) ([]store.Capture, error)
+	UnrecordedCaptureEnds(ctx context.Context) ([]store.Capture, error)
 	CapturesAt(ctx context.Context, repository, commit string) ([]store.Capture, error)
 	CountOpenBriefsAt(ctx context.Context, repository, commit string) (int, error)
 	AttachCapture(ctx context.Context, capture string, runs []string, at time.Time) ([]store.EvidenceRun, error)
@@ -99,8 +92,8 @@ type CaptureSteps interface {
 	Status(ctx context.Context, id string) (store.StepRow, error)
 }
 
-// CapturesConfig configures Captures. Store records the captures, Steps reads the step that asks for one, Briefs settles
-// the briefs of an ended capture, and Deliver then tells the asking step that it ended. A nil Briefs settles none. Pools, Environ, GateStateDir and GateScope run each command as a
+// CapturesConfig configures Captures. Store records the captures, Steps reads the step that asks for one, and Briefs settles
+// the briefs of an ended capture. A nil Briefs settles none. Pools, Environ, GateStateDir and GateScope run each command as a
 // capture does, and StateDir holds the capture worktrees. Hosts resolves the host each epic is stored on to the Host its
 // captures' git, worktrees and artifact reads run on, and a nil Hosts is hostexec.LocalHosts. NewTimer arms a timer that sends on its channel once, after a
 // duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Now is time.Now, and a nil Logger
@@ -113,7 +106,6 @@ type CapturesConfig struct {
 	Store        CaptureStore
 	Steps        CaptureSteps
 	Briefs       CaptureBriefs
-	Deliver      func(context.Context, DeliverRequest) error
 	Hosts        hostexec.Hosts
 	Controller   string
 	Pools        PoolCommands
@@ -131,14 +123,13 @@ type CapturesConfig struct {
 	Roots map[string]hostrepo.RootLister
 }
 
-// Captures runs the commands that CaptureEvidence asks for, records each as a capture, and tells the step that asked for it
-// when it ends. Each capture is driven in the background, under a context that Close cancels. cancels holds the cancel of
-// each drive still under way, by capture id.
+// Captures runs the commands that CaptureEvidence asks for, records each as a capture, and records its end as the pending
+// work of the step that asked for it, which the caller-event pass tells that step about. Each capture is driven in the
+// background, under a context that Close cancels. cancels holds the cancel of each drive still under way, by capture id.
 type Captures struct {
 	store      CaptureStore
 	steps      CaptureSteps
 	briefs     CaptureBriefs
-	deliver    func(context.Context, DeliverRequest) error
 	captures   evidenceCapture
 	turns      *captureTurns
 	hosts      hostexec.Hosts
@@ -151,7 +142,7 @@ type Captures struct {
 	closed  bool
 	cancels map[string]context.CancelCauseFunc
 	drives  sync.WaitGroup
-	// shut is closed by Close. The end of a capture the warden cancelled is recorded and delivered under a context that
+	// shut is closed by Close. The end of a capture the warden cancelled is recorded and settled under a context that
 	// ends with it (see endContext), since the warden's cancel has already ended the drive's own context.
 	shut chan struct{}
 }
@@ -183,7 +174,6 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 		store:      cfg.Store,
 		steps:      cfg.Steps,
 		briefs:     cfg.Briefs,
-		deliver:    cfg.Deliver,
 		controller: cfg.Controller,
 		captures: evidenceCapture{
 			pools:        cfg.Pools,
@@ -191,7 +181,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			worktrees:    filepath.Join(cfg.StateDir, "evidence-worktrees"),
 			gateStateDir: cfg.GateStateDir,
 			gateScope:    cfg.GateScope,
-			blobs:        evidenceBlobs{dir: filepath.Join(cfg.StateDir, "evidence", "blobs")},
+			blobs:        evidenceBlobs{dir: captureBlobsDir(cfg.StateDir)},
 			turns:        turns,
 			ledger:       cfg.Store,
 			load:         cfg.HostLoad,
@@ -275,7 +265,7 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 	return stored, nil
 }
 
-// Resume takes up the captures the store holds as running after a restart, and the ended ones not yet delivered. Each running
+// Resume takes up the captures the store holds as running after a restart, and the ended ones whose end is not recorded. Each running
 // capture queues for the turn in its commit's worktree, and is driven in the background under a context that Close cancels and
 // waits for (see resumeRunning). A running capture with a stored grant readopts its gate once it holds the turn, and one with no
 // grant runs from the start once it holds it. It returns the errors of the captures it could not take up, joined.
@@ -293,7 +283,7 @@ func (c *Captures) Resume(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("resume capture %s: %w", capture.ID, err))
 		}
 	}
-	ended, err := c.store.UndeliveredCaptures(ctx)
+	ended, err := c.store.UnrecordedCaptureEnds(ctx)
 	if err != nil {
 		return errors.Join(append(errs, fmt.Errorf("resume captures: %w", err))...)
 	}
@@ -301,9 +291,9 @@ func (c *Captures) Resume(ctx context.Context) error {
 		if _, err = c.begin(
 			ctx,
 			capture.ID,
-			func(driveCtx context.Context) { c.deliverEnd(driveCtx, capture) },
+			func(driveCtx context.Context) { c.settleAndRecord(driveCtx, capture) },
 		); err != nil {
-			errs = append(errs, fmt.Errorf("deliver capture %s: %w", capture.ID, err))
+			errs = append(errs, fmt.Errorf("record end of capture %s: %w", capture.ID, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -516,8 +506,8 @@ func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) err
 // no longer named: cause says which runner and why. A capture with a grant has its gate's holder stopped and cleared
 // first, so no gate of it runs on unseen in its worktree; a failure to do so is added to the reason, as captureFinished
 // adds it. The capture's turn is then left, and the capture is settled as any drive's end is (see settle): its end is
-// recorded not captured, with the reason captureNotResumed gives, and delivered, so its briefs are settled, and a brief
-// the capture left goes back to a gatherer with that reason in its history. A drive cut short by Close records nothing
+// recorded not captured, with the reason captureNotResumed gives, so its briefs are settled, and a brief the capture left
+// goes back to a gatherer with that reason in its history. A drive cut short by Close records nothing
 // and stops no gate, so a restart takes the capture up again; one the warden cancelled ends with the warden's reason.
 func (c *Captures) unresumed(
 	ctx context.Context,
@@ -700,9 +690,10 @@ func isTaskLabel(item string) bool {
 	return found && digits != "" && strings.Trim(digits, "0123456789") == ""
 }
 
-// settle records the end a drive of capture ran to, and delivers it. A drive that returned an error, which is a gate that
-// detached, records nothing, and neither does one cut short before its gate launched: a restart takes up both. launched is
-// whether the capture's gate launched. A drive the warden cancelled is settled by settleCancelled, whatever it left.
+// settle records the end a drive of capture ran to, and then settles it and records its pending work's end (see
+// settleAndRecord). A drive that returned an error, which is a gate that detached, records nothing, and neither does one cut
+// short before its gate launched: a restart takes up both. launched is whether the capture's gate launched. A drive the
+// warden cancelled is settled by settleCancelled, whatever it left.
 func (c *Captures) settle(
 	ctx context.Context,
 	capture store.Capture,
@@ -726,13 +717,13 @@ func (c *Captures) settle(
 	if !c.recordEnd(ctx, capture.ID, end) {
 		return
 	}
-	c.deliverEnd(ctx, endedCapture(capture, end))
+	c.settleAndRecord(ctx, endedCapture(capture, end))
 }
 
-// settleCancelled records the end of a capture the warden cancelled as cancelled, with the warden's reason, and delivers it, as
-// settle does. It does so whatever the drive left: a capture cancelled while it waited for its turn or its grant never
+// settleCancelled records the end of a capture the warden cancelled as cancelled, with the warden's reason, and then settles
+// and records it, as settle does. It does so whatever the drive left: a capture cancelled while it waited for its turn or its grant never
 // launched its gate, and one cancelled while its gate ran has had that gate stopped. The drive's own reason and error are
-// logged, since the warden's reason replaces them. The end is recorded and delivered under endContext, so the cancel of the
+// logged, since the warden's reason replaces them. The end is recorded and settled under endContext, so the cancel of the
 // drive does not stop it.
 func (c *Captures) settleCancelled(
 	ctx context.Context,
@@ -755,10 +746,10 @@ func (c *Captures) settleCancelled(
 	if !c.recordEnd(endCtx, capture.ID, end) {
 		return
 	}
-	c.deliverEnd(endCtx, endedCapture(capture, end))
+	c.settleAndRecord(endCtx, endedCapture(capture, end))
 }
 
-// endContext returns the context a capture the warden cancelled is recorded and delivered under. It keeps the values of ctx,
+// endContext returns the context a capture the warden cancelled is recorded and settled under. It keeps the values of ctx,
 // and the cancel of ctx does not end it, but Close does, as it ends every drive. The caller calls the returned stop once it
 // has settled the capture.
 func (c *Captures) endContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -800,12 +791,11 @@ func endedCapture(capture store.Capture, end store.EvidenceCapture) store.Captur
 	return capture
 }
 
-// deliverEnd settles the briefs of capture, retires the worktree it ran in (see retireWorktree), then tells the step that
-// asked for it that it ended, in one block, and marks the capture delivered once the block is delivered or the step has
-// ended. Briefs that cannot be settled leave the capture undelivered, for a restart's Resume to settle and deliver. A step
-// that is busy or running its gate is tried again every captureDeliverRetry, until ctx ends. Any other failure is logged, and
-// the capture is left undelivered for a restart's Resume to deliver.
-func (c *Captures) deliverEnd(ctx context.Context, capture store.Capture) {
+// settleAndRecord settles the briefs of capture, retires the worktree it ran in (see retireWorktree), then records the end of
+// the capture's pending work, which the step that asked for it waits on until the caller-event pass tells it (see
+// CaptureWorkKind). Briefs that cannot be settled leave the capture unrecorded, for a restart's Resume to settle and record.
+// The end is recorded once the store takes it, which is retried while the store refuses it, until ctx ends.
+func (c *Captures) settleAndRecord(ctx context.Context, capture store.Capture) {
 	if c.briefs != nil {
 		if err := c.briefs.Settle(ctx, capture); err != nil {
 			c.logger.ErrorContext(
@@ -820,117 +810,12 @@ func (c *Captures) deliverEnd(ctx context.Context, capture store.Capture) {
 		}
 	}
 	c.retireWorktree(ctx, capture)
-	text, err := c.block(capture)
-	if err != nil {
-		c.logger.ErrorContext(ctx, "capture end unread, left for a restart", "capture", capture.ID, "err", err)
-		return
-	}
-	req := DeliverRequest{ID: capture.Step, Text: text, PromptID: captureEventPrefix + capture.ID}
-	for {
-		err = c.deliver(ctx, req)
-		switch {
-		case err == nil, errors.Is(err, ErrStepNotRunning), errors.Is(err, store.ErrNoStep):
-			c.markDelivered(ctx, capture.ID)
-			return
-		case errors.Is(err, ErrSessionBusy), errors.Is(err, ErrStepGating):
-			if !c.waitRetry(ctx) {
-				return
-			}
-		default:
-			if ctx.Err() == nil {
-				c.logger.ErrorContext(
-					ctx,
-					"capture end undelivered, left for a restart",
-					"capture",
-					capture.ID,
-					"err",
-					err,
-				)
-			}
-			return
-		}
-	}
-}
-
-// waitRetry waits captureDeliverRetry before a delivery is tried again. It reports false when ctx ends first.
-func (c *Captures) waitRetry(ctx context.Context) bool {
-	ticks, stop := c.newTimer(captureDeliverRetry)
-	select {
-	case <-ctx.Done():
-		stop()
-		return false
-	case <-ticks:
-		return true
-	}
-}
-
-// markDelivered records that the end of capture id was delivered, retrying a write the store refuses until it lands or ctx
-// ends. A capture whose mark is not stored is delivered again at a restart.
-func (c *Captures) markDelivered(ctx context.Context, id string) {
-	err := c.retry(ctx, "capture delivered", id, func(storeCtx context.Context) error {
-		return c.store.MarkCaptureDelivered(storeCtx, id)
+	err := c.retry(ctx, "capture work end", capture.ID, func(storeCtx context.Context) error {
+		return c.store.RecordWorkEnd(storeCtx, captureKindName, capture.ID, capture.Ended)
 	})
 	if err != nil {
-		c.logger.ErrorContext(ctx, "capture delivery unmarked at close, left for a restart", "capture", id, "err", err)
+		c.logger.ErrorContext(ctx, "capture end unrecorded at close, left for a restart", "capture", capture.ID, "err", err)
 	}
-}
-
-// block returns the text that tells the step of capture its capture ended: the capture's id, its exit, whether it timed out,
-// why it captured nothing, the newest captureBlockLines of each log, and the state of each file it named.
-func (c *Captures) block(capture store.Capture) (string, error) {
-	stdout, err := c.logLines(capture.LogHash)
-	if err != nil {
-		return "", fmt.Errorf("stdout of capture %s: %w", capture.ID, err)
-	}
-	stderr, err := c.logLines(capture.StderrHash)
-	if err != nil {
-		return "", fmt.Errorf("stderr of capture %s: %w", capture.ID, err)
-	}
-	reason := capture.NotCaptured
-	if reason == "" {
-		reason = epicReasonNone
-	}
-	lines := []string{
-		"Evidence capture " + capture.ID + " ended.",
-		fmt.Sprintf("exit: %d", capture.Exit),
-		fmt.Sprintf("timed out: %t", capture.TimedOut),
-		"not captured: " + reason,
-		fmt.Sprintf("stdout, last %d lines:", captureBlockLines),
-		stdout,
-		fmt.Sprintf("stderr, last %d lines:", captureBlockLines),
-		stderr,
-		"files:",
-	}
-	for _, artifact := range capture.Artifacts {
-		lines = append(lines, artifact.Path+": "+artifact.State)
-	}
-	return strings.Join(lines, "\n"), nil
-}
-
-// logLines returns the newest captureBlockLines lines of the log stored under hash, redacted as an evidence run's log is read: a
-// log at least as long as the capture tail was cut at its start, so its first line is dropped. An empty hash is an empty log.
-func (c *Captures) logLines(hash string) (string, error) {
-	if hash == "" {
-		return "", nil
-	}
-	raw, err := c.captures.blobs.read(hash + ".log")
-	if err != nil {
-		return "", err
-	}
-	redacted := redact.Text(string(raw))
-	if len(raw) >= c.captures.tail() {
-		redacted = redact.CutTail(string(raw))
-	}
-	return lastLines(redacted, captureBlockLines), nil
-}
-
-// lastLines returns the newest n lines of text, without its final newline. Text of n lines or fewer is returned whole.
-func lastLines(text string, n int) string {
-	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
 }
 
 // retry runs write, the write what of capture id, as retryStore does.

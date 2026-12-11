@@ -322,8 +322,8 @@ func TestGathererDeliversJudgeBarNamesTheBriefsWithNoCaptureInFlight(t *testing.
 		t.Fatalf("RecordCaptureEnd: %v", err)
 	}
 	named("the capture ended, its briefs not yet settled")
-	if err := st.MarkCaptureDelivered(ctx, gathererDeliversCapture); err != nil {
-		t.Fatalf("MarkCaptureDelivered: %v", err)
+	if err := st.RecordWorkEnd(ctx, captureKindName, gathererDeliversCapture, time.Unix(1700000004, 0)); err != nil {
+		t.Fatalf("RecordWorkEnd: %v", err)
 	}
-	named("the capture delivered with its briefs never settled", gathererDeliversServed, gathererDeliversUnserved)
+	named("the capture's end recorded with its briefs never settled", gathererDeliversServed, gathererDeliversUnserved)
 }

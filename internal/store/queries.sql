@@ -1534,17 +1534,17 @@ UPDATE evidence_captures SET exit = ?, timed_out = ?, not_captured = ?, log_hash
     stderr_bytes = ?, cpu_usec = ?, peak_bytes = ?, state = 'ended', ended = ?
 WHERE id = ?;
 
--- name: MarkEvidenceCaptureDelivered :exec
-UPDATE evidence_captures SET delivered = 1 WHERE id = ?;
-
 -- name: MarkEvidenceCaptureSettled :exec
 UPDATE evidence_captures SET settled = 1 WHERE id = ?;
 
 -- name: ListRunningEvidenceCaptures :many
 SELECT * FROM evidence_captures WHERE state = 'running' ORDER BY created, id;
 
--- name: ListUndeliveredEvidenceCaptures :many
-SELECT * FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id;
+-- name: ListUnrecordedEvidenceCaptureEnds :many
+SELECT * FROM evidence_captures WHERE state = 'ended' AND EXISTS (
+    SELECT 1 FROM pending_work WHERE pending_work.kind = 'capture' AND pending_work.work = evidence_captures.id
+    AND pending_work.ended = 0)
+ORDER BY ended, id;
 
 -- name: ListEvidenceCapturesAt :many
 SELECT * FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id;
@@ -1579,7 +1579,8 @@ ORDER BY created, id;
 SELECT * FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0 AND NOT EXISTS (
+        SELECT 1 FROM pending_work AS w WHERE w.kind = 'capture' AND w.work = c.id AND w.ended <> 0))))
 ORDER BY created, id;
 
 -- name: ListUnservedEpicBriefs :many
@@ -1588,7 +1589,8 @@ SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') 
 FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
 WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0)))
+    WHERE b.run = r.id AND (c.state = 'running' OR (c.settled = 0 AND c.delivered = 0 AND NOT EXISTS (
+        SELECT 1 FROM pending_work AS w WHERE w.kind = 'capture' AND w.work = c.id AND w.ended <> 0))))
 ORDER BY r.created, r.id;
 
 -- name: ListWaitingBriefsPastFailedStart :many

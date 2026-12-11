@@ -98,41 +98,68 @@ func (d *captureTestDeliveries) requests() []DeliverRequest {
 	return slices.Clone(d.reqs)
 }
 
-// captureTestTimers is the NewTimer of the busy test. Each timer it arms is recorded, and fires when the test sends on ticks.
-type captureTestTimers struct {
-	mu        sync.Mutex
-	durations []time.Duration
-	ticks     chan time.Time
+// captureTestEnds is where the capture tests' ends are told to their steps. Its pass is the caller-event pass over the
+// pending work of the store, which sends each recorded capture end to its asking step through deliverStep. deliverStep
+// records each request, and answers the requests in order with errs, then with nil.
+type captureTestEnds struct {
+	mu   sync.Mutex
+	reqs []DeliverRequest
+	errs []error
+	pass *PendingWorkEvents
 }
 
-// newTimer records d as armed and returns the channel the test fires.
-func (f *captureTestTimers) newTimer(d time.Duration) (<-chan time.Time, func() bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.durations = append(f.durations, d)
-	return f.ticks, func() bool { return true }
+// newCaptureTestEnds returns the captureTestEnds of the store st, whose captures keep their logs under stateDir.
+func newCaptureTestEnds(st *store.Store, stateDir string) *captureTestEnds {
+	e := &captureTestEnds{}
+	sender := NewCallerSender(CallerSenderConfig{
+		Deliver: func(context.Context, DeliverRequest) error {
+			return errors.New("a capture end was sent to a headless session")
+		},
+		DeliverStep: e.deliverStep,
+		WakePane: func(context.Context, string, string, string, string) (bool, error) {
+			return false, errors.New("a capture end was sent to a pane")
+		},
+		Store: st,
+		Now:   fixedClock,
+	})
+	e.pass = NewPendingWorkEvents(PendingWorkEventsConfig{
+		Store: st, Sender: sender, Kinds: []WorkKind{CaptureWorkKind(st, stateDir)},
+	})
+	return e
 }
 
-// armed returns the durations of the timers armed so far.
-func (f *captureTestTimers) armed() []time.Duration {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.durations)
+// deliverStep records req and returns the next of errs, or nil once there are none left.
+func (e *captureTestEnds) deliverStep(_ context.Context, req DeliverRequest) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.reqs = append(e.reqs, req)
+	if len(e.errs) == 0 {
+		return nil
+	}
+	err := e.errs[0]
+	e.errs = e.errs[1:]
+	return err
+}
+
+// requests returns the requests deliverStep was given, in order.
+func (e *captureTestEnds) requests() []DeliverRequest {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.reqs)
 }
 
 // captureTestRig is what a capture test's Captures is built over. A restart builds another Captures over the same rig.
 // briefs, when set, settles the briefs of each ended capture.
 type captureTestRig struct {
-	st         captureTestStore
-	briefs     CaptureBriefs
-	steps      captureTestSteps
-	deliveries *captureTestDeliveries
-	timers     *captureTestTimers
-	pools      *fakeGatePools
-	environ    []string
-	stateDir   string
-	gateRoot   string
-	scope      string
+	st       captureTestStore
+	briefs   CaptureBriefs
+	steps    captureTestSteps
+	ends     *captureTestEnds
+	pools    *fakeGatePools
+	environ  []string
+	stateDir string
+	gateRoot string
+	scope    string
 }
 
 // captureTestNewRig returns a rig over st, where captureTestStep is running, with a gate pool that grants at once and scratch
@@ -141,36 +168,49 @@ func captureTestNewRig(t *testing.T, st captureTestStore, scope string) captureT
 	t.Helper()
 	home := t.TempDir()
 	stepGateWriteFile(t, filepath.Join(home, "orrery", "pools.toml"), stepGatePoolsText("gate"))
+	stateDir := t.TempDir()
+	captureTestSession(t, st, captureTestStep)
 	return captureTestRig{
-		st:         st,
-		steps:      captureTestSteps{captureTestStep: {ID: captureTestStep}},
-		deliveries: &captureTestDeliveries{},
-		pools:      &fakeGatePools{},
-		environ:    gateEnv("XDG_CONFIG_HOME=" + home),
-		stateDir:   t.TempDir(),
-		gateRoot:   gateShortStateDir(t),
-		scope:      scope,
+		st:       st,
+		steps:    captureTestSteps{captureTestStep: {ID: captureTestStep}},
+		ends:     newCaptureTestEnds(st.Store, stateDir),
+		pools:    &fakeGatePools{},
+		environ:  gateEnv("XDG_CONFIG_HOME=" + home),
+		stateDir: stateDir,
+		gateRoot: gateShortStateDir(t),
+		scope:    scope,
+	}
+}
+
+// captureTestSession adds id as a step's session row, as a step's start adds it, so the pass over the capture ends lists the
+// work the step waits on under id. A row id already has is left as it is.
+func captureTestSession(t *testing.T, st captureTestStore, id string) {
+	t.Helper()
+	if _, found, err := st.SessionHost(t.Context(), id); err != nil {
+		t.Fatalf("read session of step %s: %v", id, err)
+	} else if found {
+		return
+	}
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
+		store.EngineAdd{ID: id, Dir: t.TempDir(), State: "working", Kind: store.KindStep},
+	}, fixedClock()); err != nil {
+		t.Fatalf("add session of step %s: %v", id, err)
 	}
 }
 
 // captures returns a Captures over the rig, which Close ends at cleanup.
 func (r captureTestRig) captures(t *testing.T) *Captures {
 	t.Helper()
-	cfg := CapturesConfig{
+	c := NewCaptures(CapturesConfig{
 		Store:        r.st,
 		Steps:        r.steps,
 		Briefs:       r.briefs,
-		Deliver:      r.deliveries.deliver,
 		Pools:        r.pools,
 		Environ:      r.environ,
 		StateDir:     r.stateDir,
 		GateStateDir: r.gateRoot,
 		GateScope:    r.scope,
-	}
-	if r.timers != nil {
-		cfg.NewTimer = r.timers.newTimer
-	}
-	c := NewCaptures(cfg)
+	})
 	t.Cleanup(c.Close)
 	return c
 }
@@ -228,13 +268,66 @@ func captureTestIdle(t *testing.T, c *Captures) {
 	waittest.UntilIdle(t, c.workFinished, "the captures' work ends", c.workFinished)
 }
 
-// captureTestDelivered waits until d holds n requests, and returns them. It fails at once when c's work has finished first.
-func captureTestDelivered(t *testing.T, c *Captures, d *captureTestDeliveries, n int) []DeliverRequest {
+// captureTestDelivered runs the pass over the capture ends until e holds at least n requests, and returns them. A capture sends
+// its end from its drive once the end is recorded, so the pass runs again on each poll, and the wait ends with the work: a
+// capture still running may hold the others' ends back, as a turn it queues for does, so only the sent requests count.
+func captureTestDelivered(t *testing.T, c *Captures, e *captureTestEnds, n int) []DeliverRequest {
 	t.Helper()
-	waittest.UntilIdle(t, c.workFinished, fmt.Sprintf("%d requests delivered", n), func() bool {
-		return len(d.requests()) >= n
+	var got []DeliverRequest
+	waittest.UntilIdle(t, c.workFinished, fmt.Sprintf("%d requests sent to the steps", n), func() bool {
+		if err := e.pass.Pass(t.Context()); err != nil {
+			t.Fatalf("pass over the capture ends: %v", err)
+		}
+		got = e.requests()
+		return len(got) >= n
 	})
-	return d.requests()
+	return got
+}
+
+// captureTestMarked reports whether the end of the capture id is marked delivered to step, which the pass does once it has
+// sent the end.
+func captureTestMarked(t *testing.T, st captureTestStore, step, id string) bool {
+	t.Helper()
+	marked, err := st.CallerEventMarked(t.Context(), captureEventPrefix+id, step)
+	if err != nil {
+		t.Fatalf("CallerEventMarked %s of %s: %v", captureEventPrefix+id, step, err)
+	}
+	return marked
+}
+
+// captureEndRecorded reports whether the capture id has ended and recorded its end in its pending work, which the store lists
+// as open work of the capture's step until the end is marked delivered. A read that fails reports false.
+func captureEndRecorded(ctx context.Context, st captureTestStore, id string) bool {
+	stored, err := st.Capture(ctx, id)
+	if err != nil || stored.State != "ended" {
+		return false
+	}
+	open, err := st.OpenWork(ctx, stored.Step)
+	if err != nil {
+		return false
+	}
+	for _, work := range open {
+		if work.Kind == captureKindName && work.Work == id {
+			return !work.Ended.IsZero()
+		}
+	}
+	return false
+}
+
+// captureTestOpenEnd returns the pending work of the capture id under step, as the store lists the open work of step, and
+// whether it is listed. Ended work is listed until its end is marked delivered.
+func captureTestOpenEnd(t *testing.T, st captureTestStore, step, id string) (store.PendingWork, bool) {
+	t.Helper()
+	open, err := st.OpenWork(t.Context(), step)
+	if err != nil {
+		t.Fatalf("OpenWork %s: %v", step, err)
+	}
+	for _, work := range open {
+		if work.Kind == captureKindName && work.Work == id {
+			return work, true
+		}
+	}
+	return store.PendingWork{}, false
 }
 
 // captureTestStored returns the stored capture with id, failing the test when it cannot be read.
@@ -264,7 +357,7 @@ func TestCaptureToolLocalRunsItsArgvAtTheCommitItNames(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Capture: %v", err)
 	}
-	got := captureTestDelivered(t, c, rig.deliveries, 1)
+	got := captureTestDelivered(t, c, rig.ends, 1)
 	if len(got) != 1 || !strings.Contains(got[0].Text, "exit: 0\n") ||
 		!strings.Contains(got[0].Text, "stdout, last 200 lines:\nolder\n") {
 		t.Fatalf("delivered = %+v, want one block with exit 0 and the older commit's marker on stdout", got)
@@ -294,7 +387,7 @@ func TestCaptureToolRunnerRunsItsPrefixAtTheCommit(t *testing.T) {
 	if capture.Runner != "fake" {
 		t.Fatalf("stored runner = %q, want fake", capture.Runner)
 	}
-	got := captureTestDelivered(t, c, rig.deliveries, 1)
+	got := captureTestDelivered(t, c, rig.ends, 1)
 	if len(got) != 1 || !strings.Contains(got[0].Text, "exit: 0\n") ||
 		!strings.Contains(got[0].Text, "stdout, last 200 lines:\nrunner ran\nat commit\n") {
 		t.Fatalf("delivered = %+v, want the runner's line, then the argv's output at the commit, with exit 0", got)
@@ -320,11 +413,12 @@ func TestCaptureToolLimitIsTheLargestLimitOfItsBriefs(t *testing.T) {
 	if capture.Limit != 300 {
 		t.Fatalf("stored limit = %d, want 300, the largest of the briefs' limits", capture.Limit)
 	}
-	captureTestDelivered(t, c, rig.deliveries, 1)
+	captureTestDelivered(t, c, rig.ends, 1)
 }
 
 // TestCaptureToolIDReturnsBeforeTheGateEnds starts a capture whose script waits for a release file. Capture returns the capture
-// as running, with nothing delivered and its work still under way; the release then ends the capture.
+// as running, with nothing delivered and its work still under way, and a pass over the ends sends nothing while the gate runs;
+// the release then ends the capture.
 func TestCaptureToolIDReturnsBeforeTheGateEnds(t *testing.T) {
 	t.Parallel()
 	repo, head := captureTestRepo(t)
@@ -347,8 +441,11 @@ func TestCaptureToolIDReturnsBeforeTheGateEnds(t *testing.T) {
 	if got := captureTestStored(t, st, capture.ID); got.State != "running" {
 		t.Fatalf("stored capture state = %q, want running while its gate runs", got.State)
 	}
-	if n := len(rig.deliveries.requests()); n != 0 {
-		t.Fatalf("%d requests delivered before the gate ended, want none", n)
+	if err = rig.ends.pass.Pass(t.Context()); err != nil {
+		t.Fatalf("pass over the capture ends: %v", err)
+	}
+	if n := len(rig.ends.requests()); n != 0 {
+		t.Fatalf("%d requests sent to the steps before the gate ended, want none", n)
 	}
 	if c.workFinished() {
 		t.Fatal("the capture's work finished when Capture returned, want its gate still under way")
@@ -356,12 +453,13 @@ func TestCaptureToolIDReturnsBeforeTheGateEnds(t *testing.T) {
 	if err = os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatalf("release the gate: %v", err)
 	}
-	captureTestDelivered(t, c, rig.deliveries, 1)
+	captureTestDelivered(t, c, rig.ends, 1)
 }
 
 // TestCaptureToolEndIsDeliveredWithItsTailsAndKeptFiles runs a capture that prints to stdout and stderr, keeps one of two named
-// files, and exits 3. Its end is delivered once to the asking step, as one block under the capture's PromptID, which names the
-// exit, both tails and each file's state. The kept file's bytes are stored as a blob.
+// files, and exits 3. Its end is recorded in its pending work, and the pass sends it once to the asking step, as one
+// capture_end block under the capture's PromptID, which names the exit, both tails and each file's state. The kept file's
+// bytes are stored as a blob.
 func TestCaptureToolEndIsDeliveredWithItsTailsAndKeptFiles(t *testing.T) {
 	t.Parallel()
 	repo, head := captureTestRepo(t)
@@ -380,7 +478,7 @@ func TestCaptureToolEndIsDeliveredWithItsTailsAndKeptFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Capture: %v", err)
 	}
-	got := captureTestDelivered(t, c, rig.deliveries, 1)
+	got := captureTestDelivered(t, c, rig.ends, 1)
 	captureTestIdle(t, c)
 	if len(got) != 1 {
 		t.Fatalf("delivered %d requests, want one", len(got))
@@ -409,14 +507,16 @@ func TestCaptureToolEndIsDeliveredWithItsTailsAndKeptFiles(t *testing.T) {
 		}
 	}
 	stored := captureTestStored(t, st, capture.ID)
-	if stored.State != "ended" || stored.Exit != 3 || !stored.Delivered || len(stored.Artifacts) != 2 {
+	if stored.State != "ended" || stored.Exit != 3 || len(stored.Artifacts) != 2 {
 		t.Fatalf(
-			"stored end = state %q exit %d delivered %t artifacts %d, want ended, exit 3, delivered, two artifacts",
+			"stored end = state %q exit %d artifacts %d, want ended, exit 3, two artifacts",
 			stored.State,
 			stored.Exit,
-			stored.Delivered,
 			len(stored.Artifacts),
 		)
+	}
+	if !captureTestMarked(t, st, captureTestStep, capture.ID) {
+		t.Fatal("the end of the capture is not marked delivered to its step after the pass sent it")
 	}
 	kept := stored.Artifacts[0]
 	if kept.Path != "small.txt" || kept.State != "kept" {
@@ -464,7 +564,7 @@ func TestCaptureToolTimedOutEndIsDeliveredAsKilled(t *testing.T) {
 	if err := c.Resume(t.Context()); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
-	got := captureTestDelivered(t, c, rig.deliveries, 1)
+	got := captureTestDelivered(t, c, rig.ends, 1)
 	for _, want := range []string{"timed out: true\n", "not captured: killed at its limit\n",
 		"stdout, last 200 lines:\nout line\n", "small.txt: kept"} {
 		if len(got) != 1 || !strings.Contains(got[0].Text, want) {
@@ -492,7 +592,7 @@ func TestCaptureToolStoresTheStepRunnerCommitAndArgv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Capture: %v", err)
 	}
-	captureTestDelivered(t, c, rig.deliveries, 1)
+	captureTestDelivered(t, c, rig.ends, 1)
 	if !regexp.MustCompile(captureTestIDPattern).MatchString(got.ID) {
 		t.Fatalf("capture id %q is not 32 hex digits", got.ID)
 	}
@@ -513,6 +613,7 @@ func TestCaptureToolRoleIsEvidenceGathererForTheGatherer(t *testing.T) {
 	briefs := captureTestSeed(t, st, repo, head, 60)
 	rig := captureTestNewRig(t, st, "")
 	rig.steps[captureTestGatherer] = store.StepRow{ID: captureTestGatherer}
+	captureTestSession(t, st, captureTestGatherer)
 	c := rig.captures(t)
 
 	got, err := c.Capture(t.Context(), captureTestGatherer, CaptureArgs{
@@ -529,7 +630,7 @@ func TestCaptureToolRoleIsEvidenceGathererForTheGatherer(t *testing.T) {
 			captureTestGatherer,
 		)
 	}
-	captureTestDelivered(t, c, rig.deliveries, 1)
+	captureTestDelivered(t, c, rig.ends, 1)
 }
 
 // TestCaptureToolRestartReadoptsARunningGate starts a capture whose script waits for a release file, and closes its Captures
@@ -562,7 +663,7 @@ func TestCaptureToolRestartReadoptsARunningGate(t *testing.T) {
 	if _, err = os.Stat(holder); err != nil {
 		t.Fatalf("holder of the running gate after Close: %v, want it kept for a restart", err)
 	}
-	if n := len(rig.deliveries.requests()); n != 0 {
+	if n := len(rig.ends.requests()); n != 0 {
 		t.Fatalf("%d requests delivered at Close, want none", n)
 	}
 
@@ -573,7 +674,7 @@ func TestCaptureToolRestartReadoptsARunningGate(t *testing.T) {
 	if err = os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatalf("release the gate: %v", err)
 	}
-	got := captureTestDelivered(t, second, rig.deliveries, 1)
+	got := captureTestDelivered(t, second, rig.ends, 1)
 	captureTestIdle(t, second)
 	if len(got) != 1 || !strings.Contains(got[0].Text, "exit: 3\n") ||
 		!strings.Contains(got[0].Text, "stdout, last 200 lines:\ndone\n") {
@@ -591,16 +692,16 @@ func TestCaptureToolRestartReadoptsARunningGate(t *testing.T) {
 	}
 }
 
-// TestCaptureToolBusyStepIsTriedAgainAfterFiveSeconds delivers an end to a step that is busy, and checks the retry is armed for
-// five seconds, delivers again once it fires, and then marks the capture delivered.
+// TestCaptureToolBusyStepIsTriedAgainAfterFiveSeconds sends an end to a step that is busy. The pass holds the end with no mark,
+// and the next pass sends the same block once more and marks it. Nothing is armed: a busy step is tried again at the next
+// pass, which the store's wakes run.
 func TestCaptureToolBusyStepIsTriedAgainAfterFiveSeconds(t *testing.T) {
 	t.Parallel()
 	repo, head := captureTestRepo(t)
 	st := captureTestStore{Store: epicTestStore(t)}
 	briefs := captureTestSeed(t, st, repo, head, 60)
 	rig := captureTestNewRig(t, st, "")
-	rig.deliveries.errs = []error{ErrSessionBusy}
-	rig.timers = &captureTestTimers{ticks: make(chan time.Time)}
+	rig.ends.errs = []error{ErrSessionBusy}
 	c := rig.captures(t)
 
 	capture, err := c.Capture(t.Context(), captureTestStep, CaptureArgs{
@@ -609,20 +710,21 @@ func TestCaptureToolBusyStepIsTriedAgainAfterFiveSeconds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Capture: %v", err)
 	}
-	waittest.UntilIdle(t, c.workFinished, "the retry is armed", func() bool { return len(rig.timers.armed()) == 1 })
-	if got := rig.timers.armed(); got[0] != 5*time.Second {
-		t.Fatalf("retry armed for %v, want 5s", got[0])
-	}
-	if n := len(rig.deliveries.requests()); n != 1 {
-		t.Fatalf("%d requests before the retry, want the busy attempt alone", n)
-	}
-	rig.timers.ticks <- time.Time{}
-	if got := captureTestDelivered(t, c, rig.deliveries, 2); len(got) != 2 || got[0].PromptID != got[1].PromptID {
-		t.Fatalf("delivered = %+v, want the same block tried twice", got)
-	}
 	captureTestIdle(t, c)
-	if stored := captureTestStored(t, st, capture.ID); !stored.Delivered {
-		t.Fatal("capture not marked delivered after the retry was delivered")
+	if err = rig.ends.pass.Pass(t.Context()); err != nil {
+		t.Fatalf("pass over the capture ends while the step is busy: %v", err)
+	}
+	if n := len(rig.ends.requests()); n != 1 {
+		t.Fatalf("%d requests after the busy pass, want the busy attempt alone", n)
+	}
+	if captureTestMarked(t, st, captureTestStep, capture.ID) {
+		t.Fatal("capture end marked delivered while its step was busy")
+	}
+	if got := captureTestDelivered(t, c, rig.ends, 2); len(got) != 2 || got[0].PromptID != got[1].PromptID {
+		t.Fatalf("delivered = %+v, want the same block sent twice", got)
+	}
+	if !captureTestMarked(t, st, captureTestStep, capture.ID) {
+		t.Fatal("capture end not marked delivered after the next pass sent it")
 	}
 }
 

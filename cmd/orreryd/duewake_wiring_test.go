@@ -37,7 +37,7 @@ func TestOrrerydDueDeadlineWakes(t *testing.T) {
 	st, _ := openLimitStore(t)
 	createAttentionEpic(t, st, "")
 	host := newSessionHost(logger)
-	host.newCallerEvents(st, options{}, logger)
+	host.newCallerEvents(st, options{}, t.TempDir(), logger)
 	host.subscribeFlowWake(st, func([]string) {})
 
 	host.stepStored()
