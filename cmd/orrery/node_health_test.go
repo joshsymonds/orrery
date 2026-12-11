@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -90,7 +91,7 @@ func TestHealthInboxNodeHostStatusFlag(t *testing.T) {
 
 // TestHealthInboxNodeSendsHealth checks that a node whose status command and host files are fake sends, at its first tick,
 // a health message after its heartbeat. The message carries the stats the command prints, the readings the files give,
-// the time of the node's clock, and the build and protocol the node runs.
+// the GPUs the gpus seam gives, the time of the node's clock, and the build and protocol the node runs.
 func TestHealthInboxNodeSendsHealth(t *testing.T) {
 	t.Parallel()
 	relayAddr, keeper := startNodeReportController(t)
@@ -102,6 +103,9 @@ func TestHealthInboxNodeSendsHealth(t *testing.T) {
 		nodeSeams{
 			rootFS: nodeHealthFS(cpus),
 			now:    func() time.Time { return at },
+			gpus: func(context.Context) (hostload.GPUs, error) {
+				return hostload.GPUs{Count: 2, Busy: 1.5, VRAMTotal: 8589934592, VRAMUsed: 1073741824}, nil
+			},
 		})
 
 	next := <-clock.timers
@@ -132,6 +136,10 @@ func TestHealthInboxNodeSendsHealth(t *testing.T) {
 			GateSliceCpuUsec:  5000,
 			GateSliceMemory:   1048576,
 			Scopes:            map[string]uint64{"run-1.scope": 2097152},
+			Gpus:              2,
+			GpuBusy:           1.5,
+			VramTotal:         8589934592,
+			VramUsed:          1073741824,
 		},
 		Build:    nodeTakeBuild,
 		Protocol: fleetctl.ProtocolVersion,
