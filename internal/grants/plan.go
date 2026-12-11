@@ -100,12 +100,12 @@ const KindStepGate Kind = "step gate"
 // time a box reported, and it is zero when none was reported. Machine is the name of the machine the request is judged
 // on, with no /cpus suffix; empty means each host the request's needs name.
 type Expectation struct {
-	PeakBytes int64
-	CPUUsec   int64
-	RunUsec   int64
-	WorkUsec  int64
-	Measured  bool
-	Machine   string
+	PeakBytes int64  `json:"peakBytes"`
+	CPUUsec   int64  `json:"cpuUsec"`
+	RunUsec   int64  `json:"runUsec"`
+	WorkUsec  int64  `json:"workUsec"`
+	Measured  bool   `json:"measured"`
+	Machine   string `json:"machine"`
 }
 
 // Cores is the number of cores the command was expected to keep busy: its CPU time over WorkUsec when WorkUsec is set,

@@ -561,8 +561,8 @@ UPDATE steps SET purpose = ? WHERE id = ? AND purpose = '';
 UPDATE steps SET lines_counted = ?, lines_files = ?, lines_added = ?, lines_removed = ? WHERE id = ?;
 
 -- name: InsertGrant :exec
-INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host, client_host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host, client_host, kind, expectation)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertGrantMember :exec
 INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, ?, ?, ?, ?);

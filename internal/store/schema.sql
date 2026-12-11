@@ -73,7 +73,7 @@ CREATE TABLE grants (
     client_start INTEGER NOT NULL,
     pools TEXT NOT NULL,
     granted INTEGER NOT NULL
-, command TEXT NOT NULL DEFAULT '[]', holder TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', client_host TEXT);
+, command TEXT NOT NULL DEFAULT '[]', holder TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', client_host TEXT, kind TEXT, expectation TEXT);
 CREATE TABLE pending_notices (
     id INTEGER PRIMARY KEY,
     pane TEXT NOT NULL,
@@ -1888,6 +1888,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (201,21
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (202,215,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (203,216,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (204,217,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (205,218,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);

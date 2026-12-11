@@ -31,7 +31,10 @@ type GrantMember struct {
 // whole-second precision. Host is the host the grant was granted for, and an empty Host is the controller's own host.
 // ClientHost is the host the grant's client process runs on. ClientPlaced is true when the row states a place:
 // AddGrant always stores one, so a row it writes is placed, and a row stored before the place was kept reads back
-// unplaced with the empty ClientHost.
+// unplaced with the empty ClientHost. Kind is what the grant's request ran for, and KindStored is true when the row
+// states one: AddGrant always stores one, the empty Kind for a request with none, so a row it writes is stored, and a
+// row stored before kinds were kept reads back unstored with the empty Kind. Expectation is the expectation the grant
+// was granted with, as the JSON its caller wrote, and the empty string when the row states none.
 type GrantRow struct {
 	ID           string
 	Project      string
@@ -45,6 +48,9 @@ type GrantRow struct {
 	Command      []string
 	Members      []GrantMember
 	Granted      time.Time
+	Kind         string
+	KindStored   bool
+	Expectation  string
 }
 
 // AddGrant stores row and its members in one write transaction. It returns an error matching ErrMemberGranted,
@@ -63,7 +69,9 @@ func (s *Store) AddGrant(ctx context.Context, row GrantRow) error {
 		if err := queries.InsertGrant(ctx, sqlcgen.InsertGrantParams{
 			ID: row.ID, Project: row.Project, ClientPid: int64(row.ClientPID), ClientStart: row.ClientStart,
 			Pools: row.Pools, Command: string(encoded), Granted: row.Granted.Unix(), Holder: row.Holder, Host: row.Host,
-			ClientHost: sql.NullString{String: row.ClientHost, Valid: true},
+			ClientHost:  sql.NullString{String: row.ClientHost, Valid: true},
+			Kind:        sql.NullString{String: row.Kind, Valid: true},
+			Expectation: sql.NullString{String: row.Expectation, Valid: true},
 		}); err != nil {
 			return fmt.Errorf("insert grant %s: %w", row.ID, err)
 		}
@@ -146,6 +154,9 @@ func (s *Store) Grants(ctx context.Context) ([]GrantRow, error) {
 			Command:      command,
 			Members:      byGrant[grant.ID],
 			Granted:      time.Unix(grant.Granted, 0),
+			Kind:         grant.Kind.String,
+			KindStored:   grant.Kind.Valid,
+			Expectation:  grant.Expectation.String,
 		})
 	}
 	return out, nil

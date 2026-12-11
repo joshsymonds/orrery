@@ -337,8 +337,12 @@ type waiter struct {
 	poolsJSON string
 	// expected is what the request's command is expected to cost and the machine it is judged on: read as it queues
 	// (see expectLocked), read again while it waits each time a run of its command is recorded (see CommandRecorded),
-	// and kept as it was at the grant from then on. A restored grant's is read once its reclaim names its request.
+	// and kept as it was at the grant from then on. A restored grant's is the one its row stored, unless the row stored
+	// no kind (see kindUnstored).
 	expected Expectation
+	// kindUnstored is set on a restored grant whose row stored no kind, a grant granted before kinds were kept. Its
+	// reclaim gives it the kind and the expectation its request names (see adoptLocked).
+	kindUnstored bool
 	// reason is why the last Plan decision left the request waiting, empty when that decision granted it or gave it no
 	// wait (see recordReasonsLocked).
 	reason  WaitReason
@@ -718,10 +722,11 @@ func (b *Broker) endUnclaimedLocked(ctx context.Context, entry *waiter) {
 // one whose removal the store refuses keeps its members, its pools in use, until a settle removes it. Each other grant,
 // one whose remaining fact only a host can give (a client on another host, or a holder on a host that is followed), has
 // its pools come back into use and its members held again, and waits detached until its client reclaims it by id and
-// pid, or its holder by id and holder. A grant with a held member is stopping, so its reclaim is sent the stop. A
-// detached grant is watched until its client reclaims it or the grant ends: its watch asks the host of each fact only
-// the host can give, and it ends once neither its client nor its holder keeps it alive. Restore starts no member
-// command: a member's status runs once a request waits on its pool.
+// pid, or its holder by id and holder. A detached grant whose row stored a kind counts for admission from here, on the
+// machine and at the size its row stored (see runningLocked). A grant with a held member is stopping, so its reclaim is
+// sent the stop. A detached grant is watched until its client reclaims it or the grant ends: its watch asks the host of
+// each fact only the host can give, and it ends once neither its client nor its holder keeps it alive. Restore starts no
+// member command: a member's status runs once a request waits on its pool.
 //
 // Restore runs before orreryd serves anything, and a host answers through what orreryd serves, its relay among it, so an
 // ask made here could only wait for an answer that cannot come yet. The grant a host must answer for is therefore kept,
@@ -829,12 +834,18 @@ func (b *Broker) restoreDeadLocked(ctx context.Context, row store.GrantRow) erro
 
 // restoreLocked keeps a stored grant that does not end at Restore: one whose client or holder is alive, or one a host must
 // be asked of. It brings each pool the grant names into use, marks each of its members granted, and records the grant as
-// detached.
+// detached. The kind and the expectation the row stored are the grant's, so it counts for admission as it was granted,
+// and a row that stored no kind waits for its reclaim to name one (see adoptLocked).
 func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
+	expected, err := decodeExpectation(row.Expectation)
+	if err != nil {
+		return fmt.Errorf("grant %s: %w", row.ID, err)
+	}
 	kept, defs, err := b.holdRowLocked(row)
 	if err != nil {
 		return err
 	}
+	kept.Expected = expected
 	b.seq++
 	kept.QueuedAt, kept.GrantedAt = row.Granted, row.Granted
 	restored := &waiter{
@@ -842,14 +853,17 @@ func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 		req: Request{
 			Project: row.Project, Pools: defs, Needs: needsOf(kept.Members), ClientPID: row.ClientPID,
 			Holder: row.Holder, Command: row.Command, Host: row.Host, ClientHost: b.storedClientHost(row),
+			Kind: Kind(row.Kind),
 		},
-		poolsJSON:   row.Pools,
-		grant:       kept,
-		queuedAt:    row.Granted,
-		grantedAt:   row.Granted,
-		clientStart: row.ClientStart,
-		stop:        make(chan struct{}),
-		requeued:    make(chan struct{}),
+		poolsJSON:    row.Pools,
+		expected:     expected,
+		kindUnstored: !row.KindStored,
+		grant:        kept,
+		queuedAt:     row.Granted,
+		grantedAt:    row.Granted,
+		clientStart:  row.ClientStart,
+		stop:         make(chan struct{}),
+		requeued:     make(chan struct{}),
 	}
 	b.detached[row.ID] = restored
 	b.watchLocked(ctx, restored)
@@ -903,6 +917,28 @@ func needsOf(members []Member) []Need {
 		needs[i].Count++
 	}
 	return needs
+}
+
+// encodeExpectation returns the JSON that a grant row records for the expectation expected.
+func encodeExpectation(expected Expectation) (string, error) {
+	encoded, err := json.Marshal(expected)
+	if err != nil {
+		return "", fmt.Errorf("encode expectation: %w", err)
+	}
+	return string(encoded), nil
+}
+
+// decodeExpectation returns the expectation a grant row records, the inverse of encodeExpectation. A row that records
+// none, one stored before kinds were kept, reads as unmeasured.
+func decodeExpectation(encoded string) (Expectation, error) {
+	if encoded == "" {
+		return Expectation{}, nil
+	}
+	var expected Expectation
+	if err := json.Unmarshal([]byte(encoded), &expected); err != nil {
+		return Expectation{}, fmt.Errorf("decode expectation of grant: %w", err)
+	}
+	return expected, nil
 }
 
 // decodePools returns the pool definitions a grant row records, the inverse of encodePools.
@@ -987,12 +1023,12 @@ func (b *Broker) reclaim(ctx, storeCtx context.Context, req Request, send func(E
 
 // adoptLocked gives the restored grant held, which a reclaim req names, the labels req names: what it runs for, its unit,
 // its task and repository, the directory it runs in and its limit. A store row keeps none of them, so a restored grant
-// has none until a reclaim names them. A grant whose row kept no command takes the reclaim's. A grant that now has a Kind
-// reads its expectation, which a store row does not keep either, so the run counts on the machine it is judged on, at
-// its size, as a grant granted with a Kind does. It reads its normal run time too (see grantLocked), since its board
-// and its exceptional points need it. The caller holds the lock.
+// has none until a reclaim names them. A grant whose row kept no command takes the reclaim's. A grant whose row kept a
+// kind keeps it and the expectation it was granted with, so it counts on the machine and at the size it was granted
+// with. A grant whose row kept no kind takes the reclaim's kind, and reads its expectation, so the run counts on the
+// machine it is judged on, at its size, as a grant granted with a Kind does. Either way it reads its normal run time
+// too (see grantLocked), since its board and its exceptional points need it. The caller holds the lock.
 func (b *Broker) adoptLocked(ctx context.Context, held *waiter, req Request) {
-	held.req.Kind = req.Kind
 	held.req.Epic = req.Epic
 	held.req.Ref = req.Ref
 	held.req.Task = req.Task
@@ -1002,9 +1038,13 @@ func (b *Broker) adoptLocked(ctx context.Context, held *waiter, req Request) {
 	if len(held.req.Command) == 0 {
 		held.req.Command = req.Command
 	}
-	if held.req.Kind != "" {
-		held.expected = b.expectLocked(ctx, held.req)
-		held.grant.Expected = held.expected
+	if held.kindUnstored {
+		held.kindUnstored = false
+		held.req.Kind = req.Kind
+		if held.req.Kind != "" {
+			held.expected = b.expectLocked(ctx, held.req)
+			held.grant.Expected = held.expected
+		}
 	}
 	if b.normal != nil && held.req.Kind != "" {
 		b.readNormalLocked(ctx, held)
@@ -1843,11 +1883,12 @@ func (b *Broker) hostViewsLocked() []HostView {
 // and an unmeasured run until it ends, so each unmeasured run with a Kind is settling while it is granted. A run that
 // was judged on another machine than its host, or that reported it runs on one, such as a gate box, does not settle on
 // the host: its expected peak is that machine's to hold, from its grant on, and what it uses on the host is its scope's
-// memory, which the host's available memory already counts.
+// memory, which the host's available memory already counts. A run Restore kept settles the same way (see countedLocked).
 func (b *Broker) settlingLocked() []Settling {
 	var settling []Settling
-	for _, id := range slices.Sorted(maps.Keys(b.attached)) {
-		run := b.attached[id]
+	counted := b.countedLocked()
+	for _, id := range slices.Sorted(maps.Keys(counted)) {
+		run := counted[id]
 		if b.admitKind(run.req) == "" {
 			continue
 		}
@@ -1868,11 +1909,13 @@ func (b *Broker) settlingLocked() []Settling {
 
 // runningLocked returns the granted runs with a Kind for admission, as Plan reads them, in grant id order. Each counts
 // on the machine its expectation names, else on the host its request names, from its grant on: a run that later reports
-// another machine still counts where it was granted.
+// another machine still counts where it was granted. A run Restore kept counts from Restore, before its client reclaims
+// it, as a run granted now does (see countedLocked).
 func (b *Broker) runningLocked() []Running {
 	var running []Running
-	for _, id := range slices.Sorted(maps.Keys(b.attached)) {
-		run := b.attached[id]
+	counted := b.countedLocked()
+	for _, id := range slices.Sorted(maps.Keys(counted)) {
+		run := counted[id]
 		if b.admitKind(run.req) == "" {
 			continue
 		}
@@ -1883,6 +1926,15 @@ func (b *Broker) runningLocked() []Running {
 		running = append(running, Running{Grant: id, Machine: machine, Expected: run.expected})
 	}
 	return running
+}
+
+// countedLocked returns the granted runs admission counts, by grant id: the grants a call holds, and the grants Restore
+// kept and their clients have yet to reclaim. A kept grant is judged as an attached one is, from its restore on, so a
+// kept grant whose row stored no kind has none to count by until its reclaim names one (see adoptLocked).
+func (b *Broker) countedLocked() map[string]*waiter {
+	counted := maps.Clone(b.attached)
+	maps.Copy(counted, b.detached)
+	return counted
 }
 
 // runsElsewhere reports whether machine names another machine than host. machine is the machine a run reported as
@@ -1998,11 +2050,17 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 	}
 	clientStart := b.clientStartOf(ctx, queued.req)
 	granted := b.now()
+	expectation, encodeErr := encodeExpectation(queued.expected)
+	if encodeErr != nil {
+		b.failLocked(ctx, queued, fmt.Errorf("encode expectation of grant %s: %w", id, encodeErr))
+		return
+	}
 	row := store.GrantRow{
 		ID: id, Project: queued.req.Project, Holder: queued.req.Holder, Host: queued.req.Host,
 		ClientHost: b.hostOr(queued.req.ClientHost),
 		ClientPID:  queued.req.ClientPID, ClientStart: clientStart, Pools: queued.poolsJSON,
 		Command: queued.req.Command, Members: stored, Granted: granted,
+		Kind: string(queued.req.Kind), Expectation: expectation,
 	}
 	if err := b.store.AddGrant(ctx, row); err != nil {
 		if store.Busy(err) {
