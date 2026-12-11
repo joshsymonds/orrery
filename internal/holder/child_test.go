@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -620,27 +621,53 @@ func TestStopQuitReachesGroupFirst(t *testing.T) {
 	}
 }
 
+// signalRecorder records each signal a stop sends to a child's group, in order, and then sends it as syscall.Kill does.
+// It is the kill seam of a child in the tests.
+type signalRecorder struct {
+	mu   sync.Mutex
+	sent []syscall.Signal
+}
+
+// kill records sig, then sends it to the process group pgid.
+func (r *signalRecorder) kill(pgid int, sig syscall.Signal) error {
+	r.mu.Lock()
+	r.sent = append(r.sent, sig)
+	r.mu.Unlock()
+	return syscall.Kill(pgid, sig)
+}
+
+// signals returns the signals recorded so far, in the order they were sent.
+func (r *signalRecorder) signals() []syscall.Signal {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.sent)
+}
+
 // TestStopQuitSkipsTermAndKillOnceChildIsReaped: a child that ends on QUIT is reaped by that signal alone, so the stop
-// has no TERM or KILL to send. Its exit record is the one its QUIT trap made, with no signal and no fault, and the grace
-// the stop armed passes on the clock without changing it. The leader's background sleep is ended by the holder's
-// process layer once the leader is reaped, so the test does not look at it.
+// sends no TERM or KILL. The recorder shows exactly the signals sent, which must be QUIT only, and the graces the stop
+// armed are passed on the clock until its escalation ends, so a TERM or KILL the stop wrongly sent would be recorded.
+// The exit record is the one the QUIT trap made, with no signal and no fault. The leader's background sleep is ended by
+// the holder's process layer once the leader is reaped, so the test does not look at it.
 func TestStopQuitSkipsTermAndKillOnceChildIsReaped(t *testing.T) {
 	t.Parallel()
 
 	sh := shPath(t)
 	spool, _ := newTestSpool(t, SpoolConfig{})
 	clock := newFakeClock()
+	rec := &signalRecorder{}
 	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'exit 0' QUIT; echo ready; while :; do wait $s; done`
 	child := startChildUnderCleanup(t, spool, ChildConfig{
-		Path: sh, Args: []string{"-c", script}, Dir: t.TempDir(), Grace: childTestGrace, Clock: clock,
+		Path: sh, Args: []string{"-c", script}, Dir: t.TempDir(), Grace: childTestGrace, Clock: clock, kill: rec.kill,
 	})
 	awaitChildSpool(t, spool, "the ready line", func() bool {
 		return bytes.Contains(childSpooled(t, spool), []byte("ready\n"))
 	})
 	child.Stop()
-	clock.waitArmed(t, 1)
 	awaitChildDone(t, child)
-	clock.Advance(2 * childTestGrace)
+	passGraces(clock, child.escalated)
+	if got := rec.signals(); !slices.Equal(got, []syscall.Signal{syscall.SIGQUIT}) {
+		t.Errorf("signals sent = %v, want [SIGQUIT]: the QUIT trap reaps the child, so no TERM or KILL follows", got)
+	}
 	exit := child.Exit(ReasonStopped)
 	if exit.Code != 0 || exit.Signal != "" || exit.Stderr != "" {
 		t.Errorf(
@@ -649,6 +676,50 @@ func TestStopQuitSkipsTermAndKillOnceChildIsReaped(t *testing.T) {
 			exit.Signal,
 			exit.Stderr,
 		)
+	}
+}
+
+// TestStopQuitSkipsKillOnceTermReaps: a child that ignores QUIT and ends on TERM is reaped by the TERM that follows one
+// grace, so the stop sends no KILL. The recorder shows QUIT, then TERM once the grace has passed, and no further signal
+// once the escalation has ended after more graces.
+func TestStopQuitSkipsKillOnceTermReaps(t *testing.T) {
+	t.Parallel()
+
+	sh := shPath(t)
+	spool, _ := newTestSpool(t, SpoolConfig{})
+	clock := newFakeClock()
+	rec := &signalRecorder{}
+	// The shell ignores QUIT, and so does its background sleep, so the stop's QUIT ends neither. Nothing traps TERM, so
+	// the group's TERM ends the shell, which is reaped by it.
+	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap '' QUIT; echo ready; while :; do wait $s; done`
+	child := startChildUnderCleanup(t, spool, ChildConfig{
+		Path: sh, Args: []string{"-c", script}, Dir: t.TempDir(), Grace: childTestGrace, Clock: clock, kill: rec.kill,
+	})
+	awaitChildSpool(t, spool, "the ready line", func() bool {
+		return bytes.Contains(childSpooled(t, spool), []byte("ready\n"))
+	})
+	child.Stop()
+	clock.waitArmed(t, 1)
+	if got := rec.signals(); !slices.Equal(got, []syscall.Signal{syscall.SIGQUIT}) {
+		t.Fatalf("signals sent before the grace passes = %v, want [SIGQUIT]", got)
+	}
+	clock.Advance(childTestGrace)
+	awaitChildDone(t, child)
+	want := []syscall.Signal{syscall.SIGQUIT, syscall.SIGTERM}
+	if got := rec.signals(); !slices.Equal(got, want) {
+		t.Errorf("signals sent once the child is reaped = %v, want %v", got, want)
+	}
+	passGraces(clock, child.escalated)
+	if got := rec.signals(); !slices.Equal(got, want) {
+		t.Errorf(
+			"signals sent after the escalation ends = %v, want %v: the TERM reaps the child, so no KILL follows",
+			got,
+			want,
+		)
+	}
+	exit := child.Exit(ReasonStopped)
+	if exit.Signal != childSignalTerm || exit.Code != -1 {
+		t.Errorf("Code, Signal = %d, %q; want -1, %q", exit.Code, exit.Signal, childSignalTerm)
 	}
 }
 

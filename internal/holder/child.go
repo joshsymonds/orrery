@@ -50,6 +50,9 @@ type ChildConfig struct {
 	GateLimitSignal string
 	// Clock times the grace and the gate limit. Nil takes SystemClock{}.
 	Clock Clock
+	// kill sends a signal to a process group, and nil takes syscall.Kill. It is a test seam: a test records each signal
+	// a stop sends through it.
+	kill func(pgid int, sig syscall.Signal) error
 }
 
 // Child is the holder's child: a process group whose stdout is spooled and whose stdin the controller writes.
@@ -60,6 +63,10 @@ type Child struct {
 	grace time.Duration
 	gate  bool
 	done  chan struct{}
+	// kill sends each signal of the stop to the child's group, and is syscall.Kill in production.
+	kill func(pgid int, sig syscall.Signal) error
+	// escalated closes when the stop's escalation returns, so a test can wait for the escalation to end.
+	escalated chan struct{}
 
 	stopOnce sync.Once
 
@@ -76,6 +83,9 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
+	}
+	if cfg.kill == nil {
+		cfg.kill = syscall.Kill
 	}
 	gate := cfg.GateLimit > 0
 	procCfg := proc.Config{Path: cfg.Path, Args: cfg.Args, Dir: cfg.Dir}
@@ -98,12 +108,14 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 		}
 	}
 	child := &Child{
-		proc:  started,
-		spool: spool,
-		clock: cfg.Clock,
-		grace: cfg.Grace,
-		gate:  gate,
-		done:  make(chan struct{}),
+		proc:      started,
+		spool:     spool,
+		clock:     cfg.Clock,
+		grace:     cfg.Grace,
+		gate:      gate,
+		done:      make(chan struct{}),
+		kill:      cfg.kill,
+		escalated: make(chan struct{}),
 	}
 	if gate {
 		// The limit is armed here, before the child is observed to run, so it counts from the child's start.
@@ -241,6 +253,7 @@ func (c *Child) reachLimit() {
 // escalate sends SIGTERM to the child's group once Grace has passed on the clock, then SIGKILL once Grace has passed
 // again. Each signal is skipped, and nothing further is sent, once the child is reaped.
 func (c *Child) escalate() {
+	defer close(c.escalated)
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
 		select {
 		case <-c.clock.After(c.grace):
@@ -314,7 +327,7 @@ func (c *Child) copyStdout(reaped <-chan struct{}) error {
 
 // signal sends sig to the child's process group. A group that is already gone is not an error.
 func (c *Child) signal(sig syscall.Signal) {
-	if err := syscall.Kill(-c.Pid(), sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+	if err := c.kill(-c.Pid(), sig); err != nil && !errors.Is(err, syscall.ESRCH) {
 		c.fail(fmt.Errorf("holder: signal child group %d with %v: %w", c.Pid(), sig, err))
 	}
 }
