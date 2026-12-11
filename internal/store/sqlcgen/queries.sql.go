@@ -2015,7 +2015,7 @@ func (q *Queries) FreezeEpicNodeRun(ctx context.Context, arg FreezeEpicNodeRunPa
 }
 
 const gateHistory = `-- name: GateHistory :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes FROM process_runs
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs
 WHERE repository = ?1 AND kind IN ('step gate', 'node check') AND exit = 0
     AND COALESCE(killed, 0) = 0 AND epic <> ?2 AND command_key = ?3
     AND CASE WHEN machine <> '' THEN machine ELSE host END = ?4
@@ -2081,6 +2081,9 @@ func (q *Queries) GateHistory(ctx context.Context, arg GateHistoryParams) ([]Pro
 			&i.Runner,
 			&i.Gpu,
 			&i.PeakVramBytes,
+			&i.LongestStallUsec,
+			&i.HeldUsec,
+			&i.Grant,
 		); err != nil {
 			return nil, err
 		}
@@ -2264,7 +2267,7 @@ func (q *Queries) GetAlertNoticeHistory(ctx context.Context, alertID string) (No
 }
 
 const getCheckRun = `-- name: GetCheckRun :one
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes FROM process_runs WHERE output = ?1
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE output = ?1
 ORDER BY COALESCE(ended, started) DESC, id DESC
 LIMIT 1
 `
@@ -2307,6 +2310,9 @@ func (q *Queries) GetCheckRun(ctx context.Context, output string) (ProcessRun, e
 		&i.Runner,
 		&i.Gpu,
 		&i.PeakVramBytes,
+		&i.LongestStallUsec,
+		&i.HeldUsec,
+		&i.Grant,
 	)
 	return i, err
 }
@@ -3987,7 +3993,7 @@ func (q *Queries) GetPlannerActionPark(ctx context.Context, arg GetPlannerAction
 }
 
 const getProcessRun = `-- name: GetProcessRun :one
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes FROM process_runs WHERE id = ?
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE id = ?
 `
 
 func (q *Queries) GetProcessRun(ctx context.Context, id int64) (ProcessRun, error) {
@@ -4028,6 +4034,9 @@ func (q *Queries) GetProcessRun(ctx context.Context, id int64) (ProcessRun, erro
 		&i.Runner,
 		&i.Gpu,
 		&i.PeakVramBytes,
+		&i.LongestStallUsec,
+		&i.HeldUsec,
+		&i.Grant,
 	)
 	return i, err
 }
@@ -7749,8 +7758,8 @@ const insertProcessRun = `-- name: InsertProcessRun :one
 INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
     revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
     machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu,
-    peak_vram_bytes)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    peak_vram_bytes, grant, longest_stall_usec, held_usec)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -7788,6 +7797,9 @@ type InsertProcessRunParams struct {
 	Runner           string
 	Gpu              sql.NullFloat64
 	PeakVramBytes    sql.NullInt64
+	Grant            string
+	LongestStallUsec sql.NullInt64
+	HeldUsec         sql.NullInt64
 }
 
 func (q *Queries) InsertProcessRun(ctx context.Context, arg InsertProcessRunParams) (int64, error) {
@@ -7825,6 +7837,9 @@ func (q *Queries) InsertProcessRun(ctx context.Context, arg InsertProcessRunPara
 		arg.Runner,
 		arg.Gpu,
 		arg.PeakVramBytes,
+		arg.Grant,
+		arg.LongestStallUsec,
+		arg.HeldUsec,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -9184,7 +9199,7 @@ func (q *Queries) ListClosureVerdicts(ctx context.Context) ([]ClosureVerdict, er
 }
 
 const listCommandRuns = `-- name: ListCommandRuns :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes FROM process_runs WHERE repository = ?1 AND command_key = ?2
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE repository = ?1 AND command_key = ?2
 ORDER BY ended DESC, id DESC
 LIMIT ?3
 `
@@ -9239,6 +9254,9 @@ func (q *Queries) ListCommandRuns(ctx context.Context, arg ListCommandRunsParams
 			&i.Runner,
 			&i.Gpu,
 			&i.PeakVramBytes,
+			&i.LongestStallUsec,
+			&i.HeldUsec,
+			&i.Grant,
 		); err != nil {
 			return nil, err
 		}
@@ -16195,7 +16213,7 @@ func (q *Queries) ListProcessRunTests(ctx context.Context, run int64) ([]Process
 }
 
 const listProcessRuns = `-- name: ListProcessRuns :many
-SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes FROM process_runs WHERE ?1 = '' OR repository = ?1
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu, peak_vram_bytes, longest_stall_usec, held_usec, grant FROM process_runs WHERE ?1 = '' OR repository = ?1
 ORDER BY COALESCE(ended, started) DESC, id DESC
 `
 
@@ -16243,6 +16261,9 @@ func (q *Queries) ListProcessRuns(ctx context.Context, dollar_1 interface{}) ([]
 			&i.Runner,
 			&i.Gpu,
 			&i.PeakVramBytes,
+			&i.LongestStallUsec,
+			&i.HeldUsec,
+			&i.Grant,
 		); err != nil {
 			return nil, err
 		}
