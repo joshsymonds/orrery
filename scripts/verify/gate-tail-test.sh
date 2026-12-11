@@ -49,8 +49,9 @@ section_of() {
 }
 
 # The fixture repository: a base; the epic's commit that adds the script; a later commit of the epic, before its
-# release; the release commit, tagged v0.0.1; a later build; and a revision off the base that lacks the release. The
-# script is copied in as the release would have it.
+# release; the release commit, tagged v0.0.1; a commit that changes the script after that release; the release commit
+# that holds the change, tagged v0.0.2; a later build; and a revision off the base that lacks the release. The script
+# is copied in as the release would have it.
 fix=$work/repo
 git init -q "$fix"
 gitc() {
@@ -73,8 +74,16 @@ pre=$(gitc rev-parse HEAD)
 echo release >"$fix/RELEASE"
 gitc add RELEASE
 gitc commit -q -m "release candidate"
-released=$(gitc rev-parse HEAD)
 gitc tag -a v0.0.1 -m release
+printf '# A change to the script after the first release.\n' >>"$fix/scripts/verify/gate-tail.sh"
+gitc add scripts/verify/gate-tail.sh
+gitc commit -q -m "task: gate-tail changes after the first release"
+change=$(gitc rev-parse HEAD)
+echo release2 >"$fix/RELEASE2"
+gitc add RELEASE2
+gitc commit -q -m "release candidate 2"
+released=$(gitc rev-parse HEAD)
+gitc tag -a v0.0.2 -m release
 echo later >"$fix/NOTES"
 gitc add NOTES
 gitc commit -q -m later
@@ -187,6 +196,7 @@ printf '%s\n' \
 	printf '%s\n' "7 node check 2026-12-08T10:10:00Z 1m0s 0 orrery-gate/64 scripts/gate-remote.sh just check"
 	printf '%s\n' "8 capture 2026-12-08T10:10:00Z 1m0s 0 orrery-gate/64 scripts/evidence.sh"
 	printf '%s\n' "9 node check 2026-12-08T10:10:00Z 30m0s 143 orrery-gate/64 scripts/gate-remote.sh just check"
+	printf '%s\n' "10 node check 2026-12-08T10:10:00Z 30m0s 143 orrery-gate/64 scripts/gate-remote.sh just check"
 } >"$data/list"
 show_run 1 "node check" "orrery-gate/64" "$built" "10m5.5s" 0 false "$data/out-1" - \
 	"scripts/gate-remote.sh just check" "$longest" >"$data/show-1"
@@ -204,11 +214,13 @@ show_run 7 "node check" "orrery-gate/64" "$other" "1m0s" 0 false - - \
 	"scripts/gate-remote.sh just check" >"$data/show-7"
 show_run 9 "node check" "orrery-gate/64" "$pre" "30m0s" 143 true - - \
 	"scripts/gate-remote.sh just check" >"$data/show-9"
+show_run 10 "node check" "orrery-gate/64" "$change" "30m0s" 143 true - - \
+	"scripts/gate-remote.sh just check" >"$data/show-10"
 
 # The box runs, one of each kind, each with its five longest tests and no more.
 tail_run
 [[ $rc -eq 0 ]] || fail "no-argument run: exit $rc: $out"
-header="orreryd (pid 4242, unit orreryd.service) runs build $built, which contains the released commit $released"
+header="orreryd (pid 4242, unit orreryd.service) runs build $built, which contains the released commit $released (tag v0.0.2)"
 contains "box runs: build header" "$out" "$header"
 want=$(cat <<'EOF'
 run 1
@@ -313,7 +325,7 @@ pass "fallback runs and check_changed runs that ran android-test listed apart wi
 if [[ $out == *"run 7"* ]]; then
 	fail "other revision: run 7 is shown"
 fi
-contains "other revision: count" "$out" "not counted, at revisions without the released commit: check 2, check_changed 0"
+contains "other revision: count" "$out" "not counted, at revisions without the released commit: check 3, check_changed 0"
 pass "a run at a revision that does not contain the released commit is not counted"
 
 # A run of the releasing epic's own branch, after the commit that added the script but before the release, is not
@@ -321,8 +333,15 @@ pass "a run at a revision that does not contain the released commit is not count
 if [[ $out == *"run 9"* ]]; then
 	fail "pre-release revision: run 9 is shown"
 fi
-contains "pre-release revision: tag named" "$out" "(tag v0.0.1)"
+contains "pre-release revision: tag named" "$out" "(tag v0.0.2)"
 pass "a run of the releasing epic's branch before its release tag is not counted"
+
+# A run after the first release tag but before the tag over the script's newest change is not counted: its revision
+# holds v0.0.1, so the first release tag would have counted it, but not v0.0.2, the tag that holds the change.
+if [[ $out == *"run 10"* ]]; then
+	fail "between tags: run 10 is shown"
+fi
+pass "a run after an earlier release tag but before the tag that holds the script's newest change is not counted"
 
 # Fewer than 10 check and 30 check_changed runs are reported as not yet.
 contains "not yet: check" "$out" "check: not yet, 3 run(s) at the released commit (10 needed)"
@@ -339,8 +358,8 @@ fi
 contains "build without the release: named" "$out" "does not contain the released commit"
 pass "a running build that does not contain the released commit is reported and exits non-zero"
 
-# A running build that holds the script but no release tag has not had the release either.
-set_build "$pre"
+# A running build that holds the script's newest change but no release tag over it has not had the release either.
+set_build "$change"
 tail_run
 set_build "$built"
 if [[ $rc -eq 0 ]]; then
