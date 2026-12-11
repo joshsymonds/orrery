@@ -56,7 +56,7 @@ The nixpkgs revision is written as a literal in both `devenv.yaml` and `flake.ni
 
 - `just generate` regenerates the store's typed queries, the Go API, the Android client and the web client from `proto/` and the SQL. See [Generated code](#generated-code).
 - `just refresh-env` rebuilds `.devenv-shell-env.sh` now, even when it is fresh.
-- `just remote-test-budget-update` re-measures every package's test CPU time on the gate box and rewrites `testdata/test-budget.json`. `just test-budget-update` does the same on this machine. See [Test time budgets](#test-time-budgets).
+- `just remote-test-budget-update` re-measures every package's test CPU time on the machine `orreryd` places it on (`orrery command run --limit 3600 -- just test-budget-update`) and rewrites `testdata/test-budget.json`. `just test-budget-update` does the same on this machine. See [Test time budgets](#test-time-budgets).
 - `just bump-nix [REF]` moves the nixpkgs pin. `REF` is a 40-character revision, or a branch name that `git ls-remote` resolves on github.com/NixOS/nixpkgs. It defaults to `nixpkgs-unstable`. It needs the network.
 
 ### Android
@@ -67,10 +67,7 @@ The nixpkgs revision is written as a literal in both `devenv.yaml` and `flake.ni
 
 ### Remote gate box
 
-- `just remote <command> [args...]` runs a command on the `orrery-gate` EC2 box. Example: `just remote just check`.
-- `just remote-check` is `just check` on the box.
-- `just remote-android-test` is `just android-test` on the box.
-- `just remote-flake-check` is `nix flake check` on the box.
+- Heavy commands run through `orrery command run --limit S -- COMMAND ARGS...`, which queues the command, places it on a machine and records it. Example: `orrery command run --limit 1800 -- just check-changed`.
 
 See [The remote gate box](#the-remote-gate-box).
 
@@ -153,11 +150,11 @@ The check also writes these lines to `test-artifacts/test-budget.lines` (`script
 
 The baseline is measured on the gate box, where an epic's `check` and `check-changed` run. The same tests take more CPU time on some machines than on others. A 32-core workstation measured 20% to 80% more per package than the 64-core box, about 40% in total, so a full `cover` or `check-changed` there reports the largest packages over budget without failing.
 
-When a change makes a package's tests cost more on purpose, or after the tests got cheaper, re-measure with `just remote-test-budget-update` and commit the new `testdata/test-budget.json` with the change. It runs `just test-budget-update` on the gate box, takes the baseline from the run's output, and writes it here. `just test-budget-update` runs `cover`'s `go test` twice, keeps each package's lower figure, and writes the file, one package per line, sorted, to one decimal. It measures the machine it runs on, so run it directly only when no box can come up. A run that fails writes nothing.
+When a change makes a package's tests cost more on purpose, or after the tests got cheaper, re-measure with `just remote-test-budget-update` and commit the new `testdata/test-budget.json` with the change. It runs `just test-budget-update` through `orrery command run --limit 3600`, wherever `orreryd` places it, takes the baseline from the run's output, and writes it here. `just test-budget-update` runs `cover`'s `go test` twice, keeps each package's lower figure, and writes the file, one package per line, sorted, to one decimal. It measures the machine it runs on, so run it directly when you want that machine's figures. A run that fails writes nothing.
 
 ## CI
 
-There are no git hooks: neither a commit nor a push runs a check. Run `just check-changed`, `just check` or `just remote-check` when you want them; an epic's gates run them for its tasks and its candidate.
+There are no git hooks: neither a commit nor a push runs a check. Run a check when you want one, as `orrery command run --limit 1800 -- just check-changed` (or `orrery command run --limit 1800 -- just check` for the whole gate); an epic's gates run them for its tasks and its candidate.
 
 CI is `.github/workflows/ci.yml`. It runs on pushes to `main` and on every pull request, as three jobs that run in parallel:
 
@@ -206,21 +203,19 @@ A read-only step, such as a verifier or a judge, must not run these, because eac
 
 ## The remote gate box
 
-`scripts/gate-remote.sh` runs a command on an `orrery-gate` EC2 box, so heavy checks leave your machine's cores alone. A gate no longer names the box: `orreryd` sends each check to a machine with room, the box or its own host, as the runner that names the box gives it (see Placement under Fleet in `docs/contract.md`). `just remote` is the shell's entry point, and it still sends its command to the box. It runs the command with `scripts/in-devenv` on the box, through a systemd user scope, and streams the output back.
+Heavy commands run through `orrery command run --limit S -- COMMAND ARGS...`, so they leave your machine's cores alone. The verb queues the command, places it on a machine and records it; for example, `orrery command run --limit 1800 -- just check-changed` runs a check. `orreryd` sets `ORRERY_GATE_DEST` to the machine it placed the command on, and `scripts/gate-remote.sh` is the transport that sends the command there. It is transport only: it chooses no machine, and with `ORRERY_GATE_DEST` unset or empty it runs nothing and exits 2 with a line that names `orrery command run`. A gate no longer names the box: `orreryd` sends each check to a machine with room, the box or its own host, as the runner that names the box gives it (see Placement under Fleet in `docs/contract.md`). The command runs from the top of your git work tree as it stands, with `scripts/in-devenv` on that machine, through a systemd user scope, and its output streams back.
 
 What a run sends and where it runs:
 
 - It pushes `HEAD`, `origin/main` and every tag into the box's object store, with `--no-verify`, so no hook runs.
 - It syncs the work tree with rsync. Files that are not git-ignored are sent, whether or not they are committed, and `.git` and `.worktrees/` are not. The box's checkout gets `HEAD` as its index, plus your staged changes.
-- The box has no slots. It starts the command as soon as its checkout is ready, and no run waits on the box for another run there. The box runs every check `orreryd` places on it: a gate waits in `orreryd`'s queue until a machine its runner reaches has room for its cores, memory, GPUs and video memory, by the sizes of the runs already granted there, and then runs at once (see Placement under Fleet in `docs/contract.md`). A run started from a shell, such as `just remote-check`, is not queued and not counted.
+- The box has no slots. It starts the command as soon as its checkout is ready, and no run waits on the box for another run there. The box runs every check `orreryd` places on it: a gate waits in `orreryd`'s queue until a machine its runner reaches has room for its cores, memory, GPUs and video memory, by the sizes of the runs already granted there, and then runs at once (see Placement under Fleet in `docs/contract.md`). A run that sets `ORRERY_GATE_DEST` by hand, rather than going through `orrery command run`, is not queued and not counted.
 - When `ORRERY_RUN_INFO` names a file, as it does for a gate `orreryd` runs, the run writes what it measured there: `machine`, `instance` and `load_start` before the command, and after it `run_usec`, `cpu_usec` and `peak_bytes`, the command's run time and its scope's CPU time and memory peak on the box, `cpus` and `mem_bytes`, the box's size, and `load_end`. `orreryd` sizes the next gate of that command from them, and keeps the box's size in `fleet_machines`.
 - The run lives on the box apart from its ssh connections. When a connection drops while the box stays up, the script reconnects and shows the rest of the output from where it stopped, then the run's own exit status, so a dropped connection costs no run.
 - On a box that mounts the fleet S3 cache at `~/.cache/fleet` (the `orrery-gate` class's `cache = true`), the command runs under `scripts/box-cache.sh run ~/.cache/fleet/box`, so a fresh box starts from what an earlier box built. It restores the Go module and build caches, and golangci-lint's cache, before the command, keyed by `go.mod`, `go.sum` and the Go version, and saves them after a command that exits 0 when the restore missed. `just android-test` adds Gradle's caches (keyed by `flake.lock` and the `android/` build files) and the `.#android` shell's Nix store paths, the unfree Android SDK no public cache holds (keyed by `flake.nix` and `flake.lock`), through `scripts/box-cache.sh android`. Entries are content-keyed tars that are never replaced, and a cache step that fails only warns: the cache never fails a gate. `ORRERY_BOX_CACHE_ROOT` on the box names another cache root, and empty runs without one.
 - The command's exit status is the run's. Exit 75 is an environment result: the box went away (a spot interruption), the connections stayed down for `ORRERY_GATE_COLLECT_SECS` seconds (default 120), or the run was killed on the box. It is never a test failure. Run again. An epic's gates read it as the gate's own word that its environment failed: a triage weighs it with the rest of the failure and decides whether the gate runs again, a step's gate that exits 75 goes back to its session, and a capture that exits 75 at the same commit for the same reason as an earlier run of it goes to the planner: the script's last line, which ends `(exit 75)`, is that reason, read without its numbers, hosts and ids (see `docs/contract.md`). `orrery gate` and `orrery run` exit 78, not 75, for a gate or command that cannot run as configured, such as an unknown gate or an undeclared pool, since running again changes nothing.
 
-Finding the box: when `ORRERY_GATE_DEST` is set, it is the only box: a run whose destination does not answer, cannot be prepared or cannot set up its checkout ends with exit 75 and a line naming it, with no wake and no local run. Otherwise the destination is the one line of the host file, `ORRERY_GATE_HOST_FILE`, which defaults to `orrery/gate-host` under `XDG_CONFIG_HOME` (or `~/.config`). When the host file's box does not answer, `scripts/gate-remote.sh wake` finds a running box or launches one with `ec2 up orrery-gate --spot-only`, except that while `ec2 ls` lists an orrery-gate box that does not answer yet, it waits for that box and launches nothing.
-
-When no box can come up, the command runs on the local machine. `ORRERY_GATE_LOCAL` sets the prefix for a local run. When it is unset, the script uses its built-in local wrapper if that is executable, and otherwise runs the command directly. `ORRERY_GATE_REMOTE=0` always runs locally. The header of `scripts/gate-remote.sh` lists the rest of its environment variables and exit codes.
+Finding the box: `ORRERY_GATE_DEST` is the only box. A run whose destination does not answer, cannot be prepared or cannot set up its checkout ends with exit 75 and a line naming it; nothing runs on this machine instead. The header of `scripts/gate-remote.sh` lists the rest of its environment variables and exit codes.
 
 ## Test conventions
 
