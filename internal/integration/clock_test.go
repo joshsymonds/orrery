@@ -36,8 +36,9 @@ func clockEnv(env []string, driver *clock.Driver) []string {
 }
 
 // seedControllerGrant stores, in the fixture's store, a grant of the controller's own host for a live client and a
-// holder that has no lock. The restart keeps the grant, since its client lives, and the grant's watch of its holder
-// asks the controller's host about the holder once remotePoll has passed on the clock.
+// holder that has no lock. The grant names no pools, so its Pools is the JSON of an empty pool list, which the restore
+// decodes. The restart keeps the grant, since its client lives, and the grant's watch of its holder asks the
+// controller's host about the holder once remotePoll has passed on the clock.
 func seedControllerGrant(t *testing.T, f *engineFixture) {
 	t.Helper()
 	ctx := t.Context()
@@ -48,7 +49,7 @@ func seedControllerGrant(t *testing.T, f *engineFixture) {
 	}
 	if err = st.AddGrant(ctx, store.GrantRow{
 		ID: "clock-grant", Project: "clock", Host: testHost, ClientPID: os.Getpid(), Holder: filepath.Join(f.root, "holder"),
-		Granted: granted,
+		Pools: "[]", Granted: granted,
 	}); err != nil {
 		t.Fatalf("store the grant: %v", err)
 	}
