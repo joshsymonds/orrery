@@ -137,7 +137,10 @@ func TestPendingWorkHoldsCallerEndRefusedEndSentOnceAtLaterRound(t *testing.T) {
 				t.Fatalf("ApplyEngine add step caller: %v", err)
 			}
 			endCallerStep(t, s, store.StepAdd{
-				ID: callerStepID, Agent: "implementer", Prompt: "do it", Caller: store.EpicCaller{Session: "step-caller"},
+				ID:     callerStepID,
+				Agent:  "implementer",
+				Prompt: "do it",
+				Caller: store.EpicCaller{Session: "step-caller"},
 			}, "all green")
 			log := &deliveryLog{refusals: []error{refusal.err, refusal.err}}
 			sender := NewCallerSender(CallerSenderConfig{
