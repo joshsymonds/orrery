@@ -9,7 +9,9 @@ import (
 // setStat sets the proc/stat file of fsys to one whose aggregate cpu line is cpuLine, with a cpu0 line whose counters
 // differ from it and the other lines a real file has.
 func setStat(fsys fstest.MapFS, cpuLine string) {
-	fsys["proc/stat"] = &fstest.MapFile{Data: []byte(cpuLine + "\ncpu0 1 0 1 1 0 0 0 0 0 0\nintr 12345 0 0\nctxt 67890\n")}
+	fsys["proc/stat"] = &fstest.MapFile{
+		Data: []byte(cpuLine + "\ncpu0 1 0 1 1 0 0 0 0 0 0\nintr 12345 0 0\nctxt 67890\n"),
+	}
 }
 
 // statOf returns a host's filesystem whose proc/stat has the aggregate cpu line cpuLine.

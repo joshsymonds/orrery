@@ -63,6 +63,15 @@ func Read(fsys fs.FS, cpus int) (node.Load, error) {
 // statFile is the CPU counters file, relative to the root of a host's filesystem.
 const statFile = "proc/stat"
 
+// The fields of the aggregate cpu line after its name are user, nice, system, idle, iowait and the rest. cpuIdleField and
+// cpuIowaitField are the indexes of the idle and iowait fields, and cpuMinFields is the number of fields a line must have
+// to reach iowait.
+const (
+	cpuIdleField   = 3
+	cpuIowaitField = 4
+	cpuMinFields   = 5
+)
+
 // CPUSampler reads how many of a host's CPUs are busy, from the aggregate cpu line of proc/stat over cpus CPUs. It keeps
 // the previous sample, so each Read answers for the time since the read before it.
 type CPUSampler struct {
@@ -124,8 +133,9 @@ func parseCPULine(data []byte) (cpuJiffies, error) {
 			continue
 		}
 		values := fields[1:]
-		if len(values) < 5 {
-			return cpuJiffies{}, fmt.Errorf("hostload: %s cpu line has %d fields, want at least 5", statFile, len(values))
+		if len(values) < cpuMinFields {
+			return cpuJiffies{}, fmt.Errorf(
+				"hostload: %s cpu line has %d fields, want at least %d", statFile, len(values), cpuMinFields)
 		}
 		var jiffies cpuJiffies
 		for i, field := range values {
@@ -134,7 +144,7 @@ func parseCPULine(data []byte) (cpuJiffies, error) {
 				return cpuJiffies{}, fmt.Errorf("hostload: %s cpu field %q is malformed: %w", statFile, field, err)
 			}
 			jiffies.total += value
-			if i == 3 || i == 4 {
+			if i == cpuIdleField || i == cpuIowaitField {
 				jiffies.idle += value
 			}
 		}
