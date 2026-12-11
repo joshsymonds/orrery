@@ -35,24 +35,22 @@ func passDirCheck(t *testing.T, clock *fakeClock, run *running, d time.Duration)
 	}
 }
 
+// passChildGrace advances childClock, the child's, past the grace of the stop the holder has begun, once that grace is
+// armed. The fake claude ignores QUIT, so the stop's SIGTERM follows the QUIT once the grace has passed and ends it. It
+// fails when the holder returns first.
+func passChildGrace(t *testing.T, childClock *fakeClock, run *running) {
+	t.Helper()
+	if !childClock.waitArmedOr(1, run.done) {
+		t.Fatalf("holder returned %v before its child's grace", run.err)
+	}
+	childClock.Advance(DefaultGrace)
+}
+
 // removeDir removes the holder directory dir, with everything in it, while its holder runs.
 func removeDir(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatalf("remove the holder directory %s: %v", dir, err)
-	}
-}
-
-// requireStoppedAtCheck advances clock, the holder's own, by d and waits for the holder to return. It fails when the
-// holder arms another check first, since a check that stops the child arms none.
-func requireStoppedAtCheck(t *testing.T, clock *fakeClock, run *running, d time.Duration) {
-	t.Helper()
-	clock.Advance(d)
-	if clock.waitArmedOr(1, run.done) {
-		t.Fatal("the holder armed another check of its directory, want it to stop its child")
-	}
-	if err := run.wait(t); err != nil {
-		t.Fatalf("Run = %v, want nil", err)
 	}
 }
 
@@ -75,7 +73,7 @@ func requireRunning(t *testing.T, run *running) {
 func TestHolderKeepsItsChildWithNoControllerAttached(t *testing.T) {
 	t.Parallel()
 
-	cfg, clock, _ := newWatchedConfig(t)
+	cfg, clock, childClock := newWatchedConfig(t)
 	run := startHolder(t.Context(), t, cfg)
 	pid := awaitChildPid(t, run, cfg.Child.Dir)
 	sock := socketOf(t, cfg.Dir)
@@ -102,6 +100,8 @@ func TestHolderKeepsItsChildWithNoControllerAttached(t *testing.T) {
 	stopper := dialHolder(t, run, sock)
 	stopper.hello(WireVersion)
 	stopper.send(Frame{Type: TypeStop})
+	// The stopped frame comes once the child has ended, which SIGTERM does once the stop's grace has passed.
+	passChildGrace(t, childClock, run)
 	if got := stopper.read(); got.Type != TypeStopped {
 		t.Fatalf("answer to stop = %+v, want a stopped frame", got)
 	}
@@ -122,7 +122,7 @@ func TestHolderKeepsItsChildWithNoControllerAttached(t *testing.T) {
 func TestHolderStopsItsChildOnceItsDirectoryIsRemoved(t *testing.T) {
 	t.Parallel()
 
-	cfg, clock, _ := newWatchedConfig(t)
+	cfg, clock, childClock := newWatchedConfig(t)
 	run := startHolder(t.Context(), t, cfg)
 	pid := awaitChildPid(t, run, cfg.Child.Dir)
 	dialHolder(t, run, socketOf(t, cfg.Dir)).hello(WireVersion)
@@ -135,7 +135,13 @@ func TestHolderStopsItsChildOnceItsDirectoryIsRemoved(t *testing.T) {
 	requireRunning(t, run)
 	requireChildGroupAlive(t, pid)
 
-	requireStoppedAtCheck(t, clock, run, time.Nanosecond)
+	// The check that finds the directory gone stops the child. The fake claude ignores QUIT, so SIGTERM ends it once the
+	// stop's grace has passed on the child's clock.
+	clock.Advance(time.Nanosecond)
+	passChildGrace(t, childClock, run)
+	if err := run.wait(t); err != nil {
+		t.Fatalf("Run = %v, want nil", err)
+	}
 	if run.exit.Reason != ReasonStopped || run.exit.Code != -1 || run.exit.Signal != childSignalTerm {
 		t.Errorf("exit = %+v, want reason %q, code -1, signal %q", run.exit, ReasonStopped, childSignalTerm)
 	}
@@ -155,7 +161,7 @@ func TestHolderStopsItsChildOnceItsDirectoryIsRemoved(t *testing.T) {
 func TestHolderWhoseDirectoryIsReplacedLeavesTheNewHolder(t *testing.T) {
 	t.Parallel()
 
-	cfg, clock, _ := newWatchedConfig(t)
+	cfg, clock, childClock := newWatchedConfig(t)
 	run := startHolder(t.Context(), t, cfg)
 	pid := awaitChildPid(t, run, cfg.Child.Dir)
 	sock := socketOf(t, cfg.Dir)
@@ -165,13 +171,18 @@ func TestHolderWhoseDirectoryIsReplacedLeavesTheNewHolder(t *testing.T) {
 	}
 
 	removeDir(t, cfg.Dir)
-	next, _, _ := newWatchedConfig(t)
+	next, _, nextChildClock := newWatchedConfig(t)
 	next.Dir = cfg.Dir
 	nextRun := startHolder(t.Context(), t, next)
 	nextPid := awaitChildPid(t, nextRun, next.Child.Dir)
 	dialHolder(t, nextRun, sock).hello(WireVersion)
 
-	requireStoppedAtCheck(t, clock, run, dirCheckEvery)
+	// The first holder's check stops its child, which ignores QUIT, so SIGTERM ends it once the grace has passed.
+	clock.Advance(dirCheckEvery)
+	passChildGrace(t, childClock, run)
+	if err := run.wait(t); err != nil {
+		t.Fatalf("first Run = %v, want nil", err)
+	}
 	if run.exit.Reason != ReasonStopped || run.exit.Signal != childSignalTerm {
 		t.Errorf("first exit = %+v, want reason %q by %s", run.exit, ReasonStopped, childSignalTerm)
 	}
@@ -181,6 +192,7 @@ func TestHolderWhoseDirectoryIsReplacedLeavesTheNewHolder(t *testing.T) {
 	stopper := dialHolder(t, nextRun, sock)
 	stopper.hello(WireVersion)
 	stopper.send(Frame{Type: TypeStop})
+	passChildGrace(t, nextChildClock, nextRun)
 	if got := stopper.read(); got.Type != TypeStopped {
 		t.Fatalf("the new holder's answer to stop = %+v, want a stopped frame", got)
 	}
@@ -195,17 +207,20 @@ func TestHolderWhoseDirectoryIsReplacedLeavesTheNewHolder(t *testing.T) {
 }
 
 // TestHolderWhoseDirectoryIsRemovedGivesItsChildTheGrace: the stop a removed directory brings is a controller's stop.
-// A child that ignores SIGTERM runs on until the grace has passed on the clock, then is killed, and a controller still
-// attached reads the end in its exit frame, with the line that says why.
+// A child that ignores QUIT and SIGTERM runs on until each grace has passed on the clock, then is killed, and a controller
+// still attached reads the end in its exit frame, with the line that says why.
 func TestHolderWhoseDirectoryIsRemovedGivesItsChildTheGrace(t *testing.T) {
 	t.Parallel()
 
 	cfg, clock, childClock := newWatchedConfig(t)
 	cfg.Child.Grace = childTestGrace
+	// The child ignores QUIT as well as SIGTERM, so each grace of the stop is the one the test advances past.
+	cfg.Child.Path = shPath(t)
+	cfg.Child.Args = []string{"-c", `trap '' QUIT; exec "$0"`, fakeClaudePath(t)}
 	run := startHolder(t.Context(), t, cfg)
-	// Cleanups run in reverse order, so this advance runs before startHolder waits for the holder. It ends a child that
-	// ignores SIGTERM. A test that fails before the stop would otherwise wait out the grace forever.
-	t.Cleanup(func() { childClock.Advance(time.Hour) })
+	// Cleanups run in reverse order, so this runs before startHolder waits for the holder. It ends a child that ignores
+	// SIGTERM once each grace passes. A test that fails before the stop would otherwise wait out the graces forever.
+	t.Cleanup(func() { passGraces(childClock, run.done) })
 	pid := awaitChildPid(t, run, cfg.Child.Dir)
 	conn := dialHolder(t, run, socketOf(t, cfg.Dir))
 	conn.hello(WireVersion)
@@ -223,9 +238,18 @@ func TestHolderWhoseDirectoryIsRemovedGivesItsChildTheGrace(t *testing.T) {
 
 	removeDir(t, cfg.Dir)
 	clock.Advance(dirCheckEvery)
-	// The check stops the child, which arms the stop's grace on the child's clock.
+	// The check stops the child, which arms the stop's first grace on the child's clock.
 	if !childClock.waitArmedOr(1, run.done) {
 		t.Fatalf("holder returned %v before its child's grace", run.err)
+	}
+	childClock.Advance(childTestGrace - time.Nanosecond)
+	requireRunning(t, run)
+	requireChildGroupAlive(t, pid)
+
+	// SIGTERM follows once the first grace has passed, and the child ignores it, so the second grace is armed for SIGKILL.
+	childClock.Advance(time.Nanosecond)
+	if !childClock.waitArmedOr(1, run.done) {
+		t.Fatalf("holder returned %v before its child's second grace", run.err)
 	}
 	childClock.Advance(childTestGrace - time.Nanosecond)
 	requireRunning(t, run)

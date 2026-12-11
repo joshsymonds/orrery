@@ -22,9 +22,9 @@ const LaunchTimeout = 30 * time.Second
 // launchDialEvery is how often Launch dials a holder's socket while the holder does not serve it yet.
 const launchDialEvery = 10 * time.Millisecond
 
-// holderStopTimeout is how long the holder gets to exit after its interrupt. It is twice the child's grace, so a
-// fallback interrupt leaves the holder its child's grace before the kill.
-const holderStopTimeout = 2 * DefaultGrace
+// holderStopTimeout is how long the holder gets to exit after its interrupt. Its child ends in two graces, SIGQUIT, then
+// SIGTERM once one grace has passed, then SIGKILL once another has, so the holder gets both graces and one more of room.
+const holderStopTimeout = 3 * DefaultGrace
 
 // LaunchConfig describes one session's launch.
 type LaunchConfig struct {

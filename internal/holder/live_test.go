@@ -147,6 +147,8 @@ func TestExceptionalRunWakesHolderWritesNoLiveOutputForNonGate(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	run := startHolder(ctx, t, cfg)
+	// Bash ignores QUIT, so the stop this cancel starts waits on the fake clock for each grace before TERM and KILL.
+	t.Cleanup(func() { cancel(); passGraces(clock, run.done) })
 	// The directory check is the only timer a child that is not a gate arms.
 	if !clock.waitArmedOr(1, run.done) {
 		t.Fatalf("holder returned %v before it armed the check of its directory", run.err)

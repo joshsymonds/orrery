@@ -213,9 +213,10 @@ func TestReattachStopEndsTheHolderAndItsChild(t *testing.T) {
 
 	stopProcess(t, p)
 	requireHolderRemoved(t, dir)
+	// The stop's QUIT ends cat, so the child is reaped on QUIT and never sees TERM.
 	waitErr := awaitResult(t, "Wait", startAsync(p.Wait))
-	if waitErr == nil || waitErr.Error() != "signal: terminated" {
-		t.Fatalf("Wait = %v, want signal: terminated", waitErr)
+	if waitErr == nil || waitErr.Error() != "signal: quit" {
+		t.Fatalf("Wait = %v, want signal: quit", waitErr)
 	}
 }
 

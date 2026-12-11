@@ -15,7 +15,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/proc"
 )
 
-// DefaultGrace is how long a stopped child may run after SIGTERM before SIGKILL.
+// DefaultGrace is how long a stopped child may run after each signal of its stop before the next: after SIGQUIT before
+// SIGTERM, and after SIGTERM before SIGKILL.
 const DefaultGrace = 5 * time.Second
 
 // gateTailBytes is the newest stdout and stderr a gate child keeps in its exit record by default.
@@ -32,7 +33,8 @@ type ChildConfig struct {
 	Args []string
 	// Dir is the working directory, or the holder's when empty.
 	Dir string
-	// Grace is how long Stop waits after SIGTERM before SIGKILL. Zero takes DefaultGrace.
+	// Grace is how long Stop waits after each signal before the next: SIGTERM follows SIGQUIT once Grace has passed, and
+	// SIGKILL follows SIGTERM once Grace has passed again. Zero takes DefaultGrace.
 	Grace time.Duration
 	// GateLimit makes the child a gate when positive: its stdin is closed at start, its stdout and stderr each keep a
 	// newest-tail carried in the exit record's Stdout and Stderr, the key lines of both, read from the whole of each
@@ -128,18 +130,27 @@ func (c *Child) Pid() int {
 	return c.proc.Pid()
 }
 
-// Stop sends SIGTERM to the child's process group and returns at once. Unless the child is reaped first, SIGKILL
-// follows once Grace has passed on the clock. Stop is idempotent, and it signals nothing once the child is reaped.
+// Stop sends SIGQUIT to the child's process group and returns at once, so a child that writes a dump on QUIT has it kept.
+// Unless the child is reaped first, SIGTERM follows once Grace has passed on the clock, and SIGKILL once Grace has passed
+// again. Each signal is skipped once the child is reaped. Stop is idempotent.
 func (c *Child) Stop() {
 	c.stopOnce.Do(func() {
-		select {
-		case <-c.proc.Done():
+		if c.reaped() {
 			return
-		default:
 		}
-		c.signal(syscall.SIGTERM)
-		go c.killAfterGrace()
+		c.signal(syscall.SIGQUIT)
+		go c.escalate()
 	})
+}
+
+// reaped reports whether the child has been reaped.
+func (c *Child) reaped() bool {
+	select {
+	case <-c.proc.Done():
+		return true
+	default:
+		return false
+	}
 }
 
 // Done returns a channel that closes once the child is reaped and every stdout byte it wrote is spooled.
@@ -227,13 +238,19 @@ func (c *Child) reachLimit() {
 	c.Stop()
 }
 
-// killAfterGrace sends SIGKILL to the child's group once Grace has passed on the clock, unless the child is reaped
-// first.
-func (c *Child) killAfterGrace() {
-	select {
-	case <-c.clock.After(c.grace):
-		c.signal(syscall.SIGKILL)
-	case <-c.proc.Done():
+// escalate sends SIGTERM to the child's group once Grace has passed on the clock, then SIGKILL once Grace has passed
+// again. Each signal is skipped, and nothing further is sent, once the child is reaped.
+func (c *Child) escalate() {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
+		select {
+		case <-c.clock.After(c.grace):
+		case <-c.proc.Done():
+			return
+		}
+		if c.reaped() {
+			return
+		}
+		c.signal(sig)
 	}
 }
 
