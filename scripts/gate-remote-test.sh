@@ -287,6 +287,9 @@ export ORRERY_GATE_STOP_SECS=0
 # that lose the box end at once. The cases whose connections drop and are meant to reconnect and collect the run get
 # recover_secs, more than all their reconnects wait on the fake clock between them.
 export ORRERY_GATE_COLLECT_SECS=2
+# A box looks for its nvidia-smi through this seam, and it names no command here, so a box has no GPU whatever the test
+# host's PATH holds: a host may have a real nvidia-smi. The cases that have a box with nvidia-smi name an invented one.
+export ORRERY_GATE_NVIDIA_SMI="$root/no-nvidia-smi"
 recover_secs=30
 unset ORRERY_GATE_DEST ORRERY_GATE_PROBE ORRERY_GATE_USER ORRERY_GATE_REMOTE
 # The gate that runs this test names its own run-info file; a fixture run that wrote to it would record this test's fake
@@ -621,6 +624,89 @@ expect "a set destination's run info names its memory before the command starts"
 echo go >"$info_release"
 ends "$info_pid"
 expect_status 0 "a set destination run with ORRERY_RUN_INFO returns the command's status"
+
+# A box with nvidia-smi writes its GPUs to the run info before its command starts: their count, their total memory in
+# bytes, their utilization in GPUs and the memory they use in bytes. Its command's GPU use is sampled while it runs, and
+# the run info gets the sampled totals when the command ends. The invented nvidia-smi answers the GPU query from
+# $root/gpus.csv, the compute apps report from $root/apps.csv and the pmon report from $root/pmon.txt, and it touches
+# $root/sampled whenever the compute apps are read. The run's own pids are the cgroup.procs of ORRERY_GATE_CGROUP, which
+# lists two invented pids; the reports list those two and a third pid that is not in the scope, with more memory and sm.
+# The test waits for the marker before it releases the command, so the sample taken for the command is read by then.
+cat >"$root/nvidia-smi-invented" <<'EOF'
+#!/bin/sh
+case "$*" in
+    "--query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits") cat "$FAKE_ROOT/gpus.csv" ;;
+    "--query-compute-apps=pid,used_memory --format=csv,noheader,nounits")
+        touch "$FAKE_ROOT/sampled"
+        cat "$FAKE_ROOT/apps.csv"
+        ;;
+    "pmon -s um -c 1") cat "$FAKE_ROOT/pmon.txt" ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "$root/nvidia-smi-invented"
+printf '81920, 1024, 40\n40960, 2048, 60\n' >"$root/gpus.csv"
+printf '4001, 1000\n4002, 2000\n9999, 90000\n' >"$root/apps.csv"
+cat >"$root/pmon.txt" <<'EOF'
+# gpu        pid  type    sm   mem   enc   dec   jpg   ofa    fb  ccpm   command
+# Idx          #   C/G     %     %     %     %     %     %    MB    MB   name
+    0       4001     C     0     0     0     0     -     -  1000     0   own
+    0       4002     C     0     0     0     0     -     -  2000     0   own
+    0       9999     C   100     0     0     0     -     -  90000    0   other
+EOF
+mkdir -p "$root/cgroup-gpu"
+printf '4001\n4002\n' >"$root/cgroup-gpu/cgroup.procs"
+rm -f "$root/run-info" "$root/run-info-start" "$root/sampled"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box \
+    ORRERY_GATE_NVIDIA_SMI="$root/nvidia-smi-invented" ORRERY_GATE_CGROUP="$root/cgroup-gpu" scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box with nvidia-smi never started its command with its run info written"
+expect "a box with nvidia-smi's run info names its GPU count before the command starts" \
+    grep -qxF "gpus=2" "$root/run-info-start"
+expect "a box with nvidia-smi's run info names its GPUs' total memory before the command starts" \
+    grep -qxF "vram_bytes=$(( (81920 + 40960) * 1048576 ))" "$root/run-info-start"
+expect "a box with nvidia-smi's run info names its GPUs' utilization in GPUs before the command starts" \
+    grep -qxF "gpu_busy=1.00" "$root/run-info-start"
+expect "a box with nvidia-smi's run info names the GPUs' memory in use before the command starts" \
+    grep -qxF "vram_used=$(( (1024 + 2048) * 1048576 ))" "$root/run-info-start"
+appears "$root/sampled" || fail "a box with nvidia-smi never sampled its command's GPU use"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box with nvidia-smi returns the command's status"
+expect_line "$root/run-info" '^gpu_usec=0$' \
+    "a box with nvidia-smi's run info gives the command's GPU time from its own pids only, here 0 for their sm 0"
+expect_line "$root/run-info" "^peak_vram_bytes=$(( (1000 + 2000) * 1048576 ))\$" \
+    "a box with nvidia-smi's run info gives the command's memory peak from its own pids only"
+
+# A box without nvidia-smi writes none of the GPU keys, neither before its command starts nor when it ends, and says
+# nothing of its GPUs.
+rm -f "$root/run-info" "$root/run-info-start"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box without nvidia-smi never started its command with its run info written"
+expect_no_line "$root/run-info-start" '^(gpus|vram_bytes|gpu_busy|vram_used)=' "a box without nvidia-smi writes none of its GPU keys before the command starts"
+expect_no_line "$root/err" 'GPUs' "a box without nvidia-smi says nothing of its GPUs"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box without nvidia-smi returns the command's status"
+expect_no_line "$root/run-info" '^(gpus|vram_bytes|gpu_busy|vram_used|gpu_usec|peak_vram_bytes)=' \
+    "a box without nvidia-smi writes none of its six GPU keys when the command ends"
+
+# A box whose nvidia-smi cannot read its GPUs says so and writes none of the GPU keys it reads at its start; its command
+# runs all the same.
+printf '[Not Supported], 1024, 40\n' >"$root/gpus.csv"
+rm -f "$root/run-info" "$root/run-info-start" "$root/sampled"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box \
+    ORRERY_GATE_NVIDIA_SMI="$root/nvidia-smi-invented" ORRERY_GATE_CGROUP="$root/cgroup-gpu" scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box whose nvidia-smi cannot read its GPUs never started its command with its run info written"
+expect_line "$root/err" '^gate-remote: cannot read the GPUs of .* with nvidia-smi; the run info gets none of gpus, vram_bytes, gpu_busy or vram_used$' \
+    "a box whose nvidia-smi cannot read its GPUs says so"
+expect_no_line "$root/run-info-start" '^(gpus|vram_bytes|gpu_busy|vram_used)=' "a box whose nvidia-smi cannot read its GPUs writes none of its GPU keys"
+appears "$root/sampled" || fail "a box whose nvidia-smi cannot read its GPUs never sampled its command's GPU use"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box whose nvidia-smi cannot read its GPUs returns the command's status"
 
 # A run info file that cannot be written is said so, and the command's status is still its own.
 ORRERY_RUN_INFO="$root/no-such-dir/run-info" gate "$root/out" "$root/err" bash -c 'exit 4'
