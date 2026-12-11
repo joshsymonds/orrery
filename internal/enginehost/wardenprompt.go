@@ -57,6 +57,8 @@ which asks for a check of this host after that many seconds (0 asks for none). A
   host.
 - move: run, the grant of an exceptional run listed above, and host, the other host the run reruns on, and reason. The
   engine stops the run to rerun it on that host.
+- stop: run, the grant of an exceptional command run listed above, and reason. The engine ends that command run as
+  stopped, with the reason as its end, and nothing reruns it.
 - admit: request, the id of a request waiting with reason host unread, and reason. Host unread means the engine could
   not read this host's pressure and memory, not that the host cannot run work: it lacks the figures it admits by. The
   engine admits that request on this host without them, as soon as its pool members are ready, and records you as its

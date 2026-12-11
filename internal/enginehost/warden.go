@@ -27,8 +27,9 @@ type WardenChoice string
 // The choices a warden step makes. WardenReorder moves the host's waiting requests into a new order. WardenCancel
 // cancels a capture. WardenAsk sends a question to the gatherers of an epic. WardenWait does nothing and checks again
 // later. WardenTell tells the owner of the host what the warden has seen. WardenLetRun, WardenRerun and WardenMove rule
-// on a marked run with no task: the run goes on, reruns on its host, or reruns on the host Host names. WardenAdmit
-// admits a request that waits because the host's state cannot be read, on the host, without readings.
+// on a marked run with no task: the run goes on, reruns on its host, or reruns on the host Host names. WardenStop ends
+// a marked command run with no task as stopped, with the reason. WardenAdmit admits a request that waits because the
+// host's state cannot be read, on the host, without readings.
 const (
 	WardenReorder WardenChoice = "reorder"
 	WardenCancel  WardenChoice = "cancel"
@@ -38,6 +39,7 @@ const (
 	WardenLetRun  WardenChoice = "let_run"
 	WardenRerun   WardenChoice = "rerun"
 	WardenMove    WardenChoice = "move"
+	WardenStop    WardenChoice = "stop"
 	WardenAdmit   WardenChoice = "admit"
 )
 
@@ -104,14 +106,21 @@ type WardenLive interface {
 	Live(ctx context.Context, grant string) (LiveRun, bool)
 }
 
+// WardenCommands is the part of the command runs the warden ends a command run with: Stop ends the command run id as
+// stopped with reason. *CommandRuns satisfies it.
+type WardenCommands interface {
+	Stop(ctx context.Context, id, reason string) error
+}
+
 // WardenConfig is what a Warden runs with. Broker, Captures, Gatherers, Owner, Steps and Store are the parts it acts on
 // and reads from. HostLoad reads the load of a host, and Getenv reads an environment variable. Now stamps the wake that
 // starts a step after wakes merged while one ran, and After returns the channel a subscription that failed is tried
 // again after, nil being time.After. Logger receives the warden's messages. Tasks carries out the rulings on exceptional
-// runs that name a task, Live reads the runs live on the hosts, and Hosts resolves the host names a move may name. A nil
-// Live reads no run as live, a nil Tasks rules on no run that names a task, and a nil Hosts resolves no host name.
-// Controller is the host every warden step runs on, the controller's own, whose state the controller can always read,
-// so the warden starts whether or not the host it judges can take work. Home returns the repository on Controller each
+// runs that name a task, Live reads the runs live on the hosts, Commands ends the command runs a stop ruling names, and
+// Hosts resolves the host names a move may name. A nil Live reads no run as live, a nil Tasks rules on no run that names
+// a task, a nil Commands refuses each stop, and a nil Hosts resolves no host name. Controller is the host every warden
+// step runs on, the controller's own, whose state the controller can always read, so the warden starts whether or not
+// the host it judges can take work. Home returns the repository on Controller each
 // step runs in, read-only at its HEAD, made when it is missing (see WardenHome). The warden needs no repository of an
 // epic: its prompt carries all it judges by.
 type WardenConfig struct {
@@ -128,6 +137,7 @@ type WardenConfig struct {
 	Logger     *slog.Logger
 	Tasks      ExceptionalTasks
 	Live       WardenLive
+	Commands   WardenCommands
 	Hosts      hostexec.Hosts
 	Controller string
 	Home       func(ctx context.Context) (string, error)
@@ -150,15 +160,15 @@ const wardenStepRole = "warden"
 const wardenMaxCheckSeconds = math.MaxInt64 / int64(time.Second)
 
 // wardenSchema is the schema a warden step's return follows. Its status is done only: a return that is not done is not
-// a choice, and the step checks it again. The choice names one of the engine's nine choices, and each field carries
+// a choice, and the step checks it again. The choice names one of the engine's ten choices, and each field carries
 // the argument of the choice it names.
 const wardenSchema = `{"type":"object","additionalProperties":false,"required":["status","choice","reason"],` +
 	`"properties":{` +
 	`"status":{"type":"string","enum":["done"],"description":"done, once the choice is returned"},` +
-	`"choice":{"type":"string","enum":["reorder","cancel","ask","wait","tell","let_run","rerun","move","admit"],` +
+	`"choice":{"type":"string","enum":["reorder","cancel","ask","wait","tell","let_run","rerun","move","stop","admit"],` +
 	`"description":"the choice the engine carries out"},` +
 	`"run":{"type":"string",` +
-	`"description":"for let_run, rerun and move: the grant of the exceptional run the choice rules on"},` +
+	`"description":"for let_run, rerun, move and stop: the grant of the exceptional run the choice rules on"},` +
 	`"host":{"type":"string","description":"for move: the host the run reruns on, which is not its own"},` +
 	`"requests":{"type":"array","items":{"type":"string"},` +
 	`"description":"for reorder: the ids of waiting requests, in the order they should run"},` +
@@ -171,7 +181,8 @@ const wardenSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"ask":{"type":"string","description":"for ask: the question that narrows or combines the briefs"},` +
 	`"words":{"type":"string","description":"for tell: the notice for the owner"},` +
 	`"reason":{"type":"string",` +
-	`"description":"why the step decided as it did; cancel records it on its capture, admit on its request"},` +
+	`"description":"why the step decided as it did; cancel records it on its capture, admit on its request, ` +
+	`stop ends its run with it"},` +
 	`"nextCheckSeconds":{"type":"integer",` +
 	`"description":"after how many seconds to check the host again, 0 for no check; ` +
 	`for let_run, after how many seconds the run is looked at again, above zero"}}}`
@@ -579,6 +590,8 @@ func (w *Warden) carryOut(ctx context.Context, host string, ret WardenReturn) st
 		return "tell: the owner was told"
 	case WardenLetRun, WardenRerun, WardenMove:
 		return w.carryOutRun(ret)
+	case WardenStop:
+		return w.stopRun(ctx, host, ret)
 	case WardenAdmit:
 		ruling := grants.UnreadAdmit{Request: ret.Request, Maker: WardenMaker, Reason: ret.Reason}
 		if err := w.cfg.Broker.AdmitUnread(ruling); err != nil {
@@ -611,6 +624,32 @@ func (w *Warden) carryOutRun(ret WardenReturn) string {
 		}
 		return fmt.Sprintf("move: %s stopped to rerun on %s", ret.Run, ret.Host)
 	}
+}
+
+// stopRun carries out ret, a stop of the command run ret names on host, as stopped with the reason ret gives. The
+// command run is named by its ref, which is read from host's board. It returns what happened, as carryOut does.
+func (w *Warden) stopRun(ctx context.Context, host string, ret WardenReturn) string {
+	if w.cfg.Commands == nil {
+		return "stop refused: no command runs to stop " + ret.Run + " with"
+	}
+	ref, ok := wardenRunRef(w.cfg.Broker.Board(host), ret.Run)
+	if !ok {
+		return fmt.Sprintf("stop refused: run %s is not running on host %s", ret.Run, host)
+	}
+	if err := w.cfg.Commands.Stop(ctx, ref, ret.Reason); err != nil {
+		return "stop refused: " + err.Error()
+	}
+	return fmt.Sprintf("stop: run %s ended as stopped, command run %s", ret.Run, ref)
+}
+
+// wardenRunRef returns the ref of the running run of board that holds grant, and whether one does.
+func wardenRunRef(board grants.Board, grant string) (string, bool) {
+	for _, run := range board.Running {
+		if run.Grant == grant {
+			return run.Ref, true
+		}
+	}
+	return "", false
 }
 
 // reorder moves the requests of ids that still wait on host to the front of its queue, in the order given, and says
@@ -717,16 +756,17 @@ func wardenChoiceFailures(
 			return []string{"tell has no words"}
 		}
 		return nil
-	case WardenLetRun, WardenRerun, WardenMove:
+	case WardenLetRun, WardenRerun, WardenMove, WardenStop:
 		return wardenRunFailures(ret, host, runs, hosts)
 	}
 	return []string{fmt.Sprintf(
-		"choice %q is not one of reorder, cancel, ask, wait, tell, let_run, rerun, move, admit", ret.Choice)}
+		"choice %q is not one of reorder, cancel, ask, wait, tell, let_run, rerun, move, admit, stop", ret.Choice)}
 }
 
-// wardenRunFailures returns the faults of a let_run, rerun or move of ret on host. The run must be a marked run on host
-// that names no task. A let_run must name a delay above zero. A move must name a host other than host that hosts
-// resolves, and must not be of a release step, which runs on the controller.
+// wardenRunFailures returns the faults of a let_run, rerun, move or stop of ret on host. The run must be a marked run on
+// host that names no task, and the choice must be one its kind is offered (wardenKindFailures). A let_run must name a
+// delay above zero. A move must name a host other than host that hosts resolves, and must not be of a release step, which
+// runs on the controller. A stop must name a reason.
 func wardenRunFailures(
 	ret WardenReturn, host string, runs map[string]grants.BoardRun, hosts hostexec.Hosts,
 ) []string {
@@ -741,9 +781,15 @@ func wardenRunFailures(
 		failures = append(failures, fmt.Sprintf(
 			"run %s names task %s, so it is ruled by its task's orchestrator", ret.Run, run.Task))
 	}
+	if marked {
+		failures = append(failures, wardenKindFailures(ret, run)...)
+	}
 	// A rerun names no argument beyond its run, so the run is all it needs.
 	if ret.Choice == WardenLetRun && ret.NextCheckSeconds <= 0 {
 		failures = append(failures, "let_run gives no nextCheckSeconds above zero, so it names no look")
+	}
+	if ret.Choice == WardenStop && ret.Reason == "" {
+		failures = append(failures, "stop gives no reason")
 	}
 	if ret.Choice == WardenMove {
 		if marked && releaseStepArgv(run.Command) {
@@ -753,6 +799,19 @@ func wardenRunFailures(
 		failures = append(failures, wardenMoveHostFailures(ret.Host, host, hosts)...)
 	}
 	return failures
+}
+
+// wardenKindFailures returns the faults of choosing ret on run, a marked run, for the kind of run it is. A stop is for a
+// command run alone, and a command run is ruled by let_run or stop alone, as exceptionalChoices offers it.
+func wardenKindFailures(ret WardenReturn, run grants.BoardRun) []string {
+	switch {
+	case ret.Choice == WardenStop && run.Kind != grants.KindCommand:
+		return []string{fmt.Sprintf("stop is for a command run, and run %s is a %s run", ret.Run, run.Kind)}
+	case run.Kind == grants.KindCommand && ret.Choice != WardenLetRun && ret.Choice != WardenStop:
+		return []string{fmt.Sprintf(
+			"%s is not offered for command run %s, which may let_run or stop", ret.Choice, ret.Run)}
+	}
+	return nil
 }
 
 // wardenMoveHostFailures returns why host, the host a move names, is not a host a run on runHost can move to: none is

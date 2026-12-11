@@ -2208,7 +2208,8 @@ func (h *sessionHost) resumeCommandRuns(ctx context.Context, logger *slog.Logger
 // logged and serving goes on, and then the broker's wakes that waited reach it (see wardenWakeRelay). The warden is built
 // after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown. It
 // hands the exceptional runs that name a task to h.exceptionalTasks, which waits for the build runner, reads the live
-// runs from h.live, and resolves the hosts its moves name through h.controllerHosts. Its steps run on controller, the
+// runs from h.live, stops the command runs its stop rulings name through h.commandRuns, which buildCommandRuns built before
+// it, and resolves the hosts its moves name through h.controllerHosts. Its steps run on controller, the
 // controller's host, in the warden's home under stateDir (see wardenHome).
 func (h *sessionHost) startWarden(
 	ctx context.Context,
@@ -2234,6 +2235,7 @@ func (h *sessionHost) startWarden(
 		Logger:     logger,
 		Tasks:      &h.exceptionalTasks,
 		Live:       h.live,
+		Commands:   h.commandRuns,
 		Hosts:      h.controllerHosts,
 		Controller: controller,
 		Home:       home,
