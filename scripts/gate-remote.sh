@@ -12,7 +12,8 @@
 #          ${XDG_RUNTIME_DIR:-/tmp}/orrery-gate-wake.log), then reads the host file again and probes the box it names.
 #          The wait ends when the wake ends: with a box, with a launch that failed, or with a launch in progress that
 #          failed. Only when no box answers after the wake does the command run here (step 6), with the wake's last line
-#          as the reason. A $ORRERY_GATE_DEST that does not answer runs the command here without a wake;
+#          as the reason. With $ORRERY_GATE_DEST set, that destination is the only box: it is never woken, and a run that
+#          cannot use it ends with exit 75 and a line naming it and the cause (see Exit codes) where it would run here;
 #       2. on the box, under ~/gate: removes the checkouts least recently prepared while 30 GB are not free (only one whose
 #          lock is free and whose .meta is over 10 minutes old), makes the object store ~/gate/objects.git and this work
 #          tree's checkout ~/gate/<dir>-<hash>, a repository whose objects come from the store, and reports the box's
@@ -48,7 +49,8 @@
 #       6. a run here goes through $ORRERY_GATE_LOCAL (default /tmp/claude-1000/heavy when it is executable, else the
 #          command runs directly).
 #       When steps 2-4 fail because the box stopped answering, it goes back to step 1 once; when they fail on a box that
-#       still answers, or fail a second time, the command runs here. Before the command starts it prints one line on
+#       still answers, or fail a second time, the command runs here (with ORRERY_GATE_DEST set, it ends with exit 75
+#       instead). Before the command starts it prints one line on
 #       stderr, "gate-remote: running <command> on <destination>" or "gate-remote: running <command> here (<why>)", with
 #       the load average and nproc of the machine that runs it; when it ends, "gate-remote: <command> exited <status>
 #       after <seconds>s on <destination>|here".
@@ -63,7 +65,9 @@
 #       launch ends it with the same failure, so concurrent wakes make one launch between them. A holder that ended
 #       without a result leaves the waiter to find a box itself. Finding one, in order:
 #       - the box the host file names, when it answers;
-#       - a running orrery-gate box from `ec2 ls` that answers;
+#       - a running orrery-gate box from `ec2 ls` that answers. `ec2 ls` lists the pending and running boxes alike: a listed
+#         orrery-gate box that does not answer yet is waited for, and nothing is launched meanwhile. The wake polls it
+#         every 10 s on ORRERY_GATE_CLOCK until it answers or `ec2 ls` no longer lists an orrery-gate box;
 #       - `ec2 up orrery-gate --spot-only`, once: never on-demand, never retried. ec2's output goes to the wake's output
 #         as it runs. A refused launch prints "gate-remote: orrery-gate launch refused: <ec2's last line>" and exits 1.
 #
@@ -72,12 +76,14 @@
 #       the host file names, or $ORRERY_GATE_DEST, as step 1 of a run does, and reads the wake's last result from
 #       orrery-gate-wake.result beside the wake lock; it never runs the wake and never calls ec2 or launches a box. It
 #       prints "up: <destination>" when a box answers and ORRERY_GATE_REMOTE is not 0. It prints
-#       "down: <why>; a capture under box runs here" when ORRERY_GATE_REMOTE=0, when $ORRERY_GATE_DEST does not answer,
-#       or when the last wake failed (its refusal is named; a run would try the wake once more). Otherwise, when no box
-#       answers, it prints "asleep: <why>; a capture under box wakes one first".
+#       "down: <why>; a capture under box runs here" when ORRERY_GATE_REMOTE=0 or when the last wake failed (its refusal is
+#       named; a run would try the wake once more). When $ORRERY_GATE_DEST does not answer it prints "down: ORRERY_GATE_DEST
+#       <destination> did not answer; a capture under box ends with exit 75", since such a run never runs here. Otherwise,
+#       when no box answers, it prints "asleep: <why>; a capture under box wakes one first".
 #
 # Environment (each command variable is split into words; the destination is appended as the last word):
-#   ORRERY_GATE_DEST       ssh destination of the box, in place of the host file
+#   ORRERY_GATE_DEST       ssh destination of the box, in place of the host file; with it set a run uses that box only:
+#                          no host file, no wake and no run here
 #   ORRERY_GATE_HOST_FILE  host file (default ${XDG_CONFIG_HOME:-$HOME/.config}/orrery/gate-host)
 #   ORRERY_GATE_SSH        ssh command for every connection (default: ssh in batch mode, 5 s connect timeout, accept-new
 #                          host keys, keepalives that notice a lost box within a minute)
@@ -92,8 +98,9 @@
 #   ORRERY_GATE_STOP_SECS  seconds a stop of the run waits for the box to answer (default 20; 0 waits without a bound)
 #   ORRERY_GATE_REMOTE=0   never use the box
 #   ORRERY_GATE_BASE       when set, passed to the command on the box, which sees the same value; none when unset
-#   ORRERY_RUN_INFO        file the run writes before its command starts: machine=, instance= and load_start=, then
-#                          load_end= when the command ends; a box's machine is orrery-gate/<nproc>, a run here's is
+#   ORRERY_RUN_INFO        file the run writes before its command starts: machine=, instance= and load_start= (a box
+#                          run also cpus= and mem_bytes=, its CPU count and memory), then load_end= when the command
+#                          ends; a box's machine is orrery-gate/<nproc>, a run here's is
 #                          <hostname>/<nproc>; a file that cannot be written is said so, and the run goes on. A box run
 #                          also gets run_usec= (the command's wall-clock time, in microseconds), cpu_usec= and
 #                          peak_bytes= (its scope's CPU usage and memory peak, read inside the scope), cpus= (the box's
@@ -108,11 +115,13 @@
 # Exit codes: the command's status, wherever it ran, also when its connections dropped while the box stayed up and the
 # run was collected after a reconnect. 75 is an environment result, and the line before it says which: the box went
 # away after the command started (a spot interruption, for one; a wake starts so the next run finds the replacement
-# box); the connections stayed down for $ORRERY_GATE_COLLECT_SECS while the box still answers (the run is stopped
-# there); the run ended on the box without recording its exit, as when it was killed there (what is left of it is
-# stopped); or the box no longer knows the run. It is never a test failure; run again. A checkout the box cannot set up
-# in step 5, or a box without a user manager for the scope, runs the command here. A signal that ends the script ends it
-# with 128 + the signal. 2 for bad usage or outside a git work tree.
+# box, unless ORRERY_GATE_DEST is set); the connections stayed down for $ORRERY_GATE_COLLECT_SECS while the box still
+# answers (the run is stopped there); the run ended on the box without recording its exit, as when it was killed there
+# (what is left of it is stopped); or the box no longer knows the run. It is never a test failure; run again. A checkout
+# the box cannot set up in step 5, or a box without a user manager for the scope, runs the command here, and so does a
+# box that cannot be prepared. With ORRERY_GATE_DEST set none of these runs the command here or wakes a box: each ends
+# with 75, and the line before it names the destination and the cause; so does a destination that does not answer at
+# the start. A signal that ends the script ends it with 128 + the signal. 2 for bad usage or outside a git work tree.
 
 set -euo pipefail
 
@@ -244,16 +253,25 @@ here_load() {
     echo "$one $(nproc)"
 }
 
-# run_info_begin <machine> <instance> <one-minute load> <cpus> <box or empty>: writes the run info before the command
-# starts. A file that cannot be written is said so, and the run goes on without one.
+# run_info_begin <machine> <instance> <one-minute load> <cpus> <box or empty> <memory in bytes or empty>: writes the run info
+# before the command starts. A box run's CPU count and memory go in with it. A file that cannot be written is said so,
+# and the run goes on without one.
 run_info_begin() {
     [ -n "${ORRERY_RUN_INFO:-}" ] || return 0
-    local start
+    local start size=""
     start="$(load_percent "$3" "$4")" || {
         echo "gate-remote: no load to write to $ORRERY_RUN_INFO; the run goes on" >&2
         return 0
     }
-    if printf 'machine=%s\ninstance=%s\nload_start=%s\n' "$1" "$2" "$start" >"$ORRERY_RUN_INFO" 2>/dev/null; then
+    if [ -n "$5" ]; then
+        size="cpus=$4"$'\n'
+        if [[ $6 =~ ^[0-9]+$ ]]; then
+            size+="mem_bytes=$6"$'\n'
+        else
+            echo "gate-remote: cannot read the memory of $5 for the run info; the run info gets it when the run ends" >&2
+        fi
+    fi
+    if printf 'machine=%s\ninstance=%s\nload_start=%s\n%s' "$1" "$2" "$start" "$size" >"$ORRERY_RUN_INFO" 2>/dev/null; then
         run_info_file="$ORRERY_RUN_INFO"
         run_info_box="$5"
     else
@@ -267,7 +285,7 @@ run_info_here() {
     pair="$(here_load)" || return 0
     read -r one cpus <<<"$pair" || return 0
     host="$(uname -n)"
-    run_info_begin "$host/$cpus" "$host" "$one" "$cpus" ""
+    run_info_begin "$host/$cpus" "$host" "$one" "$cpus" "" ""
 }
 
 # run_info_end: appends the box run's measures, which the scope wrote on the box (run_usec, cpu_usec, peak_bytes, cpus and
@@ -318,6 +336,19 @@ run_here() {
     exit "$status"
 }
 
+# fall_back <cause> <command...>: what a run does when its box cannot take it. Without ORRERY_GATE_DEST the command runs
+# here, with the cause as its reason. With ORRERY_GATE_DEST set that destination is the only box, so nothing runs here:
+# the run ends with the environment exit and a line naming the destination and the cause.
+fall_back() {
+    local cause="$1"
+    shift
+    if [ -n "${ORRERY_GATE_DEST:-}" ]; then
+        echo "gate-remote: $cause; environment result, not a test failure (exit $environment_exit)" >&2
+        exit "$environment_exit"
+    fi
+    run_here "$cause" "$@"
+}
+
 # The script the box runs as `bash -s -- <checkout> <free-kib>`: step 2. It touches the checkout's .meta before the
 # prune, so the prune never takes the checkout being prepared, and removes a checkout only while holding its lock
 # exclusively, which a running gate holds. When the box still has less than <free-kib> free after that prune, it
@@ -364,7 +395,9 @@ cd "$sub"
 [ -d .git ] || git init -q
 printf '%s\n' "$HOME/gate/objects.git/objects" >.git/objects/info/alternates
 read -r one five fifteen _ </proc/loadavg
-echo "load $one $five $fifteen nproc $(nproc)"
+mem="$(sed -n 's/^MemTotal: *\([0-9]*\) kB/\1/p' /proc/meminfo)"
+if [[ $mem =~ ^[0-9]+$ ]]; then mem=$((mem * 1024)); else mem=""; fi
+echo "load $one $five $fifteen nproc $(nproc) mem $mem"
 EOF
 }
 
@@ -721,19 +754,19 @@ run_remote() {
     for round in 1 2; do
         if ! find_box; then
             exec 8>&-
-            run_here "$why" "$@"
+            fall_back "$why" "$@"
         fi
         if prepare; then
             break
         fi
         if [ "$round" -eq 2 ] || probe "$dest"; then
             exec 8>&-
-            run_here "$dest could not be prepared" "$@"
+            fall_back "$dest could not be prepared" "$@"
         fi
         echo "gate-remote: $dest stopped answering while it was prepared" >&2
     done
-    local one five fifteen cpus
-    read -r _ one five fifteen _ cpus <<<"$(tail -n 1 <<<"$prepared")"
+    local one five fifteen cpus mem
+    read -r _ one five fifteen _ cpus _ mem <<<"$(tail -n 1 <<<"$prepared")"
 
     run_id="$(date +%s)-$$-$RANDOM"
     collect="$meta/collect"
@@ -751,7 +784,7 @@ run_remote() {
         "$(box_run)" "$origin_main" "$head" "$@")"
 
     echo "gate-remote: running $(printf '%q ' "$@")on $dest (load $one $five $fifteen, nproc $cpus)" >&2
-    run_info_begin "orrery-gate/$cpus" "${dest##*@}" "$one" "$cpus" "$dest"
+    run_info_begin "orrery-gate/$cpus" "${dest##*@}" "$one" "$cpus" "$dest" "$mem"
     started="$(date +%s)"
     # A signal while the run is collected ends its connections and stops the run on the box, as the connection's end
     # stopped it when the run lived and died with its connection.
@@ -819,7 +852,10 @@ run_remote() {
                 fi
             else
                 echo "gate-remote: $dest went away after the command started (a spot interruption or the box ended); environment result, not a test failure (exit $environment_exit)" >&2
-                start_wake
+                # With ORRERY_GATE_DEST set the destination is the only box, so no wake starts for it.
+                if [ -z "${ORRERY_GATE_DEST:-}" ]; then
+                    start_wake
+                fi
             fi
             run_info_end
             exit "$environment_exit"
@@ -839,11 +875,11 @@ run_remote() {
             ;;
         setup)
             exec 8>&-
-            run_here "$dest could not set up its checkout" "$@"
+            fall_back "$dest could not set up its checkout" "$@"
             ;;
         noscope)
             exec 8>&-
-            run_here "$dest has no user manager for the run's scope" "$@"
+            fall_back "$dest has no user manager for the run's scope" "$@"
             ;;
     esac
     finished "$record" "on $dest" "$@"
@@ -879,10 +915,13 @@ wake_failed() {
     exit 1
 }
 
+# The seconds between two listings while a listed orrery-gate box that does not answer is waited for (ORRERY_GATE_CLOCK).
+wait_box_secs=10
+
 wake() {
     local -a ec2
     read -ra ec2 <<<"${ORRERY_GATE_EC2:-ec2}"
-    local user="${ORRERY_GATE_USER:-orrery}" listing name known before="" after="" kind rest out status
+    local user="${ORRERY_GATE_USER:-orrery}" listing name known before="" after="" kind rest out status pending="" waiting=""
     wake_id="$(date +%s)-$$-$RANDOM"
 
     export EC2_FLEET_AWS_ENV_FILE="${EC2_FLEET_AWS_ENV_FILE:-/run/user/$UID/agenix/ec2-fleet-aws}"
@@ -912,13 +951,25 @@ wake() {
         wake_found "$known"
     fi
 
-    listing="$("${ec2[@]}" ls)" || wake_failed "ec2 ls failed"
-    while IFS= read -r name; do
-        if [ -n "$name" ] && probe "$user@$name"; then
-            echo "$(date -Is) gate-remote: adopting $name"
-            wake_found "$user@$name"
+    # ec2 ls lists the pending and running boxes. A listed orrery-gate box that answers is adopted. One that does not is
+    # pending, so nothing is launched beside it: the wake waits, polling on the clock, until it answers or ec2 ls no
+    # longer lists an orrery-gate box, and only then launches.
+    while :; do
+        listing="$("${ec2[@]}" ls)" || wake_failed "ec2 ls failed"
+        pending="$(awk '$2 == "orrery-gate" { print $1 }' <<<"$listing")"
+        [ -n "$pending" ] || break
+        while IFS= read -r name; do
+            if [ -n "$name" ] && probe "$user@$name"; then
+                echo "$(date -Is) gate-remote: adopting $name"
+                wake_found "$user@$name"
+            fi
+        done <<<"$pending"
+        if [ -z "$waiting" ]; then
+            echo "$(date -Is) gate-remote: waiting for the orrery-gate box ${pending//$'\n'/, } to answer; nothing is launched meanwhile"
+            waiting=1
         fi
-    done < <(awk '$2 == "orrery-gate" { print $1 }' <<<"$listing")
+        clock_wait "$wait_box_secs"
+    done
 
     echo "$(date -Is) gate-remote: launching an orrery-gate box"
     out="$(mktemp)"
@@ -954,7 +1005,7 @@ state() {
         exit 0
     fi
     if [ -n "${ORRERY_GATE_DEST:-}" ]; then
-        echo "down: ORRERY_GATE_DEST $dest did not answer; a capture under box runs here"
+        echo "down: ORRERY_GATE_DEST $dest did not answer; a capture under box ends with exit 75"
         exit 0
     fi
     last="$(cat "$result_file" 2>/dev/null || true)"

@@ -606,6 +606,22 @@ ends "$info_pid"
 expect_status 0 "a run here with ORRERY_RUN_INFO returns the command's status"
 expect "a run here's run info gets its load when the command ends" grep -qE '^load_end=[0-9]+\.[0-9]+$' "$root/run-info"
 
+# A run on a set destination writes the destination's host name, CPUs and memory to its run info before its command
+# starts. The memory is the test host's MemTotal, which the box's fake reads from the same /proc/meminfo.
+rm -f "$root/run-info" "$root/run-info-start"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a set destination run never started its command with its run info written"
+expect "a set destination's run info names the destination's host before the command starts" \
+    grep -qxF "instance=fake-box" "$root/run-info-start"
+expect "a set destination's run info names its CPU count before the command starts" \
+    grep -qxF "cpus=$(nproc)" "$root/run-info-start"
+expect "a set destination's run info names its memory before the command starts" \
+    grep -qxF "mem_bytes=$(awk '/^MemTotal:/ { print $2 * 1024 }' /proc/meminfo)" "$root/run-info-start"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a set destination run with ORRERY_RUN_INFO returns the command's status"
+
 # A run info file that cannot be written is said so, and the command's status is still its own.
 ORRERY_RUN_INFO="$root/no-such-dir/run-info" gate "$root/out" "$root/err" bash -c 'exit 4'
 expect_status 4 "a run whose run info cannot be written returns the command's status"
@@ -747,11 +763,57 @@ expect_line "$root/err" '^gate-remote: no gate box is known yet; waiting for an 
 expect_line "$root/err" 'running true on orrery@fake-box \(' "no host file runs on the woken box"
 : >"$root/wake-brings"
 
-# An ORRERY_GATE_DEST that does not answer runs here without a wake: the wake could not change it.
+# An ORRERY_GATE_DEST that does not answer ends the run with the environment exit: no wake starts and nothing runs here.
 touch "$root/down-orrery@fake-down"
 ORRERY_GATE_DEST=orrery@fake-down gate "$root/out" "$root/err" true
-expect_line "$root/err" 'here \(ORRERY_GATE_DEST orrery@fake-down did not answer' "an unanswering ORRERY_GATE_DEST runs here"
-expect "an unanswering ORRERY_GATE_DEST runs no wake" test ! -e "$root/woke"
+expect_status 75 "a set destination that does not answer ends with exit 75"
+expect_line "$root/err" '^gate-remote: ORRERY_GATE_DEST orrery@fake-down did not answer; environment result, not a test failure \(exit 75\)$' "a set destination that does not answer says so, with its cause"
+expect "a set destination that does not answer runs no wake" test ! -e "$root/woke"
+expect "a set destination that does not answer runs nothing here" test ! -e "$root/ran-here"
+
+# A set ORRERY_GATE_DEST is the only box a run uses. With no host file it runs there, with no wake and nothing here.
+rm -f "$root/gate-host"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'echo dest-ran; exit 0'
+expect_status 0 "a set destination used with no host file and no wake"
+expect_line "$root/out" '^dest-ran$' "a set destination used with no host file runs its command there"
+expect_line "$root/err" '^gate-remote: running bash .* on orrery@fake-box \(load' "a set destination used with no host file names it"
+expect "a set destination used with no host file and no wake runs no wake" test ! -e "$root/woke"
+expect "a set destination used with no host file and no wake runs nothing here" test ! -e "$root/ran-here"
+expect "a set destination used with no host file and no wake writes no host file" test ! -e "$root/gate-host"
+echo "orrery@fake-box" >"$root/gate-host"
+
+# A set destination that cannot be prepared, or cannot set up its checkout, ends the run with 75 and a line naming it and
+# the cause, and never runs here.
+touch "$root/no-push"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 5'
+rm -f "$root/no-push"
+expect_status 75 "a set destination that cannot be prepared ends with exit 75"
+expect_line "$root/err" '^gate-remote: orrery@fake-box could not be prepared; environment result, not a test failure \(exit 75\)$' "a set destination that cannot be prepared says so, with its cause"
+expect "a set destination that cannot be prepared runs nothing here" test ! -e "$root/ran-here"
+
+touch "$root/box/gate/$sub/.git/index.lock"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 6'
+rm -f "$root/box/gate/$sub/.git/index.lock"
+expect_status 75 "a set destination that cannot set up its checkout ends with exit 75"
+expect_line "$root/err" '^gate-remote: orrery@fake-box could not set up its checkout; environment result, not a test failure \(exit 75\)$' "a set destination that cannot set up its checkout says so, with its cause"
+expect "a set destination that cannot set up its checkout runs nothing here" test ! -e "$root/ran-here"
+
+touch "$root/no-user-manager"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 8'
+rm -f "$root/no-user-manager"
+expect_status 75 "a set destination with no user manager for the scope ends with exit 75"
+expect_line "$root/err" "^gate-remote: orrery@fake-box has no user manager for the run's scope; environment result, not a test failure \(exit 75\)\$" "a set destination with no user manager for the scope says so, with its cause"
+expect "a set destination with no user manager for the scope runs nothing here" test ! -e "$root/ran-here"
+
+# A set destination that goes away mid-run ends the run with 75 and a line naming it, and starts no wake.
+echo box-gone >"$root/drop-run"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 1'
+rm -f "$root/drop-run" "$root/box-down"
+expect_status 75 "a set destination that goes away mid-run ends with exit 75"
+expect_line "$root/err" 'orrery@fake-box went away after the command started.*environment result, not a test failure \(exit 75\)' "a set destination that goes away mid-run says so, with its cause"
+expect_no_line "$root/err" 'waking an orrery-gate box' "a set destination that goes away mid-run starts no wake"
+expect "a set destination that goes away mid-run runs no wake" test ! -e "$root/woke"
+expect "a set destination that goes away mid-run runs nothing here" test ! -e "$root/ran-here"
 
 # ORRERY_GATE_REMOTE=0 skips the box.
 ORRERY_GATE_REMOTE=0 gate "$root/out" "$root/err" true
@@ -1039,14 +1101,39 @@ expect_status 0 "wake adopts a running box"
 expect "wake writes the adopted box" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-abc"
 expect "adopting launches nothing" test ! -e "$root/ec2-up-calls"
 
-# wake: a listed box that does not answer is passed over and a box is launched.
+# wake: a listed orrery-gate box that does not answer is pending, not gone: the wake launches nothing and waits for it, and
+# adopts it once it answers. ec2 ls lists the pending and running boxes alike. The wait is on the fake clock, which
+# hold-clock holds, so the test sees the wake waiting before the box answers. The known box, abc, does not answer either.
 touch "$root/down-orrery@orrery-gate-abc"
+touch "$root/down-orrery@orrery-gate-p1"
+echo "orrery-gate-p1  orrery-gate  c8a.8xlarge  yes  1m  1.0  0.5" >"$root/ec2-ls"
 echo "orrery-gate-x2z ready" >"$root/ec2-up"
-rc=0
-"$script" wake >"$root/out" 2>"$root/err" || rc=$?
-expect_status 0 "wake past an unanswering listed box"
-expect "an unanswering listed box is replaced by a launch" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-x2z"
+rm -f "$root/ec2-up-calls"
+hold_clock
+spawn "$root/out" "$root/err" "$root" "$script" wake
+wake_pid=$spawned
+expect "a wake that finds a pending box waits for it" appears "$root/out" 'waiting for the orrery-gate box orrery-gate-p1'
+expect "a wake that finds a pending box launches nothing" test ! -e "$root/ec2-up-calls"
+rm "$root/down-orrery@orrery-gate-p1"
+release_clock
+ends "$wake_pid"
+expect_status 0 "a wake that waited for a pending box"
+expect "the wake that waited for a pending box adopts it once it answers" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-p1"
+expect "adopting the pending box launches nothing" test ! -e "$root/ec2-up-calls"
+
+# wake: a pending box that leaves the listing (ec2 retired it) is no longer waited for: the launch goes on.
+touch "$root/down-orrery@orrery-gate-p1"
+hold_clock
+spawn "$root/out" "$root/err" "$root" "$script" wake
+wake_pid=$spawned
+expect "a wake waits for a pending box before the box leaves the listing" appears "$root/out" 'waiting for the orrery-gate box orrery-gate-p1'
 rm "$root/ec2-ls"
+release_clock
+ends "$wake_pid"
+expect_status 0 "a wake whose pending box left the listing"
+expect "a wake whose pending box left the listing launches a box" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-x2z"
+expect "the launch goes on once ec2 ls lists no orrery-gate box" test -e "$root/ec2-up-calls"
+rm -f "$root/down-orrery@orrery-gate-p1"
 
 # wake: a refused launch says what ec2 said and leaves the host file alone.
 touch "$root/down-orrery@orrery-gate-x2z"
@@ -1170,7 +1257,7 @@ echo "orrery@fake-box" >"$root/gate-host"
 rm -f "$root/run/orrery-gate-wake.result"
 touch "$root/down-orrery@fake-down"
 ORRERY_GATE_DEST=orrery@fake-down state_run
-state_says "state with an unanswering ORRERY_GATE_DEST" "down: ORRERY_GATE_DEST orrery@fake-down did not answer; a capture under box runs here"
+state_says "state with an unanswering ORRERY_GATE_DEST" "down: ORRERY_GATE_DEST orrery@fake-down did not answer; a capture under box ends with exit 75"
 rm -f "$root/down-orrery@fake-down"
 
 # ORRERY_GATE_REMOTE=0 is down, even with a box that answers.
