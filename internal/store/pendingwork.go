@@ -51,6 +51,14 @@ func EndWork(ctx context.Context, queries *sqlcgen.Queries, kind, work string, a
 	return nil
 }
 
+// RecordWorkBegin records work as running, in a write of its own. It is for a kind whose work has no store row of its own
+// to begin in; a kind with its own row calls BeginWork in that row's write.
+func (s *Store) RecordWorkBegin(ctx context.Context, work PendingWork) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return BeginWork(ctx, queries, work)
+	})
+}
+
 // RecordWorkEnd sets the end of the work of kind named work to at, in a write of its own. See EndWork.
 func (s *Store) RecordWorkEnd(ctx context.Context, kind, work string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
