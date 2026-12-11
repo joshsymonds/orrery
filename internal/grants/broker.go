@@ -1435,6 +1435,10 @@ func (b *Broker) expectLocked(ctx context.Context, req Request) Expectation {
 	return startingOf(req.Starting, expected)
 }
 
+// startingWorkUsec is the work, in microseconds, a starting requirement's cores are read over: one second of work, so the
+// CPU time a sized expectation carries is its cores in microseconds per second.
+const startingWorkUsec = 1_000_000
+
 // startingOf returns the expectation a request is judged by: expected when it is measured, else the size its starting
 // requirement declares, as a measured expectation, so the request is judged as a sized one. The declared size keeps the
 // machine and instance expected names, and it is what a request is judged by until a run of its command is measured,
@@ -1446,8 +1450,8 @@ func startingOf(starting Requirement, expected Expectation) Expectation {
 	}
 	return Expectation{
 		PeakBytes: starting.MemBytes,
-		CPUUsec:   int64(math.Round(starting.Cores * 1e6)),
-		WorkUsec:  1e6,
+		CPUUsec:   int64(math.Round(starting.Cores * startingWorkUsec)),
+		WorkUsec:  startingWorkUsec,
 		Measured:  true,
 		Machine:   expected.Machine,
 		GPU:       starting.GPU,
