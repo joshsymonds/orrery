@@ -74,7 +74,8 @@ func TestPendingWorkRecordInventedKindBegunEndedDeliveredAndHeld(t *testing.T) {
 	requireUnreturned(t, rig.steps, parent)
 	sent := promptsOf(t, rig.db, parent)
 
-	rig.clock.advance(defaultIdleAfter + time.Minute)
+	rig.clock.advance(defaultIdleAfter)
+	rig.clock.advance(time.Minute)
 	rig.manager.checkIdle(ctx)
 	if !rig.manager.StepLive(parent) {
 		t.Fatalf("session of step %s stopped by an idle check past the idle limit, want it kept", parent)
