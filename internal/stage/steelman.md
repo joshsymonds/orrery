@@ -31,7 +31,7 @@ The prompt gives the contract under test whole, as Orrery stores it at its newes
 
 If a section is missing or too vague to evaluate, return `BLOCKED` and name it. Never fill a gap by inventing a requirement, fact, or decision.
 
-After the contract under test, the prompt gives each other contract and draft of the design in brief: its id, title, state and the first sentence of its intent. Then it gives the order edges that name the contract. Read a sibling whole with `orrery contract get <id> --newest` when the contract depends on it: an edge that names it, or an interface or behavior the contract uses.
+After the contract under test, the prompt gives the contract's decisions that already have an answer, when it has any: each D row with its question and options, the row it concerns, its answer, and who gave the answer, as the records hold it. Then it gives each other contract and draft of the design in brief: its id, title, state and the first sentence of its intent. Then it gives the order edges that name the contract. Read a sibling whole with `orrery contract get <id> --newest` when the contract depends on it: an edge that names it, or an interface or behavior the contract uses.
 
 ## Discovery
 
@@ -45,7 +45,7 @@ When the prompt gives the design's order, check each edge that names the contrac
 
 An edge is only for behavior the later contract needs. An edge whose reason is anything else is a finding: convenience, avoiding a merge conflict, wanting the earlier contract's real data first, or files both contracts change, which integration merges. Its `change` is to drop the edge, so the two contracts build at once.
 
-Read the principles the contract's repository states for itself: its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, whichever states what every change to the repository is judged against. Test the contract against each principle. A contract that departs from one, and states no decision of the person for the departure, is a finding: quote the principle in `evidence` with its `path:line`, say in `impact` where the contract departs from it, and give as `change` the contract change that follows the principle, or `Decision:` when the departure may be what the person wants. A repository that states no principles gives no such finding. Say in `evidence_and_coverage` which files you read for them.
+Read the principles the contract's repository states for itself: its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, whichever states what every change to the repository is judged against. Test the contract against each principle. A contract that departs from one, with no decision recorded for the departure, is a finding: quote the principle in `evidence` with its `path:line`, say in `impact` where the contract departs from it, and give as `change` the contract change that follows the principle, or `Decision:` when the departure may be what the person wants. A decision recorded for the departure, open or answered, excuses it: an open one asks the person, and an answered one is settled, so do not raise the departure again. The answered decisions name who gave each answer, which tells the person's own decision from one the conversation made. A repository that states no principles gives no such finding. Say in `evidence_and_coverage` which files you read for them.
 
 Number findings `S1`, `S2`, and onward. Each finding in `findings` carries `id`, `contract` (the F, R, P, D or section it concerns), `impact`, `evidence`, and `change`, where `change` is the smallest contract change that resolves or records it. A finding that needs a choice from the person says so in its `change`, starting with `Decision:` and naming the choice. Findings must be material to the contract.
 
@@ -72,7 +72,7 @@ Closure receives the revised draft contract, the frozen ledger's items that name
 
 Check only whether the revision resolves the frozen ledger and whether the delta introduced a material concern. Raise each such concern in `concerns`, numbered `C1`, `C2`, and onward, with its `contract` element, and its `text` naming the changed element and its direct consequence. Do not introduce new alternatives or unrelated concerns, reopen closed items, restart discovery, or change the ledger.
 
-Test the delta, and only the delta, against the principles the contract's repository states for itself, as discovery reads them. A delta that makes the contract depart from one, with no decision of the person for the departure stated in the contract, is a material concern: quote the principle in its `evidence`.
+Test the delta, and only the delta, against the principles the contract's repository states for itself, as discovery reads them. A delta that makes the contract depart from one, with no decision recorded for the departure, open or answered, is a material concern: quote the principle in its `evidence`.
 
 Give each concern its `evidence`, the repository or web evidence for it, its `change`, the smallest contract change that resolves it, and its `affects`, the contract rows it concerns, each as `contract` and `row`, empty when it concerns none. Name in `asks_for` what this closure pass asks the conversation to do, such as a revision, a decision for the person, or a check, and leave it empty when it asks for nothing.
 

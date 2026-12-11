@@ -238,12 +238,18 @@ func TestSteelmanDiscoveryChecksTheDesignsOrder(t *testing.T) {
 }
 
 // TestSteelmanTestsTheRepositorysStatedPrinciples checks that the steelman role asks a discovery pass to read the
-// principles the contract's repository states for itself and to test the contract against each, that a departure the
-// contract states no decision for is a finding that quotes the principle, and that a closure pass tests its delta
-// against the same principles and raises such a departure as a concern. The Discovery section holds the first and the
-// Closure section the second.
+// principles the contract's repository states for itself and to test the contract against each, that a departure no
+// decision is recorded for is a finding that quotes the principle, that a recorded decision, open or answered, excuses
+// the departure, and that a closure pass tests its delta against the same principles and raises such a departure as a
+// concern. The Discovery section holds the first three and the Closure section the last. It also checks that the role
+// says the prompt gives the contract's answered decisions, each with its answer and who gave it.
 func TestSteelmanTestsTheRepositorysStatedPrinciples(t *testing.T) {
 	t.Parallel()
+	if want := "the prompt gives the contract's decisions that already have an answer, when it has any: each D row " +
+		"with its question and options, the row it concerns, its answer, and who gave the answer"; !strings.Contains(
+		steelmanContract, want) {
+		t.Errorf("the steelman role does not say %q", want)
+	}
 	discoveryAt := strings.Index(steelmanContract, "\n## Discovery\n")
 	ledgerAt := strings.Index(steelmanContract, "\n## The frozen ledger\n")
 	closureAt := strings.Index(steelmanContract, "\n## Closure\n")
@@ -261,15 +267,18 @@ func TestSteelmanTestsTheRepositorysStatedPrinciples(t *testing.T) {
 			"Read the principles the contract's repository states for itself: its CLAUDE.md, AGENTS.md or " +
 				"CONTRIBUTING.md, whichever states what every change to the repository is judged against",
 			"Test the contract against each principle",
-			"A contract that departs from one, and states no decision of the person for the departure, is a finding",
+			"A contract that departs from one, with no decision recorded for the departure, is a finding",
 			"quote the principle in `evidence` with its `path:line`",
 			"or `Decision:` when the departure may be what the person wants",
+			"A decision recorded for the departure, open or answered, excuses it: an open one asks the person, and " +
+				"an answered one is settled, so do not raise the departure again",
+			"The answered decisions name who gave each answer",
 			"A repository that states no principles gives no such finding",
 		}},
 		{name: "Closure", text: steelmanContract[closureAt:passesAt], phrases: []string{
 			"Test the delta, and only the delta, against the principles the contract's repository states for itself",
-			"A delta that makes the contract depart from one, with no decision of the person for the departure " +
-				"stated in the contract, is a material concern",
+			"A delta that makes the contract depart from one, with no decision recorded for the departure, open or " +
+				"answered, is a material concern",
 			"quote the principle in its `evidence`",
 		}},
 	}

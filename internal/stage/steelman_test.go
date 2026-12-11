@@ -144,18 +144,23 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: zeta.GetId()}); err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
-	// The open decision is asked; the answered one is not.
+	// The contract's Decisions section asks the open decision alone. The answered one follows the contract, with its
+	// answer, and the draft was stored with it, so no record names who gave it.
 	open := []*v1.ContractDecision{{
 		Id: "D1", Question: "Which queue?", Options: []string{"fifo", "lifo"}, Recommendation: "fifo",
 		Reason: "ordering", Row: "R1",
 	}}
+	answered := "## Decisions already answered\n\n" +
+		"- D2 Which cap? Options: 10, 20 (concerns R2)\n" +
+		"  Answer: 20\n" +
+		"  Answered by: " + noAnswerRecord + "\n"
 	siblings := "## The design's other contracts and drafts\n" +
 		"- contract-a (Contract A, revised, proposed): intent of Contract A, revised\n" +
 		"- contract-b (Contract B, proposed): intent of Contract B\n" +
 		"- draft-alpha (Alpha draft, draft): intent of Alpha draft\n\n" + siblingsCommand
 	want := steelmanContract + "Pass: discovery\n\n" +
 		steelmanRepositories("- /repo (your working directory is a checkout of it): contract-a, contract-b, "+
-			"draft-zeta, draft-alpha") + contracttext.Render(zeta, open) + "\n" + siblings
+			"draft-zeta, draft-alpha") + contracttext.Render(zeta, open) + "\n" + answered + "\n" + siblings
 	wantStart := enginehost.StepStart{
 		Agent: "steelman-agent", Prompt: want, Schema: steelmanSchema, Workspace: "/repo", ReadOnly: true,
 		DoneValue: "done", Role: "steelman",

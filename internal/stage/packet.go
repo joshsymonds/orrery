@@ -43,11 +43,12 @@ type packet struct {
 }
 
 // packetOf returns the packet a steelman pass on contract checks the design record with: contract whole at its newest
-// version, or the draft whole, each with only the decisions still open (testedText); then a brief line for each other
-// contract in position order and each other draft in created order (siblingsText); then the design's order, for only
-// the edges that name contract (orderText). It also returns every repository the design's contracts and drafts are based
-// in, the repository of contract first, so the pass runs in it when it has a checkout (packetCheckouts). And it returns
-// the one read the packet makes, of contract at the version the packet holds.
+// version, or the draft whole, each with the decisions still open and then the decisions already answered, each with
+// its answer and who gave it (testedText); then a brief line for each other contract in position order and each other
+// draft in created order (siblingsText); then the design's order, for only the edges that name contract (orderText).
+// It also returns every repository the design's contracts and drafts are based in, the repository of contract first,
+// so the pass runs in it when it has a checkout (packetCheckouts). And it returns the one read the packet makes, of
+// contract at the version the packet holds.
 func (s *Service) packetOf(ctx context.Context, record store.DesignRecord, contract string) (packet, error) {
 	tested, version, err := s.testedText(ctx, record, contract)
 	if err != nil {
@@ -71,15 +72,38 @@ func (s *Service) packetOf(ctx context.Context, record store.DesignRecord, contr
 	}, nil
 }
 
-// testedText returns the rendering of contract, the contract or draft a pass tests, whole, with only the decisions still
-// open, and the version the packet holds of it: the newest version's number, or 0 for a draft.
+// testedText returns the rendering of contract, the contract or draft a pass tests, whole, and the version the packet
+// holds of it: the newest version's number, or 0 for a draft. The contract's own sections ask only the decisions still
+// open. After them comes a section that gives each decision already answered, with its answer and who gave it
+// (answeredText), so a pass reads what the owner has decided as well as what is still asked.
 func (s *Service) testedText(ctx context.Context, record store.DesignRecord, contract string) (string, int64, error) {
+	body, decisions, version, err := s.testedContract(ctx, record, contract)
+	if err != nil {
+		return "", 0, internalError(err)
+	}
+	text := contracttext.Render(body, openDecisions(decisions))
+	answered, err := s.answeredText(ctx, record.ID, contract, decisions)
+	if err != nil {
+		return "", 0, internalError(err)
+	}
+	if answered != "" {
+		text += "\n" + answered
+	}
+	return text, version, nil
+}
+
+// testedContract returns the body and the decisions of contract, the contract or draft a pass tests, and the version
+// they are read at: the newest version's and its number, or the draft's and 0. A contract that is neither a contract
+// nor a draft of the design is an error.
+func (s *Service) testedContract(
+	ctx context.Context, record store.DesignRecord, contract string,
+) (*v1.EpicContract, []store.ContractDecision, int64, error) {
 	if designHolds(record, contract) {
 		body, newest, err := s.newestContract(ctx, contract)
 		if err != nil {
-			return "", 0, internalError(err)
+			return nil, nil, 0, err
 		}
-		return contracttext.Render(body, openDecisions(newest.Decisions)), newest.Version, nil
+		return body, newest.Decisions, newest.Version, nil
 	}
 	for _, draft := range record.Drafts {
 		if draft.ID != contract {
@@ -87,11 +111,11 @@ func (s *Service) testedText(ctx context.Context, record store.DesignRecord, con
 		}
 		body, err := packetContract(draft.Body)
 		if err != nil {
-			return "", 0, internalError(fmt.Errorf("draft %s: %w", draft.ID, err))
+			return nil, nil, 0, fmt.Errorf("draft %s: %w", draft.ID, err)
 		}
-		return contracttext.Render(body, openDecisions(draft.Decisions)), 0, nil
+		return body, draft.Decisions, 0, nil
 	}
-	return "", 0, internalError(fmt.Errorf("steelman: %s is not a contract or draft of design %s", contract, record.ID))
+	return nil, nil, 0, fmt.Errorf("steelman: %s is not a contract or draft of design %s", contract, record.ID)
 }
 
 // siblingsText returns the section that gives each other contract and draft of the design as one brief line: its id,
