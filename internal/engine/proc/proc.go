@@ -189,9 +189,24 @@ func (p *Process) StdoutTail() string {
 	return p.stdoutTail.String()
 }
 
+// StdoutTailCounted returns StdoutTail and the total number of bytes the child wrote to stdout, read together, so the count
+// belongs to the kept bytes. Without StdoutCapacity both are zero.
+func (p *Process) StdoutTailCounted() (string, int64) {
+	if p.stdoutTail == nil {
+		return "", 0
+	}
+	return p.stdoutTail.Counted()
+}
+
 // Stderr returns the last bytes the child wrote to stderr, up to the configured capacity.
 func (p *Process) Stderr() string {
 	return p.stderr.String()
+}
+
+// StderrCounted returns Stderr and the total number of bytes the child wrote to stderr, read together, so the count belongs
+// to the kept bytes.
+func (p *Process) StderrCounted() (string, int64) {
+	return p.stderr.Counted()
 }
 
 // KeyLines returns the key lines of the streams kept in tails, from the whole of each stream, in the order the child

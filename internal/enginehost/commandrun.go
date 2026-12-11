@@ -248,13 +248,15 @@ func commandStopOf(ctx context.Context) *commandStopError {
 // records it. A gate that ended on its own gives its exit and the tails it kept: stopped with the ruling's reason when a
 // ruling ended it, limit when it was killed at its limit, and otherwise exited. A run a Stop ended is stopped with the
 // reason Stop gave. A run whose gate never launched is not run, and a launched run whose outcome cannot be read is lost.
+// Each stream's tail is stored with the offset of its first byte, from the stream's total bytes (see streamFrom).
 func commandEndOf(result gateResult, err error, launched bool, stop *commandStopError) store.CommandEnd {
 	if err == nil {
 		end := store.CommandEnd{
 			Exit:       result.Exit,
 			Stdout:     []byte(result.Stdout),
-			StdoutFrom: result.stdoutFrom,
+			StdoutFrom: streamFrom(result.StdoutBytes, len(result.Stdout)),
 			Stderr:     []byte(result.Stderr),
+			StderrFrom: streamFrom(result.StderrBytes, len(result.Stderr)),
 		}
 		switch {
 		case result.Reason != "":
@@ -276,6 +278,15 @@ func commandEndOf(result gateResult, err error, launched bool, stop *commandStop
 		end.State, end.Reason = commandLost, err.Error()
 	}
 	return end
+}
+
+// streamFrom returns the offset of the first byte of a stream's stored tail, which is the stream's total bytes less the tail's
+// length. A stream whose total is zero has no offset, as a record that counts none, an older holder's, gives.
+func streamFrom(total int64, tail int) int64 {
+	if total == 0 {
+		return 0
+	}
+	return max(total-int64(tail), 0)
 }
 
 // commandQueue is the PoolCommands a command run's gate queues with: the pools, which see each event of an Acquire before it
