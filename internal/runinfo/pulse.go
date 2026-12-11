@@ -46,66 +46,24 @@ type Sample struct {
 // what its key needs is an error naming its line number and the line, and so is a sample that has no n line, or neither
 // a waiting line nor a memory line.
 func ParseSample(data []byte) (Sample, error) {
-	var (
-		sample     Sample
-		processes  []SampleProcess
-		hasN       bool
-		hasWaiting bool
-		hasMemory  bool
-		// first is the first memory or proc line, the one a waiting line may not be beside.
-		first *sampleLine
-	)
+	var reader sampleReader
 	for index, raw := range strings.Split(string(data), "\n") {
-		number := index + 1
-		line := strings.TrimSpace(raw)
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		key = strings.TrimSpace(key)
-		value = strings.TrimSpace(value)
-		switch key {
-		case "n":
-			n, err := nonNegative(value)
-			if err != nil {
-				return Sample{}, sampleLineError(number, line, fmt.Errorf("n: %w", err))
-			}
-			sample.N = n
-			hasN = true
-		case "waiting":
-			if value == "" {
-				return Sample{}, sampleLineError(number, line, errors.New("waiting names no reason"))
-			}
-			sample.Waiting = value
-			hasWaiting = true
-		case "memory":
-			bytes, err := nonNegative(value)
-			if err != nil {
-				return Sample{}, sampleLineError(number, line, fmt.Errorf("memory: %w", err))
-			}
-			sample.MemoryBytes = bytes
-			hasMemory = true
-			first = firstLine(first, sampleLine{number, line, "memory"})
-		case "proc":
-			process, err := parseProcess(value)
-			if err != nil {
-				return Sample{}, sampleLineError(number, line, err)
-			}
-			processes = append(processes, process)
-			first = firstLine(first, sampleLine{number, line, "proc"})
+		if err := reader.line(index+1, strings.TrimSpace(raw)); err != nil {
+			return Sample{}, err
 		}
 	}
-	if !hasN {
-		return Sample{}, errors.New("runinfo: pulse sample has no n line")
-	}
-	if hasWaiting && first != nil {
-		return Sample{}, sampleLineError(first.number, first.text, fmt.Errorf("a %s line beside a waiting line", first.key))
-	}
-	if !hasWaiting && !hasMemory {
-		return Sample{}, errors.New("runinfo: pulse sample has neither a waiting line nor a memory line")
-	}
-	sample.Processes = processes
-	return sample, nil
+	return reader.finish()
+}
+
+// sampleReader collects the lines of one pulse sample as ParseSample reads them.
+type sampleReader struct {
+	sample     Sample
+	processes  []SampleProcess
+	hasN       bool
+	hasWaiting bool
+	hasMemory  bool
+	// first is the first memory or proc line, the one a waiting line may not be beside.
+	first *sampleLine
 }
 
 // sampleLine is a line of a pulse sample: its number, its text and its key.
@@ -115,12 +73,93 @@ type sampleLine struct {
 	key    string
 }
 
-// firstLine returns first when one is already found, else next: the first line of its kind a sample has.
-func firstLine(first *sampleLine, next sampleLine) *sampleLine {
-	if first != nil {
-		return first
+// line reads the line numbered number, whose trimmed text is text. A line with no equals sign, and a key no sample has,
+// is ignored.
+func (r *sampleReader) line(number int, text string) error {
+	key, value, ok := strings.Cut(text, "=")
+	if !ok {
+		return nil
 	}
-	return &next
+	key = strings.TrimSpace(key)
+	value = strings.TrimSpace(value)
+	switch key {
+	case "n":
+		return r.count(number, text, value)
+	case "waiting":
+		return r.waiting(number, text, value)
+	case "memory":
+		return r.memory(number, text, value)
+	case "proc":
+		return r.proc(number, text, value)
+	}
+	return nil
+}
+
+// count reads an n line's value as the sample's count.
+func (r *sampleReader) count(number int, text, value string) error {
+	count, err := nonNegative(value)
+	if err != nil {
+		return sampleLineError(number, text, fmt.Errorf("n: %w", err))
+	}
+	r.sample.N = count
+	r.hasN = true
+	return nil
+}
+
+// waiting reads a waiting line's value as why the command has not started.
+func (r *sampleReader) waiting(number int, text, value string) error {
+	if value == "" {
+		return sampleLineError(number, text, errors.New("waiting names no reason"))
+	}
+	r.sample.Waiting = value
+	r.hasWaiting = true
+	return nil
+}
+
+// memory reads a memory line's value as the bytes of the command's scope.
+func (r *sampleReader) memory(number int, text, value string) error {
+	bytes, err := nonNegative(value)
+	if err != nil {
+		return sampleLineError(number, text, fmt.Errorf("memory: %w", err))
+	}
+	r.sample.MemoryBytes = bytes
+	r.hasMemory = true
+	r.noteStarted(number, text, "memory")
+	return nil
+}
+
+// proc reads a proc line's value as one process of the scope.
+func (r *sampleReader) proc(number int, text, value string) error {
+	process, err := parseProcess(value)
+	if err != nil {
+		return sampleLineError(number, text, err)
+	}
+	r.processes = append(r.processes, process)
+	r.noteStarted(number, text, "proc")
+	return nil
+}
+
+// noteStarted records the line as the first memory or proc line, when none is recorded yet.
+func (r *sampleReader) noteStarted(number int, text, key string) {
+	if r.first == nil {
+		r.first = &sampleLine{number: number, text: text, key: key}
+	}
+}
+
+// finish returns the sample the lines read, or the error for what it lacks or holds beside a waiting line.
+func (r *sampleReader) finish() (Sample, error) {
+	if !r.hasN {
+		return Sample{}, errors.New("runinfo: pulse sample has no n line")
+	}
+	if r.hasWaiting && r.first != nil {
+		return Sample{}, sampleLineError(r.first.number, r.first.text,
+			fmt.Errorf("a %s line beside a waiting line", r.first.key))
+	}
+	if !r.hasWaiting && !r.hasMemory {
+		return Sample{}, errors.New("runinfo: pulse sample has neither a waiting line nor a memory line")
+	}
+	r.sample.Processes = r.processes
+	return r.sample, nil
 }
 
 // parseProcess reads the value of a proc line: a pid, an age in seconds, a CPU time in microseconds, and the name that
@@ -165,14 +204,14 @@ func splitProcess(value string) ([]string, string, bool) {
 
 // nonNegative reads value as a non-negative integer. It is an error when value is not an integer or is negative.
 func nonNegative(value string) (int64, error) {
-	n, err := strconv.ParseInt(value, 10, 64)
+	number, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("not an integer: %w", err)
 	}
-	if n < 0 {
-		return 0, fmt.Errorf("%d is negative", n)
+	if number < 0 {
+		return 0, fmt.Errorf("%d is negative", number)
 	}
-	return n, nil
+	return number, nil
 }
 
 // sampleLineError is the error for the line of a pulse sample, numbered number and read as line, that err describes.

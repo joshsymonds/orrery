@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestPulseSampleParsesProcesses checks that a sample with processes is parsed with every field: its count, its memory,
-// and each proc line's pid, age, CPU time and name, a name with spaces in it kept whole. A blank line and an unknown key
-// are ignored.
+// TestPulseSampleParsesProcesses checks that a sample with processes is parsed with every field: its count, its
+// memory, and each proc line's pid, age, CPU time and name, a name with spaces in it kept whole. A blank line and an
+// unknown key are ignored.
 func TestPulseSampleParsesProcesses(t *testing.T) {
 	t.Parallel()
 	data := "n=7\n\nmemory=1073741824\nunknown=x\n" +
