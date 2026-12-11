@@ -646,8 +646,12 @@ func TestStopQuitSkipsTermAndKillOnceChildIsReaped(t *testing.T) {
 	clock.Advance(2 * childTestGrace)
 	exit := child.Exit(ReasonStopped)
 	if exit.Code != 0 || exit.Signal != "" || exit.Stderr != "" {
-		t.Errorf("Code, Signal, Stderr = %d, %q, %q; want 0, empty, empty: the QUIT trap exits 0 and nothing after it faults",
-			exit.Code, exit.Signal, exit.Stderr)
+		t.Errorf(
+			"Code, Signal, Stderr = %d, %q, %q; want 0, empty, empty: the QUIT trap exits 0 and nothing after it faults",
+			exit.Code,
+			exit.Signal,
+			exit.Stderr,
+		)
 	}
 }
 
