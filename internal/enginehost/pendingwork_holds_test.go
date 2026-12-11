@@ -16,8 +16,9 @@ import (
 // newPendingRig is a parent rig wired as orreryd wires a step's pending work: a CallerSender over the rig's store whose
 // DeliverStep is the rig's Steps.DeliverChildEnd, and a PendingWorkEvents over the store that covers the step and capture
 // kinds and sends through it. The store's caller-event hook and the Steps' Stored hook both wake the CallerEvents that
-// runs that pass, so an end written to the store is sent once the pass runs. pass counts the rounds of that pass.
-func newPendingRig(t *testing.T) deliverRig {
+// runs that pass, so an end written to the store is sent once the pass runs. pass counts the rounds of that pass. The pass
+// also covers the kinds extra, after the step and capture kinds.
+func newPendingRig(t *testing.T, extra ...WorkKind) deliverRig {
 	t.Helper()
 	rig := newParentRig(t)
 	db, ok := rig.spy.StepStore.(*store.Store)
@@ -34,9 +35,9 @@ func newPendingRig(t *testing.T) deliverRig {
 		Store: db,
 		Now:   fixedClock,
 	})
+	kinds := append([]WorkKind{StepWorkKind(db), CaptureWorkKind(db, t.TempDir())}, extra...)
 	pass := &passRounds{pass: NewPendingWorkEvents(PendingWorkEventsConfig{
-		Store: db, Sender: sender,
-		Kinds: []WorkKind{StepWorkKind(db), CaptureWorkKind(db, t.TempDir())},
+		Store: db, Sender: sender, Kinds: kinds,
 	})}
 	events := NewCallerEvents(CallerEventsConfig{Passes: []CallerPass{pass}, NewTimer: neverTimer})
 	rig.steps.stored = events.Wake
