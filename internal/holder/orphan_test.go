@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -484,7 +485,10 @@ func awaitLockHolderRun(t *testing.T, next int) (*fakeClock, <-chan lockHolderRe
 	}
 	t.Cleanup(func() { _ = lock.Close() })
 	reads := 0
-	find := func(string) (int, error) {
+	find := func(got string) (int, error) {
+		if got != path {
+			return 0, fmt.Errorf("read the holder of %s, want the test's lock %s", got, path)
+		}
 		reads++
 		if reads == 1 {
 			return 0, nil
