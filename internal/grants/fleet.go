@@ -541,3 +541,34 @@ func (b *Broker) listErrsLocked() map[string]string {
 	}
 	return errs
 }
+
+// MachineGone records that machine is gone, so that no request is placed on it again. Its instance is dropped from the
+// instances its class's last list read, and its host sample is dropped, so a fixed class's host is no candidate until a
+// sample reads it again. It returns the ids of the granted runs counted on machine, in grant id order, which the caller
+// stops and reports lost (see MachineLost). It settles, so the waiting requests see the change, and it returns nil after
+// Close, when it changes nothing.
+func (b *Broker) MachineGone(machine string) []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil
+	}
+	counted := b.countedLocked()
+	live := b.liveLocked()
+	var runs []string
+	for _, id := range slices.Sorted(maps.Keys(counted)) {
+		if b.countedOnLocked(counted[id], live) == machine {
+			runs = append(runs, id)
+		}
+	}
+	for class, list := range b.fleet.instances {
+		list.instances = slices.DeleteFunc(slices.Clone(list.instances), func(inst FleetInstance) bool {
+			return inst.Name == machine
+		})
+		b.fleet.instances[class] = list
+	}
+	delete(b.samples, machine)
+	// The store writes and member commands a settle starts run on a context that never ends, as CommandRecorded's do.
+	b.settleLocked(context.Background())
+	return runs
+}

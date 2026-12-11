@@ -304,6 +304,9 @@ type StepsConfig struct {
 	HostLoad func(ctx context.Context, host string) (node.Load, error)
 	// Live is the LiveRuns each step's gate is registered in while it runs (see gateRun.Live). A nil Live registers none.
 	Live *LiveRuns
+	// Lost judges each step's gate that ends on a machine it was sent to and that is gone (see gateRun.Lost). A nil Lost
+	// judges none.
+	Lost *MachineLoss
 	// Roots holds the roots of each host, by the host's name, under which a step gate that a ruling moves to that host
 	// readies its checkout (see gateMoveReady). A host Roots lacks is not moved to.
 	Roots map[string]hostrepo.RootLister
@@ -352,6 +355,7 @@ type Steps struct {
 	placement    HostPlacer
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
 	live         *LiveRuns
+	lost         *MachineLoss
 	roots        map[string]hostrepo.RootLister
 
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
@@ -417,6 +421,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		placement:    cfg.Placement,
 		hostLoad:     cfg.HostLoad,
 		live:         cfg.Live,
+		lost:         cfg.Lost,
 		roots:        cfg.Roots,
 		loops:        map[string]context.CancelFunc{},
 		causes:       map[string]context.CancelCauseFunc{},
@@ -562,6 +567,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		hostName:   hostName,
 		hostLoad:   s.hostLoad,
 		live:       s.live,
+		lost:       s.lost,
 		hosts:      s.hosts, roots: s.roots,
 		role: start.Role, promptBytes: add.PromptBytes, promptSections: add.PromptSections, metrics: s.metrics,
 	}

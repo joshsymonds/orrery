@@ -67,6 +67,9 @@ type NodeChecksConfig struct {
 	// Live is the LiveRuns each check's gate is registered in while it runs (see gateRun.Live). A nil Live registers none.
 	Live  *LiveRuns
 	Roots map[string]hostrepo.RootLister
+	// Lost judges each check's gate that ends on a machine it was sent to and that is gone (see gateRun.Lost). A nil Lost
+	// judges none.
+	Lost *MachineLoss
 }
 
 // NodeChecks runs gate and command checks, and the test runs agent gates ask for. Each check is stored once under its
@@ -90,6 +93,7 @@ type NodeChecks struct {
 	sandbox      string
 	hostLoad     func(ctx context.Context, host string) (node.Load, error)
 	live         *LiveRuns
+	lost         *MachineLoss
 
 	mu      sync.Mutex
 	closed  bool
@@ -135,6 +139,7 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		sandbox:      cfg.Sandbox,
 		hostLoad:     cfg.HostLoad,
 		live:         cfg.Live,
+		lost:         cfg.Lost,
 		cancels:      map[string]context.CancelCauseFunc{},
 		ends:         map[string]chan struct{}{},
 	}
@@ -598,6 +603,7 @@ func (n *NodeChecks) gate(
 		Tail:     store.NodeOutputMax,
 		Ledger:   gateLedger{ledger: n.store, load: n.hostLoad, logger: n.logger, now: n.now},
 		Live:     n.live,
+		Lost:     n.lost,
 		Run: store.ProcessRun{
 			Epic: check.Epic, Step: check.Step, Revision: check.Revision, Output: "node check " + check.ID,
 		},

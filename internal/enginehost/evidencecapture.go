@@ -48,6 +48,9 @@ type evidenceCapture struct {
 	now  func() time.Time
 	// live is the LiveRuns each capture's gate is registered in while it runs (see gateRun.Live), and nil registers none.
 	live *LiveRuns
+	// lost judges each capture's gate that ends on a machine it was sent to and that is gone (see gateRun.Lost), and nil
+	// judges none.
+	lost *MachineLoss
 	// turns serializes the adds and removals of the worktrees the captures share (see captureTurns).
 	turns  *captureTurns
 	logger *slog.Logger
@@ -308,6 +311,7 @@ func (c evidenceCapture) captureGate(
 		Tail:     c.tail(),
 		Ledger:   gateLedger{ledger: c.ledger, load: c.load, logger: c.logger, now: c.now},
 		Live:     c.live,
+		Lost:     c.lost,
 		Run:      store.ProcessRun{Epic: c.epic, Output: "evidence capture " + id},
 	}
 }

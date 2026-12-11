@@ -201,6 +201,9 @@ type stepRunConfig struct {
 	upkeep     UpkeepRecorder
 	// live is the LiveRuns the step's gate is registered in while it runs (see gateRun.Live), and nil registers none.
 	live *LiveRuns
+	// lost judges the step's gate when it ends on a machine it was sent to that is gone (see gateRun.Lost), and nil judges
+	// none.
+	lost *MachineLoss
 	// triageFlag is the flag the step was started with, and triage is the Steps' triage it asks about a failed gate of its
 	// done return, given the task above (see stepRun.triageGate); a nil triage asks none.
 	triageFlag bool
@@ -1489,6 +1492,7 @@ func (r *stepRun) doneGateRun(round int) gateRun {
 		Tail:   stepGateLogTail,
 		Ledger: gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},
 		Live:   r.live,
+		Lost:   r.lost,
 		Move:   gateMoveOf(r.hosts, r.roots, r.host, r.gate, r.dir, r.roundCommit, r.stateDir),
 		Run: store.ProcessRun{
 			Epic: r.epic, Task: r.task, Step: r.id, Gate: r.gateName, Round: round, Revision: r.roundCommit,
