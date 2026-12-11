@@ -93,12 +93,12 @@ func seedPendingRecord(t *testing.T, s *Store) {
 	}
 }
 
-// captureColumnExists reports whether evidence_captures has the column, as the store's schema names it.
-func captureColumnExists(t *testing.T, s *Store, column string) bool {
+// captureHasDelivered reports whether evidence_captures still has the delivered column, as the store's schema names it.
+func captureHasDelivered(t *testing.T, s *Store) bool {
 	t.Helper()
 	var n int
 	if err := s.db.DB.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM pragma_table_info('evidence_captures') WHERE name = ?`, column).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM pragma_table_info('evidence_captures') WHERE name = 'delivered'`).Scan(&n); err != nil {
 		t.Fatalf("read the columns of evidence_captures: %v", err)
 	}
 	return n > 0
@@ -135,7 +135,7 @@ func TestPendingWorkRecordMigrationUpRecordsWorkInFlightAndDropsDelivered(t *tes
 	if got := pendingStepRows(t, s); !reflect.DeepEqual(got, want) {
 		t.Fatalf("pending_work after Up = %+v, want %+v", got, want)
 	}
-	if captureColumnExists(t, s, "delivered") {
+	if captureHasDelivered(t, s) {
 		t.Errorf("evidence_captures still has the delivered column after Up, want it dropped")
 	}
 }
@@ -147,10 +147,13 @@ func TestPendingWorkRecordMigrationUpRecordsWorkInFlightAndDropsDelivered(t *tes
 func TestPendingWorkRecordMigrationDownRestoresDeliveredFromMarks(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, provider := storeAtVersion(t, pendingStepsVersion)
+	// The seed is one version older than the others: the store walks up through 00222 and then 00223.
+	s, provider := storeAtVersion(t, pendingStepsVersion-1)
 	seedPendingRecord(t, s)
-	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00223 from version %d: %v", pendingStepsVersion, err)
+	for range 2 {
+		if _, err := provider.UpByOne(ctx); err != nil {
+			t.Fatalf("Up from version %d: %v", pendingStepsVersion-1, err)
+		}
 	}
 	if _, err := s.db.DB.ExecContext(ctx,
 		`INSERT INTO caller_events (event, session, at) VALUES ('capture:rec-cap-marked', ?, ?)`,
@@ -188,7 +191,7 @@ func TestPendingWorkRecordMigrationDownRestoresDeliveredFromMarks(t *testing.T) 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("delivered of the captures after Down = %v, want %v", got, want)
 	}
-	if !captureColumnExists(t, s, "delivered") {
+	if !captureHasDelivered(t, s) {
 		t.Errorf("evidence_captures has no delivered column after Down, want it restored")
 	}
 	var tables int
