@@ -46,11 +46,11 @@ func (c *CommandRuns) Start(
 	if err != nil {
 		return "", err
 	}
-	if err := requireDirOn(ctx, hostName, host, dir); err != nil {
-		return "", err
+	if dirRefusal := requireDirOn(ctx, hostName, host, dir); dirRefusal != nil {
+		return "", dirRefusal
 	}
-	if err := requireGatePool(ctx, hostName, host, dir, c.cfg.Environ); err != nil {
-		return "", err
+	if poolRefusal := requireGatePool(ctx, hostName, host, dir, c.cfg.Environ); poolRefusal != nil {
+		return "", poolRefusal
 	}
 	run, repository, err := commandArgv(ctx, host, dir, argv)
 	if err != nil {
