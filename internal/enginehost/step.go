@@ -193,6 +193,7 @@ type StepGateVerdict struct {
 // command in a repository, which the step watch shows its monitor (see watchJudge). *store.Store satisfies it.
 type StepStore interface {
 	GateCostLedger
+	Epic(ctx context.Context, id string) (store.EpicRow, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	SetStepPurpose(ctx context.Context, id, purpose string) error
 	OpenSteps(ctx context.Context) ([]store.StepRow, error)
@@ -1123,10 +1124,40 @@ func (s *Steps) resolveStepGate(
 	}
 	grant.Epic, grant.Ref, grant.Task = start.Epic, start.ID, start.Task
 	grant.Starting = grants.Requirement(resolved.Starting)
+	grant.Routes, err = s.stepRoutes(ctx, host, start.Epic, resolved.Argv)
+	if err != nil {
+		return stepGate{}, err
+	}
 	return stepGate{
 		argv: resolved.Argv, limit: resolved.Limit, name: start.GateName, source: resolved.Source,
 		needs: stepNeeds(resolved.Needs), grant: grant,
 	}, nil
+}
+
+// stepRoutes returns the routes the grant request of a step gate that runs argv carries, for a step of epic: the routes of
+// the epic's base (see baseRoutes). A step with no epic has none, and so does one whose epic is not stored, since such an
+// epic has no base to read. A Steps with no store, which one built without NewSteps may be, reads no epic.
+func (s *Steps) stepRoutes(
+	ctx context.Context,
+	host hostexec.Host,
+	epic string,
+	argv []string,
+) ([]grants.Route, error) {
+	if epic == "" || s.store == nil {
+		return nil, nil
+	}
+	row, err := s.store.Epic(ctx, epic)
+	switch {
+	case errors.Is(err, store.ErrNoEpic):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("%w: epic %s: %w", ErrBadGate, epic, err)
+	}
+	routes, err := baseRoutes(ctx, host, row, argv)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadGate, err)
+	}
+	return routes, nil
 }
 
 // stepGateSourceData is the source a step is stored with when its gate is given as data rather than read from a file.
@@ -1166,6 +1197,10 @@ func (s *Steps) dataCommandGate(
 	}
 	grant.Epic, grant.Ref, grant.Task = start.Epic, start.ID, start.Task
 	grant.Starting = grants.Requirement(gate.Starting)
+	grant.Routes, err = s.stepRoutes(ctx, host, start.Epic, gate.Argv)
+	if err != nil {
+		return stepGate{}, err
+	}
 	return stepGate{
 		argv: gate.Argv, limit: gate.Limit, name: gate.Name, source: stepGateSourceData,
 		needs: stepNeeds(gate.Needs), grant: grant,
