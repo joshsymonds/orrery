@@ -85,6 +85,21 @@ func (c *CommandRuns) emit(id int64, ev CommandEvent) {
 // The run is registered while it runs, so Stop can end it. A run the store records as ended, by a Stop that came before it,
 // is not run. launch returns when the run's end is recorded, and an error when the store cannot record its launch or its end.
 func (c *CommandRuns) launch(ctx context.Context, run store.CommandRun) error {
+	return c.settle(ctx, run, func(runCtx context.Context) (store.CommandEnd, bool) {
+		return c.execute(runCtx, run)
+	})
+}
+
+// settle runs a command run under exec, which returns how the run ended, and whether its gate detached instead. The run is
+// registered while exec runs, so Stop can end it; then its end is recorded and published. A detached gate keeps running under
+// its holder, so its end is recorded by no one: the run stays open for a restart to re-adopt (see Resume), and settle returns
+// nil. A run the store records as ended is not run. settle returns an error when the store cannot register the run or record
+// its end.
+func (c *CommandRuns) settle(
+	ctx context.Context,
+	run store.CommandRun,
+	exec func(runCtx context.Context) (store.CommandEnd, bool),
+) error {
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	entry := &commandRunning{cancel: cancel, done: make(chan struct{})}
@@ -93,7 +108,10 @@ func (c *CommandRuns) launch(ctx context.Context, run store.CommandRun) error {
 		return err
 	}
 	defer c.unregister(run.ID, entry)
-	end := c.execute(runCtx, run)
+	end, detached := exec(runCtx)
+	if detached {
+		return nil
+	}
 	end.Ended = c.now()
 	if endErr := c.cfg.Store.RecordCommandEnd(context.WithoutCancel(ctx), run.ID, end); endErr != nil {
 		return fmt.Errorf("record end of %s: %w", commandRunID(run.ID), endErr)
@@ -130,25 +148,52 @@ func (c *CommandRuns) unregister(row int64, entry *commandRunning) {
 }
 
 // execute runs the gate of run under the grant its request queues for, and returns how the run ended, with the stream tails
-// it kept. ctx is the run's context: Stop ends it with a commandStopError, which ends the gate as a stop of its holder does.
-func (c *CommandRuns) execute(ctx context.Context, run store.CommandRun) store.CommandEnd {
+// it kept, and false. ctx is the run's context: Stop ends it with a commandStopError, which ends the gate as a stop of its
+// holder does. When the gate detaches, execute returns no end and true (see settle).
+func (c *CommandRuns) execute(ctx context.Context, run store.CommandRun) (store.CommandEnd, bool) {
 	host, err := c.cfg.Hosts.Host(run.Host)
 	if err != nil {
-		return commandEndOf(gateResult{}, err, false, commandStopOf(ctx))
+		return commandEndOf(gateResult{}, err, false, commandStopOf(ctx)), false
 	}
 	req, err := c.request(ctx, run, host)
 	if err != nil {
-		return commandEndOf(gateResult{}, err, false, commandStopOf(ctx))
+		return commandEndOf(gateResult{}, err, false, commandStopOf(ctx)), false
 	}
-	id := commandRunID(run.ID)
 	launched := false
-	queue := &commandQueue{
+	queue := c.queueOf(run.ID, req)
+	started := c.startOf(run, queue)
+	gate := c.gateOf(run, host, func(ctx context.Context, grant, holder string) error {
+		if startErr := started(ctx, grant, holder); startErr != nil {
+			return startErr
+		}
+		launched = true
+		return nil
+	})
+	result, err := runGrantedGate(ctx, queue, req, gate)
+	if errors.Is(err, errGateDetach) {
+		return store.CommandEnd{}, true
+	}
+	return commandEndOf(result, err, launched, commandStopOf(ctx)), false
+}
+
+// queueOf returns the PoolCommands the gate of the command run row queues req with: the pools, whose queued events are
+// published as the run's (see commandQueue).
+func (c *CommandRuns) queueOf(row int64, req grants.Request) *commandQueue {
+	return &commandQueue{
 		PoolCommands: c.cfg.Pools,
 		queued: func(position int, again bool) {
-			c.emit(run.ID, CommandEvent{Queued: c.queuedEvent(req, position, again)})
+			c.emit(row, CommandEvent{Queued: c.queuedEvent(req, position, again)})
 		},
 	}
-	started := func(ctx context.Context, grant, holder string) error {
+}
+
+// startOf returns the Started callback of the gate of run, whose grants are placed through queue: it records the run as
+// launched under the grant and holder the gate's attempt holds, on the place the grant holds, and publishes it as running.
+func (c *CommandRuns) startOf(
+	run store.CommandRun,
+	queue *commandQueue,
+) func(ctx context.Context, grant, holder string) error {
+	return func(ctx context.Context, grant, holder string) error {
 		machine, runner := run.Host, ""
 		if placed := queue.placedOf(grant); placed.Machine != "" {
 			machine, runner = placed.Machine, placed.Runner
@@ -161,13 +206,22 @@ func (c *CommandRuns) execute(ctx context.Context, run store.CommandRun) store.C
 			holder,
 			c.now(),
 		); launchErr != nil {
-			return fmt.Errorf("record launch of %s: %w", id, launchErr)
+			return fmt.Errorf("record launch of %s: %w", commandRunID(run.ID), launchErr)
 		}
-		launched = true
 		c.emit(run.ID, CommandEvent{Running: &CommandRunning{Machine: machine, Runner: runner}})
 		return nil
 	}
-	gate := gateRun{
+}
+
+// gateOf returns the gate of run on host, whose Started callback is started. launch and the re-adoption of a launched run both
+// build their gate here, so a re-adopted gate runs exactly as a launched one does.
+func (c *CommandRuns) gateOf(
+	run store.CommandRun,
+	host hostexec.Host,
+	started func(ctx context.Context, grant, holder string) error,
+) gateRun {
+	id := commandRunID(run.ID)
+	return gateRun{
 		Argv:        run.Run,
 		Dir:         run.Dir,
 		Limit:       run.Limit,
@@ -184,8 +238,6 @@ func (c *CommandRuns) execute(ctx context.Context, run store.CommandRun) store.C
 		Run:         store.ProcessRun{Output: "command " + id},
 		limitSignal: c.cfg.limitSignal,
 	}
-	result, err := runGrantedGate(ctx, queue, req, gate)
-	return commandEndOf(result, err, launched, commandStopOf(ctx))
 }
 
 // request returns the grant request of run: one member of the gate pool of the directory's pool files, for the run's own argv,

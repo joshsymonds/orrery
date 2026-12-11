@@ -3,7 +3,6 @@ package enginehost
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -134,8 +133,3 @@ type commandRunParts interface {
 }
 
 var _ commandRunParts = (*CommandRuns)(nil)
-
-// commandRunsUnsupported is the error each command run method returns until its behavior lands.
-func commandRunsUnsupported(op string) error {
-	return fmt.Errorf("%s: %w", op, errors.ErrUnsupported)
-}
