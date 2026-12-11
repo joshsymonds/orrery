@@ -22,9 +22,10 @@ const LaunchTimeout = 30 * time.Second
 // launchDialEvery is how often Launch dials a holder's socket while the holder does not serve it yet.
 const launchDialEvery = 10 * time.Millisecond
 
-// holderStopTimeout is how long the holder gets to exit after its interrupt. It is twice the child's grace, so a
-// fallback interrupt leaves the holder its child's grace before the kill.
-const holderStopTimeout = 2 * DefaultGrace
+// StopTimeout is how long the holder gets to exit after its interrupt. Its child ends in two graces, SIGQUIT, then
+// SIGTERM once one grace has passed, then SIGKILL once another has, so the holder gets both graces and one more of room.
+// A caller that waits for a holder's Stop bounds the wait by it plus a margin of its own.
+const StopTimeout = 3 * DefaultGrace
 
 // LaunchConfig describes one session's launch.
 type LaunchConfig struct {
@@ -128,7 +129,7 @@ func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, pr
 		Args:        args,
 		Dir:         cfg.Child.Dir,
 		Env:         cfg.Child.Env,
-		StopTimeout: holderStopTimeout,
+		StopTimeout: StopTimeout,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("holder: start holder for session %s: %w", cfg.Session, err)

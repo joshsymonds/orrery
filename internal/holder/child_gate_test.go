@@ -188,9 +188,10 @@ func TestGateChildPastLimitIsStoppedWithReasonLimit(t *testing.T) {
 	if exit.Reason != ReasonLimit {
 		t.Errorf("Reason = %q, want %q whatever reason Exit is given", exit.Reason, ReasonLimit)
 	}
-	if exit.Signal != childSignalTerm || exit.Code != -1 {
+	// The limit's stop sends QUIT first, and the child is `exec sleep`, which QUIT ends.
+	if exit.Signal != childSignalQuit || exit.Code != -1 {
 		t.Errorf("Code, Signal = %d, %q; want -1, %q: the limit stops the child as Stop does", exit.Code, exit.Signal,
-			childSignalTerm)
+			childSignalQuit)
 	}
 }
 

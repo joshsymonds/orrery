@@ -652,7 +652,11 @@ func TestProcessWaitReportsTheSignalThatEndedTheChild(t *testing.T) {
 	t.Parallel()
 
 	cfg := newProcessConfig(t)
-	_, held, conn := startHolderProcess(t, cfg)
+	// The child ends on QUIT by terminating itself with TERM, so Wait reports that signal. It makes ready.flag once its
+	// trap is set, since a shell ignores QUIT until then, and the stop waits for the flag.
+	cfg.Child = shChild(t, "trap 'kill -TERM $$' QUIT; : > ready.flag; while :; do sleep 0.01; done")
+	run, held, conn := startHolderProcess(t, cfg)
+	awaitFile(t, run.done, filepath.Join(cfg.Child.Dir, "ready.flag"))
 	p := newProcess(held, conn, socketOf(t, cfg.Dir), cfg.Dir)
 
 	stopProcess(t, p)

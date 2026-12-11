@@ -29,7 +29,7 @@ type Process struct {
 	remove string
 	// scope stops the holder's user scope once the holder has ended; the zero stopper stops nothing.
 	scope scopeStopper
-	// stopTimeout bounds a stop over the socket before Stop falls back to the holder's own process: holderStopTimeout,
+	// stopTimeout bounds a stop over the socket before Stop falls back to the holder's own process: StopTimeout,
 	// which a test may shorten before it calls Stop.
 	stopTimeout time.Duration
 
@@ -115,7 +115,7 @@ func newAttachedProcess(
 // newStreamProcess returns a Process whose stream runs on conn, attached at replayFrom, with no holder set yet.
 func newStreamProcess(conn *Conn, replayFrom int64, attached Frame) *Process {
 	return &Process{
-		stopTimeout:        holderStopTimeout,
+		stopTimeout:        StopTimeout,
 		conn:               conn,
 		holderVersion:      conn.Version(),
 		returned:           replayFrom,
