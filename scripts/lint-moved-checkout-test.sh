@@ -4,7 +4,8 @@
 # filled from, has been deleted. Two sequences run on mktemp directories. Each exports the HEAD tree (git archive) into
 # checkout A, lints in A, deletes A, exports checkout B the same way and lints in B, with one private Go build cache shared
 # by A and B and a fresh golangci-lint cache for every run. The control lints with golangci-lint as devenv sets it, which
-# keeps -trimpath, and must fail in B on the deleted A's internal/store file. The fix lints with scripts/lint.sh in fresh
+# keeps -trimpath, and must pass in B: internal/store keys its cgo output by its directory (#cgo CFLAGS: -I${SRCDIR}), so
+# B is never handed the output that names A's deleted internal/store file. The fix lints with scripts/lint.sh in fresh
 # checkouts, which must pass in B.
 #
 # Usage: scripts/lint-moved-checkout-test.sh   (run inside scripts/in-devenv; exits 0 when the control and the fix hold)
@@ -17,7 +18,7 @@ root="$(mktemp -d)"
 trap 'rm -rf -- "$root"' EXIT
 root="$(cd "$root" && pwd -P)"
 
-# The control reproduces only with the devenv's -trimpath, so refuse to run without it rather than pass for the wrong reason.
+# The control shares the devenv's -trimpath cache, the case the cgo key guards, so refuse to run without it rather than pass for the wrong reason.
 case " ${GOFLAGS:-} " in
 *" -trimpath "*) ;;
 *)
@@ -76,16 +77,10 @@ moved_checkout() {
 moved_checkout control golangci-lint run ./internal/store/
 if [ "$first_rc" -ne 0 ]; then
     fail "golangci-lint run in the first checkout exits $first_rc before it is deleted" "$(cat "$first_out")"
-elif [ "$second_rc" -eq 0 ]; then
-    fail "the control passes: golangci-lint run in the second checkout exits 0 after the first is deleted"
+elif [ "$second_rc" -ne 0 ]; then
+    fail "golangci-lint run in the second checkout exits $second_rc after the first is deleted" "$(cat "$second_out")"
 else
-    named=$(grep -F -- "$root/control-a/" "$second_out" || :)
-    if grep -qF 'no such file or directory' <<<"$named"; then
-        echo "lint-moved-checkout: control reproduces the stale cgo path"
-        echo "lint-moved-checkout: control output: $named"
-    else
-        fail "the control fails, but not on the deleted first checkout's file" "$(cat "$second_out")"
-    fi
+    echo "lint-moved-checkout: control passes under -trimpath after the first checkout is deleted"
 fi
 
 moved_checkout fix scripts/lint.sh ./internal/store/
