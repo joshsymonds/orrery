@@ -309,7 +309,7 @@ func nodeReports(
 	}
 	cpus := runtime.NumCPU()
 	cpuSampler := hostload.NewCPUSampler(cpus)
-	readings := func(context.Context) (fleetagent.Readings, error) {
+	readings := func(ctx context.Context) (fleetagent.Readings, error) {
 		load, err := hostload.Read(rootFS, cpus)
 		if err != nil {
 			return fleetagent.Readings{}, fmt.Errorf("node: read the host's load: %w", err)
@@ -322,6 +322,12 @@ func nodeReports(
 		if err != nil {
 			return fleetagent.Readings{}, fmt.Errorf("node: read the host's busy CPUs: %w", err)
 		}
+		gpus, err := hostload.LocalGPUs(ctx)
+		if err != nil {
+			return fleetagent.Readings{}, fmt.Errorf("node: read the host's GPUs: %w", err)
+		}
+		state.GPUs, state.GPUBusy = gpus.Count, gpus.Busy
+		state.VRAMBytes, state.VRAMUsed = gpus.VRAMTotal, gpus.VRAMUsed
 		return fleetagent.Readings{Load: load, State: state}, nil
 	}
 	return fleetagent.Config{

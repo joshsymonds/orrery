@@ -237,6 +237,10 @@ func (r *reporter) hostReadings(ctx context.Context) (*fleetv1.HostReadings, str
 		GateSliceMemory:   readings.State.GateSliceMemory,
 		Scopes:            maps.Clone(readings.State.Scopes),
 		BusyCpus:          readings.State.BusyCPUs,
+		Gpus:              int64(readings.State.GPUs),
+		GpuBusy:           readings.State.GPUBusy,
+		VramTotal:         readings.State.VRAMBytes,
+		VramUsed:          readings.State.VRAMUsed,
 	}, ""
 }
 
