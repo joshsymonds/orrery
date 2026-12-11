@@ -14,7 +14,8 @@ import (
 
 // ProjectRunner is one runner a project names: the name a capture asks for it by, the argv it runs, a note on what it is
 // for, the state argv it names, if any, whose first line of stdout says the runner's state, and the machines and the
-// machine_env variable it names, if any. The machines and the machine_env are read and used nowhere yet.
+// machine_env variable it names, if any. A runner's machines name the classes of classes.toml it carries runs to, and
+// machine_env is the variable it reads the machine's address from.
 type ProjectRunner struct {
 	Name       string
 	Argv       []string
@@ -44,9 +45,9 @@ func runnerKeys() []string {
 // release.runners with three keys: name, which matches [a-z][a-z0-9_]* and is neither "local" nor a name another
 // runner has; argv, a non-empty array of non-blank strings; and note, non-blank text. A runner may also name state,
 // an argv of the same form as argv, whose first line of stdout gives the runner's state; machines, a non-empty array
-// of non-blank strings naming machines; and machine_env, non-blank text naming a variable. A file that is not TOML
-// comes back wrapped. Any other key, and any value that is not of the form above, is refused with an *epicFieldError
-// naming the field.
+// of non-blank strings naming classes; and machine_env, non-blank text naming a variable. No class may be named by two
+// runners. A file that is not TOML comes back wrapped. Any other key, and any value that is not of the form above, is
+// refused with an *epicFieldError naming the field.
 func ParseProjectRunners(data []byte) ([]ProjectRunner, error) {
 	var doc map[string]any
 	if _, err := toml.Decode(string(data), &doc); err != nil {
@@ -79,9 +80,27 @@ func ParseProjectRunners(data []byte) ([]ProjectRunner, error) {
 			return nil, &epicFieldError{field: runnerPath(i) + ".name", reason: epicReasonDuplicate}
 		}
 		seen[runner.Name] = true
+		for _, class := range runner.Machines {
+			if _, taken := runnerNamingClass(runners, class); taken {
+				return nil, &epicFieldError{
+					field:  runnerPath(i) + ".machines",
+					reason: fmt.Sprintf("duplicate class %q", class),
+				}
+			}
+		}
 		runners = append(runners, runner)
 	}
 	return runners, nil
+}
+
+// runnerNamingClass returns the runner among runners whose machines name class, and whether one does.
+func runnerNamingClass(runners []ProjectRunner, class string) (ProjectRunner, bool) {
+	for _, runner := range runners {
+		if slices.Contains(runner.Machines, class) {
+			return runner, true
+		}
+	}
+	return ProjectRunner{}, false
 }
 
 // ReadProjectRunners returns the runners that the project of repo names at commit, read from the commit through host and
