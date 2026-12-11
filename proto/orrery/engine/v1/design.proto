@@ -14,7 +14,8 @@ service Designs {
   // ListDesigns returns every stored design, with its contracts.
   rpc ListDesigns(ListDesignsRequest) returns (ListDesignsResponse);
 
-  // OrderDesign sets the contracts one contract of a design starts after, and returns the stored design.
+  // OrderDesign adds starts-after edges from one contract of a design to others of it, or removes them, and returns the
+  // stored design.
   rpc OrderDesign(OrderDesignRequest) returns (OrderDesignResponse);
 
   // SetDesignIdea stores the idea of a design, what was asked, and returns the stored design.
@@ -66,20 +67,24 @@ message ListDesignsResponse {
   repeated StoredDesign designs = 1;
 }
 
-// OrderDesignRequest sets the contracts one contract of a design starts after.
+// OrderDesignRequest adds or removes starts-after edges from one contract of a design.
 message OrderDesignRequest {
   // The design the contract belongs to.
   string design = 1;
 
-  // The contract whose starts-after edges are set.
+  // The contract whose starts-after edges are added or removed.
   string contract = 2;
 
-  // The contracts the contract starts after, all of the same design. They replace its earlier ones, and empty names
-  // none.
+  // The contracts of the same design the edges join contract to. Each is added as an edge beside the contract's earlier
+  // ones, or removed when remove is set. Empty adds or removes none.
   repeated string after = 3;
 
-  // Why the contract starts after the contracts in after. Empty gives none.
+  // Why the contract starts after the contracts in after. Empty gives none. It is ignored when remove is set.
   string reason = 4;
+
+  // Remove deletes the stored edge from contract to each contract in after, in place of adding it. An edge that is not
+  // stored is refused as not found, with a message that names both contracts.
+  bool remove = 5;
 }
 
 // OrderDesignResponse carries the design OrderDesign returns.

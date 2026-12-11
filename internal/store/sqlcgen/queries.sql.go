@@ -1176,6 +1176,25 @@ func (q *Queries) DeleteCronJob(ctx context.Context, arg DeleteCronJobParams) (i
 	return result.RowsAffected()
 }
 
+const deleteDesignEdge = `-- name: DeleteDesignEdge :execrows
+DELETE FROM design_edges
+WHERE design = ?1 AND contract = ?2 AND after = ?3
+`
+
+type DeleteDesignEdgeParams struct {
+	Design   string
+	Contract string
+	After    string
+}
+
+func (q *Queries) DeleteDesignEdge(ctx context.Context, arg DeleteDesignEdgeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteDesignEdge, arg.Design, arg.Contract, arg.After)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteEngineRateLimit = `-- name: DeleteEngineRateLimit :exec
 DELETE FROM engine_rate_limits WHERE session_id = ?
 `

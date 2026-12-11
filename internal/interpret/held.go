@@ -24,7 +24,8 @@ const (
 const defaultHeldRetry = time.Minute
 
 // passHeld starts each held epic that starts, from origin's default branch on the host the epic lives on. A held epic starts
-// when its newest held question was answered start, or when its predecessors have all shipped (store.ShippedPhase). Its
+// when its newest held question was answered start, or when every predecessor it has left has shipped
+// (store.ShippedPhase), which holds too when its every starts-after edge was removed while it held. Its
 // start is its drive (startHeld): the pass does not wait for the fetch, so a fetch that hangs holds no other epic's pass,
 // and the epic is passed by a later pass, once its drive has started it and woken it. A held epic that does not start
 // tells its steering conversation about its predecessors when what it would say has changed (tellHeld). It runs first
@@ -74,15 +75,13 @@ func (r *Runner) startHeld(ctx context.Context, epic store.HeldEpic) {
 	}
 }
 
-// startsHeld reports whether a held epic starts on this pass: its newest held question was answered start, or it has a
-// predecessor and every predecessor's epic is in a shipped phase (store.ShippedPhase). An epic with no predecessor is
-// not started, since it holds by no contract.
+// startsHeld reports whether a held epic starts on this pass: its newest held question was answered start, or every
+// predecessor's epic is in a shipped phase (store.ShippedPhase). The predecessors are read live from the design's
+// starts-after edges, so an epic whose edges were removed (store.Store.RemoveDesignEdge) waits only on those left, and
+// one with none left starts, since no contract holds it.
 func startsHeld(epic store.HeldEpic) bool {
 	if epic.Question.Choice == store.ChoiceStart {
 		return true
-	}
-	if len(epic.Predecessors) == 0 {
-		return false
 	}
 	for _, predecessor := range epic.Predecessors {
 		if !store.ShippedPhase(predecessor.EpicPhase) {
@@ -197,8 +196,7 @@ func heldTime(at time.Time) string {
 }
 
 // startHeldEpic fetches origin's default branch of the epic's repository on the host the epic lives on, and starts the
-// epic from the commit it returns, saying why it starts: a start answer to its held question, or its last predecessor
-// shipping.
+// epic from the commit it returns, saying why it starts (heldStartWhy).
 func (r *Runner) startHeldEpic(ctx context.Context, epic store.HeldEpic) error {
 	host, err := r.hosts.Host(epic.Host)
 	if err != nil {
@@ -208,15 +206,25 @@ func (r *Runner) startHeldEpic(ctx context.Context, epic store.HeldEpic) error {
 	if err != nil {
 		return fmt.Errorf("origin's default branch of epic %s: %w", epic.ID, err)
 	}
-	why := "once its last predecessor shipped"
-	if epic.Question.Choice == store.ChoiceStart {
-		why = fmt.Sprintf("as the answer start to its held question Q%d chose", epic.Question.Seq)
-	}
-	if err = r.store.StartHeldEpic(ctx, epic.ID, base, why, r.now()); err != nil {
+	if err = r.store.StartHeldEpic(ctx, epic.ID, base, heldStartWhy(epic), r.now()); err != nil {
 		return fmt.Errorf("start held epic %s at %s: %w", epic.ID, base, err)
 	}
 	r.logger.InfoContext(ctx, "held epic started", "epic", epic.ID, "base", base)
 	return nil
+}
+
+// heldStartWhy returns why held epic starts, as its held-start decision says it: the answer start to its held question,
+// every contract it starts after having shipped, or, when its every starts-after edge was removed while it held, that
+// it had none left.
+func heldStartWhy(epic store.HeldEpic) string {
+	switch {
+	case epic.Question.Choice == store.ChoiceStart:
+		return fmt.Sprintf("as the answer start to its held question Q%d chose", epic.Question.Seq)
+	case len(epic.Predecessors) == 0:
+		return "once it had no starts-after edge left"
+	default:
+		return "once every contract it starts after had shipped"
+	}
 }
 
 // heldFailure is what a held epic's last failed start was, its normalized error and the epic's held state when it

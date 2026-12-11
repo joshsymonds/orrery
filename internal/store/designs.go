@@ -13,7 +13,7 @@ import (
 )
 
 // PhaseHeld is the phase of an epic that holds. A held epic waits for the contracts it starts after to end, and it
-// starts only when StartHeldEpic starts it. An epic with no predecessor never holds.
+// starts only when StartHeldEpic starts it. An epic created with no predecessor never holds.
 const PhaseHeld = "held"
 
 // HeldLabel is the label of the question AskHeldEpic opens on a held epic, as GapsLabel labels the gaps question.
@@ -36,6 +36,9 @@ var ErrDesignAcross = errors.New("starts-after edge across designs")
 
 // ErrDesignCycle reports that a starts-after edge would close a cycle of starts-after edges.
 var ErrDesignCycle = errors.New("starts-after edges form a cycle")
+
+// ErrNoDesignEdge reports that a starts-after edge RemoveDesignEdge was asked to remove is not stored.
+var ErrNoDesignEdge = errors.New("no such starts-after edge")
 
 // ErrNotHeld reports that an epic a held-epic call names is not held.
 var ErrNotHeld = errors.New("epic not held")
@@ -333,6 +336,63 @@ func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after, re
 			Design: designID, Contract: contract, After: after, Created: at.Unix(), Reason: reason,
 		}); err != nil {
 			return fmt.Errorf("insert edge of contract %s in design %s: %w", contract, designID, err)
+		}
+		return nil
+	})
+}
+
+// heldUnorderedDecision is the id of the decision RemoveDesignEdge appends to a held epic whose starts-after edge it
+// removes.
+const heldUnorderedDecision = "held-unordered"
+
+// RemoveDesignEdge deletes at the given time the stored edge that contract starts after after, in design designID. It
+// returns an error that matches ErrNoDesign when no design has the design id, and ErrNoDesignEdge, naming both
+// contracts, when the design stores no such edge. When the contract's epic is held, the same write appends to it the
+// decision held-unordered, made by maker, whose text names after and the design. That write moves the held epic's
+// revision, so the held pass reads its predecessors again: it starts once those left have shipped, as at any check,
+// and starts at once when none is left. It stores nothing on an error.
+func (s *Store) RemoveDesignEdge(
+	ctx context.Context,
+	designID, contract, after string,
+	maker Maker,
+	at time.Time,
+) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if err := requireDesign(ctx, queries, designID); err != nil {
+			return err
+		}
+		removed, err := queries.DeleteDesignEdge(ctx, sqlcgen.DeleteDesignEdgeParams{
+			Design: designID, Contract: contract, After: after,
+		})
+		if err != nil {
+			return fmt.Errorf("delete edge of contract %s in design %s: %w", contract, designID, err)
+		}
+		if removed == 0 {
+			return fmt.Errorf(
+				"design %s: contract %s does not start after contract %s: %w",
+				designID,
+				contract,
+				after,
+				ErrNoDesignEdge,
+			)
+		}
+		head, err := queries.GetEpic(ctx, contract)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read epic %s: %w", contract, err)
+		}
+		if head.Phase != PhaseHeld {
+			return nil
+		}
+		text := fmt.Sprintf(
+			"No longer starts after %s: its starts-after edge in design %s was removed.",
+			after,
+			designID,
+		)
+		if _, err = appendDecision(ctx, queries, contract, heldUnorderedDecision, text, 0, maker, "", at); err != nil {
+			return fmt.Errorf("record removed edge of held epic %s: %w", contract, err)
 		}
 		return nil
 	})

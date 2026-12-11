@@ -2552,6 +2552,10 @@ INSERT INTO design_edges (design, contract, after, created, reason) VALUES (?, ?
 -- name: SetDesignEdgeReason :exec
 UPDATE design_edges SET reason = sqlc.arg(reason) WHERE contract = sqlc.arg(contract) AND after = sqlc.arg(after);
 
+-- name: DeleteDesignEdge :execrows
+DELETE FROM design_edges
+WHERE design = sqlc.arg(design) AND contract = sqlc.arg(contract) AND after = sqlc.arg(after);
+
 -- name: ListContractPredecessors :many
 SELECT CAST(COALESCE(epics.phase, '') AS TEXT) AS epic_phase
 FROM design_edges AS edges

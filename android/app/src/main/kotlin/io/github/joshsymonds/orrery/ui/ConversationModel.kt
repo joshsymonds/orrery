@@ -743,6 +743,10 @@ internal fun designRecordLook(entry: ConvoEntry.DesignRecord, record: DesignReco
             val text = if (afters.isEmpty()) "Ordered $slug." else "Ordered $slug after ${afters.joinToString(" and ")}."
             look(BlockTone.Engine, Glyph.DESIGN, "Design", text, link = contract)
         }
+        "unordered" -> {
+            val afters = ids.drop(1).map(::contractSlug)
+            look(BlockTone.Engine, Glyph.DESIGN, "Design", "$slug no longer starts after ${afters.joinToString(" and ")}.", link = contract)
+        }
         "research returned" -> look(BlockTone.Quiet, Glyph.DESIGN, "Design", "The scout came back.", words)
         "reproduce returned" -> look(BlockTone.Quiet, Glyph.DESIGN, "Design", "The reproduction came back.", words)
         "discovery returned", "closure returned" -> {
