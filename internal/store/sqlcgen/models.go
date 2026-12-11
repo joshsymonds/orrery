@@ -1357,7 +1357,6 @@ type EvidenceCapture struct {
 	LogBytes     int64
 	StderrHash   string
 	StderrBytes  int64
-	Delivered    int64
 	Created      int64
 	Ended        int64
 	Started      int64
