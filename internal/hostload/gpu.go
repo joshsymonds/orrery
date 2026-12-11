@@ -14,12 +14,12 @@ import (
 // nvidiaSMI is the name of the NVIDIA driver's command, which is looked up on PATH.
 const nvidiaSMI = "nvidia-smi"
 
-// nvidiaSMIArgs query each GPU's utilization in percent and its total and used memory in MiB, one CSV line per GPU
-// with no header and no units.
-var nvidiaSMIArgs = []string{
-	"--query-gpu=utilization.gpu,memory.total,memory.used",
-	"--format=csv,noheader,nounits",
-}
+// gpuQuery and gpuFormat are nvidia-smi's arguments: a query of each GPU's utilization in percent and its total and
+// used memory in MiB, printed as one CSV line per GPU with no header and no units.
+const (
+	gpuQuery  = "--query-gpu=utilization.gpu,memory.total,memory.used"
+	gpuFormat = "--format=csv,noheader,nounits"
+)
 
 // gpuCommandLimit is how long the local nvidia-smi may run before it is killed, so that a wedged driver cannot hold up
 // a host's readings.
@@ -29,7 +29,7 @@ const gpuCommandLimit = 5 * time.Second
 const bytesPerMiB = 1 << 20
 
 // gpuFields is the number of fields on each line of an nvidia-smi report: the utilization, the total memory and the used
-// memory, in the order of nvidiaSMIArgs.
+// memory, in the order of gpuQuery.
 const gpuFields = 3
 
 // percentPerGPU is the utilization of one fully busy GPU, as nvidia-smi reports it.
@@ -44,43 +44,35 @@ type GPUs struct {
 	VRAMUsed  uint64
 }
 
-// Command is the seam ReadGPUs reads the GPUs through. LookPath finds the named command on PATH, and Run runs the
-// command at path with args and returns its standard output.
-type Command struct {
-	LookPath func(file string) (string, error)
-	Run      func(ctx context.Context, path string, args ...string) ([]byte, error)
-}
-
-// localCommand is the production Command: exec.LookPath, and exec.Command run under gpuCommandLimit.
-var localCommand = Command{
-	LookPath: exec.LookPath,
-	Run: func(ctx context.Context, path string, args ...string) ([]byte, error) {
-		ctx, cancel := context.WithTimeout(ctx, gpuCommandLimit)
-		defer cancel()
-		return exec.CommandContext(ctx, path, args...).Output()
-	},
-}
-
 // LocalGPUs reads the GPUs of the running host through its nvidia-smi. See ReadGPUs.
 func LocalGPUs(ctx context.Context) (GPUs, error) {
-	return ReadGPUs(ctx, localCommand)
+	return ReadGPUs(ctx, runNvidiaSMI)
 }
 
-// ReadGPUs reads the GPUs of a host through its nvidia-smi, which cmd finds and runs. When nvidia-smi is not on PATH the
-// host has no GPUs to read: it returns zero GPUs and no error. Otherwise it runs nvidia-smi once and sums its report,
-// one line per GPU, of utilization in percent, total memory and used memory in MiB. ReadGPUs returns an error if
-// nvidia-smi fails, or if its report is malformed.
-func ReadGPUs(ctx context.Context, cmd Command) (GPUs, error) {
-	path, err := cmd.LookPath(nvidiaSMI)
+// runNvidiaSMI runs nvidia-smi with the gpuQuery and gpuFormat arguments under gpuCommandLimit, and returns its standard
+// output. Its error names nvidia-smi and wraps the exec error, which is exec.ErrNotFound when nvidia-smi is not on PATH.
+func runNvidiaSMI(ctx context.Context) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, gpuCommandLimit)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, nvidiaSMI, gpuQuery, gpuFormat).Output()
+	if err != nil {
+		return nil, fmt.Errorf("hostload: run %s: %w", nvidiaSMI, err)
+	}
+	return out, nil
+}
+
+// ReadGPUs reads the GPUs of a host by running its nvidia-smi through run, which returns the command's standard output.
+// When nvidia-smi is not on PATH the host has no GPUs to read: run's error wraps exec.ErrNotFound, and ReadGPUs returns
+// zero GPUs and no error. Otherwise it sums the report, one line per GPU, of utilization in percent, total memory and
+// used memory in MiB. ReadGPUs returns run's error as it is when nvidia-smi fails for any other reason, and an error if
+// its report is malformed.
+func ReadGPUs(ctx context.Context, run func(ctx context.Context) ([]byte, error)) (GPUs, error) {
+	out, err := run(ctx)
 	if errors.Is(err, exec.ErrNotFound) {
 		return GPUs{}, nil
 	}
 	if err != nil {
-		return GPUs{}, fmt.Errorf("hostload: look up %s: %w", nvidiaSMI, err)
-	}
-	out, err := cmd.Run(ctx, path, nvidiaSMIArgs...)
-	if err != nil {
-		return GPUs{}, fmt.Errorf("hostload: run %s: %w", nvidiaSMI, err)
+		return GPUs{}, err
 	}
 	return parseGPUs(out)
 }
