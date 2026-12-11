@@ -102,6 +102,15 @@ type CommandRunner interface {
 
 var _ CommandRunner = (*CommandRuns)(nil)
 
+// commandRunParts is the set of command run methods that commandrun.go and commandwatch.go implement and that Start,
+// launch and Resume call. The assertion below fixes their signatures until those callers land.
+type commandRunParts interface {
+	launch(ctx context.Context, run store.CommandRun) error
+	publish(id int64, ev CommandEvent)
+}
+
+var _ commandRunParts = (*CommandRuns)(nil)
+
 // commandRunsUnsupported is the error each command run method returns until its behavior lands.
 func commandRunsUnsupported(op string) error {
 	return fmt.Errorf("%s: %w", op, errors.ErrUnsupported)

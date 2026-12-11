@@ -11,3 +11,6 @@ import (
 func commandArgv(context.Context, hostexec.Host, string, []string) (run []string, repository string, err error) {
 	return nil, "", commandRunsUnsupported("command argv")
 }
+
+// Start calls commandArgv with this signature. The assertion fixes it until Start lands.
+var _ func(context.Context, hostexec.Host, string, []string) ([]string, string, error) = commandArgv
