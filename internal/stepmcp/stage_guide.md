@@ -34,6 +34,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 - contract_draft stores a draft of a contract under an id, in the design named by design when one is given. A draft has no versions and is not a contract until contract_propose proposes it under the same id. A draft gets no length warning.
 - contract_propose stores the contract in the file at path as version 1, in state proposed. contract_revise stores the file at path as a new version of a stored contract, by id. Both read the file in the shape contract_propose reads: one JSON object in protobuf JSON field names, with an optional decisions array.
 - contract_propose and contract_revise each return length warnings: lines above the checks at or past the warning threshold give one warning, and lines at or past the strong threshold give one stronger warning that asks for a cut or a split instead. Length never refuses a contract.
+- Before you propose a contract, read the principles its repository states for itself: its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, whichever states what every change to the repository is judged against. Check the draft against each one. Where the draft departs from a principle, change the draft, or put the departure to the owner as a question and state the answer in the row that departs: a steelman pass reads the contract's rows and only its open decisions, and a departure with no owner decision stated is a finding.
 - contract_revise revises a proposed contract only. A set aside contract is proposed again by contract_reopen first. An accepted contract that no epic holds is set aside with contract_set_aside and then reopened. Once an epic holds a contract's id, the contract is that epic's record: it is not set aside, and epic_close closes the epic to stop its work.
 
 ## Splitting a design into contracts
@@ -43,7 +44,8 @@ A design's contracts run as epics, and an epic starts from the default branch: i
 - Before you draft a design of more than one contract, list the interfaces its contracts share: wire messages and their types, store tables, exported types and signatures, file formats, and the seams a later contract's tests stand on. For each, name the contract that defines it and the contracts that use it.
 - When a later contract needs an earlier one only for those interfaces, and not for its behavior, put the interfaces in a contract of their own that ships first: schemas, generated code, types and signatures as compiling code, with no change in behavior. The contracts that use them then start after that one, and run beside the contract that fills the interfaces in.
 - A contract that needs the earlier one's behavior, such as a test that depends on it, starts after the whole of it, and design_order's reason says which behavior it needs.
-- design_order records each edge with its reason, and the steelman's discovery pass reads the edges.
+- An edge is only for behavior the later contract needs. Record no chosen wait: not for convenience, not to avoid a merge conflict, not to see the earlier contract's real data first, and not because two contracts change the same files, which integration merges. Contracts with no edge between them build at once. No tool removes an edge once it is recorded, so a chosen wait stays on the design's critical path.
+- design_order records each edge with its reason, and the steelman's discovery pass reads the edges. An edge whose reason is not a behavior the later contract needs is a finding there.
 
 ## Approaches and choices
 

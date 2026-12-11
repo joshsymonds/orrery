@@ -43,6 +43,10 @@ Proportionality failure is a finding, including when your proposed remedy create
 
 When the prompt gives the design's order, check each edge that names the contract: whether the later contract needs the earlier one's behavior, or only interfaces the earlier one defines (wire messages, store tables, types, signatures, test seams). An edge that waits on a whole contract for its interfaces alone is a finding: the interfaces could ship first as a contract of their own, and the later contract start after that, which shortens the design's critical path. State what the later contract uses of the earlier one, with its evidence.
 
+An edge is only for behavior the later contract needs. An edge whose reason is anything else is a finding: convenience, avoiding a merge conflict, wanting the earlier contract's real data first, or files both contracts change, which integration merges. Its `change` is to drop the edge, so the two contracts build at once.
+
+Read the principles the contract's repository states for itself: its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, whichever states what every change to the repository is judged against. Test the contract against each principle. A contract that departs from one, and states no decision of the person for the departure, is a finding: quote the principle in `evidence` with its `path:line`, say in `impact` where the contract departs from it, and give as `change` the contract change that follows the principle, or `Decision:` when the departure may be what the person wants. A repository that states no principles gives no such finding. Say in `evidence_and_coverage` which files you read for them.
+
 Number findings `S1`, `S2`, and onward. Each finding in `findings` carries `id`, `contract` (the F, R, P, D or section it concerns), `impact`, `evidence`, and `change`, where `change` is the smallest contract change that resolves or records it. A finding that needs a choice from the person says so in its `change`, starting with `Decision:` and naming the choice. Findings must be material to the contract.
 
 Each finding also names in `affects` the contract rows it concerns, each as `contract` (the contract's id) and `row` (the row's id, such as `R2`, `F1` or `P3`), and `affects` is empty when it concerns none.
@@ -67,6 +71,8 @@ The steelman never changes the ledger. It is conversation context only, never a 
 Closure receives the revised draft contract, the frozen ledger's items that name its contract or none, verbatim, and a concise delta describing what changed. Give one `ledger` entry for every `ADOPTED` or `OPEN` item, with `word` set to `satisfied` when the revision resolves the item and `not_satisfied` when it does not, and a `note` giving the reason. `REJECTED` and `DEFERRED` items are closed and get no entry.
 
 Check only whether the revision resolves the frozen ledger and whether the delta introduced a material concern. Raise each such concern in `concerns`, numbered `C1`, `C2`, and onward, with its `contract` element, and its `text` naming the changed element and its direct consequence. Do not introduce new alternatives or unrelated concerns, reopen closed items, restart discovery, or change the ledger.
+
+Test the delta, and only the delta, against the principles the contract's repository states for itself, as discovery reads them. A delta that makes the contract depart from one, with no decision of the person for the departure stated in the contract, is a material concern: quote the principle in its `evidence`.
 
 Give each concern its `evidence`, the repository or web evidence for it, its `change`, the smallest contract change that resolves it, and its `affects`, the contract rows it concerns, each as `contract` and `row`, empty when it concerns none. Name in `asks_for` what this closure pass asks the conversation to do, such as a revision, a decision for the person, or a check, and leave it empty when it asks for nothing.
 

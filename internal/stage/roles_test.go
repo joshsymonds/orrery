@@ -218,16 +218,66 @@ func TestStageRolesTextsNameNoClaudeHome(t *testing.T) {
 
 // TestSteelmanDiscoveryChecksTheDesignsOrder checks that the steelman role asks a discovery pass to judge each edge of
 // the design's order: whether the later contract needs the earlier one's behavior or only its interfaces, which could
-// ship first as a contract of their own.
+// ship first as a contract of their own, and whether the edge's reason is a behavior the later contract needs at all,
+// since an edge recorded for anything else is a finding whose change drops the edge.
 func TestSteelmanDiscoveryChecksTheDesignsOrder(t *testing.T) {
 	t.Parallel()
 	for _, phrase := range []string{
 		"When the prompt gives the design's order, check each edge",
 		"An edge that waits on a whole contract for its interfaces alone is a finding",
 		"shortens the design's critical path",
+		"An edge is only for behavior the later contract needs. An edge whose reason is anything else is a finding",
+		"convenience, avoiding a merge conflict, wanting the earlier contract's real data first, or files both " +
+			"contracts change, which integration merges",
+		"Its `change` is to drop the edge, so the two contracts build at once",
 	} {
 		if !strings.Contains(steelmanContract, phrase) {
 			t.Errorf("the steelman role does not say %q", phrase)
+		}
+	}
+}
+
+// TestSteelmanTestsTheRepositorysStatedPrinciples checks that the steelman role asks a discovery pass to read the
+// principles the contract's repository states for itself and to test the contract against each, that a departure the
+// contract states no decision for is a finding that quotes the principle, and that a closure pass tests its delta
+// against the same principles and raises such a departure as a concern. The Discovery section holds the first and the
+// Closure section the second.
+func TestSteelmanTestsTheRepositorysStatedPrinciples(t *testing.T) {
+	t.Parallel()
+	discoveryAt := strings.Index(steelmanContract, "\n## Discovery\n")
+	ledgerAt := strings.Index(steelmanContract, "\n## The frozen ledger\n")
+	closureAt := strings.Index(steelmanContract, "\n## Closure\n")
+	passesAt := strings.Index(steelmanContract, "\n## Passes and decisions\n")
+	if discoveryAt < 0 || ledgerAt < discoveryAt || closureAt < ledgerAt || passesAt < closureAt {
+		t.Fatalf("the steelman role's sections are not Discovery, The frozen ledger, Closure, Passes and decisions, "+
+			"in that order: at %d, %d, %d, %d", discoveryAt, ledgerAt, closureAt, passesAt)
+	}
+	sections := []struct {
+		name    string
+		text    string
+		phrases []string
+	}{
+		{name: "Discovery", text: steelmanContract[discoveryAt:ledgerAt], phrases: []string{
+			"Read the principles the contract's repository states for itself: its CLAUDE.md, AGENTS.md or " +
+				"CONTRIBUTING.md, whichever states what every change to the repository is judged against",
+			"Test the contract against each principle",
+			"A contract that departs from one, and states no decision of the person for the departure, is a finding",
+			"quote the principle in `evidence` with its `path:line`",
+			"or `Decision:` when the departure may be what the person wants",
+			"A repository that states no principles gives no such finding",
+		}},
+		{name: "Closure", text: steelmanContract[closureAt:passesAt], phrases: []string{
+			"Test the delta, and only the delta, against the principles the contract's repository states for itself",
+			"A delta that makes the contract depart from one, with no decision of the person for the departure " +
+				"stated in the contract, is a material concern",
+			"quote the principle in its `evidence`",
+		}},
+	}
+	for _, section := range sections {
+		for _, phrase := range section.phrases {
+			if !strings.Contains(section.text, phrase) {
+				t.Errorf("the steelman role's %s section does not say %q", section.name, phrase)
+			}
 		}
 	}
 }
