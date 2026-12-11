@@ -98,6 +98,8 @@ type gateRun struct {
 // are when the grant the gate ran under was queued and when it was granted, as the grant gives them, zero when not known. A
 // re-adopted gate has no queued time, and its granted time is the start its grant was stored with (see readoptStarted).
 // placed is the place the gate's grant held, which the gate ran on (see placedGateRun), and zero when the grant had none.
+// StdoutBytes and StderrBytes are the total bytes the gate wrote to each stream, of which Stdout and Stderr are the newest,
+// and zero when the holder reported none.
 type gateResult struct {
 	Exit          int
 	TimedOut      bool
@@ -105,7 +107,9 @@ type gateResult struct {
 	Cost          *store.GateCost
 	gpu           *gateGPU
 	Stdout        string
+	StdoutBytes   int64
 	Stderr        string
+	StderrBytes   int64
 	KeyLines      []string
 	Members       []grants.Member
 	Holder        string
@@ -1148,7 +1152,9 @@ func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateRe
 		TimedOut:      exit.Reason == hostexec.ReasonLimit,
 		MemoryKills:   exit.MemoryKills,
 		Stdout:        gateRedactTail(exit.Stdout, plan.tail),
+		StdoutBytes:   exit.StdoutBytes,
 		Stderr:        gateRedactTail(exit.Stderr, plan.tail),
+		StderrBytes:   exit.StderrBytes,
 		KeyLines:      gateRedactLines(exit.KeyLines),
 		Members:       held.Members,
 		Holder:        plan.dir,

@@ -20,12 +20,15 @@ const liveEvery = time.Second
 const liveTailBytes = 8 << 10
 
 // LiveOutput is a running gate child's output as its holder publishes it in LiveFileName: the newest bytes of its stdout
-// and of its stderr, the key lines of both so far, and the time of the write on the holder's clock.
+// and of its stderr, the total bytes each stream has carried so far, the key lines of both so far, and the time of the
+// write on the holder's clock.
 type LiveOutput struct {
-	Stdout   string    `json:"stdout"`
-	Stderr   string    `json:"stderr"`
-	KeyLines []string  `json:"keyLines"`
-	At       time.Time `json:"at"`
+	Stdout      string    `json:"stdout"`
+	StdoutBytes int64     `json:"stdoutBytes"`
+	Stderr      string    `json:"stderr"`
+	StderrBytes int64     `json:"stderrBytes"`
+	KeyLines    []string  `json:"keyLines"`
+	At          time.Time `json:"at"`
 }
 
 // ParseLive decodes the JSON form of a LiveOutput, as LiveFileName holds it.

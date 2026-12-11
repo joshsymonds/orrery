@@ -169,6 +169,14 @@ message Exit {
 
   // Why the cost could not be read for a gate, or empty when it was read.
   string cost_unread = 10;
+
+  // The total bytes the child wrote to its stdout, of which stdout holds the newest. Only a gate keeps a stdout tail, and a
+  // record that holds none reads 0.
+  int64 stdout_bytes = 11;
+
+  // The total bytes the child wrote to its stderr, of which stderr holds the newest, not counting a fault the holder appended.
+  // A record that holds none reads 0.
+  int64 stderr_bytes = 12;
 }
 
 // GateCost is what a gate cost its holder's scope while it ran.

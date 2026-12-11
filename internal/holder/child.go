@@ -169,20 +169,26 @@ func (c *Child) Exit(reason string) Exit {
 		exit.Reason = ReasonLimit
 	}
 	c.mu.Unlock()
-	exit.Stdout = c.proc.StdoutTail()
-	exit.Stderr = stderrWith(c.proc.Stderr(), faults)
+	stdout, stdoutBytes := c.proc.StdoutTailCounted()
+	stderr, stderrBytes := c.proc.StderrCounted()
+	exit.Stdout, exit.StdoutBytes = stdout, stdoutBytes
+	exit.Stderr, exit.StderrBytes = stderrWith(stderr, faults), stderrBytes
 	exit.KeyLines = c.proc.KeyLines()
 	return exit
 }
 
 // live returns the output a gate child has written so far, stamped at, as LiveFileName holds it: the newest liveTailBytes
-// of its stdout and of its stderr, and the key lines of both so far.
+// of its stdout and of its stderr, the total bytes each stream has carried, and the key lines of both so far.
 func (c *Child) live(at time.Time) LiveOutput {
+	stdout, stdoutBytes := c.proc.StdoutTailCounted()
+	stderr, stderrBytes := c.proc.StderrCounted()
 	return LiveOutput{
-		Stdout:   newestBytes(c.proc.StdoutTail(), liveTailBytes),
-		Stderr:   newestBytes(c.proc.Stderr(), liveTailBytes),
-		KeyLines: c.proc.KeyLines(),
-		At:       at,
+		Stdout:      newestBytes(stdout, liveTailBytes),
+		StdoutBytes: stdoutBytes,
+		Stderr:      newestBytes(stderr, liveTailBytes),
+		StderrBytes: stderrBytes,
+		KeyLines:    c.proc.KeyLines(),
+		At:          at,
 	}
 }
 

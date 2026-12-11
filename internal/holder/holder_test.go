@@ -449,7 +449,13 @@ func TestHolderChildThatExitsAloneWritesItsStatusAndTailAndReturnsThem(t *testin
 	if err := run.wait(t); err != nil {
 		t.Fatalf("Run = %v, want nil", err)
 	}
-	want := Exit{Reason: ReasonExited, Code: childDiedCode, StdoutEnd: int64(len("out\n")), Stderr: "err\n"}
+	want := Exit{
+		Reason:      ReasonExited,
+		Code:        childDiedCode,
+		StdoutEnd:   int64(len("out\n")),
+		Stderr:      "err\n",
+		StderrBytes: int64(len("err\n")),
+	}
 	if got := readExitFile(t, cfg.Dir); !reflect.DeepEqual(got, want) {
 		t.Errorf("exit file = %+v, want %+v", got, want)
 	}

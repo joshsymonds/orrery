@@ -5330,7 +5330,13 @@ type Exit struct {
 	// Why the cost could not be read for a gate, or empty when it was read.
 	CostUnread string `protobuf:"bytes,10,opt,name=cost_unread,json=costUnread,proto3" json:"cost_unread,omitempty"`
 	// The reason the child ended, such as exited, limit or stopped.
-	ExitReason    ExitReason `protobuf:"varint,11,opt,name=exit_reason,json=exitReason,proto3,enum=orrery.fleet.v1.ExitReason" json:"exit_reason,omitempty"`
+	ExitReason ExitReason `protobuf:"varint,11,opt,name=exit_reason,json=exitReason,proto3,enum=orrery.fleet.v1.ExitReason" json:"exit_reason,omitempty"`
+	// The total bytes the child wrote to its stdout, of which stdout holds the newest. Only a gate keeps a stdout tail, and a
+	// record that holds none reads 0.
+	StdoutBytes int64 `protobuf:"varint,12,opt,name=stdout_bytes,json=stdoutBytes,proto3" json:"stdout_bytes,omitempty"`
+	// The total bytes the child wrote to its stderr, of which stderr holds the newest, not counting a fault the holder appended.
+	// A record that holds none reads 0.
+	StderrBytes   int64 `protobuf:"varint,13,opt,name=stderr_bytes,json=stderrBytes,proto3" json:"stderr_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5433,6 +5439,20 @@ func (x *Exit) GetExitReason() ExitReason {
 		return x.ExitReason
 	}
 	return ExitReason_EXIT_REASON_UNSPECIFIED
+}
+
+func (x *Exit) GetStdoutBytes() int64 {
+	if x != nil {
+		return x.StdoutBytes
+	}
+	return 0
+}
+
+func (x *Exit) GetStderrBytes() int64 {
+	if x != nil {
+		return x.StderrBytes
+	}
+	return 0
 }
 
 // GateCost is what a gate cost its holder's scope while it ran.
@@ -7612,7 +7632,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
 	"ExitAnswer\x12)\n" +
 	"\x04exit\x18\x01 \x01(\v2\x15.orrery.fleet.v1.ExitR\x04exit\x12\x18\n" +
-	"\awritten\x18\x02 \x01(\bR\awritten\"\xdd\x02\n" +
+	"\awritten\x18\x02 \x01(\bR\awritten\"\xa3\x03\n" +
 	"\x04Exit\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\x03R\x04code\x12\x16\n" +
 	"\x06signal\x18\x03 \x01(\tR\x06signal\x12\x1d\n" +
@@ -7627,7 +7647,9 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"costUnread\x12<\n" +
 	"\vexit_reason\x18\v \x01(\x0e2\x1b.orrery.fleet.v1.ExitReasonR\n" +
-	"exitReasonJ\x04\b\x01\x10\x02R\x06reason\"D\n" +
+	"exitReason\x12!\n" +
+	"\fstdout_bytes\x18\f \x01(\x03R\vstdoutBytes\x12!\n" +
+	"\fstderr_bytes\x18\r \x01(\x03R\vstderrBytesJ\x04\b\x01\x10\x02R\x06reason\"D\n" +
 	"\bGateCost\x12\x19\n" +
 	"\bcpu_usec\x18\x01 \x01(\x03R\acpuUsec\x12\x1d\n" +
 	"\n" +
