@@ -473,10 +473,10 @@ func TestOrphanStopOrphanFailsOnceItsContextIsDone(t *testing.T) {
 }
 
 // awaitLockHolderRun runs awaitLockHolder on a session lock the test holds, with find naming no holder on its first read
-// and next on every read after it, under a fake clock. A read after one that named a holder fails, since awaitLockHolder
-// returns the holder it is given. It returns the clock, the channel the result arrives on, a channel
-// that closes once awaitLockHolder has returned, and the held lock. The first read names no holder, so awaitLockHolder must arm its
-// retry before it can return.
+// and next on every read after it, under a fake clock. A read after the second fails when next names a holder, since
+// awaitLockHolder returns the holder the second read gives. It returns the clock, the channel the result arrives on, a
+// channel that closes once awaitLockHolder has returned, and the held lock. The first read names no holder, so
+// awaitLockHolder must arm its retry before it can return.
 func awaitLockHolderRun(t *testing.T, next int) (*fakeClock, <-chan lockHolderResult, <-chan struct{}, *os.File) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), LockName)
@@ -486,7 +486,10 @@ func awaitLockHolderRun(t *testing.T, next int) (*fakeClock, <-chan lockHolderRe
 	}
 	t.Cleanup(func() { _ = lock.Close() })
 	reads := 0
-	find := func(string) (int, error) {
+	find := func(got string) (int, error) {
+		if got != path {
+			return 0, fmt.Errorf("read the holder of %s, want the test's lock %s", got, path)
+		}
 		reads++
 		switch {
 		case reads == 1:

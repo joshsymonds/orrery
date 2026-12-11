@@ -65,16 +65,6 @@ WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
       AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
   );
 
--- name: DeleteStaleEnginePromptFailures :exec
-DELETE FROM engine_prompt_failed
-WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
-  AND session_id IN (
-    SELECT sessions.id FROM sessions
-    WHERE sessions.kind = 'engine'
-      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
-      AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
-  );
-
 -- name: DeleteStaleEngineSessions :exec
 DELETE FROM sessions
 WHERE sessions.id IN (SELECT value FROM json_each(sqlc.arg(ids)))
@@ -260,7 +250,8 @@ WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
 -- name: UpdateEngineLaunch :execrows
 UPDATE sessions
-SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = sqlc.arg(prompts_from)
+SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = sqlc.arg(prompts_from),
+    carried = sqlc.arg(carried)
 WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
 -- name: UpdateEngineUntrack :execrows
@@ -334,13 +325,37 @@ INSERT INTO events (session_id, kind, at, payload, answered) VALUES (?, 'engine_
 -- name: ListHolderPrompts :many
 SELECT events.write_id, CAST(json_extract(events.payload, '$.text') AS TEXT) AS text FROM events
 WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_prompt' AND events.write_id <> ''
-  AND events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+  AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+       OR events.write_id IN (SELECT value FROM json_each((SELECT sessions.carried FROM sessions WHERE sessions.id = sqlc.arg(id)))))
 ORDER BY events.seq;
+
+-- name: ListOwedPrompts :many
+SELECT prompts.write_id, CAST(COALESCE(json_extract(prompts.payload, '$.promptId'), '') AS TEXT) AS prompt_id,
+       CAST(json_extract(prompts.payload, '$.text') AS TEXT) AS text
+FROM events AS prompts
+WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND COALESCE(json_extract(prompts.payload, '$.sender'), '') = 'owner'
+  AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = sqlc.arg(id) AND sessions.kind = 'step')
+  AND EXISTS (
+      SELECT 1 FROM prompt_states AS states
+      WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
+        AND states.state = 'queued'
+        AND states.seq = (SELECT MAX(newest.seq) FROM prompt_states AS newest
+                          WHERE newest.session_id = states.session_id AND newest.write_id = states.write_id)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM events AS turns
+      WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended' AND turns.seq > prompts.seq
+        AND (turns.answered IS NULL OR EXISTS (
+            SELECT 1 FROM json_each(turns.answered) WHERE json_each.value = prompts.write_id))
+  )
+ORDER BY prompts.seq;
 
 -- name: CountHolderPromptsUnanswered :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
-  AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+  AND (prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+       OR prompts.write_id IN (SELECT value FROM json_each((SELECT sessions.carried FROM sessions WHERE sessions.id = sqlc.arg(id)))))
   AND NOT EXISTS (
       SELECT 1 FROM events AS turns
       WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended' AND turns.seq > prompts.seq
@@ -394,17 +409,10 @@ WHERE sessions.kind = 'engine' AND EXISTS (
       AND interrupts.seq > COALESCE((
           SELECT MAX(owners.seq) FROM events AS owners
           WHERE owners.session_id = sessions.id AND owners.kind = 'engine_prompt'
-            AND COALESCE(json_extract(owners.payload, '$.sender'), '') = 'owner'
+            AND COALESCE(json_extract(owners.payload, '$.sender'), '') IN ('owner', 'engine')
       ), 0)
 )
 ORDER BY sessions.id;
-
--- name: InsertEnginePromptFailed :exec
-INSERT INTO engine_prompt_failed (session_id, prompt_id, reason) VALUES (?, ?, ?)
-ON CONFLICT (session_id, prompt_id) DO NOTHING;
-
--- name: GetEnginePromptFailure :one
-SELECT reason FROM engine_prompt_failed WHERE session_id = ? AND prompt_id = ?;
 
 -- name: InsertStep :exec
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, checkout_head, checkout_hash,
@@ -2265,6 +2273,27 @@ WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND p
       WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
         AND states.state <> 'queued'
   );
+
+-- name: DiscardUnstartedUnlessOwned :exec
+INSERT INTO prompt_states (session_id, write_id, state)
+SELECT prompts.session_id, prompts.write_id, 'discarded' FROM events AS prompts
+WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+  AND (COALESCE(json_extract(prompts.payload, '$.sender'), '') <> 'owner'
+       OR (SELECT sessions.kind FROM sessions WHERE sessions.id = sqlc.arg(id)) = 'step')
+  AND NOT EXISTS (
+      SELECT 1 FROM prompt_states AS states
+      WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
+        AND states.state <> 'queued'
+  );
+
+-- name: CountOwnerPromptsOfWrite :one
+SELECT COUNT(*) FROM events
+WHERE session_id = sqlc.arg(session_id) AND kind = 'engine_prompt' AND write_id = sqlc.arg(write_id)
+  AND COALESCE(json_extract(payload, '$.sender'), '') = 'owner';
+
+-- name: RecordDiscardedPrompt :exec
+INSERT INTO prompt_states (session_id, write_id, state) VALUES (sqlc.arg(session_id), sqlc.arg(write_id), 'discarded');
 
 -- name: ListPromptStates :many
 SELECT CAST(COALESCE(json_extract(prompts.payload, '$.promptId'), '') AS TEXT) AS prompt_id,

@@ -21,8 +21,7 @@ func TestPruneOnlyFromTidyHeartbeatMakesNoPrune(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	pruneStatements := []string{
-		"PruneEvents", "PruneSettledInbox", "DeleteStaleEngineText", "DeleteStaleEnginePromptFailures",
-		"DeleteStaleEngineSessions",
+		"PruneEvents", "PruneSettledInbox", "DeleteStaleEngineText", "DeleteStaleEngineSessions",
 	}
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	storetest.Seed(t, path)

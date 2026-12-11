@@ -61,6 +61,18 @@ func acceptDiscoveryReturn(t *testing.T, findings ...map[string]string) string {
 	})
 }
 
+// seedAcceptDiscovery stores result as the kept return of a counted discovery step on stageDesign that ended when it
+// was created. Its reads name both contracts of the design, as a pass on the whole design reads each of them, so the
+// discovery counts for each.
+func seedAcceptDiscovery(t *testing.T, fx stageResearchFixture, result string) {
+	t.Helper()
+	created := nextLedgerStepTime(t, fx)
+	seedStandalonePass(t, fx, standalonePass{
+		step: ledgerDiscovery, kind: store.StepDiscovery, subject: "steelman packet", result: result,
+		reads: []string{acceptContract, acceptOther}, created: created, ended: created,
+	})
+}
+
 // requireAccepted fails the test unless AcceptCheck accepts contract.
 func requireAccepted(t *testing.T, fx stageResearchFixture, contract string) {
 	t.Helper()
@@ -135,9 +147,10 @@ func TestStageAcceptRefusesWhileDiscoveryHasNotCounted(t *testing.T) {
 	fx, _ := newStageAcceptFixture(t)
 	const noDiscovery = "no counted discovery"
 	requireAcceptRefusal(t, fx, acceptContract, noDiscovery)
-	requireAcceptRefusal(t, fx, acceptContract, "design_steelman runs the discovery pass")
+	requireAcceptRefusal(t, fx, acceptContract,
+		"design_steelman with contract "+acceptContract+" runs its discovery pass")
 
-	running, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{})
+	running, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: acceptContract})
 	if err != nil {
 		t.Fatalf("Steelman: %v", err)
 	}
@@ -150,19 +163,20 @@ func TestStageAcceptRefusesWhileDiscoveryHasNotCounted(t *testing.T) {
 	returnSteelmanStep(t, fx, running.GetStep().GetStep(), blocked)
 	requireAcceptRefusal(t, fx, acceptContract, noDiscovery)
 
-	second, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{})
+	second, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: acceptContract})
 	if err != nil {
 		t.Fatalf("Steelman after a BLOCKED pass: %v", err)
 	}
 	returnSteelmanStep(t, fx, second.GetStep().GetStep(), acceptDiscoveryReturn(t))
 	requireAccepted(t, fx, acceptContract)
-	requireAccepted(t, fx, acceptOther)
+	// The discovery counts for the contract it tests, so the other contract still has none of its own.
+	requireAcceptRefusal(t, fx, acceptOther, "contract "+acceptOther+" has no counted discovery")
 }
 
 func TestStageAcceptRefusesWhileFindingNamingContractIsOpen(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t,
+	seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t,
 		ledgerFinding("S1", acceptContract), ledgerFinding("S2", acceptOther)))
 
 	requireAcceptRefusal(t, fx, acceptContract, "item S1 is open and names contract "+acceptContract+
@@ -178,7 +192,7 @@ func TestStageAcceptRefusesWhileFindingNamingContractIsOpen(t *testing.T) {
 func TestStageAcceptRefusesWhileFindingNamingNoContractIsOpen(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t,
+	seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t,
 		ledgerFinding("S1", "")))
 
 	requireAcceptRefusal(t, fx, acceptContract, "item S1 is open and names no contract")
@@ -191,7 +205,7 @@ func TestStageAcceptRefusesWhileFindingNamingNoContractIsOpen(t *testing.T) {
 func TestStageAcceptRefusesWhileQuestionNamingContractIsUnanswered(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t))
+	seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t))
 	seq := askAcceptQuestion(t, fx, acceptContract)
 
 	requireAcceptRefusal(t, fx, acceptContract,
@@ -205,7 +219,7 @@ func TestStageAcceptRefusesWhileQuestionNamingContractIsUnanswered(t *testing.T)
 func TestStageAcceptRefusesWhileQuestionNamingNoContractIsUnanswered(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t))
+	seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t))
 	seq := askAcceptQuestion(t, fx, "")
 
 	requireAcceptRefusal(t, fx, acceptContract, fmt.Sprintf("Q%d is unanswered and names no contract", seq))
@@ -253,7 +267,7 @@ func TestStageAcceptRefusesUnknownContractAsNotFound(t *testing.T) {
 func TestStageAcceptRefusesAcceptingOpenUntilItIsTaken(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
-	// The design has no counted discovery to accept open, and no question Q1, so Q1 is named as not open.
+	// The contract has no counted discovery to accept open, and no question Q1, so Q1 is named as not open.
 	open, err := fx.service.AcceptCheck(t.Context(), acceptContract, []string{"Q1", "discovery"})
 	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "not open for contract "+acceptContract+": Q1")
 	if !open.IsZero() {
@@ -264,7 +278,7 @@ func TestStageAcceptRefusesAcceptingOpenUntilItIsTaken(t *testing.T) {
 func TestStageAcceptReturnsDesignOfStagedContractWithNothingAcceptedOpen(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t))
+	seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t))
 	for _, contract := range []string{acceptContract, acceptOther} {
 		open, err := fx.service.AcceptCheck(t.Context(), contract, nil)
 		if err != nil {

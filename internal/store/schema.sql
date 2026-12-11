@@ -20,7 +20,7 @@ CREATE TABLE sessions (
     tool TEXT NOT NULL DEFAULT '',
     claude_session TEXT NOT NULL DEFAULT '',
     transcript TEXT NOT NULL DEFAULT ''
-, kind TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', consumed INTEGER, replay_from INTEGER NOT NULL DEFAULT 0, background BOOLEAN NOT NULL DEFAULT 0, turn_output TEXT NOT NULL DEFAULT '', prompts_from INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', headline TEXT NOT NULL DEFAULT '', headline_at INTEGER NOT NULL DEFAULT 0, awaited BOOLEAN NOT NULL DEFAULT 0, latest_reply TEXT NOT NULL DEFAULT '', newest_reply_at INTEGER NOT NULL DEFAULT 0, first_prompt_text TEXT NOT NULL DEFAULT '', latest_request_id TEXT NOT NULL DEFAULT '', held BOOLEAN NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL DEFAULT 0, conversation_summary TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', colour TEXT NOT NULL DEFAULT '', symbol TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', title_by_owner BOOLEAN NOT NULL DEFAULT 0);
+, kind TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', consumed INTEGER, replay_from INTEGER NOT NULL DEFAULT 0, background BOOLEAN NOT NULL DEFAULT 0, turn_output TEXT NOT NULL DEFAULT '', prompts_from INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', headline TEXT NOT NULL DEFAULT '', headline_at INTEGER NOT NULL DEFAULT 0, awaited BOOLEAN NOT NULL DEFAULT 0, latest_reply TEXT NOT NULL DEFAULT '', newest_reply_at INTEGER NOT NULL DEFAULT 0, first_prompt_text TEXT NOT NULL DEFAULT '', latest_request_id TEXT NOT NULL DEFAULT '', held BOOLEAN NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', started INTEGER NOT NULL DEFAULT 0, conversation_summary TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', colour TEXT NOT NULL DEFAULT '', symbol TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', title_by_owner BOOLEAN NOT NULL DEFAULT 0, carried TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL,
@@ -39,12 +39,6 @@ CREATE TABLE engine_text (
     PRIMARY KEY (session_id, message_id, block_index, parent_tool_use_id)
 );
 CREATE INDEX events_session ON events (session_id, seq);
-CREATE TABLE engine_prompt_failed (
-    session_id TEXT NOT NULL,
-    prompt_id TEXT NOT NULL,
-    reason TEXT NOT NULL,
-    PRIMARY KEY (session_id, prompt_id)
-);
 CREATE TABLE steps (
     id TEXT PRIMARY KEY,
     agent TEXT NOT NULL,
@@ -1888,6 +1882,8 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (201,21
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (202,215,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (203,216,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (204,217,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (205,218,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (206,219,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);

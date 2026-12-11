@@ -64,7 +64,9 @@ in
   # capture's, a node check's) compiles the whole module again, however warm the shared cache is. With it, worktrees at
   # the same source share each compiled package. A cgo package is the exception that names its directory: cgo writes
   # the source path into its generated files, so the package keys its output by it with a `#cgo CFLAGS: -I${SRCDIR}`
-  # line of its own (internal/store/sqlitestats.go). CONTRIBUTING.md has the reason.
+  # line of its own (internal/store/sqlitestats.go). CONTRIBUTING.md has the reason. scripts/lint.sh drops -trimpath
+  # for golangci-lint alone: lint reads a cgo package's source through this cache, whose //line directives name the
+  # checkout that built it.
   env.GOFLAGS = "-trimpath -tags=sqlite_preupdate_hook,libsqlite3";
   env.CGO_CFLAGS = "-O2 -g -I${pkgs.sqlite.dev}/include";
   env.CGO_LDFLAGS = "-L${pkgs.sqlite.out}/lib -Wl,-rpath,${pkgs.sqlite.out}/lib";

@@ -618,7 +618,9 @@ linters:
         text: 'G204'
 
 run:
-  timeout: 5m
+  # 0 means no timeout in golangci-lint v2. The gate that runs the lint is the hang guard, and its own limit ends a hang;
+  # a lint on a loaded host can take longer than 5m with a cold cache, so a fixed timeout here would fail a passing run.
+  timeout: 0
   concurrency: 0
   tests: true
   modules-download-mode: readonly

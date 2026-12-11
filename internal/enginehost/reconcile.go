@@ -1205,12 +1205,12 @@ func (m *Manager) stopWaiting(ctx context.Context, id string, ado *adoption, loc
 }
 
 // recordStoppedWait records the session of row stopped once its re-adoption has ended without settling it (see stopWaiting), with its
-// unfinished text removed and each prompt it has not sent discarded, as stopLive records a live session stopped. It then clears the holder
-// directory on its host, once the host is reachable, as clearStopped does.
+// unfinished text removed, each prompt it has not sent discarded, and each owner message it is owed discarded, as stopLive records a live
+// session stopped. It then clears the holder directory on its host, once the host is reachable, as clearStopped does.
 func (m *Manager) recordStoppedWait(ctx context.Context, place placedHost, row store.EngineRow) error {
 	stopped := stateStopped
 	ops := []store.EngineOp{
-		store.EngineTextClear{ID: row.ID}, store.EnginePromptsDiscard{ID: row.ID},
+		store.EngineTextClear{ID: row.ID}, store.EnginePromptsDiscard{ID: row.ID}, store.EngineOwedDiscard{ID: row.ID},
 		store.EngineSet{ID: row.ID, Changes: store.EngineChanges{State: &stopped}},
 	}
 	if err := m.writer.Commit(ctx, row.ID, ops...); err != nil {
@@ -1783,17 +1783,19 @@ func (m *Manager) reconcileRow(ctx context.Context, host holderhost.Host, row st
 	return nil
 }
 
-// settleOps returns the ops that settle row as a restart leaves it: its unfinished text is removed, and when its turn
-// was running it is recorded interrupted with restartedReason and no question.
+// settleOps returns the ops that settle row as a restart leaves it: its unfinished text is removed, each prompt its holder had
+// not started is discarded (see store.EngineUnstartedDiscard), and when its turn was running it is recorded interrupted with
+// restartedReason and no question.
 func settleOps(row store.EngineRow) []store.EngineOp {
 	textClear := store.EngineTextClear{ID: row.ID}
+	discard := store.EngineUnstartedDiscard{ID: row.ID}
 	if !turnRunning(row) {
-		return []store.EngineOp{textClear}
+		return []store.EngineOp{textClear, discard}
 	}
 	interrupted := stateInterrupted
 	question := ""
 	reason := restartedReason
-	return []store.EngineOp{textClear, store.EngineSet{ID: row.ID,
+	return []store.EngineOp{textClear, discard, store.EngineSet{ID: row.ID,
 		Changes: store.EngineChanges{State: &interrupted, Question: &question, Reason: &reason}}}
 }
 
@@ -1847,7 +1849,7 @@ func (m *Manager) resumeHeld(id string) bool {
 // process leaves the row interrupted, and the interruption's notice stands. A resume whose spawn or send fails records the
 // session failed and notifies that failure itself, so no interruption notice follows it.
 func (m *Manager) resumeInterrupted(ctx context.Context, row store.EngineRow) {
-	err := m.Say(ctx, SayRequest{ID: row.ID, Text: resumePrompt})
+	err := m.sayAs(ctx, SayRequest{ID: row.ID, Text: resumePrompt}, store.PromptSenderEngine)
 	if err == nil {
 		m.notify(ctx, row.ID, row.Dir, stateInterrupted, resumedBody)
 		return
