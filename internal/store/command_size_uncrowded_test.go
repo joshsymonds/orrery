@@ -214,3 +214,31 @@ func TestCommandSizeJudgedMachineIsNewestRunOfAnyOutcome(t *testing.T) {
 		requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{Machine: "other-box"})
 	})
 }
+
+// TestCommandSizeNewestRunWithNoMachine: an unmeasured command names the machine its newest run reported, which is
+// empty when that run reported none, and it does not take the run's host. A sized command names its newest run's host
+// when that run reported no machine.
+func TestCommandSizeNewestRunWithNoMachine(t *testing.T) {
+	t.Parallel()
+	t.Run("unmeasured", func(t *testing.T) {
+		t.Parallel()
+		s := openSyncStore(t)
+		argv := []string{"make", "lint"}
+		crowdedHost := uncrowdedCaptureRun(argv, 1, 2_000_000, 20, 4_000_000)
+		crowdedHost.HostLoadStart = ptrTo(120.0)
+		recordSizedRun(t, s, crowdedHost)
+		loadless := uncrowdedCaptureRun(argv, 2, 9_000_000, 900, 4_000_000)
+		loadless.HostLoadStart, loadless.HostLoadEnd = nil, nil
+		recordSizedRun(t, s, loadless)
+		requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{Machine: ""})
+	})
+	t.Run("sized", func(t *testing.T) {
+		t.Parallel()
+		s := openSyncStore(t)
+		argv := []string{"make", "test"}
+		recordSizedRun(t, s, uncrowdedCaptureRun(argv, 1, 2_000_000, 20, 4_000_000))
+		requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
+			CPUUsec: 2_000_000, PeakBytes: 20, RunUsec: 4_000_000, Measured: true, Machine: "vermissian",
+		})
+	})
+}
