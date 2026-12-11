@@ -148,7 +148,7 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 			"draft-zeta, draft-alpha") + packet
 	wantStart := enginehost.StepStart{
 		Agent: "steelman-agent", Prompt: want, Schema: steelmanSchema, Workspace: "/repo", ReadOnly: true,
-		DoneValue: "done",
+		DoneValue: "done", Role: "steelman",
 	}
 	if len(fx.starter.starts) != 1 || !reflect.DeepEqual(fx.starter.starts[0], wantStart) {
 		t.Fatalf("starts = %+v, want one discovery start with the packet", fx.starter.starts)

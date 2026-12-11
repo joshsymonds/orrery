@@ -124,13 +124,23 @@ func followingBroker(t *testing.T, s *store.Store, host HostProcesses, timers *p
 	return b
 }
 
+// remoteCaller returns the request of a client on otherHost, which states that place as its ClientHost, to a pool of
+// otherHost. A request that names a holder is a gate's, whose client is orreryd on this machine, so it states no place.
+func remoteCaller(name string, gate pools.Pool, holder string) Request {
+	req := fromHost(name, gate, otherHost)
+	req.Holder = holder
+	if holder == "" {
+		req.ClientHost = otherHost
+	}
+	return req
+}
+
 // storeRemoteGrant has a broker grant one member of gate, a pool of otherHost, to a request from otherHost that names
 // holder, then closes it. It returns the grant, which the store keeps.
 func storeRemoteGrant(t *testing.T, s *store.Store, gate pools.Pool, holder string) *Grant {
 	t.Helper()
 	before := hostsBroker(t, s)
-	req := fromHost("kept", gate, otherHost)
-	req.Holder = holder
+	req := remoteCaller("kept", gate, holder)
 	kept, keptCall := grantOf(t, before, req)
 	closeWithBlockedCalls(t, before, keptCall)
 	if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != kept.ID || rows[0].Host != otherHost {
@@ -236,11 +246,11 @@ func TestRestoreAsksNoHostAndTheWatchEndsTheGrantOnceItsHostAnswers(t *testing.T
 	}
 }
 
-// TestRemoteGrantLastsWithItsHolderAndEndsOnceItsHostReportsBothGone checks what the watch of a restored grant of
-// another host asks, and what each answer does. A client the host reports alive keeps the grant, and the watch waits
-// again. A client reported gone leaves the grant to its holder, which is then asked alone: the watch does not ask about
-// the client again. A holder reported gone ends the grant.
-func TestRemoteGrantLastsWithItsHolderAndEndsOnceItsHostReportsBothGone(t *testing.T) {
+// TestRemoteGrantLastsWithItsHolderAndEndsOnceItsHostReportsItGone checks what the watch of a restored gate grant of
+// another host asks, and what each answer does. The grant's client is orreryd, which runs on this machine, so the watch
+// never asks the host about the client: it asks about the holder alone. A holder the host reports alive keeps the
+// grant, and the watch waits again. A holder reported gone ends the grant.
+func TestRemoteGrantLastsWithItsHolderAndEndsOnceItsHostReportsItGone(t *testing.T) {
 	s := openStore(t)
 	gate := onHost(awakePool(t, "gate", 1, "gate-1"), otherHost)
 	kept := storeRemoteGrant(t, s, gate, remoteHolder)
@@ -261,22 +271,16 @@ func TestRemoteGrantLastsWithItsHolderAndEndsOnceItsHostReportsBothGone(t *testi
 	}
 
 	(<-timers.polls)()
-	host.answer(t, processAsk(4242), hostAnswer{alive: true})
-	poll := <-timers.polls
-	host.unasked(t, "about the holder of a grant whose client lives")
-	held("after its host answered that its client lives")
-
-	poll()
-	host.answer(t, processAsk(4242), hostAnswer{alive: false})
 	host.answer(t, holderAsk(remoteHolder), hostAnswer{alive: true})
-	poll = <-timers.polls
+	poll := <-timers.polls
+	host.unasked(t, "about the holder of a grant whose holder lives")
 	held("after its host answered that its holder lives")
 
 	poll()
 	host.answer(t, holderAsk(remoteHolder), hostAnswer{alive: false})
 	granted := waiter.next(t).Grant
 	if granted == nil || !slices.Equal(granted.Members, kept.Members) {
-		t.Fatalf("waiter got %+v, want %+v once the host answered that the holder is gone too", granted, kept.Members)
+		t.Fatalf("waiter got %+v, want %+v once the host answered that the holder is gone", granted, kept.Members)
 	}
 	host.unasked(t, "after the grant ended")
 }
@@ -357,7 +361,7 @@ func TestRequeuedRequestOfAnotherHostEndsOnceItsHostReportsItsClientGone(t *test
 	timers := newPollTimers()
 	b := followingBroker(t, s, host, timers)
 	ctx, cancel := context.WithCancel(t.Context())
-	stopped := start(ctx, b, fromHost("stopped", gate, otherHost))
+	stopped := start(ctx, b, remoteCaller("stopped", gate, ""))
 	stopped.next(t)
 	if stopped.next(t).Grant == nil {
 		t.Fatal("request got no grant")

@@ -359,7 +359,7 @@ func (r *Runner) startIntegrator(ctx context.Context, epic store.EpicRow, act Ac
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
 		ID: id, Agent: agent, Prompt: prompt, Schema: IntegratorSchema, Workspace: merge.worktree,
 		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path,
-		ReturnCheck: check, Purpose: purpose,
+		ReturnCheck: check, Purpose: purpose, Role: "release-integrator",
 	})
 	if err == nil {
 		return nil

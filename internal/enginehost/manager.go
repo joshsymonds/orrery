@@ -63,6 +63,15 @@ var ErrBadAnswer = errors.New("answer does not fit the open request")
 // it names a prompt another sender sent. Withdraw sends nothing.
 var ErrUnknownPrompt = errors.New("no owner prompt of the session has that prompt id")
 
+// The roles the bytes of a prompt are observed under when the engine, not a builder, sends it: a conversation's
+// prompt, a step's continuation, and a one-shot call (see telemetry.Daemon.PromptSent). A step's start takes its
+// builder's role.
+const (
+	promptRoleConversation = "conversation"
+	promptRoleContinue     = "continue"
+	promptRoleOneshot      = "oneshot"
+)
+
 // errSessionEnded reports a delivery to a session whose process ended after the Say found it live. Say resumes the session
 // and delivers once more.
 var errSessionEnded = errors.New("session ended before the message was delivered")
@@ -718,6 +727,7 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		return id, m.abandon(ctx, live, err)
 	}
 	m.setTurning(live, true)
+	m.metrics.PromptSent(ctx, promptRoleConversation, "", int64(len(req.Prompt)))
 	if err = live.sess.Prompt(writeID, req.Prompt); err != nil {
 		m.setTurning(live, false)
 		return id, m.abandon(ctx, live, err)
@@ -1392,6 +1402,7 @@ func (m *Manager) send(
 		m.setTurning(live, false)
 		return err
 	}
+	m.metrics.PromptSent(ctx, promptRoleContinue, "", int64(len(prompt.Text)))
 	if err = m.transmit(live, prompt.Text, writeID); err != nil {
 		return m.failSend(ctx, live, prompt, err)
 	}
@@ -1409,6 +1420,7 @@ func (m *Manager) sendSay(ctx context.Context, live *liveSession, message store.
 		m.setTurning(live, wasTurning)
 		return err
 	}
+	m.metrics.PromptSent(ctx, promptRoleConversation, "", int64(len(message.Text)))
 	if err = m.transmit(live, message.Text, writeID); err != nil {
 		return m.failSend(ctx, live, message, err)
 	}
@@ -2183,7 +2195,7 @@ func (m *Manager) prime(ctx context.Context, live *liveSession, rec *recorder, r
 	if err != nil {
 		return "", err
 	}
-	err = m.sendUnwritten(live, prompts)
+	err = m.sendUnwritten(ctx, live, prompts)
 	if err != nil {
 		return "", err
 	}
@@ -2382,10 +2394,15 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 
 // sendUnwritten sends each of prompts to live's session, in order: the prompts its holder has not written (see sealPrompts). A prompt
 // the holder applied is never sent again, since the holder forgets a write once it is settled, so it would apply it twice. Each send
-// marks the turn running.
-func (m *Manager) sendUnwritten(live *liveSession, prompts []store.HolderPrompt) error {
+// marks the turn running. Each is observed as a step's continuation or a conversation's prompt, by live's kind.
+func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, prompts []store.HolderPrompt) error {
+	role := promptRoleConversation
+	if live.step {
+		role = promptRoleContinue
+	}
 	for _, prompt := range prompts {
 		m.setTurning(live, true)
+		m.metrics.PromptSent(ctx, role, "", int64(len(prompt.Text)))
 		if err := live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
 			return fmt.Errorf("send prompt of session %s: %w", live.id, err)
 		}

@@ -43,6 +43,7 @@ func VerifierStart(
 		ReturnCheck: VerifierCheck,
 		DoneValue:   "done",
 		Epic:        epic.ID,
+		Role:        "task-verifier",
 	}
 	if subject.Task == nil {
 		start.Prompt = epicVerifierPrompt(epic, subject.Base, subject.Revision, finding, runs)

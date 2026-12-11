@@ -13,6 +13,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 ## Research
 
 - design_research asks one question about a repository at a revision, for a design. A read-only scout answers it. Use it for questions about code.
+- A revision you name is read as you name it. With no revision, the scout reads the commit checked out where the design's working conversation works, when that is a checkout of the repository, and otherwise HEAD of the repository's checkout on the design's host. Either way it reads a temporary worktree at that commit, so your later edits and branch switches do not change what it reads. The step's revision names the commit it read, and its report says where that commit came from and how far it is behind origin's default branch. Weigh a report by how current its commit is.
 - design_reproduce runs a command in a repository at a revision, for a design, through a read-only test runner step. Use it to show what a command does at a commit.
 - design_stage reads a design's stage: each research and reproduction step with its status and, once it returns, its report. It also holds the questions, the ledger and each steelman pass's verdict. Read the reports there.
 
@@ -125,7 +126,7 @@ Items and questions that name another contract of the design do not refuse this 
 
 The failure ledger holds the gate failures an epic did not cause, each as an item with a state: open, fixing, closed or set_aside. A Director works the ledger on the owner's delegation. No work starts from an item by itself: the Director or the owner starts it.
 
-- failure_list reads the items, most recently changed first, and takes repository to read one repository's items. failure_get reads one item with its occurrences, oldest first.
+- failure_list reads the items, most recently changed first, and takes repository to read one repository's items, open to read only open items, and search to read only the items whose package, test, file, sign, kind or description holds its text. failure_get reads one item with its occurrences, oldest first.
 - For each open item that no live epic covers, draft a contract for it through the ordinary stage, as this guide describes for any contract. A live epic is one that is not yet released, done, verifying or closed. An item in state fixing names the epic fixing it, and a live epic covers the item.
 - Mark an item fixing with failure_set: give state fixing, epic naming the epic that fixes it, words, and the maker. The epic must exist, and only fixing names one.
 - When that epic releases, mark the item closed with failure_set. When the epic closes as superseded or abandoned, mark the item open again with failure_set, since nothing fixes it.

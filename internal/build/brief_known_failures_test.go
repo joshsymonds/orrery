@@ -14,8 +14,9 @@ import (
 )
 
 // These tests check the known failures block an implementer's prompt ends with: the items an epic reported and the
-// items in the directories of the task's files, the wording of the block, the empty case, a read that failed, and the
-// orchestrator's rule for a request about a known failure. The records are invented, and their times are fixed unix
+// items in the directories of the task's files, the count of the other open items with the commands that search them,
+// the wording of the block, the empty case, a read that failed, and the orchestrator's rule for a request about a
+// known failure. The records are invented, and their times are fixed unix
 // seconds the test gives the store, so no test reads a clock.
 
 const (
@@ -75,7 +76,7 @@ func knownBriefRecord(t *testing.T, s *store.Store, epic, pkg, test string, at i
 // none.
 func knownBriefID(t *testing.T, s *store.Store, test string) int64 {
 	t.Helper()
-	items, err := s.FailureItems(t.Context(), knownBriefRepo)
+	items, err := s.FailureItems(t.Context(), store.FailureFilter{Repository: knownBriefRepo})
 	if err != nil {
 		t.Fatalf("FailureItems: %v", err)
 	}
@@ -88,78 +89,54 @@ func knownBriefID(t *testing.T, s *store.Store, test string) int64 {
 	return 0
 }
 
-// TestBriefKnownFailuresListsReportedAndDirectory checks the block of a task whose files are in internal/beta, for an
-// epic that reported TestReported in internal/alpha: the block lists the item the epic reported and the item in the
-// task's directory, each on its own line, and leaves out the item in internal/gamma, which the epic did not report and
-// the task's directory does not hold.
-func TestBriefKnownFailuresListsReportedAndDirectory(t *testing.T) {
+// TestBriefKnownFailuresListsOnlyReported checks the block of a task whose files are in internal/beta, for an epic that
+// reported TestReported in internal/alpha: the block lists the item the epic reported, and leaves out the item in the
+// task's directory and the item in internal/gamma, which the epic did not report, counting both with the other open
+// items. No item is listed for the directory it is in.
+func TestBriefKnownFailuresListsOnlyReported(t *testing.T) {
 	t.Parallel()
 	s := knownBriefStore(t)
-	query := knownFailureQuery(store.EpicRow{ID: knownBriefEpic}, store.EpicTask{
-		Files: []string{"internal/beta/b.go"},
-	})
-	failures, err := s.KnownFailures(t.Context(), query)
+	known, err := s.KnownFailures(t.Context(), knownBriefEpic)
 	if err != nil {
 		t.Fatalf("KnownFailures: %v", err)
 	}
 
-	block := knownFailuresBlock(failures, nil)
-	want := []string{
-		fmt.Sprintf("- item %d: package internal/alpha, test TestReported, file internal/alpha/synthetic_test.go, "+
-			"kind assertion: synthetic failure of TestReported", knownBriefID(t, s, "TestReported")),
-		fmt.Sprintf("- item %d: package internal/beta, test TestDirectory, file internal/beta/synthetic_test.go, "+
-			"kind assertion: synthetic failure of TestDirectory", knownBriefID(t, s, "TestDirectory")),
+	block := knownFailuresBlock(known, nil)
+	line := fmt.Sprintf("- item %d: package internal/alpha, test TestReported, file internal/alpha/synthetic_test.go, "+
+		"kind assertion: synthetic failure of TestReported", knownBriefID(t, s, "TestReported"))
+	if !slices.Contains(strings.Split(block, "\n"), line) {
+		t.Errorf("block has no line %q:\n%s", line, block)
 	}
-	for _, line := range want {
-		if !slices.Contains(strings.Split(block, "\n"), line) {
-			t.Errorf("block has no line %q:\n%s", line, block)
+	for _, test := range []string{"TestDirectory", "TestElsewhere"} {
+		if strings.Contains(block, test) {
+			t.Errorf("block lists %s, which the epic did not report:\n%s", test, block)
 		}
 	}
-	if strings.Contains(block, "TestElsewhere") {
-		t.Errorf("block lists TestElsewhere, which is in no directory of the task and no one of the epic reported:\n%s",
-			block)
-	}
-}
-
-// TestBriefKnownFailuresQueryNamesEpicAndDirs checks the query the block is read with: the epic, and the directories of
-// the task's files, each once and without the file names.
-func TestBriefKnownFailuresQueryNamesEpicAndDirs(t *testing.T) {
-	t.Parallel()
-	query := knownFailureQuery(store.EpicRow{ID: knownBriefEpic}, store.EpicTask{
-		Files: []string{"internal/beta/b.go", "internal/beta/b_test.go", "internal/alpha/a.go"},
-	})
-	if query.Epic != knownBriefEpic {
-		t.Errorf("query epic = %q, want %q", query.Epic, knownBriefEpic)
-	}
-	if want := []string{"internal/alpha", "internal/beta"}; !slices.Equal(query.Dirs, want) {
-		t.Errorf("query dirs = %q, want %q", query.Dirs, want)
-	}
-	if query.FirstTurn {
-		t.Errorf("query is a first turn, want an implementer's query that is not")
+	if want := "2 other open items of the failure ledger of " + knownBriefRepo + " are not listed here."; !strings.Contains(
+		block,
+		want,
+	) {
+		t.Errorf("block lacks the count %q:\n%s", want, block)
 	}
 }
 
 // TestBriefKnownFailuresWording checks the block's wording for listed items: the heading, one line per item with its
-// id, package, test, file, kind and description, each empty field as none and the description on one line, and the rule
-// on a listed failure.
+// id, package, test, file, kind and description, each empty field as none and the description on one line, the count of
+// the other open items with the search and show commands, and the rule on a listed failure, which names the item a
+// search found.
 func TestBriefKnownFailuresWording(t *testing.T) {
 	t.Parallel()
-	failures := []store.KnownFailure{
-		{
-			FailureItem: store.FailureItem{ID: 7, Identity: store.FailureIdentity{
-				Package: "internal/alpha", Test: "TestReported", File: "internal/alpha/a_test.go",
-				Kind: store.FailureKindHang, Description: "waits\nfor a  lock",
-			}},
-			Why: store.KnownFailureReported,
-		},
-		{
-			FailureItem: store.FailureItem{ID: 8, Identity: store.FailureIdentity{
-				Kind: store.FailureKindAssertion, Description: "no package, test or file",
-			}},
-			Why: store.KnownFailureDirectory,
-		},
+	failures := []store.FailureItem{
+		{ID: 7, Identity: store.FailureIdentity{
+			Package: "internal/alpha", Test: "TestReported", File: "internal/alpha/a_test.go",
+			Kind: store.FailureKindHang, Description: "waits\nfor a  lock",
+		}},
+		{ID: 8, Identity: store.FailureIdentity{
+			Kind: store.FailureKindAssertion, Description: "no package, test or file",
+		}},
 	}
-	block := knownFailuresBlock(failures, nil)
+	known := store.LedgerSlice{Repository: knownBriefRepo, Items: failures, Others: 12}
+	block := knownFailuresBlock(known, nil)
 	lines := strings.Split(block, "\n")
 	if lines[0] != "Known failures:" {
 		t.Errorf("block starts %q, want the heading %q", lines[0], "Known failures:")
@@ -167,6 +144,7 @@ func TestBriefKnownFailuresWording(t *testing.T) {
 	for _, line := range []string{
 		"- item 7: package internal/alpha, test TestReported, file internal/alpha/a_test.go, kind hang: waits for a lock",
 		"- item 8: package none, test none, file none, kind assertion: no package, test or file",
+		known.OthersLine(),
 	} {
 		if !slices.Contains(lines, line) {
 			t.Errorf("block has no line %q:\n%s", line, block)
@@ -175,8 +153,9 @@ func TestBriefKnownFailuresWording(t *testing.T) {
 	for _, phrase := range []string{
 		"A listed failure, or one that fails alike at the commit the task started from, is not the task's to diagnose " +
 			"or fix.",
-		"Run it once at the base to confirm, then report it in upkeep with item set to the listed id,",
-		"or with no item when it is unlisted, and go on with the task.",
+		"Run it once at the base to confirm, then report it in upkeep with item set to its id, listed above or found " +
+			"by the search above,",
+		"or with no item when no open item is it, and go on with the task.",
 	} {
 		if !strings.Contains(block, phrase) {
 			t.Errorf("block lacks the rule text %q:\n%s", phrase, block)
@@ -184,28 +163,31 @@ func TestBriefKnownFailuresWording(t *testing.T) {
 	}
 }
 
-// TestBriefKnownFailuresEmpty checks the block when no known failure is listed: it says so, and keeps the rule on a
-// failure that fails alike at the start commit, reported with no item, and it names no item.
+// TestBriefKnownFailuresEmpty checks the block when no known failure is listed: it says so, counts the repository's
+// open items with the commands that search them, keeps the rule on a failure that fails alike at the start commit,
+// reported with the item a search found or with no item, and lists no item.
 func TestBriefKnownFailuresEmpty(t *testing.T) {
 	t.Parallel()
-	block := knownFailuresBlock(nil, nil)
+	known := store.LedgerSlice{Repository: knownBriefRepo, Others: 1000}
+	block := knownFailuresBlock(known, nil)
 	for _, phrase := range []string{
 		"Known failures:",
-		"No known failure is listed for this task.",
+		"This epic reported no open item of the failure ledger.",
+		known.OthersLine(),
 		"A failure that fails alike at the commit the task started from is not the task's to diagnose or fix.",
-		"Run it once at the base to confirm, then report it in upkeep with no item, and go on with the task.",
+		"Run it once at the base to confirm, then report it in upkeep with item set to its id when the search above " +
+			"finds it open, or with no item, and go on with the task.",
 	} {
 		if !strings.Contains(block, phrase) {
 			t.Errorf("empty block lacks %q:\n%s", phrase, block)
 		}
 	}
-	if strings.Contains(block, "item set to") || strings.Contains(block, "- item ") {
-		t.Errorf("empty block names an item:\n%s", block)
+	if strings.Contains(block, "- item ") {
+		t.Errorf("empty block lists an item:\n%s", block)
 	}
 }
 
-// TestBriefKnownFailuresEmptyStore checks that a task whose epic reported nothing and whose directory holds no open
-// item gets the empty block, with no error.
+// TestBriefKnownFailuresEmptyStore checks that a task whose epic reported nothing gets the empty block, with no error.
 func TestBriefKnownFailuresEmptyStore(t *testing.T) {
 	t.Parallel()
 	s := knownBriefStore(t)
@@ -216,15 +198,16 @@ func TestBriefKnownFailuresEmptyStore(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateEpic %s: %v", quiet, err)
 	}
-	failures, err := s.KnownFailures(t.Context(), knownFailureQuery(store.EpicRow{ID: quiet},
-		store.EpicTask{Files: []string{"internal/omega/o.go"}}))
+	known, err := s.KnownFailures(t.Context(), quiet)
 	if err != nil {
 		t.Fatalf("KnownFailures: %v", err)
 	}
-	if len(failures) != 0 {
-		t.Fatalf("KnownFailures = %d items, want none", len(failures))
+	if len(known.Items) != 0 || known.Others != 3 {
+		t.Fatalf("KnownFailures = %d items with %d others, want none listed and the three counted", len(known.Items),
+			known.Others)
 	}
-	if got, want := knownFailuresBlock(failures, nil), knownFailuresBlock(nil, nil); got != want {
+	empty := store.LedgerSlice{Repository: knownBriefRepo, Others: 3}
+	if got, want := knownFailuresBlock(known, nil), knownFailuresBlock(empty, nil); got != want {
 		t.Errorf("block of a store with no item for the task:\n%s\nwant the empty block:\n%s", got, want)
 	}
 }
@@ -233,7 +216,7 @@ func TestBriefKnownFailuresEmptyStore(t *testing.T) {
 // the block, with the rule on a failure that fails alike at the start commit, so the step starts with it.
 func TestBriefKnownFailuresReadFailed(t *testing.T) {
 	t.Parallel()
-	block := knownFailuresBlock(nil, errors.New("store is closed"))
+	block := knownFailuresBlock(store.LedgerSlice{}, errors.New("store is closed"))
 	for _, phrase := range []string{
 		"orreryd could not read the known failures, so none is listed here: store is closed.",
 		"Run it once at the base to confirm, then report it in upkeep with no item, and go on with the task.",
@@ -259,5 +242,53 @@ func TestBriefKnownFailuresOrchestratorRole(t *testing.T) {
 		if !strings.Contains(OrchestratorRole, phrase) {
 			t.Errorf("orchestrator role text lacks %q", phrase)
 		}
+	}
+}
+
+// knownSliceSize is the number of open items the large ledger of TestKnownFailuresSlice_BriefLargeLedger holds besides
+// the store's three.
+const knownSliceSize = 997
+
+// TestKnownFailuresSlice_BriefLargeLedger checks the block of a task over a ledger of 1,000 open items: it lists whole
+// only the item the epic reported, none of the 997 noise items nor the item in the task's directory, and ends with the
+// count of the 999 it leaves out and the commands that search them and read one.
+func TestKnownFailuresSlice_BriefLargeLedger(t *testing.T) {
+	t.Parallel()
+	s := knownBriefStore(t)
+	for n := range knownSliceSize {
+		knownBriefRecord(
+			t,
+			s,
+			knownBriefOther,
+			fmt.Sprintf("internal/noise/p%d", n%10),
+			fmt.Sprintf("TestNoise%04d", n),
+			1_700_001_000+int64(n),
+		)
+	}
+	known, err := s.KnownFailures(t.Context(), knownBriefEpic)
+	if err != nil {
+		t.Fatalf("KnownFailures: %v", err)
+	}
+	block := knownFailuresBlock(known, nil)
+	var listed []string
+	for line := range strings.Lines(block) {
+		if strings.HasPrefix(line, "- item ") {
+			listed = append(listed, line)
+		}
+	}
+	if len(listed) != 1 || !strings.Contains(listed[0], "test TestReported") {
+		t.Errorf("block lists %q, want only TestReported whole", listed)
+	}
+	for _, want := range []string{
+		"999 other open items of the failure ledger of " + knownBriefRepo + " are not listed here.",
+		"`orrery failures --repository " + knownBriefRepo + " --open --search <word>`",
+		"`orrery failures show <item>`",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("block lacks %q:\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "TestNoise") {
+		t.Errorf("block lists a noise item, want none whole")
 	}
 }

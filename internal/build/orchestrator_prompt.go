@@ -40,7 +40,8 @@ func (r *Runner) orchestratorPrompt(
 		return "", fmt.Errorf("contract section: %w", err)
 	}
 	planner.WriteSection(&out, "Contract", contract)
-	planner.WriteSection(&out, "Decisions", planner.DecisionLines(epic, math.MaxInt64))
+	decisions := planner.DecisionsSummary(epic, math.MaxInt64, taskLabel(task.Seq))
+	planner.WriteSection(&out, "Decisions", decisions)
 	taskSection, err := r.requestTaskLines(ctx, host, epic, task)
 	if err != nil {
 		return "", err

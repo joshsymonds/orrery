@@ -17,9 +17,11 @@ import (
 
 // Research starts a scout step that answers the question about the repository at the revision, for the design, and
 // stores the step on the design. The design must be a stored design or a contract that reads as a design of one. The
-// step runs on the design's host, and is started by the caller the request's headers name. A revision that is empty
-// starts at HEAD, as Steps.Start does, on the controller; on another host it starts at the controller repository's HEAD
-// commit, which the host's checkout must hold.
+// step runs on the design's host, and is started by the caller the request's headers name. A revision that is set is
+// read as given. An empty revision reads the commit checked out in the checkout the design's working conversation works
+// in, when that is a checkout of the repository, and else HEAD of the design's host's checkout of the repository
+// (researchAt). The step reads in a temporary worktree at that commit, the stored step names the commit, and the
+// scout's prompt says where the commit came from and how far it is behind origin's default branch (checkoutText).
 func (s *Service) Research(
 	ctx context.Context,
 	req *connect.Request[v1.ResearchRequest],
@@ -37,23 +39,18 @@ func (s *Service) Research(
 		return nil, err
 	}
 	host := s.stepHostOf(record)
-	if host != s.cfg.Controller && revision == "" {
-		if revision, err = s.headOf(ctx, repository); err != nil {
-			return nil, hostRefusal(host, err)
-		}
-	}
-	workspace, err := s.workspaceOn(ctx, host, repository, revision)
+	place, err := s.researchAt(ctx, record, host, repository, revision)
 	if err != nil {
 		return nil, err
 	}
-	start, err := ScoutStart(s.cfg.Getenv, workspace, revision, question)
+	start, err := ScoutStart(s.cfg.Getenv, place.workspace, place.revision, place.checkout, question)
 	if err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))
 	}
 	start.Host = host
 	start.Caller = callerOf(req.Header())
 	step, err := s.startStep(ctx, start, store.DesignStep{
-		Design: design, Kind: store.StepResearch, Subject: question, Repository: repository, Revision: revision,
+		Design: design, Kind: store.StepResearch, Subject: question, Repository: repository, Revision: place.revision,
 	})
 	if err != nil {
 		return nil, err

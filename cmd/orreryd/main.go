@@ -65,6 +65,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/stage"
 	"github.com/joshsymonds/orrery/internal/stamp"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -88,7 +89,7 @@ const (
 	// notifyTimeout bounds each notification request.
 	notifyTimeout = 10 * time.Second
 	// flightThreshold is how long a start to READY or a sessions reconcile may take before the flight recorder writes
-	// a trace.
+	// a trace, and how long a start may run before the start watch writes its goroutine stacks.
 	flightThreshold = 10 * time.Second
 	// flightDirName is the directory beside the store that holds the flight traces.
 	flightDirName = "traces"
@@ -186,6 +187,15 @@ type options struct {
 	// clock is a test seam: the clock the flight recorder times the start and reconcile phases on. Production leaves
 	// it nil, which is time.Now.
 	clock func() time.Time
+	// startStacksTimer is a test seam: the timer the start watch arms in place of time.AfterFunc. It is given the delay
+	// and the function to call once the delay has passed, and returns the timer's stop. Production leaves it nil.
+	startStacksTimer func(delay time.Duration, fire func()) func() bool
+	// startAwait is a test seam: when set, the Keeper calls it with the host and the kind of each host work the start
+	// refuses to wait on (see newHostKeeper). Production leaves it nil.
+	startAwait func(host, kind string)
+	// grantAfter is a test seam: the timer the grants broker arms in place of time.AfterFunc, for its watches and its
+	// other delays (see grants.Config.AfterFunc). Production leaves it nil.
+	grantAfter func(d time.Duration, f func()) func() bool
 	// attentionTicks is a test seam: when set, the attention loop passes at each value it delivers in place of every
 	// five seconds, and production leaves it nil.
 	attentionTicks <-chan time.Time
@@ -709,8 +719,8 @@ func serveRelay(opts options, home string, logger *slog.Logger) *relay {
 		orrery:   opts.orrery,
 		home:     home,
 		logger:   logger,
-		judge:    newDoneJudge(opts.claude, opts.models),
-		closures: newClosureJudge(opts.claude, opts.models),
+		judge:    newDoneJudge(opts.claude, opts.models, opts.metrics),
+		closures: newClosureJudge(opts.claude, opts.models, opts.metrics),
 		reads:    newReadTimes(),
 		webhook:  opts.webhook,
 		views:    newDoneViews(),
@@ -786,7 +796,9 @@ func buildClientInbox(
 // its error. Once the store is open, serve returns only after the store is closed. serve sends systemd READY=1 once the
 // sessions have started, or once the
 // store has opened when there are no sessions. With --metrics-listen, the ready time is recorded just before READY=1.
-// With a flight recorder, a start to READY over its threshold writes a start trace once READY=1 is sent. Once the store
+// With a flight recorder, a start to READY over its threshold writes a start trace once READY=1 is sent. A start watch,
+// armed on entry, writes the goroutine stacks once when READY has not been signaled by the threshold, and READY or
+// serve's return ends it. Once the store
 // is open, serve renames each row that names the machine's host name as the controller's one name, and names each row
 // that reads no host as
 // that name, before the sessions start; a rename, naming, notices or sessions start that fails stops serving and returns
@@ -795,6 +807,8 @@ func buildClientInbox(
 // derived from the store's path, store.Path: the Fleet service's PaneSends reads that store, and the notice log lies
 // beside it.
 func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(string) string) error {
+	endStartWatch := watchStart(ctx, logger, stacksDir(getenv), startWatchDelay(opts), opts.startStacksTimer)
+	defer endStartWatch()
 	host, err := controllerHost(opts, getenv)
 	if err != nil {
 		return err
@@ -826,22 +840,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	defer shutdownPhase(logger, "desk", desk.Close)
 	// The viewing tracker holds the notices of the key the web view views, and is fed by each input report.
 	viewing := newViewTracker(time.Now)
-	home := getenv("HOME")
 	clients := buildClientInbox(st, host, pushes, logger)
 	inbox := clients.inbox
-	inputs := serveRouteInputs{
-		Host:         host,
-		Now:          time.Now,
-		JudgeDelay:   routeJudgeDelay(opts.judgeDelay),
-		JudgeTimeout: opts.judgeTimeout,
-		Desk:         desk,
-		Log:          noticeLog,
-		Logger:       logger,
-	}
-	if inbox != nil {
-		inputs.Inbox = inbox
-	}
-	hub := newRelay(routeConfig(inputs, viewing), serveRelay(opts, home, logger))
+	hub := newServeHub(opts, host, desk, noticeLog, inbox, viewing, logger, getenv)
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
 	// settle a drive's Work go to the hub's owned relay, which the flow sets (see ownedRelay).
@@ -860,6 +861,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// has no host until this names it, so every row reads the host it runs on before the manager reconciles it.
 	startErr := errors.Join(
 		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host))
+	// The start's context marks what the start runs, from the Keeper's attach through the sessions' start, so a host call
+	// the start makes is refused rather than awaited (see startctx). The mark ends with Ready, before READY=1 is sent.
+	ctx, start := startctx.Begin(ctx)
 	// The Keeper is attached before the store restores each stored notice: a remote pane's notice rebuilds from the
 	// Keeper's snapshot of its pane, so the Keeper must be in place first. The Fleet service is served only once the
 	// sessions start, below, so the Keeper set here is in place before any report reads it. Without a store there is no
@@ -881,16 +885,46 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// not name, and that set is empty until startSessions has reconciled, so an earlier prune would delete live sessions.
 	// The devices it forgets are the client inbox's, which is none without a store.
 	tidied := startTidy(ctx, st, clients.devices, opts.tidyTicks, logger, startErr == nil)
-	publishCallerWake(&hub.callerWake, sessions)
+	// Ready ends the start's mark for every context that carries it, a failed start's included, so its shutdown runs as it
+	// does without a start.
+	publishCallerWakeReady(&hub.callerWake, sessions, start)
 	if startErr != nil {
 		stop()
 	} else {
-		notifyReady(ctx, logger, opts)
+		notifyReady(ctx, logger, opts, endStartWatch)
 	}
 	<-ctx.Done()
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
 	sessionErr := shutdownServe(ctx, logger, st, hub, sessions, router, inbox, tidied)
 	return errors.Join(startErr, sessionErr)
+}
+
+// newServeHub returns the controller's relay hub, built from the inputs its router reads: the host it runs on, the desk
+// it posts to, its notice log and, with a store, its inbox, which raises the notices as alerts. viewing tracks the
+// notices of the key the web view views, and the relay reads the home directory from getenv.
+func newServeHub(
+	opts options,
+	host string,
+	desk *deskstream.Hub,
+	noticeLog *route.Log,
+	inbox *alertinbox.Inbox,
+	viewing *viewTracker,
+	logger *slog.Logger,
+	getenv func(string) string,
+) *relay {
+	inputs := serveRouteInputs{
+		Host:         host,
+		Now:          time.Now,
+		JudgeDelay:   routeJudgeDelay(opts.judgeDelay),
+		JudgeTimeout: opts.judgeTimeout,
+		Desk:         desk,
+		Log:          noticeLog,
+		Logger:       logger,
+	}
+	if inbox != nil {
+		inputs.Inbox = inbox
+	}
+	return newRelay(routeConfig(inputs, viewing), serveRelay(opts, getenv("HOME"), logger))
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
@@ -981,11 +1015,13 @@ func (opts options) flightNow() time.Time {
 	return opts.clock()
 }
 
-// notifyReady records the ready time on metrics, then sends systemd READY=1 to opts.notifySocket. An empty socket means
-// systemd did not start orreryd, so nothing is sent. A failed send is logged and serving goes on. A nil metrics records
-// nothing. The start to READY time is then observed by the flight recorder, which writes a start trace when it is over
-// the threshold.
-func notifyReady(ctx context.Context, logger *slog.Logger, opts options) {
+// notifyReady ends the start watch with endStartWatch first, so no stacks are written once READY is sent. Then it
+// records the ready time on metrics, and sends systemd READY=1 to opts.notifySocket. An empty socket means systemd did
+// not start orreryd, so nothing is sent. A failed send is logged and serving goes on. A nil metrics records nothing.
+// The start to READY time is then observed by the flight recorder, which writes a start trace when it is over the
+// threshold.
+func notifyReady(ctx context.Context, logger *slog.Logger, opts options, endStartWatch func()) {
+	endStartWatch()
 	took := opts.flightNow().Sub(opts.started)
 	opts.metrics.Ready(ctx, time.Now())
 	if opts.notifySocket != "" {
@@ -1086,6 +1122,8 @@ func shutdownServe(
 // the store, the steps and the pools, and nil without a store. checks is the node checks runner over the store and the
 // pools, and nil without a store.
 type sessionHost struct {
+	// grantAfter is the timer the grants broker arms, in place of time.AfterFunc when set (see options.grantAfter).
+	grantAfter func(d time.Duration, f func()) func() bool
 	manager    *enginehost.Manager
 	steps      *enginehost.Steps
 	epics      enginehost.EpicCommands
@@ -1228,6 +1266,15 @@ func stateDirOf(getenv func(string) string) (string, error) {
 	return stateDir, nil
 }
 
+// newSessionHostFor returns the session host that startSessions starts, with the epic write, drive listener and grant
+// settings of opts.
+func newSessionHostFor(opts options, logger *slog.Logger) *sessionHost {
+	host := newSessionHost(logger)
+	host.epicWrites, host.driveListener = opts.epicWrites, opts.driveListener
+	host.grantAfter = opts.grantAfter
+	return host
+}
+
 // newSessionHost returns the sessionHost that startSessions fills, with the done channels of the loops and the writer
 // already made, and logger logging each shutdown phase.
 func newSessionHost(logger *slog.Logger) *sessionHost {
@@ -1288,8 +1335,7 @@ func startSessions(
 	logger *slog.Logger,
 	getenv func(string) string,
 ) (*sessionHost, error) {
-	host := newSessionHost(logger)
-	host.epicWrites, host.driveListener = opts.epicWrites, opts.driveListener
+	host := newSessionHostFor(opts, logger)
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
@@ -1316,7 +1362,7 @@ func startSessions(
 		host.newWriter(opts, st, logger)
 		host.newCron(opts, st, logger)
 		host.newWakes(st, opts, remotes, logger)
-		haiku := enginehost.NewHaiku(enginehost.HaikuConfig{Claude: opts.claude, Environ: os.Environ()})
+		haiku := newSessionHaiku(opts)
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
@@ -1373,7 +1419,7 @@ func startSessions(
 			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts),
 			opts.plannerWrap, stateDir, host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
-		host.wakeOnTake(ctx, opts, st, logger)
+		host.wakeOnTake(ctx, opts, st, host.steps, logger)
 		host.startSummaries(ctx, st, haiku, logger)
 		host.startTitles(ctx, st, haiku, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
@@ -1747,11 +1793,12 @@ func (h *sessionHost) reconcile(
 // its watch asks the host once it can answer (see grants.Broker.Restore).
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
-		Host:    hostName,
-		Hosts:   h.grantHosts,
-		Store:   st,
-		Environ: os.Environ(),
-		Logger:  logger,
+		Host:      hostName,
+		AfterFunc: h.grantAfter,
+		Hosts:     h.grantHosts,
+		Store:     st,
+		Environ:   os.Environ(),
+		Logger:    logger,
 		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
 			remote, ok := h.fleetHosts[host]
 			if !ok {
@@ -2119,6 +2166,7 @@ func (h *sessionHost) newSteps(
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep:     st,
 		GateTriage: triage,
+		Metrics:    opts.metrics,
 		Host:       hostName, Hosts: hosts, Placement: placement,
 		HostLoad: hostLoadOf(remotes), Live: h.live,
 		Roots: rootListers(remotes),
@@ -2303,12 +2351,21 @@ type readyHooks interface {
 	OnReady(fn func(host string))
 }
 
+// worktreeSweeper is what wakeOnTake sweeps a host's orphan step worktrees with each time the host becomes ready. The
+// Steps satisfies it.
+type worktreeSweeper interface {
+	SweepWorktrees(ctx context.Context, hostName string) (enginehost.WorktreeSweep, error)
+}
+
 // wakeOnTake wakes the flow for the epics stored on a host each time that host becomes ready to take work: when its Take
 // opens while it is not behind, or when its heartbeat moves it to the controller's protocol. So work a pass left for a host
 // that could take none, as a host op that failed while the host was offline or behind, is taken up again once the host can
-// take work. It does nothing when opts.fleet has no Keeper that takes the hook. A failure to list the epics is logged, and
-// that wake is skipped.
-func (h *sessionHost) wakeOnTake(ctx context.Context, opts options, st *store.Store, logger *slog.Logger) {
+// take work. Each time, it also sweeps the orphan step worktrees of that host (see sweepStepWorktrees), on a goroutine of its
+// own, so the hook never blocks a Take. It does nothing when opts.fleet has no Keeper that takes the hook. A failure to list
+// the epics is logged, and that wake is skipped.
+func (h *sessionHost) wakeOnTake(
+	ctx context.Context, opts options, st *store.Store, sweeper worktreeSweeper, logger *slog.Logger,
+) {
 	if opts.fleet == nil {
 		return
 	}
@@ -2317,6 +2374,7 @@ func (h *sessionHost) wakeOnTake(ctx context.Context, opts options, st *store.St
 		return
 	}
 	keeper.OnReady(func(name string) {
+		go sweepStepWorktrees(ctx, sweeper, name, logger)
 		epics, err := st.Epics(ctx)
 		if err != nil {
 			logger.WarnContext(ctx, "list epics to wake for a host's take", "host", name, "err", err)
@@ -2324,6 +2382,19 @@ func (h *sessionHost) wakeOnTake(ctx context.Context, opts options, st *store.St
 		}
 		h.flowWake.Wake(epicsOnHost(epics, name))
 	})
+}
+
+// sweepStepWorktrees sweeps the orphan step worktrees of host and logs what it did. The Steps logs each foreign entry it
+// leaves, so this logs the counts, and the error of a sweep that fails.
+func sweepStepWorktrees(ctx context.Context, sweeper worktreeSweeper, host string, logger *slog.Logger) {
+	sweep, err := sweeper.SweepWorktrees(ctx, host)
+	if err != nil {
+		logger.WarnContext(ctx, "sweep step worktrees", "host", host, "removed", sweep.Removed, "kept", sweep.Kept,
+			"foreign", len(sweep.Foreign), "err", err)
+		return
+	}
+	logger.InfoContext(ctx, "swept step worktrees", "host", host, "removed", sweep.Removed, "kept", sweep.Kept,
+		"foreign", len(sweep.Foreign))
 }
 
 // epicsOnHost returns the ids of epics whose stored host is name, in their order.
@@ -2643,6 +2714,13 @@ func (h *sessionHost) startCallerEvents(ctx context.Context) {
 
 // publishCallerWake stores the caller-event wake of host in holder, which wakeCallerOnDone calls. A nil host, or one
 // that runs no caller-event delivery, stores nothing.
+// publishCallerWakeReady publishes the caller wake of host, as publishCallerWake does, and then ends the start's mark with
+// start.Ready, so the mark ends after the wake is published and before READY=1 is sent.
+func publishCallerWakeReady(holder *atomic.Pointer[func()], host *sessionHost, start *startctx.Start) {
+	publishCallerWake(holder, host)
+	start.Ready()
+}
+
 func publishCallerWake(holder *atomic.Pointer[func()], host *sessionHost) {
 	if host == nil || host.callerEvents == nil {
 		return
@@ -3318,9 +3396,19 @@ type paneText struct {
 	window                   int
 }
 
-// newDoneJudge returns the judge of done notices, which asks claude for each verdict under the per-context models.
-func newDoneJudge(claude string, models map[string]string) *donejudge.Judge {
-	return donejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{Claude: claude, Environ: os.Environ()}), models)
+// newSessionHaiku returns the Haiku caller a controller's sessions use, which observes its prompts on opts' metrics.
+func newSessionHaiku(opts options) *enginehost.Haiku {
+	return enginehost.NewHaiku(enginehost.HaikuConfig{
+		Claude: opts.claude, Environ: os.Environ(), Metrics: opts.metrics,
+	})
+}
+
+// newDoneJudge returns the judge of done notices, which asks claude for each verdict under the per-context models, and
+// observes each verdict's prompt on metrics.
+func newDoneJudge(claude string, models map[string]string, metrics *telemetry.Daemon) *donejudge.Judge {
+	return donejudge.New(enginehost.NewHaiku(enginehost.HaikuConfig{
+		Claude: claude, Environ: os.Environ(), Metrics: metrics,
+	}), models)
 }
 
 // serveRouteInputs is what serve gives routeConfig besides the viewing tracker.

@@ -1,9 +1,13 @@
 # Prometheus alert rules for orrery (orreryd and orrery serve). Series names are
 # frozen by the telemetry package. Each alert's labels are the scrape's job and
 # instance plus severity, and host on the host inbox alert, which names the host
-# whose inbox is behind. Each summary is a fixed string, except the CPU summary,
-# which names the job and the rate from the alert's value, and the host inbox
-# summary, which names the host.
+# whose inbox is behind, and role, section and reason on the refused prompt alert,
+# and role and section on the heavy prompt alert. Each summary is a fixed string,
+# except the CPU summary, which names the job and the rate from the alert's value,
+# the host inbox summary, which names the host, and the two prompt summaries, which
+# name the prompt's role and section, and the refusal's reason, from the labels.
+# The heavy prompt summary also lists, through a query, every role and section over
+# the line in the last hour.
 groups:
   - name: orrery
     rules:
@@ -71,3 +75,52 @@ groups:
           severity: warning
         annotations:
           summary: "Host {{ $labels.host }} has had work waiting in its inbox for over 5 minutes."
+
+      # A prompt Claude refused, by role, section and terminal reason: a refusal in the last 15 minutes, or a series
+      # whose first appearance holds one, since increase has no value over a range that holds only one sample.
+      - alert: OrreryPromptRefused
+        expr: |
+          sum by (job, instance, role, section, reason) (increase(orrery_prompt_refused_total[15m])) > 0
+          or
+          (
+            sum by (job, instance, role, section, reason) (orrery_prompt_refused_total)
+            unless
+            sum by (job, instance, role, section, reason) (orrery_prompt_refused_total offset 15m)
+          ) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "orrery prompt was refused: role {{ $labels.role }}, section {{ $labels.section }}, terminal reason {{ $labels.reason }}."
+
+      # A prompt over 256 KiB in the last hour, by role and section: the prompts counted in orrery_prompt_bytes_count
+      # less those in its le="262144" bucket, which rises in the window, or a series whose first appearance holds one.
+      # The summary names this series' role and section, and lists every role and section over the line in the last
+      # hour, so the notice names them all whichever alert is kept.
+      - alert: OrreryPromptHeavy
+        expr: |
+          (
+            sum by (job, instance, role, section) (increase(orrery_prompt_bytes_count[1h]))
+            - sum by (job, instance, role, section) (increase(orrery_prompt_bytes_bucket{le="262144"}[1h]))
+          ) > 0
+          or
+          (
+            (
+              sum by (job, instance, role, section) (orrery_prompt_bytes_count)
+              - sum by (job, instance, role, section) (orrery_prompt_bytes_bucket{le="262144"})
+            ) > 0
+            unless
+            sum by (job, instance, role, section) (orrery_prompt_bytes_count offset 1h)
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            orrery prompt over 256 KiB: role {{ $labels.role }}, section {{ $labels.section }}.
+            Over 256 KiB in the last hour: {{ range $i, $s := query `
+            (sum by (job, instance, role, section) (increase(orrery_prompt_bytes_count[1h]))
+            - sum by (job, instance, role, section) (increase(orrery_prompt_bytes_bucket{le="262144"}[1h]))) > 0
+            or
+            ((sum by (job, instance, role, section) (orrery_prompt_bytes_count)
+            - sum by (job, instance, role, section) (orrery_prompt_bytes_bucket{le="262144"})) > 0
+            unless sum by (job, instance, role, section) (orrery_prompt_bytes_count offset 1h))
+            ` }}{{ if $i }}, {{ end }}{{ $s.Labels.role }}/{{ $s.Labels.section }}{{ end }}.

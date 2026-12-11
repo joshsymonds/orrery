@@ -1559,6 +1559,7 @@ type Grant struct {
 	Command     string
 	Holder      string
 	Host        string
+	ClientHost  sql.NullString
 }
 
 type GrantMember struct {
@@ -1978,6 +1979,9 @@ type Step struct {
 	Fault           string
 	TriageGate      int64
 	LoopEscalated   string
+	Role            string
+	PromptBytes     int64
+	PromptSections  string
 }
 
 type StepCallerWake struct {

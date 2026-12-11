@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 
@@ -122,7 +121,7 @@ func (r *Runner) implementerStart(
 		return enginehost.StepStart{}, fmt.Errorf("prepare worktree: %w", err)
 	}
 	red, redLog, redStderr := r.redEvidence(ctx, task)
-	known, knownErr := r.store.KnownFailures(ctx, knownFailureQuery(epic, task))
+	known, knownErr := r.store.KnownFailures(ctx, epic.ID)
 	previous, err := r.previousAttempt(ctx, epic, task)
 	if err != nil {
 		return enginehost.StepStart{}, err
@@ -144,6 +143,7 @@ func (r *Runner) implementerStart(
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),
 		Purpose:     fmt.Sprintf("Implement %s: %s.", taskLabel(task.Seq), task.Title),
+		Role:        "implementer",
 	}, nil
 }
 
@@ -258,17 +258,6 @@ func (r *Runner) redEvidence(ctx context.Context, task store.EpicTask) (store.Ev
 	return *task.Red, redLog, redStderr
 }
 
-// knownFailureQuery returns the query of the known failures an implementer of task in epic is shown: the open items
-// epic reported, and the open items in the directories of task's files, each directory once.
-func knownFailureQuery(epic store.EpicRow, task store.EpicTask) store.KnownFailureQuery {
-	dirs := make([]string, 0, len(task.Files))
-	for _, file := range task.Files {
-		dirs = append(dirs, path.Dir(file))
-	}
-	slices.Sort(dirs)
-	return store.KnownFailureQuery{Epic: epic.ID, Dirs: slices.Compact(dirs)}
-}
-
 // reviewStart returns the start of the review step id for task of epic: the epic's task-stage reviewer named by the
 // review gate at the task's gate position, run read-only at the revision the task's build reached. A model reviewer
 // carries its inline agent, and an agent reviewer's prompt heads the review prompt. The prompt of a reviewer that sets
@@ -329,6 +318,7 @@ func (r *Runner) reviewStart(
 		Epic:      epic.ID,
 		Task:      taskLabel(task.Seq),
 		Purpose:   fmt.Sprintf("Review %s as %s.", taskLabel(task.Seq), name),
+		Role:      "review-gate",
 	}, nil
 }
 
@@ -426,6 +416,7 @@ func (r *Runner) designJudgeStart(epic store.EpicRow, view View, id string) (eng
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),
 		Purpose:     fmt.Sprintf("Judge %s's design.", taskLabel(task.Seq)),
+		Role:        "design-judge",
 	}, nil
 }
 
@@ -466,5 +457,6 @@ func (r *Runner) orchestratorStart(
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),
 		Purpose:     fmt.Sprintf("Decide %s's request.", taskLabel(task.Seq)),
+		Role:        "orchestrator",
 	}, nil
 }

@@ -19,10 +19,12 @@ lint *pkgs:
 measure-restart-cost:
     env -u TMUX -u TMUX_PANE go test -count=1 -tags measure -run '^TestMeasureRestartCost$' -v ./internal/integration/
 
-# Run a test run's sandbox under this machine's own systemd-run, on demand and never in check: it needs the user's
-# systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags replaces.
+# Run a test run's sandbox, and a holder's scope, under this machine's own systemd-run, on demand and never in check: it
+# needs the user's systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags
+# replaces.
 sandbox-test:
     go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestTestRunSandboxHidesTheMachine$' -v ./internal/enginehost/
+    go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestScopeKeepsItsCommandLiteral$' -v ./internal/holder/
 
 # Replay the orrery alert rules against their promtool unit tests.
 alert-check:
@@ -265,7 +267,7 @@ magnum-fixtures:
 
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test lint-test box-cache-test test-deadline-test test-budget-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
@@ -312,6 +314,11 @@ remote-flake-check:
 # Test scripts/gate-remote.sh against a fake box: a directory and a fake ssh, no AWS and no network.
 gate-remote-test:
     scripts/gate-remote-test.sh
+
+# Test scripts/lint.sh: a cgo package linted from a second checkout that shares the build cache, after the first is
+# deleted, must not read the first checkout's files.
+lint-test:
+    scripts/lint-test.sh
 
 # Test scripts/box-cache.sh, the gate box's content-keyed caches, against a fixture checkout and stub tools.
 box-cache-test:

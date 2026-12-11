@@ -410,9 +410,10 @@ SELECT reason FROM engine_prompt_failed WHERE session_id = ? AND prompt_id = ?;
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, checkout_head, checkout_hash,
                    done_value, read_only, owned, unowned, gate, gate_name, gate_source, gate_needs, gate_limit,
                    model_limit, started, checks, result, status, end_value, reason, ended, doing, verdicts, epic, task,
-                   loop_stage, loop_stage_from, agents, caller, host, purpose, unjudged, triage_gate)
+                   loop_stage, loop_stage_from, agents, caller, host, purpose, unjudged, triage_gate, role,
+                   prompt_bytes, prompt_sections)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '', '', 0, '', '[]', ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?);
+        ?, ?, ?, ?, ?);
 
 -- name: GetStep :one
 SELECT * FROM steps WHERE id = ?;
@@ -527,7 +528,9 @@ UPDATE steps SET gate_grant = ?, gate_holder = ?, gate_round = ? WHERE id = ?;
 
 -- name: GetStepTurnEnd :one
 SELECT events.seq, CAST(json_extract(events.payload, '$.isError') AS INTEGER) AS is_error, sessions.turn_output,
-       sessions.awaited, steps.loop_seq
+       sessions.awaited, steps.loop_seq,
+       CAST(COALESCE(json_extract(events.payload, '$.terminalReason'), '') AS TEXT) AS terminal_reason,
+       CAST(COALESCE(json_extract(events.payload, '$.result'), '') AS TEXT) AS turn_result
 FROM events
 JOIN sessions ON sessions.id = events.session_id
 JOIN steps ON steps.id = events.session_id
@@ -558,8 +561,8 @@ UPDATE steps SET purpose = ? WHERE id = ? AND purpose = '';
 UPDATE steps SET lines_counted = ?, lines_files = ?, lines_added = ?, lines_removed = ? WHERE id = ?;
 
 -- name: InsertGrant :exec
-INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host, client_host)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertGrantMember :exec
 INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, ?, ?, ?, ?);
@@ -3191,11 +3194,12 @@ SELECT * FROM failure_items WHERE id = sqlc.arg(id);
 
 -- name: ListFailureItems :many
 SELECT * FROM failure_items
-WHERE CAST(sqlc.arg(repository) AS TEXT) = '' OR repository = CAST(sqlc.arg(repository) AS TEXT)
+WHERE (CAST(sqlc.arg(repository) AS TEXT) = '' OR repository = CAST(sqlc.arg(repository) AS TEXT))
+  AND (CAST(sqlc.arg(state) AS TEXT) = '' OR state = CAST(sqlc.arg(state) AS TEXT))
 ORDER BY changed DESC, id DESC;
 
--- name: ListOpenFailureItems :many
-SELECT * FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open' ORDER BY changed DESC, id DESC;
+-- name: CountOpenFailureItems :one
+SELECT COUNT(*) FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open';
 
 -- name: CountFailureOccurrences :one
 SELECT COUNT(*) FROM failure_occurrences WHERE item = sqlc.arg(item);
@@ -3237,15 +3241,6 @@ WHERE repository = sqlc.arg(repository) AND state = 'open'
   AND id IN (SELECT item FROM failure_occurrences WHERE epic = sqlc.arg(epic))
 ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
 
--- name: ListOpenFailureItemsInPackages :many
-SELECT * FROM failure_items
-WHERE repository = sqlc.arg(repository) AND state = 'open' AND package IN (sqlc.slice(packages))
-ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
-
--- name: ListOpenFailureItemsByOccurrences :many
-SELECT * FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open'
-ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
-
 -- name: RenameEpicHosts :execrows
 UPDATE epics SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
 
@@ -3263,6 +3258,9 @@ UPDATE epic_host_calls SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_h
 
 -- name: RenameGrantHosts :execrows
 UPDATE grants SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameGrantClientHosts :execrows
+UPDATE grants SET client_host = sqlc.arg(to_host) WHERE client_host = sqlc.arg(from_host);
 
 -- name: DeleteRenamedDuplicateHolds :exec
 DELETE FROM holds WHERE holds.host = sqlc.arg(from_host)
