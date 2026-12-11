@@ -469,9 +469,6 @@ WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = ?
   )
 ORDER BY steps.ended, steps.id;
 
--- name: ListRunningCallerSteps :many
-SELECT * FROM steps WHERE end_value = '' AND caller = ? ORDER BY started, id;
-
 -- name: InsertStepCallerWakeOnce :exec
 INSERT OR IGNORE INTO step_caller_wakes (step, wake_id, cause, created) VALUES (?, ?, ?, ?);
 
