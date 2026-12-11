@@ -142,6 +142,7 @@ func passCostOccurrences(t *testing.T, st *store.Store, epic string) []store.Fai
 // recorded from that check, and the pass makes no host call: the guard logs none, and the recorder sees none, ReadFile
 // included.
 func TestPassNoHostCallCostFailureModule(t *testing.T) {
+	t.Parallel()
 	rig := startPassCostRig(t)
 	awaitPassWiring(t, rig, "the cost run of "+passCostEpic+" to pass",
 		func() bool { return passedRun(rig.state(t, passCostEpic).runs, passCostPath) })

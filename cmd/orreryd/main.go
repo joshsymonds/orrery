@@ -35,6 +35,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/clientsend"
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/designnotice"
@@ -191,7 +192,7 @@ type options struct {
 	// and the function to call once the delay has passed, and returns the timer's stop. Production leaves it nil.
 	startStacksTimer func(delay time.Duration, fire func()) func() bool
 	// startAwait is a test seam: when set, the Keeper calls it with the host and the kind of each host work the start
-	// refuses to wait on (see newHostKeeper). Production leaves it nil.
+	// refuses to wait on (see newHostKeeperOn). Production leaves it nil.
 	startAwait func(host, kind string)
 	// grantAfter is a test seam: the timer the grants broker arms in place of time.AfterFunc, for its watches and its
 	// other delays (see grants.Config.AfterFunc). Production leaves it nil.
@@ -278,6 +279,12 @@ type options struct {
 	// relayWhoIs is a test seam: the WhoIs the relay of --relay-listen admits its connections by, in place of
 	// node.Tailnet(). Production leaves it nil.
 	relayWhoIs node.WhoIs
+	// intervals is the clock orreryd reads its intervals from, which run builds with clock.FromEnv: the wall clock unless
+	// ORRERY_CLOCK names a driven clock. startSessions hands it to the sessionHost, and the grants broker reads it there.
+	intervals clock.Clock
+	// environ is a test seam: the base environment the controller's children, its git and its agents start from, which
+	// baseEnviron resolves. Production leaves it nil, which is the process's own environment.
+	environ []string
 	// hostWrap is a test seam: it wraps each host that startSessions puts in its hostexec.Map, the controller's Local and
 	// each hosts.toml host's Exec, by the host's name, in place of the host itself (see wrapHost). Production leaves
 	// it nil.
@@ -356,6 +363,14 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	// The clock is the one value orreryd reads its intervals from: the wall clock, unless ORRERY_CLOCK names a driven
+	// clock. A clock that cannot be opened fails the start, and a driven clock is closed as run returns.
+	clk, err := clock.FromEnv(getenv)
+	if err != nil {
+		return report(stdout, stderr, fmt.Errorf("start clock: %w", err))
+	}
+	opts.intervals = clk
+	defer closeClock(clk, logger)
 	// The recorder starts whether or not --metrics-listen is set, and stops when run returns.
 	opts.flight = startFlight(ctx, getenv, flightThreshold, logger)
 	defer opts.flight.Stop()
@@ -365,6 +380,18 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return report(stdout, stderr, err)
 	}
 	return report(stdout, stderr, serve(ctx, opts, logger, getenv))
+}
+
+// closeClock closes clk when it is a driven clock, which holds a watch of its directory, and logs a close that fails. The
+// wall clock holds nothing and is left as it is.
+func closeClock(clk clock.Clock, logger *slog.Logger) {
+	closer, ok := clk.(io.Closer)
+	if !ok {
+		return
+	}
+	if err := closer.Close(); err != nil {
+		logger.Error("close driven clock", "error", err)
+	}
 }
 
 // inboxStoreReader returns a reader of the store that the host inbox gauge reads at each scrape. A store path that
@@ -1122,6 +1149,11 @@ func shutdownServe(
 // the store, the steps and the pools, and nil without a store. checks is the node checks runner over the store and the
 // pools, and nil without a store.
 type sessionHost struct {
+	// intervals is the clock the grants broker reads its intervals from (see startBroker), nil for the wall clock.
+	intervals clock.Clock
+	// environ is the base environment the grants broker's member commands start from (see startBroker), nil for the
+	// process's own (see baseEnviron).
+	environ []string
 	// grantAfter is the timer the grants broker arms, in place of time.AfterFunc when set (see options.grantAfter).
 	grantAfter func(d time.Duration, f func()) func() bool
 	manager    *enginehost.Manager
@@ -1266,12 +1298,13 @@ func stateDirOf(getenv func(string) string) (string, error) {
 	return stateDir, nil
 }
 
-// newSessionHostFor returns the session host that startSessions starts, with the epic write, drive listener and grant
-// settings of opts.
+// newSessionHostFor returns the session host that startSessions starts, with the epic write, drive listener, grant
+// settings and clock of opts.
 func newSessionHostFor(opts options, logger *slog.Logger) *sessionHost {
 	host := newSessionHost(logger)
 	host.epicWrites, host.driveListener = opts.epicWrites, opts.driveListener
 	host.grantAfter = opts.grantAfter
+	host.intervals, host.environ = opts.intervals, opts.environ
 	return host
 }
 
@@ -1355,7 +1388,7 @@ func startSessions(
 		return nil, err
 	}
 	if st != nil {
-		stateDir, childEnviron, err := adoptSessionState(ctx, st, hostName, getenv, logger)
+		stateDir, childEnviron, err := adoptSessionState(ctx, st, hostName, baseEnviron(opts.environ), getenv, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -1409,14 +1442,14 @@ func startSessions(
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
 		host.startEvidence(
-			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, remotes, logger,
+			ctx, st, stateDir, opts, childEnviron, host.passHosts, hostName, remotes, getenv, logger,
 		)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, hostName, stateDir, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
-			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts),
+			planner.NewResolver(baseEnviron(opts.environ), agents.ManagedDir, host.passHosts),
 			opts.plannerWrap, stateDir, host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
 		host.wakeOnTake(ctx, opts, st, host.steps, logger)
@@ -1611,10 +1644,11 @@ func adoptSessionState(
 	ctx context.Context,
 	st *store.Store,
 	hostName string,
+	base []string,
 	getenv func(string) string,
 	logger *slog.Logger,
 ) (string, []string, error) {
-	stateDir, childEnviron, err := sessionState(ctx, getenv, logger)
+	stateDir, childEnviron, err := sessionState(ctx, getenv, base, logger)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1797,8 +1831,9 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		AfterFunc: h.grantAfter,
 		Hosts:     h.grantHosts,
 		Store:     st,
-		Environ:   os.Environ(),
+		Environ:   baseEnviron(h.environ),
 		Logger:    logger,
+		Clock:     h.intervals,
 		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
 			remote, ok := h.fleetHosts[host]
 			if !ok {
@@ -1941,17 +1976,19 @@ func (d drainingSessions) WrapStreamingHandler(next connect.StreamingHandlerFunc
 	}
 }
 
-// sessionState returns the state directory getenv names and the environment of every child a holder runs: sessions,
-// steps and gates alike build with Gradle daemonless (enginehost.GradleEnviron), since a holder's scope is stopped when
-// the holder ends, which would end a daemon another step's build runs in, and with the machine's own Gradle settings
-// from the orrery config directory (enginehost.MachineGradleDir).
-func sessionState(ctx context.Context, getenv func(string) string, logger *slog.Logger) (string, []string, error) {
+// sessionState returns the state directory getenv names and the environment of every child a holder runs, built from
+// base: sessions, steps and gates alike build with Gradle daemonless (enginehost.GradleEnviron), since a holder's scope
+// is stopped when the holder ends, which would end a daemon another step's build runs in, and with the machine's own
+// Gradle settings from the orrery config directory (enginehost.MachineGradleDir).
+func sessionState(
+	ctx context.Context, getenv func(string) string, base []string, logger *slog.Logger,
+) (string, []string, error) {
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
 		return "", nil, fmt.Errorf("step worktrees: %w", err)
 	}
 	environ, err := enginehost.GradleEnviron(
-		ctx, hostexec.NewLocal(), os.Environ(), stateDir, enginehost.UserGradleHome(os.Getenv),
+		ctx, hostexec.NewLocal(), base, stateDir, enginehost.UserGradleHome(getenv),
 		enginehost.MachineGradleDir(getenv), logger)
 	if err != nil {
 		return "", nil, fmt.Errorf("session environment: %w", err)
@@ -1973,6 +2010,7 @@ func (h *sessionHost) startEvidence(
 	hosts hostexec.Hosts,
 	hostName string,
 	remotes map[string]*fleethost.Host,
+	getenv func(string) string,
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
@@ -1981,7 +2019,7 @@ func (h *sessionHost) startEvidence(
 		Deliver:    h.steps.DeliverChildEnd,
 		Hosts:      hosts,
 		Controller: hostName,
-		Getenv:     os.Getenv,
+		Getenv:     getenv,
 		Logger:     logger,
 		Worktree:   h.gathererWorktree,
 	})
@@ -2147,6 +2185,7 @@ func (h *sessionHost) newSteps(
 ) *enginehost.Steps {
 	// The triage starts its steps through the Steps, which is configured with it, so it is given them once they exist.
 	triage := interpret.NewStepGateTriage(st, hosts, getenv)
+	resolver := planner.NewResolver(baseEnviron(opts.environ), agents.ManagedDir, hosts)
 	steps := enginehost.NewSteps(enginehost.StepsConfig{
 		Sessions:     h.manager,
 		Store:        st,
@@ -2158,7 +2197,7 @@ func (h *sessionHost) newSteps(
 		Haiku:        haiku,
 		GateStateDir: filepath.Join(stateDir, "gates"),
 		GateScope:    opts.holderScope,
-		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts),
+		ReadoptCheck: readoptCheck(st, resolver, hosts),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
 		JudgeNotes:   enginehost.GathererJudgeNotes(st),
@@ -2688,6 +2727,15 @@ func guardPassHosts(ctx context.Context, logger *slog.Logger, hosts hostexec.Hos
 func (h *sessionHost) passHostsOf(ctx context.Context, logger *slog.Logger, hosts hostexec.Hosts) hostexec.Hosts {
 	h.passHosts = guardPassHosts(ctx, logger, hosts)
 	return h.passHosts
+}
+
+// baseEnviron returns environ, the base environment the controller's children, its git and its agents start from, or
+// the process's own environment when environ is nil (see options.environ).
+func baseEnviron(environ []string) []string {
+	if environ == nil {
+		return os.Environ()
+	}
+	return environ
 }
 
 // wrapHost returns host as the hostWrap seam wraps it under name, or host itself when no seam is set. startSessions
@@ -3399,7 +3447,7 @@ type paneText struct {
 // newSessionHaiku returns the Haiku caller a controller's sessions use, which observes its prompts on opts' metrics.
 func newSessionHaiku(opts options) *enginehost.Haiku {
 	return enginehost.NewHaiku(enginehost.HaikuConfig{
-		Claude: opts.claude, Environ: os.Environ(), Metrics: opts.metrics,
+		Claude: opts.claude, Environ: baseEnviron(opts.environ), Metrics: opts.metrics,
 	})
 }
 

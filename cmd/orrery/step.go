@@ -69,7 +69,7 @@ func runStep(
 	stdout, stderr io.Writer,
 	getenv func(string) string,
 ) error {
-	return runStepWith(ctx, rpcretry.SystemClock{}, opts, args, stdout, stderr, getenv)
+	return runStepWith(ctx, opts.clock, opts, args, stdout, stderr, getenv)
 }
 
 // runStepWith is runStep with the clock its retries wait on supplied.

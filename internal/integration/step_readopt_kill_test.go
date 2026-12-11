@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/exectest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -362,7 +364,9 @@ func TestStepReadoptSigkillDuringGateHoldsMemberOnce(t *testing.T) {
 	}
 
 	killOrreryd(t, daemon)
-	restarted := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	// The restart runs on the test's clock, so the waits its grants arm end when the test advances that clock.
+	driver := newClockDriver(t)
+	restarted := restartOrrerydOnClock(t, r.f, driver, "--holder-scope", r.scope)
 	if end := r.step(t, id).GetEnd(); end != "" {
 		t.Fatalf("step %s ended %q after the restart, want it still running its gate", id, end)
 	}
@@ -382,4 +386,40 @@ func TestStepReadoptSigkillDuringGateHoldsMemberOnce(t *testing.T) {
 		t.Fatalf("member still held by grant %q after the gate exited, want it free", held)
 	}
 	wantExit(t, restarted.stop(t), 0)
+}
+
+// restartOrrerydOnClock starts orreryd on the fixture's sessions as f.startOrreryd does, with the driven clock of driver
+// in its environment. The start waits for its sockets, which listen without the test advancing the clock, and then the
+// clock follows the wall clock, so the waits its grants and broker arm after the start end as their wall time passes.
+func restartOrrerydOnClock(t *testing.T, f *engineFixture, driver *clock.Driver, extra ...string) *orreryProcess {
+	t.Helper()
+	args := make([]string, 0, 9+len(extra))
+	args = append(args,
+		"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude, "--sessions", "--session-shell", f.shell)
+	args = append(args, extra...)
+	daemon := startBinary(t, "orreryd", clockEnv(f.env, driver), args...)
+	daemon.waitForListener(t, f.socket)
+	daemon.waitForStoreOpen(t)
+	daemon.waitForListener(t, f.sessions)
+	followWallClock(t, driver, daemon)
+	return daemon
+}
+
+// followWallClock makes driver's clock follow the wall clock until daemon exits or the test ends, so the waits daemon
+// arms after the ask end as their wall time passes. A Follow error fails the test when the test ends.
+func followWallClock(t *testing.T, driver *clock.Driver, daemon *orreryProcess) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	followed := make(chan error, 1)
+	go func() { followed <- driver.Follow(ctx) }()
+	go func() {
+		<-daemon.done
+		cancel()
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-followed; err != nil {
+			t.Errorf("follow the test clock with the wall clock: %v", err)
+		}
+	})
 }

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/pools"
 	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -70,7 +71,9 @@ type HostProcesses interface {
 // start: exited closes once that process is gone, and stop ends the watch. WatchHolder watches the holder directory dir
 // the same way. A nil WatchClient or WatchHolder means the process or holder is watched through the OS. AfterFunc arms
 // the retry of store writes the store refused and the status deadline of each member a request waits on, to run its
-// function after the given delay, and nil means time.AfterFunc. Its stop ends an armed timer, as time.Timer.Stop does.
+// function after the given delay, and nil means Clock's AfterFunc. Its stop ends an armed timer, as time.Timer.Stop does.
+// Clock is the clock the broker reads its intervals from: the retry of each default exit watch, and the timers the
+// broker arms through AfterFunc when AfterFunc is nil. nil means clock.System{}.
 // Expect reports what the command argv of a request of kind from project, for task of epic, is expected to cost and
 // the machine it is judged on, and nil means the broker asks for no expectation. The broker reads it as a request
 // queues, again for each waiting request of a command when a run of that command is recorded (see CommandRecorded), and
@@ -94,6 +97,7 @@ type Config struct {
 	WatchClient func(pid int, start int64) (exited <-chan struct{}, stop func())
 	WatchHolder func(dir string) (exited <-chan struct{}, stop func())
 	AfterFunc   func(d time.Duration, f func()) (stop func() bool)
+	Clock       clock.Clock
 	Expect      func(ctx context.Context, project, epic, task string, kind Kind, argv []string) (Expectation, error)
 	Sample      func(ctx context.Context, host string) (HostState, error)
 	Wake        func(WardenWake)
@@ -191,6 +195,8 @@ type Broker struct {
 	watchHolder func(dir string) (exited <-chan struct{}, stop func())
 	// afterFunc arms the retry of refused store writes and the status deadlines, and is never nil.
 	afterFunc func(d time.Duration, f func()) (stop func() bool)
+	// clock is the clock the broker reads its intervals from, and is never nil (see Config.Clock).
+	clock clock.Clock
 	// expect reads the expectation of a request, and nil means no request has one (see expectLocked).
 	expect func(ctx context.Context, project, epic, task string, kind Kind, argv []string) (Expectation, error)
 	// sampleHost reads the state of a host, and nil means the broker reads no host state (see admitKind).
@@ -414,6 +420,7 @@ func NewBroker(cfg Config) *Broker {
 		host: cfg.Host, store: cfg.Store, environ: cfg.Environ, now: cfg.Now, logger: cfg.Logger, alive: cfg.Alive,
 		holderAlive: cfg.HolderAlive, watchClient: cfg.WatchClient, watchHolder: cfg.WatchHolder,
 		afterFunc:  cfg.AfterFunc,
+		clock:      cfg.Clock,
 		expect:     cfg.Expect,
 		normal:     cfg.Normal,
 		sampleHost: cfg.Sample,
@@ -444,18 +451,19 @@ func NewBroker(cfg Config) *Broker {
 	}
 	if broker.watchClient == nil {
 		broker.watchClient = func(pid int, start int64) (<-chan struct{}, func()) {
-			return clientExitWatch(broker.logger, pid, start)
+			return clientExitWatchOn(broker.clock, broker.logger, pid, start)
 		}
 	}
 	if broker.watchHolder == nil {
 		broker.watchHolder = func(dir string) (<-chan struct{}, func()) {
-			return holderExitWatch(broker.logger, dir)
+			return holderExitWatch(broker.clock, broker.logger, dir)
 		}
 	}
+	if broker.clock == nil {
+		broker.clock = clock.System{}
+	}
 	if broker.afterFunc == nil {
-		broker.afterFunc = func(d time.Duration, f func()) func() bool {
-			return time.AfterFunc(d, f).Stop
-		}
+		broker.afterFunc = broker.clock.AfterFunc
 	}
 	return broker
 }
