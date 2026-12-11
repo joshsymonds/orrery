@@ -39,10 +39,18 @@ type fleetFacts struct {
 	lines   []string
 }
 
-// admissionRefusals are the reasons a request with routes waits for when no candidate fits it: a candidate lacks the
-// room, is settling, or has a host whose state cannot be read. A request that waits for pool members or a pool's cap
-// has no candidate judged yet, so it is not among them.
-var admissionRefusals = []WaitReason{WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread}
+// isAdmissionRefusal reports whether reason is one a request with routes waits for when no candidate fits it: a
+// candidate lacks the room, is settling, or has a host whose state cannot be read. A request that waits for pool members
+// or a pool's cap has no candidate judged yet, so its reason is not one.
+func isAdmissionRefusal(reason WaitReason) bool {
+	switch reason {
+	case WaitMemory, WaitCores, WaitGPU, WaitVRAM, WaitSettling, WaitHostUnread:
+		return true
+	case WaitCap, WaitMembers, WaitListing, "":
+		return false
+	}
+	return false
+}
 
 // newFleetWakeState returns a fleet wake state with nothing fired, lost or ended.
 func newFleetWakeState() fleetWakeState {
@@ -106,7 +114,8 @@ func (b *Broker) MachineLost(machine string, runs []string) {
 			continue
 		}
 		b.fleetWake.lost[id] = machine
-		facts.add(FleetWakeLost, fmt.Sprintf("machine %s was lost with grant %s, %s", machine, id, describeRequest(run)))
+		facts.add(FleetWakeLost,
+			fmt.Sprintf("machine %s was lost with grant %s, %s", machine, id, describeRequest(run)))
 		if run.afterLoss != nil {
 			facts.add(FleetWakeRequeuedStuck, fmt.Sprintf(
 				"grant %s, requeued after a loss, is lost again on machine %s, %s", id, machine, describeRequest(run)))
@@ -156,7 +165,7 @@ func (b *Broker) noRoomLocked(facts *fleetFacts) {
 // must reach the request's requesting host, since only such a class has a candidate for it. Live and launching
 // machines both count toward most.
 func (b *Broker) noRoomWhyLocked(entry *waiter) (string, bool) {
-	if len(entry.req.Routes) == 0 || !slices.Contains(admissionRefusals, entry.reason) {
+	if len(entry.req.Routes) == 0 || !isAdmissionRefusal(entry.reason) {
 		return "", false
 	}
 	requesting := b.hostOr(entry.req.Host)

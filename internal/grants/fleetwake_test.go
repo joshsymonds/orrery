@@ -52,7 +52,7 @@ func wantFleetWakes(t *testing.T, got []FleetWake, want ...[]FleetWakeReason) {
 	}
 }
 
-// grantUnder runs req on b under ctx and returns its grant and its call once the request is granted. Cancelling ctx ends
+// grantUnder runs req on b under ctx and returns its grant and its call once the request is granted. Canceling ctx ends
 // the grant; the call is then read by finish.
 func grantUnder(ctx context.Context, t *testing.T, b *Broker, req Request) (*Grant, *call) {
 	t.Helper()
@@ -75,7 +75,7 @@ func liveRun(def pools.Pool, host, name, command string, routes ...Route) Reques
 	return req
 }
 
-// endGrant ends the grant of the call c by cancelling its context, and fails the test unless c returns the cancellation.
+// endGrant ends the grant of the call c by canceling its context, and fails the test unless c returns the cancellation.
 func endGrant(t *testing.T, cancel context.CancelFunc, c *call) {
 	t.Helper()
 	cancel()
