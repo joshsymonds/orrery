@@ -103,13 +103,22 @@ func start(ctx context.Context, b *Broker, req Request) *call {
 	return c
 }
 
-// next returns the call's next event, failing the test if the call returns first. It has no deadline of its own.
+// next returns the call's next event, failing the test if the call returns with no event left to read. It has no
+// deadline of its own. A call that sent an event and then returned has both ready, and a select between them picks
+// either. The call sends every event before it returns, so once its result is read each event it sent is in events:
+// next then reads the event, and puts the result back for finish.
 func (c *call) next(t *testing.T) Event {
 	t.Helper()
 	select {
 	case e := <-c.events:
 		return e
 	case err := <-c.result:
+		select {
+		case e := <-c.events:
+			c.result <- err
+			return e
+		default:
+		}
 		t.Fatalf("Acquire returned %v before its next event", err)
 	}
 	return Event{}
@@ -119,6 +128,24 @@ func (c *call) next(t *testing.T) Event {
 func (c *call) finish(t *testing.T) error {
 	t.Helper()
 	return <-c.result
+}
+
+// TestCallNextReadsAnEventSentBeforeTheReturn checks the harness: a call that sent an event and returned before the test
+// read either gives next its event and finish its result, whichever of the two the read meets first. A request refused
+// as it queues ends so, with its position sent and its refusal returned at once. Each of 64 such calls must read in that
+// order, since a read that took either at random would get one wrong.
+func TestCallNextReadsAnEventSentBeforeTheReturn(t *testing.T) {
+	for range 64 {
+		c := &call{events: make(chan Event, 8), result: make(chan error, 1)}
+		c.events <- Event{Position: 3}
+		c.result <- ErrNoGrant
+		if e := c.next(t); e.Position != 3 {
+			t.Fatalf("next = %+v, want the event sent before the call returned", e)
+		}
+		if err := c.finish(t); !errors.Is(err, ErrNoGrant) {
+			t.Fatalf("finish = %v, want the call's result %v", err, ErrNoGrant)
+		}
+	}
 }
 
 // startTimeOf returns the start time /proc records for the process with pid, read by the test itself: field 22 of its
