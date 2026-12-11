@@ -7,13 +7,14 @@ import (
 )
 
 // Class is one class of machines that orreryd places checks on: the machines named in the class's Hosts, and the
-// machines its Launcher launches and retires. Name is the class's name, unique among the classes. Address is the
-// address the class's machines are reached at, empty when the class names none. Reach lists the hosts that reach the
-// class's machines, by the names the hosts file gives them. Hosts lists the machines the file names as members of the
-// class, in file order. Launcher is the host that launches and retires the class's machines, and empty when the class
-// launches none, which is what Launched reports. Launch and Retire are the argv that launches and retires one machine
-// of the class, and List is the argv that lists the class's machines. Limit is the time limit a run on the class's
-// machines is given, zero for none. Most is the most machines of the class that may be up at once.
+// machines its Launcher launches and retires. Name is the class's name, unique among the classes. Address is what a
+// runner is given to reach a machine of the class, with {name} replaced by the machine's name; every class has one.
+// Reach lists the hosts that reach the class's machines, by the names the hosts file gives them. Hosts lists the
+// machines the file names as members of the class, in file order. Launcher is the host that launches and retires the
+// class's machines, and empty when the class launches none, which is what Launched reports. Launch and Retire are the
+// argv that launches and retires one machine of the class, and List is the argv that lists the class's machines.
+// Limit is how long the class's launch argv may run, the file's limit in seconds; it bounds a launch only, and no run
+// placed on the class's machines is limited by it. Most is how many instances of a launched class may be live at once.
 type Class struct {
 	Name     string        `toml:"name"`
 	Address  string        `toml:"address"`
