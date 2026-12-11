@@ -2,10 +2,10 @@ package store
 
 import "testing"
 
-// resourceRun returns uncrowdedCaptureRun of argv with its GPUs kept busy and peak video memory set to gpus and vram,
-// and with instance as the machine instance it ran on.
-func resourceRun(argv []string, offset, cpu, peak, run int64, gpus float64, vram int64, instance string) ProcessRun {
-	r := uncrowdedCaptureRun(argv, offset, cpu, peak, run)
+// resourceRun returns uncrowdedCaptureRun of argv that ran for 4 seconds, with its GPUs kept busy and peak video memory
+// set to gpus and vram, and with instance as the machine instance it ran on.
+func resourceRun(argv []string, offset, cpu, peak int64, gpus float64, vram int64, instance string) ProcessRun {
+	r := uncrowdedCaptureRun(argv, offset, cpu, peak, 4_000_000)
 	r.GPU, r.PeakVRAMBytes, r.MachineInstance = ptrTo(gpus), ptrTo(vram), instance
 	return r
 }
@@ -17,15 +17,14 @@ func TestResourceCommandSizeFourResourcesFromUncrowdedRuns(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	argv := []string{"go", "test", "./..."}
-	const run = 4_000_000
-	recordSizedRun(t, s, resourceRun(argv, 1, 8_000_000, 10, run, 1, 300, "i-a"))
-	recordSizedRun(t, s, resourceRun(argv, 2, 12_000_000, 40, run, 2, 100, "i-b"))
-	recordSizedRun(t, s, resourceRun(argv, 3, 4_000_000, 50, run, 4, 200, "i-c"))
-	crowded := resourceRun(argv, 0, 90_000_000, 9_000, run, 8, 9_000, "i-x")
+	recordSizedRun(t, s, resourceRun(argv, 1, 8_000_000, 10, 1, 300, "i-a"))
+	recordSizedRun(t, s, resourceRun(argv, 2, 12_000_000, 40, 2, 100, "i-b"))
+	recordSizedRun(t, s, resourceRun(argv, 3, 4_000_000, 50, 4, 200, "i-c"))
+	crowded := resourceRun(argv, 0, 90_000_000, 9_000, 8, 9_000, "i-x")
 	crowded.HostLoadStart = ptrTo(120.0)
 	recordSizedRun(t, s, crowded)
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
-		CPUUsec: 12_000_000, PeakBytes: 50, RunUsec: run, GPU: 2, VRAMBytes: 300, Measured: true,
+		CPUUsec: 12_000_000, PeakBytes: 50, RunUsec: 4_000_000, GPU: 2, VRAMBytes: 300, Measured: true,
 		Machine: "vermissian", Instance: "i-c",
 	})
 }
@@ -39,8 +38,8 @@ func TestResourceCommandSizeInstanceOfNewestRunOfAnyOutcome(t *testing.T) {
 		t.Parallel()
 		s := openSyncStore(t)
 		argv := []string{"make", "check"}
-		recordSizedRun(t, s, resourceRun(argv, 1, 8_000_000, 10, 4_000_000, 1, 300, "i-a"))
-		killed := resourceRun(argv, 2, 90_000_000, 900, 4_000_000, 8, 9_000, "i-b")
+		recordSizedRun(t, s, resourceRun(argv, 1, 8_000_000, 10, 1, 300, "i-a"))
+		killed := resourceRun(argv, 2, 90_000_000, 900, 8, 9_000, "i-b")
 		killed.Killed = ptrTo(true)
 		recordSizedRun(t, s, killed)
 		requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
@@ -52,7 +51,7 @@ func TestResourceCommandSizeInstanceOfNewestRunOfAnyOutcome(t *testing.T) {
 		t.Parallel()
 		s := openSyncStore(t)
 		argv := []string{"make", "vet"}
-		killed := resourceRun(argv, 1, 90_000_000, 900, 4_000_000, 8, 9_000, "i-c")
+		killed := resourceRun(argv, 1, 90_000_000, 900, 8, 9_000, "i-c")
 		killed.Killed = ptrTo(true)
 		recordSizedRun(t, s, killed)
 		requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{Instance: "i-c"})
@@ -66,7 +65,7 @@ func TestResourceCommandSizeUnrecordedGPUReadsZero(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	argv := []string{"make", "lint"}
-	recordSizedRun(t, s, resourceRun(argv, 1, 4_000_000, 10, 4_000_000, 2, 800, "i-a"))
+	recordSizedRun(t, s, resourceRun(argv, 1, 4_000_000, 10, 2, 800, "i-a"))
 	recordSizedRun(t, s, uncrowdedCaptureRun(argv, 2, 9_000_000, 90, 4_000_000))
 	requireCommandSize(t, s, "orrery", "", "", argv, CommandSize{
 		CPUUsec: 9_000_000, PeakBytes: 90, RunUsec: 4_000_000, VRAMBytes: 800, Measured: true, Machine: "vermissian",
