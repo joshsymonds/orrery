@@ -221,6 +221,7 @@ func (b *Broker) FleetBoard() FleetBoard {
 		if len(board.First) < fleetFirstWaits {
 			board.First = append(board.First, BoardWait{
 				Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
+				Repository: entry.req.Repository, RepositoryHost: b.hostOr(entry.req.Host),
 				Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
 				Reason: entry.reason, Admit: entry.unreadAdmit,
 			})

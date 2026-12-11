@@ -123,6 +123,10 @@ const stepDefaultModelLimit = 60 * time.Minute
 // another host has each copied to the same path there before its session starts, so it reads what the prompt names; a
 // file that cannot be copied refuses the start, and nothing is stored. A step on the controller reads them in place.
 //
+// Guidance is the owner's guidance a judging step's prompt carries (see withGuidance). Nil reads the guidance of the
+// step's own workspace repository; non-nil reads only the repositories it lists, each under a line naming it, and none
+// when it lists none.
+//
 // Role is the stable name of the builder that wrote Prompt, stored with the step; a step started from a session has
 // none, so its Role is "". The row also stores the prompt's bytes and its largest sections (see Steps.Start).
 type StepStart struct {
@@ -154,6 +158,7 @@ type StepStart struct {
 	Unjudged    bool
 	TriageGate  bool
 	Carry       []string
+	Guidance    *GuidanceSources
 }
 
 // StepGateTriage rules on a failed gate of a writing step's done return before the round is sent back. TriageStepGate
@@ -290,6 +295,10 @@ type StepsConfig struct {
 	Checks       *NodeChecks
 	Upkeep       UpkeepRecorder
 	GateTriage   StepGateTriage
+	// GuidanceChanged is called with the host name and the common git directory of a repository whose owner guidance file
+	// changed, so the warden of each host with a request waiting for that repository can judge it. A nil GuidanceChanged
+	// wakes no one.
+	GuidanceChanged func(ctx context.Context, host, repository string)
 	// Metrics is the telemetry Daemon the Steps counts a refused prompt in, as the manager's Metrics is. A nil Metrics
 	// counts none.
 	Metrics *telemetry.Daemon
@@ -357,6 +366,7 @@ type Steps struct {
 	live         *LiveRuns
 	lost         *MachineLoss
 	roots        map[string]hostrepo.RootLister
+	guidanceWake func(ctx context.Context, host, repository string)
 
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
@@ -423,6 +433,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		live:         cfg.Live,
 		lost:         cfg.Lost,
 		roots:        cfg.Roots,
+		guidanceWake: cfg.GuidanceChanged,
 		loops:        map[string]context.CancelFunc{},
 		causes:       map[string]context.CancelCauseFunc{},
 		runs:         map[string]*stepRun{},
@@ -523,6 +534,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	start = s.withGuidance(ctx, hostName, host, start)
 
 	doneValue := start.DoneValue
 	if doneValue == "" {
