@@ -289,7 +289,7 @@ orrery [-L NAME | -S PATH] [--socket PATH] SUBCOMMAND
 
 - `-L NAME` and `-S PATH` select the tmux server, as section 6 defines.
 - `--socket PATH` sets the daemon socket, as section 5 defines.
-- A help flag, `-h`, `-help` or `--help`, prints the usage text on stdout and exits 0 before any work. It is read before the subcommand, as a subcommand's first argument, as the first argument after the verb of `epic`, `contract`, `session`, `routes`, `evidence` or `debug`, and among a command's own flags (`cmd/orrery.asksHelp`, `cmd/orrery.takesVerb`, `cmd/orrery.report`). Anywhere else it is the command's own argument, such as the TEXT of `session say` or an ARGV after `--`. `hook` reads none, and the removed forms `cron` and `failures` exit 2 with any argument, a help flag included (`cmd/orrery.removedFormUsage`).
+- A help flag, `-h`, `-help` or `--help`, prints the usage text on stdout and exits 0 before any work. It is read before the subcommand, as a subcommand's first argument, as the first argument after the verb of `epic`, `contract`, `session`, `routes`, `runs`, `debug` or `blueprint`, and among a command's own flags (`cmd/orrery.asksHelp`, `cmd/orrery.takesVerb`, `cmd/orrery.report`). Anywhere else it is the command's own argument, such as the TEXT of `session say` or an ARGV after `--`. `hook` reads none, and the removed forms `step`, `evidence`, `cron` and `failures` exit 2 with any argument, a help flag included (`cmd/orrery.removedFormUsage`, `cmd/orrery.runOwnerAction`, `cmd/orrery.evidenceGone`).
 
 Subcommands:
 
