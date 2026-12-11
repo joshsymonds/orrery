@@ -221,7 +221,15 @@ func promptSizeFullRender(t *testing.T, epic store.EpicRow) string {
 		t.Fatalf("tasks of the fixture: %v", err)
 	}
 	lines := append([]string{strings.TrimRight(role, "\n")}, contract...)
-	lines = append(lines, DecisionLines(epic, promptSizeTurn)...)
+	lines = append(lines, DecisionLines(epic)...)
+	for _, earlier := range epic.Turns {
+		if earlier.Seq >= promptSizeTurn {
+			continue
+		}
+		for _, text := range earlier.Decisions {
+			lines = append(lines, fmt.Sprintf("- turn %d: %s", earlier.Seq, text))
+		}
+	}
 	lines = append(lines, tasks...)
 	return strings.Join(lines, "\n")
 }

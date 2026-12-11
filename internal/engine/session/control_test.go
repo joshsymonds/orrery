@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // callResult is the outcome of a control call that ran on its own goroutine.
@@ -29,14 +30,22 @@ func startCall[T any](call func() (T, error)) <-chan callResult[T] {
 }
 
 // awaitStdinLine returns the n-th line the session wrote to its process's stdin, the initialize request being the
-// first. It waits for that write, a state, and has no deadline of its own.
-func awaitStdinLine(process *fakeProcess, n int) string {
-	for {
-		if lines := stdinLines(process); len(lines) >= n {
-			return lines[n-1]
+// first. It waits on each write to that stdin, and fails t at the guard, naming the lines written so far, if the
+// n-th line never comes.
+func awaitStdinLine(t *testing.T, process *fakeProcess, n int) string {
+	t.Helper()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	lines := stdinLines(process)
+	for len(lines) < n {
+		select {
+		case <-process.stdinWritten:
+		case <-guard:
+			t.Fatalf("stdin line %d never written: lines written so far %q", n, stdinLines(process))
 		}
-		runtime.Gosched()
+		lines = stdinLines(process)
 	}
+	return lines[n-1]
 }
 
 // controlRequestEnvelope is the part of a control request the tests read.
@@ -89,7 +98,7 @@ func TestControlReplyCancelQueuedReturnsReplyCancelled(t *testing.T) {
 		call := startCall(func() (bool, error) {
 			return session.CancelQueued(context.Background(), "write-1")
 		})
-		request := requireControlRequest(t, awaitStdinLine(process, i+2))
+		request := requireControlRequest(t, awaitStdinLine(t, process, i+2))
 		if request.Request.Subtype != "cancel_async_message" || request.Request.MessageUUID != "write-1" {
 			t.Fatalf("request = %#v, want cancel_async_message for write-1", request)
 		}
@@ -106,7 +115,7 @@ func TestControlReplyInterruptCancelQueuedReturnsUUIDsInReplyOrder(t *testing.T)
 	call := startCall(func() ([]string, error) {
 		return session.InterruptCancelQueued(context.Background())
 	})
-	request := requireControlRequest(t, awaitStdinLine(process, 2))
+	request := requireControlRequest(t, awaitStdinLine(t, process, 2))
 	if request.Request.Subtype != "interrupt" || !request.Request.CancelQueued {
 		t.Fatalf("request = %#v, want an interrupt with cancel_queued", request)
 	}
@@ -125,7 +134,7 @@ func TestControlReplyOtherRequestIDWakesNoWaiter(t *testing.T) {
 	call := startCall(func() (bool, error) {
 		return session.CancelQueued(context.Background(), "write-1")
 	})
-	request := requireControlRequest(t, awaitStdinLine(process, 2))
+	request := requireControlRequest(t, awaitStdinLine(t, process, 2))
 	answer(t, session, process, successReply("orrery-other", `{"cancelled":false}`))
 	answer(t, session, process, successReply(request.RequestID, `{"cancelled":true}`))
 	if got := <-call; got.err != nil || !got.value {
@@ -139,7 +148,7 @@ func TestControlReplyErrorReplyReturnsError(t *testing.T) {
 	call := startCall(func() (bool, error) {
 		return session.CancelQueued(context.Background(), "write-1")
 	})
-	request := requireControlRequest(t, awaitStdinLine(process, 2))
+	request := requireControlRequest(t, awaitStdinLine(t, process, 2))
 	answer(t, session, process, errorReply(request.RequestID, "no such queued message"))
 	if got := <-call; got.err == nil || !strings.Contains(got.err.Error(), "no such queued message") {
 		t.Fatalf("CancelQueued = %v, %v; want an error carrying the reply's text", got.value, got.err)
@@ -152,7 +161,7 @@ func TestControlReplySessionExitEndsWaitingCall(t *testing.T) {
 	call := startCall(func() (bool, error) {
 		return session.CancelQueued(context.Background(), "write-1")
 	})
-	awaitStdinLine(process, 2)
+	awaitStdinLine(t, process, 2)
 	process.exit(nil, "")
 	if got := <-call; !errors.Is(got.err, errSessionEnded) {
 		t.Fatalf("CancelQueued after the session exited = %v, %v; want errSessionEnded", got.value, got.err)

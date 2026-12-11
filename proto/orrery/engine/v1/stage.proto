@@ -609,7 +609,9 @@ message ResearchRequest {
   // The absolute path of the git repository the scout reads.
   string repository = 2;
 
-  // The committed revision the scout reads at.
+  // The committed revision the scout reads at, used as given. Empty reads the commit checked out in the checkout the
+  // design's working conversation works in, when that is a checkout of repository, and otherwise HEAD of repository's
+  // checkout on the design's host. The step's revision names the commit read.
   string revision = 3;
 
   // The question the scout answers.

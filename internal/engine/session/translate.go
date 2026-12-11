@@ -91,9 +91,12 @@ func (t *translator) variantEvents(variant wire.SDKMessageVariant, line []byte) 
 	case wire.SDKResultSuccess:
 		ended := turnEnded(message.SDKResultMessage, message.Result)
 		ended.StructuredOutput = structuredOutput(message.StructuredOutput)
+		ended.Error = turnError(message.IsError, message.Result)
 		return []Event{ended}, nil
 	case wire.SDKResultError:
-		return []Event{turnEnded(message.SDKResultMessage, "")}, nil
+		ended := turnEnded(message.SDKResultMessage, "")
+		ended.Error = turnError(message.IsError, strings.Join(message.Errors, "; "))
+		return []Event{ended}, nil
 	case wire.UnknownMessage:
 		return undeclaredEvents(message.Raw)
 	default:
@@ -222,13 +225,16 @@ func undeclaredEvents(raw json.RawMessage) ([]Event, error) {
 }
 
 // undeclaredResultEvents returns the one TurnEnded of a result line whose subtype the wire package does
-// not declare. It keeps the subtype, the error flag and the terminal reason the line gives.
+// not declare. It keeps the subtype, the error flag, the terminal reason and the error text the line gives:
+// the errors it lists joined with "; " when it lists any, as an error result does, else its result text.
 func undeclaredResultEvents(raw json.RawMessage) ([]Event, error) {
 	var result struct {
 		Subtype          string   `json:"subtype"`
 		IsError          bool     `json:"isError"        wire:"is_error"`
 		TerminalReason   *string  `json:"terminalReason" wire:"terminal_reason"`
 		UserMessageUUIDs []string `json:"userMessageUuids,omitempty" wire:"user_message_uuids"`
+		Result           string   `json:"result"`
+		Errors           []string `json:"errors"`
 	}
 	if err := wire.UnmarshalControlJSON(raw, &result); err != nil {
 		return nil, fmt.Errorf("decode undeclared result: %w", err)
@@ -237,7 +243,20 @@ func undeclaredResultEvents(raw json.RawMessage) ([]Event, error) {
 	if result.TerminalReason != nil {
 		ended.TerminalReason = *result.TerminalReason
 	}
+	text := result.Result
+	if len(result.Errors) > 0 {
+		text = strings.Join(result.Errors, "; ")
+	}
+	ended.Error = turnError(result.IsError, text)
 	return []Event{ended}, nil
+}
+
+// turnError returns text as the error text of a turn that ended in error, and empty for a turn that did not.
+func turnError(isError bool, text string) string {
+	if !isError {
+		return ""
+	}
+	return text
 }
 
 // controlRequestEvents returns the Request a control_request envelope makes of its host. A request
@@ -331,12 +350,16 @@ func structuredOutput(raw json.RawMessage) json.RawMessage {
 }
 
 // assistantEvents returns the AssistantError of a message that carries an API error, ahead of its block
-// events. A message without an error yields its block events alone.
+// events. Every block of such a message carries that error as its APIError. A message without an error yields
+// its block events alone, with no APIError.
 func assistantEvents(message wire.SDKAssistantMessage) ([]Event, error) {
 	base := Block{
 		Role:            roleAssistant,
 		MessageID:       message.Message.ID,
 		ParentToolUseID: derefString(message.ParentToolUseID),
+	}
+	if message.Error != nil {
+		base.APIError = *message.Error
 	}
 	blocks, err := blockEvents(message.Message.Content, base, assistantBlock)
 	if err != nil {

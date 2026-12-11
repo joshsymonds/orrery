@@ -473,8 +473,9 @@ func TestOrphanStopOrphanFailsOnceItsContextIsDone(t *testing.T) {
 }
 
 // awaitLockHolderRun runs awaitLockHolder on a session lock the test holds, with find naming no holder on its first read
-// and then naming next on every read after it, under a fake clock. It returns the clock, the channel the result arrives
-// on, a channel that closes once awaitLockHolder has returned, and the held lock. The first read names no holder, so
+// and next on every read after it, under a fake clock. A read after the second fails when next names a holder, since
+// awaitLockHolder returns the holder the second read gives. It returns the clock, the channel the result arrives on, a
+// channel that closes once awaitLockHolder has returned, and the held lock. The first read names no holder, so
 // awaitLockHolder must arm its retry before it can return.
 func awaitLockHolderRun(t *testing.T, next int) (*fakeClock, <-chan lockHolderResult, <-chan struct{}, *os.File) {
 	t.Helper()
@@ -490,8 +491,11 @@ func awaitLockHolderRun(t *testing.T, next int) (*fakeClock, <-chan lockHolderRe
 			return 0, fmt.Errorf("read the holder of %s, want the test's lock %s", got, path)
 		}
 		reads++
-		if reads == 1 {
+		switch {
+		case reads == 1:
 			return 0, nil
+		case reads > 2 && next != 0:
+			return 0, fmt.Errorf("read %d of the lock's holder after read 2 named %d, want none", reads, next)
 		}
 		return next, nil
 	}
@@ -541,8 +545,9 @@ func TestAwaitLockHolderReturnsNoHolderOnceTheLockIsFree(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatalf("free the lock: %v", err)
 	}
-	// Advance past each retry awaitLockHolder arms until it returns. A read that still sees the lock held arms another
-	// retry, so one advance is not always enough.
+	// The freed lock can still read as held for a moment: a process another parallel test forks carries the lock's file
+	// description until its exec closes it. awaitLockHolder then reads again after clearLockRetry, so the clock is
+	// advanced each time it waits, until it returns.
 	for clock.waitArmedOr(1, returned) {
 		clock.Advance(clearLockRetry)
 	}

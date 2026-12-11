@@ -62,16 +62,16 @@ internal fun runningRecordsOf(subject: SheetSubject.Running?, record: SheetRecor
 
 /**
  * The activity lines of a conversation whose phone sheet is open on [sheet]: one for each thing [record]'s background
- * tasks say runs, as [activityOf] gives them. The designs of its running steps, and of a running step the sheet is open
- * on, are read into [record]'s stages, so the lines and the sheet name each step by its record. A headless session and a
- * pane both read theirs this way.
+ * tasks say runs, as [activityOf] gives them, and the line of [record]'s blocking call while one is open. The designs of
+ * its running steps, and of a running step the sheet is open on, are read into [record]'s stages, so the lines and the
+ * sheet name each step by its record. A headless session and a pane both read theirs this way.
  */
 @Composable
 internal fun conversationActivity(sheet: SheetSubject?, record: SheetRecord): List<ActivityLine> {
     val running = sheet as? SheetSubject.Running
     val stepDesigns = (record.background.map { it.design } + listOfNotNull(running?.design)).filter { it.isNotEmpty() }.toSet()
     LaunchedEffect(stepDesigns) { stepDesigns.forEach(record.stages::start) }
-    return activityOf(record.background, runningRecordsOf(running, record))
+    return activityOf(record.background, runningRecordsOf(running, record), record.blocking)
 }
 
 /**
@@ -88,7 +88,7 @@ internal fun runningSheetAfter(sheet: SheetSubject?, key: String, lines: List<Ac
 /** The running thing [subject] names in [record], or null when nothing of its id runs any more. */
 internal fun runningThingIn(subject: SheetSubject.Running, record: SheetRecord): RunningThing? {
     val records = runningRecordsOf(subject, record)
-    val line = activityOf(record.background, records).firstOrNull { it.key == subject.id }
+    val line = activityOf(record.background, records, record.blocking).firstOrNull { it.key == subject.id }
     return runningThingOf(line, stepOfRecords(records, subject.id), record.items)
 }
 

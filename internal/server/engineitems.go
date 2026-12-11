@@ -24,7 +24,8 @@ const (
 // belong to; the conversation's own items have an empty parent. It returns false when the event makes no item: a thinking
 // block, a text block that is not the assistant's or is a sub-agent's, a turn end that the owner's interrupt did not end,
 // an engine_task that does not end an agent task (see finishedTaskStatus), and every event kind that is not a prompt, a
-// block, a turn end, a task or a design record.
+// block, a turn end, a task or a design record. A long turn end's blocked item is not this item: blockedItem makes it,
+// and shownItems puts it beside this one.
 func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
 	switch event.Kind {
 	case store.EventEnginePrompt:
@@ -90,15 +91,65 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 	}
 }
 
+// shownItems returns the main-thread items an event shows, in order: the blocked item of a long turn end (see
+// blockedItem), then item when show is set. A turn that is both long and interrupted shows its blocked item first and
+// its interrupted item after, since the owner's interrupt is what ended the turn.
+func shownItems(
+	event store.EngineEvent,
+	item *orreryv1.ConversationItem,
+	show bool,
+) ([]*orreryv1.ConversationItem, error) {
+	blocked, blockedOK, err := blockedItem(event)
+	if err != nil {
+		return nil, err
+	}
+	var items []*orreryv1.ConversationItem
+	if blockedOK {
+		items = append(items, blocked)
+	}
+	if show {
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// blockedItem maps an engine_turn_ended whose long is set to the blocked item it shows: the tool, label and tool use id
+// of the turn's longest call, the call's seconds, and the turn's blocked seconds, stamped with the event's time. It
+// returns false for every other event, and for a turn end that is not long. A long turn end that the owner interrupted
+// also keeps its interrupted item, which sessionItem maps.
+func blockedItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
+	if event.Kind != store.EventEngineTurnEnded {
+		return nil, false, nil
+	}
+	body := &orreryv1.EngineTurnEnded{}
+	if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
+		return nil, false, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
+	}
+	if !body.GetLong() {
+		return nil, false, nil
+	}
+	longest := body.GetLongest()
+	return &orreryv1.ConversationItem{
+		Kind:           "blocked",
+		Time:           event.At,
+		Tool:           longest.GetTool(),
+		Input:          longest.GetLabel(),
+		Id:             longest.GetToolUseId(),
+		Seconds:        longest.GetSeconds(),
+		BlockedSeconds: body.GetBlockedSeconds(),
+	}, true, nil
+}
+
 // withClientMessages sets the Message of each prompt item of items whose prompt id is the id of a client message of
-// kind say that targets session. A session message uses its id as its prompt id, so the Message of such an item is its
-// prompt id. Any other prompt, such as a Control.Say prompt or a step brief, keeps an empty Message. The prompt ids are
-// read in one store read (see store.Reader.ClientMessagePrompts), and no read is made when no item is a prompt with an
-// id. No other field of any item is changed.
+// kind say whose target is target, the client-message target of a session (as clientsend.SessionTarget builds it). A
+// session message uses its id as its prompt id, so the Message of such an item is its prompt id. Any other prompt, such
+// as a Control.Say prompt or a step brief, keeps an empty Message. The prompt ids are read in one store read (see
+// store.Reader.ClientMessagePrompts), and no read is made when no item is a prompt with an id. No other field of any
+// item is changed.
 func withClientMessages(
 	ctx context.Context,
 	reader *store.Reader,
-	session string,
+	target string,
 	items []*orreryv1.ConversationItem,
 ) error {
 	var ids []string
@@ -114,7 +165,7 @@ func withClientMessages(
 	if len(ids) == 0 {
 		return nil
 	}
-	messages, err := reader.ClientMessagePrompts(ctx, session, ids)
+	messages, err := reader.ClientMessagePrompts(ctx, target, ids)
 	if err != nil {
 		return fmt.Errorf("read client messages: %w", err)
 	}

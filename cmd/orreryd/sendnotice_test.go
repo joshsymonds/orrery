@@ -86,7 +86,7 @@ func TestOfflineSendQueuesNoticeOnFailedLanding(t *testing.T) {
 	sinks := f.clock
 	hub := newInboxHostRelay(t, f)
 	noHosts := func(string) string { return "" }
-	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts)
+	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts, nil)
 	if err != nil {
 		t.Fatalf("newHostKeeper: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestOfflineSendQueuesNoticeNoneWhenAnswered(t *testing.T) {
 	sinks := f.clock
 	hub := newInboxHostRelay(t, f)
 	noHosts := func(string) string { return "" }
-	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts)
+	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts, nil)
 	if err != nil {
 		t.Fatalf("newHostKeeper: %v", err)
 	}

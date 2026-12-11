@@ -121,20 +121,19 @@ func startTaskMerge(ctx context.Context, host hostexec.Host, merge integratorMer
 // tree git's own merge writes is computed once, here.
 func taskIntegratorCheck(
 	ctx context.Context, host hostexec.Host, merge integratorMerge,
-) (func(json.RawMessage) []string, error) {
+) (func(context.Context, json.RawMessage) []string, error) {
 	tree, err := mergeTreeOf(ctx, host, merge)
 	if err != nil {
 		return nil, err
 	}
-	checkCtx := context.WithoutCancel(ctx)
-	return func(value json.RawMessage) []string {
+	return func(ctx context.Context, value json.RawMessage) []string {
 		ret, decodeErr := parseTaskIntegratorReturn(value)
 		if decodeErr != nil {
 			return []string{"task integrator return: " + decodeErr.Error()}
 		}
 		switch ret.Verdict {
 		case verdictMerged:
-			return integratorFailures(checkCtx, host, merge, tree, mergedAsIntegrator(ret))
+			return integratorFailures(ctx, host, merge, tree, mergedAsIntegrator(ret))
 		case verdictClash:
 			return clashFailures(ret)
 		default:
@@ -273,6 +272,7 @@ func (r *Runner) taskRoundStart(
 	return enginehost.StepStart{
 		ID: act.IDs[0], Agent: agent, Prompt: prompt, Schema: TaskIntegratorSchema, Workspace: merge.worktree,
 		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path, ReturnCheck: check,
+		Role:    "task-integrator",
 		Purpose: fmt.Sprintf("Integrate T%d into %s.", task.Seq, build.Slug(epic.ID)),
 	}, nil
 }

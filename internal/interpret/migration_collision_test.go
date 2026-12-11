@@ -360,7 +360,7 @@ func TestIntegrateMigrationCollisionGoesToTheTaskIntegrator(t *testing.T) {
 		if err != nil {
 			t.Fatalf("encode return: %v", err)
 		}
-		return start.ReturnCheck(encoded)
+		return start.ReturnCheck(t.Context(), encoded)
 	}
 	failures := merged(kept, []map[string]any{})
 	if want := "migrations: " + collisionEpic + " collides with origin's " + collisionOrigin; len(failures) != 1 ||

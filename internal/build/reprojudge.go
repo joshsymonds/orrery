@@ -143,6 +143,7 @@ func (r *Runner) reproJudgeStart(
 		Epic:      epic.ID,
 		Task:      taskLabel(task.Seq),
 		Purpose:   fmt.Sprintf("Judge %s's reproduction.", taskLabel(task.Seq)),
+		Role:      "task-repro-judge",
 	}, nil
 }
 

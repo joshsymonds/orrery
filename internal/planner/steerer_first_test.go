@@ -9,11 +9,10 @@ import (
 )
 
 // steererFirstClasses returns the park classes the owner answered directly before every park went to the epic's steerer
-// first: each opens a park question.
+// first: each opens a park question. An orchestrator park is told to the steerer, not asked, so it is not one of them.
 func steererFirstClasses() []store.ParkClass {
 	return []store.ParkClass{
-		store.ParkClassBranch, store.ParkClassRefMove,
-		store.ParkClassOrchestrator, store.ParkClassHandedOver,
+		store.ParkClassHandedOver,
 	}
 }
 

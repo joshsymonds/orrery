@@ -392,9 +392,10 @@ func appendEvent(ctx context.Context, queries *sqlcgen.Queries, sessionID, kind,
 //
 // A write that commits after one of its statements ran with a context from withEpicEvent calls the hook OnCallerEvent
 // set, once, after the connection is free again, so the hook may read the store. A write that moved the revision of
-// any epic (see runWrite) then calls the hook OnEpicsChanged set, once, with those epics. A write that commits and
-// names a session (see OnSessionEvents) then calls the hook OnSessionEvents set, once, after that. A write that commits
-// calls each housekeeping hook its statements were marked for (see withHousekeepMark), once per id, the same way.
+// any epic (see runWrite) then calls each listener ListenEpicsChanged added, once, in the order added, with those
+// epics. A write that commits and names a session (see OnSessionEvents) then calls the hook OnSessionEvents set, once,
+// after that. A write that commits calls each housekeeping hook its statements were marked for (see
+// withHousekeepMark), once per id, the same way.
 func (s *Store) write(ctx context.Context, fn func(queries *sqlcgen.Queries) error) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error { return fn(sqlcgen.New(db)) })
 }

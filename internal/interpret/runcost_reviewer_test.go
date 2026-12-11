@@ -94,12 +94,11 @@ func TestRunCostReviewerJoinsOnlyWhenSlowdownsListed(t *testing.T) {
 	}
 }
 
-// TestRunCostReviewerPromptHoldsHistoryStatsAndIntent: the cost reviewer's step, started as the review's unit for it, has a
-// prompt that holds the contract's intent, each history sample of each slowdown, the seconds added, the base run, and, for the
-// task whose files cover the slowdown's package, its number and title in each block and, once after the blocks, its files, the
-// stat of its change and the command that reads its diff. The diff itself is not in the prompt. The unit is started through the
-// cost reviewer, not through the reviewers.
-func TestRunCostReviewerPromptHoldsHistoryStatsAndIntent(t *testing.T) {
+// TestRunCostReviewerPromptHoldsHistoryDiffCommandsAndIntent: the cost reviewer's step, started as the review's unit for it, has a
+// prompt that holds the contract's intent, each history sample of each slowdown, the seconds added, the base run, and the task
+// whose files cover the slowdown's package with the command that prints its diff, and no diff line. The unit is started through
+// the cost reviewer, not through the reviewers.
+func TestRunCostReviewerPromptHoldsHistoryDiffCommandsAndIntent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, epic, candidate, seeded := costReviewerSetup(t)
@@ -128,21 +127,22 @@ func TestRunCostReviewerPromptHoldsHistoryStatsAndIntent(t *testing.T) {
 		fmt.Sprintf("Candidate run %d: 30.0 s, load not recorded", seeded.candidate),
 		fmt.Sprintf("Base run %d: 10.0 s, load not recorded", seeded.base),
 		"Seconds added: 20.0 s.",
-		"Tasks that touch it:\n" + `- task 3 "Add the p feature"` + "\n",
-		fmt.Sprintf("Read the diff of a task's files with `git diff %s %s -- <file>...`.", epic.Base, candidate),
-		"  p/feature.txt | 1 +",
-		"  1 file changed, 1 insertion(+)",
+		`- task 3 "Add the p feature", files p/feature.txt`,
+		fmt.Sprintf("  diff: git diff %s %s -- p/feature.txt", epic.Base, candidate),
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
 		}
 	}
-	if n := strings.Count(prompt, `- task 3 "Add the p feature", over p/feature.txt:`); n != 1 {
-		t.Errorf("prompt gives task 3's files %d times, want once after the blocks:\n%s", n, prompt)
+	if n := strings.Count(prompt, "files p/feature.txt"); n != 1 {
+		t.Errorf("prompt gives task 3's files %d times, want once:\n%s", n, prompt)
+	}
+	if strings.Index(prompt, "- task 3") < strings.LastIndex(prompt, "Tasks that touch it") {
+		t.Errorf("prompt gives task 3 before the blocks end, want its files after them:\n%s", prompt)
 	}
 	for _, diffLine := range []string{"+++ b/p/feature.txt", "+candidate"} {
 		if strings.Contains(prompt, diffLine) {
-			t.Errorf("prompt holds the diff line %q, want the stat alone:\n%s", diffLine, prompt)
+			t.Errorf("prompt holds the diff line %q, want no diff:\n%s", diffLine, prompt)
 		}
 	}
 }
@@ -180,8 +180,9 @@ func TestRunCostReviewerGateHasOneMustNotPerSlowdown(t *testing.T) {
 		}
 	}
 	wantMustNots := []string{
-		"The 20.0 s that lint adds over its history are not justified.",
-		"The 20.0 s that TestSlow in p adds over its history are not justified.",
+		"The 20.0 s that lint (`make lint` on vermissian) adds over its history are not justified.",
+		"The 20.0 s that TestSlow in p, run by lint (`make lint` on vermissian), " +
+			"adds over its history are not justified.",
 	}
 	if len(musts) != 0 {
 		t.Errorf("gate musts = %q, want none", musts)

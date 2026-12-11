@@ -68,44 +68,6 @@ func TestStepPurposeWritesOnlyWhileEmpty(t *testing.T) {
 	}
 }
 
-// stepPurposeDownAndUp is the walk's check of 00115_step_purpose.sql: a step stored with a purpose stays listed when
-// the Down drops the purpose column, and its Up adds the column back empty, so a purpose does not survive a Down. The
-// step is written in SQL with the columns the steps table has at version 115, since StepAdd writes the columns later
-// migrations add.
-func stepPurposeDownAndUp() migrationCheck {
-	return migrationCheck{
-		seed: func(t *testing.T, s *Store) {
-			t.Helper()
-			if _, err := s.db.DB.Exec(
-				`INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree,
-				done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended,
-				purpose)
-				VALUES ('s1', 'implementer', 'do it', '{"type":"object"}', '/ws/s1', 'abc123', '/wt/s1', 'DONE', 1,
-				'["a.go"]', '[]', 90, 1700000000, '[]', '', '', '', '', 0, 'Review the diff of T3.')`,
-			); err != nil {
-				t.Fatalf("insert step at version 115: %v", err)
-			}
-		},
-		down: func(t *testing.T, s *Store) {
-			t.Helper()
-			var listed int
-			if err := s.db.DB.QueryRow(`SELECT COUNT(*) FROM step_listings`).Scan(&listed); err != nil || listed != 1 {
-				t.Fatalf("step_listings after Down counts %d (err %v), want the one step", listed, err)
-			}
-		},
-		up: func(t *testing.T, s *Store) {
-			t.Helper()
-			var purpose string
-			if err := s.db.DB.QueryRow(`SELECT purpose FROM step_listings WHERE id = 's1'`).Scan(&purpose); err != nil {
-				t.Fatalf("read purpose after Up: %v", err)
-			}
-			if purpose != "" {
-				t.Errorf("purpose after Down and Up = %q, want empty", purpose)
-			}
-		},
-	}
-}
-
 // TestStepPurposeUnknownStepIsErrNoStep checks that a purpose for a step no row holds is refused with ErrNoStep.
 func TestStepPurposeUnknownStepIsErrNoStep(t *testing.T) {
 	t.Parallel()

@@ -411,7 +411,7 @@ func TestReleaseIntegratorReadoptCheckKeepsTheEarlierReviews(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stored integrator step: %v", err)
 	}
-	check, err := ReadoptCheck(w.s, hostexec.LocalHosts(), w.runner.getenv)(t.Context(), row)
+	check, err := ReadoptCheck(w.s, hostexec.LocalHosts())(t.Context(), row)
 	if err != nil || check == nil {
 		t.Fatalf("ReadoptCheck = %v, %v, want the integrator's check", check != nil, err)
 	}
@@ -438,7 +438,7 @@ func TestReleaseIntegratorReadoptCheckKeepsTheEarlierReviews(t *testing.T) {
 		if encodeErr != nil {
 			t.Fatalf("encode return: %v", encodeErr)
 		}
-		failures := check(encoded)
+		failures := check(t.Context(), encoded)
 		if tc.want == "" && len(failures) != 0 {
 			t.Errorf("re-adopted check of %s = %q, want none", tc.name, failures)
 		}

@@ -85,3 +85,57 @@ func TestProcessRunRecordedRunInfo(t *testing.T) {
 		}
 	})
 }
+
+func TestRunInfoBoxCostKeys(t *testing.T) {
+	t.Run("box measures read as integers", func(t *testing.T) {
+		box := "machine=orrery-gate/64\ninstance=orrery-gate-rdy\nrun_usec=2500000\ncpu_usec=4200\n" +
+			"peak_bytes=8388608\ncpus=64\nmem_bytes=270582939648\n"
+		got, err := Parse([]byte(box))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		want := Info{
+			Machine: "orrery-gate/64", Instance: "orrery-gate-rdy", RunUsec: 2_500_000, CPUUsec: 4200,
+			PeakBytes: 8 << 20, CPUs: 64, MemBytes: 270_582_939_648, HasCost: true,
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("Parse = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("a cost needs both cpu_usec and peak_bytes", func(t *testing.T) {
+		for _, data := range []string{"cpu_usec=4200\n", "peak_bytes=8388608\n"} {
+			got, err := Parse([]byte(data))
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", data, err)
+			}
+			if got.HasCost {
+				t.Errorf("Parse(%q) reports a cost, want none", data)
+			}
+		}
+	})
+
+	t.Run("absent measures are zero", func(t *testing.T) {
+		got, err := Parse([]byte("machine=orrery-gate/8\nrun_usec=5\n"))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		want := Info{Machine: "orrery-gate/8", RunUsec: 5}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("Parse = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("a measure that is not an integer refused naming its key", func(t *testing.T) {
+		for _, key := range []string{"run_usec", "cpu_usec", "peak_bytes", "cpus", "mem_bytes"} {
+			_, err := Parse([]byte("machine=m\n" + key + "=4.5\n"))
+			if err == nil {
+				t.Errorf("Parse of %s=4.5: no error", key)
+				continue
+			}
+			if !strings.Contains(err.Error(), key) {
+				t.Errorf("Parse error %q does not name %s", err, key)
+			}
+		}
+	})
+}

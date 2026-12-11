@@ -20,7 +20,7 @@ func gapCallRefusals(raw string, triggers []store.EpicTrigger) []string {
 	check := returnCheck(
 		context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, false, givenGaps(triggers),
 	)
-	return check(json.RawMessage(raw))
+	return check(context.Background(), json.RawMessage(raw))
 }
 
 // gapCallEmptyRaw is a planner return with no task, action, question or unresolvable entry.
@@ -108,7 +108,7 @@ func TestAnyGapTurnMayRerunReviewer(t *testing.T) {
 	check := returnCheck(
 		context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, true, givenGaps(triggers),
 	)
-	checkLines(t, check(json.RawMessage(rerunOfTestParsimonyRaw)))
+	checkLines(t, check(t.Context(), json.RawMessage(rerunOfTestParsimonyRaw)))
 }
 
 // TestPriorGapTurnsDropsOnlyTheCheckedGapsLastTurn: the turn woken by test_parsimony's gap trigger drops that gap's

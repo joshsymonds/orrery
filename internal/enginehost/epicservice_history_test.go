@@ -37,7 +37,7 @@ func TestEpicGetAnswersSummaryAndHistory(t *testing.T) {
 	if err := st.ParkEpic(
 		t.Context(),
 		epicServiceID,
-		store.ParkClassBranch,
+		store.ParkClassHandedOver,
 		"Synthetic first tell.",
 		time.Unix(1700000800, 0),
 	); err != nil {
@@ -46,7 +46,7 @@ func TestEpicGetAnswersSummaryAndHistory(t *testing.T) {
 	if err := st.ParkEpic(
 		t.Context(),
 		epicServiceID,
-		store.ParkClassBranch,
+		store.ParkClassHandedOver,
 		"Synthetic second tell.",
 		time.Unix(1700000900, 0),
 	); err != nil {

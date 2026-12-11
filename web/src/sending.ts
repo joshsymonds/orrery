@@ -8,8 +8,9 @@ export interface SentText {
   text: string;
 }
 
-// Sending is a message the page draws as sending until the conversation holds its prompt. delivered is whether the
-// message's delivered receipt has arrived: its row then draws as the owner's own row, no longer as sending.
+// Sending is a message the page draws as sending until the conversation holds its prompt, or until a delta of its row
+// arrives after its delivered receipt. delivered is whether that receipt has arrived: its row then draws as the owner's
+// own row, no longer as sending, and the next delta of the row ends the entry.
 export interface Sending extends SentText {
   delivered: boolean;
 }

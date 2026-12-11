@@ -179,4 +179,152 @@ public interface SheetOrBuilder extends
    * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
    */
   int getRegionsCount();
+
+  /**
+   * <pre>
+   * The width of the sheet's drawing, in its units: the wireframe's width, else 900.
+   * </pre>
+   *
+   * <code>double width = 10 [json_name = "width"];</code>
+   * @return The width.
+   */
+  double getWidth();
+
+  /**
+   * <pre>
+   * The height of the sheet's drawing, in its units.
+   * </pre>
+   *
+   * <code>double height = 11 [json_name = "height"];</code>
+   * @return The height.
+   */
+  double getHeight();
+
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @return A list containing the lanes.
+   */
+  java.util.List<java.lang.String>
+      getLanesList();
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @return The count of lanes.
+   */
+  int getLanesCount();
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @param index The index of the element to return.
+   * @return The lanes at the given index.
+   */
+  java.lang.String getLanes(int index);
+  /**
+   * <pre>
+   * The lanes of a who-calls-whom or fault sheet, in order.
+   * </pre>
+   *
+   * <code>repeated string lanes = 12 [json_name = "lanes"];</code>
+   * @param index The index of the element to return.
+   * @return The lanes at the given index.
+   */
+  com.google.protobuf.ByteString
+      getLanesBytes(int index);
+
+  /**
+   * <pre>
+   * The number of steps a fault sheet shows.
+   * </pre>
+   *
+   * <code>int32 columns = 13 [json_name = "columns"];</code>
+   * @return The columns.
+   */
+  int getColumns();
+
+  /**
+   * <pre>
+   * What a measure measures: its scene, its machine and its runs, in a line.
+   * </pre>
+   *
+   * <code>string how = 14 [json_name = "how"];</code>
+   * @return The how.
+   */
+  java.lang.String getHow();
+  /**
+   * <pre>
+   * What a measure measures: its scene, its machine and its runs, in a line.
+   * </pre>
+   *
+   * <code>string how = 14 [json_name = "how"];</code>
+   * @return The bytes for how.
+   */
+  com.google.protobuf.ByteString
+      getHowBytes();
+
+  /**
+   * <pre>
+   * The measure a measure sheet is drawn from.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+   * @return Whether the measure field is set.
+   */
+  boolean hasMeasure();
+  /**
+   * <pre>
+   * The measure a measure sheet is drawn from.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetMeasure measure = 15 [json_name = "measure"];</code>
+   * @return The measure.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.SheetMeasure getMeasure();
+
+  /**
+   * <pre>
+   * The scenario a scenario sheet runs.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+   * @return Whether the scenario field is set.
+   */
+  boolean hasScenario();
+  /**
+   * <pre>
+   * The scenario a scenario sheet runs.
+   * </pre>
+   *
+   * <code>.orrery.v1.SheetScenario scenario = 16 [json_name = "scenario"];</code>
+   * @return The scenario.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.SheetScenario getScenario();
+
+  /**
+   * <pre>
+   * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+   * @return Whether the goal field is set.
+   */
+  boolean hasGoal();
+  /**
+   * <pre>
+   * The goal a sheet shows, set on the sheet of a goal with nothing to show that it is done.
+   * </pre>
+   *
+   * <code>.orrery.v1.BlueprintGoal goal = 17 [json_name = "goal"];</code>
+   * @return The goal.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintGoal getGoal();
 }

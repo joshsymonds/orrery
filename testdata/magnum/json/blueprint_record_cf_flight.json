@@ -1,0 +1,774 @@
+{
+  "design": "cf-flight",
+  "sheets": [
+    {
+      "id": "ms",
+      "kind": "measure",
+      "family": "SHEET_FAMILY_MEASURE",
+      "name": "Frame time while flying, on gnomon",
+      "sideEffect": false,
+      "captured": true,
+      "width": 900,
+      "height": 304,
+      "lanes": [],
+      "columns": 0,
+      "how": "The slowest 1 frame in 100, in milliseconds, on the Orion to Carina leg · gnomon · 5 flights each",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "Frame time while flying, on gnomon",
+          "artifactHash": "a0d99716b6bf066d2414e6650a38a1bca2aba476ac37389057c517aa37ff5e63",
+          "firstPictureHash": "77335223f36bdc855d0557d2c205e8eec077a3eb7ec7f445536e7688b7c80094",
+          "finalPictureHash": "77335223f36bdc855d0557d2c205e8eec077a3eb7ec7f445536e7688b7c80094",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "cf-flight-clipmap"
+            },
+            {
+              "key": "cf-flight-stars"
+            },
+            {
+              "key": "cf-flight-dust"
+            },
+            {
+              "key": "cf-flight-bakes"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "cf-flight-clipmap",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-flight-clipmap"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "cf-flight-stars",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-flight-stars"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "cf-flight-dust",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-flight-dust"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "cf-flight-bakes",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-flight-bakes"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "measure": {
+        "low": 12,
+        "high": 28,
+        "tick": 4,
+        "bin": 1,
+        "unit": "ms",
+        "decimals": 1,
+        "lessIsBetter": true,
+        "base": 24.8,
+        "baseSay": "median 15.1",
+        "bandLow": 12,
+        "bandHigh": 16.7,
+        "bandSay": "16.7 ms or under: 60 frames a second",
+        "histogram": [
+          {
+            "value": 22,
+            "count": 1
+          },
+          {
+            "value": 23,
+            "count": 3
+          },
+          {
+            "value": 24,
+            "count": 8
+          },
+          {
+            "value": 25,
+            "count": 10
+          },
+          {
+            "value": 26,
+            "count": 6
+          },
+          {
+            "value": 27,
+            "count": 2
+          }
+        ],
+        "steps": [
+          {
+            "epic": "cf-flight-clipmap",
+            "at": 1,
+            "delta": -4.1,
+            "spread": 0.6
+          },
+          {
+            "epic": "cf-flight-stars",
+            "at": 1,
+            "delta": 0.9,
+            "spread": 0.5
+          },
+          {
+            "epic": "cf-flight-dust",
+            "at": 1,
+            "delta": -0.3,
+            "spread": 0.6
+          },
+          {
+            "epic": "cf-flight-bakes",
+            "at": 1,
+            "delta": -5.2,
+            "spread": 0.7
+          }
+        ]
+      },
+      "captureRef": {
+        "artifactKind": "measure",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "drift",
+      "kind": "measure",
+      "family": "SHEET_FAMILY_MEASURE",
+      "name": "How far the picture moves from today’s",
+      "sideEffect": false,
+      "captured": true,
+      "width": 900,
+      "height": 304,
+      "lanes": [],
+      "columns": 0,
+      "how": "Mean difference from today’s frames on the same leg, in percent · gnomon",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "How far the picture moves from today’s",
+          "artifactHash": "a0d99716b6bf066d2414e6650a38a1bca2aba476ac37389057c517aa37ff5e63",
+          "firstPictureHash": "77335223f36bdc855d0557d2c205e8eec077a3eb7ec7f445536e7688b7c80094",
+          "finalPictureHash": "77335223f36bdc855d0557d2c205e8eec077a3eb7ec7f445536e7688b7c80094",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "cf-flight-clipmap"
+            },
+            {
+              "key": "cf-flight-stars"
+            },
+            {
+              "key": "cf-flight-dust"
+            },
+            {
+              "key": "cf-flight-bakes"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "cf-flight-clipmap",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-flight-clipmap"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "cf-flight-stars",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-flight-stars"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "cf-flight-dust",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-flight-dust"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "cf-flight-bakes",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-flight-bakes"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        }
+      ],
+      "measure": {
+        "low": 0,
+        "high": 1,
+        "tick": 0.25,
+        "bin": 0.1,
+        "unit": "%",
+        "decimals": 2,
+        "lessIsBetter": true,
+        "base": 0,
+        "baseSay": "",
+        "bandLow": 0,
+        "bandHigh": 0.5,
+        "bandSay": "0.5% or under: the same picture to the eye",
+        "histogram": [],
+        "steps": [
+          {
+            "epic": "cf-flight-clipmap",
+            "at": 1,
+            "delta": 0.02,
+            "spread": 0.05
+          },
+          {
+            "epic": "cf-flight-stars",
+            "at": 1,
+            "delta": 0.01,
+            "spread": 0.05
+          },
+          {
+            "epic": "cf-flight-dust",
+            "at": 1,
+            "delta": 0.31,
+            "spread": 0.04
+          },
+          {
+            "epic": "cf-flight-bakes",
+            "at": 1,
+            "delta": 0,
+            "spread": 0.05
+          }
+        ]
+      },
+      "captureRef": {
+        "artifactKind": "measure",
+        "harnessPaths": [],
+        "argv": []
+      }
+    },
+    {
+      "id": "quality",
+      "kind": "config",
+      "family": "SHEET_FAMILY_SHAPE",
+      "name": "A new quality setting",
+      "sideEffect": true,
+      "captured": true,
+      "width": 640,
+      "height": 176,
+      "lanes": [],
+      "columns": 0,
+      "how": "",
+      "revisions": [
+        {
+          "number": 1,
+          "sentence": "A new quality setting",
+          "artifactHash": "228e5e5b61abec50fbbdc395d9e17f90a28d3f5049a152826ac2411c589dda08",
+          "firstPictureHash": "f2fa1f1539623237c9bb78fbf914d56ed83562211d844026e24015db56f0aa92",
+          "finalPictureHash": "f2fa1f1539623237c9bb78fbf914d56ed83562211d844026e24015db56f0aa92",
+          "judgeNotes": [],
+          "whatChanged": "",
+          "selfCheck": "",
+          "regions": [
+            {
+              "key": "voxels",
+              "text": "ClipmapBudgetVoxels = 2_097_152"
+            },
+            {
+              "key": "dust",
+              "text": "DustMarchScale = 0.5"
+            },
+            {
+              "key": "dust.q",
+              "text": "DustMarchScale = 0.25"
+            }
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "key": "voxels",
+          "text": "ClipmapBudgetVoxels = 2_097_152",
+          "disposition": "REGION_DISPOSITION_STAYS",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "dust",
+          "text": "DustMarchScale = 0.5",
+          "disposition": "REGION_DISPOSITION_COMES",
+          "epics": [
+            "cf-flight-dust"
+          ],
+          "at": [
+            1
+          ],
+          "unchecked": false,
+          "wontBuildWhy": "",
+          "check": "",
+          "goesTo": ""
+        },
+        {
+          "key": "dust.q",
+          "text": "DustMarchScale = 0.25",
+          "disposition": "REGION_DISPOSITION_WONT_BUILD",
+          "epics": [],
+          "at": [],
+          "unchecked": false,
+          "wontBuildWhy": "quarter-size dust. It shows as blocks at Carina.",
+          "check": "checked: the value is in no captured settings",
+          "goesTo": ""
+        }
+      ],
+      "captureRef": {
+        "artifactKind": "config",
+        "harnessPaths": [],
+        "argv": []
+      }
+    }
+  ],
+  "pins": [
+    {
+      "number": 1,
+      "sheet": "ms",
+      "region": "cf-flight-bakes",
+      "words": "The slowest frame in 100 takes 16.7 ms or less",
+      "requirement": "R1",
+      "epic": "cf-flight-bakes",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "you decide from the figures",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 2,
+      "sheet": "ms",
+      "region": "cf-flight-clipmap",
+      "words": "The median doesn’t rise above 15.1 ms",
+      "requirement": "R2",
+      "epic": "cf-flight-clipmap",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 3,
+      "sheet": "ms",
+      "region": "cf-flight-clipmap",
+      "words": "Every flight on gnomon, with nothing else running",
+      "requirement": "R3",
+      "epic": "cf-flight-clipmap",
+      "movedAtRevision": 0,
+      "large": false,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    },
+    {
+      "number": 4,
+      "sheet": "drift",
+      "region": "cf-flight-dust",
+      "words": "The picture stays within 0.5% of today’s",
+      "requirement": "R4",
+      "epic": "cf-flight-dust",
+      "movedAtRevision": 0,
+      "large": true,
+      "seen": "",
+      "firstRevision": 1,
+      "offered": false
+    }
+  ],
+  "captures": [
+    {
+      "id": "c1",
+      "kind": "CAPTURE_KIND_BASE",
+      "epic": "",
+      "ordinal": 1,
+      "commit": "3f1b1b922aed6ae4f5e72efd4a0e09126a668297",
+      "time": 1796256000
+    },
+    {
+      "id": "c2",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-flight-clipmap",
+      "ordinal": 2,
+      "commit": "faf2c3ee8afdebc7e3a17bf2ec9c1bd57c57730d",
+      "time": 1796342400
+    },
+    {
+      "id": "c3",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-flight-stars",
+      "ordinal": 3,
+      "commit": "17e7b1888b06b5cca41a5667fb84883bcc7797af",
+      "time": 1796342400
+    },
+    {
+      "id": "c4",
+      "kind": "CAPTURE_KIND_BATCH",
+      "epic": "cf-flight-dust",
+      "ordinal": 4,
+      "commit": "5482f7139772ca7f2c2906a4ff148617d8947929",
+      "time": 1796428800
+    },
+    {
+      "id": "c5",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-flight-dust",
+      "ordinal": 5,
+      "commit": "5c18f9c9d118d6d9dc169fe8d4a482204c76f5b1",
+      "time": 1796428800
+    },
+    {
+      "id": "c6",
+      "kind": "CAPTURE_KIND_LANDING",
+      "epic": "cf-flight-bakes",
+      "ordinal": 6,
+      "commit": "49f486f31d22fba1efa00ff3f83c9aa7bb983d66",
+      "time": 1796515200
+    }
+  ],
+  "diffs": [
+    {
+      "capture": "c2",
+      "sheet": "ms",
+      "changes": [
+        {
+          "region": "cf-flight-clipmap",
+          "epics": [
+            "cf-flight-clipmap"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c2",
+      "sheet": "drift",
+      "changes": [
+        {
+          "region": "cf-flight-clipmap",
+          "epics": [
+            "cf-flight-clipmap"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "ms",
+      "changes": [
+        {
+          "region": "cf-flight-stars",
+          "epics": [
+            "cf-flight-stars"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c3",
+      "sheet": "drift",
+      "changes": [
+        {
+          "region": "cf-flight-stars",
+          "epics": [
+            "cf-flight-stars"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "ms",
+      "changes": [
+        {
+          "region": "cf-flight-dust",
+          "epics": [
+            "cf-flight-dust"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "drift",
+      "changes": [
+        {
+          "region": "cf-flight-dust",
+          "epics": [
+            "cf-flight-dust"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c4",
+      "sheet": "quality",
+      "changes": [
+        {
+          "region": "dust",
+          "epics": [
+            "cf-flight-dust"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "ms",
+      "changes": [
+        {
+          "region": "cf-flight-dust",
+          "epics": [
+            "cf-flight-dust"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "drift",
+      "changes": [
+        {
+          "region": "cf-flight-dust",
+          "epics": [
+            "cf-flight-dust"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c5",
+      "sheet": "quality",
+      "changes": [
+        {
+          "region": "dust",
+          "epics": [
+            "cf-flight-dust"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "ms",
+      "changes": [
+        {
+          "region": "cf-flight-bakes",
+          "epics": [
+            "cf-flight-bakes"
+          ],
+          "merged": false
+        }
+      ]
+    },
+    {
+      "capture": "c6",
+      "sheet": "drift",
+      "changes": [
+        {
+          "region": "cf-flight-bakes",
+          "epics": [
+            "cf-flight-bakes"
+          ],
+          "merged": false
+        }
+      ]
+    }
+  ],
+  "verdicts": [
+    {
+      "pin": 2,
+      "capture": "c2",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 2,
+      "capture": "c2",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 3,
+      "capture": "c2",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    },
+    {
+      "pin": 4,
+      "capture": "c4",
+      "outcome": "VERDICT_OUTCOME_HOLDS",
+      "findings": []
+    }
+  ],
+  "landingSentences": [
+    {
+      "epic": "cf-flight-clipmap",
+      "sheet": "ms",
+      "will": "will spread the map’s update over frames",
+      "did": "spread the map’s update: 4.1 ms faster"
+    },
+    {
+      "epic": "cf-flight-stars",
+      "sheet": "ms",
+      "will": "will draw the near stars in one call",
+      "did": "batched the near stars: 0.9 ms slower"
+    },
+    {
+      "epic": "cf-flight-dust",
+      "sheet": "ms",
+      "will": "will march the dust at half size",
+      "did": "halved the dust: nothing measurable"
+    },
+    {
+      "epic": "cf-flight-bakes",
+      "sheet": "ms",
+      "will": "hold bakes while flying",
+      "did": "held bakes while flying"
+    },
+    {
+      "epic": "cf-flight-clipmap",
+      "sheet": "drift",
+      "will": "leave the picture as it was",
+      "did": "left the picture as it was"
+    },
+    {
+      "epic": "cf-flight-stars",
+      "sheet": "drift",
+      "will": "leave the picture as it was",
+      "did": "left the picture as it was"
+    },
+    {
+      "epic": "cf-flight-dust",
+      "sheet": "drift",
+      "will": "will move the picture a little",
+      "did": "moved the picture by 0.31%"
+    },
+    {
+      "epic": "cf-flight-bakes",
+      "sheet": "drift",
+      "will": "leave the picture as it was",
+      "did": "left the picture as it was"
+    },
+    {
+      "epic": "cf-flight-dust",
+      "sheet": "quality",
+      "will": "add a setting for the dust’s size",
+      "did": "added a setting for the dust’s size"
+    }
+  ],
+  "strays": [],
+  "parts": [
+    {
+      "epic": "cf-flight-clipmap",
+      "number": 1,
+      "title": "The galaxy map updates in slices",
+      "shortTitle": "Map slices",
+      "interface": false
+    },
+    {
+      "epic": "cf-flight-stars",
+      "number": 2,
+      "title": "Near stars draw in one batch",
+      "shortTitle": "Star batch",
+      "interface": false
+    },
+    {
+      "epic": "cf-flight-dust",
+      "number": 3,
+      "title": "Dust is marched at half size",
+      "shortTitle": "Half-size dust",
+      "interface": false
+    },
+    {
+      "epic": "cf-flight-bakes",
+      "number": 4,
+      "title": "Bakes wait while he flies",
+      "shortTitle": "Bakes wait",
+      "interface": false
+    }
+  ]
+}

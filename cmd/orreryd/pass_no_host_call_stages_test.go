@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -32,24 +33,26 @@ const (
 // the recorder saw no call on the pass.
 func TestPassNoHostCallStages(t *testing.T) {
 	t.Run("held", func(t *testing.T) {
-		rig := startStageRig(t, seedPassHeld)
+		rig := startStageRig(t, seedPassHeld, passStageHeld, passStageFrom)
 		if err := rig.st.EndEpic(t.Context(), passStageFrom, "released", "Released.", nil,
 			time.Unix(passWiringStamp, 0)); err != nil {
 			t.Fatalf("release %s: %v", passStageFrom, err)
 		}
-		awaitPassWiring(t, func() bool { return passedRun(rig.state(t, passStageHeld).runs, passCostPath) })
+		awaitPassWiring(t, rig, "the held epic's cost run to pass",
+			func() bool { return passedRun(rig.state(t, passStageHeld).runs, passCostPath) })
 		rig.assertStageQuiet(t)
 	})
 
 	t.Run("red_and_cost", func(t *testing.T) {
-		rig := startStageRig(t, seedPassRedCost)
-		awaitPassWiring(t, func() bool { return passedRun(rig.state(t, passStageRedCost).runs, passCostPath) })
+		rig := startStageRig(t, seedPassRedCost, passStageRedCost)
+		awaitPassWiring(t, rig, "the red_and_cost epic's cost run to pass",
+			func() bool { return passedRun(rig.state(t, passStageRedCost).runs, passCostPath) })
 		rig.assertStageQuiet(t)
 	})
 
 	t.Run("building", func(t *testing.T) {
-		rig := startStageRig(t, seedPassBuilding)
-		awaitPassWiring(t, func() bool {
+		rig := startStageRig(t, seedPassBuilding, buildWiringEpic)
+		awaitPassWiring(t, rig, "the building epic to create its branch and park", func() bool {
 			row := rig.state(t, buildWiringEpic).row
 			return row.Branch == "created" && row.Parked != ""
 		})
@@ -57,7 +60,7 @@ func TestPassNoHostCallStages(t *testing.T) {
 	})
 
 	t.Run("integrating", func(t *testing.T) {
-		rig := startStageRig(t, seedPassIntegrate)
+		rig := startStageRig(t, seedPassIntegrate, passStageIntegrate)
 		call := awaitOpenCall(t, rig, passStageIntegrate, passStageBatch)
 		rig.hostEnded(t, passStageIntegrate, call.Seq)
 		rig.assertStageQuiet(t)
@@ -66,17 +69,21 @@ func TestPassNoHostCallStages(t *testing.T) {
 
 // startStageRig starts orreryd over the controller's host, wired as startPassRig wires it: its Hosts are guarded, and
 // its guard log and the recorder of the pass's host calls are kept. seed stores the epics of the stage before the
-// controller starts, so its start pass reads them. Its clock never fires, so no node wait runs on a real clock.
-func startStageRig(t *testing.T, seed func(t *testing.T, st *store.Store)) *passRig {
+// controller starts, so its start pass reads them, and epics are the stage's epics, which a failed wait names. Its
+// clock never fires, so no node wait runs on a real clock.
+func startStageRig(t *testing.T, seed func(t *testing.T, st *store.Store), epics ...string) *passRig {
 	t.Helper()
 	st, getenv, path := openEventWakeStore(t)
 	seed(t, st)
-	rig := &passRig{st: st, storePath: path, logs: &logBuffer{}, recorder: &passCallRecorder{}}
+	rig := &passRig{
+		st: st, storePath: path, logs: &logBuffer{}, recorder: &passCallRecorder{}, controllers: epics,
+	}
 	opts := options{
 		socket:    filepath.Join(getenv("XDG_STATE_HOME"), "orreryd.sock"),
 		nodeClock: newRestartClock(make(chan struct{}, 1)),
 		hostWrap:  rig.recorder.wrap,
 	}
+	rig.wake = passWake(t, st, &opts)
 	opts.fleet = controllerNodeFleet(t, st, passWiringController, opts, getenv)
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
 	host, err := startSessions(t.Context(), opts, passWiringController, st, &recordingRouter{}, logger, getenv)
@@ -108,7 +115,8 @@ func (rig *passRig) assertStageQuiet(t *testing.T) {
 func awaitOpenCall(t *testing.T, rig *passRig, epic, prefix string) store.HostCall {
 	t.Helper()
 	var call store.HostCall
-	awaitPassWiring(t, func() bool {
+	what := fmt.Sprintf("the open host call of %s, whose name starts with %q", epic, prefix)
+	awaitPassWiring(t, rig, what, func() bool {
 		s := rig.state(t, epic)
 		call = s.call
 		return s.open && strings.HasPrefix(s.call.Call, prefix)

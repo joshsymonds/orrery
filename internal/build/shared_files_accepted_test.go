@@ -25,7 +25,7 @@ func TestSharedFilesAcceptedGrantOfHeldFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ret := orchReturn(t, map[string]any{"decision": "grant", "version": filesVersion(tc.file)})
-			if got := check(json.RawMessage(ret)); len(got) != 0 {
+			if got := check(t.Context(), json.RawMessage(ret)); len(got) != 0 {
 				t.Errorf("grant of %s = %q, want no refusal", tc.file, got)
 			}
 		})

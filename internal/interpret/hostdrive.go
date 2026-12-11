@@ -48,6 +48,16 @@ type hostDriver interface {
 // Compile-time check that a Runner has the drive API.
 var _ hostDriver = (*Runner)(nil)
 
+// DriveEvent is what Config.Drives is told of a host drive: its epic, and the call it is stored as, by Call and Seq. A
+// drive tells its listener once of its start, with Ended false once the call is stored under way, and once of its end,
+// with Ended true once the call's outcome is stored, in that order.
+type DriveEvent struct {
+	Epic  string
+	Call  string
+	Seq   int64
+	Ended bool
+}
+
 // drive is one background drive an epic starts (startDrive): the call it is stored as, the key of the read it keeps ("" for
 // work), the revision of the epic's flow the walk decided on, and its work. The work returns the result of a read, which
 // the drive stores with its call, and nil for work.
@@ -121,9 +131,18 @@ func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err 
 		r.endDrive(spec.epic, false)
 		return false, fmt.Errorf("start host call %s of epic %s: %w", spec.call, spec.epic, err)
 	}
+	r.tellDrive(DriveEvent{Epic: spec.epic, Call: spec.call, Seq: seq, Ended: false})
 	work = fleetctl.WithOwner(work, fleetctl.Owner{Epic: spec.epic, Seq: seq})
 	go r.runDrive(work, spec, seq)
 	return true, nil
+}
+
+// tellDrive gives ev to the drive listener, Config.Drives, when one is set. It is called on the goroutine that made the
+// change ev reports, with no lock held, so the listener may read the store.
+func (r *Runner) tellDrive(ev DriveEvent) {
+	if r.listen != nil {
+		r.listen(ev)
+	}
 }
 
 // runDrive runs spec's work on ctx and ends call seq of spec's epic with the outcome the work returned: done with the
@@ -149,6 +168,7 @@ func (r *Runner) runDrive(ctx context.Context, spec drive, seq int64) {
 	if err = r.store.EndHostCall(stores, spec.epic, seq, end, r.now()); err != nil {
 		r.logger.ErrorContext(stores, "end host call", "epic", spec.epic, "call", spec.call, "err", err)
 	}
+	r.tellDrive(DriveEvent{Epic: spec.epic, Call: spec.call, Seq: seq, Ended: true})
 	r.endDrive(spec.epic, wake)
 }
 

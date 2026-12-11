@@ -6,10 +6,9 @@ import (
 	"testing"
 )
 
-// This file checks the known failures an epic's turn is shown: the open items of its repository an occurrence of the
-// epic reported, the open items in its directories, and on a first turn with no directory every open item of the
-// repository. The records are invented, and their times are unix seconds the test gives the store, so no test reads a
-// clock.
+// This file checks the known failures an epic's steps are shown: the open items of its repository an occurrence of the
+// epic reported, with the count of the repository's other open items. The
+// records are invented, and their times are unix seconds the test gives the store, so no test reads a clock.
 
 const (
 	knownEpicFresh = "orrery-6a7b8c9/known-fresh"
@@ -25,47 +24,47 @@ func knownIdentity(pkg, test string) FailureIdentity {
 	}
 }
 
-// knownItemID returns the id of the item of repository that tests test, failing the test when there is none.
-func knownItemID(t *testing.T, s *Store, repository, test string) int64 {
+// knownItemID returns the id of the item of ledgerRepo that tests test, failing the test when there is none.
+func knownItemID(t *testing.T, s *Store, test string) int64 {
 	t.Helper()
-	items, err := s.FailureItems(context.Background(), repository)
+	items, err := s.FailureItems(context.Background(), FailureFilter{Repository: ledgerRepo})
 	if err != nil {
-		t.Fatalf("FailureItems(%q): %v", repository, err)
+		t.Fatalf("FailureItems(%q): %v", ledgerRepo, err)
 	}
 	for _, item := range items {
 		if item.Identity.Test == test {
 			return item.ID
 		}
 	}
-	t.Fatalf("no item of %q tests %s", repository, test)
+	t.Fatalf("no item of %q tests %s", ledgerRepo, test)
 	return 0
 }
 
-// knownChosen returns the known failures q chooses as "test reason" strings, in the order KnownFailures returns them.
-func knownChosen(t *testing.T, s *Store, q KnownFailureQuery) []string {
+// knownChosen returns the tests of the known failures of epic, in the order KnownFailures returns them.
+func knownChosen(t *testing.T, s *Store, epic string) []string {
 	t.Helper()
-	failures, err := s.KnownFailures(context.Background(), q)
+	slice, err := s.KnownFailures(context.Background(), epic)
 	if err != nil {
-		t.Fatalf("KnownFailures(%+v): %v", q, err)
+		t.Fatalf("KnownFailures(%q): %v", epic, err)
 	}
-	chosen := make([]string, 0, len(failures))
-	for _, failure := range failures {
-		chosen = append(chosen, failure.Identity.Test+" "+failure.Why)
+	chosen := make([]string, 0, len(slice.Items))
+	for _, failure := range slice.Items {
+		chosen = append(chosen, failure.Identity.Test)
 	}
 	return chosen
 }
 
-// checkKnownChosen fails the test unless q chooses want.
-func checkKnownChosen(t *testing.T, s *Store, q KnownFailureQuery, want []string) {
+// checkKnownChosen fails the test unless epic's known failures are want.
+func checkKnownChosen(t *testing.T, s *Store, epic string, want []string) {
 	t.Helper()
-	if got := knownChosen(t, s, q); !slices.Equal(got, want) {
-		t.Fatalf("KnownFailures(%+v) = %q, want %q", q, got, want)
+	if got := knownChosen(t, s, epic); !slices.Equal(got, want) {
+		t.Fatalf("KnownFailures(%q) = %q, want %q", epic, got, want)
 	}
 }
 
-// TestPlannerKnownFailuresSelection_ReportedByEpic checks that the reported selection is the open items an occurrence
-// of the epic reported, ordered by occurrence count, and that it includes an item with no package the epic reported.
-// An item another epic reported alone is left out, since no directory is named.
+// TestPlannerKnownFailuresSelection_ReportedByEpic checks that the known failures are the open items an occurrence of
+// the epic reported, ordered by occurrence count, including an item with no package the epic reported. An item another
+// epic reported alone is left out, even in a package the epic's item is in: no item is chosen by its package.
 func TestPlannerKnownFailuresSelection_ReportedByEpic(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
@@ -76,38 +75,13 @@ func TestPlannerKnownFailuresSelection_ReportedByEpic(t *testing.T) {
 	recordLedger(t, s, ledgerEpicA, "gate:a2", knownIdentity("", "TestNoPackage"), 1_700_000_200)
 	recordLedger(t, s, ledgerEpicB, "gate:b2", knownIdentity("internal/alpha", "TestOnlyB"), 1_700_000_300)
 
-	checkKnownChosen(t, s, KnownFailureQuery{Epic: ledgerEpicA}, []string{
-		"TestAlpha reported", "TestNoPackage reported",
-	})
+	checkKnownChosen(t, s, ledgerEpicA, []string{"TestAlpha", "TestNoPackage"})
 }
 
-// TestPlannerKnownFailuresSelection_Directory checks that the directory selection is the open items whose package is
-// one of the query's directories, with a leading "./" and a trailing "/" trimmed. An item both reported and in a
-// directory appears once, under reported. Items in other directories, and items with no package that the epic did not
-// report, are left out, and a first turn that names a directory does not choose the whole repository.
-func TestPlannerKnownFailuresSelection_Directory(t *testing.T) {
-	t.Parallel()
-	s := openEpicStore(t)
-	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
-	createLedgerEpic(t, s, ledgerEpicB, ledgerRepo)
-	recordLedger(t, s, ledgerEpicB, "gate:b1", knownIdentity("internal/alpha", "TestDirAlpha"), 1_700_000_100)
-	recordLedger(t, s, ledgerEpicB, "gate:b2", knownIdentity("internal/beta", "TestDirBeta"), 1_700_000_200)
-	recordLedger(t, s, ledgerEpicB, "gate:b3", knownIdentity("internal/beta", "TestDirBeta"), 1_700_000_250)
-	recordLedger(t, s, ledgerEpicA, "gate:a1", knownIdentity("internal/alpha", "TestDirReported"), 1_700_000_300)
-	recordLedger(t, s, ledgerEpicB, "gate:b4", knownIdentity("internal/gamma", "TestDirGamma"), 1_700_000_400)
-	recordLedger(t, s, ledgerEpicB, "gate:b5", knownIdentity("", "TestDirNoPackage"), 1_700_000_500)
-
-	want := []string{"TestDirReported reported", "TestDirBeta directory", "TestDirAlpha directory"}
-	dirs := []string{"./internal/alpha/", "internal/beta"}
-	checkKnownChosen(t, s, KnownFailureQuery{Epic: ledgerEpicA, Dirs: dirs}, want)
-	checkKnownChosen(t, s, KnownFailureQuery{Epic: ledgerEpicA, Dirs: dirs, FirstTurn: true}, want)
-}
-
-// TestPlannerKnownFailuresSelection_FirstTurnOrdering checks that on a first turn with no directory the repository
-// selection is every open item of the repository, ordered by occurrence count, most first, then most recently changed,
-// and that an item of another repository is left out. A later turn with no directory and no report chooses nothing.
-// An epic that reported items on its first turn sees those first, under reported, each item once.
-func TestPlannerKnownFailuresSelection_FirstTurnOrdering(t *testing.T) {
+// TestKnownFailuresSlice_ListsOnlyReported checks that an epic's steps are shown whole no open item of the repository
+// but those the epic reported, ordered by occurrence count, most first, then
+// most recently changed, and counts the rest of the repository's open items, leaving out another repository's.
+func TestKnownFailuresSlice_ListsOnlyReported(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
@@ -123,17 +97,28 @@ func TestPlannerKnownFailuresSelection_FirstTurnOrdering(t *testing.T) {
 	recordLedger(t, s, ledgerEpicB, "gate:three", knownIdentity("internal/beta", "TestFirstThree"), 1_700_000_300)
 	recordLedger(t, s, knownEpicOther, "gate:other", knownIdentity("internal/other", "TestOtherRepo"), 1_700_000_500)
 
-	checkKnownChosen(t, s, KnownFailureQuery{Epic: knownEpicFresh, FirstTurn: true}, []string{
-		"TestFirstTwo repository", "TestFirstFour repository", "TestFirstThree repository", "TestFirstOne repository",
-	})
-	checkKnownChosen(t, s, KnownFailureQuery{Epic: ledgerEpicA, FirstTurn: true}, []string{
-		"TestFirstTwo reported", "TestFirstFour reported", "TestFirstThree repository", "TestFirstOne repository",
-	})
-	checkKnownChosen(t, s, KnownFailureQuery{Epic: knownEpicFresh}, nil)
+	checkKnownSlice(t, s, knownEpicFresh, nil, 4)
+	checkKnownSlice(t, s, ledgerEpicA, []string{"TestFirstTwo", "TestFirstFour"}, 2)
 }
 
-// TestPlannerKnownFailuresSelection_OpenOnly checks that closed, fixing and set aside items are left out of every
-// selection: the reported one, the directory one and the first-turn repository one. Only the open item is chosen.
+// checkKnownSlice fails the test unless epic's known failures are want, from the repository ledgerRepo, with others
+// other open items counted.
+func checkKnownSlice(t *testing.T, s *Store, epic string, want []string, others int) {
+	t.Helper()
+	checkKnownChosen(t, s, epic, want)
+	slice, err := s.KnownFailures(context.Background(), epic)
+	if err != nil {
+		t.Fatalf("KnownFailures(%q): %v", epic, err)
+	}
+	if slice.Repository != ledgerRepo || slice.Others != others {
+		t.Errorf("KnownFailures(%q) = repository %q with %d others, want %q with %d", epic, slice.Repository,
+			slice.Others, ledgerRepo, others)
+	}
+}
+
+// TestPlannerKnownFailuresSelection_OpenOnly checks that closed, fixing and set aside items are left out of the known
+// failures and of the count of other open items. Only the open item is
+// chosen or counted.
 func TestPlannerKnownFailuresSelection_OpenOnly(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
@@ -145,14 +130,13 @@ func TestPlannerKnownFailuresSelection_OpenOnly(t *testing.T) {
 	recordLedger(t, s, ledgerEpicB, "gate:set-aside", knownIdentity("internal/beta", "TestSetAside"), 1_700_000_140)
 	recordLedger(t, s, ledgerEpicA, "gate:open", knownIdentity("internal/alpha", "TestOpen"), 1_700_000_160)
 
-	setLedgerState(t, s, knownItemID(t, s, ledgerRepo, "TestClosed"),
+	setLedgerState(t, s, knownItemID(t, s, "TestClosed"),
 		FailureStateChange{State: FailureClosed, Words: "fixed in the tip"}, 1_700_000_200)
-	setLedgerState(t, s, knownItemID(t, s, ledgerRepo, "TestFixing"),
+	setLedgerState(t, s, knownItemID(t, s, "TestFixing"),
 		FailureStateChange{State: FailureFixing, Words: "being fixed", Epic: ledgerEpicB}, 1_700_000_210)
-	setLedgerState(t, s, knownItemID(t, s, ledgerRepo, "TestSetAside"),
+	setLedgerState(t, s, knownItemID(t, s, "TestSetAside"),
 		FailureStateChange{State: FailureSetAside, Words: "held for the owner"}, 1_700_000_220)
 
-	dirs := []string{"internal/alpha", "internal/beta"}
-	checkKnownChosen(t, s, KnownFailureQuery{Epic: ledgerEpicA, Dirs: dirs}, []string{"TestOpen reported"})
-	checkKnownChosen(t, s, KnownFailureQuery{Epic: knownEpicFresh, FirstTurn: true}, []string{"TestOpen repository"})
+	checkKnownSlice(t, s, ledgerEpicA, []string{"TestOpen"}, 0)
+	checkKnownSlice(t, s, knownEpicFresh, nil, 1)
 }

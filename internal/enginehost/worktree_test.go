@@ -192,6 +192,28 @@ func TestClearUnlaunchedWorktreeRemovesARegisteredWorktreeAndNothing(t *testing.
 	}
 }
 
+// TestClearUnlaunchedWorktreeRemovesALockedWorktree checks that a worktree git still holds locked as initializing, as a
+// start stopped inside git worktree add leaves it, is removed, where removeStepWorktree's single force is refused.
+func TestClearUnlaunchedWorktreeRemovesALockedWorktree(t *testing.T) {
+	t.Parallel()
+	repo := stepGitTestRepo(t)
+	path := stepWorktreeTestAddLinked(t, repo)
+	stepGitTestRun(t, repo, "worktree", "lock", "--reason", "initializing", path)
+
+	if err := removeStepWorktree(context.Background(), hostexec.NewLocal(), repo, path); err == nil {
+		t.Fatal("removeStepWorktree(locked worktree) = nil, want git's refusal")
+	}
+	if err := clearUnlaunchedWorktree(context.Background(), hostexec.NewLocal(), repo, path); err != nil {
+		t.Fatalf("clearUnlaunchedWorktree(locked worktree): %v", err)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("locked worktree still present: %v", err)
+	}
+	if list := stepWorktreeTestWorktrees(t, repo); strings.Contains(list, path) {
+		t.Fatalf("git worktree list still names %s:\n%s", path, list)
+	}
+}
+
 func TestClearUnlaunchedWorktreeLeavesAnUnregisteredDirectoryWithAGitEntry(t *testing.T) {
 	t.Parallel()
 	repo := stepGitTestRepo(t)

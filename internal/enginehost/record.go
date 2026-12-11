@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/engine/transport"
@@ -222,7 +223,7 @@ func (r *recorder) ops(event session.Event) []store.EngineOp {
 	case session.Lifecycle:
 		return r.promptState(ev)
 	case session.TurnEnded:
-		return r.turnEnd(ev, protocol.StateDone, false)
+		return r.turnEnd(ev, protocol.StateDone, false, nil)
 	case session.Exited:
 		return r.exitedOps(exitChanges(ev))
 	default:
@@ -351,9 +352,10 @@ func (r *recorder) stoppedTasks() []store.EngineOp {
 
 // followedTurnEnd returns the store ops that record ended, a turn's end that another turn follows: its turn end and the
 // removal of its unfinished text, as for any turn's end, with the session left working, since claude runs the next
-// turn at once. ownerInterrupted is whether the owner's interrupt caused it.
-func (r *recorder) followedTurnEnd(ended session.TurnEnded, ownerInterrupted bool) []store.EngineOp {
-	return r.turnEnd(ended, protocol.StateWorking, ownerInterrupted)
+// turn at once. ownerInterrupted is whether the owner's interrupt caused it, and turn is the turn's blocking (see
+// blockingOf).
+func (r *recorder) followedTurnEnd(ended session.TurnEnded, ownerInterrupted bool, turn *callTurn) []store.EngineOp {
+	return r.turnEnd(ended, protocol.StateWorking, ownerInterrupted, turn)
 }
 
 // turnOpened returns the store op that records a turn claude started by itself as running: the session goes working.
@@ -364,33 +366,57 @@ func (r *recorder) turnOpened() []store.EngineOp {
 
 // heldTurnEnd returns the store ops that record ended, a turn's end while a background task that runs a model is
 // listed: its turn end and the removal of its unfinished text, as for any turn's end, with the session left working and
-// held, since no turn runs and the task's end starts the turn that ends the session's work.
-func (r *recorder) heldTurnEnd(ended session.TurnEnded) []store.EngineOp {
+// held, since no turn runs and the task's end starts the turn that ends the session's work. turn is the turn's blocking
+// (see blockingOf).
+func (r *recorder) heldTurnEnd(ended session.TurnEnded, turn *callTurn) []store.EngineOp {
 	working := string(protocol.StateWorking)
-	return r.endTurn(ended, store.EngineChanges{State: &working, Question: new(""), Held: new(true)}, false)
+	return r.endTurn(ended, store.EngineChanges{State: &working, Question: new(""), Held: new(true)}, false, turn)
 }
 
 // turnEnd returns the store ops that record ended with the session left in state and its question cleared.
-// ownerInterrupted is whether the owner's interrupt caused the turn's end.
-func (r *recorder) turnEnd(ended session.TurnEnded, state protocol.State, ownerInterrupted bool) []store.EngineOp {
+// ownerInterrupted is whether the owner's interrupt caused the turn's end, and turn is the turn's blocking, nil for a turn
+// with no main-conversation call (see blockingOf).
+func (r *recorder) turnEnd(
+	ended session.TurnEnded,
+	state protocol.State,
+	ownerInterrupted bool,
+	turn *callTurn,
+) []store.EngineOp {
 	after := string(state)
-	return r.endTurn(ended, store.EngineChanges{State: &after, Question: new("")}, ownerInterrupted)
+	return r.endTurn(ended, store.EngineChanges{State: &after, Question: new("")}, ownerInterrupted, turn)
 }
 
-// endTurn returns the store ops that record ended with changes applied to the session, and drops its unfinished text.
+// endTurn returns the store ops that record ended with changes applied to the session, and drops its unfinished text. A
+// turn with a blocking records it on its turn end (see blockingOf); a nil turn records none.
 func (r *recorder) endTurn(
 	ended session.TurnEnded,
 	changes store.EngineChanges,
 	ownerInterrupted bool,
+	turn *callTurn,
 ) []store.EngineOp {
 	clear(r.texts)
+	op := store.EngineTurnEnded{ID: r.id, Subtype: ended.Subtype, IsError: ended.IsError,
+		TerminalReason: ended.TerminalReason, Result: ended.Result, Origin: ended.Origin, Answered: ended.Answered,
+		OwnerInterrupted: ownerInterrupted}
+	if turn != nil {
+		op.BlockedSeconds, op.Longest, op.Long = blockingOf(*turn)
+	}
 	return []store.EngineOp{
-		store.EngineTurnEnded{ID: r.id, Subtype: ended.Subtype, IsError: ended.IsError,
-			TerminalReason: ended.TerminalReason, Result: ended.Result, Origin: ended.Origin, Answered: ended.Answered,
-			OwnerInterrupted: ownerInterrupted},
+		op,
 		store.EngineTextClear{ID: r.id},
 		store.EngineSet{ID: r.id, Changes: changes},
 	}
+}
+
+// blockingOf returns the blocking a turn's end stores for turn: the whole seconds of its blocked time, its longest call as
+// the store keeps it, and whether that call's counted time is at least watchToolStuck, the time a stuck tool call trips at.
+func blockingOf(turn callTurn) (int64, *store.BlockingCall, bool) {
+	longest := turn.longest
+	call := store.BlockingCall{
+		ToolUseID: longest.id, Tool: longest.tool, Label: longest.label, Start: longest.start,
+		Seconds: int64(longest.counted / time.Second), End: longest.end,
+	}
+	return int64(turn.blocked / time.Second), &call, longest.counted >= watchToolStuck
 }
 
 // delta grows the unfinished text of one block by text and returns its whole text so far.
@@ -409,7 +435,7 @@ func (r *recorder) block(ev session.Block) []store.EngineOp {
 	ops := []store.EngineOp{store.EngineBlock{
 		ID: r.id, Kind: string(ev.Kind), Role: ev.Role, MessageID: ev.MessageID, ParentToolUseID: ev.ParentToolUseID,
 		Text: ev.Text, ToolUseID: ev.ToolUseID, Name: ev.Name, Input: string(ev.Input), Content: string(ev.Content),
-		IsError: ev.IsError, Added: ev.Added, Removed: ev.Removed,
+		IsError: ev.IsError, Added: ev.Added, Removed: ev.Removed, APIError: ev.APIError,
 	}}
 	if key, ok := r.closeText(ev); ok {
 		ops = append(ops, store.EngineTextDone{ID: r.id, MessageID: key.messageID, Index: key.index,

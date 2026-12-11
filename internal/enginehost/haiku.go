@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stamp"
+	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
 // haikuDefaultTimeout applies when HaikuConfig leaves Timeout zero.
@@ -36,11 +37,13 @@ const haikuKillGrace = 2 * time.Second
 // process environment, so where the user's settings name a base URL, as a gateway's, the call goes there either way.
 const haikuBaseURLPrefix = "ANTHROPIC_BASE_URL="
 
-// HaikuConfig configures a Haiku caller. Timeout 0 means 60 seconds.
+// HaikuConfig configures a Haiku caller. Timeout 0 means 60 seconds. Metrics observes the bytes of each call's prompt
+// (see telemetry.Daemon.PromptSent), or nil observes none.
 type HaikuConfig struct {
 	Claude  string
 	Environ []string
 	Timeout time.Duration
+	Metrics *telemetry.Daemon
 }
 
 // Haiku runs short structured Haiku calls through the claude binary.
@@ -48,6 +51,7 @@ type Haiku struct {
 	claude  string
 	environ []string
 	timeout time.Duration
+	metrics *telemetry.Daemon
 }
 
 // haikuCaller is the one short structured call the engine makes.
@@ -65,6 +69,7 @@ func NewHaiku(cfg HaikuConfig) *Haiku {
 		claude:  cfg.Claude,
 		environ: cfg.Environ,
 		timeout: timeout,
+		metrics: cfg.Metrics,
 	}
 }
 
@@ -151,6 +156,7 @@ func (h *Haiku) run(ctx context.Context, settings, baseURL, model, schema, input
 		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
 	}
 	// The run dies with orreryd however orreryd dies, so a killed orreryd leaves no Haiku run behind.
+	h.metrics.PromptSent(ctx, promptRoleOneshot, "", int64(len(input)))
 	waited, err := childproc.Start(cmd)
 	if err != nil {
 		return nil, fmt.Errorf("haiku: start claude: %w", err)
