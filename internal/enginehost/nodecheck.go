@@ -475,7 +475,9 @@ func (n *NodeChecks) request(
 
 // checkStarting returns the starting requirement of the gate check runs, zero for a check that runs no gate. The gate is
 // resolved as its epic resolves it at base, as the check's argv was when the check was started (see interpret's
-// withGate), so the requirement is the gate's own and is read from the store, not from the check, which holds none.
+// withGate), so the requirement is the gate's own and is read from the store, not from the check, which holds none. An
+// epic with no base has no project file to read at base, so only a gate it defines has a requirement there; a gate it
+// neither defines nor can read has none.
 func (n *NodeChecks) checkStarting(
 	ctx context.Context, host hostexec.Host, check store.NodeCheck,
 ) (grants.Requirement, error) {
@@ -494,11 +496,25 @@ func (n *NodeChecks) checkStarting(
 	if err != nil {
 		return grants.Requirement{}, fmt.Errorf("starting of node check %s: %w", check.ID, err)
 	}
+	if epic.Base == "" {
+		return definedStarting(defined, check.Gate), nil
+	}
 	resolved, err := gates.ResolveAtBase(ctx, host, check.Gate, defined, epic.Repository, epic.Base)
 	if err != nil {
 		return grants.Requirement{}, fmt.Errorf("starting of node check %s: %w", check.ID, err)
 	}
 	return grants.Requirement(resolved.Starting), nil
+}
+
+// definedStarting returns the starting requirement of the gate named name in defined, and the zero requirement when
+// defined names no gate so.
+func definedStarting(defined []gates.Gate, name string) grants.Requirement {
+	for _, gate := range defined {
+		if gate.Name == name {
+			return grants.Requirement(gate.Starting)
+		}
+	}
+	return grants.Requirement{}
 }
 
 // checkRequest returns the grant request check queues in worktree, as request does, which names repo, the repository

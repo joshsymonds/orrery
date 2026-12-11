@@ -84,4 +84,29 @@ func TestStartingSizeGateGrantCarriesStarting(t *testing.T) {
 			t.Errorf("node check of a gate with no starting requirement Starting = %+v, want none", req.Starting)
 		}
 	})
+
+	t.Run("node check of an undefined gate on an epic with no base", func(t *testing.T) {
+		t.Parallel()
+		st, _ := openStore(t)
+		at := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+		const noBase = "demo-repo-0a1b2c3/starting-nobase"
+		if err := st.CreateEpic(t.Context(), store.EpicRow{
+			ID: noBase, Repository: "/synthetic/repo", Title: "Starting", Intent: "Synthetic intent.", Care: "serious",
+			Phase: "accepted", Created: at, Changed: at,
+			Gates: []store.EpicGate{epicGateOf(startingBuildGate())},
+		}); err != nil {
+			t.Fatalf("CreateEpic: %v", err)
+		}
+		n := NewNodeChecks(NodeChecksConfig{Store: st, StateDir: t.TempDir(), Environ: startingGateEnviron(t)})
+
+		req, err := n.request(t.Context(), hostexec.NewLocal(), "local", t.TempDir(), store.NodeCheck{
+			ID: "check-3", Epic: noBase, Gate: "unit", Argv: []string{"/bin/true"},
+		})
+		if err != nil {
+			t.Fatalf("node check of an undefined gate with no base: %v", err)
+		}
+		if !req.Starting.IsZero() {
+			t.Errorf("node check of an undefined gate with no base Starting = %+v, want none", req.Starting)
+		}
+	})
 }
