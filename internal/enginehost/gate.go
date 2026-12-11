@@ -98,6 +98,8 @@ type gateRun struct {
 // are when the grant the gate ran under was queued and when it was granted, as the grant gives them, zero when not known. A
 // re-adopted gate has no queued time, and its granted time is the start its grant was stored with (see readoptStarted).
 // placed is the place the gate's grant held, which the gate ran on (see placedGateRun), and zero when the grant had none.
+// stdoutFrom is the stdout offset of Stdout's first byte, as the holder's stdout end gives it, and zero when the holder
+// reported none.
 type gateResult struct {
 	Exit          int
 	TimedOut      bool
@@ -105,6 +107,7 @@ type gateResult struct {
 	Cost          *store.GateCost
 	gpu           *gateGPU
 	Stdout        string
+	stdoutFrom    int64
 	Stderr        string
 	KeyLines      []string
 	Members       []grants.Member
@@ -1143,11 +1146,14 @@ func gateEndedOnItsOwn(exit hostexec.Exit) bool {
 // the key lines of the record, each redacted, so nothing stored, shown, judged or sent back from the gate holds a
 // listed credential. Its Cost is the cost the record gave, when the gate ended on its own and the record measured one.
 func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateResult {
+	// The tail is the newest bytes of the stdout the holder spooled, so its first byte is StdoutEnd less the tail's length.
+	stdoutFrom := max(exit.StdoutEnd-int64(len(exit.Stdout)), 0)
 	result := gateResult{
 		Exit:          exit.Code,
 		TimedOut:      exit.Reason == hostexec.ReasonLimit,
 		MemoryKills:   exit.MemoryKills,
 		Stdout:        gateRedactTail(exit.Stdout, plan.tail),
+		stdoutFrom:    stdoutFrom,
 		Stderr:        gateRedactTail(exit.Stderr, plan.tail),
 		KeyLines:      gateRedactLines(exit.KeyLines),
 		Members:       held.Members,

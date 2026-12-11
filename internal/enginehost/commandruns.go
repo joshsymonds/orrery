@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -31,12 +32,21 @@ type CommandRunsConfig struct {
 	Environ      []string
 	Logger       *slog.Logger
 	Now          func() time.Time
+	// observe, when set, is called with each event a command run publishes, before it is published. It is a test seam, and
+	// production leaves it nil.
+	observe func(id int64, ev CommandEvent)
+	// limitSignal, when set, is the FIFO whose opening for writing reaches the limit of each command run's gate (see
+	// gateRun.limitSignal). It is a test seam, and production leaves it empty.
+	limitSignal string
 }
 
 // CommandRuns runs the command runs of orrery command run: it queues each, places it on a machine, records it and
 // serves its events to watchers.
 type CommandRuns struct {
 	cfg CommandRunsConfig
+	// mu guards running, the command runs launch is running now, by row id.
+	mu      sync.Mutex
+	running map[int64]*commandRunning
 }
 
 // NewCommandRuns returns the command runs cfg describes.
