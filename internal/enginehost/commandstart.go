@@ -2,10 +2,146 @@ package enginehost
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"slices"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/gates"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/pools"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Start queues a command run for caller and returns its id. It is not implemented yet.
-func (*CommandRuns) Start(context.Context, string, []string, time.Duration, string) (string, error) {
-	return "", commandRunsUnsupported("start command run")
+// errCommandHostSide marks a refusal of a command run that is about the host it runs on: the caller's host is not
+// known, dir is missing there, or its pool files declare no gate pool. RunCommand answers it FailedPrecondition, and
+// every other refusal InvalidArgument. Each refusal matches ErrCommandRefused as well.
+var errCommandHostSide = errors.New("command run refused by its host")
+
+// Start queues a command run for caller that runs argv from dir on the caller's host, for at most limit, and returns
+// its id, "c" and the row id. The run is stored with its own argv, the run argv commandArgv gives, the repository,
+// host, dir, limit and caller, and launched on a context that outlives ctx. A refusal matches ErrCommandRefused, names
+// its reason, and stores nothing. Nothing is chosen here: the run is on the caller's host, from dir as it stands.
+func (c *CommandRuns) Start(
+	ctx context.Context, caller string, argv []string, limit time.Duration, dir string,
+) (string, error) {
+	if caller == "" {
+		return "", fmt.Errorf(
+			"%w: orrery command run must run from a session orrery started, whose environment names it",
+			ErrCommandRefused,
+		)
+	}
+	if len(argv) == 0 {
+		return "", fmt.Errorf("%w: the command names no program: argv is empty", ErrCommandRefused)
+	}
+	if limit <= 0 {
+		return "", fmt.Errorf("%w: --limit S is required and there is no default", ErrCommandRefused)
+	}
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("%w: dir %q is not absolute", ErrCommandRefused, dir)
+	}
+	hostName, host, err := c.callerHost(ctx, caller)
+	if err != nil {
+		return "", err
+	}
+	if dirRefusal := requireDirOn(ctx, hostName, host, dir); dirRefusal != nil {
+		return "", dirRefusal
+	}
+	if poolRefusal := requireGatePool(ctx, hostName, host, dir, c.cfg.Environ); poolRefusal != nil {
+		return "", poolRefusal
+	}
+	run, repository, err := commandArgv(ctx, host, dir, argv)
+	if err != nil {
+		return "", err
+	}
+	stored := store.CommandRun{
+		Caller: caller, Host: hostName, Dir: dir, Repository: repository, Argv: slices.Clone(argv), Run: run,
+		Limit: limit, State: store.CommandQueued, Created: c.cfg.Now(),
+	}
+	id, err := c.cfg.Store.AddCommandRun(ctx, stored)
+	if err != nil {
+		return "", fmt.Errorf("record command run: %w", err)
+	}
+	stored.ID = id
+	launchCtx := context.WithoutCancel(ctx)
+	go func() {
+		if launchErr := c.launchRun(launchCtx, stored); launchErr != nil {
+			c.cfg.Logger.ErrorContext(launchCtx, "launch command run", "id", stored.ID, "err", launchErr)
+		}
+	}()
+	return fmt.Sprintf("c%d", id), nil
+}
+
+// callerHost returns the orrery name and the Host of the host the session caller names runs on: the host its step row
+// names, or the host its epic is stored on when the row names none (see hostOfRecord). A caller that is no step has no
+// host of its own, and is refused.
+func (c *CommandRuns) callerHost(ctx context.Context, caller string) (string, hostexec.Host, error) {
+	row, err := c.cfg.Store.Step(ctx, caller)
+	switch {
+	case errors.Is(err, store.ErrNoStep):
+		return "", nil, fmt.Errorf(
+			"%w: %w: %s is no step orrery started, so no host is its own",
+			ErrCommandRefused, errCommandHostSide, caller,
+		)
+	case err != nil:
+		return "", nil, fmt.Errorf("command run: read caller %s: %w", caller, err)
+	}
+	name, host, err := hostOfRecord(ctx, c.cfg.Store, c.cfg.Hosts, row.Epic, row.Host)
+	if err != nil {
+		return "", nil, fmt.Errorf("command run: host of caller %s: %w", caller, err)
+	}
+	return name, host, nil
+}
+
+// requireDirOn returns the refusal of a command run whose dir is missing on host, which is named hostName. Any other
+// failure to stat dir is returned as an error.
+func requireDirOn(ctx context.Context, hostName string, host hostexec.Host, dir string) error {
+	_, err := host.Stat(ctx, dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%w: %w: dir %s is missing on %s", ErrCommandRefused, errCommandHostSide, dir, hostName)
+	case err != nil:
+		return fmt.Errorf("command run: stat dir %s on %s: %w", dir, hostName, err)
+	}
+	return nil
+}
+
+// requireGatePool returns the refusal of a command run whose pool files on host declare no gate pool, the pool a
+// command takes its member from (gates.DefaultPool). The pools are read as gateGrant reads them, from dir, with
+// environ. The refusal names the project and machine pool files, and a pool file that does not load is refused with
+// its cause.
+func requireGatePool(
+	ctx context.Context, hostName string, host hostexec.Host, dir string, environ []string,
+) error {
+	getenv := stepGetenv(environ)
+	_, defs, err := pools.Load(ctx, host, dir, getenv)
+	if err != nil {
+		return fmt.Errorf(
+			"%w: %w: the pool files of %s on %s do not load: %w",
+			ErrCommandRefused, errCommandHostSide, dir, hostName, err,
+		)
+	}
+	if slices.ContainsFunc(defs, func(p pools.Pool) bool { return p.Name == gates.DefaultPool }) {
+		return nil
+	}
+	files, err := pools.Discover(ctx, host, dir, getenv)
+	if err != nil {
+		return fmt.Errorf("command run: pool files of %s on %s: %w", dir, hostName, err)
+	}
+	return fmt.Errorf(
+		"%w: %w: no pool file on %s declares the %q pool a command takes its member from; "+
+			"project pool file: %s; machine pool file: %s",
+		ErrCommandRefused, errCommandHostSide, hostName, gates.DefaultPool,
+		poolFileText(files.ProjectFile), poolFileText(files.MachineFile),
+	)
+}
+
+// poolFileText returns the path of a pool file, or "no such file" when there is none.
+func poolFileText(path string) string {
+	if path == "" {
+		return "no such file"
+	}
+	return path
 }

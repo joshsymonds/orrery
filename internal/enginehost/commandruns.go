@@ -37,11 +37,22 @@ type CommandRunsConfig struct {
 // serves its events to watchers.
 type CommandRuns struct {
 	cfg CommandRunsConfig
+	// launchRun is what Start launches a stored run with. NewCommandRuns sets it to launch, and a test replaces it to
+	// watch the launch without running a gate.
+	launchRun func(context.Context, store.CommandRun) error
 }
 
-// NewCommandRuns returns the command runs cfg describes.
+// NewCommandRuns returns the command runs cfg describes. A nil Now is time.Now, and a nil Logger discards.
 func NewCommandRuns(cfg CommandRunsConfig) *CommandRuns {
-	return &CommandRuns{cfg: cfg}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	c := &CommandRuns{cfg: cfg}
+	c.launchRun = c.launch
+	return c
 }
 
 // CommandOffsets are the bytes of each output stream of a command run that a watcher already has.
