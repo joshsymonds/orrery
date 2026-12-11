@@ -2255,6 +2255,7 @@ func (h *sessionHost) newSteps(
 	// The triage starts its steps through the Steps, which is configured with it, so it is given them once they exist.
 	triage := interpret.NewStepGateTriage(st, hosts, getenv)
 	resolver := planner.NewResolver(baseEnviron(opts.environ), agents.ManagedDir, hosts)
+	guidance := enginehost.NewGuidanceMatcher(hosts, logger)
 	steps := enginehost.NewSteps(enginehost.StepsConfig{
 		Sessions:     h.manager,
 		Store:        st,
@@ -2277,10 +2278,22 @@ func (h *sessionHost) newSteps(
 		Metrics:    opts.metrics,
 		Host:       hostName, Hosts: hosts, Placement: placement,
 		HostLoad: hostLoadOf(remotes), Live: h.live, Lost: h.lost,
-		Roots: rootListers(remotes),
+		Roots: rootListers(remotes), GuidanceChanged: h.guidanceChanged(guidance),
 	})
 	triage.SetSteps(steps)
 	return steps
+}
+
+// guidanceChanged returns the Steps' GuidanceChanged hook, which wakes the broker's wardens for a change to the owner
+// guidance read on host in the repository whose common git directory is gitDir. The wake reaches each host whose board
+// holds a request waiting for that repository, through the same relay as the broker's other warden wakes (see
+// wardenWakeRelay), and the warden judges the change from its next step.
+func (h *sessionHost) guidanceChanged(
+	matcher *enginehost.GuidanceMatcher,
+) func(ctx context.Context, host, gitDir string) {
+	return func(ctx context.Context, host, gitDir string) {
+		h.broker.WakeOwnerGuidance(matcher.Match(ctx, host, gitDir), "owner guidance changed in "+gitDir)
+	}
 }
 
 // newNodeChecks builds the node checks runner over st and the pools, with its check worktrees under stateDir and its

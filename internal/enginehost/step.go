@@ -368,6 +368,11 @@ type Steps struct {
 	roots        map[string]hostrepo.RootLister
 	guidanceWake func(ctx context.Context, host, repository string)
 
+	// guidanceMu guards guidanceSeen, the text of the owner guidance last read for each host and common git directory
+	// (see noteGuidance).
+	guidanceMu   sync.Mutex
+	guidanceSeen map[guidanceKey]string
+
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
 	closing   chan struct{}
