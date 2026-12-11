@@ -1,0 +1,298 @@
+package enginehost
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/grants"
+)
+
+// ErrFleetUnknownChoice reports a fleet warden return whose choice is none of the four the warden may make.
+// ErrFleetUnknownClass reports a launch of a class the board does not list as launched. ErrFleetUnknownInstance reports
+// a retire of a machine the board does not list as an instance of a launched class. ErrFleetEmptyReason reports a return
+// with no reason, and ErrFleetNextLook one whose next look is not above zero.
+var (
+	ErrFleetUnknownChoice   = errors.New("unknown fleet choice")
+	ErrFleetUnknownClass    = errors.New("unknown fleet class")
+	ErrFleetUnknownInstance = errors.New("unknown fleet instance")
+	ErrFleetEmptyReason     = errors.New("empty fleet reason")
+	ErrFleetNextLook        = errors.New("fleet next look not above zero")
+)
+
+// FleetWardenPromptInput is what FleetWardenPrompt writes a fleet warden step's prompt from. Board is the fleet as the
+// step reads it, Wake is the wake that started the step, and Last is the outcome of the warden's previous step, zero
+// when it has none.
+type FleetWardenPromptInput struct {
+	Board grants.FleetBoard
+	Wake  grants.FleetWake
+	Last  FleetOutcome
+}
+
+// FleetOutcome is what the fleet warden's last step returned, and what the engine made of it. Refused is why the engine
+// refused the choice, and it is empty when the engine carried the choice out.
+type FleetOutcome struct {
+	Return  FleetWardenReturn
+	Refused string
+}
+
+// fleetRole opens a fleet warden prompt.
+const fleetRole = `You are the fleet warden. The fleet is the machines heavy work runs on. A launched class is a group of
+machines the engine launches and retires, up to the class's most at once. A heard host is a machine that is already
+there and that no class launches. The engine places each check on the machine with the most room and counts it there,
+so you never choose where a run lands. Judge the fleet below by what work waits for and what runs on it. You are
+read-only: you change nothing except through the choice you return, and the engine carries it out. Each wake is a new
+step with no memory of earlier ones, so judge from this prompt alone.
+`
+
+// fleetChoices closes a fleet warden prompt: the choices a step may make and what the engine does with each.
+const fleetChoices = `
+Return one choice as JSON, for example {"choice":"wait","reason":"the queue is moving","nextLook":300}. The fields are
+choice, the arguments of that choice, reason, which says why you decided as you did, and nextLook, how many seconds to
+wait before the fleet is looked at again. nextLook is above zero, and every choice needs a reason and a nextLook.
+
+- launch: class, a launched class named above. The engine launches one machine of that class. The engine refuses a launch
+  when the class already has its most machines up or launching, and tells you so in the next prompt.
+- retire: instance, a machine of a launched class named above. The engine retires that machine.
+- wait: change nothing; look again after nextLook seconds.
+- tell: tell, one notice for the owner, for what is the owner's call. The engine sends the owner the words and this board.
+`
+
+// fleetWardenSchema is the JSON schema a fleet warden's return follows: one of its four choices, the argument of that
+// choice, a reason, and a nextLook above zero.
+const fleetWardenSchema = `{"type":"object","additionalProperties":false,"required":["choice","reason","nextLook"],` +
+	`"properties":{` +
+	`"choice":{"type":"string","enum":["launch","retire","wait","tell"],` +
+	`"description":"the choice the engine carries out"},` +
+	`"class":{"type":"string","description":"for launch: the launched class to launch one machine of"},` +
+	`"instance":{"type":"string","description":"for retire: the machine of a launched class to retire"},` +
+	`"tell":{"type":"string","description":"for tell: the notice for the owner"},` +
+	`"reason":{"type":"string","description":"why you decided as you did"},` +
+	`"nextLook":{"type":"integer","minimum":1,` +
+	`"description":"after how many seconds the fleet is looked at again, above zero"}}}`
+
+// FleetWardenSchema returns the JSON schema a fleet warden's return follows, which is FleetWardenReturn.
+func FleetWardenSchema() string {
+	return fleetWardenSchema
+}
+
+// FleetWardenPrompt returns the prompt of one fleet warden step, written from in. It holds the warden's role, the fleet's
+// board, why the step woke, what the previous step returned and what the engine made of it, and the choices. It holds
+// no earlier step's memory: a step judges from the board and those alone.
+func FleetWardenPrompt(in FleetWardenPromptInput) string {
+	var out strings.Builder
+	out.WriteString(fleetRole)
+	out.WriteString(fleetBoardText(in.Board))
+	out.WriteString(fleetWakeText(in.Wake))
+	out.WriteString(fleetLastText(in.Board, in.Last))
+	out.WriteString(fleetChoices)
+	return out.String()
+}
+
+// fleetBoardText returns the fleet board: its classes, its machines and its waiting requests.
+func fleetBoardText(board grants.FleetBoard) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "\nFleet board, read at %s.\n", board.At.UTC().Format(time.RFC3339))
+	if board.ClassesErr != "" {
+		fmt.Fprintf(&out, "Classes not read: %s.\n", board.ClassesErr)
+	}
+	fmt.Fprintf(&out, "Launched classes (%d):\n", len(board.Classes))
+	if len(board.Classes) == 0 {
+		out.WriteString("- none\n")
+	}
+	for _, class := range board.Classes {
+		fmt.Fprintf(&out, "- class %s: live %d, launching %d, most %d", class.Name, class.Live, class.Launching,
+			class.Most)
+		if class.ListErr != "" {
+			fmt.Fprintf(&out, "; its last list failed: %s", class.ListErr)
+		}
+		out.WriteString(".\n")
+	}
+	fmt.Fprintf(&out, "Machines (%d):\n", len(board.Machines))
+	if len(board.Machines) == 0 {
+		out.WriteString("- none\n")
+	}
+	for _, machine := range board.Machines {
+		out.WriteString(fleetMachineText(machine))
+	}
+	out.WriteString(fleetWaitingText(board))
+	return out.String()
+}
+
+// fleetMachineText returns one machine of the board: whether it is a heard host or an instance of a class, its CPUs and
+// busy CPUs, its cores granted, its memory, its GPUs and their busy count, its video memory and the part in use, and its
+// runs. Readings the state did not give say so.
+func fleetMachineText(m grants.FleetBoardMachine) string {
+	kind := "heard host"
+	if m.Class != "" {
+		kind = "instance of class " + m.Class
+	}
+	cpuBusy, gpuBusy, vramUsed := "busy not read", "busy not read", "used not read"
+	if m.BusyRead {
+		cpuBusy = fmt.Sprintf("%.1f busy", m.BusyCPUs)
+		gpuBusy = fmt.Sprintf("%.1f busy", m.GPUBusy)
+		vramUsed = wardenBytesText(float64(m.VRAMUsed)) + " used"
+	}
+	return fmt.Sprintf("- %s, %s: %d CPUs (%s), %.1f cores granted, memory %s, %d GPUs (%s), VRAM %s (%s), runs %d.\n",
+		m.Name, kind, m.CPUs, cpuBusy, m.Cores, wardenBytesText(float64(m.MemBytes)), m.GPUs, gpuBusy,
+		wardenBytesText(float64(m.VRAMBytes)), vramUsed, m.Runs)
+}
+
+// fleetWaitingText returns the waiting requests of the board: how many wait by purpose, and the first of them in queue
+// order, each with its expected cost, how long it has waited and why it waits.
+func fleetWaitingText(board grants.FleetBoard) string {
+	var out strings.Builder
+	total := 0
+	purposes := make([]string, 0, len(board.Waiting))
+	for _, kind := range slices.Sorted(maps.Keys(board.Waiting)) {
+		total += board.Waiting[kind]
+		purposes = append(purposes, fmt.Sprintf("%s %d", fleetPurposeText(kind), board.Waiting[kind]))
+	}
+	fmt.Fprintf(&out, "Waiting (%d)", total)
+	if total > 0 {
+		fmt.Fprintf(&out, " by purpose: %s", strings.Join(purposes, ", "))
+	}
+	out.WriteString(".\n")
+	for _, wait := range board.First {
+		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, purpose %s, argv %s. Expected %s; waited %s; reason %s.\n",
+			wait.Request, wait.Ref, wait.Epic, fleetPurposeText(wait.Kind), argvText(wait.Command),
+			fleetExpectedText(wait.Expected), wardenAgeText(board.At, wait.Since), wait.Reason)
+	}
+	if more := total - len(board.First); more > 0 {
+		fmt.Fprintf(&out, "- and %d more waiting.\n", more)
+	}
+	return out.String()
+}
+
+// fleetPurposeText returns what a request runs for, or that it runs for none the engine launched.
+func fleetPurposeText(kind grants.Kind) string {
+	if kind == "" {
+		return "none the engine launched"
+	}
+	return string(kind)
+}
+
+// fleetExpectedText returns what a request is expected to cost: its peak memory and its cores when they were measured,
+// the machine it is judged on, and unmeasured when they were not.
+func fleetExpectedText(expected grants.Expectation) string {
+	if !expected.Measured {
+		return "unmeasured"
+	}
+	text := fmt.Sprintf("peak %s, %.1f cores", wardenBytesText(float64(expected.PeakBytes)), expected.Cores())
+	if expected.Machine != "" {
+		text += ", judged on machine " + expected.Machine
+	}
+	return text
+}
+
+// fleetWakeText returns why the step woke: the reasons that fired, and the fact that each named, with the lines of its
+// output that continue on the next line.
+func fleetWakeText(wake grants.FleetWake) string {
+	reasons := make([]string, len(wake.Reasons))
+	for i, reason := range wake.Reasons {
+		reasons[i] = string(reason)
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "\nWoken at %s by %s.\n", wake.At.UTC().Format(time.RFC3339), strings.Join(reasons, ", "))
+	if wake.Why != "" {
+		fmt.Fprintf(&out, "- %s\n", strings.ReplaceAll(wake.Why, "\n", "\n  "))
+	}
+	return out.String()
+}
+
+// fleetLastText returns what the step's last return decided and what the engine made of it. A refused launch names the
+// class, its instances on the board and its most, so the next step sees why the engine would not launch. It returns ""
+// when no step has returned yet.
+func fleetLastText(board grants.FleetBoard, last FleetOutcome) string {
+	ret := last.Return
+	if ret.Choice == "" {
+		return ""
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "\nYour last step decided %s (reason: %s).\n", fleetChoiceText(ret), ret.Reason)
+	if last.Refused == "" {
+		out.WriteString("The engine carried it out.\n")
+		return out.String()
+	}
+	fmt.Fprintf(&out, "The engine refused it: %s.\n", last.Refused)
+	if ret.Choice == FleetLaunch {
+		out.WriteString(fleetRefusedLaunchText(board, ret.Class))
+	}
+	return out.String()
+}
+
+// fleetChoiceText returns the choice of a return with its argument: the class of a launch, the instance of a retire.
+func fleetChoiceText(ret FleetWardenReturn) string {
+	switch ret.Choice {
+	case FleetLaunch:
+		return "launch of class " + ret.Class
+	case FleetRetire:
+		return "retire of instance " + ret.Instance
+	default:
+		return string(ret.Choice)
+	}
+}
+
+// fleetRefusedLaunchText returns what the board says of the class a refused launch named: its instances, its live and
+// launching counts and its most. A class the board does not list as launched is named as one.
+func fleetRefusedLaunchText(board grants.FleetBoard, class string) string {
+	i := slices.IndexFunc(board.Classes, func(c grants.FleetBoardClass) bool { return c.Name == class })
+	if i < 0 {
+		return fmt.Sprintf("Class %s is not a launched class on this board.\n", class)
+	}
+	c := board.Classes[i]
+	var instances []string
+	for _, m := range board.Machines {
+		if m.Class == class {
+			instances = append(instances, m.Name)
+		}
+	}
+	names := "no instances"
+	if len(instances) > 0 {
+		names = fmt.Sprintf("%d instances (%s)", len(instances), strings.Join(instances, ", "))
+	}
+	return fmt.Sprintf("Class %s has %s: %d live, %d launching; its most is %d.\n",
+		class, names, c.Live, c.Launching, c.Most)
+}
+
+// CheckFleetWardenReturn returns why the return r may not be carried out on board, and nil when it may. A launch names a
+// launched class on the board, a retire names an instance of a launched class on it, and a choice that is none of the
+// four is refused. Every choice needs a reason and a nextLook above zero. Whether the choice is wise is the warden's
+// to judge, and the check judges no more than that.
+func CheckFleetWardenReturn(board grants.FleetBoard, r FleetWardenReturn) error {
+	switch r.Choice {
+	case FleetLaunch:
+		if !fleetHasClass(board, r.Class) {
+			return fmt.Errorf("launch of %q: %w", r.Class, ErrFleetUnknownClass)
+		}
+	case FleetRetire:
+		if !fleetHasInstance(board, r.Instance) {
+			return fmt.Errorf("retire of %q: %w", r.Instance, ErrFleetUnknownInstance)
+		}
+	case FleetWait, FleetTell:
+	default:
+		return fmt.Errorf("choice %q: %w", r.Choice, ErrFleetUnknownChoice)
+	}
+	if strings.TrimSpace(r.Reason) == "" {
+		return ErrFleetEmptyReason
+	}
+	if r.NextLook <= 0 {
+		return fmt.Errorf("next look %d: %w", r.NextLook, ErrFleetNextLook)
+	}
+	return nil
+}
+
+// fleetHasClass reports whether board lists a launched class named name.
+func fleetHasClass(board grants.FleetBoard, name string) bool {
+	return slices.ContainsFunc(board.Classes, func(c grants.FleetBoardClass) bool { return c.Name == name })
+}
+
+// fleetHasInstance reports whether board lists a machine named name that is an instance of a launched class.
+func fleetHasInstance(board grants.FleetBoard, name string) bool {
+	return slices.ContainsFunc(board.Machines, func(m grants.FleetBoardMachine) bool {
+		return m.Name == name && m.Class != "" && fleetHasClass(board, m.Class)
+	})
+}

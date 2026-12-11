@@ -1,9 +1,12 @@
 package grants
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Route is one place a request may run. Runner is the runner it is reached through, empty for the requesting host. Argv
@@ -31,7 +34,8 @@ func (r Requirement) IsZero() bool {
 }
 
 // FleetInstance is one machine a class launched, as the class's list reports it: its Name, its Class, its State, and
-// the CPUs, memory, GPUs and video memory it has.
+// the CPUs, memory, GPUs and video memory it has. State is the state the fleet keeps the machine in, store.FleetHostLaunching
+// or store.FleetHostLive, and a machine in any other state is counted as neither.
 type FleetInstance struct {
 	Name      string
 	Class     string
@@ -66,19 +70,26 @@ type FleetWake struct {
 	At      time.Time
 }
 
-// FleetBoard is the fleet at the time of the call: its machines, its classes, the requests waiting per kind, and the
-// first of the waiting requests, in queue order.
+// FleetBoard is the fleet at At: its machines, its launched classes and why the classes file was not read, when it was
+// not. Waiting counts the queued requests by kind, and First holds the first fleetFirstWaits of them, in queue order.
 type FleetBoard struct {
-	Machines []FleetBoardMachine
-	Classes  []FleetBoardClass
-	Waiting  map[Kind]int
-	First    []BoardWait
+	At         time.Time
+	Machines   []FleetBoardMachine
+	Classes    []FleetBoardClass
+	ClassesErr string
+	Waiting    map[Kind]int
+	First      []BoardWait
 }
 
-// FleetBoardMachine is a machine of the fleet. Name and Class name it and its class. CPUs is its CPU count, BusyCPUs
-// the CPUs in use, and BusyRead reports whether that was read. Cores is the cores its runs are expected to keep busy,
-// and MemBytes is its memory. GPUs, GPUBusy, VRAMBytes and VRAMUsed are its GPUs, the GPUs in use, its video memory and
-// the video memory in use, in bytes. Runs is the number of runs on it.
+// fleetFirstWaits is how many waiting requests a FleetBoard lists in full.
+const fleetFirstWaits = 5
+
+// FleetBoardMachine is a machine of the fleet: a heard host, which is a host the broker holds a sample of, or an
+// instance a class's list read. Name names it, and Class is its class, empty for a heard host that no class launched.
+// CPUs is its CPU count, BusyCPUs the CPUs in use, and BusyRead reports whether its state was read, which is when
+// BusyCPUs, GPUBusy and VRAMUsed are. Cores is the cores its granted runs are expected to keep busy, and MemBytes is its
+// memory. GPUs, GPUBusy, VRAMBytes and VRAMUsed are its GPUs, the GPUs in use, its video memory and the video memory in
+// use, in bytes. Runs is the number of granted runs on it, each counted on the machine it is judged on.
 type FleetBoardMachine struct {
 	Name      string
 	Class     string
@@ -94,26 +105,175 @@ type FleetBoardMachine struct {
 	Runs      int
 }
 
-// FleetBoardClass is a class of the fleet: its Name, its Live machines, the Launching ones, and Most, the most machines
-// it may have up at once.
+// FleetBoardClass is a launched class of the fleet: its Name, its Live machines, the Launching ones, and Most, the most
+// machines it may have up at once. ListErr is the error its last list gave, empty when it read.
 type FleetBoardClass struct {
 	Name      string
 	Live      int
 	Launching int
 	Most      int
+	ListErr   string
 }
 
-// SetClasses records the classes the hosts file's classes file names, as the reason says they were read. It is a stub,
-// not built yet: it changes nothing.
-func (b *Broker) SetClasses(_ []hosts.Class, _ string) {}
+// fleetState is the fleet the broker holds: the classes the classes file names, the error that read gave, and the
+// instances each class's list read, by class name.
+type fleetState struct {
+	classes    []hosts.Class
+	classesErr string
+	instances  map[string]classInstances
+}
 
-// SetInstances records the instances a class's list read, or the error the list gave in listErr. It is a stub, not
-// built yet: it changes nothing.
-func (b *Broker) SetInstances(_ string, _ []FleetInstance, _ string) {}
+// classInstances is what one class's list read: its instances, and the error the list gave, empty when it read.
+type classInstances struct {
+	instances []FleetInstance
+	listErr   string
+}
 
-// FleetBoard returns the fleet's board at the time of the call. It is a stub, not built yet: it returns the zero board.
+// SetClasses records the classes the classes file names, and readErr, the error that read gave, empty when the file was
+// read. It replaces the classes recorded before. The board lists the launched ones among them.
+func (b *Broker) SetClasses(classes []hosts.Class, readErr string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.fleet.classes = slices.Clone(classes)
+	b.fleet.classesErr = readErr
+}
+
+// SetInstances records the instances class's list read, and listErr, the error the list gave, empty when it read. Each
+// instance is recorded as of class, whatever its Class says. It replaces the instances recorded for class before, so
+// the board shows what the last list read.
+func (b *Broker) SetInstances(class string, instances []FleetInstance, listErr string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.fleet.instances == nil {
+		b.fleet.instances = make(map[string]classInstances)
+	}
+	listed := make([]FleetInstance, len(instances))
+	for i, inst := range instances {
+		inst.Class = class
+		listed[i] = inst
+	}
+	b.fleet.instances[class] = classInstances{instances: listed, listErr: listErr}
+}
+
+// FleetBoard returns the fleet's board at the time of the call. Its machines are each heard host and each listed
+// instance, once by name, sorted by name. A machine's sizes are those its read state reports when the state was read,
+// else those its instance was listed with, else those fleet_machines keeps for it. Its busy readings are those its state
+// reports. Its cores are those its granted runs expect to keep busy, and its runs are the granted runs on it. Its classes
+// are the launched classes in the order the classes file names them, each with the live and launching instances its
+// last list read, and its most. Its waiting requests are counted by kind, and its first five are listed in queue order.
+// It reads under the broker's lock and changes nothing.
 func (b *Broker) FleetBoard() FleetBoard {
-	return FleetBoard{}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	board := FleetBoard{At: b.now(), ClassesErr: b.fleet.classesErr, Waiting: make(map[Kind]int)}
+	board.Machines = b.fleetMachinesLocked()
+	board.Classes = b.fleetClassesLocked()
+	for _, entry := range b.waiting {
+		board.Waiting[entry.req.Kind]++
+		if len(board.First) < fleetFirstWaits {
+			board.First = append(board.First, BoardWait{
+				Request: entry.id, Epic: entry.req.Epic, Ref: entry.req.Ref, Project: entry.req.Project,
+				Kind: entry.req.Kind, Command: entry.req.Command, Expected: entry.expected, Since: entry.queuedAt,
+				Reason: entry.reason, Admit: entry.unreadAdmit,
+			})
+		}
+	}
+	return board
+}
+
+// fleetMachinesLocked returns the machines of the board, sorted by name: each host the broker holds a sample of, and
+// each instance a class's list read, with the sizes, busy readings, cores and runs described on FleetBoard.
+func (b *Broker) fleetMachinesLocked() []FleetBoardMachine {
+	listed := b.listedInstancesLocked()
+	names := make(map[string]bool, len(b.samples)+len(listed))
+	for host := range b.samples {
+		names[host] = true
+	}
+	for name := range listed {
+		names[name] = true
+	}
+	cores, runs := b.grantedOnLocked()
+	machines := make([]FleetBoardMachine, 0, len(names))
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		m := FleetBoardMachine{Name: name, Cores: cores[name], Runs: runs[name]}
+		if inst, ok := listed[name]; ok {
+			m.Class, m.CPUs, m.MemBytes, m.GPUs, m.VRAMBytes = inst.Class, inst.CPUs, inst.MemBytes, inst.GPUs, inst.VRAMBytes
+		} else if size, ok := b.machineSizeLocked(name); ok {
+			m.CPUs, m.MemBytes, m.GPUs, m.VRAMBytes = size.CPUs, size.MemBytes, size.GPUs, size.VRAMBytes
+		}
+		if sample, ok := b.samples[name]; ok && sample.read {
+			state := sample.state
+			m.BusyRead = true
+			m.CPUs, m.BusyCPUs = state.CPUs, state.BusyCPUs
+			m.MemBytes = bytesOf(state.MemTotal)
+			m.GPUs, m.GPUBusy = state.GPUs, state.GPUBusy
+			m.VRAMBytes, m.VRAMUsed = bytesOf(state.VRAMBytes), bytesOf(state.VRAMUsed)
+		}
+		machines = append(machines, m)
+	}
+	return machines
+}
+
+// fleetClassesLocked returns the launched classes of the board, in the order the classes file names them, each with the
+// instances its last list read.
+func (b *Broker) fleetClassesLocked() []FleetBoardClass {
+	var classes []FleetBoardClass
+	for _, class := range b.fleet.classes {
+		if !class.Launched() {
+			continue
+		}
+		list := b.fleet.instances[class.Name]
+		c := FleetBoardClass{Name: class.Name, Most: class.Most, ListErr: list.listErr}
+		for _, inst := range list.instances {
+			switch inst.State {
+			case string(store.FleetHostLive):
+				c.Live++
+			case string(store.FleetHostLaunching):
+				c.Launching++
+			}
+		}
+		classes = append(classes, c)
+	}
+	return classes
+}
+
+// listedInstancesLocked returns the instances each class's last list read, by name. Two classes that list one name
+// give the later class by name.
+func (b *Broker) listedInstancesLocked() map[string]FleetInstance {
+	listed := make(map[string]FleetInstance)
+	for _, class := range slices.Sorted(maps.Keys(b.fleet.instances)) {
+		for _, inst := range b.fleet.instances[class].instances {
+			listed[inst.Name] = inst
+		}
+	}
+	return listed
+}
+
+// machineSizeLocked returns the size fleet_machines keeps for machine, as Restore and CommandRecorded last read it.
+func (b *Broker) machineSizeLocked(machine string) (MachineSize, bool) {
+	i := slices.IndexFunc(b.machines, func(m MachineSize) bool { return m.Machine == machine })
+	if i < 0 {
+		return MachineSize{}, false
+	}
+	return b.machines[i], true
+}
+
+// grantedOnLocked returns the cores the granted runs expect to keep busy on each machine, and how many granted runs
+// count on it. A run counts on the machine its expectation names, else on the host its request names, as Plan judges it.
+func (b *Broker) grantedOnLocked() (map[string]float64, map[string]int) {
+	cores := make(map[string]float64)
+	runs := make(map[string]int)
+	counted := b.countedLocked()
+	for _, id := range slices.Sorted(maps.Keys(counted)) {
+		run := counted[id]
+		machine := run.expected.Machine
+		if machine == "" {
+			machine = b.hostOr(run.req.Host)
+		}
+		cores[machine] += run.expected.Cores()
+		runs[machine]++
+	}
+	return cores, runs
 }
 
 // OnFleetWake sets the function called with each fleet wake of the Warden. It is a stub, not built yet: it changes
