@@ -112,7 +112,7 @@ func TestPlanAdmitFitsCores(t *testing.T) {
 			name:  "an agent machine's cores are read from its host view's CPUs",
 			pools: []PoolView{hostPool("b", "x", 20, admittedMembers("b", 4)...)},
 			hosts: []HostView{{Host: "b", Read: true, State: HostState{
-				PressureRead: true, MemAvailable: 64 * gib, CPUs: 8,
+				PressureRead: true, MemTotal: 64 * gib, MemAvailable: 64 * gib, CPUs: 8,
 			}}},
 			waiting: []Waiting{
 				kindRequest("r1", "p", KindCapture, gateRun("", 1*gib, 4), poolNeed("b", "x")),

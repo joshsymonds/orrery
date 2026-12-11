@@ -8,9 +8,12 @@
 package grants
 
 import (
+	"fmt"
 	"maps"
 	"math"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // MemberState is the state of a pool member as the broker last recorded it.
@@ -66,7 +69,8 @@ type Need struct {
 // cost. AdmitUnread is set when a ruling admits the request on its hosts although their state cannot be read (see
 // UnreadAdmit). Candidates lists the places the request may run, in the order its routes give them; it is empty when
 // the request has no routes. A request with Candidates is judged on each candidate's machine, not on the machine its
-// expectation names (see admit).
+// expectation names (see admit). Unsampled lists the hosts the request is read on that no sample has read or failed on
+// yet; the request is not refused while any is listed (see refusal).
 type Waiting struct {
 	ID          string
 	Project     string
@@ -76,6 +80,7 @@ type Waiting struct {
 	Expected    Expectation
 	AdmitUnread bool
 	Candidates  []Candidate
+	Unsampled   []string
 }
 
 // Assignment grants Members to the request named Request. Placed is the candidate the grant runs on, zero when the
@@ -226,12 +231,20 @@ type Wait struct {
 	Reason  WaitReason
 }
 
-// Decision is the outcome of Plan: the requests granted members, the members to wake for the rest, and why requests
-// wait.
+// Refusal is a request no machine it may run on could fit, even when idle: Request names it, and Reason says what it
+// requires and what each machine that could be judged provides.
+type Refusal struct {
+	Request string
+	Reason  string
+}
+
+// Decision is the outcome of Plan: the requests granted members, the members to wake for the rest, why requests
+// wait, and the requests refused because nothing could fit them (see refusal).
 type Decision struct {
 	Grants  []Assignment
 	Prepare []Member
 	Waits   []Wait
+	Refused []Refusal
 }
 
 // poolProject keys the members one project has reserved from one pool during a Plan call.
@@ -257,7 +270,8 @@ type poolKey struct {
 // (see admit), in which case it reserves nothing. Any other request prepares its reserved awake and asleep members.
 // Unknown and unavailable members are never reserved, and a pool absent from pools has no members and a cap of zero.
 // Each request with a Kind that waits gets one Wait with its reason, in arrival order; a request with no Kind is planned
-// as it always was, with no Wait.
+// as it always was, with no Wait. A request with a Kind that no machine it may run on could fit even when idle is
+// refused, reserves nothing, and is named in Refused (see refusal).
 func Plan(
 	pools []PoolView,
 	waiting []Waiting,
@@ -275,6 +289,10 @@ func Plan(
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
 	for _, request := range waiting {
+		if reason := ledgers.refusal(request); reason != "" {
+			decision.Refused = append(decision.Refused, Refusal{Request: request.ID, Reason: reason})
+			continue
+		}
 		if overCap(byKey, request, reservedFor) {
 			decision.waitFor(request, WaitCap)
 			continue
@@ -576,6 +594,103 @@ func (r room) lacks(exp Expectation) WaitReason {
 	default:
 		return ""
 	}
+}
+
+// total is what the machine provides in total, idle: its CPUs, its memory, its GPUs and its video memory, from its reading
+// when it has one read, else from its size, and false when it has neither. Memory is the reading's total, not what is
+// available, since a request is refused only when no machine could hold it even when nothing else runs on it.
+func (l *hostLedger) total() (room, bool) {
+	switch {
+	case l.hasView && l.view.Read:
+		s := l.view.State
+		return room{
+			mem:   bytesOf(s.MemTotal),
+			cores: float64(s.CPUs),
+			gpu:   float64(s.GPUs),
+			vram:  bytesOf(s.VRAMBytes),
+		}, true
+	case l.hasSize:
+		m := l.size
+		return room{mem: m.MemBytes, cores: float64(m.CPUs), gpu: float64(m.GPUs), vram: m.VRAMBytes}, true
+	default:
+		return room{}, false
+	}
+}
+
+// refusal returns why request is refused, or the empty string when it is not. A request with a Kind and a measured
+// expectation is refused when every machine it may run on has a known total (see hostLedger.total) and none of them
+// provides its cores, memory, GPUs and video memory even when idle. A machine with no known total, such as one not
+// heard yet, may still hold the request once it is heard, so the request waits while any such machine is judged on. A
+// host the request is read on that has not been sampled yet is not known either, so the request also waits while
+// Unsampled lists one. The reason names what the request requires and what each machine it may run on provides.
+func (a admission) refusal(request Waiting) string {
+	if request.Kind == "" || !request.Expected.Measured || len(request.Unsampled) > 0 {
+		return ""
+	}
+	var provides []string
+	seen := make(map[string]bool)
+	for _, machine := range judgedNames(request) {
+		if seen[machine] {
+			continue
+		}
+		seen[machine] = true
+		total, known := a.of(machine).total()
+		if !known || total.lacks(request.Expected) == "" {
+			return ""
+		}
+		provides = append(provides, fmt.Sprintf("%s provides %s", machine, total.text()))
+	}
+	need := requiredRoom(request.Expected)
+	return fmt.Sprintf("it requires %s, and no machine it may run on provides that in total: %s",
+		need.text(), strings.Join(provides, "; "))
+}
+
+// judgedNames returns the machines request is judged on: each candidate's machine when it has candidates, else the
+// machines judgedOn names. A machine may be named twice.
+func judgedNames(request Waiting) []string {
+	if len(request.Candidates) == 0 {
+		return judgedOn(request)
+	}
+	names := make([]string, 0, len(request.Candidates))
+	for _, candidate := range request.Candidates {
+		names = append(names, candidate.Machine)
+	}
+	return names
+}
+
+// requiredRoom is what a sized request with the expectation exp requires of a machine: its cores, its peak memory, its
+// GPUs and its video memory.
+func requiredRoom(exp Expectation) room {
+	return room{mem: exp.PeakBytes, cores: exp.Cores(), gpu: exp.GPU, vram: exp.VRAMBytes}
+}
+
+// Byte units a refusal names memory and video memory in: a byte count is written in the largest of these it reaches.
+const (
+	bytesPerMiB = 1 << 20
+	bytesPerGiB = 1 << 30
+)
+
+// text names the room in the words a refusal gives it: its cores, its memory, its GPUs and its video memory.
+func (r room) text() string {
+	return fmt.Sprintf("cores %s, memory %s, GPUs %s and VRAM %s",
+		formatAmount(r.cores), bytesText(r.mem), formatAmount(r.gpu), bytesText(r.vram))
+}
+
+// bytesText writes a byte count in the largest of GiB, MiB and bytes it reaches, to two decimals at most.
+func bytesText(count int64) string {
+	switch {
+	case count >= bytesPerGiB:
+		return formatAmount(float64(count)/bytesPerGiB) + " GiB"
+	case count >= bytesPerMiB:
+		return formatAmount(float64(count)/bytesPerMiB) + " MiB"
+	default:
+		return strconv.FormatInt(count, 10) + " bytes"
+	}
+}
+
+// formatAmount formats an amount of a resource to two decimals at most, with no trailing zeros.
+func formatAmount(amount float64) string {
+	return strconv.FormatFloat(math.Round(amount*100)/100, 'f', -1, 64)
 }
 
 // busy reports whether a run is in running on the machine or was granted on it during the call, sized or not.

@@ -6,7 +6,7 @@ import "testing"
 // bytes of video memory with vramUsed bytes of it in use.
 func gpuReading(gpus int, gpuBusy float64, vram, vramUsed uint64) HostView {
 	return HostView{Host: "a", Read: true, State: HostState{
-		PressureRead: true, MemAvailable: 64 * gib, CPUs: 64,
+		PressureRead: true, MemTotal: 64 * gib, MemAvailable: 64 * gib, CPUs: 64,
 		GPUs: gpus, GPUBusy: gpuBusy, VRAMBytes: vram, VRAMUsed: vramUsed,
 	}}
 }
@@ -98,9 +98,11 @@ func TestPlanResourceFreeGPUAndVRAMAreTotalLessTheLargerOfInUseAndGranted(t *tes
 
 func TestPlanResourceGPURequestPlacedOnlyWhereAGPUIsFree(t *testing.T) {
 	hosts := []HostView{
-		{Host: "a", Read: true, State: HostState{PressureRead: true, MemAvailable: 64 * gib, CPUs: 64}},
+		{Host: "a", Read: true, State: HostState{
+			PressureRead: true, MemTotal: 64 * gib, MemAvailable: 64 * gib, CPUs: 64,
+		}},
 		{Host: "vermissian", Read: true, State: HostState{
-			PressureRead: true, MemAvailable: 64 * gib, CPUs: 32, GPUs: 2, GPUBusy: 2,
+			PressureRead: true, MemTotal: 64 * gib, MemAvailable: 64 * gib, CPUs: 32, GPUs: 2, GPUBusy: 2,
 		}},
 	}
 	machines := []MachineSize{{Machine: "gnomon", CPUs: 16, MemBytes: 64 * gib, GPUs: 4}}
@@ -115,12 +117,15 @@ func TestPlanResourceGPURequestPlacedOnlyWhereAGPUIsFree(t *testing.T) {
 			want:     Decision{Grants: []Assignment{placedGrant("r1", "x1", gnomonCandidate())}},
 		},
 		{
-			name:     "a GPU request no machine has the GPUs free for waits for gpu",
+			name:     "a GPU request no machine has the GPUs for is refused, naming what each machine provides",
 			pools:    placePool(),
 			hosts:    hosts,
 			machines: machines,
 			waiting:  []Waiting{placeRequest("r1", gpuExp(5, 0), candidates...)},
-			want:     Decision{Waits: []Wait{{Request: "r1", Reason: WaitGPU}}},
+			want: Decision{Refused: []Refusal{{Request: "r1", Reason: "it requires cores 1, memory 1 GiB, GPUs 5 and " +
+				"VRAM 0 bytes, and no machine it may run on provides that in total: a provides cores 64, memory 64 GiB, " +
+				"GPUs 0 and VRAM 0 bytes; vermissian provides cores 32, memory 64 GiB, GPUs 2 and VRAM 0 bytes; gnomon " +
+				"provides cores 16, memory 64 GiB, GPUs 4 and VRAM 0 bytes"}}},
 		},
 	})
 }
@@ -128,11 +133,13 @@ func TestPlanResourceGPURequestPlacedOnlyWhereAGPUIsFree(t *testing.T) {
 func TestPlanResourceVRAMRequestRefusedWithoutRoom(t *testing.T) {
 	runAdmitCases(t, []admitCase{
 		{
-			name:    "a video memory request on a machine with no video memory waits for vram",
+			name:    "a video memory request on a machine with no video memory is refused, naming the machine's video memory",
 			pools:   placePool(),
 			hosts:   []HostView{gpuReading(0, 0, 0, 0)},
 			waiting: []Waiting{placeRequest("r1", gpuExp(0, 1*gib))},
-			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitVRAM}}},
+			want: Decision{Refused: []Refusal{{Request: "r1", Reason: "it requires cores 1, memory 1 GiB, GPUs 0 and " +
+				"VRAM 1 GiB, and no machine it may run on provides that in total: a provides cores 64, memory 64 GiB, " +
+				"GPUs 0 and VRAM 0 bytes"}}},
 		},
 		{
 			name:    "a video memory request beyond the video memory free waits for vram",

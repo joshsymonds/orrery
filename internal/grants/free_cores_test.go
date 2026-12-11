@@ -5,7 +5,7 @@ import "testing"
 // freeCoresHost is the read host h1 with 32 CPUs, busy of them in use, and 64 GiB available.
 func freeCoresHost(busy float64) HostView {
 	return HostView{Host: "h1", Read: true, State: HostState{
-		PressureRead: true, MemAvailable: 64 * gib, CPUs: 32, BusyCPUs: busy,
+		PressureRead: true, MemTotal: 64 * gib, MemAvailable: 64 * gib, CPUs: 32, BusyCPUs: busy,
 	}}
 }
 

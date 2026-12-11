@@ -83,7 +83,8 @@ func boardMachine(t *testing.T, b *Broker, name string) FleetBoardMachine {
 // TestBrokerPlaceHostOutsideReachNeverSent checks that a request from otherHost, whose route names a class that does not
 // reach otherHost, is never sent to that class's host, though that host is heard and has the most room. placeFixed is
 // heard first, through a probe run of testHost that is judged on it, and it has 16 CPUs, of which the probe takes one.
-// otherHost has 4 CPUs free. The request needs 8 cores, so it waits, and its only candidate is otherHost.
+// otherHost has 4 CPUs in all. The request needs 8 cores, which its only candidate, otherHost, does not provide in total,
+// so it is refused, and the refusal names otherHost alone: placeFixed, which has the cores, is not a place it may run.
 func TestBrokerPlaceHostOutsideReachNeverSent(t *testing.T) {
 	s := openStore(t)
 	states := newAdmitHosts()
@@ -104,15 +105,19 @@ func TestBrokerPlaceHostOutsideReachNeverSent(t *testing.T) {
 	c := start(t.Context(), b, placeRun(def, otherHost, "a", "wide", route))
 	c.next(t)
 	awaitQuiet(b, ends)
-	if want := []Candidate{{Machine: otherHost}}; !slices.Equal(soleCandidates(t, b), want) {
-		t.Fatalf("candidates = %+v, want %+v", soleCandidates(t, b), want)
+	want := "request refused: no machine fits the request: it requires cores 8, memory 300 bytes, GPUs 0 and VRAM 0 " +
+		"bytes, and no machine it may run on provides that in total: desk provides cores 4, memory 64 GiB, GPUs 0 and " +
+		"VRAM 0 bytes"
+	if err := c.finish(t); err == nil || err.Error() != want {
+		t.Fatalf("Acquire = %v, want the refusal %q", err, want)
 	}
-	wantRuns(t, b, "while the only candidate lacks the cores", "probe")
+	wantRuns(t, b, "after the refusal", "probe")
 }
 
 // TestBrokerPlaceUnheardFixedHostNeverCandidate checks that a fixed host the broker has not heard is never a candidate.
-// The class names gnomon, which is heard with 8 CPUs free, and fitBox, the gate box whose size fleet_machines keeps at
-// 64 CPUs, which no sample reads. The request needs 20 cores, so it waits, and its candidates are testHost and gnomon.
+// The class names gnomon, which is heard with 8 CPUs, and fitBox, the gate box whose size fleet_machines keeps at 64
+// CPUs, which no sample reads. The request needs 20 cores, which neither of its candidates, testHost and gnomon, provides
+// in total, so it is refused. The refusal names those two and not fitBox, which would provide the cores.
 func TestBrokerPlaceUnheardFixedHostNeverCandidate(t *testing.T) {
 	s := openStore(t)
 	fitBoxSize(t, s, fitBoxCPUs, fitBoxMem)
@@ -128,15 +133,11 @@ func TestBrokerPlaceUnheardFixedHostNeverCandidate(t *testing.T) {
 	c := start(t.Context(), b, placeRun(def, testHost, "a", "wide", route))
 	c.next(t)
 	awaitQuiet(b, ends)
-	want := []Candidate{
-		{Machine: testHost},
-		{Machine: "gnomon", Runner: "ssh", Address: "orrery@gnomon.tailnet", Class: "fixed"},
-	}
-	if got := soleCandidates(t, b); !slices.Equal(got, want) {
-		t.Fatalf("candidates = %+v, want %+v", got, want)
-	}
-	if waiter := soleWaiter(t, b); waiter.Reason != WaitCores {
-		t.Fatalf("waiter = %+v, want it waiting for cores", waiter)
+	want := "request refused: no machine fits the request: it requires cores 20, memory 300 bytes, GPUs 0 and VRAM 0 " +
+		"bytes, and no machine it may run on provides that in total: box provides cores 2, memory 64 GiB, GPUs 0 and " +
+		"VRAM 0 bytes; gnomon provides cores 8, memory 64 GiB, GPUs 0 and VRAM 0 bytes"
+	if err := c.finish(t); err == nil || err.Error() != want {
+		t.Fatalf("Acquire = %v, want the refusal %q", err, want)
 	}
 }
 
