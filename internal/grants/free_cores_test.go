@@ -2,10 +2,10 @@ package grants
 
 import "testing"
 
-// freeCoresHost is a read host with cpus CPUs, busy of them in use, and 64 GiB available.
-func freeCoresHost(host string, cpus int, busy float64) HostView {
-	return HostView{Host: host, Read: true, State: HostState{
-		PressureRead: true, MemAvailable: 64 * gib, CPUs: cpus, BusyCPUs: busy,
+// freeCoresHost is the read host h1 with 32 CPUs, busy of them in use, and 64 GiB available.
+func freeCoresHost(busy float64) HostView {
+	return HostView{Host: "h1", Read: true, State: HostState{
+		PressureRead: true, MemAvailable: 64 * gib, CPUs: 32, BusyCPUs: busy,
 	}}
 }
 
@@ -16,7 +16,7 @@ func TestFreeCoresBusyHostRefusesWhatGrantedCoresAdmit(t *testing.T) {
 		{
 			name:    "a 6-core request waits for cores on a 32-CPU host with 27 CPUs busy and 4 cores granted",
 			pools:   pools,
-			hosts:   []HostView{freeCoresHost("h1", 32, 27)},
+			hosts:   []HostView{freeCoresHost(27)},
 			running: running,
 			waiting: []Waiting{kindRequest("r1", "p", KindCapture, gateRun("", 1*gib, 6), poolNeed("h1", "x"))},
 			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores}}},
@@ -24,7 +24,7 @@ func TestFreeCoresBusyHostRefusesWhatGrantedCoresAdmit(t *testing.T) {
 		{
 			name:    "the same 6-core request is admitted on granted cores alone when no CPU is busy",
 			pools:   pools,
-			hosts:   []HostView{freeCoresHost("h1", 32, 0)},
+			hosts:   []HostView{freeCoresHost(0)},
 			running: running,
 			waiting: []Waiting{kindRequest("r1", "p", KindCapture, gateRun("", 1*gib, 6), poolNeed("h1", "x"))},
 			want: Decision{Grants: []Assignment{
@@ -34,7 +34,7 @@ func TestFreeCoresBusyHostRefusesWhatGrantedCoresAdmit(t *testing.T) {
 		{
 			name:    "a 5-core request fits in the 5 cores free beside the 27 busy CPUs and the 4 granted",
 			pools:   pools,
-			hosts:   []HostView{freeCoresHost("h1", 32, 27)},
+			hosts:   []HostView{freeCoresHost(27)},
 			running: running,
 			waiting: []Waiting{kindRequest("r1", "p", KindCapture, gateRun("", 1*gib, 5), poolNeed("h1", "x"))},
 			want: Decision{Grants: []Assignment{
@@ -51,7 +51,7 @@ func TestFreeCoresGrantedOverBusyJudgedByGranted(t *testing.T) {
 		{
 			name:    "with 20 cores granted over 2 busy CPUs on 32, a 13-core request waits for cores",
 			pools:   pools,
-			hosts:   []HostView{freeCoresHost("h1", 32, 2)},
+			hosts:   []HostView{freeCoresHost(2)},
 			running: running,
 			waiting: []Waiting{kindRequest("r1", "p", KindCapture, gateRun("", 1*gib, 13), poolNeed("h1", "x"))},
 			want:    Decision{Waits: []Wait{{Request: "r1", Reason: WaitCores}}},
@@ -59,7 +59,7 @@ func TestFreeCoresGrantedOverBusyJudgedByGranted(t *testing.T) {
 		{
 			name:    "with 20 cores granted over 2 busy CPUs on 32, a 12-core request is admitted",
 			pools:   pools,
-			hosts:   []HostView{freeCoresHost("h1", 32, 2)},
+			hosts:   []HostView{freeCoresHost(2)},
 			running: running,
 			waiting: []Waiting{kindRequest("r1", "p", KindCapture, gateRun("", 1*gib, 12), poolNeed("h1", "x"))},
 			want: Decision{Grants: []Assignment{
@@ -97,7 +97,7 @@ func TestFreeCoresGrantedThisSettleCounts(t *testing.T) {
 		{
 			name:  "a request granted this call counts its cores against busy CPUs for the next request",
 			pools: []PoolView{hostPool("h1", "x", 8, admittedMembers("m", 3)...)},
-			hosts: []HostView{freeCoresHost("h1", 32, 10)},
+			hosts: []HostView{freeCoresHost(10)},
 			waiting: []Waiting{
 				kindRequest("r1", "p", KindCapture, gateRun("", 1*gib, 20), poolNeed("h1", "x")),
 				kindRequest("r2", "p", KindCapture, gateRun("", 1*gib, 13), poolNeed("h1", "x")),
