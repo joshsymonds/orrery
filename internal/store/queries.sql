@@ -3056,7 +3056,7 @@ LIMIT 1;
 -- name: MeasuredCommandSize :many
 SELECT cpu_usec, peak_bytes, run_usec, work_usec, gpu, peak_vram_bytes FROM process_runs
 WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND killed = 0
-    AND kind IN ('capture', 'node check', 'step gate') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
+    AND kind IN ('capture', 'node check', 'step gate', 'command') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
     AND (CAST(sqlc.arg(task) AS TEXT) = '' OR (epic = CAST(sqlc.arg(epic) AS TEXT) AND task = CAST(sqlc.arg(task) AS TEXT)))
     AND (machine = '' OR work_usec IS NOT NULL
         OR CASE WHEN instr(machine, '/') = 0 THEN machine ELSE substr(machine, 1, instr(machine, '/') - 1) END = host)
@@ -3101,6 +3101,29 @@ LIMIT sqlc.arg(count);
 SELECT * FROM process_runs WHERE repository = sqlc.arg(repository) AND command_key = sqlc.arg(command_key)
 ORDER BY ended DESC, id DESC
 LIMIT sqlc.arg(count);
+
+-- name: AddCommandRun :one
+INSERT INTO command_runs (caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine,
+    launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id;
+
+-- name: RecordCommandLaunch :execrows
+UPDATE command_runs SET state = 'running', machine = sqlc.arg(machine), grant_id = sqlc.arg(grant_id),
+    holder = sqlc.arg(holder), launched = sqlc.arg(launched)
+WHERE id = sqlc.arg(id);
+
+-- name: RecordCommandEnd :execrows
+UPDATE command_runs SET state = 'ended', end_state = sqlc.arg(end_state), exit = sqlc.arg(exit),
+    reason = sqlc.arg(reason), stdout = sqlc.arg(stdout), stderr = sqlc.arg(stderr),
+    stdout_from = sqlc.arg(stdout_from), stderr_from = sqlc.arg(stderr_from), ended = sqlc.arg(ended)
+WHERE id = sqlc.arg(id);
+
+-- name: CommandRunByID :one
+SELECT * FROM command_runs WHERE id = ?;
+
+-- name: OpenCommandRuns :many
+SELECT * FROM command_runs WHERE state <> 'ended' ORDER BY created, id;
 
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)
