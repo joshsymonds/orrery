@@ -381,9 +381,11 @@ func exitMessage(exit *Exit) *holderv1.Exit {
 	}
 	if exit.Cost != nil {
 		msg.Cost = &holderv1.GateCost{
-			CpuUsec:   exit.Cost.CPUUsec,
-			PeakBytes: exit.Cost.PeakBytes,
-			Gpu:       gpuUseMessage(exit.Cost.GPU),
+			CpuUsec:          exit.Cost.CPUUsec,
+			PeakBytes:        exit.Cost.PeakBytes,
+			Gpu:              gpuUseMessage(exit.Cost.GPU),
+			LongestStallUsec: exit.Cost.LongestStallUsec,
+			HeldUsec:         exit.Cost.HeldUsec,
 		}
 	}
 	return msg
@@ -423,9 +425,11 @@ func exitFromMessage(msg *holderv1.Exit) *Exit {
 	}
 	if cost := msg.GetCost(); cost != nil {
 		exit.Cost = &GateCost{
-			CPUUsec:   cost.GetCpuUsec(),
-			PeakBytes: cost.GetPeakBytes(),
-			GPU:       gpuUseFromMessage(cost.GetGpu()),
+			CPUUsec:          cost.GetCpuUsec(),
+			PeakBytes:        cost.GetPeakBytes(),
+			GPU:              gpuUseFromMessage(cost.GetGpu()),
+			LongestStallUsec: cost.LongestStallUsec,
+			HeldUsec:         cost.HeldUsec,
 		}
 	}
 	return exit
