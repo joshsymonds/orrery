@@ -1463,7 +1463,7 @@ CREATE TABLE process_runs (
     machine_load_start REAL,
     machine_load_end REAL,
     output TEXT NOT NULL DEFAULT ''
-, queued_at INTEGER, granted_at INTEGER, work_usec INTEGER);
+, queued_at INTEGER, granted_at INTEGER, work_usec INTEGER, runner TEXT NOT NULL DEFAULT '', gpu REAL, peak_vram_bytes INTEGER);
 CREATE INDEX process_runs_repository_ended ON process_runs (repository, ended);
 CREATE INDEX process_runs_repository_argv ON process_runs (repository, argv);
 CREATE INDEX process_runs_repository_kind ON process_runs (repository, kind);
@@ -1764,6 +1764,16 @@ CREATE TABLE fleet_waits (
     request TEXT PRIMARY KEY,
     arrival INTEGER NOT NULL
 );
+CREATE TABLE fleet_hosts (
+    name TEXT PRIMARY KEY,
+    class TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('launching', 'live', 'gone')),
+    cpus INTEGER,
+    mem_bytes INTEGER,
+    gpus INTEGER,
+    vram_bytes INTEGER,
+    listed INTEGER
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1885,6 +1895,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (204,21
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (205,218,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (206,219,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (207,220,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (208,221,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (21,20,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (22,21,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (23,22,1);

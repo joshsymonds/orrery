@@ -1519,6 +1519,17 @@ type FieldReorganizeMove struct {
 	CellRow    int64
 }
 
+type FleetHost struct {
+	Name      string
+	Class     string
+	State     string
+	Cpus      sql.NullInt64
+	MemBytes  sql.NullInt64
+	Gpus      sql.NullInt64
+	VramBytes sql.NullInt64
+	Listed    sql.NullInt64
+}
+
 type FleetMachine struct {
 	Machine  string
 	Cpus     int64
@@ -1768,6 +1779,9 @@ type ProcessRun struct {
 	QueuedAt         sql.NullInt64
 	GrantedAt        sql.NullInt64
 	WorkUsec         sql.NullInt64
+	Runner           string
+	Gpu              sql.NullFloat64
+	PeakVramBytes    sql.NullInt64
 }
 
 type ProcessRunTest struct {
