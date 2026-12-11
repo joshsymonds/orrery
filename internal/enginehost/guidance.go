@@ -47,19 +47,19 @@ type guidanceText struct {
 
 // readGuidance reads the guidance file of the repository at dir on host. It returns what the read found, and whether the
 // file exists.
-func (s *Steps) readGuidance(ctx context.Context, host hostexec.Host, dir string) (guidanceText, bool, error) {
+func (s *Steps) readGuidance(_ context.Context, _ hostexec.Host, _ string) (guidanceText, bool, error) {
 	return guidanceText{}, false, nil
 }
 
 // guidanceBody returns the text a section shows for read, and false when read has none to show.
-func guidanceBody(read guidanceText) (string, bool) {
+func guidanceBody(_ guidanceText) (string, bool) {
 	return "", false
 }
 
 // withGuidance returns start with the owner's guidance section added to its prompt, when its role judges with guidance
 // (see judgesWithGuidance). The guidance is read from the repositories start names (see StepStart.Guidance), or from the
 // step's own workspace repository when it names none.
-func (s *Steps) withGuidance(ctx context.Context, hostName string, host hostexec.Host, start StepStart) StepStart {
+func (s *Steps) withGuidance(_ context.Context, _ string, _ hostexec.Host, start StepStart) StepStart {
 	return start
 }
 
@@ -71,13 +71,13 @@ func withoutGuidance(prompt string) string {
 
 // noteGuidance records the guidance read found for the repository on hostName, and calls GuidanceChanged when its blob is
 // not the one last recorded for that repository.
-func (s *Steps) noteGuidance(ctx context.Context, hostName string, read guidanceText) {}
+func (s *Steps) noteGuidance(_ context.Context, _ string, _ guidanceText) {}
 
 // recordLongGuidance notes that read's guidance is longer than guidanceBound, so a section shows only its start.
-func (s *Steps) recordLongGuidance(ctx context.Context, read guidanceText) {}
+func (s *Steps) recordLongGuidance(_ context.Context, _ guidanceText) {}
 
 // sourcesGuidance returns the guidance section for the repositories sources lists, each under a line naming it, or "" when
 // none of them has guidance to show.
-func (s *Steps) sourcesGuidance(ctx context.Context, sources []GuidanceSource) string {
+func (s *Steps) sourcesGuidance(_ context.Context, _ []GuidanceSource) string {
 	return ""
 }
