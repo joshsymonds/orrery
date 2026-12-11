@@ -13,12 +13,15 @@ import (
 )
 
 // ProjectRunner is one runner a project names: the name a capture asks for it by, the argv it runs, a note on what it is
-// for, and the state argv it names, if any, whose first line of stdout says the runner's state.
+// for, the state argv it names, if any, whose first line of stdout says the runner's state, and the machines and the
+// machine_env variable it names, if any. The machines and the machine_env are read and used nowhere yet.
 type ProjectRunner struct {
-	Name  string
-	Argv  []string
-	Note  string
-	State []string
+	Name       string
+	Argv       []string
+	Note       string
+	State      []string
+	Machines   []string
+	MachineEnv string
 }
 
 // projectRunnersKey is the key under the release table that holds the project's runners, an array of tables. The
@@ -33,15 +36,16 @@ var runnerNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // runnerKeys lists the keys a runner table holds. Any other key is refused.
 func runnerKeys() []string {
-	return []string{"name", "argv", "note", "state"}
+	return []string{"name", "argv", "note", "state", "machines", "machine_env"}
 }
 
 // ParseProjectRunners returns the runners that a project's runners file in data names, in the order the file lists
 // them. A file with no release table, or a release table with no runners, names none. Each runner is a table under
 // release.runners with three keys: name, which matches [a-z][a-z0-9_]* and is neither "local" nor a name another
 // runner has; argv, a non-empty array of non-blank strings; and note, non-blank text. A runner may also name state,
-// an argv of the same form as argv, whose first line of stdout gives the runner's state. A file that is not TOML comes
-// back wrapped. Any other key, and any value that is not of the form above, is refused with an *epicFieldError
+// an argv of the same form as argv, whose first line of stdout gives the runner's state; machines, a non-empty array
+// of non-blank strings naming machines; and machine_env, non-blank text naming a variable. A file that is not TOML
+// comes back wrapped. Any other key, and any value that is not of the form above, is refused with an *epicFieldError
 // naming the field.
 func ParseProjectRunners(data []byte) ([]ProjectRunner, error) {
 	var doc map[string]any
@@ -150,7 +154,36 @@ func parseProjectRunner(i int, table map[string]any) (ProjectRunner, error) {
 	if err != nil {
 		return ProjectRunner{}, err
 	}
-	return ProjectRunner{Name: name, Argv: argv, Note: note, State: state}, nil
+	machines, err := runnerMachines(path, table)
+	if err != nil {
+		return ProjectRunner{}, err
+	}
+	machineEnv, err := runnerMachineEnv(path, table)
+	if err != nil {
+		return ProjectRunner{}, err
+	}
+	return ProjectRunner{
+		Name: name, Argv: argv, Note: note, State: state, Machines: machines, MachineEnv: machineEnv,
+	}, nil
+}
+
+// runnerMachines returns the machines of the runner table at path, or nil when the table names none. A machines key
+// that is present must be a non-empty array of non-blank strings, and is refused naming the key otherwise.
+func runnerMachines(path string, table map[string]any) ([]string, error) {
+	raw, has := table["machines"]
+	if !has {
+		return nil, nil
+	}
+	return nonBlankStrings(path+".machines", raw)
+}
+
+// runnerMachineEnv returns the machine_env of the runner table at path, or "" when the table names none. A machine_env
+// key that is present must be text that is not blank after trimming, and is refused naming the key otherwise.
+func runnerMachineEnv(path string, table map[string]any) (string, error) {
+	if _, has := table["machine_env"]; !has {
+		return "", nil
+	}
+	return runnerText(path, table, "machine_env")
 }
 
 // runnerText returns the text at key of the runner table at path. The key must be present, must be a string, and must
@@ -190,6 +223,30 @@ func runnerState(path string, table map[string]any) ([]string, error) {
 		return nil, nil
 	}
 	return runnerList(path+".state", raw)
+}
+
+// nonBlankStrings returns raw, the value of the key at field, as a non-empty array of strings none of which is blank
+// after trimming. Every refusal names field itself, not the element that fails.
+func nonBlankStrings(field string, raw any) ([]string, error) {
+	items, isList := raw.([]any)
+	if !isList {
+		return nil, &epicFieldError{field: field, reason: reasonNotStrings}
+	}
+	if len(items) == 0 {
+		return nil, &epicFieldError{field: field, reason: epicReasonEmpty}
+	}
+	list := make([]string, 0, len(items))
+	for _, item := range items {
+		text, isString := item.(string)
+		if !isString {
+			return nil, &epicFieldError{field: field, reason: reasonNotStrings}
+		}
+		if isBlank(text) {
+			return nil, &epicFieldError{field: field, reason: epicReasonEmpty}
+		}
+		list = append(list, text)
+	}
+	return list, nil
 }
 
 // runnerList returns the strings of raw, the value of the key at field. It must be an array of strings that holds at

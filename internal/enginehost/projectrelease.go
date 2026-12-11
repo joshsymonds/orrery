@@ -37,9 +37,9 @@ const (
 
 // parseProjectRelease reads the [release] table of a project file: an optional then, and the steps of the release in
 // file order. The other top-level keys belong to their own readers and are ignored, and so is the runners key under
-// release, which ParseProjectRunners reads. found reports whether the file has a release key; it is false, with a nil
-// error, when it does not. A file that is not TOML comes back wrapped. A release table that is malformed is refused
-// with an *epicFieldError naming the field.
+// release, which ParseProjectRunners reads. The commands key is checked by releaseCommands and otherwise unused. found
+// reports whether the file has a release key; it is false, with a nil error, when it does not. A file that is not TOML
+// comes back wrapped. A release table that is malformed is refused with an *epicFieldError naming the field.
 func parseProjectRelease(data []byte) (steps []*v1.EpicReleaseStep, then string, found bool, err error) {
 	var doc map[string]any
 	if _, decodeErr := toml.Decode(string(data), &doc); decodeErr != nil {
@@ -59,6 +59,10 @@ func parseProjectRelease(data []byte) (steps []*v1.EpicReleaseStep, then string,
 		switch key {
 		case projectRunnersKey:
 			// The runners belong to ParseProjectRunners, so the steps and the then parse the same without them.
+		case "commands":
+			if err = releaseCommands(table[key]); err != nil {
+				return nil, "", true, err
+			}
 		case "steps":
 			tables, err = releaseStepTables(table[key])
 			if err != nil {
@@ -85,6 +89,27 @@ func parseProjectRelease(data []byte) (steps []*v1.EpicReleaseStep, then string,
 		steps = append(steps, step)
 	}
 	return steps, then, true, nil
+}
+
+// releaseCommands checks value, the value of the release's commands key. It must be a table, and its only key is env,
+// an argv of non-blank strings that may be left out. Any other key is refused as release.commands.<key>, and the keys
+// are checked in name order before env is read. The commands run by no step yet, so nothing is kept.
+func releaseCommands(value any) error {
+	table, isTable := value.(map[string]any)
+	if !isTable {
+		return &epicFieldError{field: projectReleaseKey + ".commands", reason: reasonNotTable}
+	}
+	for _, key := range slices.Sorted(maps.Keys(table)) {
+		if key != "env" {
+			return &epicFieldError{field: projectReleaseKey + ".commands." + key, reason: reasonUnknownKey}
+		}
+	}
+	if env, has := table["env"]; has {
+		if _, err := nonBlankStrings(projectReleaseKey+".commands.env", env); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // releaseStepTables returns the step tables of the release's steps key. The key must be an array of tables, and it
