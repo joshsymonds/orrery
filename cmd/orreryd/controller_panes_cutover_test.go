@@ -140,7 +140,7 @@ func TestControllerPanesThroughNodeNoLocalTmux(t *testing.T) {
 	f.subscribe()
 	hub := noticeHostRelay(f)
 	noHosts := func(string) string { return "" }
-	keeper, err := newHostKeeper(ctx, f.store, hub, f.clock.Now, slog.New(slog.DiscardHandler), noHosts, nil)
+	keeper, err := newHostKeeper(ctx, f.store, hub, f.clock.Now, slog.New(slog.DiscardHandler), noHosts)
 	if err != nil {
 		t.Fatalf("newHostKeeper: %v", err)
 	}

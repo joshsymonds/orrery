@@ -192,7 +192,7 @@ type options struct {
 	// and the function to call once the delay has passed, and returns the timer's stop. Production leaves it nil.
 	startStacksTimer func(delay time.Duration, fire func()) func() bool
 	// startAwait is a test seam: when set, the Keeper calls it with the host and the kind of each host work the start
-	// refuses to wait on (see newHostKeeper). Production leaves it nil.
+	// refuses to wait on (see newHostKeeperOn). Production leaves it nil.
 	startAwait func(host, kind string)
 	// grantAfter is a test seam: the timer the grants broker arms in place of time.AfterFunc, for its watches and its
 	// other delays (see grants.Config.AfterFunc). Production leaves it nil.
