@@ -2506,14 +2506,16 @@ func (h *sessionHost) storedWake() {
 }
 
 // newCallerEvents builds the caller-event delivery over st as h.callerEvents. Its wake is the trigger of every caller
-// event: the manager's EventWake, the steps' Stored, the store's OnCallerEvent, and the pane observer. The passes send
-// through one CallerSender: a headless caller gets its event as a prompt through the manager, a pane caller gets it
-// through the pane of its host (see enginehost.HostPaneWake): the controller's own pane through its node's agent in
-// opts.paneAgents, as a remote host's is. A step caller gets the end of its step as a prompt while that step is open (see
-// Steps.DeliverChildEnd), or is only marked when the step has ended. Neither depends on a router, since a caller event
-// goes to its caller alone. The sender's Deliver and DeliverStep read h.manager and h.steps when they send, which is after
-// startSessions has set them. When opts.callerEventPassed is not nil, it is called after each pass returns, and
-// opts.callerEventTimer and opts.callerWakePane replace the retry timer and the controller's node's pane wake.
+// event: the manager's EventWake, the steps' Stored, the store's OnCallerEvent, and the pane observer. The first pass
+// is the pending-work pass, which sends the end of each step its caller waits on (see enginehost.PendingWorkEvents).
+// The passes send through one CallerSender: a headless caller gets its event as a prompt through the manager, a pane
+// caller gets it through the pane of its host (see enginehost.HostPaneWake): the controller's own pane through its
+// node's agent in opts.paneAgents, as a remote host's is. A step caller gets the end of its step as a prompt while
+// that step is open (see Steps.DeliverChildEnd), or is only marked when the step has ended. Neither depends on a
+// router, since a caller event goes to its caller alone. The sender's Deliver and DeliverStep read h.manager and
+// h.steps when they send, which is after startSessions has set them. When opts.callerEventPassed is not nil, it is
+// called after each pass returns, and opts.callerEventTimer and opts.callerWakePane replace the retry timer and the
+// controller's node's pane wake.
 func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slog.Logger) {
 	local := opts.callerWakePane
 	if local == nil {
@@ -2533,7 +2535,9 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 		Logger:      logger,
 	})
 	passes := []enginehost.CallerPass{
-		enginehost.NewStepCallerEvents(enginehost.StepCallerEventsConfig{Store: st, Sender: sender}),
+		enginehost.NewPendingWorkEvents(enginehost.PendingWorkEventsConfig{
+			Store: st, Sender: sender, Kinds: []enginehost.WorkKind{enginehost.StepWorkKind(st)},
+		}),
 		enginehost.NewStepWakes(enginehost.StepWakesConfig{Store: st, Sender: sender}),
 		planner.NewEpicCallerEvents(planner.EpicCallerEventsConfig{Store: st, Sender: sender}),
 	}

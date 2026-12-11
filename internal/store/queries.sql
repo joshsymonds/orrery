@@ -415,18 +415,6 @@ SELECT epic, task, COUNT(*) AS steps FROM steps WHERE epic <> '' GROUP BY epic, 
 -- name: ListLimitedSteps :many
 SELECT * FROM steps WHERE end_value = '' AND loop_limited = 1 ORDER BY started, id;
 
--- name: ListCallerSteps :many
-SELECT sqlc.embed(steps), sessions.id AS caller_id, sessions.kind AS caller_kind, sessions.server AS caller_server,
-       sessions.pane AS caller_pane, sessions.state AS caller_state
-FROM steps
-JOIN sessions ON sessions.id = steps.caller
-WHERE steps.end_value <> '' AND steps.caller <> ''
-  AND NOT EXISTS (
-      SELECT 1 FROM caller_events
-      WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
-  )
-ORDER BY steps.ended, steps.id;
-
 -- name: ListPendingCallerSteps :many
 SELECT * FROM steps
 WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = ?

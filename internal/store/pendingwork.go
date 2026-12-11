@@ -22,7 +22,7 @@ type PendingWork struct {
 }
 
 // OwedWork is an ended piece of work whose end is owed to its caller: Work is the work, and Caller is the sessions row
-// of Work.Session, as CallerSteps gives the caller of a step.
+// of Work.Session.
 type OwedWork struct {
 	Work   PendingWork
 	Caller CallerSession
