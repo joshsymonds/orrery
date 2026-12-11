@@ -119,8 +119,9 @@ if [ -e "$FAKE_ROOT/drop-run" ] && [[ $cmd == *orrery-gate-stream* ]]; then
     exit 255
 fi
 unset $(git rev-parse --local-env-vars)
-# Only what gate-remote.sh passes on reaches the box, so an ORRERY_GATE_BASE the test itself exports does not.
-unset ORRERY_GATE_BASE
+# Only what gate-remote.sh passes on reaches the box, so an ORRERY_GATE_BASE or ORRERY_GATE_REPORT the test itself exports
+# does not.
+unset ORRERY_GATE_BASE ORRERY_GATE_REPORT
 # ssh closes every descriptor above stderr when it starts, so the box never inherits one of the caller's.
 for fd in /proc/$$/fd/*; do
     fd="${fd##*/}"
@@ -286,6 +287,9 @@ export ORRERY_GATE_STOP_SECS=0
 # that lose the box end at once. The cases whose connections drop and are meant to reconnect and collect the run get
 # recover_secs, more than all their reconnects wait on the fake clock between them.
 export ORRERY_GATE_COLLECT_SECS=2
+# A box looks for its nvidia-smi through this seam, and it names no command here, so a box has no GPU whatever the test
+# host's PATH holds: a host may have a real nvidia-smi. The cases that have a box with nvidia-smi name an invented one.
+export ORRERY_GATE_NVIDIA_SMI="$root/no-nvidia-smi"
 recover_secs=30
 unset ORRERY_GATE_DEST ORRERY_GATE_PROBE ORRERY_GATE_USER ORRERY_GATE_REMOTE
 # The gate that runs this test names its own run-info file; a fixture run that wrote to it would record this test's fake
@@ -536,6 +540,31 @@ ORRERY_GATE_REPORT=build/report.txt gate "$root/out" "$root/err" bash -c 'exit 3
 expect_status 3 "a run whose declared report is missing returns the command's status"
 expect "a missing report copies nothing" test ! -e "$work/build/report.txt"
 expect_no_line "$root/err" 'could not bring' "a missing report is not an error"
+# ORRERY_GATE_REPORT reaches the command on the box as ORRERY_GATE_BASE does: whether it is set and its value, each one
+# word. expect_report <value>: the command's stdout is that value, as one line and nothing else.
+expect_report() {
+    printf '%s\n' "$1" >"$root/report.want"
+    cmp -s "$root/report.want" "$root/out"
+}
+report_print="$(cat <<'EOF'
+printf '%s\n' "${ORRERY_GATE_REPORT-unset}"
+EOF
+)"
+ORRERY_GATE_REPORT=test-artifacts/check-changed.json gate "$root/out" "$root/err" bash -c "$report_print"
+expect_status 0 "a run with a set ORRERY_GATE_REPORT"
+expect 'a set ORRERY_GATE_REPORT reaches the command on the box unchanged' expect_report test-artifacts/check-changed.json
+unset ORRERY_GATE_REPORT
+gate "$root/out" "$root/err" bash -c "$report_print"
+expect_status 0 "a run with an unset ORRERY_GATE_REPORT"
+expect 'an unset ORRERY_GATE_REPORT reaches the command on the box as none' expect_report unset
+# The command writes its report to whatever ORRERY_GATE_REPORT names on the box, not to a path of its own, and the file
+# comes back to the same path in the work tree.
+rm -f "$root/box/gate/$sub/build/written-report.json" "$work/build/written-report.json"
+ORRERY_GATE_REPORT=build/written-report.json gate "$root/out" "$root/err" bash -c \
+    'mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")" && echo report-ok >"$ORRERY_GATE_REPORT"'
+expect_status 0 "a run whose command writes its report to ORRERY_GATE_REPORT"
+expect 'a report the box command writes to $ORRERY_GATE_REPORT is brought back to the same path in the work tree' \
+    grep -qx report-ok "$work/build/written-report.json"
 
 # ORRERY_RUN_INFO: a run writes its machine, instance and load before its command starts, and appends its load when the
 # command ends. The command copies the file as it starts, then waits on a FIFO the test opens only after it has read the
@@ -580,10 +609,148 @@ ends "$info_pid"
 expect_status 0 "a run here with ORRERY_RUN_INFO returns the command's status"
 expect "a run here's run info gets its load when the command ends" grep -qE '^load_end=[0-9]+\.[0-9]+$' "$root/run-info"
 
+# A run on a set destination writes the destination's host name, CPUs and memory to its run info before its command
+# starts. The memory is the test host's MemTotal, which the box's fake reads from the same /proc/meminfo.
+rm -f "$root/run-info" "$root/run-info-start"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a set destination run never started its command with its run info written"
+expect "a set destination's run info names the destination's host before the command starts" \
+    grep -qxF "instance=fake-box" "$root/run-info-start"
+expect "a set destination's run info names its CPU count before the command starts" \
+    grep -qxF "cpus=$(nproc)" "$root/run-info-start"
+expect "a set destination's run info names its memory before the command starts" \
+    grep -qxF "mem_bytes=$(awk '/^MemTotal:/ { print $2 * 1024 }' /proc/meminfo)" "$root/run-info-start"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a set destination run with ORRERY_RUN_INFO returns the command's status"
+
+# A box with nvidia-smi writes its GPUs to the run info before its command starts: their count, their total memory in
+# bytes, their utilization in GPUs and the memory they use in bytes. Its command's GPU use is sampled while it runs, and
+# the run info gets the sampled totals when the command ends. The invented nvidia-smi answers the GPU query from
+# $root/gpus.csv, the compute apps report from $root/apps.csv and the pmon report from $root/pmon.txt, and it touches
+# $root/sampled whenever the compute apps are read. The run's own pids are the cgroup.procs of ORRERY_GATE_CGROUP, which
+# lists two invented pids; the reports list those two and a third pid that is not in the scope, with more memory and sm.
+# The test waits for the marker before it releases the command, so the sample taken for the command is read by then.
+cat >"$root/nvidia-smi-invented" <<'EOF'
+#!/bin/sh
+case "$*" in
+    "--query-gpu=memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits") cat "$FAKE_ROOT/gpus.csv" ;;
+    "--query-compute-apps=pid,used_memory --format=csv,noheader,nounits")
+        touch "$FAKE_ROOT/sampled"
+        cat "$FAKE_ROOT/apps.csv"
+        ;;
+    "pmon -s um -c 1") cat "$FAKE_ROOT/pmon.txt" ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "$root/nvidia-smi-invented"
+printf '81920, 1024, 40\n40960, 2048, 60\n' >"$root/gpus.csv"
+printf '4001, 1000\n4002, 2000\n9999, 90000\n' >"$root/apps.csv"
+cat >"$root/pmon.txt" <<'EOF'
+# gpu        pid  type    sm   mem   enc   dec   jpg   ofa    fb  ccpm   command
+# Idx          #   C/G     %     %     %     %     %     %    MB    MB   name
+    0       4001     C     0     0     0     0     -     -  1000     0   own
+    0       4002     C     0     0     0     0     -     -  2000     0   own
+    0       9999     C   100     0     0     0     -     -  90000    0   other
+EOF
+mkdir -p "$root/cgroup-gpu"
+printf '4001\n4002\n' >"$root/cgroup-gpu/cgroup.procs"
+rm -f "$root/run-info" "$root/run-info-start" "$root/sampled"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box \
+    ORRERY_GATE_NVIDIA_SMI="$root/nvidia-smi-invented" ORRERY_GATE_CGROUP="$root/cgroup-gpu" scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box with nvidia-smi never started its command with its run info written"
+expect "a box with nvidia-smi's run info names its GPU count before the command starts" \
+    grep -qxF "gpus=2" "$root/run-info-start"
+expect "a box with nvidia-smi's run info names its GPUs' total memory before the command starts" \
+    grep -qxF "vram_bytes=$(( (81920 + 40960) * 1048576 ))" "$root/run-info-start"
+expect "a box with nvidia-smi's run info names its GPUs' utilization in GPUs before the command starts" \
+    grep -qxF "gpu_busy=1.00" "$root/run-info-start"
+expect "a box with nvidia-smi's run info names the GPUs' memory in use before the command starts" \
+    grep -qxF "vram_used=$(( (1024 + 2048) * 1048576 ))" "$root/run-info-start"
+appears "$root/sampled" || fail "a box with nvidia-smi never sampled its command's GPU use"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box with nvidia-smi returns the command's status"
+expect_line "$root/run-info" '^gpu_usec=0$' \
+    "a box with nvidia-smi's run info gives the command's GPU time from its own pids only, here 0 for their sm 0"
+expect_line "$root/run-info" "^peak_vram_bytes=$(( (1000 + 2000) * 1048576 ))\$" \
+    "a box with nvidia-smi's run info gives the command's memory peak from its own pids only"
+
+# A box without nvidia-smi writes none of the GPU keys, neither before its command starts nor when it ends, and says
+# nothing of its GPUs.
+rm -f "$root/run-info" "$root/run-info-start"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box without nvidia-smi never started its command with its run info written"
+expect_no_line "$root/run-info-start" '^(gpus|vram_bytes|gpu_busy|vram_used)=' "a box without nvidia-smi writes none of its GPU keys before the command starts"
+expect_no_line "$root/err" 'GPUs' "a box without nvidia-smi says nothing of its GPUs"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box without nvidia-smi returns the command's status"
+expect_no_line "$root/run-info" '^(gpus|vram_bytes|gpu_busy|vram_used|gpu_usec|peak_vram_bytes)=' \
+    "a box without nvidia-smi writes none of its six GPU keys when the command ends"
+
+# A box whose nvidia-smi cannot read its GPUs says so and writes none of the GPU keys it reads at its start; its command
+# runs all the same.
+printf '[Not Supported], 1024, 40\n' >"$root/gpus.csv"
+rm -f "$root/run-info" "$root/run-info-start" "$root/sampled"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_DEST=orrery@fake-box \
+    ORRERY_GATE_NVIDIA_SMI="$root/nvidia-smi-invented" ORRERY_GATE_CGROUP="$root/cgroup-gpu" scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box whose nvidia-smi cannot read its GPUs never started its command with its run info written"
+expect_line "$root/err" '^gate-remote: cannot read the GPUs of .* with nvidia-smi; the run info gets none of gpus, vram_bytes, gpu_busy or vram_used$' \
+    "a box whose nvidia-smi cannot read its GPUs says so"
+expect_no_line "$root/run-info-start" '^(gpus|vram_bytes|gpu_busy|vram_used)=' "a box whose nvidia-smi cannot read its GPUs writes none of its GPU keys"
+appears "$root/sampled" || fail "a box whose nvidia-smi cannot read its GPUs never sampled its command's GPU use"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box whose nvidia-smi cannot read its GPUs returns the command's status"
+
 # A run info file that cannot be written is said so, and the command's status is still its own.
 ORRERY_RUN_INFO="$root/no-such-dir/run-info" gate "$root/out" "$root/err" bash -c 'exit 4'
 expect_status 4 "a run whose run info cannot be written returns the command's status"
 expect_line "$root/err" '^gate-remote: cannot write the run info to ' "a run whose run info cannot be written says so"
+
+# has_measures <file>: the file holds each of a box run's measures, once, as an integer.
+has_measures() {
+    local key
+    for key in run_usec cpu_usec peak_bytes cpus mem_bytes; do
+        grep -qxE "$key=[0-9]+" "$1" || return 1
+    done
+}
+# A box run's measures: the scope's CPU usage and memory peak are read from ORRERY_GATE_CGROUP, which the test makes a
+# cgroup directory with those two files; the wall-clock time, CPU count and MemTotal are the box's own.
+mkdir -p "$root/cgroup"
+printf 'usage_usec 4321\nuser_usec 4000\nsystem_usec 321\n' >"$root/cgroup/cpu.stat"
+echo 123456789 >"$root/cgroup/memory.peak"
+rm -f "$root/run-info"
+ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_CGROUP="$root/cgroup" gate "$root/out" "$root/err" bash -c 'exit 6'
+expect_status 6 "a box run whose measures are read returns the command's status"
+expect "a box run's run info gains run_usec, cpu_usec, peak_bytes, cpus and mem_bytes with integer values once its command ends" \
+    has_measures "$root/run-info"
+expect_line "$root/run-info" '^cpu_usec=4321$' "a box run's run info takes cpu_usec from the scope's CPU usage"
+expect_line "$root/run-info" '^peak_bytes=123456789$' "a box run's run info takes peak_bytes from the scope's memory peak"
+expect_line "$root/run-info" "^cpus=$(nproc)\$" "a box run's run info takes cpus from the box's CPU count"
+expect_line "$root/run-info" '^load_end=' "a box run's run info is finished when its command ends"
+
+# A run here appends none of the box run's measures.
+rm -f "$root/run-info"
+ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_REMOTE=0 gate "$root/out" "$root/err" bash -c 'exit 0'
+expect_status 0 "a run here with its run info returns the command's status"
+expect_line "$root/run-info" '^load_end=' "a run here's run info is finished when its command ends"
+expect_no_line "$root/run-info" '^(run_usec|cpu_usec|peak_bytes|cpus|mem_bytes)=' "a run here's run info has none of the box run's measures"
+
+# A measure the box cannot read is left out with a line on stderr; the command's status is still its own.
+mkdir -p "$root/cgroup-partial"
+printf 'usage_usec 77\n' >"$root/cgroup-partial/cpu.stat"
+rm -f "$root/run-info"
+ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_CGROUP="$root/cgroup-partial" gate "$root/out" "$root/err" bash -c 'exit 5'
+expect_status 5 "a box run whose peak cannot be read returns the command's status"
+expect_line "$root/err" '^gate-remote: cannot read peak_bytes for the run info ' "a box run says which measure it cannot read"
+expect_line "$root/run-info" '^cpu_usec=77$' "a box run still writes the measures it can read"
+expect_no_line "$root/run-info" '^peak_bytes=' "a box run leaves out the measure it cannot read"
 
 # gone <pid>: true once the process has ended; the scope's stop signals it, so wait for its exit with waitpid, which
 # watches the process itself, bounded only by the guard.
@@ -682,11 +849,57 @@ expect_line "$root/err" '^gate-remote: no gate box is known yet; waiting for an 
 expect_line "$root/err" 'running true on orrery@fake-box \(' "no host file runs on the woken box"
 : >"$root/wake-brings"
 
-# An ORRERY_GATE_DEST that does not answer runs here without a wake: the wake could not change it.
+# An ORRERY_GATE_DEST that does not answer ends the run with the environment exit: no wake starts and nothing runs here.
 touch "$root/down-orrery@fake-down"
 ORRERY_GATE_DEST=orrery@fake-down gate "$root/out" "$root/err" true
-expect_line "$root/err" 'here \(ORRERY_GATE_DEST orrery@fake-down did not answer' "an unanswering ORRERY_GATE_DEST runs here"
-expect "an unanswering ORRERY_GATE_DEST runs no wake" test ! -e "$root/woke"
+expect_status 75 "a set destination that does not answer ends with exit 75"
+expect_line "$root/err" '^gate-remote: ORRERY_GATE_DEST orrery@fake-down did not answer; environment result, not a test failure \(exit 75\)$' "a set destination that does not answer says so, with its cause"
+expect "a set destination that does not answer runs no wake" test ! -e "$root/woke"
+expect "a set destination that does not answer runs nothing here" test ! -e "$root/ran-here"
+
+# A set ORRERY_GATE_DEST is the only box a run uses. With no host file it runs there, with no wake and nothing here.
+rm -f "$root/gate-host"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'echo dest-ran; exit 0'
+expect_status 0 "a set destination used with no host file and no wake"
+expect_line "$root/out" '^dest-ran$' "a set destination used with no host file runs its command there"
+expect_line "$root/err" '^gate-remote: running bash .* on orrery@fake-box \(load' "a set destination used with no host file names it"
+expect "a set destination used with no host file and no wake runs no wake" test ! -e "$root/woke"
+expect "a set destination used with no host file and no wake runs nothing here" test ! -e "$root/ran-here"
+expect "a set destination used with no host file and no wake writes no host file" test ! -e "$root/gate-host"
+echo "orrery@fake-box" >"$root/gate-host"
+
+# A set destination that cannot be prepared, or cannot set up its checkout, ends the run with 75 and a line naming it and
+# the cause, and never runs here.
+touch "$root/no-push"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 5'
+rm -f "$root/no-push"
+expect_status 75 "a set destination that cannot be prepared ends with exit 75"
+expect_line "$root/err" '^gate-remote: orrery@fake-box could not be prepared; environment result, not a test failure \(exit 75\)$' "a set destination that cannot be prepared says so, with its cause"
+expect "a set destination that cannot be prepared runs nothing here" test ! -e "$root/ran-here"
+
+touch "$root/box/gate/$sub/.git/index.lock"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 6'
+rm -f "$root/box/gate/$sub/.git/index.lock"
+expect_status 75 "a set destination that cannot set up its checkout ends with exit 75"
+expect_line "$root/err" '^gate-remote: orrery@fake-box could not set up its checkout; environment result, not a test failure \(exit 75\)$' "a set destination that cannot set up its checkout says so, with its cause"
+expect "a set destination that cannot set up its checkout runs nothing here" test ! -e "$root/ran-here"
+
+touch "$root/no-user-manager"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 8'
+rm -f "$root/no-user-manager"
+expect_status 75 "a set destination with no user manager for the scope ends with exit 75"
+expect_line "$root/err" "^gate-remote: orrery@fake-box has no user manager for the run's scope; environment result, not a test failure \(exit 75\)\$" "a set destination with no user manager for the scope says so, with its cause"
+expect "a set destination with no user manager for the scope runs nothing here" test ! -e "$root/ran-here"
+
+# A set destination that goes away mid-run ends the run with 75 and a line naming it, and starts no wake.
+echo box-gone >"$root/drop-run"
+ORRERY_GATE_DEST=orrery@fake-box gate "$root/out" "$root/err" bash -c 'exit 1'
+rm -f "$root/drop-run" "$root/box-down"
+expect_status 75 "a set destination that goes away mid-run ends with exit 75"
+expect_line "$root/err" 'orrery@fake-box went away after the command started.*environment result, not a test failure \(exit 75\)' "a set destination that goes away mid-run says so, with its cause"
+expect_no_line "$root/err" 'waking an orrery-gate box' "a set destination that goes away mid-run starts no wake"
+expect "a set destination that goes away mid-run runs no wake" test ! -e "$root/woke"
+expect "a set destination that goes away mid-run runs nothing here" test ! -e "$root/ran-here"
 
 # ORRERY_GATE_REMOTE=0 skips the box.
 ORRERY_GATE_REMOTE=0 gate "$root/out" "$root/err" true
@@ -974,14 +1187,39 @@ expect_status 0 "wake adopts a running box"
 expect "wake writes the adopted box" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-abc"
 expect "adopting launches nothing" test ! -e "$root/ec2-up-calls"
 
-# wake: a listed box that does not answer is passed over and a box is launched.
+# wake: a listed orrery-gate box that does not answer is pending, not gone: the wake launches nothing and waits for it, and
+# adopts it once it answers. ec2 ls lists the pending and running boxes alike. The wait is on the fake clock, which
+# hold-clock holds, so the test sees the wake waiting before the box answers. The known box, abc, does not answer either.
 touch "$root/down-orrery@orrery-gate-abc"
+touch "$root/down-orrery@orrery-gate-p1"
+echo "orrery-gate-p1  orrery-gate  c8a.8xlarge  yes  1m  1.0  0.5" >"$root/ec2-ls"
 echo "orrery-gate-x2z ready" >"$root/ec2-up"
-rc=0
-"$script" wake >"$root/out" 2>"$root/err" || rc=$?
-expect_status 0 "wake past an unanswering listed box"
-expect "an unanswering listed box is replaced by a launch" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-x2z"
+rm -f "$root/ec2-up-calls"
+hold_clock
+spawn "$root/out" "$root/err" "$root" "$script" wake
+wake_pid=$spawned
+expect "a wake that finds a pending box waits for it" appears "$root/out" 'waiting for the orrery-gate box orrery-gate-p1'
+expect "a wake that finds a pending box launches nothing" test ! -e "$root/ec2-up-calls"
+rm "$root/down-orrery@orrery-gate-p1"
+release_clock
+ends "$wake_pid"
+expect_status 0 "a wake that waited for a pending box"
+expect "the wake that waited for a pending box adopts it once it answers" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-p1"
+expect "adopting the pending box launches nothing" test ! -e "$root/ec2-up-calls"
+
+# wake: a pending box that leaves the listing (ec2 retired it) is no longer waited for: the launch goes on.
+touch "$root/down-orrery@orrery-gate-p1"
+hold_clock
+spawn "$root/out" "$root/err" "$root" "$script" wake
+wake_pid=$spawned
+expect "a wake waits for a pending box before the box leaves the listing" appears "$root/out" 'waiting for the orrery-gate box orrery-gate-p1'
 rm "$root/ec2-ls"
+release_clock
+ends "$wake_pid"
+expect_status 0 "a wake whose pending box left the listing"
+expect "a wake whose pending box left the listing launches a box" test "$(cat "$root/gate-host")" = "orrery@orrery-gate-x2z"
+expect "the launch goes on once ec2 ls lists no orrery-gate box" test -e "$root/ec2-up-calls"
+rm -f "$root/down-orrery@orrery-gate-p1"
 
 # wake: a refused launch says what ec2 said and leaves the host file alone.
 touch "$root/down-orrery@orrery-gate-x2z"
@@ -1105,7 +1343,7 @@ echo "orrery@fake-box" >"$root/gate-host"
 rm -f "$root/run/orrery-gate-wake.result"
 touch "$root/down-orrery@fake-down"
 ORRERY_GATE_DEST=orrery@fake-down state_run
-state_says "state with an unanswering ORRERY_GATE_DEST" "down: ORRERY_GATE_DEST orrery@fake-down did not answer; a capture under box runs here"
+state_says "state with an unanswering ORRERY_GATE_DEST" "down: ORRERY_GATE_DEST orrery@fake-down did not answer; a capture under box ends with exit 75"
 rm -f "$root/down-orrery@fake-down"
 
 # ORRERY_GATE_REMOTE=0 is down, even with a box that answers.
@@ -1113,9 +1351,9 @@ echo "orrery@fake-box" >"$root/gate-host"
 ORRERY_GATE_REMOTE=0 state_run
 state_says "state with ORRERY_GATE_REMOTE=0" "down: ORRERY_GATE_REMOTE=0; a capture under box runs here"
 
-# Box-side slots. The box's fake just runs $root/just-<recipe>; the fake `just check` says it started, then holds its
-# run until the test writes to the work tree's release FIFO. Only the guard bounds that hold, and stopping the run's
-# scope ends it.
+# Box-side runs. The box's fake just runs $root/just-<recipe>; the fake `just check` says it started, then holds its run
+# until the test writes to the work tree's release FIFO, so a run it holds is still running. Only the guard bounds that
+# hold, and stopping the run's scope ends it.
 cat >"$root/boxbin/just" <<'EOF'
 #!/usr/bin/env bash
 recipe="$1"
@@ -1130,10 +1368,8 @@ touch "$FAKE_ROOT/started-$tree"
 cat "$FAKE_ROOT/release-$tree" >/dev/null
 EOF
 chmod +x "$root/boxbin/just" "$root/just-check"
-git -C "$work" worktree add -q "$root/work3"
 mkfifo "$root/release-work" "$root/release-work2"
 echo "orrery@fake-box" >"$root/gate-host"
-export ORRERY_GATE_FULL_SLOTS=1
 
 # check_in <tree>: starts `just check` from the work tree in the background, its output in $root/<tree>.out and .err.
 check_in() {
@@ -1141,162 +1377,25 @@ check_in() {
     spawn "$root/$1.out" "$root/$1.err" "$root/$1" scripts/gate-remote.sh just check
 }
 
-# box_run_pid <tree>: the box-side shell that holds the work tree's slot (its argv[3] is orrery-gate-run and its
-# argv[4] the run's unit), found by its working directory, the work tree's checkout on the box. A subshell it forked
-# carries the same argv until it execs, so only the topmost match counts.
-box_run_pid() {
-    local p checkout
-    local -a found=()
-    checkout="$root/box/gate/$1-$(printf '%s' "$root/$1" | sha256sum | cut -c1-8)"
-    for p in $(pgrep -f 'orrery-gate-run orrery-gate-'); do
-        [ "$(readlink "/proc/$p/cwd" 2>/dev/null)" = "$checkout" ] || continue
-        if awk -v RS='\0' 'NR == 4 && $0 == "orrery-gate-run" { a = 1 } NR == 5 && $0 ~ /^orrery-gate-/ { b = 1 } END { exit !(a && b) }' \
-            "/proc/$p/cmdline" 2>/dev/null; then
-            found+=("$p")
-        fi
-    done
-    for p in "${found[@]}"; do
-        if ! printf '%s\n' "${found[@]}" | grep -qx "$(ps -o ppid= -p "$p" | tr -d ' ')"; then
-            echo "$p"
-        fi
-    done
-}
-
-# With one full-check slot, a second `just check` waits for the first, and its output says it is queued.
+# Two `just check` runs start on the box at once: neither says it is queued, and both are still running while both are
+# held, each until the test writes its release FIFO.
 check_in work
 pid_a=$spawned
-appears "$root/started-work"
 check_in work2
 pid_b=$spawned
-expect_line_eventually() {
-    if appears "$1" "$2"; then pass "$3"; else fail "$3: no line matching '$2' in:"; sed 's/^/    /' "$1" >&2; fi
-}
-expect_line_eventually "$root/work2.err" '^gate-remote: every full-check slot on .* is held \(1\); queued until one is let go$' "a full check that finds every slot held says it is queued"
-expect "a queued full check has not started" test ! -e "$root/started-work2"
-
-# Light checks share their own slots, so one runs while the full-check slot is held.
-rc=0
-spawn "$root/work3.out" "$root/work3.err" "$root/work3" scripts/gate-remote.sh bash -c 'exit 0'
-wait "$spawned" || rc=$?
-expect_status 0 "a light check runs while every full-check slot is held"
-expect_line "$root/work3.err" '^gate-remote: took light-check slot 1 of [0-9]+ on .* after [0-9]+s$' "a light check takes a light-check slot"
-expect_no_line "$root/work3.err" 'queued until one is let go' "a light check is not queued behind the full-check slot"
-expect "the queued full check is still waiting" test ! -e "$root/started-work2"
-
-# The holder's run ends: the queued run takes the slot.
+expect "the first just check starts on the box" appears "$root/started-work"
+expect "the second just check starts on the box while the first is held" appears "$root/started-work2"
+expect "both just checks are still running" kill -0 "$pid_a" "$pid_b"
+expect_line "$root/work.err" '^gate-remote: running just check on orrery@fake-box \(load ' "the first just check says it runs on the box"
+expect_line "$root/work2.err" '^gate-remote: running just check on orrery@fake-box \(load ' "the second just check says it runs on the box"
+expect_no_line "$root/work.err" 'queued' "the first just check does not say it is queued"
+expect_no_line "$root/work2.err" 'queued' "the second just check does not say it is queued"
 echo released >"$root/release-work"
-rc=0
-wait "$pid_a" || rc=$?
-expect "the first full check ends with its status" test "$rc" -eq 0
-expect "the queued full check starts once the slot is let go" appears "$root/started-work2"
-expect_line "$root/work2.err" '^gate-remote: took full-check slot 1 of 1 on .* after [0-9]+s$' "a queued full check says when it took its slot"
-expect_line "$root/work.err" '^gate-remote: took full-check slot 1 of 1 on .* after [0-9]+s$' "a full check with a free slot takes it"
-expect_no_line "$root/work.err" 'queued until one is let go' "a full check with a free slot is not queued"
-
-# The holder dies (SIGKILL, no cleanup): the queued run takes the slot all the same.
-check_in work
-pid_a=$spawned
-expect_line_eventually "$root/work.err" 'queued until one is let go$' "a full check queues behind the holder"
-holder="$(box_run_pid work2)"
-expect "the holder's box-side shell is found" test -n "$holder"
-[ -z "$holder" ] || kill -KILL "$holder"
-expect "a dead holder lets the queued full check start" appears "$root/started-work"
 echo released >"$root/release-work2"
-echo released >"$root/release-work"
-wait "$pid_b" || true
-rc=0
-wait "$pid_a" || rc=$?
-expect "the full check that waited on a dead holder ends with its status" test "$rc" -eq 0
-expect "no slot waiter outlives the waits" test -z "$(pgrep -f "$root/box/gate/slots/full-" || true)"
-
-# waiter_pid: a slot waiter of the queued run, a flock on its slot file, or nothing.
-waiter_pid() {
-    pgrep -f "^flock $root/box/gate/slots/full-" | head -n 1 || true
-}
-# waiting: a slot waiter runs.
-waiting() {
-    [ -n "$(waiter_pid)" ]
-}
-# waiter_group: the process group of the queued run's slot waiters, once one of them is in flock on its slot file. flock
-# opens that file, so the wait follows the slot directory's events.
-waiter_group() {
-    await "$root/box/gate/slots" -- waiting
-    ps -o pgid= -p "$(waiter_pid)" | tr -d ' '
-}
-
-# queue_behind_holder: a full check from work holds the one slot and one from work2 queues behind it; their pids go in
-# pid_a and pid_b.
-queue_behind_holder() {
-    check_in work
-    pid_a=$spawned
-    appears "$root/started-work"
-    check_in work2
-    pid_b=$spawned
-    expect_line_eventually "$root/work2.err" 'queued until one is let go$' "a full check queues behind the holder"
-}
-
-# release_holder: the holder's run ends with its status.
-release_holder() {
-    echo released >"$root/release-work"
-    rc=0
-    wait "$pid_a" || rc=$?
-    expect "the holder ends with its status" test "$rc" -eq 0
-}
-
-# The queued run's slot waiters all end without a slot while the slot directory is still there (here they are killed):
-# the run ends with 75, naming the waiters, instead of going round the wait again.
-queue_behind_holder
-group="$(waiter_group)"
-[ -z "$group" ] || kill -TERM -- "-$group"
-rc=""
+ends "$pid_a"
+expect_status 0 "the first just check ends with its status"
 ends "$pid_b"
-expect "a run whose slot waiters ended ends with 75" test "${rc:-none}" = 75
-expect_line "$root/work2.err" '^gate-remote: every slot waiter ended without a slot in .*/gate/slots on .*; the run ends without a slot \(exit 75\)$' "a run whose slot waiters ended names them"
-expect "a run whose slot waiters ended never started its command" test ! -e "$root/started-work2"
-release_holder
-
-# The slot directory goes while a run is queued, and then its waiters end: the run ends with 75 and names the gone
-# directory, which ended the waiters too, as the cause. The waiters are killed after the directory goes, so this takes
-# the branch where the waiters' end is seen first.
-queue_behind_holder
-group="$(waiter_group)"
-rm -rf -- "$root/box/gate/slots"
-[ -z "$group" ] || kill -TERM -- "-$group"
-rc=""
-ends "$pid_b"
-expect "a run whose slot directory went ends with 75" test "${rc:-none}" = 75
-expect_line "$root/work2.err" '^gate-remote: the slot directory .*/gate/slots is gone on .*; the run ends without a slot \(exit 75\)$' "a run whose slot directory went names the cause"
-expect "a run whose slot directory went never started its command" test ! -e "$root/started-work2"
-release_holder
-expect "no slot waiter outlives a gone slot directory" test -z "$(pgrep -f "$root/box/gate/slots/" || true)"
-
-# A `just check-changed` takes the slot its weight names: one whose scripts/check-changed.sh --weight says full (its Go
-# selection is every package) takes a full-check slot, and one that says light takes a light-check slot.
-cat >"$root/just-check-changed" <<'EOF'
-#!/usr/bin/env bash
-exit 0
-EOF
-chmod +x "$root/just-check-changed"
-# check_changed_weighs <weight>: stages in work3 a scripts/check-changed.sh whose --weight prints <weight>, then runs
-# `just check-changed` from work3 and waits for it; rc is its status.
-check_changed_weighs() {
-    {
-        echo '#!/usr/bin/env bash'
-        echo "[ \"\${1:-}\" = --weight ] && echo $1"
-    } >"$root/work3/scripts/check-changed.sh"
-    git -C "$root/work3" add scripts/check-changed.sh
-    rc=0
-    spawn "$root/work3.out" "$root/work3.err" "$root/work3" scripts/gate-remote.sh just check-changed
-    wait "$spawned" || rc=$?
-}
-check_changed_weighs full
-expect_status 0 "a check-changed whose weight is full runs"
-expect_line "$root/work3.err" '^gate-remote: took full-check slot 1 of 1 on .* after [0-9]+s$' "a check-changed whose weight is full takes a full-check slot"
-check_changed_weighs light
-expect_status 0 "a check-changed whose weight is light runs"
-expect_line "$root/work3.err" '^gate-remote: took light-check slot 1 of [0-9]+ on .* after [0-9]+s$' "a check-changed whose weight is light takes a light-check slot"
-git -C "$root/work3" rm -q -f scripts/check-changed.sh
-unset ORRERY_GATE_FULL_SLOTS
+expect_status 0 "the second just check ends with its status"
 
 # Two runs prepare one fresh box at once. The box's object store is made anew with a pre-receive hook that holds the
 # first push to reach it after receive-pack has read its ref updates and before it writes them, the point where two

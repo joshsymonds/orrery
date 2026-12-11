@@ -351,8 +351,8 @@ func TestContractRecordWrongFormsAreUsageErrors(t *testing.T) {
 		{args: nil, form: contractForms},
 		{args: []string{"bogus"}, form: contractForms},
 		{args: []string{"list", "extra"}, form: "list"},
-		{args: []string{"get"}, form: "get ID"},
-		{args: []string{"get", "a", "b"}, form: "get ID"},
+		{args: []string{"get"}, form: "get ID [--newest]"},
+		{args: []string{"get", "a", "b"}, form: "get ID [--newest]"},
 		{args: []string{"propose"}, form: proposeForm},
 		{args: []string{"propose", contractTestID, "contract.json"}, form: proposeForm},
 		{args: []string{"propose", contractTestID, "contract.json", "w", "extra"}, form: proposeForm},
@@ -392,7 +392,7 @@ func TestContractRecordUsageListsTheForms(t *testing.T) {
 	t.Parallel()
 	forms := []string{
 		"list",
-		"get ID",
+		"get ID [--newest]",
 		"propose ID FILE WORDS",
 		"revise ID FILE WORDS",
 		"accept ID [WORDS [ACCEPTING...]]",

@@ -48,7 +48,7 @@ jobs:
           path: |
             ~/.cache/orrery/build
             ~/.cache/orrery/mod
-            .golangci-cache
+            ~/.cache/orrery/golangci-lint
           key: go-${{ runner.os }}-${{ hashFiles('go.sum', 'devenv.lock') }}-${{ github.run_id }}
           restore-keys: |
             go-${{ runner.os }}-${{ hashFiles('go.sum', 'devenv.lock') }}-
@@ -64,7 +64,7 @@ jobs:
           path: |
             ~/.cache/orrery/build
             ~/.cache/orrery/mod
-            .golangci-cache
+            ~/.cache/orrery/golangci-lint
           key: go-${{ runner.os }}-${{ hashFiles('go.sum', 'devenv.lock') }}-${{ github.run_id }}
 
   flake:

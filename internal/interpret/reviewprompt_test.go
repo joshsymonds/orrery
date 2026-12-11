@@ -317,7 +317,8 @@ func TestVerifierPromptsTightened(t *testing.T) {
 			{ID: "D1", Seq: 1, Question: 1, Text: "the flag stays"},
 			{ID: "D2", Seq: 2, Text: "one release"},
 		}
-		block := "Owner decisions:\n" + strings.Join(planner.DecisionLines(epic, 0), "\n") + "\nFinding correctness-2: "
+		block := "Owner decisions:\n" + strings.Join(planner.DecisionsSummary(epic, 0, ""), "\n") +
+			"\nFinding correctness-2: "
 		got := closureStart(epic, "frozen111", "rev222", rpFinding(), "step-9", "verifier").Prompt
 		if !strings.Contains(got, block) {
 			t.Fatalf("closure prompt lacks the owner decisions\n got:\n%s\nwant block:\n%s", got, block)

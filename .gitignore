@@ -7,8 +7,6 @@ coverage.cov.out
 # devenv
 /.devenv*
 
-# Per-checkout golangci-lint cache (see devenv-base.nix)
-.golangci-cache/
 web/node_modules/
 web/build/
 web/src/catalog/registry.gen.ts

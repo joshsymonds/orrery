@@ -192,21 +192,29 @@ func BriefAfter(
 const knownFailuresHeading = "Known failures:"
 
 // listedFailureRule is the rule on a failure the known failures block lists, or one that fails alike at the commit the
-// task started from: it is reported in upkeep, naming its item when it is listed.
+// task started from: it is reported in upkeep, naming its item when it is listed or the search the block names finds
+// it.
 const listedFailureRule = "A listed failure, or one that fails alike at the commit the task started from, is not the " +
-	"task's to diagnose or fix. Run it once at the base to confirm, then report it in upkeep with item set to the " +
-	"listed id, or with no item when it is unlisted, and go on with the task."
+	"task's to diagnose or fix. Run it once at the base to confirm, then report it in upkeep with item set to its " +
+	"id, listed above or found by the search above, or with no item when no open item is it, and go on with the task."
 
-// unlistedFailureRule is the rule on a failure that fails alike at the commit the task started from when no item is
-// listed for it: it is reported in upkeep with no item.
+// searchedFailureRule is the rule on a failure that fails alike at the commit the task started from when the block
+// lists no item: it is reported in upkeep, naming its item when the search the block names finds it.
+const searchedFailureRule = "A failure that fails alike at the commit the task started from is not the task's to " +
+	"diagnose or fix. Run it once at the base to confirm, then report it in upkeep with item set to its id when the " +
+	"search above finds it open, or with no item, and go on with the task."
+
+// unlistedFailureRule is the rule on a failure that fails alike at the commit the task started from when the known
+// failures could not be read: it is reported in upkeep with no item.
 const unlistedFailureRule = "A failure that fails alike at the commit the task started from is not the task's to " +
 	"diagnose or fix. Run it once at the base to confirm, then report it in upkeep with no item, and go on with the task."
 
 // knownFailuresBlock returns the known failures block an implementer's prompt ends with, after Brief's text. When
-// failures holds items, it gives one line to each with its id, package, test, file, kind and description, and the rule
-// on a listed failure. When none is listed it says so and keeps the rule on an unlisted failure. A read that failed,
-// readErr, is stated in the block, and the step starts with no item listed.
-func knownFailuresBlock(failures []store.KnownFailure, readErr error) string {
+// known holds items, the open items the epic reported, it gives one line to each with its id, package, test, file, kind and description, how many other
+// items of the repository are open and the commands that search them (store.LedgerSlice.OthersLine), and the rule on a
+// listed failure. When none is listed it says so, counts the open items with the same commands, and keeps the rule on an
+// unlisted failure. A read that failed, readErr, is stated in the block, and the step starts with no item listed.
+func knownFailuresBlock(known store.LedgerSlice, readErr error) string {
 	if readErr != nil {
 		return strings.Join([]string{
 			knownFailuresHeading,
@@ -214,26 +222,28 @@ func knownFailuresBlock(failures []store.KnownFailure, readErr error) string {
 			unlistedFailureRule,
 		}, "\n")
 	}
-	if len(failures) == 0 {
+	if len(known.Items) == 0 {
 		return strings.Join([]string{
 			knownFailuresHeading,
-			"No known failure is listed for this task.",
-			unlistedFailureRule,
+			"This epic reported no open item of the failure ledger.",
+			known.OthersLine(),
+			searchedFailureRule,
 		}, "\n")
 	}
 	lines := []string{
 		knownFailuresHeading,
-		"These failures are known, one line each with its item's id, package, test, file, kind and description:",
+		"This epic reported these failures, one line each with its item's id, package, test, file, kind and " +
+			"description:",
 	}
-	for _, failure := range failures {
+	for _, failure := range known.Items {
 		lines = append(lines, knownFailureLine(failure))
 	}
-	return strings.Join(append(lines, listedFailureRule), "\n")
+	return strings.Join(append(lines, known.OthersLine(), listedFailureRule), "\n")
 }
 
 // knownFailureLine returns the line of a known failure in the known failures block: its item's id, package, test, file,
 // kind and description, with each empty field read as none and the description kept on one line.
-func knownFailureLine(failure store.KnownFailure) string {
+func knownFailureLine(failure store.FailureItem) string {
 	id := failure.Identity
 	return fmt.Sprintf("- item %d: package %s, test %s, file %s, kind %s: %s",
 		failure.ID, orNone(id.Package), orNone(id.Test), orNone(id.File), orNone(id.Kind),

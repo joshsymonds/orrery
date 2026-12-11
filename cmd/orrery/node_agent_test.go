@@ -421,10 +421,37 @@ func nodeAgentTmux(t *testing.T) (tmuxctl.Server, string) {
 	return server, strings.TrimSpace(out)
 }
 
+// nodeTestTmux starts a tmux server of the test's own, named for the test, and returns it. The server holds no panes: it
+// stays up with exit-empty off, so a node the test starts finds no pane to list and scan. A node lists its panes on the
+// server it is given, so this keeps it off the machine's default server, whose live panes and transcripts it would
+// otherwise scan. The test stops the server at its end, as nodeAgentTmux does.
+func nodeTestTmux(t *testing.T) tmuxctl.Server {
+	t.Helper()
+	var suffix [4]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatalf("random server name: %v", err)
+	}
+	server := tmuxctl.Server{Name: fmt.Sprintf("orrery-%s-%d-%x", t.Name(), os.Getpid(), suffix)}
+	t.Cleanup(func() {
+		if err := tmuxtest.Stop(t, server); err != nil {
+			t.Errorf("stop tmux: %v", err)
+		}
+	})
+	client, err := tmuxctl.New(server)
+	if err != nil {
+		t.Fatalf("tmuxctl.New: %v", err)
+	}
+	if _, err = client.Run(t.Context(), "-f", "/dev/null", "start-server", ";",
+		"set-option", "-s", "exit-empty", "off"); err != nil {
+		t.Fatalf("start tmux: %v", err)
+	}
+	return server
+}
+
 // TestNodeAgentServeLaunchesAndAttaches has the controller launch a session on the agent, lists it among the sessions,
 // and then attaches to its holder with the host's Reattach. No session is listed before the launch.
 func TestNodeAgentServeLaunchesAndAttaches(t *testing.T) {
-	agent := startNodeAgent(t, tmuxctl.Server{})
+	agent := startNodeAgent(t, nodeTestTmux(t))
 	before, err := agent.host.Sessions(t.Context())
 	if err != nil {
 		t.Fatalf("sessions: %v", err)
@@ -486,7 +513,7 @@ func TestNodeAgentServeReportsLoadAndFolders(t *testing.T) {
 			t.Fatalf("make folder: %v", err)
 		}
 	}
-	agent := startNodeAgent(t, tmuxctl.Server{}, first, second)
+	agent := startNodeAgent(t, nodeTestTmux(t), first, second)
 	agent.fireHeartbeat(t)
 	// The load comes from the host's newest health, which the same tick sends after its heartbeat.
 	agent.ctl.awaitReport(t, agent.served, func(req *fleetv1.ReportRequest) bool { return req.GetHealth() != nil })

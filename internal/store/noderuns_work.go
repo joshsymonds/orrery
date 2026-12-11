@@ -175,14 +175,16 @@ const (
 // checked, result and end cleared. When node has no parked run and its latest integrate run ended failed, that run
 // turns running with its outcome, output, refs checked and end cleared, keeping its revision and result, so its work
 // decides again on the same candidate. An integrate run named by its path is that run: it is rerun when it is its
-// node's latest and ended failed, and an earlier one is refused, naming the latest. The latest integrate run is the one in the newest settle walk of the plan (latestIntegrateRun). The park
-// ends as RetryEpic ends it, and each open park question of epic is answered retry. A node with nothing to rerun is a
-// RefusalError, which changes nothing. So is the release node, which only
-// ReleaseEpic resumes: retried here, it would run while the phase stays stopped and wait for good. The write appends one
-// retry action made by maker at at.
+// node's latest and ended failed, and an earlier one is refused, naming the latest. The latest integrate run is the one
+// in the newest settle walk of the plan (latestIntegrateRun). A running latest integrate run whose failed Done gate has
+// no triage recorded, as when that gate's triage never started, gets the triage recorded as a change, naming the retry,
+// in the same write, so the flow fails the run and a later retry reruns it (recordRetriedTriage). The park ends as
+// RetryEpic ends it, and each open park question of epic is answered retry. A node with nothing to rerun is a
+// RefusalError, which changes nothing. So is the release node, which only ReleaseEpic resumes: retried here, it would
+// run while the phase stays stopped and wait for good. The write appends one retry action made by maker at at.
 func (s *Store) RetryNode(ctx context.Context, epic, node string, maker Maker, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := rerunNodeIn(ctx, queries, epic, node); err != nil {
+		if err := rerunNodeIn(ctx, queries, epic, node, retryOf{by: retrierOf(maker), at: at}); err != nil {
 			return err
 		}
 		_, err := appendEpicAction(ctx, queries, epic, ActionRetry, maker, "", "", at)
@@ -190,10 +192,25 @@ func (s *Store) RetryNode(ctx context.Context, epic, node string, maker Maker, a
 	})
 }
 
+// retryOf is who retries a node, as the reason of a triage the retry records names it, and when the retry is made.
+type retryOf struct {
+	by string
+	at time.Time
+}
+
+// retrierOf names the maker of a RetryNode in the reason of a triage it records: the owner's retry, or another maker's.
+func retrierOf(maker Maker) string {
+	if maker.By == MakerOwner {
+		return "the owner's retry"
+	}
+	return "a retry by " + maker.By
+}
+
 // rerunNodeIn reruns node of epic in the caller's write, as RetryNode does. The parked run whose path is node is rerun
-// alone when there is one. An integrate run whose path is node is rerun when it is its node's latest failed run.
-// Otherwise node is a node id, and its parked runs, or its latest failed integrate run, are rerun.
-func rerunNodeIn(ctx context.Context, queries *sqlcgen.Queries, epic, node string) error {
+// alone when there is one. An integrate run whose path is node is rerun when it is its node's latest failed run, or has
+// its failed gate's triage recorded when it is running (retryFailedIntegrate). Otherwise node is a node id, and its
+// parked runs, or its latest integrate run, are rerun. retry names who retries and when.
+func rerunNodeIn(ctx context.Context, queries *sqlcgen.Queries, epic, node string, retry retryOf) error {
 	runs, err := readNodeRuns(ctx, queries, epic)
 	if err != nil {
 		return err
@@ -214,13 +231,13 @@ func rerunNodeIn(ctx context.Context, queries *sqlcgen.Queries, epic, node strin
 	if i := slices.IndexFunc(runs, func(run NodeRun) bool {
 		return run.Path == node && run.Kind == integrateKind
 	}); i >= 0 {
-		return retryFailedIntegrate(ctx, queries, epic, runs[i].Node, runs[i].Path, runs)
+		return retryFailedIntegrate(ctx, queries, epic, runs[i].Node, runs[i].Path, runs, retry)
 	}
 	parked, err := retryParkedNode(ctx, queries, epic, node)
 	if err != nil || parked {
 		return err
 	}
-	return retryFailedIntegrate(ctx, queries, epic, node, "", runs)
+	return retryFailedIntegrate(ctx, queries, epic, node, "", runs, retry)
 }
 
 // retryNode turns the parked run of node in epic running at its next attempt, answers each open park question of epic
@@ -250,11 +267,12 @@ func retryParkedNode(ctx context.Context, queries *sqlcgen.Queries, epic, node s
 }
 
 // retryFailedIntegrate reruns the latest integrate run of node in epic when it ended failed, and unparks epic, in the
-// caller's write. Any other run of node is a RefusalError, so an integrate run that is running or passed, or an earlier
-// failed run that a later run of node superseded, changes nothing. path, when not empty, is the run the caller named:
-// a latest run at another path refuses it, naming the latest, since the named run was superseded.
+// caller's write. The latest run when it is running has the triage of its failed Done gate recorded when that triage
+// never started (recordRetriedTriage). Any other run of node is a RefusalError, so an integrate run that passed, or an
+// earlier failed run that a later run of node superseded, changes nothing. path, when not empty, is the run the caller
+// named: a latest run at another path refuses it, naming the latest, since the named run was superseded.
 func retryFailedIntegrate(
-	ctx context.Context, queries *sqlcgen.Queries, epic, node, path string, runs []NodeRun,
+	ctx context.Context, queries *sqlcgen.Queries, epic, node, path string, runs []NodeRun, retry retryOf,
 ) error {
 	stored, err := queries.ListEpicIntegrateRunPaths(
 		ctx,
@@ -272,6 +290,9 @@ func retryFailedIntegrate(
 	if path != "" {
 		named = path
 	}
+	if ok && run.State == NodeRunning {
+		return recordRetriedTriage(ctx, queries, epic, run, named, retry)
+	}
 	if !ok || run.State != NodeEnded || run.Outcome != nodeFailedOutcome {
 		return notParkedRefusal(ctx, queries, epic, named)
 	}
@@ -285,6 +306,91 @@ func retryFailedIntegrate(
 		return notParkedRefusal(ctx, queries, epic, named)
 	}
 	return unparkRetried(ctx, queries, epic)
+}
+
+// recordRetriedTriage records, in the caller's write, the triage of the failed Done gate that the running integrate run
+// run waits on, as a change naming retry, and unparks epic. The triage is the one the flow would have started for the
+// check: its step is the first try of the triage. The flow then fails the run, since the check's triage is a change. A
+// run with no such check (untriagedGateCheck) is refused as notParkedRefusal refuses it, naming named.
+func recordRetriedTriage(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, run NodeRun, named string, retry retryOf,
+) error {
+	check, work, found, err := untriagedGateCheck(ctx, queries, epic, run)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return notParkedRefusal(ctx, queries, epic, named)
+	}
+	return storeTriageAndUnpark(ctx, queries, epic, GateTriage{
+		Check: check.ID, Path: run.Path, Step: NodeWorkID(run.ID, run.Attempt, "triage "+work),
+		Verdict: triageChange,
+		Reason: fmt.Sprintf(
+			"%s of node %s reran the run before the triage of its failed Done gate %s started, so the failure is "+
+				"recorded a change and the run fails", retry.by, run.Node, check.Gate),
+	}, retry.at)
+}
+
+// storeTriageAndUnpark records triage of epic at the second at, and unparks epic, in the caller's write.
+func storeTriageAndUnpark(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, triage GateTriage, at time.Time,
+) error {
+	if err := insertGateTriage(ctx, queries, epic, triage, at); err != nil {
+		return err
+	}
+	return unparkRetried(ctx, queries, epic)
+}
+
+// untriagedGateCheck returns the check of run that its Done gates wait on for a triage that is not recorded: in the
+// order of the epic's Done gates, the first whose last check at run's attempt ended failed with no triage of it stored.
+// It returns that check, the work its id derives from, and whether there is one.
+func untriagedGateCheck(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, run NodeRun,
+) (NodeCheck, string, bool, error) {
+	gates, err := queries.ListEpicDoneGates(ctx, epic)
+	if err != nil {
+		return NodeCheck{}, "", false, fmt.Errorf("list done gates of epic %s: %w", epic, err)
+	}
+	checks, err := readNodeChecks(ctx, queries, epic)
+	if err != nil {
+		return NodeCheck{}, "", false, err
+	}
+	triages, err := readGateTriages(ctx, queries, epic)
+	if err != nil {
+		return NodeCheck{}, "", false, err
+	}
+	byID := make(map[string]NodeCheck, len(checks))
+	for _, check := range checks {
+		byID[check.ID] = check
+	}
+	triaged := make(map[string]bool, len(triages))
+	for _, triage := range triages {
+		triaged[triage.Check] = true
+	}
+	for n := 1; n <= len(gates); n++ {
+		check, work, ok := lastDoneCheck(run, n, byID)
+		failed := check.State == NodeEnded && check.NotRun == "" && (check.TimedOut || check.Exit != 0)
+		if ok && failed && !triaged[check.ID] {
+			return check, work, true, nil
+		}
+	}
+	return NodeCheck{}, "", false, nil
+}
+
+// lastDoneCheck returns the last check stored among checks, by id, for Done gate n of epic, counted from 1, at run's
+// attempt, with the work its id derives from, and whether one is stored. The work follows kinds' donePart and runWork:
+// the first run of the gate's part, then each rerun the walk over the gate's reruns reaches, each adding " rerun".
+func lastDoneCheck(run NodeRun, n int, checks map[string]NodeCheck) (NodeCheck, string, bool) {
+	var last NodeCheck
+	var work string
+	found := false
+	for part := fmt.Sprintf("done %d", n); ; part += " rerun" {
+		check, stored := checks[NodeWorkID(run.ID, run.Attempt, part)]
+		if !stored {
+			return last, work, found
+		}
+		last, work, found = check, part, true
+	}
 }
 
 // latestIntegrateRun returns the run among runs that sits in the newest settle or late walk, and whether there is one.

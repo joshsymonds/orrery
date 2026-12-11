@@ -76,6 +76,7 @@ func TestTestRunnerRequestsStartIsScratchAtRevision(t *testing.T) {
 		ReadOnly:  true,
 		Scratch:   true,
 		DoneValue: "done",
+		Role:      "test-runner",
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("Start = %+v, want %+v", start, want)

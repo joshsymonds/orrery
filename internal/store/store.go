@@ -59,8 +59,8 @@ type Store struct {
 
 	// callerEvent is the hook OnCallerEvent sets, nil when none is set.
 	callerEvent atomic.Pointer[func()]
-	// epicsChanged is the hook OnEpicsChanged sets, nil when none is set.
-	epicsChanged atomic.Pointer[func(epics []string)]
+	// epicsChanged holds the listeners ListenEpicsChanged adds, in the order added (see epicsListeners).
+	epicsChanged epicsListeners
 	// sessionEvents is the hook OnSessionEvents sets, nil when none is set.
 	sessionEvents atomic.Pointer[func(seq int64, sessions []string)]
 	// epicStored, epicEnded, firstPrompt, turnEnded and accountAdded are the hooks OnEpicStored, OnEpicEnded,
@@ -70,6 +70,8 @@ type Store struct {
 	firstPrompt  atomic.Pointer[func(session string)]
 	turnEnded    atomic.Pointer[func(session string)]
 	accountAdded atomic.Pointer[func(account string)]
+	// processRunRecorded is the hook OnProcessRunRecorded sets, nil when none is set.
+	processRunRecorded atomic.Pointer[func(run ProcessRun)]
 }
 
 // SetEngineLive sets the function that Prune calls for the ids of the engine sessions that are live, each time it reads
@@ -169,6 +171,17 @@ func (s *Store) OnAccountAdded(fn func(account string)) {
 		return
 	}
 	s.accountAdded.Store(&fn)
+}
+
+// OnProcessRunRecorded sets fn as the hook that RecordProcessRun calls, once, with the run as recorded and its ID set,
+// synchronously, right after its write commits and its connection is free again. A run whose write fails or does not
+// commit calls nothing. A nil fn clears the hook. It is safe to call while writes run.
+func (s *Store) OnProcessRunRecorded(fn func(run ProcessRun)) {
+	if fn == nil {
+		s.processRunRecorded.Store(nil)
+		return
+	}
+	s.processRunRecorded.Store(&fn)
 }
 
 // fireHousekeep calls, in order, the hook each mark names with the mark's id, when that hook is set. It takes no store

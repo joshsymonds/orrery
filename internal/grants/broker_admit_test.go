@@ -16,10 +16,12 @@ import (
 )
 
 // The admission tests run a host with admitMemory bytes available, and requests each expected to peak at admitPeak bytes.
+// A host reads admitTotal bytes of memory in all, far more than any request of the tests, so the total never refuses one.
 const (
 	admitMemory  = 1000
 	admitPeak    = 300
 	admitProject = "orrery"
+	admitTotal   = 1 << 40
 )
 
 // admitHosts stands in for the host reads of a broker's Sample: the state of each host, which a test sets, and how many
@@ -38,7 +40,8 @@ func newAdmitHosts() *admitHosts {
 // admitState is a host whose memory pressure was read at pressure, with available bytes of memory free, and no scope.
 func admitState(available uint64, pressure float64) HostState {
 	return HostState{
-		PressureRead: true, PressureSomeAvg10: pressure, MemAvailable: available, Scopes: map[string]uint64{},
+		PressureRead: true, PressureSomeAvg10: pressure, MemTotal: admitTotal, MemAvailable: available,
+		Scopes: map[string]uint64{},
 	}
 }
 
@@ -89,7 +92,7 @@ func admitBroker(
 	b := NewBroker(Config{
 		Host: testHost, Hosts: follows, Store: s, Environ: commandEnv(), Now: fixedNow,
 		Logger: slog.New(slog.DiscardHandler), AfterFunc: timers.arm, Sample: hosts.sample,
-		Expect: func(context.Context, string, Kind, []string) (Expectation, error) {
+		Expect: func(context.Context, string, string, string, Kind, []string) (Expectation, error) {
 			return Expectation{PeakBytes: admitPeak, Measured: true}, nil
 		},
 	})

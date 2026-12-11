@@ -158,7 +158,7 @@ func startUnansweredGate(t *testing.T) unansweredGate {
 }
 
 // unansweredGrantRow is the grant the restart leaves in the store for the gate: it names the gate's holder directory on
-// the gate's host, and its member is held. A store row keeps no kind, labels or run time of its grant.
+// the gate's host, and its member is held. A store row keeps the kind of its grant, but no labels or run time of it.
 func unansweredGrantRow(dir string) store.GrantRow {
 	return store.GrantRow{
 		ID:        lateGrant,
@@ -166,6 +166,7 @@ func unansweredGrantRow(dir string) store.GrantRow {
 		Holder:    dir,
 		Host:      unansweredHost,
 		ClientPID: os.Getpid(),
+		Kind:      string(grants.KindStepGate),
 		Command:   []string{"gate", "late"},
 		Pools:     `[{"name":"gpu","host":"` + unansweredHost + `","cap":1,"members":["gpu-1"],"status":["/bin/sh","-c","exit 0"],"statusLimit":5000000000,"wake":["/bin/sh","-c","exit 0"],"wakeLimit":5000000000,"admit":["/bin/sh","-c","exit 0"],"admitLimit":5000000000}]`,
 		Members:   []store.GrantMember{{Host: unansweredHost, Pool: "gpu", Member: "gpu-1"}},

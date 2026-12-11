@@ -18,25 +18,26 @@ import (
 )
 
 // The marks that tell the one-shot runs the test holds apart, by the argv each carries: a step judge's schema names
-// verdict, a done judge's names needed, and a summary run passes --system-prompt. Other one-shot runs, such as a
-// session's title and headline, carry a schema of their own and are not held.
+// verdict, a done judge's names needed, and a summary run passes --max-turns 1, which no other run passes. Haiku's
+// runs, a session's title and headline among them, pass --system-prompt too, with --max-turns 3 and a schema of their
+// own, so they are not held.
 const (
 	stepJudgeMark = `"verdict"`
 	doneJudgeMark = `"needed"`
-	summaryMark   = "--system-prompt"
+	summaryMark   = "--max-turns 1"
 )
 
 // printHeldScript is a claude whose step judge, done judge and summary runs, one-shot runs that save no session,
 // append a line with their pid and argv, its newlines made spaces, to print.pids beside it and then become a sleep that
-// only a signal ends, as a slow real run is when systemd stops orreryd. Every other run, a session's and a session
-// title's or headline's among them, is the engine's fake claude, which the script's one argument names: a title or
-// headline run held too has a schema that would pass for a judge's.
+// only a signal ends, as a slow real run is when systemd stops orreryd. Every other run, a session's, a session
+// title's or headline's, and the step's purpose run among them, is the engine's fake claude, which the script's one
+// argument names: haiku's runs hold --system-prompt too, so matching that flag would hold them all.
 const printHeldScript = `#!/bin/sh
 D=$(dirname "$0")
 case " $* " in
 *" --no-session-persistence "*)
-	case "$*" in
-	*'"verdict"'*|*'"needed"'*|*--system-prompt*)
+	case " $* " in
+	*'"verdict"'*|*'"needed"'*|*" --max-turns 1 "*)
 		printf '%%s\n' "$$ $(printf '%%s' "$*" | tr '\n' ' ')" >> "$D/print.pids"
 		cat > /dev/null
 		exec sleep 1000
@@ -96,8 +97,12 @@ func TestOrrerydStopEndsWithJudgesAndSummaryInFlight(t *testing.T) {
 	session.submitPrompt(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
 	waittest.Until(t, daemon.done, "the pane's summary run", func() bool { return heldRun(t, pids, summaryMark) })
-	// The pane's turn ends and routes a done notice, whose judge runs at once under the test's judge delay and holds too.
+	// The pane's turn ends and routes a done notice. That notice's done judge waits for the pane's Stop summary, which
+	// waits for the summary run in flight, so the test ends each summary run by a signal in turn: the working run, then
+	// the Stop summary it starts. Only then does the done judge run, and it holds.
 	session.finishTurn(t, "the pane's turn ended")
+	signalHeldRun(t, daemon, pids, summaryMark, 1)
+	signalHeldRun(t, daemon, pids, summaryMark, 2)
 	waittest.Until(t, daemon.done, "the pane's done judge run", func() bool { return heldRun(t, pids, doneJudgeMark) })
 
 	daemon.asked.Store(true)
@@ -157,4 +162,41 @@ func heldRun(t *testing.T, path, mark string) bool {
 		}
 	}
 	return false
+}
+
+// signalHeldRun waits until print.pids at path records the n-th held run whose argv holds mark, then sends that run
+// SIGTERM. A run ended this way fails, and its request settles, as a run that ends on its own does.
+func signalHeldRun(t *testing.T, daemon *orreryProcess, path, mark string, n int) {
+	t.Helper()
+	var run int
+	waittest.Until(t, daemon.done, fmt.Sprintf("held run %d with %s", n, mark), func() bool {
+		runs := heldRunsWith(t, path, mark)
+		if len(runs) < n {
+			return false
+		}
+		run = runs[n-1]
+		return true
+	})
+	if err := syscall.Kill(run, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("SIGTERM held run %d: %v", run, err)
+	}
+}
+
+// heldRunsWith returns the pid of every held run print.pids at path records whose argv holds mark, in the order the
+// runs started.
+func heldRunsWith(t *testing.T, path, mark string) []int {
+	t.Helper()
+	var runs []int
+	for _, line := range heldLines(t, path) {
+		if !strings.Contains(line, mark) {
+			continue
+		}
+		field, _, _ := strings.Cut(line, " ")
+		pid, err := strconv.Atoi(field)
+		if err != nil {
+			t.Fatalf("held run line %q: %v", line, err)
+		}
+		runs = append(runs, pid)
+	}
+	return runs
 }

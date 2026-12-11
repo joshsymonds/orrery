@@ -101,7 +101,7 @@ func flowWakeCreate(t *testing.T, s *store.Store, id string) {
 
 // start wires the store's epic changes to the runner's wakes, then starts Run. The writes made before it are not wakes.
 func (r *flowWakeRig) start() {
-	r.s.OnEpicsChanged(r.runner.Wake)
+	r.s.ListenEpicsChanged(r.runner.Wake)
 	go func() {
 		r.runner.Run(r.ctx)
 		close(r.done)
@@ -133,12 +133,12 @@ func (r *flowWakeRig) awaitPass() {
 	<-r.passes
 }
 
-// flowWakePark parks epic on an orchestrator park, which asks its owner one question, and returns the question's seq.
+// flowWakePark parks epic on a handed-over park, which asks its owner one question, and returns the question's seq.
 // The epic's flow rests while it is parked.
 func flowWakePark(t *testing.T, s *store.Store, epic string) int64 {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.ParkEpic(ctx, epic, store.ParkClassOrchestrator, "waiting on the owner", runClock()); err != nil {
+	if err := s.ParkEpic(ctx, epic, store.ParkClassHandedOver, "waiting on the owner", runClock()); err != nil {
 		t.Fatalf("ParkEpic %s: %v", epic, err)
 	}
 	open, err := s.OpenQuestions(ctx, epic)

@@ -125,7 +125,7 @@ func TestStepEventCardPendingListsOwedStepEndsAndEpicEvents(t *testing.T) {
 	parked := fullEpic(pendingParked)
 	parked.Steerer = "engine-1"
 	createEpic(t, s, parked)
-	if err := s.ParkEpic(ctx, pendingParked, ParkClassBranch, "credit ran out", pendingAt()); err != nil {
+	if err := s.ParkEpic(ctx, pendingParked, ParkClassHandedOver, "credit ran out", pendingAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	recordPendingCreator(t, s, pendingParked, "engine-1")
@@ -211,7 +211,7 @@ func TestEndComesBackPendingDropsMarkedEvents(t *testing.T) {
 	parked := fullEpic(pendingParked)
 	parked.Steerer = "engine-1"
 	createEpic(t, s, parked)
-	if err := s.ParkEpic(ctx, pendingParked, ParkClassBranch, "credit ran out", pendingAt()); err != nil {
+	if err := s.ParkEpic(ctx, pendingParked, ParkClassHandedOver, "credit ran out", pendingAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	recordPendingCreator(t, s, pendingParked, "engine-1")

@@ -82,7 +82,7 @@ func TestEpicListingFieldsUnpausedEpicReadsNoPauseAndTheParkReason(t *testing.T)
 	createEpic(t, s, fullEpic(claimEpic))
 	checkListingFields(t, s, listingFields{})
 
-	if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, "credit ran out", completedAt()); err != nil {
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassHandedOver, "credit ran out", completedAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	// An owner-held park opens its park question, which is the one open question the park leaves.

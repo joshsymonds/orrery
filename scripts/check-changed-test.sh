@@ -5,12 +5,15 @@
 # commit that changes internal/base, a copy of check-changed.sh and of lint.sh, a stub of this test and fakes of
 # test-budget.sh and test-deadline.sh. The copy runs with fake just, golangci-lint and go first on PATH, and the copy of
 # lint.sh runs the fake golangci-lint, so the lint call shows as a line of the run. The fake go passes every command
-# but `go test` through to the real go, and prints the `go test` call instead of running it. Covers the base each source
-# selects (argument, ORRERY_GATE_BASE, the merge base with origin/main) and the first line that names it, a non-ancestor
-# ORRERY_GATE_BASE failing, the lint call on ./... and on the selected packages, and a change to check-changed.sh
-# selecting this test. Also covers a change to each toolchain file selecting every package, and the holdertest rule: a
-# scratch cmd/orrery imports engine, and server's test imports a holdertest stub, so a change to engine selects server,
-# with cmd/orrery, internal/integration and internal/tmuxconf.
+# but `go test` through to the real go, and prints the `go test` call instead of running it. With -json it prints the
+# stream go test writes for a passing test, which the copy's go-test-report.sh turns into the console. Covers the base
+# each source selects (argument, ORRERY_GATE_BASE, the merge base with origin/main) and the first line that names it, a
+# non-ancestor ORRERY_GATE_BASE failing, the lint call on ./... and on the selected packages, and a change to
+# check-changed.sh selecting this test. Also covers a change to each toolchain file selecting every package, and the
+# holdertest rule: a scratch cmd/orrery imports engine, and server's test imports a holdertest stub, so a change to engine
+# selects server, with cmd/orrery, internal/integration and internal/tmuxconf. And ORRERY_GATE_REPORT: a report written
+# with the variable set, and none without it. It also runs go test over a fixture module, with cover's coverage flags,
+# plainly and through go-test-report.sh, and checks that the two texts match apart from the durations.
 #
 # Usage: scripts/check-changed-test.sh   (exits 0 when every case passes)
 
@@ -46,7 +49,24 @@ EOF
 cat >"$fakes/go" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = test ]; then
-    echo "go test $*"
+    json=no
+    for arg in "$@"; do
+        if [ "$arg" = -json ]; then json=yes; fi
+    done
+    pkg=example.com/scratch/gotest
+    if [ "$json" = no ]; then
+        printf 'ok  \t%s\t0.02s\n' "$pkg"
+        exit 0
+    fi
+    # The stream go test -json writes for a package with one passing test: the test's log is not printed, as go test
+    # does not print a passing test's output, and the package's own ok line is.
+    jq -cn --arg pkg "$pkg" '
+        {Action: "start", Package: $pkg},
+        {Action: "run", Package: $pkg, Test: "TestFake"},
+        {Action: "output", Package: $pkg, Test: "TestFake", Output: "    fake_test.go:1: quiet\n"},
+        {Action: "pass", Package: $pkg, Test: "TestFake", Elapsed: 0.01},
+        {Action: "output", Package: $pkg, Output: ("ok  \t" + $pkg + "\t0.02s\n")},
+        {Action: "pass", Package: $pkg, Elapsed: 0.02}'
     exit 0
 fi
 exec "$FAKE_REAL_GO" "$@"
@@ -111,6 +131,7 @@ import (
 func TestServer(t *testing.T) { holdertest.Main() }
 EOF
 cp "$checked" scripts/check-changed.sh
+cp "$(dirname "$checked")/go-test-report.sh" scripts/go-test-report.sh
 cp "$lint" scripts/lint.sh
 cat >scripts/check-changed-test.sh <<'EOF'
 #!/usr/bin/env bash
@@ -166,10 +187,10 @@ run_check() {
     shift
     rc=0
     if [ -n "$gate" ]; then
-        out=$(cd "$repo" && env ORRERY_GATE_BASE="$gate" PATH="$fakes:$PATH" \
+        out=$(cd "$repo" && env -u ORRERY_GATE_REPORT ORRERY_GATE_BASE="$gate" PATH="$fakes:$PATH" \
             bash scripts/check-changed.sh "$@" 2>&1) || rc=$?
     else
-        out=$(cd "$repo" && env -u ORRERY_GATE_BASE PATH="$fakes:$PATH" \
+        out=$(cd "$repo" && env -u ORRERY_GATE_BASE -u ORRERY_GATE_REPORT PATH="$fakes:$PATH" \
             bash scripts/check-changed.sh "$@" 2>&1) || rc=$?
     fi
 }
@@ -188,12 +209,84 @@ printf '\n# edited for the self-test case\n' >>"$repo/scripts/check-changed.sh"
 run_check "$c1"
 out_self=$out rc_self=$rc
 git checkout -q -- scripts/check-changed.sh
-run_check "$c1" --weight
-out_weight_light=$out rc_weight_light=$rc
-run_check "" --weight "$c0"
-out_weight_full=$out rc_weight_full=$rc
-run_check "" --weight HEAD
-out_weight_none=$out rc_weight_none=$rc
+
+# With ORRERY_GATE_REPORT set, the run writes its -json streams to the report, in a directory the run makes, and prints
+# the console it prints without it. Then a run without the variable writes no report.
+report="test-artifacts/nested/report.json"
+rc_report=0
+out_report=$(cd "$repo" && env ORRERY_GATE_BASE="$c1" ORRERY_GATE_REPORT="$report" PATH="$fakes:$PATH" \
+    bash scripts/check-changed.sh 2>&1) || rc_report=$?
+report_written=no
+jq_report='all(.[]; has("Action")) and any(.[]; .Action == "pass" and .Test == "TestFake")'
+if [ -s "$repo/$report" ] && jq -e -s "$jq_report" "$repo/$report" >/dev/null; then
+    report_written=yes
+fi
+run_check "$c1"
+out_plain=$out rc_plain=$rc
+report_after_plain=no
+if [ -e "$repo/$report" ]; then
+    report_after_plain=yes
+fi
+
+# The go-test-report case: a fixture module with a package of passing tests, a package with no test files and a package
+# with a failing test, run with cover's coverage flags. Plain go test and go test -json through go-test-report.sh print
+# the same text apart from the durations, and the report holds the stream.
+gofix="$root/gofix"
+gofix_report="$root/gofix-report/report.json"
+mkdir -p "$gofix/internal/passing" "$gofix/internal/empty" "$gofix/internal/failing" "$(dirname "$gofix_report")"
+printf 'module example.com/gofix\n\ngo 1.21\n' >"$gofix/go.mod"
+cat >"$gofix/internal/passing/passing.go" <<'EOF'
+package passing
+
+// Value is the constant the passing package's test checks.
+func Value() int { return 1 }
+EOF
+cat >"$gofix/internal/passing/passing_test.go" <<'EOF'
+package passing
+
+import "testing"
+
+func TestPassing(t *testing.T) {
+	if Value() != 1 {
+		t.Fatal("Value() != 1")
+	}
+}
+EOF
+cat >"$gofix/internal/empty/empty.go" <<'EOF'
+package empty
+
+// Empty has no test file beside it.
+func Empty() int { return 0 }
+EOF
+cat >"$gofix/internal/failing/failing.go" <<'EOF'
+package failing
+
+// Value is the constant the failing package's test checks.
+func Value() int { return 1 }
+EOF
+cat >"$gofix/internal/failing/failing_test.go" <<'EOF'
+package failing
+
+import "testing"
+
+func TestFailing(t *testing.T) {
+	if Value() != 2 {
+		t.Errorf("Value() = %d, want 2", Value())
+	}
+}
+EOF
+report_filter="$(dirname "$checked")/go-test-report.sh"
+plain_rc=0
+plain_text=$(cd "$gofix" && go test -count=1 -cover -covermode=atomic -coverpkg=./... ./... 2>&1) || plain_rc=$?
+json_rc=0
+json_text=$(cd "$gofix" && go test -json -count=1 -cover -covermode=atomic -coverpkg=./... ./... 2>&1 \
+    | "$report_filter" "$gofix_report") || json_rc=$?
+plain_norm=$(sed -E 's/[0-9]+\.[0-9]+s/Ns/g' <<<"$plain_text")
+json_norm=$(sed -E 's/[0-9]+\.[0-9]+s/Ns/g' <<<"$json_text")
+gofix_stream=no
+if [ -s "$gofix_report" ] && jq -e -s 'any(.[]; .Action == "pass" and .Test == "TestPassing") and any(.[]; .Action == "fail" and .Test == "TestFailing")' "$gofix_report" >/dev/null; then
+    gofix_stream=yes
+fi
 
 failures=0
 pass() {
@@ -273,24 +366,6 @@ else
     fail "a change to scripts/check-changed.sh does not select check-changed-test" "$out_self"
 fi
 
-if [ "$out_weight_light" = light ] && [ "$rc_weight_light" -eq 0 ]; then
-    pass "--weight prints only light for a change whose selection is some packages"
-else
-    fail "--weight does not print only light for a narrow change" "$out_weight_light"
-fi
-
-if [ "$out_weight_full" = full ] && [ "$rc_weight_full" -eq 0 ]; then
-    pass "--weight prints only full for a change to proto/, whose selection is every package"
-else
-    fail "--weight does not print only full for a change to proto/" "$out_weight_full"
-fi
-
-if [ "$out_weight_none" = light ] && [ "$rc_weight_none" -eq 0 ]; then
-    pass "--weight prints only light when nothing changed"
-else
-    fail "--weight does not print only light when nothing changed" "$out_weight_none"
-fi
-
 # Each case below changes one file in the working tree, against HEAD, and restores it.
 base_head=$(git rev-parse HEAD)
 for f in "${toolchain[@]}"; do
@@ -303,15 +378,6 @@ for f in "${toolchain[@]}"; do
         fail "a change to $f does not select every package (./...)" "$out"
     fi
 done
-
-printf 'changed\n' >>"$repo/flake.nix"
-run_check "" --weight "$base_head"
-git checkout -q -- flake.nix
-if [ "$out" = full ] && [ "$rc" -eq 0 ]; then
-    pass "--weight prints only full for a change to flake.nix, a toolchain file"
-else
-    fail "--weight does not print only full for a change to flake.nix" "$out"
-fi
 
 printf 'changed\n' >>"$repo/internal/engine/engine.go"
 run_check "" "$base_head"
@@ -330,6 +396,34 @@ if [ "$rc" -eq 0 ] && contains_line "$out" "check-changed: Go packages: ./intern
     pass "a change cmd/orrery does not reach (./internal/other) selects none of ./cmd/orrery, ./internal/server, ./internal/integration or ./internal/tmuxconf"
 else
     fail "a change cmd/orrery does not reach selects one of the holdertest or binary packages" "$out"
+fi
+
+# norm drops the elapsed seconds of the OK line, which differ from run to run.
+norm() {
+    sed -E 's/OK after [0-9]+s$/OK after Ns/' <<<"$1"
+}
+
+if [ "$rc_report" -eq 0 ] && [ "$report_written" = yes ] \
+    && [ "$(norm "$out_report")" = "$(norm "$out_plain")" ]; then
+    pass "ORRERY_GATE_REPORT writes the -json streams to a report under a new directory, and the console is unchanged"
+else
+    fail "ORRERY_GATE_REPORT does not write its report, or changes the console" "$out_report"
+fi
+
+if [ "$rc_plain" -eq 0 ] && [ "$report_after_plain" = no ]; then
+    pass "a run without ORRERY_GATE_REPORT writes no report"
+else
+    fail "a run without ORRERY_GATE_REPORT left a report" "$out_plain"
+fi
+
+if [ "$plain_norm" != "$json_norm" ]; then
+    fail "go-test-report.sh prints other text than go test, on the fixture module" \
+        "$(diff -u <(printf '%s\n' "$plain_norm") <(printf '%s\n' "$json_norm") || true)"
+elif [ "$plain_rc" -ne "$json_rc" ] || [ "$gofix_stream" != yes ]; then
+    fail "go-test-report.sh does not keep go test's exit status or leaves no stream in its report" \
+        "plain exit $plain_rc, json exit $json_rc, stream in report: $gofix_stream"
+else
+    echo "check-changed-test: ok go-test-report matches go test's text, a package without test files included"
 fi
 
 if [ "$failures" -ne 0 ]; then

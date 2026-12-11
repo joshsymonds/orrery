@@ -66,7 +66,7 @@ func TestFailureLedgerRecordsAndJoins_TriagedEnvironmentAndFlakeRecordedOnce(t *
 			if err != nil {
 				t.Fatalf("LedgerRepository: %v", err)
 			}
-			items, err := w.s.FailureItems(ctx, repository)
+			items, err := w.s.FailureItems(ctx, store.FailureFilter{Repository: repository})
 			if err != nil || len(items) != 1 {
 				t.Fatalf("ledger items = %+v, %v; want the one item the triage recorded", items, err)
 			}
@@ -99,9 +99,9 @@ func TestFailureLedgerRecordsAndJoins_NamedItemJoined(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LedgerRepository: %v", err)
 	}
-	open, err := w.s.OpenFailureItems(ctx, repository)
+	open, err := w.s.FailureItems(ctx, store.FailureFilter{Repository: repository, Open: true})
 	if err != nil {
-		t.Fatalf("OpenFailureItems: %v", err)
+		t.Fatalf("open FailureItems: %v", err)
 	}
 	item := itemIDOf(t, open, "TestSlow ran past its budget")
 
@@ -115,7 +115,7 @@ func TestFailureLedgerRecordsAndJoins_NamedItemJoined(t *testing.T) {
 	})
 	w.pass()
 
-	items, err := w.s.FailureItems(ctx, repository)
+	items, err := w.s.FailureItems(ctx, store.FailureFilter{Repository: repository})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("ledger items = %+v, %v; want the named item alone", items, err)
 	}
@@ -141,7 +141,7 @@ func TestFailureLedgerRecordsAndJoins_ChangeNotRecorded(t *testing.T) {
 	if got := triageOf(t, w.s, gate); got.Verdict != kinds.TriageChange {
 		t.Fatalf("triage = %+v, want a change", got)
 	}
-	items, err := w.s.FailureItems(context.Background(), "")
+	items, err := w.s.FailureItems(context.Background(), store.FailureFilter{})
 	if err != nil || len(items) != 0 {
 		t.Errorf("ledger items = %+v, %v; want none for a change", items, err)
 	}
@@ -169,7 +169,7 @@ func TestFailureLedgerRecordsAndJoins_BaseCostCheckRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NodeCheck %s: %v", id, err)
 	}
-	items, err := s.FailureItems(ctx, "")
+	items, err := s.FailureItems(ctx, store.FailureFilter{})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("ledger items = %+v, %v; want the one item the cost check recorded", items, err)
 	}
@@ -202,7 +202,7 @@ func TestFailureLedgerRecordsAndJoins_NotRunCheckNotRecorded(t *testing.T) {
 	if run := runAt(t, s, "cost"); run.State != store.NodeEnded || run.Outcome != outcomePassed {
 		t.Errorf("node cost = %+v, want ended passed", run)
 	}
-	if items, err := s.FailureItems(ctx, ""); err != nil || len(items) != 0 {
+	if items, err := s.FailureItems(ctx, store.FailureFilter{}); err != nil || len(items) != 0 {
 		t.Errorf("ledger items = %+v, %v; want none for a check that did not run", items, err)
 	}
 }
@@ -242,7 +242,7 @@ func TestFailureLedgerRecordsAndJoins_FailedWriteChangesNothing(t *testing.T) {
 	if !strings.Contains(w.logs.String(), "the ledger is shut") {
 		t.Errorf("logs = %q, want the failed ledger write logged", w.logs.String())
 	}
-	if items, err := w.s.FailureItems(ctx, ""); err != nil || len(items) != 0 {
+	if items, err := w.s.FailureItems(ctx, store.FailureFilter{}); err != nil || len(items) != 0 {
 		t.Errorf("ledger items = %+v, %v; want none, the write failed", items, err)
 	}
 }

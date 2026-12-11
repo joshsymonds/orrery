@@ -24,6 +24,7 @@ public  final class BlueprintPin extends
     words_ = "";
     requirement_ = "";
     epic_ = "";
+    seen_ = "";
   }
   public static final int NUMBER_FIELD_NUMBER = 1;
   private int number_;
@@ -434,6 +435,187 @@ public  final class BlueprintPin extends
   private void clearMovedAtRevision() {
 
     movedAtRevision_ = 0;
+  }
+
+  public static final int LARGE_FIELD_NUMBER = 8;
+  private boolean large_;
+  /**
+   * <pre>
+   * Whether the pin is large, so it is seen in the way seen says.
+   * </pre>
+   *
+   * <code>bool large = 8 [json_name = "large"];</code>
+   * @return The large.
+   */
+  @java.lang.Override
+  public boolean getLarge() {
+    return large_;
+  }
+  /**
+   * <pre>
+   * Whether the pin is large, so it is seen in the way seen says.
+   * </pre>
+   *
+   * <code>bool large = 8 [json_name = "large"];</code>
+   * @param value The large to set.
+   */
+  private void setLarge(boolean value) {
+    
+    large_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the pin is large, so it is seen in the way seen says.
+   * </pre>
+   *
+   * <code>bool large = 8 [json_name = "large"];</code>
+   */
+  private void clearLarge() {
+
+    large_ = false;
+  }
+
+  public static final int SEEN_FIELD_NUMBER = 9;
+  private java.lang.String seen_;
+  /**
+   * <pre>
+   * How a large pin will be seen, in a line.
+   * </pre>
+   *
+   * <code>string seen = 9 [json_name = "seen"];</code>
+   * @return The seen.
+   */
+  @java.lang.Override
+  public java.lang.String getSeen() {
+    return seen_;
+  }
+  /**
+   * <pre>
+   * How a large pin will be seen, in a line.
+   * </pre>
+   *
+   * <code>string seen = 9 [json_name = "seen"];</code>
+   * @return The bytes for seen.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getSeenBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(seen_);
+  }
+  /**
+   * <pre>
+   * How a large pin will be seen, in a line.
+   * </pre>
+   *
+   * <code>string seen = 9 [json_name = "seen"];</code>
+   * @param value The seen to set.
+   */
+  private void setSeen(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    seen_ = value;
+  }
+  /**
+   * <pre>
+   * How a large pin will be seen, in a line.
+   * </pre>
+   *
+   * <code>string seen = 9 [json_name = "seen"];</code>
+   */
+  private void clearSeen() {
+
+    seen_ = getDefaultInstance().getSeen();
+  }
+  /**
+   * <pre>
+   * How a large pin will be seen, in a line.
+   * </pre>
+   *
+   * <code>string seen = 9 [json_name = "seen"];</code>
+   * @param value The bytes for seen to set.
+   */
+  private void setSeenBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    seen_ = value.toStringUtf8();
+
+  }
+
+  public static final int FIRST_REVISION_FIELD_NUMBER = 10;
+  private int firstRevision_;
+  /**
+   * <pre>
+   * The revision the pin was first drawn at, from 1.
+   * </pre>
+   *
+   * <code>int32 first_revision = 10 [json_name = "firstRevision"];</code>
+   * @return The firstRevision.
+   */
+  @java.lang.Override
+  public int getFirstRevision() {
+    return firstRevision_;
+  }
+  /**
+   * <pre>
+   * The revision the pin was first drawn at, from 1.
+   * </pre>
+   *
+   * <code>int32 first_revision = 10 [json_name = "firstRevision"];</code>
+   * @param value The firstRevision to set.
+   */
+  private void setFirstRevision(int value) {
+    
+    firstRevision_ = value;
+  }
+  /**
+   * <pre>
+   * The revision the pin was first drawn at, from 1.
+   * </pre>
+   *
+   * <code>int32 first_revision = 10 [json_name = "firstRevision"];</code>
+   */
+  private void clearFirstRevision() {
+
+    firstRevision_ = 0;
+  }
+
+  public static final int OFFERED_FIELD_NUMBER = 11;
+  private boolean offered_;
+  /**
+   * <pre>
+   * Whether the pin is one an accepted offer added.
+   * </pre>
+   *
+   * <code>bool offered = 11 [json_name = "offered"];</code>
+   * @return The offered.
+   */
+  @java.lang.Override
+  public boolean getOffered() {
+    return offered_;
+  }
+  /**
+   * <pre>
+   * Whether the pin is one an accepted offer added.
+   * </pre>
+   *
+   * <code>bool offered = 11 [json_name = "offered"];</code>
+   * @param value The offered to set.
+   */
+  private void setOffered(boolean value) {
+    
+    offered_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the pin is one an accepted offer added.
+   * </pre>
+   *
+   * <code>bool offered = 11 [json_name = "offered"];</code>
+   */
+  private void clearOffered() {
+
+    offered_ = false;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPin parseFrom(
@@ -962,6 +1144,195 @@ public  final class BlueprintPin extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Whether the pin is large, so it is seen in the way seen says.
+     * </pre>
+     *
+     * <code>bool large = 8 [json_name = "large"];</code>
+     * @return The large.
+     */
+    @java.lang.Override
+    public boolean getLarge() {
+      return instance.getLarge();
+    }
+    /**
+     * <pre>
+     * Whether the pin is large, so it is seen in the way seen says.
+     * </pre>
+     *
+     * <code>bool large = 8 [json_name = "large"];</code>
+     * @param value The large to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLarge(boolean value) {
+      copyOnWrite();
+      instance.setLarge(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the pin is large, so it is seen in the way seen says.
+     * </pre>
+     *
+     * <code>bool large = 8 [json_name = "large"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLarge() {
+      copyOnWrite();
+      instance.clearLarge();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * How a large pin will be seen, in a line.
+     * </pre>
+     *
+     * <code>string seen = 9 [json_name = "seen"];</code>
+     * @return The seen.
+     */
+    @java.lang.Override
+    public java.lang.String getSeen() {
+      return instance.getSeen();
+    }
+    /**
+     * <pre>
+     * How a large pin will be seen, in a line.
+     * </pre>
+     *
+     * <code>string seen = 9 [json_name = "seen"];</code>
+     * @return The bytes for seen.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getSeenBytes() {
+      return instance.getSeenBytes();
+    }
+    /**
+     * <pre>
+     * How a large pin will be seen, in a line.
+     * </pre>
+     *
+     * <code>string seen = 9 [json_name = "seen"];</code>
+     * @param value The seen to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSeen(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSeen(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * How a large pin will be seen, in a line.
+     * </pre>
+     *
+     * <code>string seen = 9 [json_name = "seen"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSeen() {
+      copyOnWrite();
+      instance.clearSeen();
+      return this;
+    }
+    /**
+     * <pre>
+     * How a large pin will be seen, in a line.
+     * </pre>
+     *
+     * <code>string seen = 9 [json_name = "seen"];</code>
+     * @param value The bytes for seen to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSeenBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setSeenBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The revision the pin was first drawn at, from 1.
+     * </pre>
+     *
+     * <code>int32 first_revision = 10 [json_name = "firstRevision"];</code>
+     * @return The firstRevision.
+     */
+    @java.lang.Override
+    public int getFirstRevision() {
+      return instance.getFirstRevision();
+    }
+    /**
+     * <pre>
+     * The revision the pin was first drawn at, from 1.
+     * </pre>
+     *
+     * <code>int32 first_revision = 10 [json_name = "firstRevision"];</code>
+     * @param value The firstRevision to set.
+     * @return This builder for chaining.
+     */
+    public Builder setFirstRevision(int value) {
+      copyOnWrite();
+      instance.setFirstRevision(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The revision the pin was first drawn at, from 1.
+     * </pre>
+     *
+     * <code>int32 first_revision = 10 [json_name = "firstRevision"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearFirstRevision() {
+      copyOnWrite();
+      instance.clearFirstRevision();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Whether the pin is one an accepted offer added.
+     * </pre>
+     *
+     * <code>bool offered = 11 [json_name = "offered"];</code>
+     * @return The offered.
+     */
+    @java.lang.Override
+    public boolean getOffered() {
+      return instance.getOffered();
+    }
+    /**
+     * <pre>
+     * Whether the pin is one an accepted offer added.
+     * </pre>
+     *
+     * <code>bool offered = 11 [json_name = "offered"];</code>
+     * @param value The offered to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOffered(boolean value) {
+      copyOnWrite();
+      instance.setOffered(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the pin is one an accepted offer added.
+     * </pre>
+     *
+     * <code>bool offered = 11 [json_name = "offered"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearOffered() {
+      copyOnWrite();
+      instance.clearOffered();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.BlueprintPin)
   }
   @java.lang.Override
@@ -985,10 +1356,15 @@ public  final class BlueprintPin extends
             "requirement_",
             "epic_",
             "movedAtRevision_",
+            "large_",
+            "seen_",
+            "firstRevision_",
+            "offered_",
           };
           java.lang.String info =
-              "\u0000\u0007\u0000\u0000\u0001\u0007\u0007\u0000\u0000\u0000\u0001\u0004\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0004";
+              "\u0000\u000b\u0000\u0000\u0001\u000b\u000b\u0000\u0000\u0000\u0001\u0004\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0004\b\u0007\t\u0208\n\u0004" +
+              "\u000b\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

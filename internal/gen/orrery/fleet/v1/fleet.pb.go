@@ -4112,7 +4112,17 @@ type HostReadings struct {
 	// The host's disk as its agent samples it. Unset when the agent read none.
 	Disk *HostDisk `protobuf:"bytes,12,opt,name=disk,proto3" json:"disk,omitempty"`
 	// The host's network as its agent samples it. Unset when the agent read none.
-	Net           *HostNet `protobuf:"bytes,13,opt,name=net,proto3" json:"net,omitempty"`
+	Net *HostNet `protobuf:"bytes,13,opt,name=net,proto3" json:"net,omitempty"`
+	// The CPUs in use between the agent's last two samples of /proc/stat. It is 0 when not read.
+	BusyCpus float64 `protobuf:"fixed64,14,opt,name=busy_cpus,json=busyCpus,proto3" json:"busy_cpus,omitempty"`
+	// The number of the host's GPUs the NVIDIA driver reports. It is 0 when the host has no nvidia-smi.
+	Gpus int64 `protobuf:"varint,15,opt,name=gpus,proto3" json:"gpus,omitempty"`
+	// The GPUs busy over the host, summed over its GPUs: each GPU's utilization over 100. It is 0 when not read.
+	GpuBusy float64 `protobuf:"fixed64,16,opt,name=gpu_busy,json=gpuBusy,proto3" json:"gpu_busy,omitempty"`
+	// The host's total GPU memory in bytes, summed over its GPUs. It is 0 when not read.
+	VramTotal uint64 `protobuf:"varint,17,opt,name=vram_total,json=vramTotal,proto3" json:"vram_total,omitempty"`
+	// The host's GPU memory in use in bytes, summed over its GPUs. It is 0 when not read.
+	VramUsed      uint64 `protobuf:"varint,18,opt,name=vram_used,json=vramUsed,proto3" json:"vram_used,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4236,6 +4246,41 @@ func (x *HostReadings) GetNet() *HostNet {
 		return x.Net
 	}
 	return nil
+}
+
+func (x *HostReadings) GetBusyCpus() float64 {
+	if x != nil {
+		return x.BusyCpus
+	}
+	return 0
+}
+
+func (x *HostReadings) GetGpus() int64 {
+	if x != nil {
+		return x.Gpus
+	}
+	return 0
+}
+
+func (x *HostReadings) GetGpuBusy() float64 {
+	if x != nil {
+		return x.GpuBusy
+	}
+	return 0
+}
+
+func (x *HostReadings) GetVramTotal() uint64 {
+	if x != nil {
+		return x.VramTotal
+	}
+	return 0
+}
+
+func (x *HostReadings) GetVramUsed() uint64 {
+	if x != nil {
+		return x.VramUsed
+	}
+	return 0
 }
 
 // HostCpu is the host's cpu as its agent samples it.
@@ -7462,7 +7507,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\breadings\x18\x04 \x01(\v2\x1d.orrery.fleet.v1.HostReadingsR\breadings\x12'\n" +
 	"\x0freadings_unread\x18\x05 \x01(\tR\x0ereadingsUnread\x12\x14\n" +
 	"\x05build\x18\x06 \x01(\tR\x05build\x12\x1a\n" +
-	"\bprotocol\x18\a \x01(\rR\bprotocol\"\xe3\x04\n" +
+	"\bprotocol\x18\a \x01(\rR\bprotocol\"\xeb\x05\n" +
 	"\fHostReadings\x12!\n" +
 	"\fload_percent\x18\x01 \x01(\x01R\vloadPercent\x12%\n" +
 	"\x0ememory_percent\x18\x02 \x01(\x01R\rmemoryPercent\x12.\n" +
@@ -7477,7 +7522,13 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	" \x03(\v2).orrery.fleet.v1.HostReadings.ScopesEntryR\x06scopes\x12*\n" +
 	"\x03cpu\x18\v \x01(\v2\x18.orrery.fleet.v1.HostCpuR\x03cpu\x12-\n" +
 	"\x04disk\x18\f \x01(\v2\x19.orrery.fleet.v1.HostDiskR\x04disk\x12*\n" +
-	"\x03net\x18\r \x01(\v2\x18.orrery.fleet.v1.HostNetR\x03net\x1a9\n" +
+	"\x03net\x18\r \x01(\v2\x18.orrery.fleet.v1.HostNetR\x03net\x12\x1b\n" +
+	"\tbusy_cpus\x18\x0e \x01(\x01R\bbusyCpus\x12\x12\n" +
+	"\x04gpus\x18\x0f \x01(\x03R\x04gpus\x12\x19\n" +
+	"\bgpu_busy\x18\x10 \x01(\x01R\agpuBusy\x12\x1d\n" +
+	"\n" +
+	"vram_total\x18\x11 \x01(\x04R\tvramTotal\x12\x1b\n" +
+	"\tvram_used\x18\x12 \x01(\x04R\bvramUsed\x1a9\n" +
 	"\vScopesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\",\n" +

@@ -11,6 +11,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,12 +39,22 @@ type Assertion struct {
 	Kind string
 }
 
+// Requirement is an amount of each resource a gate declares it starts with: Cores of its CPUs, MemBytes of its memory,
+// GPU of its GPUs and VRAMBytes of its video memory. It has the fields of grants.Requirement, to which it converts.
+type Requirement struct {
+	Cores     float64
+	MemBytes  int64
+	GPU       float64
+	VRAMBytes int64
+}
+
 // Gate is one named gate as a file defines it. Argv names the program and its arguments; Limit bounds how long
 // the program may run; Needs names the pool members the gate holds while it runs. An agent gate instead names
 // Agent, which checks Assertions, and holds no argv or needs. Note says what the gate covers, for the judge that picks a
 // candidate's verification to read, and is empty when the definition gives none. Always marks an argv gate that runs on
 // every verification whatever that choice says, such as a lint or a repo-wide scan a narrow check misses. An agent gate
-// is never always, since it is never a Done gate.
+// is never always, since it is never a Done gate. Starting is the amount of cores, memory, GPUs and video memory the gate
+// declares it starts with, zero in each amount it does not declare; an agent gate declares none.
 type Gate struct {
 	Name       string
 	Argv       []string
@@ -53,6 +64,7 @@ type Gate struct {
 	Assertions []Assertion
 	Always     bool
 	Note       string
+	Starting   Requirement
 }
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -92,7 +104,17 @@ const (
 	// what a gate covers.
 	keyAlways = "always"
 	keyNote   = "note"
+	// keyCores, keyMemory, keyGPU and keyVRAM are the gate keys that declare the starting requirement of an argv gate.
+	keyCores  = "cores"
+	keyMemory = "memory"
+	keyGPU    = "gpu"
+	keyVRAM   = "vram"
 )
+
+// startingKeys returns the keys that declare a command gate's starting requirement.
+func startingKeys() []string {
+	return []string{keyCores, keyMemory, keyGPU, keyVRAM}
+}
 
 // gateFile is one [gates.NAME] table as the file spells it. Whether a key is present is read from the metadata,
 // since a zero value cannot tell a missing key from one set to zero.
@@ -105,6 +127,10 @@ type gateFile struct {
 	MustNot []string         `toml:"must_not"`
 	Always  bool             `toml:"always"`
 	Note    string           `toml:"note"`
+	Cores   float64          `toml:"cores"`
+	Memory  string           `toml:"memory"`
+	GPU     float64          `toml:"gpu"`
+	VRAM    string           `toml:"vram"`
 }
 
 type gateDocument struct {
@@ -113,7 +139,10 @@ type gateDocument struct {
 
 // definedKeys lists the keys a [gates.NAME] table may hold.
 func definedKeys() []string {
-	return []string{"argv", keyAgent, "limit", keyNeeds, keyMust, keyMustNot, keyAlways, keyNote}
+	return []string{
+		"argv", keyAgent, "limit", keyNeeds, keyMust, keyMustNot, keyAlways, keyNote,
+		keyCores, keyMemory, keyGPU, keyVRAM,
+	}
 }
 
 // ParseFile reads an epic gates file. path names the file in errors; data is its contents. The [gates] table must
@@ -244,13 +273,19 @@ func toArgvGate(md toml.MetaData, name string, raw gateFile) (Gate, error) {
 	if err != nil {
 		return Gate{}, err
 	}
-	return Gate{Name: name, Argv: raw.Argv, Limit: limit, Needs: needs, Always: raw.Always, Note: note}, nil
+	starting, err := toStarting(md, name, raw)
+	if err != nil {
+		return Gate{}, err
+	}
+	return Gate{
+		Name: name, Argv: raw.Argv, Limit: limit, Needs: needs, Always: raw.Always, Note: note, Starting: starting,
+	}, nil
 }
 
-// toAgentGate checks an agent gate's table and returns it as a Gate. It takes no argv, no needs and no always, since
-// an agent gate is never a Done gate and so never runs on a verification.
+// toAgentGate checks an agent gate's table and returns it as a Gate. It takes no argv, no needs, no always and no
+// starting requirement, since an agent gate is never a Done gate and so never runs on a verification.
 func toAgentGate(md toml.MetaData, name string, raw gateFile) (Gate, error) {
-	for _, key := range []string{"argv", keyNeeds, keyAlways} {
+	for _, key := range append([]string{"argv", keyNeeds, keyAlways}, startingKeys()...) {
 		if md.IsDefined(sectionGates, name, key) {
 			return Gate{}, fmt.Errorf("gate %q: %s cannot sit beside agent", name, key)
 		}
@@ -365,4 +400,67 @@ func toNeeds(md toml.MetaData, name string, raw map[string]int64) ([]Need, error
 		out = append(out, Need{Pool: pool, Count: int(count)})
 	}
 	return out, nil
+}
+
+// byteSizePattern is a byte size: a whole number and a binary K, M, G or T suffix, such as 3G.
+var byteSizePattern = regexp.MustCompile(`^([0-9]+)([KMGT])$`)
+
+// The shifts that turn a count of each binary byte size suffix into bytes: each unit is 1024 times the one below it.
+const (
+	shiftK = 10
+	shiftM = 20
+	shiftG = 30
+	shiftT = 40
+)
+
+// byteSuffixShift returns the shift that turns a count of a byte size suffix into bytes. T is the only suffix left
+// after K, M and G, since byteSizePattern admits no other.
+func byteSuffixShift(suffix string) uint {
+	switch suffix {
+	case "K":
+		return shiftK
+	case "M":
+		return shiftM
+	case "G":
+		return shiftG
+	default:
+		return shiftT
+	}
+}
+
+// parseByteSize returns the bytes a byte size such as 3G names. It refuses text that is not a whole number with a K, M,
+// G or T suffix, a count of zero, and one too large for an int64; key names the field in the refusal.
+func parseByteSize(name, key, text string) (int64, error) {
+	match := byteSizePattern.FindStringSubmatch(text)
+	if match == nil {
+		return 0, fmt.Errorf(
+			"gate %q: %s %q is not a byte size with a binary K, M, G or T suffix, such as 3G", name, key, text,
+		)
+	}
+	count, err := strconv.ParseInt(match[1], 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("gate %q: %s %q is too large", name, key, text)
+	}
+	if count < 1 {
+		return 0, fmt.Errorf("gate %q: %s %q must name a size above zero", name, key, text)
+	}
+	shift := byteSuffixShift(match[2])
+	if count > math.MaxInt64>>shift {
+		return 0, fmt.Errorf("gate %q: %s %q is too large", name, key, text)
+	}
+	return count << shift, nil
+}
+
+// toStarting checks the starting keys of a gate's table and returns the requirement they declare. A key the table names
+// must hold an amount: a number above zero, or a byte size. A key it does not name declares nothing.
+func toStarting(md toml.MetaData, name string, raw gateFile) (Requirement, error) {
+	empty := map[string]bool{
+		keyCores: raw.Cores == 0, keyGPU: raw.GPU == 0, keyMemory: raw.Memory == "", keyVRAM: raw.VRAM == "",
+	}
+	for _, key := range startingKeys() {
+		if empty[key] && md.IsDefined(sectionGates, name, key) {
+			return Requirement{}, fmt.Errorf("gate %q: %s is empty, it must name an amount", name, key)
+		}
+	}
+	return startingOf(name, raw.Cores, raw.Memory, raw.GPU, raw.VRAM)
 }

@@ -119,7 +119,7 @@ func wardenBroker(
 	b := NewBroker(Config{
 		Host: testHost, Store: s, Environ: commandEnv(env...), Now: clock.Now, Logger: slog.New(slog.DiscardHandler),
 		AfterFunc: clock.AfterFunc, Wake: wake,
-		Expect: func(_ context.Context, project string, _ Kind, _ []string) (Expectation, error) {
+		Expect: func(_ context.Context, project, _, _ string, _ Kind, _ []string) (Expectation, error) {
 			return runs[project], nil
 		},
 	})

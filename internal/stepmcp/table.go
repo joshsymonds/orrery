@@ -37,11 +37,11 @@ func NewTable(
 	evidence enginev1connect.EvidenceClient,
 	opts ...Option,
 ) (*Table, error) {
-	var set serverOptions
+	set := serverOptions{clock: rpcretry.SystemClock{}}
 	for _, opt := range opts {
 		opt(&set)
 	}
-	return assembleTable(steps, epics, contracts, evidence, set, rpcretry.SystemClock{})
+	return assembleTable(steps, epics, contracts, evidence, set, set.clock)
 }
 
 // newTable returns the table that newServer builds: its step tools call steps and time their retries on clock, and the

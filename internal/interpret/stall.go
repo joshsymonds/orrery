@@ -191,7 +191,7 @@ func (r *Runner) stallOf(ctx context.Context, flow store.EpicFlow) error {
 			"the last stall, %d at %s, changed nothing: no task, node run or planner action came since it",
 			latest.Seq, latest.At.UTC().Format(time.RFC3339)))
 	}
-	cause, err := r.stallCause(ctx, flow, "")
+	cause, err := r.stallText(ctx, flow, mark, "")
 	if err != nil {
 		return err
 	}
@@ -226,7 +226,7 @@ func (r *Runner) parkedStall(ctx context.Context, flow store.EpicFlow, mark stor
 		}
 	}
 	if earlier == nil {
-		cause, causeErr := r.stallCause(ctx, flow, "")
+		cause, causeErr := r.stallText(ctx, flow, mark, "")
 		if causeErr != nil {
 			return causeErr
 		}
@@ -261,7 +261,7 @@ func haltText(epic store.EpicRow, earlier store.EpicStall) string {
 func (r *Runner) parkStall(
 	ctx context.Context, epic string, flow store.EpicFlow, mark store.StallMark, why string,
 ) error {
-	reason, err := r.stallCause(ctx, flow, why)
+	reason, err := r.stallText(ctx, flow, mark, why)
 	if err != nil {
 		return err
 	}
@@ -346,7 +346,7 @@ func taskParked(task store.EpicTask) bool {
 // it, wakes nothing more, so such an epic is read for a stall too. A pass reads an epic for a stall only when mayStall
 // holds, so no epic in a phase that ends or stops, and none whose park waits on a question, is read for one.
 func mayStall(epic store.EpicRow) bool {
-	return store.LivePhase(epic.Phase) && !epic.Paused && (epic.Parked == "" || !epic.ParkClass.OpensQuestion())
+	return store.LivePhase(epic.Phase) && !epic.Paused && (epic.Parked == "" || !epic.ParkClass.HeldFromPlanner())
 }
 
 // stepRunning reports whether step has not ended.
@@ -470,7 +470,7 @@ func waitingLines(runs []store.UnservedRun) []string {
 	for _, run := range runs {
 		lines = append(lines, fmt.Sprintf("- %s (%s, %s, at %s): the start failed at %s: %s",
 			run.ID, run.Item, run.Phase, run.Revision, run.StartFailed.UTC().Format(time.RFC3339),
-			firstLine(run.StartFailure)))
+			startFailureLine(run.StartFailure)))
 	}
 	return lines
 }
@@ -583,7 +583,7 @@ func holdText(epic store.EpicRow, task store.EpicTask) string {
 				task.Park.Class, firstLine(task.Park.Reason),
 			)
 		}
-		if epic.Parked != "" && !epic.ParkClass.OpensQuestion() {
+		if epic.Parked != "" && !epic.ParkClass.HeldFromPlanner() {
 			return "held parked: its build parked the epic, whose " + string(
 				epic.ParkClass,
 			) + " park the planner answers"

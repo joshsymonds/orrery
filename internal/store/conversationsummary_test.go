@@ -23,7 +23,14 @@ func TestConversationSummaryMirroredToStore(t *testing.T) {
 		Payload: `{"fields":{"conversation_summary":"first summary"}}`}
 	assertEvents(t, s, []sqlcgen.Event{added, first})
 	assertSessions(t, s, []sqlcgen.Session{
-		{ID: "orrery-c", Server: "-L demo", Pane: "%1", ConversationSummary: "first summary", Started: now.Unix()},
+		{
+			ID:                  "orrery-c",
+			Server:              "-L demo",
+			Pane:                "%1",
+			ConversationSummary: "first summary",
+			Started:             now.Unix(),
+			Carried:             "[]",
+		},
 	})
 
 	if err := s.SyncPane(ctx, "-L demo", pane, now.Add(time.Second)); err != nil {
@@ -40,6 +47,13 @@ func TestConversationSummaryMirroredToStore(t *testing.T) {
 		Payload: `{"fields":{"conversation_summary":"second summary"}}`,
 	}})
 	assertSessions(t, s, []sqlcgen.Session{
-		{ID: "orrery-c", Server: "-L demo", Pane: "%1", ConversationSummary: "second summary", Started: now.Unix()},
+		{
+			ID:                  "orrery-c",
+			Server:              "-L demo",
+			Pane:                "%1",
+			ConversationSummary: "second summary",
+			Started:             now.Unix(),
+			Carried:             "[]",
+		},
 	})
 }

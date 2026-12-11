@@ -33,6 +33,7 @@ func TestReaderQueryPlans(t *testing.T) {
 		"Snapshot":           {"ListSessions", "NewestEventSeq"},
 		"EngineHistory":      {"GetEngineSession", "GetEngineFirstPrompt", "SessionEventsAfter", "ListEngineText"},
 		"EngineEventsBefore": {"GetEngineSession", "SessionEventsBefore"},
+		"EngineTurnEnds":     {"GetEngineSession", "SessionTurnEnds"},
 		"HeadlessSessions":   {"ListHeadlessSessions"},
 		"LastTurnEnds":       {"LastTurnEnds"},
 		"Dirs":               {"ListKnownDirs"},
@@ -136,16 +137,18 @@ func TestDueResumeQueryPlans(t *testing.T) {
 	}
 }
 
-// TestHolderPromptQueryPlans fails when a query that writes a turn end's answered uuids, or counts the holder prompts
-// no later turn end answers, scans events without a partial index. Re-adoption counts the owed prompts of each holder it
-// attaches, and events holds every session's log, so a full scan of it grows with the whole store. A search of events
-// is not a scan and passes.
+// TestHolderPromptQueryPlans fails when a query that writes a turn end's answered uuids, lists or counts the holder
+// prompts no later turn end answers, or lists the owed prompts, scans events without a partial index. Re-adoption counts
+// the owed prompts of each holder it attaches, and events holds every session's log, so a full scan of it grows with the
+// whole store. A search of events is not a scan and passes.
 func TestHolderPromptQueryPlans(t *testing.T) {
 	t.Parallel()
 	texts := sqlcQueryTexts(t)
 	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
 	partial := partialIndexesOf(t, s.db.DB, "events")
-	for _, name := range []string{"InsertEngineTurnEndedEvent", "CountHolderPromptsUnanswered"} {
+	for _, name := range []string{
+		"InsertEngineTurnEndedEvent", "ListHolderPrompts", "CountHolderPromptsUnanswered", "ListOwedPrompts",
+	} {
 		text, ok := texts[name]
 		if !ok {
 			t.Fatalf("query %s is not defined in %s", name, queryPlanSource)

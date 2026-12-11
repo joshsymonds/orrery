@@ -48,6 +48,9 @@ type evidenceCapture struct {
 	now  func() time.Time
 	// live is the LiveRuns each capture's gate is registered in while it runs (see gateRun.Live), and nil registers none.
 	live *LiveRuns
+	// lost judges each capture's gate that ends on a machine it was sent to and that is gone (see gateRun.Lost), and nil
+	// judges none.
+	lost *MachineLoss
 	// turns serializes the adds and removals of the worktrees the captures share (see captureTurns).
 	turns  *captureTurns
 	logger *slog.Logger
@@ -65,6 +68,9 @@ type evidenceCapture struct {
 	// task is the label T<n> of the task the capture runs for, which its grant requests name as their task, and empty for
 	// a capture that runs for none. It is set with forTask.
 	task string
+	// routes are the places the capture's grant requests may run on, the routes of its runner when that runner names
+	// machines (see captureRoutes). It is set with forRoutes, and nil for a capture no runner places.
+	routes []grants.Route
 	// logTail is the number of newest output bytes a capture keeps, and the size at which a log read back counts as
 	// cut, in place of evidenceCaptureLogTail when it is not zero. Tests set it to keep their logs small.
 	logTail int
@@ -109,6 +115,13 @@ func (c evidenceCapture) forEpic(epic string) evidenceCapture {
 // task. An empty task is a capture that runs for none.
 func (c evidenceCapture) forTask(task string) evidenceCapture {
 	c.task = task
+	return c
+}
+
+// forRoutes returns the capture whose grant requests carry routes, the places its runner lets it run on. Nil routes
+// leave the capture unplaced.
+func (c evidenceCapture) forRoutes(routes []grants.Route) evidenceCapture {
+	c.routes = routes
 	return c
 }
 
@@ -273,6 +286,7 @@ func (c evidenceCapture) captureGrantRequest(
 		return grants.Request{}, err
 	}
 	req.Epic, req.Ref, req.Task = c.epic, id, c.task
+	req.Routes = c.routes
 	return req, nil
 }
 
@@ -297,6 +311,7 @@ func (c evidenceCapture) captureGate(
 		Tail:     c.tail(),
 		Ledger:   gateLedger{ledger: c.ledger, load: c.load, logger: c.logger, now: c.now},
 		Live:     c.live,
+		Lost:     c.lost,
 		Run:      store.ProcessRun{Epic: c.epic, Output: "evidence capture " + id},
 	}
 }
@@ -465,20 +480,24 @@ func artifactFile(ctx context.Context, host hostexec.Host, worktree, root, path 
 	return info, true
 }
 
-// captureEnsureWorktree adds the worktree at path on host, at revision of repo, when a restart removed it. A directory
-// removed outside git leaves git's record of the worktree, which is dropped first so the path can be added again.
+// captureEnsureWorktree readies the capture worktree at path on host, at revision of repo. A sound worktree, one git lists
+// whose directory exists, is kept as it is, with the build output its ignored files hold, since captures reuse it. A
+// half-made directory, a registration whose directory is gone, or nothing at path is cleared (ClearWorktreeLeftover) and
+// added at revision. A path orrery did not make is refused with a *ForeignWorktreeError that names it, and nothing there is
+// touched (InspectWorktreePath).
 func captureEnsureWorktree(ctx context.Context, host hostexec.Host, repo, revision, path string) error {
-	_, err := host.Lstat(ctx, path)
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, fs.ErrNotExist):
-		if rmErr := removeStepWorktree(ctx, host, repo, path); rmErr != nil {
-			return rmErr
-		}
-		return addStepWorktree(ctx, host, repo, path, revision)
+	leftover, err := InspectWorktreePath(ctx, host, repo, path)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("stat worktree %s: %w", path, err)
+	if leftover == WorktreeLeftoverSound {
+		return nil
+	}
+	err = ClearWorktreeLeftover(ctx, host, repo, path)
+	if err != nil {
+		return err
+	}
+	return addStepWorktree(ctx, host, repo, path, revision)
 }
 
 // captureNotStarted is the reason a capture captured nothing because its worktree, grant or gate did not start.

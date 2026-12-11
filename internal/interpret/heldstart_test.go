@@ -74,7 +74,7 @@ func startHeldRun(t *testing.T, s *store.Store, origin *heldOrigin, ticks chan t
 	if ticks == nil {
 		// The writes of the start pass are not wakes: the hook is set once that pass has reported, so only the writes the
 		// test makes after it wake the runner.
-		s.OnEpicsChanged(runner.Wake)
+		s.ListenEpicsChanged(runner.Wake)
 	}
 	return run
 }

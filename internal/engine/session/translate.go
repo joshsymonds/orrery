@@ -350,12 +350,16 @@ func structuredOutput(raw json.RawMessage) json.RawMessage {
 }
 
 // assistantEvents returns the AssistantError of a message that carries an API error, ahead of its block
-// events. A message without an error yields its block events alone.
+// events. Every block of such a message carries that error as its APIError. A message without an error yields
+// its block events alone, with no APIError.
 func assistantEvents(message wire.SDKAssistantMessage) ([]Event, error) {
 	base := Block{
 		Role:            roleAssistant,
 		MessageID:       message.Message.ID,
 		ParentToolUseID: derefString(message.ParentToolUseID),
+	}
+	if message.Error != nil {
+		base.APIError = *message.Error
 	}
 	blocks, err := blockEvents(message.Message.Content, base, assistantBlock)
 	if err != nil {

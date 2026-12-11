@@ -48,13 +48,20 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 }
 
 // TestHelpFlagAsTextIsLeftToTheCommand gives a help flag where a command reads free text, a session say's TEXT. It is
-// sent as text, not read as help, so the command dials the daemon socket, which does not exist, and fails with 1.
+// sent as text, not read as help, so the command dials the daemon socket, which does not exist, and fails with 1. Its
+// retries wait on a fake clock, so the failure comes at once.
 func TestHelpFlagAsTextIsLeftToTheCommand(t *testing.T) {
 	t.Parallel()
 	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--socket", daemon, "session", "say", "some-session", "--help"}, nil, &stdout, &stderr,
-		envFrom(nil))
+	code := runWithClock(
+		[]string{"--socket", daemon, "session", "say", "some-session", "--help"},
+		nil,
+		&stdout,
+		&stderr,
+		envFrom(nil),
+		newHoldClock(),
+	)
 	if code != exitFailure {
 		t.Fatalf("exit = %d, want %d\nstdout:\n%s\nstderr:\n%s", code, exitFailure, stdout.String(), stderr.String())
 	}

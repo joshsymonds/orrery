@@ -208,9 +208,9 @@ func TestStepGateTriageWiredNamedOpenItemIsReturned(t *testing.T) {
 	}, runClock()); err != nil {
 		t.Fatalf("RecordFailure: %v", err)
 	}
-	items, err := rig.s.OpenFailureItems(ctx, rig.repo)
+	items, err := rig.s.FailureItems(ctx, store.FailureFilter{Repository: rig.repo, Open: true})
 	if err != nil || len(items) != 1 {
-		t.Fatalf("OpenFailureItems = %+v, %v; want one open item", items, err)
+		t.Fatalf("open FailureItems = %+v, %v; want one open item", items, err)
 	}
 	rig.steps.result = fmt.Sprintf(
 		`{"status":"done","verdict":"flake","evidence":"gate_test.go:12: the gate broke here",`+

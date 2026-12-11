@@ -13,6 +13,7 @@ func grantRowOf(id string, granted time.Time, members ...GrantMember) GrantRow {
 	return GrantRow{
 		ID: id, Project: "/proj/" + id, ClientPID: 4242, ClientStart: 987654, Pools: `{"build":["a"]}`,
 		Command: []string{"make", "build target"}, Members: members, Granted: granted,
+		ClientPlaced: true, KindStored: true,
 	}
 }
 

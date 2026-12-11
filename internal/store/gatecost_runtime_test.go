@@ -20,31 +20,24 @@ func recordRunTime(
 	t.Helper()
 	if _, err := s.RecordProcessRun(context.Background(), ProcessRun{
 		Kind: kind, Repository: project, Argv: argv, Cost: &cost, RunUsec: runUsec, Killed: &killed,
-		Ended: ledgerTime(offset),
+		Ended: ledgerTime(offset), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
 	}); err != nil {
 		t.Fatalf("RecordProcessRun %s %s %v: %v", project, kind, argv, err)
 	}
 }
 
-// requireExpectedRunTime fails unless ExpectedGateCost of project, kind and argv returns the cost want and the run time
-// wantRunUsec, with ok set.
-func requireExpectedRunTime(
-	t *testing.T, s *Store, project, kind string, argv []string, want GateCost, wantRunUsec int64,
-) {
+// requireExpectedRunTime fails unless CommandSize of project and argv is measured at the cost want and the run time
+// wantRunUsec.
+func requireExpectedRunTime(t *testing.T, s *Store, project string, argv []string, want GateCost, wantRunUsec int64) {
 	t.Helper()
-	got, runUsec, found, err := s.ExpectedGateCost(context.Background(), project, kind, argv)
-	if err != nil {
-		t.Fatalf("ExpectedGateCost %s %s %v: %v", project, kind, argv, err)
-	}
-	if !found || got != want || runUsec != wantRunUsec {
-		t.Errorf("ExpectedGateCost %s %s %v = %+v, run %d, %t; want %+v, run %d, true",
-			project, kind, argv, got, runUsec, found, want, wantRunUsec)
-	}
+	requireCommandSize(t, s, project, "", "", argv, CommandSize{
+		CPUUsec: want.CPUUsec, PeakBytes: want.PeakBytes, RunUsec: wantRunUsec, Measured: true,
+	})
 }
 
-// TestGateCostRunTime checks that the ledger of gate runs keeps each run's wall-clock run time, that ExpectedGateCost
-// returns the run time of the run it chooses along with that run's cost, that a run stored before the run time column
-// was added reads as unmeasured run time, and that GrantGranted reads a live grant's start and no other grant's.
+// TestGateCostRunTime checks that the ledger of gate runs keeps each run's wall-clock run time, that CommandSize returns
+// the run time of the run it chooses along with that run's cost, and that GrantGranted reads a live grant's start and
+// no other grant's.
 func TestGateCostRunTime(t *testing.T) {
 	t.Parallel()
 	t.Run("live grant's start reads back", func(t *testing.T) {
@@ -104,32 +97,9 @@ func TestGateCostRunTime(t *testing.T) {
 			false,
 			150,
 		)
-		requireExpectedRunTime(
-			t,
-			s,
-			"orrery",
-			"capture",
-			argv,
-			GateCost{CPUUsec: 3_000_000, PeakBytes: 300},
-			12_000_000,
-		)
+		requireExpectedRunTime(t, s, "orrery", argv, GateCost{CPUUsec: 3_000_000, PeakBytes: 300}, 12_000_000)
 
-		// A command never run is expected at the latest run of its kind, with that run's run time.
-		requireExpectedRunTime(t, s, "orrery", "capture", []string{"go", "vet"},
-			GateCost{CPUUsec: 3_000_000, PeakBytes: 300}, 12_000_000)
-	})
-	t.Run("row stored before the column reads as unmeasured", func(t *testing.T) {
-		t.Parallel()
-		s, provider := storeAtVersion(t, 166)
-		argv := []string{"go", "test", "./..."}
-		if _, err := s.db.DB.ExecContext(context.Background(), `INSERT INTO gate_costs
-			(project, kind, argv, cpu_usec, peak_bytes, killed, ended)
-			VALUES ('orrery', 'capture', '["go","test","./..."]', 4000000, 40, 0, 1700000100)`); err != nil {
-			t.Fatalf("insert run before the run time column: %v", err)
-		}
-		if _, err := provider.Up(context.Background()); err != nil {
-			t.Fatalf("Up to the latest version: %v", err)
-		}
-		requireExpectedRunTime(t, s, "orrery", "capture", argv, GateCost{CPUUsec: 4_000_000, PeakBytes: 40}, 0)
+		// A command never run is unmeasured, though a run of its kind was measured.
+		requireCommandSize(t, s, "orrery", "", "", []string{"go", "vet"}, CommandSize{})
 	})
 }

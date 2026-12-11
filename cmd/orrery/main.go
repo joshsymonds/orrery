@@ -28,6 +28,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/archive"
 	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	"github.com/joshsymonds/orrery/internal/desk"
 	"github.com/joshsymonds/orrery/internal/deskstream"
@@ -152,7 +153,8 @@ subcommands:
                                                 amend R<n>'s evidence item to JSON; it applies only once the new
                                                 item's red at the epic's base is judged not to hold there
   contract list                                 print the stored contracts as summaries
-  contract get ID                               print a stored contract with its versions and state changes
+  contract get ID [--newest]                    print a stored contract with its versions and state changes;
+                                                with --newest, its newest version or draft as the packet renders it
   contract propose ID FILE WORDS                store the contract in FILE as version 1, proposed, with WORDS
   contract revise ID FILE WORDS                 append the contract in FILE as a new version, with WORDS
   contract accept ID [WORDS [ACCEPTING...]]     accept a proposed contract, with WORDS; each ACCEPTING is an id the
@@ -250,19 +252,38 @@ const (
 // cronVerb is the name of the subcommand `orrery cron`, a form the tool table replaced.
 const cronVerb = "cron"
 
-// globals holds the flags that come before the subcommand.
+// globals holds the flags that come before the subcommand, and the clock the retries of the commands that take one wait
+// on, which run sets.
 type globals struct {
 	server       tmuxctl.Server // -L and -S
 	daemonSocket string         // --socket
+	clock        rpcretry.Clock
 }
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 }
 
-// run executes one orrery command line and returns its exit code.
+// run executes one orrery command line and returns its exit code. Its retries wait on the clock ORRERY_CLOCK names, or on
+// the wall clock when it is unset.
 func run(args []string, stdin *os.File, stdout, stderr io.Writer, getenv func(string) string) int {
+	retryClock, err := clock.FromEnv(getenv)
+	if err != nil {
+		return report(stdout, stderr, err)
+	}
+	return runWithClock(args, stdin, stdout, stderr, getenv, retryClock)
+}
+
+// runWithClock is run with the clock its retries wait on supplied.
+func runWithClock(
+	args []string,
+	stdin *os.File,
+	stdout, stderr io.Writer,
+	getenv func(string) string,
+	clock rpcretry.Clock,
+) int {
 	opts, rest, err := parseGlobal(args)
+	opts.clock = clock
 	if err == nil && asksHelp(rest) {
 		return report(stdout, stderr, flag.ErrHelp)
 	}
@@ -620,7 +641,7 @@ func runSession(ctx context.Context, opts globals, args []string, stdout io.Writ
 		}
 		daemonSocket = socket
 	}
-	return errors.Join(cli.Session(ctx, daemonSocket, args, stdout, getenv))
+	return errors.Join(cli.SessionWithClock(ctx, opts.clock, daemonSocket, args, stdout, getenv))
 }
 
 // runNotices runs `orrery notices` against the notices socket beside the daemon socket.

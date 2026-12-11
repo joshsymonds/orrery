@@ -106,7 +106,8 @@ func (h *Host) Kill(ctx context.Context, id string) error {
 
 // Clear empties the holder directory of session id on the host. On a Keeper that stores work, it first waits for the stops of the
 // session that are still stored for the host, so the stop and the clear never run on the host together. The wait is bounded by
-// ctx: when ctx ends first, the clear is not sent, and the directory is left for a later clear.
+// ctx, and it also ends when the host holds no open Take while a stop is awaited, since no stop's Result can come then: when either
+// ends first, the clear is not sent, and the directory is left for a later clear.
 func (h *Host) Clear(ctx context.Context, id string) error {
 	op := fmt.Sprintf("clear %q", id)
 	if keeper, ok := h.cfg.Keeper.(StoringKeeper); ok {

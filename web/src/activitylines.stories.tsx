@@ -1,6 +1,6 @@
 // The stories of ActivityLines: one running sub-agent, several things running with a design's scout first, four running
-// folded to three lines and a count, the one line lit whose thing is held open as a card, and nothing running, which draws
-// no container.
+// folded to three lines and a count, the one line lit whose thing is held open as a card, a blocking Bash call drawn after
+// a sub-agent, and nothing running, which draws no container.
 
 import { ActivityLines as Lines } from "./activitylines";
 import type { Stories } from "./catalog/story";
@@ -61,11 +61,25 @@ const warm = line({
   started: now - 720,
 });
 
+// bash is the main conversation's blocking call: its tool is who, and its command is machine text.
+const bash: ActivityLine = {
+  key: "call:toolu-bash",
+  type: "call",
+  who: "Bash",
+  what: "go test ./internal/rota -count=1",
+  doing: "",
+  started: now - 125,
+  mono: true,
+  design: "",
+  toolUseId: "toolu-bash",
+};
+
 export const ActivityLines: Stories = {
   one: () => <Lines lines={[explore]} now={now} open={null} onOpen={noop} />,
   several: () => <Lines lines={[scout, explore, dev]} now={now} open={null} onOpen={noop} />,
   many: () => <Lines lines={[scout, explore, reviewer, dev, warm]} now={now} open={null} onOpen={noop} />,
   open: () => <Lines lines={[scout, explore, dev]} now={now} open="task-explore" onOpen={noop} />,
+  call: () => <Lines lines={[explore, bash]} now={now} open={null} onOpen={noop} />,
   nothing: () => (
     <>
       <Lines lines={[]} now={now} open={null} onOpen={noop} />

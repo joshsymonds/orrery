@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -71,90 +70,5 @@ func TestSetTaskBuildStoresGuardAndRefusesAnotherGuard(t *testing.T) {
 	}
 	if got := rowsOf(t, s.db.DB, "epic_tasks"); !reflect.DeepEqual(got, before) {
 		t.Errorf("epic_tasks after refused SetTaskBuild = %v, want %v", got, before)
-	}
-}
-
-// TestGuardsMigrationGivesVersion37TasksNoGuardOrTestChanges stores a task at migration 37 and reads it back after
-// Open migrates the store: its guard is empty and it has no test changes.
-func TestGuardsMigrationGivesVersion37TasksNoGuardOrTestChanges(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-
-	const id = seededEpic
-	fixture := openStoreAtVersion(t, path, 37)
-	seedEpic(t, fixture)
-	if _, err := fixture.ExecContext(ctx, `INSERT INTO epic_tasks (epic, seq, turn, title, deliverable, status)
-		VALUES (?, 1, 1, 'Build it', 'the migration', 'open')`, id); err != nil {
-		fixture.Close()
-		t.Fatalf("seed task: %v", err)
-	}
-	if err := fixture.Close(); err != nil {
-		t.Fatalf("close fixture: %v", err)
-	}
-
-	s, err := Open(ctx, path, noSync())
-	if err != nil {
-		t.Fatalf("Open at version 37: %v", err)
-	}
-	defer s.Close()
-
-	got, err := s.Epic(ctx, id)
-	if err != nil {
-		t.Fatalf("Epic: %v", err)
-	}
-	if len(got.Tasks) != 1 {
-		t.Fatalf("tasks after Open = %d, want 1", len(got.Tasks))
-	}
-	if guard := got.Tasks[0].Build.Guard; guard != "" {
-		t.Errorf("guard after Open = %q, want empty", guard)
-	}
-	if changes := got.Tasks[0].TestChanges; len(changes) != 0 {
-		t.Errorf("test changes after Open = %v, want none", changes)
-	}
-}
-
-// guardsDownAndUp is the walk's check of 00040_guards.sql. It stores an epic with a task at version 40. The Down
-// removes the guard column and the test changes table, and the Up restores them, and the epic, its decision and its
-// task are stored as they were.
-func guardsDownAndUp() migrationCheck {
-	kept := []string{"epics", "epic_decisions", "epic_tasks"}
-	before := map[string][][]any{}
-	return migrationCheck{
-		seed: func(t *testing.T, s *Store) {
-			t.Helper()
-			seedEpic(t, s.db.DB)
-			if _, err := s.fixtureExec(context.Background(), `INSERT INTO epic_tasks
-				(epic, seq, turn, title, deliverable, status) VALUES (?, 1, 1, 'Build it', 'the migration', 'open')`,
-				seededEpic); err != nil {
-				t.Fatalf("seed task: %v", err)
-			}
-			for _, table := range kept {
-				before[table] = rowsOf(t, s.db.DB, table)
-			}
-		},
-		down: func(t *testing.T, s *Store) {
-			t.Helper()
-			if hasAny(columnsOf(t, s, "epic_tasks"), "guard") {
-				t.Errorf("epic_tasks columns after Down = %v, want no guard", columnsOf(t, s, "epic_tasks"))
-			}
-			if tableNames(t, s)["epic_task_test_changes"] {
-				t.Errorf("epic_task_test_changes after Down: present, want absent")
-			}
-		},
-		up: func(t *testing.T, s *Store) {
-			t.Helper()
-			if !tableNames(t, s)["epic_task_test_changes"] {
-				t.Errorf("epic_task_test_changes after Up: absent, want present")
-			}
-			if !hasAll(columnsOf(t, s, "epic_tasks"), "guard") {
-				t.Errorf("epic_tasks columns after Up = %v, want guard", columnsOf(t, s, "epic_tasks"))
-			}
-			for _, table := range kept {
-				if got := rowsOf(t, s.db.DB, table); !reflect.DeepEqual(got, before[table]) {
-					t.Errorf("%s after Down and Up = %v, want %v", table, got, before[table])
-				}
-			}
-		},
 	}
 }

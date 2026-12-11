@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,8 @@ import (
 // agent's own binary and in orreryd is the orrery of its own package.
 type Local struct {
 	Orrery string
+	// Environ is the environment git runs in, before call.Env is appended to it. Nil is the process's own environment.
+	Environ []string
 }
 
 // Compile-time check that *Local is a Host.
@@ -38,27 +41,30 @@ func NewLocal() *Local {
 // of its own, and has that group killed when ctx ends. A non-zero exit or a kill returns a *GitError; a git that could
 // not start returns a wrapped error that is not one. A git worktree command that changes a repository's worktrees runs
 // under that repository's worktree lock (see lockWorktrees).
-func (*Local) Git(ctx context.Context, call GitCall) ([]byte, error) {
+func (l *Local) Git(ctx context.Context, call GitCall) ([]byte, error) {
 	if !changesWorktrees(call.Args) {
-		return runGit(ctx, call)
+		return runGit(ctx, l.Environ, call)
 	}
 	unlock, err := lockWorktrees(call.Dir)
 	if err != nil {
 		return nil, err
 	}
-	out, err := runGit(ctx, call)
+	out, err := runGit(ctx, l.Environ, call)
 	if unlockErr := unlock(); unlockErr != nil {
 		return out, errors.Join(err, unlockErr)
 	}
 	return out, err
 }
 
-// runGit runs git as Git does, with no lock.
-func runGit(ctx context.Context, call GitCall) ([]byte, error) {
+// runGit runs git as Git does, with no lock, in environ, or the process's own environment when environ is nil.
+func runGit(ctx context.Context, environ []string, call GitCall) ([]byte, error) {
+	if environ == nil {
+		environ = os.Environ()
+	}
 	cmd := exec.CommandContext(ctx, "git")
 	cmd.Args = append(cmd.Args, "-C", call.Dir)
 	cmd.Args = append(cmd.Args, call.Args...)
-	cmd.Env = append(os.Environ(), call.Env...)
+	cmd.Env = slices.Concat(environ, call.Env)
 	cmd.Stdin = bytes.NewReader(call.Stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

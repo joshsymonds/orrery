@@ -3,7 +3,6 @@ package fleetctl_test
 import (
 	"context"
 	"errors"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // passCallTimeout lets the clock pass CallTimeout for the controller: it fires each timer the controller started, and returns
@@ -29,21 +29,30 @@ func passCallTimeout(rig *paneRig) int {
 	}
 }
 
-// awaitUnsettled waits until the inbox of paneHost holds n unsettled items, and returns their ids in id order. It yields between
-// reads, and it starts no timer: the items are queued by a goroutine the test started, and the test waits for the store to show
-// them.
-func awaitUnsettled(t *testing.T, st *store.Store, n int) []string {
+// awaitUnsettled waits until the inbox of paneHost holds n unsettled items, and returns their ids in id order. It reads the
+// inbox once, then once for each signal on queued, which the Keeper's OnQueued hook sends as it queues an item. It fails at the
+// guard of t, naming the items the inbox held at its last read.
+func awaitUnsettled(t *testing.T, st *store.Store, queued <-chan struct{}, n int) []string {
 	t.Helper()
-	for {
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	read := func() []store.InboxItem {
 		items, err := st.UnsettledWork(t.Context(), paneHost)
 		if err != nil {
 			t.Fatalf("UnsettledWork %s: %v", paneHost, err)
 		}
-		if len(items) >= n {
-			return idsOf(items)
-		}
-		runtime.Gosched()
+		return items
 	}
+	items := read()
+	for len(items) < n {
+		select {
+		case <-queued:
+			items = read()
+		case <-guard:
+			t.Fatalf("%s holds %d unsettled items %v at the guard, want %d", paneHost, len(items), idsOf(items), n)
+		}
+	}
+	return idsOf(items)
 }
 
 // TestPaneWorkMessagesCallWithdrawnOnlyByCancel checks that a call is withdrawn by its asker's leaving and by nothing else. A
@@ -266,7 +275,7 @@ func TestPaneWorkMessagesAskerGoneCancelsWatch(t *testing.T) {
 		watchErr := startWatch(watchCtx, rig.keeper, func(*orreryv1.WatchConversationResponse) error {
 			return nil
 		})
-		watchID := awaitUnsettled(t, rig.store, 1)[0]
+		watchID := awaitUnsettled(t, rig.store, rig.queued, 1)[0]
 		leave()
 		if err := <-watchErr; err != nil {
 			t.Fatalf("Watch after its asker went = %v, want nil", err)

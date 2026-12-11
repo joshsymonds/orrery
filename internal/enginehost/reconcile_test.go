@@ -207,10 +207,6 @@ func (f failingStore) EnginePromptSent(context.Context, string, string) (bool, e
 	return false, f.err
 }
 
-func (f failingStore) EnginePromptFailure(context.Context, string, string) (string, bool, error) {
-	return "", false, f.err
-}
-
 func (f failingStore) PromptWrite(context.Context, string, string) (store.PromptWrite, bool, error) {
 	return store.PromptWrite{}, false, f.err
 }
@@ -225,6 +221,14 @@ func (f failingStore) HolderPrompts(context.Context, string) ([]store.HolderProm
 
 func (f failingStore) HolderPromptsUnanswered(context.Context, string) (int, error) {
 	return 0, f.err
+}
+
+func (f failingStore) OwedPrompts(context.Context, string) ([]store.OwedPrompt, error) {
+	return nil, f.err
+}
+
+func (f failingStore) StoredBlocking(context.Context, string) (store.TurnBlocking, error) {
+	return store.TurnBlocking{}, f.err
 }
 
 func (f failingStore) RenameSession(context.Context, string, string) error {
@@ -539,7 +543,8 @@ func seedMixedRows(t *testing.T, path string, rows []mixedRow) {
 }
 
 // requireSettledOps checks that the ops applier received are, for each row, exactly the ops a restart gives it: one
-// EngineTextClear unless the row is skipped, and one EngineSet when its turn is running. A skipped row gets none.
+// EngineTextClear and one EngineUnstartedDiscard unless the row is skipped, and one EngineSet when its turn is running. A
+// skipped row gets none.
 func requireSettledOps(t *testing.T, applier *countingApplier, rows []mixedRow) {
 	t.Helper()
 	applier.mu.Lock()
@@ -548,15 +553,17 @@ func requireSettledOps(t *testing.T, applier *countingApplier, rows []mixedRow) 
 	if calls != 1 {
 		t.Fatalf("ApplyEngine calls = %d, want 1", calls)
 	}
-	clears, sets := map[string]int{}, map[string]int{}
+	clears, discards, sets := map[string]int{}, map[string]int{}, map[string]int{}
 	for _, op := range ops {
 		switch op := op.(type) {
 		case store.EngineTextClear:
 			clears[op.ID]++
+		case store.EngineUnstartedDiscard:
+			discards[op.ID]++
 		case store.EngineSet:
 			sets[op.ID]++
 		default:
-			t.Fatalf("op %T, want only EngineTextClear and EngineSet", op)
+			t.Fatalf("op %T, want only EngineTextClear, EngineUnstartedDiscard and EngineSet", op)
 		}
 	}
 	wantOps := 0
@@ -568,10 +575,10 @@ func requireSettledOps(t *testing.T, applier *countingApplier, rows []mixedRow) 
 		if row.turning() {
 			wantSets = 1
 		}
-		wantOps += wantClears + wantSets
-		if clears[row.id] != wantClears || sets[row.id] != wantSets {
-			t.Fatalf("ops of row %s = %d clears and %d sets, want %d and %d",
-				row.id, clears[row.id], sets[row.id], wantClears, wantSets)
+		wantOps += 2*wantClears + wantSets
+		if clears[row.id] != wantClears || discards[row.id] != wantClears || sets[row.id] != wantSets {
+			t.Fatalf("ops of row %s = %d clears, %d discards and %d sets, want %d, %d and %d",
+				row.id, clears[row.id], discards[row.id], sets[row.id], wantClears, wantClears, wantSets)
 		}
 	}
 	if len(ops) != wantOps {

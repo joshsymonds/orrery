@@ -120,7 +120,9 @@ func TestEpicRevisionCountsTheEpicsWritesAndNotItsSteps(t *testing.T) {
 		t.Fatalf("revisions after the creates = %d and %d, want 1 each", startA, startB)
 	}
 
-	if err := s.ParkEpic(ctx, "repo/a", ParkClassBranch, "Synthetic park.", time.Unix(1_700_000_060, 0)); err != nil {
+	if err := s.ParkEpic(
+		ctx, "repo/a", ParkClassHandedOver, "Synthetic park.", time.Unix(1_700_000_060, 0),
+	); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	if got := epicRevision(t, s, "repo/a"); got != startA+1 {
@@ -144,7 +146,7 @@ func TestEpicRevisionCountsTheEpicsWritesAndNotItsSteps(t *testing.T) {
 	}
 }
 
-// changes records each call of the hook OnEpicsChanged sets.
+// changes records each call of a listener ListenEpicsChanged adds.
 type changes struct {
 	mu    sync.Mutex
 	calls [][]string
@@ -169,7 +171,7 @@ func (c *changes) take() [][]string {
 func park(ctx context.Context, queries *sqlcgen.Queries, epic, reason string) error {
 	if _, err := queries.SetEpicParked(
 		ctx,
-		sqlcgen.SetEpicParkedParams{Parked: reason, ParkClass: "branch", ID: epic},
+		sqlcgen.SetEpicParkedParams{Parked: reason, ParkClass: string(ParkClassHandedOver), ID: epic},
 	); err != nil {
 		return fmt.Errorf("park %s: %w", epic, err)
 	}
@@ -187,7 +189,7 @@ func TestOnEpicsChangedFiresOncePerCommitWithTheMovedEpics(t *testing.T) {
 	s := openSyncStore(t)
 	createRevisionEpics(t, s, "repo/a", "repo/b", "repo/c")
 	seen := &changes{}
-	s.OnEpicsChanged(seen.record)
+	s.ListenEpicsChanged(seen.record)
 
 	if err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		for _, reason := range []string{"one", "two", "three"} {

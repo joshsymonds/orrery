@@ -92,9 +92,16 @@ func TestMetricsScrapeHoldsEveryRuleSeries(t *testing.T) {
 	// The inbox age gauge has a series for each online host, and this store has no host heard, so the scrape has no family
 	// for it. The daemon is wired with the inbox reader, as run wires it, so the family is absent for that reason alone.
 	const inboxAge = "orrery_host_inbox_oldest_age_seconds"
+	// The prompt series are absent until a prompt is built or refused: a labeled histogram or counter has no series before
+	// its first observation, so the scrape has no family for them, as for the inbox gauge. The rules read them from then on.
+	promptSeries := map[string]bool{
+		"orrery_prompt_bytes_bucket":  true,
+		"orrery_prompt_bytes_count":   true,
+		"orrery_prompt_refused_total": true,
+	}
 
 	for _, name := range metricsWiringRuleSeries(t) {
-		if _, ok := families[name]; !ok && name != inboxAge {
+		if _, ok := families[name]; !ok && name != inboxAge && !promptSeries[name] {
 			t.Errorf("scrape has no family %s, which the rules read", name)
 		}
 	}

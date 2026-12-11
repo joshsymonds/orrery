@@ -185,6 +185,8 @@ type EpicRequirement struct {
 // EpicGate is one named gate of an epic: a command it runs, or an agent it asks, and what each must and must not do.
 // Needs are the pools the gate draws on while it runs, and Limit is its time limit in seconds. Always marks a command
 // gate that runs on every verification whatever the verification choice picks, and Note says what the gate covers.
+// Cores, Memory, GPU and VRAM are the starting requirement the gate declares, each zero or empty when it declares none,
+// as gates.Define reads them.
 type EpicGate struct {
 	Name    string
 	Argv    []string
@@ -195,6 +197,10 @@ type EpicGate struct {
 	MustNot []string
 	Always  bool
 	Note    string
+	Cores   float64
+	Memory  string
+	GPU     float64
+	VRAM    string
 }
 
 // EpicGateNeed is one pool a gate draws Count slots from.
@@ -430,8 +436,8 @@ func insertInOrder[T any](items []T, insert func(position int64, item T) error) 
 	return nil
 }
 
-// insertGate stores g as gate position of epic, its argv, needs, must and must not as JSON arrays and its always flag as
-// 0 or 1.
+// insertGate stores g as gate position of epic, its argv, needs, must and must not as JSON arrays, its always flag as
+// 0 or 1 and its starting requirement as its four columns.
 func insertGate(ctx context.Context, queries *sqlcgen.Queries, epic string, position int64, gate EpicGate) error {
 	argv, err := encodeList(gate.Argv)
 	if err != nil {
@@ -452,6 +458,7 @@ func insertGate(ctx context.Context, queries *sqlcgen.Queries, epic string, posi
 	if err = queries.InsertEpicGate(ctx, sqlcgen.InsertEpicGateParams{
 		Epic: epic, Position: position, Name: gate.Name, Argv: argv, LimitSeconds: gate.Limit, Needs: needs,
 		Agent: gate.Agent, Must: must, MustNot: mustNot, Always: boolInt(gate.Always), Note: gate.Note,
+		Cores: gate.Cores, Memory: gate.Memory, Gpu: gate.GPU, Vram: gate.VRAM,
 	}); err != nil {
 		return fmt.Errorf("insert gate %s: %w", gate.Name, err)
 	}
@@ -835,8 +842,8 @@ func readEpics(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow, error)
 
 // EpicListings returns every stored epic ordered by id, with only the fields a listing of epics reads: its id,
 // repository, title, phase, phase time, created and changed times, revision, seen mark, steerer and whether it is
-// heard, pause and its source, park reason, release tag and open question count. Every other field is zero, and no
-// workflow node is read. The rows come from one query.
+// heard, pause and its source, park reason and class, release tag and open question count. Every other field is zero,
+// and no workflow node is read. The rows come from one query.
 func (s *Store) EpicListings(ctx context.Context) ([]EpicRow, error) {
 	return readEpicListings(ctx, sqlcgen.New(s.read))
 }
@@ -867,6 +874,7 @@ func epicListingOf(listed sqlcgen.ListEpicListingsRow) EpicRow {
 		Paused:        listed.Paused != 0,
 		PauseSource:   listed.PauseSource,
 		Parked:        listed.Parked,
+		ParkClass:     ParkClass(listed.ParkClass),
 		OpenQuestions: listed.OpenQuestions,
 		SteererHeard:  listed.SteererHeard != 0,
 	}
@@ -1489,6 +1497,7 @@ func gateOf(stored sqlcgen.EpicGate) (EpicGate, error) {
 	return EpicGate{
 		Name: stored.Name, Argv: argv, Limit: stored.LimitSeconds, Needs: needs, Agent: stored.Agent,
 		Must: must, MustNot: mustNot, Always: stored.Always != 0, Note: stored.Note,
+		Cores: stored.Cores, Memory: stored.Memory, GPU: stored.Gpu, VRAM: stored.Vram,
 	}, nil
 }
 

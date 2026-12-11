@@ -202,6 +202,38 @@
       "invented": "Batch counts and dates after 3 Dec; capture commits; verdicts; what strayed; every picture (a schematic of the drawing's own regions); the planner's reasons; the drafter's checks; every measured figure."
     },
     {
+      "file": "blueprint_record_cf_planet.json",
+      "message": "orrery.v1.BlueprintRecord",
+      "format": "protojson",
+      "scene": "Common Frame’s planet, Epsilon Eridani f: its blueprint record, the form a store is seeded from.",
+      "real": "What a planet is in Common Frame’s code: a row in the sim’s list of Epsilon Eridani’s planets, the surface features its tools read, and the scripted turns under gameplay/.",
+      "invented": "The planet itself, Epsilon Eridani f, with its orbit, surface and look; the design’s parts, their order and tags; the batch dates after 3 Dec, the capture commits, the verdicts, what strayed, every picture and the drafter’s checks."
+    },
+    {
+      "file": "blueprint_record_cf_flight.json",
+      "message": "orrery.v1.BlueprintRecord",
+      "format": "protojson",
+      "scene": "Common Frame’s flight: frame time while flying, its measures and its picture, as its blueprint record.",
+      "real": "The backdrop showcase’s profile flies the play session’s legs and reports frame_ms_p99_flight and pair_mean_abs_diff, on gnomon.",
+      "invented": "Every figure, and every step’s size and spread; the design’s parts, their order and tags; the batch dates after 3 Dec, the capture commits, the verdicts and every picture."
+    },
+    {
+      "file": "blueprint_record_cf_moons.json",
+      "message": "orrery.v1.BlueprintRecord",
+      "format": "protojson",
+      "scene": "Three moons for Epsilon Eridani b: its blueprint record, the form a store is seeded from.",
+      "real": "Epsilon Eridani b, the gas giant with its rings; the sim’s rows; Bosun’s two tools; the scripted turns under gameplay/.",
+      "invented": "The three moons, their orbits, ice, plumes, craters and dark rock; the design’s parts, their order and tags; the batch dates after 3 Dec, the capture commits, the verdicts and every picture."
+    },
+    {
+      "file": "blueprint_record_sc_link.json",
+      "message": "orrery.v1.BlueprintRecord",
+      "format": "protojson",
+      "scene": "Savecraft’s link code: its blueprint record, with the scenario of every way a stranger takes saves.",
+      "real": "Savecraft’s link code as its worker gives it: six digits good for 20 minutes, and the link call, which makes the poster the owner at once and hands over the saves pushed before linking.",
+      "invented": "The flaw, that nothing limits the tries; every probe; the design’s parts, their order and tags; the batch dates after 3 Dec, the capture commits, the verdicts and every picture."
+    },
+    {
       "file": "designs_begin.json",
       "message": "orrery.v1.DesignsBeginResponse",
       "format": "protojson",

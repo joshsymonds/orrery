@@ -32,6 +32,7 @@ const (
 	EventEngineInterrupt        = "engine_interrupt"
 	EventEngineTask             = "engine_task"
 	EventEngineDesign           = "engine_design"
+	EventEngineCallLong         = "engine_call_long"
 )
 
 // EngineTextCap is the most bytes of block text, tool input and tool content the store keeps.
@@ -101,10 +102,13 @@ type EnginePrompt struct {
 }
 
 // EngineLaunch starts tracking an engine session's consumed offset from zero. It sets consumed and replay_from to
-// 0, turns background and awaited off, and sets prompts_from to the newest event seq, so HolderPrompts lists only the prompts
-// sent after the launch. It appends no event.
+// 0, turns background and awaited off, and sets prompts_from to the newest event seq, so HolderPrompts lists only
+// the prompts sent after the launch and the prompts Carried names. Carried is the write ids of the prompts the launch
+// carries into the holder. It replaces the carried list the previous launch stored, and nil stores none. It appends no
+// event.
 type EngineLaunch struct {
-	ID string
+	ID      string
+	Carried []string
 }
 
 // EngineUntrack stops tracking an engine session's consumed offset, once its holder is gone: it sets consumed to NULL and
@@ -126,14 +130,6 @@ type EngineConsumed struct {
 	Awaited    *bool
 }
 
-// EnginePromptFailed records that a prompt failed to send. The marker keeps the first reason for its session and
-// prompt id, and appends no event.
-type EnginePromptFailed struct {
-	ID       string
-	PromptID string
-	Reason   string
-}
-
 // EnginePromptSent reports whether an engine_prompt event of the session carries promptID. An event prompt whose
 // newest state is canceled or discarded does not count, so a caller event Claude cancelled or discarded before it
 // started reads as not sent and can be sent again under the same prompt id. Prompts of other senders, and prompts
@@ -146,21 +142,6 @@ func (s *Store) EnginePromptSent(ctx context.Context, sessionID, promptID string
 		return false, fmt.Errorf("count engine prompt %s of session %s: %w", promptID, sessionID, err)
 	}
 	return count > 0, nil
-}
-
-// EnginePromptFailure reports the reason a prompt failed to send, and whether a failure marker exists for it. It
-// reads the writer's database, as EnginePromptSent does.
-func (s *Store) EnginePromptFailure(ctx context.Context, sessionID, promptID string) (string, bool, error) {
-	reason, err := sqlcgen.New(s.read).GetEnginePromptFailure(ctx, sqlcgen.GetEnginePromptFailureParams{
-		SessionID: sessionID, PromptID: promptID,
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("read failure of engine prompt %s of session %s: %w", promptID, sessionID, err)
-	}
-	return reason, true, nil
 }
 
 // EngineBlock appends engine_block for a finished block.
@@ -178,6 +159,7 @@ type EngineBlock struct {
 	IsError         bool
 	Added           int64
 	Removed         int64
+	APIError        string
 }
 
 // EngineRequest appends engine_request for a permission or control request.
@@ -201,7 +183,10 @@ type EngineRequestCancelled struct {
 
 // EngineTurnEnded appends engine_turn_ended when a turn ends. Answered lists the uuids of the user messages the turn
 // answered, in the order its result listed them. OwnerInterrupted is whether the owner's Interrupt ended the turn,
-// stored as ownerInterrupted only when true.
+// stored as ownerInterrupted only when true. BlockedSeconds is the wall seconds in which at least one main-conversation
+// call of the turn was open, and Longest the turn's longest such call. BlockedSeconds and Longest are stored together:
+// a nil Longest stores neither, and a set Longest stores blockedSeconds even when it is 0. Long is whether the longest
+// call ran at least as long as the engine judged a stuck tool, stored as long only when true.
 type EngineTurnEnded struct {
 	ID               string
 	Subtype          string
@@ -211,6 +196,21 @@ type EngineTurnEnded struct {
 	Origin           string
 	Answered         []string
 	OwnerInterrupted bool
+	BlockedSeconds   int64
+	Longest          *BlockingCall
+	Long             bool
+}
+
+// BlockingCall is one main-conversation tool call that blocked the owner's conversation. Start is when the call opened,
+// Seconds its counted seconds, with request-waiting time excluded, and End how it ended: succeeded, failed or
+// interrupted, or empty while it is open.
+type BlockingCall struct {
+	ToolUseID string
+	Tool      string
+	Label     string
+	Start     time.Time
+	Seconds   int64
+	End       string
 }
 
 // EngineInterrupt appends engine_interrupt when the owner's Interrupt of a session is recorded. Turning is whether a
@@ -231,6 +231,16 @@ type EngineTask struct {
 	Status       string
 	LastTool     string
 	Summary      string
+}
+
+// EngineCallLong appends engine_call_long when a main-conversation tool call of a session ran long, as the engine judged
+// it. Start is when the call opened.
+type EngineCallLong struct {
+	ID        string
+	ToolUseID string
+	Tool      string
+	Label     string
+	Start     time.Time
 }
 
 // EngineText upserts the unfinished row of one streaming block.
@@ -287,6 +297,7 @@ type engineBlockPayload struct {
 	Truncated       bool   `json:"truncated,omitempty"`
 	Added           int64  `json:"added,omitempty"`
 	Removed         int64  `json:"removed,omitempty"`
+	APIError        string `json:"apiError,omitempty"`
 }
 
 type engineRequestPayload struct {
@@ -305,12 +316,32 @@ type engineRequestCancelledPayload struct {
 }
 
 type engineTurnEndedPayload struct {
-	Subtype          string `json:"subtype"`
-	IsError          bool   `json:"isError"`
-	TerminalReason   string `json:"terminalReason"`
-	Result           string `json:"result"`
-	Origin           string `json:"origin"`
-	OwnerInterrupted bool   `json:"ownerInterrupted,omitempty"`
+	Subtype          string               `json:"subtype"`
+	IsError          bool                 `json:"isError"`
+	TerminalReason   string               `json:"terminalReason"`
+	Result           string               `json:"result"`
+	Origin           string               `json:"origin"`
+	OwnerInterrupted bool                 `json:"ownerInterrupted,omitempty"`
+	BlockedSeconds   *int64               `json:"blockedSeconds,omitempty"`
+	Longest          *blockingCallPayload `json:"longest,omitempty"`
+	Long             bool                 `json:"long,omitempty"`
+}
+
+// blockingCallPayload is the longest call of a turn_ended payload, with every key always present.
+type blockingCallPayload struct {
+	ToolUseID string `json:"toolUseId"`
+	Tool      string `json:"tool"`
+	Label     string `json:"label"`
+	Start     int64  `json:"start"`
+	Seconds   int64  `json:"seconds"`
+	End       string `json:"end"`
+}
+
+type engineCallLongPayload struct {
+	ToolUseID string `json:"toolUseId"`
+	Tool      string `json:"tool"`
+	Label     string `json:"label"`
+	Start     int64  `json:"start"`
 }
 
 type engineInterruptPayload struct {
@@ -519,8 +550,16 @@ func (op EngineLaunch) applyEngine(ctx context.Context, queries *sqlcgen.Queries
 	if err != nil {
 		return fmt.Errorf("read newest event seq: %w", err)
 	}
+	carried := op.Carried
+	if carried == nil {
+		carried = []string{}
+	}
+	list, err := json.Marshal(carried)
+	if err != nil {
+		return fmt.Errorf("encode carried prompts of engine session %s: %w", op.ID, err)
+	}
 	affected, err := queries.UpdateEngineLaunch(ctx, sqlcgen.UpdateEngineLaunchParams{
-		PromptsFrom: promptsFrom, ID: op.ID,
+		PromptsFrom: promptsFrom, Carried: string(list), ID: op.ID,
 	})
 	if err != nil {
 		return fmt.Errorf("launch engine session %s: %w", op.ID, err)
@@ -572,15 +611,6 @@ func engineRowAffected(id string, affected int64) error {
 	}
 }
 
-func (op EnginePromptFailed) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
-	if err := queries.InsertEnginePromptFailed(ctx, sqlcgen.InsertEnginePromptFailedParams{
-		SessionID: op.ID, PromptID: op.PromptID, Reason: op.Reason,
-	}); err != nil {
-		return fmt.Errorf("insert failure of engine prompt %s of session %s: %w", op.PromptID, op.ID, err)
-	}
-	return nil
-}
-
 func (op EngineBlock) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
 	text, cutText := capEngineText(op.Text)
 	input, cutInput := capEngineText(op.Input)
@@ -589,6 +619,7 @@ func (op EngineBlock) applyEngine(ctx context.Context, queries *sqlcgen.Queries,
 		Kind: op.Kind, Role: op.Role, MessageID: op.MessageID, ParentToolUseID: op.ParentToolUseID,
 		Text: text, ToolUseID: op.ToolUseID, Name: op.Name, Input: input, Content: content,
 		IsError: op.IsError, Truncated: cutText || cutInput || cutContent, Added: op.Added, Removed: op.Removed,
+		APIError: op.APIError,
 	}, now); err != nil {
 		return err
 	}
@@ -629,10 +660,19 @@ func (op EngineRequestCancelled) applyEngine(ctx context.Context, queries *sqlcg
 }
 
 func (op EngineTurnEnded) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
-	payload, err := encodeEnginePayload(EventEngineTurnEnded, engineTurnEndedPayload{
+	turn := engineTurnEndedPayload{
 		Subtype: op.Subtype, IsError: op.IsError, TerminalReason: op.TerminalReason,
-		Result: op.Result, Origin: op.Origin, OwnerInterrupted: op.OwnerInterrupted,
-	})
+		Result: op.Result, Origin: op.Origin, OwnerInterrupted: op.OwnerInterrupted, Long: op.Long,
+	}
+	if op.Longest != nil {
+		blocked := op.BlockedSeconds
+		turn.BlockedSeconds = &blocked
+		turn.Longest = &blockingCallPayload{
+			ToolUseID: op.Longest.ToolUseID, Tool: op.Longest.Tool, Label: op.Longest.Label,
+			Start: op.Longest.Start.Unix(), Seconds: op.Longest.Seconds, End: op.Longest.End,
+		}
+	}
+	payload, err := encodeEnginePayload(EventEngineTurnEnded, turn)
 	if err != nil {
 		return err
 	}
@@ -669,6 +709,12 @@ func (op EngineTask) applyEngine(ctx context.Context, queries *sqlcgen.Queries, 
 	return appendEnginePayload(ctx, queries, op.ID, EventEngineTask, engineTaskPayload{
 		TaskID: op.TaskID, ToolUseID: op.ToolUseID, Description: op.Description, Type: op.Type,
 		SubagentType: op.SubagentType, Status: op.Status, LastTool: op.LastTool, Summary: op.Summary,
+	}, now)
+}
+
+func (op EngineCallLong) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
+	return appendEnginePayload(ctx, queries, op.ID, EventEngineCallLong, engineCallLongPayload{
+		ToolUseID: op.ToolUseID, Tool: op.Tool, Label: op.Label, Start: op.Start.Unix(),
 	}, now)
 }
 

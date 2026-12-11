@@ -65,16 +65,6 @@ WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
       AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
   );
 
--- name: DeleteStaleEnginePromptFailures :exec
-DELETE FROM engine_prompt_failed
-WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(ids)))
-  AND session_id IN (
-    SELECT sessions.id FROM sessions
-    WHERE sessions.kind = 'engine'
-      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= sqlc.arg(cutoff))
-      AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)))
-  );
-
 -- name: DeleteStaleEngineSessions :exec
 DELETE FROM sessions
 WHERE sessions.id IN (SELECT value FROM json_each(sqlc.arg(ids)))
@@ -260,7 +250,8 @@ WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
 -- name: UpdateEngineLaunch :execrows
 UPDATE sessions
-SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = sqlc.arg(prompts_from)
+SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = sqlc.arg(prompts_from),
+    carried = sqlc.arg(carried)
 WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
 -- name: UpdateEngineUntrack :execrows
@@ -299,6 +290,11 @@ SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
 WHERE session_id = ? AND seq < ?
 ORDER BY seq DESC LIMIT ?;
 
+-- name: SessionTurnEnds :many
+SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
+WHERE session_id = ? AND kind = 'engine_turn_ended'
+ORDER BY seq;
+
 -- name: LastTurnEnds :many
 SELECT events.session_id, CAST(MAX(events.at) AS INTEGER) AS at FROM events
 WHERE events.kind = 'session_changed' AND json_extract(events.payload, '$.fields.state') = 'done'
@@ -329,13 +325,37 @@ INSERT INTO events (session_id, kind, at, payload, answered) VALUES (?, 'engine_
 -- name: ListHolderPrompts :many
 SELECT events.write_id, CAST(json_extract(events.payload, '$.text') AS TEXT) AS text FROM events
 WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_prompt' AND events.write_id <> ''
-  AND events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+  AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+       OR events.write_id IN (SELECT value FROM json_each((SELECT sessions.carried FROM sessions WHERE sessions.id = sqlc.arg(id)))))
 ORDER BY events.seq;
+
+-- name: ListOwedPrompts :many
+SELECT prompts.write_id, CAST(COALESCE(json_extract(prompts.payload, '$.promptId'), '') AS TEXT) AS prompt_id,
+       CAST(json_extract(prompts.payload, '$.text') AS TEXT) AS text
+FROM events AS prompts
+WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND COALESCE(json_extract(prompts.payload, '$.sender'), '') = 'owner'
+  AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = sqlc.arg(id) AND sessions.kind = 'step')
+  AND EXISTS (
+      SELECT 1 FROM prompt_states AS states
+      WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
+        AND states.state = 'queued'
+        AND states.seq = (SELECT MAX(newest.seq) FROM prompt_states AS newest
+                          WHERE newest.session_id = states.session_id AND newest.write_id = states.write_id)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM events AS turns
+      WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended' AND turns.seq > prompts.seq
+        AND (turns.answered IS NULL OR EXISTS (
+            SELECT 1 FROM json_each(turns.answered) WHERE json_each.value = prompts.write_id))
+  )
+ORDER BY prompts.seq;
 
 -- name: CountHolderPromptsUnanswered :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
-  AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+  AND (prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+       OR prompts.write_id IN (SELECT value FROM json_each((SELECT sessions.carried FROM sessions WHERE sessions.id = sqlc.arg(id)))))
   AND NOT EXISTS (
       SELECT 1 FROM events AS turns
       WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended' AND turns.seq > prompts.seq
@@ -350,6 +370,37 @@ WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND p
                           WHERE newest.session_id = states.session_id AND newest.write_id = states.write_id)
   );
 
+-- name: ListTurnCallBlocks :many
+SELECT CAST(json_extract(events.payload, '$.toolUseId') AS TEXT) AS tool_use_id, events.at FROM events
+WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_block' AND json_extract(events.payload, '$.kind') = 'tool_call'
+  AND IFNULL(json_extract(events.payload, '$.parentToolUseId'), '') = ''
+  AND events.seq > (
+      SELECT CAST(COALESCE(MAX(turns.seq), 0) AS INTEGER) FROM events AS turns
+      WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended'
+  )
+ORDER BY events.seq;
+
+-- name: ListTurnRequests :many
+SELECT CAST(json_extract(events.payload, '$.requestId') AS TEXT) AS request_id,
+       CAST(json_extract(events.payload, '$.toolUseId') AS TEXT) AS tool_use_id, events.at
+FROM events
+WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_request'
+  AND IFNULL(json_extract(events.payload, '$.refused'), 0) = 0
+  AND events.seq > (
+      SELECT CAST(COALESCE(MAX(turns.seq), 0) AS INTEGER) FROM events AS turns
+      WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended'
+  )
+ORDER BY events.seq;
+
+-- name: ListTurnCallLongs :many
+SELECT CAST(json_extract(events.payload, '$.toolUseId') AS TEXT) AS tool_use_id FROM events
+WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_call_long'
+  AND events.seq > (
+      SELECT CAST(COALESCE(MAX(turns.seq), 0) AS INTEGER) FROM events AS turns
+      WHERE turns.session_id = sqlc.arg(id) AND turns.kind = 'engine_turn_ended'
+  )
+ORDER BY events.seq;
+
 -- name: ListQuietSessions :many
 SELECT sessions.id FROM sessions
 WHERE sessions.kind = 'engine' AND EXISTS (
@@ -358,25 +409,19 @@ WHERE sessions.kind = 'engine' AND EXISTS (
       AND interrupts.seq > COALESCE((
           SELECT MAX(owners.seq) FROM events AS owners
           WHERE owners.session_id = sessions.id AND owners.kind = 'engine_prompt'
-            AND COALESCE(json_extract(owners.payload, '$.sender'), '') = 'owner'
+            AND COALESCE(json_extract(owners.payload, '$.sender'), '') IN ('owner', 'engine')
       ), 0)
 )
 ORDER BY sessions.id;
-
--- name: InsertEnginePromptFailed :exec
-INSERT INTO engine_prompt_failed (session_id, prompt_id, reason) VALUES (?, ?, ?)
-ON CONFLICT (session_id, prompt_id) DO NOTHING;
-
--- name: GetEnginePromptFailure :one
-SELECT reason FROM engine_prompt_failed WHERE session_id = ? AND prompt_id = ?;
 
 -- name: InsertStep :exec
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, checkout_head, checkout_hash,
                    done_value, read_only, owned, unowned, gate, gate_name, gate_source, gate_needs, gate_limit,
                    model_limit, started, checks, result, status, end_value, reason, ended, doing, verdicts, epic, task,
-                   loop_stage, loop_stage_from, agents, caller, host, purpose, unjudged, triage_gate)
+                   loop_stage, loop_stage_from, agents, caller, host, purpose, unjudged, triage_gate, role,
+                   prompt_bytes, prompt_sections)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '', '', 0, '', '[]', ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?);
+        ?, ?, ?, ?, ?);
 
 -- name: GetStep :one
 SELECT * FROM steps WHERE id = ?;
@@ -479,7 +524,9 @@ UPDATE steps SET gate_grant = ?, gate_holder = ?, gate_round = ? WHERE id = ?;
 
 -- name: GetStepTurnEnd :one
 SELECT events.seq, CAST(json_extract(events.payload, '$.isError') AS INTEGER) AS is_error, sessions.turn_output,
-       sessions.awaited, steps.loop_seq
+       sessions.awaited, steps.loop_seq,
+       CAST(COALESCE(json_extract(events.payload, '$.terminalReason'), '') AS TEXT) AS terminal_reason,
+       CAST(COALESCE(json_extract(events.payload, '$.result'), '') AS TEXT) AS turn_result
 FROM events
 JOIN sessions ON sessions.id = events.session_id
 JOIN steps ON steps.id = events.session_id
@@ -510,8 +557,8 @@ UPDATE steps SET purpose = ? WHERE id = ? AND purpose = '';
 UPDATE steps SET lines_counted = ?, lines_files = ?, lines_added = ?, lines_removed = ? WHERE id = ?;
 
 -- name: InsertGrant :exec
-INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO grants (id, project, client_pid, client_start, pools, command, granted, holder, host, client_host, kind, expectation)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertGrantMember :exec
 INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, ?, ?, ?, ?);
@@ -662,7 +709,7 @@ ORDER BY epics.id;
 
 -- name: ListEpicListings :many
 SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.phase_at, epics.created, epics.changed,
-    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.release_tag,
+    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.park_class, epics.release_tag,
     CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision, epic_seen.at AS seen_at,
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
@@ -823,8 +870,9 @@ UPDATE epics SET phase = 'correcting', phase_at = ? WHERE id = ? AND phase IN ('
 UPDATE epics SET phase = 'clean', phase_at = ? WHERE id = ? AND phase = 'correcting';
 
 -- name: InsertEpicGate :exec
-INSERT INTO epic_gates (epic, position, name, argv, limit_seconds, needs, agent, must, must_not, always, note)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_gates (epic, position, name, argv, limit_seconds, needs, agent, must, must_not, always, note,
+    cores, memory, gpu, vram)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicGates :many
 SELECT * FROM epic_gates WHERE epic = ? ORDER BY position;
@@ -1700,6 +1748,16 @@ UPDATE due_resumes SET blind = 1, account = ? WHERE id = ? AND probe = 1;
 -- name: ClearProbeDueResumeBlind :exec
 UPDATE due_resumes SET blind = 0 WHERE kind = ? AND target = ? AND probe = 1 AND blind = 1;
 
+-- name: RearmProbeDueResume :execrows
+UPDATE due_resumes SET since = sqlc.arg(since), chain = MAX(due_resumes.chain, 1) + 1
+WHERE due_resumes.id = sqlc.arg(id) AND due_resumes.probe = 1 AND due_resumes.state = 'due'
+  AND due_resumes.kind = 'step'
+  AND EXISTS (
+    SELECT 1 FROM steps
+    WHERE steps.id = due_resumes.target AND steps.end_value = '' AND steps.loop_stage = 'limited'
+      AND steps.loop_limit_resets = 0
+  );
+
 -- name: ListStuckStepDueResumesWithoutEpic :many
 SELECT due_resumes.* FROM due_resumes
 WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step'
@@ -1755,7 +1813,7 @@ UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'r
 
 -- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
-    cpu_usec = ?, peak_bytes = ?, module = ?, ended = ?
+    cpu_usec = ?, peak_bytes = ?, module = ?, build = ?, ended = ?
 WHERE id = ? AND state = 'running';
 
 -- name: InsertEpicReview :exec
@@ -2231,6 +2289,27 @@ WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND p
       WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
         AND states.state <> 'queued'
   );
+
+-- name: DiscardUnstartedUnlessOwned :exec
+INSERT INTO prompt_states (session_id, write_id, state)
+SELECT prompts.session_id, prompts.write_id, 'discarded' FROM events AS prompts
+WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
+  AND (COALESCE(json_extract(prompts.payload, '$.sender'), '') <> 'owner'
+       OR (SELECT sessions.kind FROM sessions WHERE sessions.id = sqlc.arg(id)) = 'step')
+  AND NOT EXISTS (
+      SELECT 1 FROM prompt_states AS states
+      WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
+        AND states.state <> 'queued'
+  );
+
+-- name: CountOwnerPromptsOfWrite :one
+SELECT COUNT(*) FROM events
+WHERE session_id = sqlc.arg(session_id) AND kind = 'engine_prompt' AND write_id = sqlc.arg(write_id)
+  AND COALESCE(json_extract(payload, '$.sender'), '') = 'owner';
+
+-- name: RecordDiscardedPrompt :exec
+INSERT INTO prompt_states (session_id, write_id, state) VALUES (sqlc.arg(session_id), sqlc.arg(write_id), 'discarded');
 
 -- name: ListPromptStates :many
 SELECT CAST(COALESCE(json_extract(prompts.payload, '$.promptId'), '') AS TEXT) AS prompt_id,
@@ -2958,8 +3037,9 @@ ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
 -- name: InsertProcessRun :one
 INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
     revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
-    machine_instance, machine_load_start, machine_load_end, output)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    machine_instance, machine_load_start, machine_load_end, output, queued_at, granted_at, work_usec, runner, gpu,
+    peak_vram_bytes)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: GetProcessRun :one
@@ -2988,11 +3068,28 @@ SELECT * FROM process_runs WHERE output = sqlc.arg(output)
 ORDER BY COALESCE(ended, started) DESC, id DESC
 LIMIT 1;
 
--- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes, run_usec FROM process_runs
-WHERE repository = ?1 AND killed = 0 AND cpu_usec IS NOT NULL AND kind IN ('capture', 'node check', 'step gate')
-    AND (argv = ?2 OR kind = ?3)
-ORDER BY argv = ?2 DESC, ended DESC, id DESC
+-- name: MeasuredCommandSize :many
+SELECT cpu_usec, peak_bytes, run_usec, work_usec, gpu, peak_vram_bytes FROM process_runs
+WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND killed = 0
+    AND kind IN ('capture', 'node check', 'step gate') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
+    AND (CAST(sqlc.arg(task) AS TEXT) = '' OR (epic = CAST(sqlc.arg(epic) AS TEXT) AND task = CAST(sqlc.arg(task) AS TEXT)))
+    AND (machine = '' OR work_usec IS NOT NULL
+        OR CASE WHEN instr(machine, '/') = 0 THEN machine ELSE substr(machine, 1, instr(machine, '/') - 1) END = host)
+    AND CASE WHEN machine_load_start IS NOT NULL OR machine_load_end IS NOT NULL
+        THEN machine_load_start <= 100 AND machine_load_end <= 100
+        ELSE host_load_start <= 100 AND host_load_end <= 100 END
+ORDER BY ended DESC, id DESC
+LIMIT sqlc.arg(max_runs);
+
+-- name: LatestTaskCommandMachine :one
+SELECT machine, host, machine_instance FROM process_runs
+WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv) AND epic = sqlc.arg(epic) AND task = sqlc.arg(task)
+ORDER BY ended DESC, id DESC
+LIMIT 1;
+
+-- name: LatestCommandMachine :one
+SELECT machine, host, machine_instance FROM process_runs WHERE repository = sqlc.arg(repository) AND argv = sqlc.arg(argv)
+ORDER BY ended DESC, id DESC
 LIMIT 1;
 
 -- name: MeasuredDurations :many
@@ -3146,11 +3243,12 @@ SELECT * FROM failure_items WHERE id = sqlc.arg(id);
 
 -- name: ListFailureItems :many
 SELECT * FROM failure_items
-WHERE CAST(sqlc.arg(repository) AS TEXT) = '' OR repository = CAST(sqlc.arg(repository) AS TEXT)
+WHERE (CAST(sqlc.arg(repository) AS TEXT) = '' OR repository = CAST(sqlc.arg(repository) AS TEXT))
+  AND (CAST(sqlc.arg(state) AS TEXT) = '' OR state = CAST(sqlc.arg(state) AS TEXT))
 ORDER BY changed DESC, id DESC;
 
--- name: ListOpenFailureItems :many
-SELECT * FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open' ORDER BY changed DESC, id DESC;
+-- name: CountOpenFailureItems :one
+SELECT COUNT(*) FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open';
 
 -- name: CountFailureOccurrences :one
 SELECT COUNT(*) FROM failure_occurrences WHERE item = sqlc.arg(item);
@@ -3192,15 +3290,6 @@ WHERE repository = sqlc.arg(repository) AND state = 'open'
   AND id IN (SELECT item FROM failure_occurrences WHERE epic = sqlc.arg(epic))
 ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
 
--- name: ListOpenFailureItemsInPackages :many
-SELECT * FROM failure_items
-WHERE repository = sqlc.arg(repository) AND state = 'open' AND package IN (sqlc.slice(packages))
-ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
-
--- name: ListOpenFailureItemsByOccurrences :many
-SELECT * FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open'
-ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
-
 -- name: RenameEpicHosts :execrows
 UPDATE epics SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
 
@@ -3218,6 +3307,9 @@ UPDATE epic_host_calls SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_h
 
 -- name: RenameGrantHosts :execrows
 UPDATE grants SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameGrantClientHosts :execrows
+UPDATE grants SET client_host = sqlc.arg(to_host) WHERE client_host = sqlc.arg(from_host);
 
 -- name: DeleteRenamedDuplicateHolds :exec
 DELETE FROM holds WHERE holds.host = sqlc.arg(from_host)
