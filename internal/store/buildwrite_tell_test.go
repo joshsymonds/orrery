@@ -146,7 +146,10 @@ func TestStopTaskClosesTheEpicsDueRowsAndPausesAsOwner(t *testing.T) {
 	}
 }
 
-func TestParkTaskWithTellsStoresTheParkAndEveryTellInOneWrite(t *testing.T) {
+// TestParkTaskWithTellsStoresThePlannerParkAndDropsEveryTell checks that a ref_move park through ParkTask stores the
+// park on the epic and the build in one write, as a planner park does, and drops its move tells: no tell is stored, and
+// the planner is woken by the park's trigger instead.
+func TestParkTaskWithTellsStoresThePlannerParkAndDropsEveryTell(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openPlannedClaimStore(t)
@@ -163,16 +166,16 @@ func TestParkTaskWithTellsStoresTheParkAndEveryTellInOneWrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Epic: %v", err)
 	}
-	if row.Parked != reason {
-		t.Errorf("epic park = %q, want %q", row.Parked, reason)
+	if row.Parked != reason || row.ParkClass != ParkClassRefMove {
+		t.Errorf("epic park = %q %q, want %q %q", row.ParkClass, row.Parked, ParkClassRefMove, reason)
 	}
 	if got := row.Tasks[0].Build; got != to {
 		t.Errorf("task build = %+v, want %+v", got, to)
 	}
-	want := []string{reason, tells[0].Text}
-	if got := moveTellsOf(ctx, t, s); !reflect.DeepEqual(got, want) {
-		t.Errorf("tells = %q, want %q", got, want)
+	if got := moveTellsOf(ctx, t, s); len(got) != 0 {
+		t.Errorf("tells = %q, want none: a planner park drops its move tells", got)
 	}
+	requirePendingCause(t, s, claimEpic, reason)
 }
 
 func TestParkTaskWithTellsOnAStaleBuildStoresNeitherAndIsErrTaskMoved(t *testing.T) {

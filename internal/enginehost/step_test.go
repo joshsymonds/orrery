@@ -271,6 +271,7 @@ func TestStepsStartWritingHandsStartStepTheStepAndRunsItsLoop(t *testing.T) {
 		GateLimit:  stepDefaultGateLimit,
 		ModelLimit: stepDefaultModelLimit,
 	}
+	want.PromptBytes = int64(len(start.Prompt))
 	if len(step.Ops) != 1 || !reflect.DeepEqual(step.Ops[0], want) {
 		t.Fatalf("StartStep ops = %#v, want the one StepAdd %#v", step.Ops, want)
 	}
@@ -315,6 +316,7 @@ func TestStepsStartWritingDefaultsDoneValueGateLimitAndRevision(t *testing.T) {
 		GateLimit:  stepDefaultGateLimit,
 		ModelLimit: stepDefaultModelLimit,
 	}
+	want.PromptBytes = int64(len(start.Prompt))
 	got, ok := f.sessions.first(t).Ops[0].(store.StepAdd)
 	if !ok {
 		t.Fatalf("StartStep op is %T, want store.StepAdd", f.sessions.first(t).Ops[0])

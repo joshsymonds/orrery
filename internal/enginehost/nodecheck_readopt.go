@@ -8,6 +8,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/startctx"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -54,7 +55,7 @@ func (n *NodeChecks) readoptStart(ctx context.Context, check store.NodeCheck) er
 	if current.State != store.NodeRunning {
 		return nil
 	}
-	driveCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	driveCtx, cancel := context.WithCancelCause(startctx.Leave(context.WithoutCancel(ctx)))
 	n.cancels[check.ID] = cancel
 	n.ends[check.ID] = make(chan struct{})
 	n.drives.Go(func() {
@@ -181,9 +182,9 @@ func (n *NodeChecks) readoptRequest(
 	return n.checkRequest(ctx, host, hostName, repo, worktree, check)
 }
 
-// readoptLost ends check, whose gate cannot be readopted because of cause, as lost at a restart. Nothing reads its
-// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to clear it is logged,
-// as end logs a failed clean-up.
+// readoptLost ends check, whose gate cannot be readopted because of cause, as lost at a restart, with the build of this
+// orreryd as the build that lost it. Nothing reads its holder again, so the holder is stopped and cleared before the
+// worktree is removed. A failure to clear it is logged, as end logs a failed clean-up.
 func (n *NodeChecks) readoptLost(
 	ctx context.Context, host hostexec.Host, repo, worktree string, check store.NodeCheck, cause error,
 ) store.NodeCheckEnd {
@@ -200,5 +201,7 @@ func (n *NodeChecks) readoptLost(
 			clearErr,
 		)
 	}
-	return n.end(ctx, host, repo, worktree, nil, store.LostAtRestart)
+	ended := n.end(ctx, host, repo, worktree, nil, store.LostAtRestart)
+	ended.Build = n.build
+	return ended
 }

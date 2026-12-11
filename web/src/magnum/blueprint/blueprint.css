@@ -1,0 +1,564 @@
+/* The blueprint renderer's styles: its sheets, regions, pins and title block. style.css imports this file, so the page and the
+   catalog both bundle it. It holds the rules of the parts that have landed: the sheet's head, the pins, the title block, the
+   regions and a scenario's zones, nodes and barriers. A region wears its state's look from INTERACTIONS.md 14.4: stone for what stays or was there at the
+   start, chalk dashed with no fill for what the goal adds, a part's colour for what it adds (dashed over a hatch while to come,
+   a wash while built, solid once landed, striped for two parts), grey dots for what varies, and red for what won't be built.
+   A part's number stands in a tab on its colour. The drawing is scaled to its room; the pins and the title block are not. */
+
+/* The head: a sheet's kind and name, its controls, and the lines under it. */
+.sheet-head {
+  color: var(--o-ink-1);
+}
+
+.sheet-head-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: var(--o-font-weight-bold);
+}
+
+.sheet-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sheet-revisions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.sheet-revisions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sheet-how,
+.sheet-revised,
+.sheet-restyled p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--o-ink-2);
+}
+
+.sheet-revised-tag {
+  margin-right: 6px;
+  color: var(--o-blueprint-pin);
+  font-weight: var(--o-font-weight-bold);
+  letter-spacing: 0.08em;
+}
+
+.sheet-restyled-pictures,
+.sheet-check-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.sheet-picture-frame {
+  margin: 0;
+  font-size: 12px;
+  color: var(--o-ink-3);
+}
+
+.sheet-picture-frame img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--o-blueprint-edge);
+}
+
+.sheet-check {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--o-blueprint-edge);
+}
+
+.sheet-check-notes {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.sheet-check-notes h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: var(--o-font-weight-bold);
+}
+
+.sheet-check-notes ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.sheet-picture {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(11, 13, 16, 0.82);
+}
+
+.sheet-picture-panel {
+  max-width: 100%;
+  max-height: 100%;
+  overflow: auto;
+  padding: 12px;
+  background: var(--o-blueprint-ground);
+  border: 1px solid var(--o-blueprint-edge);
+}
+
+.sheet-picture-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+/* The pins: each a numbered balloon on its region, at its own size. Its look is its standing; a pin of another epic is a quarter
+   as bright while a part is opened. */
+.pins { position: absolute; inset: 0; pointer-events: none; }
+.pin {
+  position: absolute; display: grid; place-items: center; translate: -50% -50%; box-sizing: border-box; pointer-events: auto;
+  border-radius: 50%; border: 1.5px solid var(--o-blueprint-pin); background: var(--o-blueprint-ground); color: var(--o-blueprint-pin);
+}
+.pin-large { width: 34px; height: 34px; }
+.pin-small { width: 22px; height: 22px; }
+.pin b { font-size: 11.5px; line-height: 1; font-weight: 700; }
+.pin svg {
+  position: absolute; right: -7px; top: -7px; width: 15px; height: 15px; border-radius: 50%; background: var(--o-blueprint-ground);
+  fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+}
+.pin-holds { background: var(--o-role-mark); border-color: var(--o-blueprint-goal); color: var(--o-blueprint-dark); }
+.pin-holds svg { background: var(--o-blueprint-goal); }
+.pin-fails { border-color: var(--o-palette-overlay1); color: var(--o-palette-overlay2); border-style: dashed; }
+.pin-undetermined { border-style: dotted; }
+.pin-picked { box-shadow: 0 0 0 3px color-mix(in srgb, var(--o-blueprint-pin) 45%, transparent); }
+.pin-dim { opacity: 0.25; }
+
+/* The title block under a sheet, at full size at every scale: each pin's words and its line, the lines pins share, and the regions
+   that won't be built or two parts changed. */
+.titleblock {
+  display: grid; gap: var(--o-space-4); padding: var(--o-space-8) var(--o-space-12);
+  border-top: var(--o-size-hairline) solid color-mix(in srgb, var(--o-blueprint-goal) 14%, transparent);
+}
+.titleblock p, .titleblock .tb-pin { margin: 0; display: flex; gap: var(--o-space-4); align-items: flex-start; min-width: 0; }
+.tb-no { flex: none; font-weight: 700; color: var(--o-blueprint-pin); }
+.tb-pin strong { color: var(--o-ink-1); }
+.tb-large { font-size: 16px; font-weight: 700; }
+.tb-small { font-size: 13px; font-weight: 500; }
+.tb-pin em, .tb-shared, .tb-wont em, .tb-twice em { display: block; font-style: normal; color: var(--o-ink-2); }
+.tb-wont strong { color: var(--o-blueprint-red); font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+.tb-wont em i { display: block; font-style: italic; color: var(--o-blueprint-ghost); }
+.tb-twice strong { font-weight: 600; color: var(--o-ink-1); }
+.tb-swatch { flex: none; width: 34px; height: 22px; border-radius: 3px; }
+.tb-hatch {
+  border: 1.5px solid var(--o-blueprint-red);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--o-blueprint-red) 50%, transparent) 0 4px, color-mix(in srgb, var(--o-blueprint-red) 8%, transparent) 4px 9px);
+}
+.tb-unchecked { border-style: dashed; }
+
+/* ---- a sheet: the drawing is laid out at the sheet's own size and scaled from its top left; the pins and title block are not */
+.bp-sheet { margin: 0; }
+.bp-room { position: relative; }
+.bp-drawing { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.bp-pin {
+  position: absolute; z-index: 2; display: grid; place-items: center; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+  border-radius: 50%; border: 1.5px solid var(--o-blueprint-pin); background: var(--o-blueprint-ground);
+  color: var(--o-blueprint-pin); font: 600 11px/1 var(--o-font-mono);
+}
+.bp-pin-none { opacity: 0.85; }
+.bp-unplaced { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bp-unplaced .bp-pin { position: static; margin: 0; }
+.bp-title { margin-top: 10px; }
+.bp-title-line { margin: 2px 0; font: 400 13px/18px var(--o-font-inter); color: var(--o-ink-2); }
+.bp-title-line b { margin-right: 6px; font-weight: 600; color: var(--o-blueprint-pin); }
+
+/* ---- a web page and a phone screen: each region a box at its place */
+.bp-boxes { position: absolute; inset: 0; }
+.bp-phone { position: absolute; inset: 0; border: 10px solid #1c1f29; border-radius: 28px; background: var(--o-blueprint-ground); box-shadow: inset 0 0 0 1px var(--o-blueprint-edge); }
+.bp-phone-screen { position: absolute; inset: 0; }
+.bp-region {
+  position: absolute; box-sizing: border-box; display: flex; align-items: center; border-radius: 4px;
+  border: 1.5px solid transparent; font: 400 12px/16px var(--o-font-inter);
+}
+.bp-region .bp-in { flex: 1; min-width: 0; padding: 0 9px; white-space: nowrap; overflow: hidden; }
+.bp-tag { position: absolute; left: 6px; top: -15px; font: italic 400 11px/13px var(--o-font-inter); color: var(--o-blueprint-today); white-space: nowrap; }
+.bp-tabs { position: absolute; left: -1.5px; bottom: -8px; display: flex; gap: 2px; }
+.bp-tab {
+  width: 14px; height: 14px; border-radius: 3px; background: var(--t); color: var(--o-blueprint-dark);
+  box-shadow: 0 0 0 1.5px var(--o-blueprint-ground); font: 700 9.5px/14px var(--o-font-mono); text-align: center;
+}
+.bp-tab-plan { background: var(--o-blueprint-ground); box-shadow: inset 0 0 0 1.5px var(--t); color: var(--t); }
+.bp-wont-words { display: flex; flex-direction: column; font: 400 12px/15px var(--o-font-inter); color: #ffb0b0; }
+.bp-wont-words b { font: 800 11px/14px var(--o-font-mono); letter-spacing: 0.1em; color: var(--o-blueprint-red); }
+.bp-check { font-style: italic; color: var(--o-blueprint-ghost); }
+.bp-region > .bp-wont-words { position: absolute; left: 0; top: calc(100% + 5px); width: max(100%, 200px); }
+
+.bp-region.bp-stays { color: #756e61; border-width: 1px; border-color: color-mix(in srgb, var(--o-blueprint-today) 40%, transparent); background: color-mix(in srgb, var(--o-blueprint-today) 5%, transparent); }
+.bp-region.bp-at-start { color: var(--o-blueprint-today); border: 1px solid var(--o-blueprint-today); background: color-mix(in srgb, var(--o-blueprint-today) 7%, transparent); }
+.bp-region.bp-goes { color: var(--o-blueprint-today); border: 1.5px dotted var(--o-blueprint-today); }
+.bp-region.bp-goes .bp-in { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--o-blueprint-today) 80%, transparent); }
+.bp-region.bp-goal { color: var(--o-blueprint-goal); border: 1.5px dashed color-mix(in srgb, var(--o-blueprint-goal) 90%, transparent); background: none; }
+.bp-region.bp-to-come { color: color-mix(in srgb, var(--t) 62%, #fff); border: 1.5px dashed var(--t); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--t) 30%, transparent) 0 2px, transparent 2px 8px); }
+.bp-region.bp-skeleton { color: var(--o-blueprint-goal); border: 2px solid var(--t); background: none; }
+.bp-region.bp-building { color: #fff; border-color: var(--t); background: color-mix(in srgb, var(--t) 26%, var(--o-blueprint-ground)); }
+.bp-region.bp-landed { color: var(--o-blueprint-dark); border-color: var(--t); background: var(--t); }
+.bp-region.bp-two-parts { color: #fff; border: 1.5px solid var(--t); background: repeating-linear-gradient(135deg, var(--t) 0 9px, var(--t2) 9px 18px); }
+.bp-region.bp-varies { color: var(--o-blueprint-ghost); border: 1px solid color-mix(in srgb, var(--o-blueprint-ghost) 30%, transparent); background: radial-gradient(color-mix(in srgb, var(--o-blueprint-ghost) 50%, transparent) 0.8px, transparent 1.2px) 0 0 / 5px 5px; }
+.bp-region.bp-wont { color: rgba(255, 150, 150, 0.7); border: 1.5px solid var(--o-blueprint-red); background: repeating-linear-gradient(135deg, rgba(255, 90, 90, 0.38) 0 5px, rgba(255, 90, 90, 0.06) 5px 11px); }
+.bp-region.bp-wont .bp-in { opacity: 0.55; }
+.bp-region.bp-unchecked { color: rgba(255, 150, 150, 0.7); border: 1.5px dashed var(--o-blueprint-red); background: none; }
+.bp-region.bp-stippled.bp-landed { background-image: radial-gradient(rgba(11, 13, 16, 0.5) 1px, transparent 1.4px); background-size: 6px 6px; }
+
+/* ---- lines of text: a terminal screen, command output, a request and answer, config, a schema and a code shape */
+.bp-lines { position: absolute; left: 20px; top: 14px; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
+.bp-line {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; height: 24px; padding: 0 10px 0 0;
+  border: 0; border-left: 3px solid transparent; border-radius: 0 4px 4px 0; font: 400 12.5px/24px var(--o-font-mono);
+}
+.bp-line .bp-text { font: inherit; white-space: pre; }
+.bp-sign { flex: none; width: 22px; text-align: center; font: 700 13px/24px var(--o-font-mono); }
+.bp-line .bp-tag { position: static; margin-left: 18px; font: italic 400 11.5px/24px var(--o-font-inter); }
+.bp-line .bp-tabs { position: static; margin-left: auto; padding-left: 10px; }
+.bp-line > .bp-wont-words { flex-basis: 100%; margin: 0 0 3px 22px; flex-direction: row; flex-wrap: wrap; gap: 0 7px; }
+.bp-line.bp-stays { color: #7d7668; }
+.bp-line.bp-at-start { color: var(--o-blueprint-today); border-left-color: color-mix(in srgb, var(--o-blueprint-today) 60%, transparent); }
+.bp-line.bp-goes { color: var(--o-blueprint-today); border-left: 3px dotted var(--o-blueprint-today); }
+.bp-line.bp-goes .bp-text { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--o-blueprint-today) 80%, transparent); }
+.bp-line.bp-goal { color: var(--o-blueprint-goal); border-left: 3px dashed var(--o-blueprint-goal); background: color-mix(in srgb, var(--o-blueprint-goal) 4.5%, transparent); }
+.bp-line.bp-to-come { color: color-mix(in srgb, var(--t) 62%, #fff); border-left: 3px dashed var(--t); }
+.bp-line.bp-skeleton { color: var(--o-blueprint-goal); border-left: 3px double var(--t); }
+.bp-line.bp-building { color: #fff; border-left-color: var(--t); background: color-mix(in srgb, var(--t) 14%, var(--o-blueprint-ground)); }
+.bp-line.bp-landed { color: #fff; border-left-width: 6px; border-left-color: var(--t); background: color-mix(in srgb, var(--t) 30%, var(--o-blueprint-ground)); }
+.bp-line.bp-two-parts { color: #fff; border-left: 6px solid var(--t); background: repeating-linear-gradient(135deg, var(--t) 0 9px, var(--t2) 9px 18px); }
+.bp-line.bp-varies { color: var(--o-blueprint-ghost); border-left-color: color-mix(in srgb, var(--o-blueprint-ghost) 30%, transparent); }
+.bp-line.bp-wont { color: rgba(255, 170, 170, 0.75); border-left-color: var(--o-blueprint-red); }
+.bp-line.bp-wont .bp-sign { color: var(--o-blueprint-red); }
+.bp-line.bp-wont .bp-text { text-decoration: line-through; text-decoration-color: var(--o-blueprint-red); }
+.bp-line.bp-unchecked { color: rgba(255, 170, 170, 0.75); border-left: 3px dashed var(--o-blueprint-red); }
+.bp-line.bp-unchecked .bp-sign { color: var(--o-blueprint-red); }
+.bp-line.bp-stippled.bp-landed { background-image: radial-gradient(rgba(11, 13, 16, 0.5) 1px, transparent 1.4px); background-size: 6px 6px; }
+
+/* ---- a conversation: one turn for each region, who speaks over what is said; a tool it reads is a mono line */
+.bp-talk { position: absolute; left: 0; top: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 16px 40px; }
+.bp-turn {
+  position: relative; box-sizing: border-box; padding: 6px 12px; border: 1.5px solid transparent; border-radius: 6px;
+  font: 400 13px/19px var(--o-font-inter);
+}
+.bp-turn .bp-who { display: block; font: 600 10.5px/14px var(--o-font-mono); font-style: normal; letter-spacing: 0.08em; text-transform: uppercase; color: var(--o-ink-3); }
+.bp-turn .bp-said { margin: 0; }
+.bp-turn.bp-tool .bp-said { display: block; font: 400 12px/18px var(--o-font-mono); white-space: pre-wrap; }
+.bp-turn .bp-tag { position: static; display: block; margin-top: 2px; }
+.bp-turn.bp-stays { color: #756e61; border-color: color-mix(in srgb, var(--o-blueprint-today) 40%, transparent); background: color-mix(in srgb, var(--o-blueprint-today) 5%, transparent); }
+.bp-turn.bp-at-start { color: var(--o-blueprint-today); border: 1px solid var(--o-blueprint-today); }
+.bp-turn.bp-goes { color: var(--o-blueprint-today); border: 1.5px dotted var(--o-blueprint-today); }
+.bp-turn.bp-goes .bp-said { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--o-blueprint-today) 80%, transparent); }
+.bp-turn.bp-goal { color: var(--o-blueprint-goal); border: 1.5px dashed color-mix(in srgb, var(--o-blueprint-goal) 90%, transparent); }
+.bp-turn.bp-to-come { color: color-mix(in srgb, var(--t) 62%, #fff); border: 1.5px dashed var(--t); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--t) 30%, transparent) 0 2px, transparent 2px 8px); }
+.bp-turn.bp-skeleton { color: var(--o-blueprint-goal); border: 2px solid var(--t); }
+.bp-turn.bp-building { color: #fff; border-color: var(--t); background: color-mix(in srgb, var(--t) 26%, var(--o-blueprint-ground)); }
+.bp-turn.bp-landed { color: var(--o-blueprint-dark); border-color: var(--t); background: var(--t); }
+.bp-turn.bp-two-parts { color: #fff; border: 1.5px solid var(--t); background: repeating-linear-gradient(135deg, var(--t) 0 9px, var(--t2) 9px 18px); }
+.bp-turn.bp-varies { color: var(--o-blueprint-ghost); border: 1px solid color-mix(in srgb, var(--o-blueprint-ghost) 30%, transparent); }
+.bp-turn.bp-wont { color: rgba(255, 150, 150, 0.7); border: 1.5px solid var(--o-blueprint-red); background: repeating-linear-gradient(135deg, rgba(255, 90, 90, 0.38) 0 5px, rgba(255, 90, 90, 0.06) 5px 11px); }
+.bp-turn.bp-wont .bp-said { opacity: 0.55; }
+.bp-turn.bp-unchecked { color: rgba(255, 150, 150, 0.7); border: 1.5px dashed var(--o-blueprint-red); }
+.bp-turn.bp-stippled.bp-landed { background-image: radial-gradient(rgba(11, 13, 16, 0.5) 1px, transparent 1.4px); background-size: 6px 6px; }
+
+/* ---- who calls whom: a lane for each name, and one arrow for each call from its tail's lane to its head's. Thin stone today,
+   dashed chalk for the goal, thick in a part's colour once built, with the part's number at its tail. */
+.bp-calls { position: absolute; left: 0; top: 0; }
+.bp-lane-line { position: absolute; width: 0; border-left: 1px solid color-mix(in srgb, var(--o-blueprint-today) 55%, transparent); }
+.bp-lane-head {
+  position: absolute; transform: translateX(-50%); padding: 4px 10px; border: 1px solid var(--o-blueprint-edge); border-radius: 5px;
+  font: 500 12px/16px var(--o-font-inter); color: var(--o-ink-1); white-space: nowrap; background: var(--o-blueprint-ground);
+}
+.bp-call { position: absolute; box-sizing: border-box; color: #756e61; }
+.bp-call-arrow { position: absolute; left: 0; top: 0; overflow: visible; }
+.bp-call-arrow path { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.bp-call-arrow .bp-stripe { stroke: var(--t2); stroke-width: 5; stroke-dasharray: 6 6; }
+.bp-call-arrow .bp-hollow { stroke: var(--o-blueprint-ground); stroke-width: 1.5; }
+.bp-call.bp-goes .bp-shaft, .bp-call.bp-goes .bp-head { stroke-dasharray: 1 3; }
+.bp-call.bp-goes .bp-call-text { text-decoration: line-through; text-decoration-color: #756e61; }
+.bp-call.bp-goal { color: var(--o-blueprint-goal); }
+.bp-call.bp-goal .bp-shaft, .bp-call.bp-goal .bp-head { stroke-width: 1.6; stroke-dasharray: 6 4; }
+.bp-call.bp-to-come { color: var(--t); }
+.bp-call.bp-to-come .bp-shaft, .bp-call.bp-to-come .bp-head { stroke-width: 1.6; stroke-dasharray: 6 4; }
+.bp-call.bp-skeleton { color: var(--t); }
+.bp-call.bp-skeleton .bp-shaft { stroke-width: 5; }
+.bp-call.bp-building { color: color-mix(in srgb, var(--t) 60%, var(--o-blueprint-ground)); }
+.bp-call.bp-landed { color: var(--t); }
+.bp-call.bp-two-parts { color: var(--t); }
+.bp-call.bp-building .bp-shaft, .bp-call.bp-landed .bp-shaft, .bp-call.bp-two-parts .bp-shaft,
+.bp-call.bp-building .bp-head, .bp-call.bp-landed .bp-head, .bp-call.bp-two-parts .bp-head { stroke-width: 5; }
+.bp-call.bp-varies { color: var(--o-blueprint-ghost); }
+.bp-call.bp-varies .bp-shaft, .bp-call.bp-varies .bp-head { stroke-dasharray: 1 3; }
+.bp-call.bp-wont { color: var(--o-blueprint-red); background: repeating-linear-gradient(135deg, rgba(255, 90, 90, 0.3) 0 5px, rgba(255, 90, 90, 0.05) 5px 11px); }
+.bp-call.bp-wont .bp-shaft, .bp-call.bp-wont .bp-head { stroke-dasharray: 2 3; }
+.bp-call.bp-unchecked .bp-shaft, .bp-call.bp-unchecked .bp-head { stroke-dasharray: 5 3; }
+.bp-call-say { position: absolute; left: 50%; top: 0; transform: translateX(-50%); white-space: nowrap; font: 400 12px/14px var(--o-font-inter); }
+.bp-call-say .bp-tag { margin-left: 8px; font: italic 400 11px/14px var(--o-font-inter); color: var(--o-blueprint-today); }
+.bp-call-say .bp-wont-words { display: inline-flex; flex-direction: row; gap: 0 7px; margin-left: 8px; font: 400 11px/14px var(--o-font-inter); }
+.bp-call-tail { position: absolute; transform: translate(-50%, -50%); }
+.bp-call-tail .bp-tabs { position: static; }
+
+/* ---- a fault, step by step: a beat for each region in its lane, across its steps; the fault's own lane is white */
+.bp-beats { position: absolute; left: 0; top: 0; }
+.bp-beat-lane {
+  position: absolute; left: 12px; width: 126px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px;
+  border: 1px solid var(--o-blueprint-edge); border-radius: 5px; font: 500 12px/1.2 var(--o-font-inter); color: var(--o-ink-2);
+}
+.bp-beat-lane.bp-fault-lane { color: #fff; border-color: #fff; }
+.bp-beat.bp-fault-beat { color: #fff; border-color: #fff; }
+
+/* ---- a world: each region's outlines on the figure, an outline until a part makes it and then filled in its colour; its name
+   and its line beside it on a leader */
+.bp-world { position: absolute; left: 0; top: 0; }
+.bp-world-figure { position: absolute; left: 0; top: 0; overflow: visible; }
+.bp-world-hatch path { stroke: rgba(255, 90, 90, 0.5); stroke-width: 4; }
+.bp-world-shape { color: #756e61; }
+.bp-world-shape .bp-outline { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.bp-world-shape .bp-outline-thick { stroke-width: 3; }
+.bp-world-shape .bp-outline-wlead { stroke-width: 0.9; }
+.bp-world-shape.bp-goes .bp-outline { stroke-dasharray: 1 3; }
+.bp-world-shape.bp-goal { color: var(--o-blueprint-goal); }
+.bp-world-shape.bp-goal .bp-outline, .bp-world-shape.bp-to-come .bp-outline { stroke-dasharray: 6 4; }
+.bp-world-shape.bp-to-come { color: var(--t); }
+.bp-world-shape.bp-skeleton { color: var(--t); }
+.bp-world-shape.bp-skeleton .bp-outline { stroke-width: 2.5; }
+.bp-world-shape.bp-building { color: var(--t); }
+.bp-world-shape.bp-building .bp-outline { fill: color-mix(in srgb, var(--t) 26%, transparent); }
+.bp-world-shape.bp-landed { color: var(--t); }
+.bp-world-shape.bp-landed .bp-outline { fill: var(--t); }
+.bp-world-shape.bp-two-parts { color: var(--t); }
+.bp-world-shape.bp-two-parts .bp-outline { fill: var(--t); stroke: var(--t2); }
+.bp-world-shape.bp-varies { color: var(--o-blueprint-ghost); }
+.bp-world-shape.bp-varies .bp-outline { stroke-dasharray: 1 3; }
+.bp-world-shape.bp-wont { color: var(--o-blueprint-red); }
+.bp-world-shape.bp-wont .bp-outline { fill: url(#bp-world-hatch); }
+.bp-world-shape.bp-unchecked .bp-outline { stroke-dasharray: 3 3; }
+.bp-world-label { position: absolute; display: flex; flex-direction: column; align-items: flex-start; white-space: nowrap; }
+.bp-world-label .bp-tabs { position: static; margin-bottom: 3px; }
+.bp-world-name { font: 600 13px/16px var(--o-font-inter); color: var(--o-ink-1); }
+.bp-world-line { font: 400 12px/16px var(--o-font-inter); color: var(--o-ink-2); }
+.bp-world-label.bp-wont .bp-world-name { color: var(--o-blueprint-red); }
+.bp-world-label .bp-wont-words { font: 400 12px/15px var(--o-font-inter); }
+
+/* ---- a scenario to run: the zones it runs through behind, its nodes, and each path from its node with its barrier */
+.bp-scenario { position: absolute; inset: 0; }
+.bp-zone {
+  position: absolute; box-sizing: border-box; border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--o-blueprint-today) 60%, transparent);
+  background: color-mix(in srgb, var(--o-blueprint-today) 4%, transparent);
+}
+.bp-zone-name {
+  position: absolute; left: 12px; top: 8px; white-space: nowrap;
+  font: 700 10px/12px var(--o-font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--o-blueprint-today);
+}
+.bp-way { position: absolute; inset: 0; pointer-events: none; }
+.bp-way-line { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.bp-way-line path { fill: none; stroke: #e9dfc8; stroke-width: 2; stroke-dasharray: 2 5; stroke-linecap: round; }
+.bp-way-line circle { fill: #e9dfc8; }
+.bp-way-goes .bp-way-line path { stroke: var(--o-blueprint-today); stroke-dasharray: 1 4; }
+.bp-way-varies .bp-way-line path { stroke: var(--o-blueprint-ghost); stroke-dasharray: 1 3; }
+.bp-way-sealed .bp-way-line path { stroke: var(--o-blueprint-ghost); opacity: 0.45; }
+.bp-way-sealed .bp-way-line circle { fill: var(--o-blueprint-ghost); }
+.bp-way-unchecked .bp-way-line path { stroke: var(--o-blueprint-ghost); stroke-dasharray: 1 6; }
+.bp-way-unchecked .bp-way-line circle { fill: var(--o-blueprint-ghost); }
+.bp-barrier { position: absolute; box-sizing: border-box; width: 10px; height: 32px; border-radius: 2px; }
+.bp-barrier-chalk { border: 1.5px dashed var(--o-blueprint-goal); background: none; }
+.bp-barrier-plan {
+  border: 1.5px dashed var(--t);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--t) 45%, transparent) 0 2px, transparent 2px 6px);
+}
+.bp-barrier-sealed { border: 2px solid var(--t); background: color-mix(in srgb, var(--t) 45%, var(--o-blueprint-ground)); }
+.bp-barrier-sealed.bp-skeleton { background: none; }
+.bp-barrier-sealed.bp-two-parts { background: repeating-linear-gradient(135deg, var(--t) 0 3px, var(--t2) 3px 6px); }
+.bp-barrier-wont {
+  border: 1.5px solid var(--o-blueprint-red);
+  background: repeating-linear-gradient(135deg, rgba(255, 90, 90, 0.5) 0 3px, rgba(255, 90, 90, 0.06) 3px 6px);
+}
+.bp-barrier-wont.bp-unchecked { border-style: dashed; }
+.bp-node {
+  position: absolute; box-sizing: border-box; overflow: hidden; padding: 6px 10px; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--o-blueprint-today) 70%, transparent);
+  background: color-mix(in srgb, var(--o-blueprint-goal) 6%, var(--o-blueprint-ground));
+  font: 400 11px/14px var(--o-font-inter); color: var(--o-ink-2);
+}
+.bp-node-label { display: block; text-align: center; font: 600 12.5px/16px var(--o-font-inter); color: var(--o-ink-1); }
+.bp-node .bp-said { margin: 3px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; color: var(--o-ink-3); }
+.bp-node .bp-said .bp-tabs { position: static; display: inline-flex; }
+.bp-node .bp-said .bp-tag { position: static; }
+.bp-node .bp-said-plan { color: color-mix(in srgb, var(--t) 62%, #fff); }
+.bp-node .bp-said-sealed { color: var(--t); font-weight: 600; }
+.bp-node .bp-said-chalk { color: var(--o-blueprint-goal); }
+.bp-node .bp-said-unchecked, .bp-node .bp-said-varies { color: var(--o-blueprint-ghost); }
+.bp-node .bp-said-wont { color: #ffb0b0; }
+
+/* A number to measure: one axis from low to high with its ticks and unit. The start is the histogram over a stone line at the
+   base; the goal is a chalk dashed band at the low end, where less is better. Each part is a step in its colour over its number
+   and title, with a whisker for its spread. Within noise it is dashed grey; away from the band it is verdigris and hatched; a part
+   still to come is an outline in its colour reaching the band. */
+.bp-measure { overflow: visible; font: 400 11px/14px var(--o-font-inter); color: var(--o-ink-2); }
+.bp-measure-axis { fill: none; stroke: var(--o-blueprint-edge); stroke-width: 1; }
+.bp-measure-unit { fill: var(--o-blueprint-ghost); font: 500 11px/14px var(--o-font-mono); text-anchor: end; }
+.bp-measure-tick path { fill: none; stroke: color-mix(in srgb, var(--o-blueprint-ghost) 14%, transparent); }
+.bp-measure-tick text { fill: var(--o-blueprint-ghost); font: 400 10.5px/13px var(--o-font-mono); text-anchor: end; }
+.bp-measure-today .bp-measure-bin { fill: color-mix(in srgb, var(--o-blueprint-today) 45%, transparent); }
+.bp-measure-today .bp-measure-base { fill: none; stroke: var(--o-blueprint-today); stroke-width: 1.5; }
+.bp-measure-today text { fill: var(--o-blueprint-today); font: italic 400 12px/15px var(--o-font-inter); text-anchor: end; }
+.bp-measure-band rect {
+  fill: color-mix(in srgb, var(--o-blueprint-goal) 6%, transparent);
+  stroke: var(--o-blueprint-goal); stroke-width: 1.5; stroke-dasharray: 7 5;
+}
+.bp-measure-band text { fill: var(--o-blueprint-goal); font: 700 13px/16px var(--o-font-inter); }
+.bp-measure-now path { fill: none; stroke: var(--o-blueprint-goal); stroke-width: 1.5; }
+.bp-measure-now text { fill: var(--o-blueprint-goal); font: 700 13px/16px var(--o-font-inter); text-anchor: end; }
+.bp-measure-join { fill: none; stroke: color-mix(in srgb, var(--o-blueprint-ghost) 60%, transparent); stroke-dasharray: 2 3; }
+.bp-measure-bar { fill: color-mix(in srgb, var(--t) 26%, var(--o-blueprint-ground)); stroke: var(--t); stroke-width: 1.5; }
+.bp-measure-landed .bp-measure-bar { fill: var(--t); }
+.bp-measure-whisker { fill: none; stroke: var(--o-blueprint-goal); stroke-width: 1.5; }
+.bp-measure-value { fill: var(--o-blueprint-goal); font: 700 13px/16px var(--o-font-inter); text-anchor: middle; }
+.bp-measure-note { fill: var(--o-blueprint-ghost); font: italic 400 11px/14px var(--o-font-inter); text-anchor: middle; }
+.bp-measure-within-noise .bp-measure-bar { fill: none; stroke: var(--o-blueprint-ghost); stroke-dasharray: 3 3; }
+.bp-measure-within-noise .bp-measure-value { fill: var(--o-blueprint-ghost); font-weight: 500; font-style: italic; }
+.bp-measure-step-back .bp-measure-bar { fill: #58bfa4; stroke: #58bfa4; stroke-width: 2; }
+.bp-measure-step-back .bp-measure-value, .bp-measure-step-back .bp-measure-note { fill: #58bfa4; }
+.bp-measure-tarn { fill: url(#bp-measure-hatch); stroke: none; }
+.bp-measure-hatch rect { fill: var(--o-blueprint-dark); }
+.bp-measure-still-to-come .bp-measure-bar {
+  fill: color-mix(in srgb, var(--t) 14%, transparent); stroke: var(--t); stroke-width: 2; stroke-dasharray: 6 4;
+}
+.bp-measure-still-to-come .bp-measure-value { fill: color-mix(in srgb, var(--t) 62%, #fff); font-weight: 500; }
+.bp-measure-tab rect { fill: var(--t); }
+.bp-measure-tab text { fill: var(--o-blueprint-dark); font: 700 9.5px/12px var(--o-font-mono); text-anchor: middle; }
+.bp-measure-tab-plan rect { fill: var(--o-blueprint-ground); stroke: var(--t); stroke-width: 1.5; }
+.bp-measure-tab-plan text { fill: var(--t); }
+.bp-measure-title { fill: var(--o-ink-2); font: 500 11px/14px var(--o-font-inter); text-anchor: middle; }
+
+/* ---- a sheet whole, small and as a close-up: the stage the drawing and its pins share, the pins no region places under the
+   drawing, the close-up's rest faint around its changed regions */
+.sheet-stage { position: relative; }
+.pins-unplaced { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pins-unplaced .pin { position: static; translate: none; }
+.sheet-close-up { position: relative; }
+.sheet-close-up > div { position: absolute; left: 0; top: 0; }
+.bp-faint { opacity: 0.28; }
+
+/* ---- a design's sheets: a tab for each, the chosen one lit, and new on a sheet that gained a pin or a revision */
+.design-sheets { color: var(--o-ink-1); }
+.sheets-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sheets-tab {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 4px; cursor: pointer;
+  border: 1px solid var(--o-blueprint-edge); background: none; color: var(--o-ink-2); font: 500 12px/16px var(--o-font-inter);
+}
+.sheets-tab[aria-selected="true"] { color: var(--o-ink-1); border-color: var(--o-blueprint-pin); }
+.sheets-new {
+  font: 700 9.5px/12px var(--o-font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--o-blueprint-pin);
+}
+.sheets-toast { margin: 8px 0 0; font: 400 13px/18px var(--o-font-inter); color: var(--o-ink-2); }
+
+/* ---- a goal with nothing to show it is done (INTERACTIONS 14.6): a sheet with a dashed grey edge, its goal and question at the
+   left, and each offer at the right, each a press that the engine answers */
+.bp-blocked {
+  box-sizing: border-box; display: flex; align-items: center; gap: 34px; padding: 0 40px; overflow: hidden;
+  border: 1.5px dashed var(--o-blueprint-ghost); border-radius: 6px; color: var(--o-blueprint-goal);
+}
+.bp-blocked-words { flex: 1; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.bp-blocked-tag {
+  margin: 0; font: 700 11px/14px var(--o-font-mono); letter-spacing: 0.1em; color: var(--o-blueprint-ghost);
+}
+.bp-blocked-goal { margin: 0; font: 650 21px/27px var(--o-font-inter); color: var(--o-ink-1); }
+.bp-blocked-question { margin: 0; max-width: 420px; font: 400 14px/20px var(--o-font-inter); color: var(--o-ink-2); }
+.bp-blocked-refused { margin: 4px 0 0; font: 400 13px/18px var(--o-font-inter); color: var(--o-blueprint-red); }
+.bp-blocked-offers { flex: none; width: 350px; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bp-blocked-offers li { display: flex; flex-direction: column; gap: 2px; }
+.bp-blocked-offers button {
+  display: flex; align-items: center; padding: 10px 12px; border-radius: 8px; cursor: pointer; text-align: left;
+  border: 1px solid var(--o-blueprint-edge); background: none; color: var(--o-ink-1); font: 600 14px/19px var(--o-font-inter);
+}
+.bp-blocked-offers button:hover { border-color: var(--o-ink-1); }
+.bp-blocked-offers button:disabled { opacity: 0.45; cursor: default; }
+.bp-blocked-offers em { padding-left: 12px; font: 400 12px/16px var(--o-font-inter); font-style: normal; color: var(--o-ink-3); }
+.bp-blocked-words-only { font: 600 14px/19px var(--o-font-inter); color: var(--o-ink-1); }
+
+/* ---- work arriving (INTERACTIONS 14.10): a batch's region fills from the left in its part's colour, its edge white while it
+   fills; a landing's sheen crosses it. The arrival's progress is drawn in --arrive-at, and the sheet is drawn again as it goes. */
+.bp-region[data-arrive="filling"], .bp-line[data-arrive="filling"] {
+  background: linear-gradient(90deg, var(--arrive-part) var(--arrive-at), transparent var(--arrive-at));
+}
+.bp-region[data-arrive="filling"] { border-color: #fff; }
+.bp-line[data-arrive="filling"] { border-left-color: #fff; }
+.bp-region[data-arrive="sheen"], .bp-line[data-arrive="sheen"] {
+  background-image: linear-gradient(90deg, transparent calc(var(--arrive-at) - 14%), rgba(255, 255, 255, 0.55) var(--arrive-at), transparent calc(var(--arrive-at) + 14%));
+}
+
+/* ---- the blueprint language: each entry's name and text, with a swatch the region and pin code draws in a sheet's own looks; a
+   mark neither draws is a chip in the token inks */
+.blang { font: 400 12px/16px var(--o-font-inter); color: var(--o-ink-2); }
+.blang-section { margin-top: 14px; }
+.blang-heading { margin: 0 0 6px; font: 700 10.5px/14px var(--o-font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--o-ink-3); }
+.blang-entries { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 0; }
+.blang-entry { display: grid; grid-template-columns: 180px 1fr; gap: 8px; align-items: start; margin: 0; }
+.blang-term { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 12.5px/16px var(--o-font-inter); color: var(--o-ink-1); }
+.blang-text { margin: 0; font: 400 12px/16px var(--o-font-inter); color: var(--o-ink-2); }
+.blang-swatch { position: relative; flex: none; width: 44px; height: 24px; }
+.blang-swatch-pin { width: 34px; height: 34px; }
+.blang-swatch-tab .bp-tabs { position: static; }
+.blang-swatch .bp-title, .blang-swatch .bp-unplaced { display: none; }
+.blang-chip { display: block; width: 100%; height: 100%; box-sizing: border-box; }
+.blang-chip-arrow { height: 0; margin-top: 12px; border-top: 1.5px solid var(--o-blueprint-goal); }
+.blang-chip-here {
+  width: 0; height: 0; margin: 6px auto 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid #fff;
+}
+.blang-chip-bub {
+  border: 1px solid var(--o-blueprint-edge); border-radius: 8px; background: color-mix(in srgb, var(--o-blueprint-goal) 8%, var(--o-blueprint-ground));
+}
+.blang-chip-ldrawn { height: 6px; margin-top: 9px; border-top: 1px solid var(--o-blueprint-today); border-bottom: 1px solid var(--o-blueprint-today); }
+.blang-chip-group {
+  height: 16px; border-top: 3px double var(--o-blueprint-today); border-radius: 0 0 3px 3px;
+  background: color-mix(in srgb, var(--o-blueprint-goal) 8%, transparent);
+}
+.blang-example .sheet { margin-top: 8px; }
+/* ---- forming (INTERACTIONS 14.8): a pin's note under its pin, a revision drawn again from the left behind a bright rule, and the
+   REVISED line once it has arrived. The wipe's progress is drawn in --wipe-at, the part of the sheet the new revision covers. */
+.sheet-body { position: relative; }
+.sheet-wipe {
+  position: absolute; left: 0; top: 0; width: 100%; z-index: 1; pointer-events: none;
+  clip-path: inset(0 calc(100% - var(--wipe-at)) 0 0);
+}
+.sheet-wipe-rule {
+  position: absolute; top: 0; bottom: 0; left: var(--wipe-at); z-index: 2; width: 2px; pointer-events: none;
+  background: #fff; box-shadow: 0 0 12px 3px rgba(255, 255, 255, 0.7);
+}
+.pin-note-at { margin-top: 8px; }
+.pin-note {
+  display: flex; flex-direction: column; gap: 7px; width: 344px; max-width: 100%; padding: 10px; border-radius: 8px;
+  background: linear-gradient(180deg, #212436 0%, #171a28 100%); border: 1px solid var(--o-blueprint-pin);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.7);
+}
+.pin-note-label { margin: 0; font: 400 13px/18px var(--o-font-inter); color: var(--o-ink-1); }
+.pin-note-label b { color: var(--o-blueprint-pin); font: 600 11px/14px var(--o-font-mono); letter-spacing: 0.08em; }
+.pin-note textarea {
+  resize: none; height: 52px; padding: 7px 9px; font: 400 14px/19px var(--o-font-inter); color: var(--o-ink-1);
+  background: var(--o-blueprint-dark); border: 1px solid var(--o-blueprint-edge); border-radius: 4px;
+}
+.pin-note-failed { margin: 0; font: 400 12px/16px var(--o-font-inter); color: var(--o-blueprint-red); }
+.pin-note-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.pin-note-send.dim { opacity: 0.4; }
+.sheet-arrived-count { color: var(--o-ink-1); }

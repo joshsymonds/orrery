@@ -1,6 +1,7 @@
 package interpret
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -94,18 +95,20 @@ func closureStart(
 		ReturnCheck: closureCheck,
 		DoneValue:   "done",
 		Epic:        epic.ID,
+		Role:        "closure-verifier",
 		Purpose:     fmt.Sprintf("Check finding %s is closed.", finding.ID),
 	}
 }
 
 // closurePrompt renders the prompt of the closure verifier for finding of epic: the role, the range the change spans
-// from frozen to revision, the owner decisions of epic, the finding with its claim, citation, location, evidence,
-// verify-by step and the confirmation that stood at the freeze, each earlier round whose closure left the finding
-// undetermined (closureUndeterminedLines), and, for a cost ruling, the durations at revision (closureDurationLines).
+// from frozen to revision, the decisions of epic as planner.DecisionsSummary gives them with no turn's, the finding
+// with its claim, citation, location, evidence, verify-by step and the confirmation that stood at the freeze, each
+// earlier round whose closure left the finding undetermined (closureUndeterminedLines), and, for a cost ruling, the
+// durations at revision (closureDurationLines).
 func closurePrompt(
 	epic store.EpicRow, frozen, revision string, finding store.LedgerFinding, slowdowns []runcost.Slowdown,
 ) string {
-	decisions := planner.DecisionLines(epic, 0)
+	decisions := planner.DecisionsSummary(epic, 0, "")
 	if len(decisions) == 0 {
 		decisions = []string{"- none"}
 	}
@@ -183,7 +186,7 @@ func costDurationLine(slowdown runcost.Slowdown) string {
 // closureCheck is the return check of a closure verifier step. It refuses a return that does not hold exactly one result,
 // because the step rules on one finding and a return with any other count does not say which result rules on it. A
 // value that does not parse is refused with its parse error.
-func closureCheck(value json.RawMessage) []string {
+func closureCheck(_ context.Context, value json.RawMessage) []string {
 	var ret struct {
 		Results []json.RawMessage `json:"results"`
 	}

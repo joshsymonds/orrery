@@ -156,9 +156,14 @@ func TestEpicGetReturnsCompletedTurnPausedAndParkedEpic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimTurn of second turn: %v", err)
 	}
-	free := store.TurnFree{Reason: "rate limited", Pause: true, Park: "needs a human"}
+	free := store.TurnFree{Reason: "rate limited", Pause: true}
 	if err = st.FreeTurn(ctx, epicServiceID, second.Seq, free, time.Unix(turnFreed, 0)); err != nil {
 		t.Fatalf("FreeTurn: %v", err)
+	}
+	if err = st.ParkEpic(
+		ctx, epicServiceID, store.ParkClassHandedOver, "needs a human", time.Unix(turnFreed, 0),
+	); err != nil {
+		t.Fatalf("ParkEpic: %v", err)
 	}
 
 	got := getEpicOK(t, client)

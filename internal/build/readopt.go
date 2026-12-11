@@ -28,11 +28,11 @@ func ReadoptCheck(
 		NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	},
 	hosts hostexec.Hosts,
-) func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
+) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 	if hosts == nil {
 		hosts = hostexec.LocalHosts()
 	}
-	return func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
+	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		switch row.Schema {
 		case VerifierSchema:
 			return VerifierCheck, nil
@@ -53,7 +53,7 @@ func readoptOrchestratorCheck(
 	},
 	hosts hostexec.Hosts,
 	row store.StepRow,
-) (func(json.RawMessage) []string, error) {
+) (func(context.Context, json.RawMessage) []string, error) {
 	epic, err := epics.Epic(ctx, row.Epic)
 	if err != nil {
 		return nil, fmt.Errorf("read epic %s: %w", row.Epic, err)

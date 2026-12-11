@@ -210,6 +210,28 @@ public interface EpicsGetResponseOrBuilder extends
 
   /**
    * <pre>
+   * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+   * parked.
+   * </pre>
+   *
+   * <code>string park_class = 25 [json_name = "parkClass"];</code>
+   * @return The parkClass.
+   */
+  java.lang.String getParkClass();
+  /**
+   * <pre>
+   * The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+   * parked.
+   * </pre>
+   *
+   * <code>string park_class = 25 [json_name = "parkClass"];</code>
+   * @return The bytes for parkClass.
+   */
+  com.google.protobuf.ByteString
+      getParkClassBytes();
+
+  /**
+   * <pre>
    * The epic's summary paragraph, written once from its contract; empty until it is written.
    * </pre>
    *

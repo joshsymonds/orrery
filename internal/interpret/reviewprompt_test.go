@@ -89,10 +89,10 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 			if got.ReturnCheck == nil {
 				t.Fatal("ReturnCheck is nil, want the one-result check")
 			}
-			if lines := got.ReturnCheck(json.RawMessage(rpOneResult)); lines != nil {
+			if lines := got.ReturnCheck(t.Context(), json.RawMessage(rpOneResult)); lines != nil {
 				t.Errorf("ReturnCheck(one result) = %q, want nil", lines)
 			}
-			if lines := got.ReturnCheck(json.RawMessage(rpTwoResults)); len(lines) != 1 {
+			if lines := got.ReturnCheck(t.Context(), json.RawMessage(rpTwoResults)); len(lines) != 1 {
 				t.Errorf("ReturnCheck(two results) = %q, want one line refusing the count", lines)
 			}
 			if got.Prompt != want.Prompt {
@@ -148,10 +148,10 @@ func TestClosureStartSetsAReadOnlyStepAtTheCorrectedRevision(t *testing.T) {
 	if got.ReturnCheck == nil {
 		t.Fatal("ReturnCheck is nil, want the one-result check")
 	}
-	if lines := got.ReturnCheck(json.RawMessage(rpOneResult)); lines != nil {
+	if lines := got.ReturnCheck(t.Context(), json.RawMessage(rpOneResult)); lines != nil {
 		t.Errorf("ReturnCheck(one result) = %q, want nil", lines)
 	}
-	if lines := got.ReturnCheck(json.RawMessage(rpTwoResults)); len(lines) != 1 {
+	if lines := got.ReturnCheck(t.Context(), json.RawMessage(rpTwoResults)); len(lines) != 1 {
 		t.Errorf("ReturnCheck(two results) = %q, want one line refusing the count", lines)
 	}
 }
@@ -270,8 +270,8 @@ func TestClosureRoleNamesEveryResultTheClosureSchemaAccepts(t *testing.T) {
 
 func TestClosureCheckAcceptsExactlyOneResult(t *testing.T) {
 	t.Parallel()
-	if got := closureCheck(json.RawMessage(rpOneResult)); got != nil {
-		t.Fatalf("closureCheck(one result) = %q, want nil", got)
+	if got := closureCheck(t.Context(), json.RawMessage(rpOneResult)); got != nil {
+		t.Fatalf("closureCheck(t.Context(), one result) = %q, want nil", got)
 	}
 }
 
@@ -289,7 +289,7 @@ func TestClosureCheckRefusesAnyCountOtherThanOne(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := closureCheck(json.RawMessage(tt.value))
+			got := closureCheck(t.Context(), json.RawMessage(tt.value))
 			if len(got) != 1 || got[0] != tt.want {
 				t.Fatalf("closureCheck = %q, want [%q]", got, tt.want)
 			}
@@ -299,9 +299,9 @@ func TestClosureCheckRefusesAnyCountOtherThanOne(t *testing.T) {
 
 func TestClosureCheckNamesAValueThatDoesNotParse(t *testing.T) {
 	t.Parallel()
-	got := closureCheck(json.RawMessage(`{"status":"done","results":[`))
+	got := closureCheck(t.Context(), json.RawMessage(`{"status":"done","results":[`))
 	if len(got) != 1 || !strings.Contains(got[0], "unexpected end of JSON input") {
-		t.Fatalf("closureCheck(unparsable) = %q, want one line naming the parse error", got)
+		t.Fatalf("closureCheck(t.Context(), unparsable) = %q, want one line naming the parse error", got)
 	}
 }
 
@@ -317,7 +317,8 @@ func TestVerifierPromptsTightened(t *testing.T) {
 			{ID: "D1", Seq: 1, Question: 1, Text: "the flag stays"},
 			{ID: "D2", Seq: 2, Text: "one release"},
 		}
-		block := "Owner decisions:\n" + strings.Join(planner.DecisionLines(epic, 0), "\n") + "\nFinding correctness-2: "
+		block := "Owner decisions:\n" + strings.Join(planner.DecisionsSummary(epic, 0, ""), "\n") +
+			"\nFinding correctness-2: "
 		got := closureStart(epic, "frozen111", "rev222", rpFinding(), "step-9", "verifier").Prompt
 		if !strings.Contains(got, block) {
 			t.Fatalf("closure prompt lacks the owner decisions\n got:\n%s\nwant block:\n%s", got, block)

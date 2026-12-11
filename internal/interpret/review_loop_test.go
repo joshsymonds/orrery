@@ -60,7 +60,6 @@ const (
 // plan's ledger trigger. A ledger names the findings still open in its round, and the cases that confirm one share it.
 const (
 	reviewLoopCreatedCause  = "epic created"
-	reviewLoopEmptyCause    = "ledger round 1: no confirmed findings; nothing to correct"
 	reviewLoopFindingLine   = "security-1 (security): claim: the claim; citation: a.go:1; location: a.go; evidence: the evidence; reason: a reason"
 	reviewLoopRoundOneCause = "ledger round 1: open findings to correct\n" + reviewLoopFindingLine
 	reviewLoopRoundTwoCause = "ledger round 2: open findings to correct\n" + reviewLoopFindingLine
@@ -485,10 +484,10 @@ func reviewLoopWantStarts(t *testing.T, got reviewLoopOutcome, want []string) {
 	}
 }
 
-// TestReviewLoopAllHoldsEndsCleanAfterOneRound: when both reviewers hold, the review ends with no finding and the first
-// round's fix plan is woken with the empty-ledger trigger. Its turn completes with no task, so the fix plan ends built, the
-// closure passes with nothing open, and the epic ends clean after one round at its stored base.
-func TestReviewLoopAllHoldsEndsCleanAfterOneRound(t *testing.T) {
+// TestReviewLoopAllHoldsEndsCleanWithoutARound: when both reviewers hold, the review ends with no finding and no gap, so
+// the correction loop has nothing to correct: no round runs, no fix plan is woken, and the epic ends clean at its
+// stored base.
+func TestReviewLoopAllHoldsEndsCleanWithoutARound(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopHoldsScript())
 
@@ -502,9 +501,8 @@ func TestReviewLoopAllHoldsEndsCleanAfterOneRound(t *testing.T) {
 	if len(got.review.Ledger) != 0 {
 		t.Errorf("ledger = %+v, want none", got.review.Ledger)
 	}
-	wantRounds := []store.ReviewRound{{Round: 1, Revision: runBase, Outcome: "passed"}}
-	if !reflect.DeepEqual(got.review.Rounds, wantRounds) {
-		t.Errorf("rounds = %+v, want %+v", got.review.Rounds, wantRounds)
+	if len(got.review.Rounds) != 0 {
+		t.Errorf("rounds = %+v, want none: a clean review leaves no round to correct", got.review.Rounds)
 	}
 	if got.review.Clean != runBase {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
@@ -515,7 +513,6 @@ func TestReviewLoopAllHoldsEndsCleanAfterOneRound(t *testing.T) {
 		got,
 		[]string{
 			reviewLoopCreatedCause,
-			reviewLoopEmptyCause,
 			reviewLoopCleanStallCause,
 			reviewLoopCleanStallWakeCause,
 		},
@@ -726,7 +723,6 @@ func TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean(t *testing.T) {
 		got,
 		[]string{
 			reviewLoopCreatedCause,
-			reviewLoopEmptyCause,
 			reviewLoopCleanStallCause,
 			reviewLoopCleanStallWakeCause,
 		},

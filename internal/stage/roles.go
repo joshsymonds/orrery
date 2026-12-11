@@ -51,26 +51,36 @@ func roleAgent(getenv func(string) string, role string) (string, error) {
 
 // ScoutStart returns the start of a scout step that answers question about repository at revision. The step is
 // read-only and not scratch, with the scout schema and the done value "done". Its prompt is the scout contract, then
-// the question. It runs under the agent the role file names for scout.
-func ScoutStart(getenv func(string) string, repository, revision, question string) (enginehost.StepStart, error) {
+// checkout, the text that says which commit the scout reads, under a Checkout heading, then the question under a
+// Question heading (scoutPrompt). It runs under the agent the role file names for scout, and its role is scout.
+func ScoutStart(
+	getenv func(string) string, repository, revision, checkout, question string,
+) (enginehost.StepStart, error) {
 	agent, err := roleAgent(getenv, scoutRole)
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
 	return enginehost.StepStart{
 		Agent:     agent,
-		Prompt:    scoutContract + question,
+		Prompt:    scoutPrompt(checkout, question),
 		Schema:    scoutSchema,
 		Workspace: repository,
 		Revision:  revision,
 		ReadOnly:  true,
 		DoneValue: "done",
+		Role:      "scout",
 	}, nil
+}
+
+// scoutPrompt returns a scout's prompt: the scout contract, then checkout under a Checkout heading and question under a
+// Question heading.
+func scoutPrompt(checkout, question string) string {
+	return scoutContract + "\n## Checkout\n\n" + checkout + "\n\n## Question\n\n" + question
 }
 
 // SteelmanStart returns the start of a steelman step that tests the draft contract in prompt against repository. The
 // step is read-only, with the steelman schema and the done value "done". Its prompt is the steelman contract, then
-// prompt. It runs under the agent the role file names for steelman.
+// prompt. It runs under the agent the role file names for steelman, and its role is steelman.
 func SteelmanStart(getenv func(string) string, repository, prompt string) (enginehost.StepStart, error) {
 	agent, err := roleAgent(getenv, steelmanRole)
 	if err != nil {
@@ -83,6 +93,7 @@ func SteelmanStart(getenv func(string) string, repository, prompt string) (engin
 		Workspace: repository,
 		ReadOnly:  true,
 		DoneValue: "done",
+		Role:      "steelman",
 	}, nil
 }
 

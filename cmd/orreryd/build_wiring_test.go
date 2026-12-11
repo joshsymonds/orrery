@@ -192,7 +192,6 @@ func TestReadoptCheckComposesPlannerThenBuild(t *testing.T) {
 	}
 	check := readoptCheck(
 		st, planner.NewResolver(nil, t.TempDir(), hostexec.LocalHosts()), hostexec.LocalHosts(),
-		func(string) string { return "" },
 	)
 	rows := []struct {
 		name string

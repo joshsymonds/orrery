@@ -4,6 +4,8 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
 import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +14,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,17 +55,32 @@ sealed interface ListChange {
  *
  * Inbox.Take resumes from the cursor [identity] keeps; Events.Watch resumes from the newest seq handed over by
  * [sessionsListed] or delivered. Each stream is opened again from its cursor when it ends. Take is also opened again,
- * with Events.Watch, when it has gone 15 seconds with no item, a keepalive included.
+ * with Events.Watch, when it has gone 15 seconds with no item, a keepalive included. Before each Take is opened, the open
+ * alerts are read into [book]. Each alert Take gives is recorded in [book] and acked delivered; its notification is posted
+ * by its push, not by the streams, and [shade] cancels it when the alert is seen or cleared.
  */
-class LiveStreams(private val client: OrreryClient, private val identity: DeviceIdentity) {
+class LiveStreams(
+    private val client: OrreryClient,
+    private val identity: DeviceIdentity,
+    val book: AlertBook,
+    private val shade: AlertShade,
+) {
+    companion object {
+        /** The [LiveStreams.run] calls in this process that have not returned, each as a job of its own. */
+        private val runs: MutableSet<Job> = Collections.newSetFromMap(ConcurrentHashMap())
+
+        /**
+         * Whether the app is started: a [LiveStreams.run] is running in this process, so a push posted now is seen. A run
+         * counts from its start until its finally returns it, and stops counting as soon as its coroutine is cancelled, so a
+         * cancelled run never keeps the app started.
+         */
+        val started: Boolean get() = runs.any { it.isActive }
+    }
+
     private val listSignals = Channel<ListChange>(Channel.UNLIMITED)
-    private val alertSignals = Channel<InboxAlert>(Channel.UNLIMITED)
 
     /** Each change the sessions list has to show, in order: a refresh, or an event that changes its rows. */
     val listChanges: Flow<ListChange> = listSignals.receiveAsFlow()
-
-    /** Each alert the inbox takes, in sequence order. */
-    val alerts: Flow<InboxAlert> = alertSignals.receiveAsFlow()
 
     /** The seq Events.Watch resumes after, or null before a Sessions.List read or an event has given one. */
     private val watchSeq = MutableStateFlow<Long?>(null)
@@ -87,17 +105,34 @@ class LiveStreams(private val client: OrreryClient, private val identity: Device
         ackWake.trySend(Unit)
     }
 
+    /** Marks the alerts [ids] seen: each is acked seen and its notification cancelled, and the acks go in the next Ack. */
+    fun alertSeen(ids: List<String>) {
+        for (id in ids) {
+            book.ack(id, AlertAckState.SEEN)
+            shade.cancel(id)
+        }
+        ackWake.trySend(Unit)
+    }
+
     /**
      * Runs the streams until the coroutine running them is cancelled. Every stream is closed, and the phone's last
-     * foreground report is sent, before this returns.
+     * foreground report is sent, before this returns. While it runs, [started] is true.
      */
     suspend fun run() {
-        coroutineScope {
-            listSignals.trySend(ListChange.Refresh)
-            launch { reportForeground() }
-            launch { takeLoop() }
-            launch { watchLoop() }
-            launch { ackLoop() }
+        // A job of its own under the caller's, so cancelling the caller cancels it at once, before the finally runs.
+        val running = Job(currentCoroutineContext()[Job])
+        runs.add(running)
+        try {
+            coroutineScope {
+                listSignals.trySend(ListChange.Refresh)
+                launch { reportForeground() }
+                launch { takeLoop() }
+                launch { watchLoop() }
+                launch { ackLoop() }
+            }
+        } finally {
+            runs.remove(running)
+            running.complete()
         }
     }
 
@@ -128,17 +163,31 @@ class LiveStreams(private val client: OrreryClient, private val identity: Device
         }
     }
 
-    /** Opens Inbox.Take from the cursor each time it has ended, and at once when it has been silent for 15 seconds. */
+    /**
+     * Opens Inbox.Take from the cursor each time it has ended, and at once when it has been silent for 15 seconds. The open
+     * alerts are read before each open.
+     */
     private suspend fun takeLoop() {
         var reopened = false
         while (true) {
             if (reopened) listSignals.trySend(ListChange.Refresh)
             reopened = true
+            listAlerts()
             when (openTake()) {
                 TakeEnd.ENDED -> delay(REOPEN_DELAY_MILLIS)
                 TakeEnd.SILENT -> watchRestart.trySend(Unit)
             }
         }
+    }
+
+    /** Reads the open alerts into the book, as Inbox.List answers them. A read that fails leaves the book as it is. */
+    private suspend fun listAlerts() {
+        val alerts = try {
+            withContext(Dispatchers.IO) { client.listInbox() }
+        } catch (e: IOException) {
+            return
+        }
+        book.listed(alerts)
     }
 
     /** Opens Inbox.Take from the cursor, and handles its items until it ends or goes silent. */
@@ -164,16 +213,29 @@ class LiveStreams(private val client: OrreryClient, private val identity: Device
     private fun handleTake(item: InboxItem) {
         when (val entry = item.entry) {
             is InboxEntry.Alert -> {
-                alertSignals.trySend(entry.alert)
+                takeAlert(entry.alert, item.seq)
                 taken(item.seq)
             }
-            is InboxEntry.Cleared -> taken(item.seq)
+            is InboxEntry.Cleared -> {
+                book.cleared(entry.id, entry.seen)
+                shade.cancel(entry.id)
+                taken(item.seq)
+            }
             is InboxEntry.Receipt -> {
                 client.receipts.receivedFromTake(entry.receipt, takeOpen = true)
                 taken(item.seq)
             }
             InboxEntry.Keepalive -> Unit
         }
+    }
+
+    /**
+     * Records [alert], taken at [seq], and queues its delivered ack. It posts nothing: the alert's push posts its
+     * notification, and acks it seen when that posts while the app is started.
+     */
+    private fun takeAlert(alert: InboxAlert, seq: Long) {
+        book.taken(alert, seq)
+        book.ack(alert.id, AlertAckState.DELIVERED)
     }
 
     private fun taken(seq: Long) {
@@ -233,31 +295,38 @@ class LiveStreams(private val client: OrreryClient, private val identity: Device
 
     /**
      * Sends one Ack for each batch: the newest seq taken and the newest place per conversation handed over since the
-     * last Ack. The batch waits [ACK_BATCH_MILLIS] after the first thing in it, so items taken together share one Ack.
+     * last Ack, with the alert acks the book holds. The batch waits [ACK_BATCH_MILLIS] after the first thing in it, so
+     * items taken together share one Ack. An alert ack leaves the book when an Ack carrying it succeeds, and stays when
+     * it fails, so the next Ack carries it. An Ack with no batch sends through 0, which asks for no item.
      */
     private suspend fun ackLoop() {
         while (true) {
             ackWake.receive()
             delay(ACK_BATCH_MILLIS)
-            val batch = acks.takeBatch() ?: continue
-            identity.takeCursor = batch.through
-            if (!sendAck(batch)) {
+            val batch = acks.takeBatch()
+            val alerts = book.pendingAcks()
+            if (batch == null && alerts.isEmpty()) continue
+            if (batch != null) identity.takeCursor = batch.through
+            if (sendAck(batch?.through ?: 0L, batch?.places.orEmpty(), alerts)) {
+                book.acksSent(alerts)
+            } else {
                 // The batch goes again after a pause, with whatever is handed meanwhile.
-                acks.restore(batch)
+                batch?.let { acks.restore(it) }
                 delay(REOPEN_DELAY_MILLIS)
                 ackWake.trySend(Unit)
             }
         }
     }
 
-    private suspend fun sendAck(batch: AckBatch): Boolean = withContext(Dispatchers.IO) {
-        try {
-            client.ackInbox(batch.through, batch.places)
-            true
-        } catch (e: IOException) {
-            false
+    private suspend fun sendAck(through: Long, places: List<ConversationAck>, alerts: List<AlertAck>): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                client.ackInbox(through, places, alerts)
+                true
+            } catch (e: IOException) {
+                false
+            }
         }
-    }
 
     private enum class TakeEnd { ENDED, SILENT }
 

@@ -116,7 +116,7 @@ func upkeepDeliver(t *testing.T, f *stepLoopFixture, value json.RawMessage) stor
 // upkeepItems returns the items of the ledger of upkeepRepo, failing the test unless there are want of them.
 func upkeepItems(t *testing.T, s *store.Store, want int) []store.FailureItem {
 	t.Helper()
-	items, err := s.FailureItems(t.Context(), upkeepRepo)
+	items, err := s.FailureItems(t.Context(), store.FailureFilter{Repository: upkeepRepo})
 	if err != nil {
 		t.Fatalf("FailureItems: %v", err)
 	}
@@ -130,7 +130,7 @@ func upkeepItems(t *testing.T, s *store.Store, want int) []store.FailureItem {
 // repository lists the items of every repository.
 func upkeepItemsOf(t *testing.T, s *store.Store, repository string, want int) []store.FailureItem {
 	t.Helper()
-	items, err := s.FailureItems(t.Context(), repository)
+	items, err := s.FailureItems(t.Context(), store.FailureFilter{Repository: repository})
 	if err != nil {
 		t.Fatalf("FailureItems(%q): %v", repository, err)
 	}

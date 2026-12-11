@@ -78,6 +78,9 @@ func restartClassOf(work *fleetv1.Work) restartClass {
 		// which the holder applies once. A cursor only acks the holder. None of them changes the host by being carried out
 		// again.
 		return restartRerun
+	case *fleetv1.Work_AgentFolder:
+		// An agent folder is only read, so carrying it out again changes nothing on the host.
+		return restartRerun
 	default:
 		return restartRerun
 	}
@@ -379,8 +382,9 @@ func resendRecord(ctx context.Context, cfg Config, runs *hostRuns, id string) er
 
 // sendRecorded sends result, which the done file of the Work id holds, through Report. Once Report returns without
 // error, the controller has stored result: the follow of a write Work is told the write is settled, and the Work's
-// started and done files are removed. Every path that settles a write comes through here, so runs has the write's
-// follow mark raised before its holder forgets the write (see settleRecordedWrite).
+// started and done files are removed, and then cfg.RecordsRemoved, when it is set, is called with id. Every path that
+// settles a write comes through here, so runs has the write's follow mark raised before its holder forgets the write
+// (see settleRecordedWrite).
 func sendRecorded(ctx context.Context, cfg Config, runs *hostRuns, id string, result *fleetv1.Result) error {
 	if err := sendResult(ctx, cfg, result); err != nil {
 		return err
@@ -388,7 +392,13 @@ func sendRecorded(ctx context.Context, cfg Config, runs *hostRuns, id string, re
 	if err := settleRecordedWrite(cfg, runs, id); err != nil {
 		return err
 	}
-	return removeRecords(cfg.StateDir, id)
+	if err := removeRecords(cfg.StateDir, id); err != nil {
+		return err
+	}
+	if cfg.RecordsRemoved != nil {
+		cfg.RecordsRemoved(id)
+	}
+	return nil
 }
 
 // settleRecordedWrite tells the follow of the write that the started file of the Work id holds that the write's Result

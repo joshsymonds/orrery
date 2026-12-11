@@ -80,7 +80,8 @@ const (
 // Block is one finished content block. Role is the side that wrote it, "assistant" or "user". A tool
 // call carries its ToolUseID, Name and Input; a tool result carries its ToolUseID, Content and IsError,
 // and the lines it added and removed when it is the only result of a successful file edit. A thinking
-// block carries its text and never its signature.
+// block carries its text and never its signature. APIError is the API error the block's message carries, such as
+// "invalid_request" on a refused prompt, and is empty when the message carries none.
 type Block struct {
 	Kind            BlockKind
 	Role            string
@@ -94,6 +95,7 @@ type Block struct {
 	IsError         bool
 	Added           int64
 	Removed         int64
+	APIError        string
 }
 
 func (Block) isEvent() {}
@@ -251,10 +253,13 @@ func (Lifecycle) isEvent() {}
 // TurnEnded reports that a turn finished: its result subtype, whether it failed, the terminal reason
 // claude gave, the result text of a successful turn, the structured return of a successful turn (nil
 // when the turn gave none), the kind of origin that ended it and the uuids of the user messages the
-// turn answered, in the order the result line lists them (nil when it lists none). Unanswered is how
-// many prompts the session had sent, or owed, that no turn had answered once this turn's answers were
-// counted, as the session's reader counted them when it read the turn's end; claude runs those prompts
-// as the turns that follow. It is 0 for a replayed turn end, which answers nothing the session sent.
+// turn answered, in the order the result line lists them (nil when it lists none). Error is the error
+// text of a turn that ended in error: the result text of a successful turn that is_error, or the errors
+// the result lists joined with "; " for an error result, and empty for a turn that did not end in error.
+// Unanswered is how many prompts the session had sent, or owed, that no turn had answered once this turn's
+// answers were counted, as the session's reader counted them when it read the turn's end; claude runs
+// those prompts as the turns that follow. It is 0 for a replayed turn end, which answers nothing the
+// session sent.
 type TurnEnded struct {
 	Subtype          string
 	IsError          bool
@@ -263,6 +268,7 @@ type TurnEnded struct {
 	StructuredOutput json.RawMessage
 	Origin           string
 	Answered         []string
+	Error            string
 	Unanswered       int
 }
 

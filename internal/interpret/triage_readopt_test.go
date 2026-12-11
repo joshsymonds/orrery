@@ -21,7 +21,7 @@ func TestTriageReadoptedStepKeepsItsReturnCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step %s: %v", start.ID, err)
 	}
-	readopt := ReadoptCheck(w.s, hostexec.LocalHosts(), w.runner.getenv)
+	readopt := ReadoptCheck(w.s, hostexec.LocalHosts())
 	check, err := readopt(t.Context(), row)
 	if err != nil || check == nil {
 		t.Fatalf("ReadoptCheck of the triage row = %v, %v; want the triage's return check", check != nil, err)
@@ -36,7 +36,7 @@ func TestTriageReadoptedStepKeepsItsReturnCheck(t *testing.T) {
 		{"a paraphrase", triageReturn(t, kinds.TriageEnvironment, "the load was high", ""), 1},
 		{"an unknown verdict", json.RawMessage(`{"verdict":"maybe"}`), 1},
 	} {
-		got, want := check(tc.ret), start.ReturnCheck(tc.ret)
+		got, want := check(t.Context(), tc.ret), start.ReturnCheck(t.Context(), tc.ret)
 		if !slices.Equal(got, want) || len(got) != tc.failures {
 			t.Errorf("re-adopted check of %s = %q, want %d failures as the start's check gives: %q", tc.name, got,
 				tc.failures, want)
@@ -65,16 +65,16 @@ func TestTriageReadoptedRoundStepKeepsItsReturnCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step %s: %v", start.ID, err)
 	}
-	check, err := ReadoptCheck(w.s, hostexec.LocalHosts(), w.runner.getenv)(t.Context(), row)
+	check, err := ReadoptCheck(w.s, hostexec.LocalHosts())(t.Context(), row)
 	if err != nil || check == nil {
 		t.Fatalf("ReadoptCheck of the round's triage row = %v, %v; want the triage's return check", check != nil, err)
 	}
 	cited := triageReturn(t, kinds.TriageChange, "", "lint: unused import")
 	invented := triageReturn(t, kinds.TriageChange, "", "lint: unused variable")
-	if got := check(cited); len(got) != 0 {
+	if got := check(t.Context(), cited); len(got) != 0 {
 		t.Errorf("re-adopted check of the gate's line = %q, want it to pass", got)
 	}
-	if got := check(invented); len(got) != 1 {
+	if got := check(t.Context(), invented); len(got) != 1 {
 		t.Errorf("re-adopted check of a line the gate did not print = %q, want one failure", got)
 	}
 }

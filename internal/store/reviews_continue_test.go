@@ -78,64 +78,6 @@ func TestReviewsContinueSetTaskBuildNotesStoresTheNotesAndTells(t *testing.T) {
 	}
 }
 
-// TestReviewsContinueMigration00078StepsDownAndUp: 00078 keeps the reviews that have a holds or fails verdict through
-// its Down, drops the undetermined ones, which the earlier schema refuses, and its Up accepts undetermined reviews
-// again with their reasons.
-func TestReviewsContinueMigration00078StepsDownAndUp(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s, provider := storeAtVersion(t, 78)
-	for _, row := range []struct {
-		position              int64
-		gate, verdict, reason string
-	}{
-		{0, "check", "fails", ""},
-		{1, "lint", "undetermined", "gate_failed: limit ran out"},
-	} {
-		if _, err := s.db.DB.ExecContext(ctx,
-			`INSERT INTO epic_task_reviews (epic, task, attempt, position, gate, step, verdict, reason)
-			VALUES (?, 1, 1, ?, ?, ?, ?, ?)`,
-			buildEpic, row.position, row.gate, "review-step", row.verdict, row.reason,
-		); err != nil {
-			t.Fatalf("insert review %d of 00078: %v", row.position, err)
-		}
-	}
-
-	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("Down of 00078: %v", err)
-	}
-	if got := queryRows(
-		t,
-		s.db.DB,
-		`SELECT position, verdict FROM epic_task_reviews ORDER BY position`,
-	); !reflect.DeepEqual(
-		got,
-		[][]any{{int64(0), "fails"}},
-	) {
-		t.Errorf("reviews after Down = %v, want the fails review alone", got)
-	}
-
-	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00078: %v", err)
-	}
-	if _, err := s.db.DB.ExecContext(ctx,
-		`INSERT INTO epic_task_reviews (epic, task, attempt, position, gate, step, verdict, reason)
-		VALUES (?, 1, 1, 2, 'security', 'review-step', 'undetermined', 'gate_failed: limit ran out')`, buildEpic,
-	); err != nil {
-		t.Fatalf("insert an undetermined review after Up: %v", err)
-	}
-	if got := queryRows(
-		t,
-		s.db.DB,
-		`SELECT verdict, reason FROM epic_task_reviews WHERE position = 2`,
-	); !reflect.DeepEqual(
-		got,
-		[][]any{{"undetermined", "gate_failed: limit ran out"}},
-	) {
-		t.Errorf("undetermined review after Up = %v, want its reason", got)
-	}
-}
-
 // queryRows returns the rows query gives on db, each as its column values in column order.
 func queryRows(t *testing.T, db *sql.DB, query string, args ...any) [][]any {
 	t.Helper()

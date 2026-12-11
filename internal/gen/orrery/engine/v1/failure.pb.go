@@ -452,7 +452,12 @@ func (x *FailureItem) GetMaker() *FailureMaker {
 type ListFailuresRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The repository whose items are listed; empty lists the items of every repository.
-	Repository    string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	Repository string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	// Lists only the items in state open when set.
+	Open bool `protobuf:"varint,2,opt,name=open,proto3" json:"open,omitempty"`
+	// Lists only the items whose package, test, file, sign, kind or description holds this text, compared without case;
+	// empty lists them all.
+	Search        string `protobuf:"bytes,3,opt,name=search,proto3" json:"search,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -490,6 +495,20 @@ func (*ListFailuresRequest) Descriptor() ([]byte, []int) {
 func (x *ListFailuresRequest) GetRepository() string {
 	if x != nil {
 		return x.Repository
+	}
+	return ""
+}
+
+func (x *ListFailuresRequest) GetOpen() bool {
+	if x != nil {
+		return x.Open
+	}
+	return false
+}
+
+func (x *ListFailuresRequest) GetSearch() string {
+	if x != nil {
+		return x.Search
 	}
 	return ""
 }
@@ -814,11 +833,13 @@ const file_orrery_engine_v1_failure_proto_rawDesc = "" +
 	"\vfixing_epic\x18\n" +
 	" \x01(\tR\n" +
 	"fixingEpic\x124\n" +
-	"\x05maker\x18\v \x01(\v2\x1e.orrery.engine.v1.FailureMakerR\x05maker\"5\n" +
+	"\x05maker\x18\v \x01(\v2\x1e.orrery.engine.v1.FailureMakerR\x05maker\"a\n" +
 	"\x13ListFailuresRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
-	"repository\"K\n" +
+	"repository\x12\x12\n" +
+	"\x04open\x18\x02 \x01(\bR\x04open\x12\x16\n" +
+	"\x06search\x18\x03 \x01(\tR\x06search\"K\n" +
 	"\x14ListFailuresResponse\x123\n" +
 	"\x05items\x18\x01 \x03(\v2\x1d.orrery.engine.v1.FailureItemR\x05items\"'\n" +
 	"\x11GetFailureRequest\x12\x12\n" +

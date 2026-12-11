@@ -335,7 +335,7 @@ func TestReleaseKindFirstStepAfterOriginMovedPreparesAgain(t *testing.T) {
 // commit that contains the step's start meets the postcondition, so the step installs nothing older over it.
 func TestReleaseStepPromptNeverMovesATargetBack(t *testing.T) {
 	t.Parallel()
-	prompt := releaseStepPrompt(publishStep(), "start123", releaseThen)
+	prompt := releaseStepPrompt(publishStep(), "start123", store.EpicRow{ReleaseThen: releaseThen})
 	for _, want := range []string{releaseHeldRule, "older one", "start123"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt = %q, want it to hold %q", prompt, want)

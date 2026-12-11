@@ -377,8 +377,8 @@ func setEngineEvent(msg *orreryv1.WatchResponse, event store.Event) error {
 	return nil
 }
 
-// setEngineActivityEvent sets the typed payload of msg from the stored payload of an engine_interrupt or engine_task
-// event. The payload must decode exactly into its message, as setEngineEvent requires.
+// setEngineActivityEvent sets the typed payload of msg from the stored payload of an engine_interrupt, engine_task or
+// engine_call_long event. The payload must decode exactly into its message, as setEngineEvent requires.
 func setEngineActivityEvent(msg *orreryv1.WatchResponse, event store.Event) error {
 	switch event.Kind {
 	case store.EventEngineInterrupt:
@@ -393,6 +393,12 @@ func setEngineActivityEvent(msg *orreryv1.WatchResponse, event store.Event) erro
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
 		msg.Event = &orreryv1.WatchResponse_EngineTask{EngineTask: body}
+	case store.EventEngineCallLong:
+		body := &orreryv1.EngineCallLong{}
+		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
+			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
+		}
+		msg.Event = &orreryv1.WatchResponse_EngineCallLong{EngineCallLong: body}
 	default:
 		return fmt.Errorf("event %d has unknown kind %q", event.Seq, event.Kind)
 	}

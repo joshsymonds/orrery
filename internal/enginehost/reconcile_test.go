@@ -227,6 +227,10 @@ func (f failingStore) OwedPrompts(context.Context, string) ([]store.OwedPrompt, 
 	return nil, f.err
 }
 
+func (f failingStore) StoredBlocking(context.Context, string) (store.TurnBlocking, error) {
+	return store.TurnBlocking{}, f.err
+}
+
 func (f failingStore) RenameSession(context.Context, string, string) error {
 	return f.err
 }

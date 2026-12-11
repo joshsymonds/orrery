@@ -90,18 +90,35 @@ func (s spy) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// freeLoopbackAddr returns a loopback address that no socket holds, for a listener or a client to use.
+// freeLoopbackAddr returns a loopback address that no socket holds, for a listener or a client to use. A test that needs
+// more than one takes them together from freeLoopbackAddrs, so no two are the same.
 func freeLoopbackAddr(t *testing.T) string {
 	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	return freeLoopbackAddrs(t, 1)[0]
+}
+
+// freeLoopbackAddrs returns n loopback addresses that no socket holds and no two of which are the same. It holds all n
+// listeners open before it closes any: the kernel may give a port it just freed to the next listener on port 0, so
+// addresses taken one at a time could repeat, and a test that keys its WhoIs answers by peer address would then answer
+// one peer for the other.
+func freeLoopbackAddrs(t *testing.T, n int) []string {
+	t.Helper()
+	listeners := make([]net.Listener, 0, n)
+	addrs := make([]string, 0, n)
+	for range n {
+		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listeners = append(listeners, ln)
+		addrs = append(addrs, ln.Addr().String())
 	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
+	for _, ln := range listeners {
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return addr
+	return addrs
 }
 
 // startRelay listens on addr with agents, whois and a spy handler, and serves the relay until the test ends. It returns
@@ -223,8 +240,8 @@ func expectNoListener(t *testing.T, addr string) {
 }
 
 func TestRelayAuthServesHostsAgent(t *testing.T) {
-	relayAddr := freeLoopbackAddr(t)
-	agentAddr := freeLoopbackAddr(t)
+	addrs := freeLoopbackAddrs(t, 2)
+	relayAddr, agentAddr := addrs[0], addrs[1]
 	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
 		relayAddr: ownAnswer(),
 		agentAddr: peerAnswer(testLogin, &tailcfg.Node{
@@ -237,8 +254,8 @@ func TestRelayAuthServesHostsAgent(t *testing.T) {
 }
 
 func TestRelayAuthRefusesUnlistedNode(t *testing.T) {
-	relayAddr := freeLoopbackAddr(t)
-	peerAddr := freeLoopbackAddr(t)
+	addrs := freeLoopbackAddrs(t, 2)
+	relayAddr, peerAddr := addrs[0], addrs[1]
 	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
 		relayAddr: ownAnswer(),
 		peerAddr: peerAnswer(testLogin, &tailcfg.Node{
@@ -251,8 +268,8 @@ func TestRelayAuthRefusesUnlistedNode(t *testing.T) {
 }
 
 func TestRelayAuthRefusesOtherLogin(t *testing.T) {
-	relayAddr := freeLoopbackAddr(t)
-	peerAddr := freeLoopbackAddr(t)
+	addrs := freeLoopbackAddrs(t, 2)
+	relayAddr, peerAddr := addrs[0], addrs[1]
 	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
 		relayAddr: ownAnswer(),
 		peerAddr: peerAnswer(otherLogin, &tailcfg.Node{
@@ -265,8 +282,8 @@ func TestRelayAuthRefusesOtherLogin(t *testing.T) {
 }
 
 func TestRelayAuthRefusesFailedWhoIs(t *testing.T) {
-	relayAddr := freeLoopbackAddr(t)
-	peerAddr := freeLoopbackAddr(t)
+	addrs := freeLoopbackAddrs(t, 2)
+	relayAddr, peerAddr := addrs[0], addrs[1]
 	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
 		relayAddr: ownAnswer(),
 		peerAddr:  {err: errors.New("tailscaled is not running")},
@@ -276,8 +293,8 @@ func TestRelayAuthRefusesFailedWhoIs(t *testing.T) {
 }
 
 func TestRelayAuthRefusesTaggedNode(t *testing.T) {
-	relayAddr := freeLoopbackAddr(t)
-	peerAddr := freeLoopbackAddr(t)
+	addrs := freeLoopbackAddrs(t, 2)
+	relayAddr, peerAddr := addrs[0], addrs[1]
 	whois := fakeWhoIs{answers: map[string]whoIsAnswer{
 		relayAddr: ownAnswer(),
 		peerAddr: peerAnswer(testLogin, &tailcfg.Node{
@@ -293,7 +310,6 @@ func TestRelayAuthRefusesTaggedNode(t *testing.T) {
 // TestRelayAuthMatchesHostByNameOrAddress checks each rule by which a node matches an agent's address: its Name without
 // the trailing dot, its ComputedName in any case, and an IP literal that one of its Addresses holds.
 func TestRelayAuthMatchesHostByNameOrAddress(t *testing.T) {
-	relayAddr := freeLoopbackAddr(t)
 	cases := []struct {
 		name string
 		peer tailcfg.Node
@@ -330,10 +346,10 @@ func TestRelayAuthMatchesHostByNameOrAddress(t *testing.T) {
 		{Name: "b", Address: "b.tail1234.ts.net:7443"},
 		{Name: "c", Address: "100.64.0.2:7443"},
 	}
+	addrs := freeLoopbackAddrs(t, len(cases)+1)
+	relayAddr, peers := addrs[0], addrs[1:]
 	answers := map[string]whoIsAnswer{relayAddr: ownAnswer()}
-	peers := make([]string, len(cases))
 	for i := range cases {
-		peers[i] = freeLoopbackAddr(t)
 		answers[peers[i]] = peerAnswer(testLogin, &cases[i].peer)
 	}
 	seen := startRelay(t, relayAddr, agents, fakeWhoIs{answers: answers})

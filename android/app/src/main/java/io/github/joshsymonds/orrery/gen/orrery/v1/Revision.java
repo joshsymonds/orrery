@@ -26,6 +26,7 @@ public  final class Revision extends
     judgeNotes_ = emptyProtobufList();
     whatChanged_ = "";
     selfCheck_ = "";
+    regions_ = emptyProtobufList();
   }
   public interface JudgeNoteOrBuilder extends
       // @@protoc_insertion_point(interface_extends:orrery.v1.Revision.JudgeNote)
@@ -1114,6 +1115,144 @@ public  final class Revision extends
 
   }
 
+  public static final int REGIONS_FIELD_NUMBER = 9;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.Region> regions_;
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.Region> getRegionsList() {
+    return regions_;
+  }
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.RegionOrBuilder> 
+      getRegionsOrBuilderList() {
+    return regions_;
+  }
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  @java.lang.Override
+  public int getRegionsCount() {
+    return regions_.size();
+  }
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.Region getRegions(int index) {
+    return regions_.get(index);
+  }
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.RegionOrBuilder getRegionsOrBuilder(
+      int index) {
+    return regions_.get(index);
+  }
+  private void ensureRegionsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.Region> tmp = regions_;
+    if (!tmp.isModifiable()) {
+      regions_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  private void setRegions(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.Region value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRegionsIsMutable();
+    regions_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  private void addRegions(io.github.joshsymonds.orrery.gen.orrery.v1.Region value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRegionsIsMutable();
+    regions_.add(value);
+  }
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  private void addRegions(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.Region value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRegionsIsMutable();
+    regions_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  private void addAllRegions(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.Region> values) {
+    ensureRegionsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, regions_);
+  }
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  private void clearRegions() {
+    regions_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The regions the revision draws, as the revision draws them.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+   */
+  private void removeRegions(int index) {
+    ensureRegionsIsMutable();
+    regions_.remove(index);
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Revision parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1819,6 +1958,156 @@ public  final class Revision extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.Region> getRegionsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getRegionsList());
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    @java.lang.Override
+    public int getRegionsCount() {
+      return instance.getRegionsCount();
+    }/**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.Region getRegions(int index) {
+      return instance.getRegions(index);
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    public Builder setRegions(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.Region value) {
+      copyOnWrite();
+      instance.setRegions(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    public Builder setRegions(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.Region.Builder builderForValue) {
+      copyOnWrite();
+      instance.setRegions(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    public Builder addRegions(io.github.joshsymonds.orrery.gen.orrery.v1.Region value) {
+      copyOnWrite();
+      instance.addRegions(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    public Builder addRegions(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.Region value) {
+      copyOnWrite();
+      instance.addRegions(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    public Builder addRegions(
+        io.github.joshsymonds.orrery.gen.orrery.v1.Region.Builder builderForValue) {
+      copyOnWrite();
+      instance.addRegions(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    public Builder addRegions(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.Region.Builder builderForValue) {
+      copyOnWrite();
+      instance.addRegions(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    public Builder addAllRegions(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.Region> values) {
+      copyOnWrite();
+      instance.addAllRegions(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    public Builder clearRegions() {
+      copyOnWrite();
+      instance.clearRegions();
+      return this;
+    }
+    /**
+     * <pre>
+     * The regions the revision draws, as the revision draws them.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.Region regions = 9 [json_name = "regions"];</code>
+     */
+    public Builder removeRegions(int index) {
+      copyOnWrite();
+      instance.removeRegions(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Revision)
   }
   @java.lang.Override
@@ -1844,10 +2133,12 @@ public  final class Revision extends
             io.github.joshsymonds.orrery.gen.orrery.v1.Revision.JudgeNote.class,
             "whatChanged_",
             "selfCheck_",
+            "regions_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.Region.class,
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0000\u0001\b\b\u0000\u0001\u0000\u0001\u0004\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u0208\u0006\u001b\u0007\u0208\b\u0208";
+              "\u0000\t\u0000\u0000\u0001\t\t\u0000\u0002\u0000\u0001\u0004\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\u0006\u001b\u0007\u0208\b\u0208\t\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

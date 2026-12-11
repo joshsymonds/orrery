@@ -8,19 +8,23 @@ set script-interpreter := ["scripts/in-devenv", "-euo", "pipefail"]
 default:
     @just --list
 
-# Run golangci-lint over the checkout it runs in, through scripts/lint.sh.
-lint:
-    scripts/lint.sh
+# Run golangci-lint through scripts/lint.sh, which runs it without -trimpath, over the packages named, or over the whole
+# module when none is named. ORRERY_LINT_GOCACHE and ORRERY_LINT_CACHE, when set, replace the build cache and the lint
+# cache, because the devenv shell that runs a recipe reloads GOCACHE and GOLANGCI_LINT_CACHE from its snapshot.
+lint *pkgs:
+    GOCACHE="${ORRERY_LINT_GOCACHE:-$GOCACHE}" GOLANGCI_LINT_CACHE="${ORRERY_LINT_CACHE:-$GOLANGCI_LINT_CACHE}" scripts/lint.sh {{pkgs}}
 
 # Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
 # contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.
 measure-restart-cost:
     env -u TMUX -u TMUX_PANE go test -count=1 -tags measure -run '^TestMeasureRestartCost$' -v ./internal/integration/
 
-# Run a test run's sandbox under this machine's own systemd-run, on demand and never in check: it needs the user's
-# systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags replaces.
+# Run a test run's sandbox, and a holder's scope, under this machine's own systemd-run, on demand and never in check: it
+# needs the user's systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags
+# replaces.
 sandbox-test:
     go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestTestRunSandboxHidesTheMachine$' -v ./internal/enginehost/
+    go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestScopeKeepsItsCommandLiteral$' -v ./internal/holder/
 
 # Replay the orrery alert rules against their promtool unit tests.
 alert-check:
@@ -328,6 +332,12 @@ test-deadline-test:
 # Test scripts/test-budget.sh, the per-package CPU budget check, against synthetic records and baselines.
 test-budget-test:
     scripts/test-budget-test.sh
+
+# Test scripts/lint.sh after the checkout its Go build cache came from is deleted: with -trimpath, lint opens the deleted
+# checkout's cgo file, and scripts/lint.sh, which runs without -trimpath, passes. Lints two checkouts of the tree, so it
+# is not part of check.
+lint-moved-checkout-test:
+    scripts/lint-moved-checkout-test.sh
 
 # Two runs of cover's `go test -race -coverpkg=./... ./...`, the gate's full test run, each package keeping the lower of
 # its two CPU seconds. A failing or timed-out run writes nothing. Run it on an idle machine, as load inflates CPU.

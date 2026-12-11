@@ -3,7 +3,6 @@ package server_test
 import (
 	"fmt"
 	"maps"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -51,16 +50,23 @@ func TestOfflineSendQueuesReadsWaitForTheHost(t *testing.T) {
 		}(call)
 	}
 
-	// Each read must be queued before the host starts, and none may answer before the host takes it. The loop ends once the
-	// inbox holds every read, or fails at the first answer.
-	for !maps.Equal(rig.inboxKinds(t, routingHost), want) {
+	// Each read must be queued before the host starts, and none may answer before the host takes it. The loop reads the
+	// inbox once per signal of a queued item, and it ends once the inbox holds every read, or fails at the first answer or
+	// at the guard.
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	kinds := rig.inboxKinds(t, routingHost)
+	for !maps.Equal(kinds, want) {
 		select {
 		case got := <-answers:
 			t.Fatalf("%s of %s on %s answered (error %v) before the host took it, want it to wait",
 				got.name, routingPane, routingHost, got.err)
-		default:
+		case <-rig.queued:
+		case <-guard:
+			t.Fatalf("reads of %s on %s queued %v in the inbox, want %v before the host took them",
+				routingPane, routingHost, kinds, want)
 		}
-		runtime.Gosched()
+		kinds = rig.inboxKinds(t, routingHost)
 	}
 	rig.startHost(t, b)
 	for range reads {

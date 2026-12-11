@@ -281,12 +281,12 @@ func TestCapturesAtCommitListed(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Epic %s: %v", run.Epic, err)
 		}
-		block, err := rig.g.briefText(ctx, row, run)
+		block, err := rig.g.briefText(ctx, row, run, nil)
 		if err != nil {
 			t.Fatalf("block of %s: %v", brief.id, err)
 		}
-		section := "  captures at " + head + ", oldest first:\n    " + strings.Join(want, "\n    ") +
-			"\n  earlier judged runs of " + brief.item + ", oldest first:"
+		section := "Commit " + head + ":\n  captures at " + head + ", oldest first:\n    " +
+			strings.Join(want, "\n    ") + "\n  Brief " + brief.id + ":\n    item: " + brief.item + "\n"
 		if !strings.Contains(block, section) {
 			t.Errorf("block of %s lacks the captures at %s:\n%s\nwant:\n%s", brief.id, head, block, section)
 		}

@@ -215,6 +215,16 @@ class FakeServer {
     call.controller.enqueue(envelope(0, message));
   }
 
+  // fail ends a stream with a Connect error of code and message, as serve ends a watch that failed.
+  fail(call: Call, code: string, message: string): void {
+    if (call.controller === null) {
+      throw new Error(`the stream to ${call.path} has ended`);
+    }
+    call.controller.enqueue(envelope(2, { error: { code, message } }));
+    call.controller.close();
+    call.controller = null;
+  }
+
   closeStreams(): void {
     for (const call of this.calls) {
       if (call.controller !== null) {
@@ -1101,6 +1111,21 @@ test("the cursor's pane row opens its conversation, and the reader shows the str
       items: [{ kind: "reply", text: "the streamed reply" }],
     });
     await until(t.signal, () => readerText(container).includes("the streamed reply"), "the streamed reply");
+  }));
+
+test("a cursor's pane stream that fails keeps its reply drawn and says why it is not updating", (t) =>
+  withApp(t.signal, {}, async (container, fake) => {
+    await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the pane stream");
+    const [stream] = fake.callsTo(paneWatchPath);
+    fake.emit(stream, { transcript: "t1", seq: "1", reset: true, items: [{ kind: "reply", text: "the streamed reply" }] });
+    await until(t.signal, () => readerText(container).includes("the streamed reply"), "the streamed reply");
+    fake.fail(stream, "unavailable", "pane sends unreadable");
+    await until(
+      t.signal,
+      () => container.querySelector(".reader-failing")?.textContent === "not updating: pane sends unreadable. Trying again.",
+      "the failing line",
+    );
+    assert.equal(readerText(container).includes("the streamed reply"), true, "the held reply stays drawn");
   }));
 
 test("the cursor's reader opens on the title row: no back button at the desk, the crumb of the label, and its state on the dock", (t) =>
@@ -4452,6 +4477,20 @@ test("TaskBand: the record pages back through three pages of the brief step's co
     await untilTurn(t.signal, () => container.querySelector(".brief p") !== null, "the planner's brief");
     assert.equal(container.querySelector(".brief p")?.textContent, "Parse the lines of the rota.");
     assert.equal(fake.callsTo(sessionOlderPath).length, 3, "no fourth page is asked once the brief is held");
+  }));
+
+test("a worker session whose stream fails before any delta says why in place of loading", (t) =>
+  withApp(t.signal, { epics: phaseEpic() }, async (container, fake) => {
+    await openCheckingPhase(container);
+    await clickPhaseHead(container, "implement");
+    await clickButton(container, phaseBody, "Open the session›");
+    await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 1, "the session stream");
+    fake.fail(fake.callsTo(sessionWatchPath)[0], "unavailable", "store busy");
+    await until(
+      t.signal,
+      () => container.querySelector(".worker-session .reader-loading")?.textContent === "could not load the conversation: store busy. Trying again.",
+      "the session's failing reason",
+    );
   }));
 
 test("TaskBand: a failed older page draws no brief, and a later delta on the same watch that carries the brief is drawn with no new stream", (t) =>
