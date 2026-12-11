@@ -159,13 +159,16 @@ func (m model) poolsSync() model {
 }
 
 // loadPools reads the pools in use and the owner holds from the Pools client in a command. The
-// read returns as a poolsMsg. It returns nil when the tree has no client.
-func (m model) loadPools() tea.Cmd {
-	if m.pools == nil {
-		return nil
+// read returns as a poolsMsg. It returns no command when the tree has no client, and none while
+// a read it started has not answered: on a host, a read waits for a controller that cannot be
+// reached, so a read for each tick would pile up there for as long as the controller is away.
+func (m model) loadPools() (model, tea.Cmd) {
+	if m.pools == nil || m.poolsReading {
+		return m, nil
 	}
+	m.poolsReading = true
 	pools := m.pools
-	return func() tea.Msg { return readPools(pools) }
+	return m, func() tea.Msg { return readPools(pools) }
 }
 
 // readPools reads the pools in use and the owner holds from pools. The read is a poolsMsg.
@@ -216,16 +219,18 @@ func setHold(pools enginev1connect.PoolsClient, row poolRow) error {
 }
 
 // reloadPools reads the pools while the pools view is shown, and nothing otherwise.
-func (m model) reloadPools() tea.Cmd {
+func (m model) reloadPools() (model, tea.Cmd) {
 	if !m.poolsShown {
-		return nil
+		return m, nil
 	}
 	return m.loadPools()
 }
 
-// poolsLoaded applies a read of the pools. A failed read keeps the rows it had and shows its
-// error. A read that arrives after the pools view closed is dropped.
+// poolsLoaded applies a read of the pools, after which the next read may start. A failed read
+// keeps the rows it had and shows its error. A read that arrives after the pools view closed is
+// dropped.
 func (m model) poolsLoaded(msg poolsMsg) model {
+	m.poolsReading = false
 	if !m.poolsShown {
 		return m
 	}
@@ -245,7 +250,7 @@ func (m model) togglePools() (model, tea.Cmd) {
 	if !m.poolsShown {
 		return m, nil
 	}
-	return m, m.loadPools()
+	return m.loadPools()
 }
 
 // poolLines renders the pools view: each pool in use with its host, its cap, its members, and its

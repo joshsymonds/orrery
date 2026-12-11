@@ -88,7 +88,8 @@ type nodeSeams struct {
 	stateDir string
 	// claude is the claude binary the holders run. Empty takes nodeClaude.
 	claude string
-	// clock times the host's heartbeats. Nil takes holder.SystemClock{}.
+	// clock times the host's heartbeats, and the forwarder's waits between two dials of a relay that cannot be reached.
+	// Nil takes holder.SystemClock{}.
 	clock holder.Clock
 	// build is the full commit the agent reports as the build it runs. Empty takes nodeBuild.
 	build string
@@ -201,7 +202,8 @@ func (cfg nodeConfig) controllerForm() bool {
 }
 
 // serveNode runs the node as cfg describes. The remote form reads the fleet secret first, so a secret file that is
-// refused starts nothing; the controller form reads no secret and runs no forwarder. It binds the local sockets when
+// refused starts nothing; the controller form reads no secret and runs no forwarder. Its forwarder waits on the wall
+// clock between two dials of a relay that cannot be reached, unless a test sets a clock. It binds the local sockets when
 // cfg serves them, builds the agent over them, and runs until SIGINT or SIGTERM. Its reports and Take run with the
 // agent as their HostWork, and its panes run alongside them, and a failure of any of them ends all.
 func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv func(string) string) error {
@@ -217,6 +219,9 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 			Dial:    (&net.Dialer{}).DialContext,
 			Secret:  secret,
 			Logger:  logger,
+		}
+		if cfg.seams.clock != nil {
+			fwd.After = cfg.seams.clock.After
 		}
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
