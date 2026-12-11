@@ -41,8 +41,11 @@ func TestStopThenDrainKillsAHolderThatGaveNoAnswerWithoutAskingAgain(t *testing.
 		t.Fatalf("listen in place of the holder: %v", err)
 	}
 	t.Cleanup(func() { _ = silent.Close() })
-	// A dial while the holder still holds its session lock asks a live holder to stop. Once the lock is free the holder
-	// has ended, and a dial is the clear of a gone holder, which a refused connection answers as well as this one.
+	// A dial that finds the session lock held looks like a stop ask to a live holder. But the engine's own Kill or Clear
+	// takes that lock while it works, and a Clear of a gone holder dials this socket too, so a held lock alone does not
+	// show a live holder. A dial is a stop ask only when the holder that the pids record names still runs. A gone holder's
+	// dial is the clear of a gone holder, which a refused connection answers as well as this one. A /proc read that fails
+	// leaves the holder's state unknown, so the dial counts as an ask and the test fails rather than passing unjudged.
 	asked := make(chan struct{})
 	lockPath := filepath.Join(hdir, holder.LockName)
 	go func() {
@@ -52,7 +55,8 @@ func TestStopThenDrainKillsAHolderThatGaveNoAnswerWithoutAskingAgain(t *testing.
 				return
 			}
 			lock, lockErr := holder.Lock(lockPath)
-			if errors.Is(lockErr, holder.ErrLocked) {
+			running, runErr := holder.Running(pids.Holder, pids.HolderStart)
+			if errors.Is(lockErr, holder.ErrLocked) && (running || runErr != nil) {
 				close(asked)
 				t.Cleanup(func() { _ = conn.Close() })
 				return

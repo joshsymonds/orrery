@@ -66,6 +66,10 @@ const sectionReports = "reports"
 // so pools leaves it alone.
 const sectionRunCost = "run_cost"
 
+// sectionBlueprints is the top-level table of a project file that declares the blueprint printers, which internal/gates
+// reads, so pools leaves it alone.
+const sectionBlueprints = "blueprints"
+
 // poolFile is one [pools.NAME] table as the file spells it. Whether a key is present is read from the metadata,
 // since a zero value cannot tell a missing key from one set to zero.
 type poolFile struct {
@@ -119,7 +123,8 @@ func Parse(path string, data []byte) ([]Pool, error) {
 // tables and every key under them belong to internal/reviewers, so they pass here; a gates key that is not a table is
 // refused. The [release] and [migrations] tables and every key under them belong to internal/enginehost, which reads
 // them, so they pass here too, and so does the [reports] table with every key under it, which internal/testreport
-// reads, and the [run_cost] table with every key under it, which internal/enginehost reads.
+// reads, the [run_cost] table with every key under it, which internal/enginehost reads, and the [blueprints] table with
+// every key under it, which internal/gates reads.
 func checkKeys(md toml.MetaData) error {
 	for _, key := range md.Keys() {
 		switch {
@@ -129,6 +134,7 @@ func checkKeys(md toml.MetaData) error {
 			}
 		case slices.Contains([]string{
 			sectionGates, sectionReviewers, sectionRelease, sectionMigrations, sectionReports, sectionRunCost,
+			sectionBlueprints,
 		}, key[0]):
 		case len(key) == 1 && key[0] == sectionPools:
 		case len(key) == 2 && key[0] == sectionPools:

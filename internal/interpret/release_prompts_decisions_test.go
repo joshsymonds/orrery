@@ -10,10 +10,10 @@ import (
 )
 
 // decisionsSection returns the Decisions section the release integrator's prompt gives epic: the section
-// planner.WriteSection writes from planner.DecisionLines, as release_integrator_prompt.go writes it.
+// planner.WriteSection writes from planner.DecisionsSummary, as release_integrator_prompt.go writes it.
 func decisionsSection(epic store.EpicRow) string {
 	var out strings.Builder
-	planner.WriteSection(&out, "Decisions", planner.DecisionLines(epic, math.MaxInt64))
+	planner.WriteSection(&out, "Decisions", planner.DecisionsSummary(epic, math.MaxInt64, ""))
 	return out.String()
 }
 

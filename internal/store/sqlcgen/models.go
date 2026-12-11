@@ -620,12 +620,6 @@ type DueResume struct {
 	Chain   int64
 }
 
-type EnginePromptFailed struct {
-	SessionID string
-	PromptID  string
-	Reason    string
-}
-
 type EngineRateLimit struct {
 	SessionID string
 	Status    string
@@ -1559,6 +1553,7 @@ type Grant struct {
 	Command     string
 	Holder      string
 	Host        string
+	ClientHost  sql.NullString
 }
 
 type GrantMember struct {
@@ -1916,6 +1911,7 @@ type Session struct {
 	Place               string
 	Description         string
 	TitleByOwner        bool
+	Carried             string
 }
 
 type Step struct {
@@ -1978,6 +1974,9 @@ type Step struct {
 	Fault           string
 	TriageGate      int64
 	LoopEscalated   string
+	Role            string
+	PromptBytes     int64
+	PromptSections  string
 }
 
 type StepCallerWake struct {

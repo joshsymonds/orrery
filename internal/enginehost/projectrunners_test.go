@@ -14,6 +14,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/pools"
+	"github.com/joshsymonds/orrery/internal/testreport"
 )
 
 // runnersReleaseText is a project file whose release gives a then, two steps and two runners, in file order.
@@ -316,5 +317,34 @@ func TestProjectRunner_RepoProjectFileParses(t *testing.T) {
 	}
 	if !slices.Equal(runners[0].Argv, []string{"scripts/gate-remote.sh"}) {
 		t.Errorf("box argv = %q, want [scripts/gate-remote.sh]", runners[0].Argv)
+	}
+}
+
+// TestProjectReport_RepoDeclaresBothGates reads the repository's project file with testreport.Declared, and checks that
+// the check and check_changed gates each declare a go-test-json report under test-artifacts/, where their go test runs
+// write their streams.
+func TestProjectReport_RepoDeclaresBothGates(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join("..", "..", ".orrery", "project.toml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decls, err := testreport.Declared(path, data)
+	if err != nil {
+		t.Fatalf("testreport.Declared error = %v, want nil", err)
+	}
+	for _, gate := range []string{"check", "check_changed"} {
+		decl, ok := decls[gate]
+		if !ok {
+			t.Errorf("gate %q declares no test report", gate)
+			continue
+		}
+		if decl.Format != testreport.FormatGoTestJSON {
+			t.Errorf("gate %q report format = %q, want %q", gate, decl.Format, testreport.FormatGoTestJSON)
+		}
+		if !strings.HasPrefix(decl.Path, "test-artifacts/") {
+			t.Errorf("gate %q report path = %q, want a path under test-artifacts/", gate, decl.Path)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -233,5 +234,37 @@ func TestExceptionalRunWakesNoRunRuledByBoth(t *testing.T) {
 		if strings.Contains(prompt, unwanted) {
 			t.Errorf("prompt holds %q, the run a task rules on:\n%s", unwanted, prompt)
 		}
+	}
+}
+
+// TestExceptionalRunHistoryReadsTheProject checks that the history of a task's run is read under its project, the
+// repository its process runs are recorded under, and not under its task worktree. Until 2026-12-11 it was read under the
+// worktree, which no process run names, so 1,476 of 1,489 rulings saw no history.
+func TestExceptionalRunHistoryReadsTheProject(t *testing.T) {
+	t.Parallel()
+	w, f := newWardenTest(t)
+	at := wardenTestTime()
+	command := []string{"just", "check-changed"}
+	const worktree = "/state/task-worktrees/abc/implement"
+	f.broker.running = []grants.BoardRun{{
+		Grant: "g-task", Epic: "epic-a", Task: "T5", Ref: "step-1", Project: "/repos/epic-a", Repository: worktree,
+		Workspace: worktree, Kind: grants.KindStepGate, Command: command, Since: at.Add(-16 * time.Minute),
+		Normal: 7 * time.Minute, NormalRuns: 10, Point: 15 * time.Minute, Disaster: 32 * time.Minute, Machine: "m1",
+		Mark: grants.MarkFailure,
+	}}
+	w.Wake(
+		t.Context(),
+		wardenTestWake(grants.WakeExceptional, "exceptional run on box: g-task passed its failure point"),
+	)
+	w.drives.Wait()
+
+	f.wardenStore.mu.Lock()
+	asked := slices.Clone(f.wardenStore.commands)
+	f.wardenStore.mu.Unlock()
+	want := []wardenCommandRuns{{
+		repository: "/repos/epic-a", commandKey: store.CommandKey(command, worktree), limit: exceptionalHistoryRuns,
+	}}
+	if !reflect.DeepEqual(asked, want) {
+		t.Errorf("history asked for %+v, want %+v", asked, want)
 	}
 }

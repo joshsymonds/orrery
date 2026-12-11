@@ -149,6 +149,7 @@ func (r *Runner) reproJudgeStart(
 	return enginehost.StepStart{
 		ID: id, ReadOnly: true, Workspace: epic.Repository, Revision: judged.commit, AgentGate: &gate, Prompt: prompt,
 		Epic: epic.ID, Task: judged.label, Purpose: fmt.Sprintf("Judge %s's reproduction.", judged.requirement.ID),
+		Role: "epic-repro-judge",
 	}, nil
 }
 

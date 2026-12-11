@@ -120,6 +120,7 @@ func planBuildWiringTask(t *testing.T, st *store.Store) {
 // The synthetic accepted epic's branch is created at its base, and its open task's implementer step cannot read a role
 // file, so the epic parks with that error before any step starts. The host then stops without error.
 func TestSessionsHostRunsBuildAndParksWithoutRoleFile(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	repo, base := buildWiringRepo(t)
 	env := map[string]string{
@@ -181,6 +182,7 @@ func TestSessionsHostRunsBuildAndParksWithoutRoleFile(t *testing.T) {
 // TestReadoptCheckComposesPlannerThenBuild checks that a re-adopted step row gets the planner's return check when it is
 // the step of a running planner turn, and the build's verifier check when it is a verifier step. Any other row gets none.
 func TestReadoptCheckComposesPlannerThenBuild(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	createBuildWiringEpic(t, st, plannerWiringRepo, "synthetic-base")
@@ -192,7 +194,6 @@ func TestReadoptCheckComposesPlannerThenBuild(t *testing.T) {
 	}
 	check := readoptCheck(
 		st, planner.NewResolver(nil, t.TempDir(), hostexec.LocalHosts()), hostexec.LocalHosts(),
-		func(string) string { return "" },
 	)
 	rows := []struct {
 		name string
@@ -254,6 +255,7 @@ func startReproJudgeWiringRun(t *testing.T, st *store.Store) store.NodeRun {
 // judge's gate the interpreter rebuilds when it is the judge of an integrate run's reproduction. Any other row gets
 // none.
 func TestReadoptGateComposesEvidenceThenBuildThenInterpret(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	createBuildWiringEpic(t, st, plannerWiringRepo, "synthetic-base")

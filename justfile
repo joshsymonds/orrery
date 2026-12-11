@@ -14,15 +14,22 @@ default:
 lint *pkgs:
     GOCACHE="${ORRERY_LINT_GOCACHE:-$GOCACHE}" GOLANGCI_LINT_CACHE="${ORRERY_LINT_CACHE:-$GOLANGCI_LINT_CACHE}" scripts/lint.sh {{pkgs}}
 
+# Lint and vet a fixture module in copies that share the Go build cache and the lint cache, with the repository's
+# GOFLAGS, so no copy reads another checkout's cgo output. scripts/lint-cache-test.sh holds the cases.
+lint-cache-test:
+    scripts/lint-cache-test.sh
+
 # Measure, on demand and never in check, how soon a restart over a large store serves sessions.sock, against the
 # contract's restart bound (DL11). Run it on an idle machine: the time counts real store writes, which load inflates.
 measure-restart-cost:
     env -u TMUX -u TMUX_PANE go test -count=1 -tags measure -run '^TestMeasureRestartCost$' -v ./internal/integration/
 
-# Run a test run's sandbox under this machine's own systemd-run, on demand and never in check: it needs the user's
-# systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags replaces.
+# Run a test run's sandbox, and a holder's scope, under this machine's own systemd-run, on demand and never in check: it
+# needs the user's systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags
+# replaces.
 sandbox-test:
     go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestTestRunSandboxHidesTheMachine$' -v ./internal/enginehost/
+    go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestScopeKeepsItsCommandLiteral$' -v ./internal/holder/
 
 # Replay the orrery alert rules against their promtool unit tests.
 alert-check:
@@ -36,10 +43,11 @@ cover:
     dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
     rc=0
-    # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=20m is a hang guard
-    # only, which no passing run reaches: cmd/orrery, the slowest binary, takes 170 to 230 s at load 100 to 300 on 32
-    # cores, too near go test's default of 10 minutes. A binary still running at it panics and names its running tests,
-    # which it does before a gate's default 30-minute limit kills the run and loses them.
+    # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=8m is a hang guard
+    # only: the slowest binary, cmd/orreryd, takes 203.2 s on the gate box orrery-gate-erv (64 cores, load 39.68 at
+    # start) and 234.4 s on the 32-core fallback machine vermissian (load 23.58 at start), both under 240 s, half the
+    # guard. A binary still running at it panics and names its running tests, which leaves a gate with a hang inside one
+    # 10-minute shell call room for lint, build and the rest of the gate.
     # Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts, so
     # a run that fails or times out leaves them on disk.
     artifacts="$PWD/test-artifacts"
@@ -47,7 +55,16 @@ cover:
     # scripts/test-deadline.sh appends each package's CPU seconds to the record, checked against the baseline below.
     record="$artifacts/test-budget.record"
     : >"$record"
-    env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=20m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
+    # With ORRERY_GATE_REPORT set, the report is created and emptied here, after the reset, and the run's go test -json
+    # stream is appended to it; the console prints the text that stream gives (scripts/go-test-report.sh). Without it,
+    # the run is go test's own.
+    if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
+        mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")"
+        : >"$ORRERY_GATE_REPORT"
+        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
+    else
+        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
+    fi
     if [ "$rc" -ne 0 ]; then
         exit "$rc"
     fi
@@ -265,7 +282,7 @@ magnum-fixtures:
 
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
-check: reap-test-tmux reap-test-holders pin-check doc-cites lint proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint lint-cache-test proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test lint-test box-cache-test test-deadline-test test-budget-test gate-tail-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
@@ -313,6 +330,11 @@ remote-flake-check:
 gate-remote-test:
     scripts/gate-remote-test.sh
 
+# Test scripts/lint.sh: a cgo package linted from a second checkout that shares the build cache, after the first is
+# deleted, must not read the first checkout's files.
+lint-test:
+    scripts/lint-test.sh
+
 # Test scripts/box-cache.sh, the gate box's content-keyed caches, against a fixture checkout and stub tools.
 box-cache-test:
     scripts/box-cache-test.sh
@@ -325,6 +347,10 @@ test-deadline-test:
 # Test scripts/test-budget.sh, the per-package CPU budget check, against synthetic records and baselines.
 test-budget-test:
     scripts/test-budget-test.sh
+
+# Test scripts/verify/gate-tail.sh against a stub orrery and systemctl and a fixture repository.
+gate-tail-test:
+    scripts/verify/gate-tail-test.sh
 
 # Test scripts/lint.sh after the checkout its Go build cache came from is deleted: with -trimpath, lint opens the deleted
 # checkout's cgo file, and scripts/lint.sh, which runs without -trimpath, passes. Lints two checkouts of the tree, so it
@@ -343,7 +369,7 @@ test-budget-update: reap-test-tmux reap-test-holders
         mkdir "$dir/tmux$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=20m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"

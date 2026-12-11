@@ -44,8 +44,10 @@ func Online(heard, now time.Time) bool {
 // process waits on the Work: the host, the Owner the Work was queued under, and the Work and the Result the host gave
 // it. A nil Owned calls nothing. PaneResult receives each Result that settles a pane message's Work, which SendMessage
 // queued: the host, the item's id and the Result the host gave it, whether the controller that queued it is still running
-// or has restarted since. A nil PaneResult calls nothing. After is the timer of CallTimeout, and a nil After is time.After.
-// Logger receives what the Keeper logs.
+// or has restarted since. A nil PaneResult calls nothing. StartAwait receives each await the Keeper refuses under the
+// start context (see internal/startctx): the host and the kind of the Work it would have waited on, once per refusal. A
+// nil StartAwait calls nothing. After is the timer of CallTimeout, and a nil After is time.After. Logger receives what
+// the Keeper logs.
 type Config struct {
 	Store       *store.Store
 	Hosts       []string
@@ -54,6 +56,7 @@ type Config struct {
 	Undelivered func(host string, work *fleetv1.Work, result *fleetv1.Result)
 	Owned       func(host string, owner Owner, work *fleetv1.Work, result *fleetv1.Result)
 	PaneResult  func(host string, id int64, result *fleetv1.Result)
+	StartAwait  func(host, kind string)
 	After       func(time.Duration) <-chan time.Time
 	Logger      *slog.Logger
 }
@@ -99,28 +102,35 @@ type Keeper struct {
 	// offline timer.
 	reachMu sync.Mutex
 	watches map[string]*reachWatch
-	// readyHook is the hook OnReady sets, nil when none is set.
-	readyHook atomic.Pointer[func(host string)]
+	// readyMu guards readyHooks, the hooks OnReady adds in registration order. OnReady replaces the slice rather than writing
+	// into its elements, so a caller that took it under readyMu calls the hooks it took.
+	readyMu    sync.Mutex
+	readyHooks []func(host string)
 	// queuedHook is the hook OnQueued sets, nil when none is set.
 	queuedHook atomic.Pointer[func(host string, id int64)]
 }
 
-// OnReady sets fn as the hook that the Keeper calls with a host when the host becomes ready to take work: each time a Take
+// OnReady adds fn as a hook that the Keeper calls with a host when the host becomes ready to take work: each time a Take
 // of the host opens while the host is not behind, once the Take is registered, and each time a heartbeat moves the protocol
 // of a host with an open Take to match ProtocolVersion. A caller goes back to the work it left for a host that could take
-// none. A nil fn clears the hook. It is safe to call while Takes run.
+// none. Each hook is called in the order it was added. A nil fn clears every hook. It is safe to call while Takes run.
 func (k *Keeper) OnReady(fn func(host string)) {
+	k.readyMu.Lock()
+	defer k.readyMu.Unlock()
 	if fn == nil {
-		k.readyHook.Store(nil)
+		k.readyHooks = nil
 		return
 	}
-	k.readyHook.Store(&fn)
+	k.readyHooks = append(slices.Clip(k.readyHooks), fn)
 }
 
-// callReady calls the hook OnReady sets, if any, with host. The caller holds no lock.
+// callReady calls each hook OnReady added, in order, with host. The caller holds no lock.
 func (k *Keeper) callReady(host string) {
-	if fn := k.readyHook.Load(); fn != nil {
-		(*fn)(host)
+	k.readyMu.Lock()
+	hooks := k.readyHooks
+	k.readyMu.Unlock()
+	for _, fn := range hooks {
+		fn(host)
 	}
 }
 

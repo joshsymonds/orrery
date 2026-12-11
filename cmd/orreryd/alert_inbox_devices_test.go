@@ -28,6 +28,7 @@ const devicesAlertID = "synthetic-alert-devices"
 // Take send the alert's cleared item; and the alert then leaves Inbox.List. Each step waits on the call or the stream that
 // carries it, and no step waits on time.
 func TestAlertInboxReachesRegisteredDevice(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	clock := clientinboxtest.NewClock(inboxStart())

@@ -14,6 +14,9 @@
 # The run has no wall-clock budget of its own: each check runs to its end, and the gate that runs this script is what
 # ends a hang. The run's elapsed seconds are on its OK line.
 #
+# With ORRERY_GATE_REPORT set, its Go test runs also write their go test -json streams to that report, as CONTRIBUTING.md
+# describes.
+#
 # Selection:
 #   - Go: the package of each changed file, plus every package that imports one of them, directly or not, through its
 #     own code or its tests'. A changed file's package is the nearest directory, its own or one above it, that holds a
@@ -40,10 +43,14 @@
 #   - android-test when android/ changed. A proto/ change that reaches the Android client regenerates its code under
 #     android/ (gen-diff keeps it committed), so it selects android-test too; one that does not reach it selects nothing.
 #   - gate-remote-test when scripts/gate-remote.sh or its test changed.
+#   - lint-test when scripts/lint.sh or its test changed.
 #   - box-cache-test when scripts/box-cache.sh or its test changed.
+#   - lint-cache-test when scripts/lint-cache-test.sh, devenv-base.nix, scripts/box-cache.sh or internal/store/sqlitestats.go
+#     changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
-#   - check-changed-test when scripts/check-changed.sh or its test changed.
+#   - check-changed-test when scripts/check-changed.sh, scripts/go-test-report.sh or its test changed.
+#   - gate-tail-test when scripts/verify/gate-tail.sh or its test changed.
 #   - lint-moved-checkout-test when scripts/lint.sh or its test changed.
 #   - pin-check always (it is fast).
 set -euo pipefail
@@ -162,7 +169,7 @@ scans='
 ./internal/server ^TestRetireNoGambitRecordsClientsCarryNoRecordFields$ ^(web/src/|android/app/src/(main|test)/kotlin/)
 ./internal/help ^TestReadmeDailyUseMatchesCard$ ^README\.md$
 ./internal/store ^TestReaderPoolRestoreOrderIsStated$ ^docs/architecture\.md$
-./internal/enginehost ^(TestProjectRelease_RepoStepsAllNameKinds|TestProjectMigrations_RepoDeclaresTheStoreMigrations|TestProjectRunner_RepoProjectFileParses)$ ^\.orrery/project\.toml$
+./internal/enginehost ^(TestProjectRelease_RepoStepsAllNameKinds|TestProjectMigrations_RepoDeclaresTheStoreMigrations|TestProjectRunner_RepoProjectFileParses|TestProjectReport_RepoDeclaresBothGates)$ ^\.orrery/project\.toml$
 ./cmd/orreryd ^TestMetrics ^observability/
 ./internal/holder . ^internal/enginehost/testdata/
 ./internal/engine/session . ^internal/engine/capture/testdata/
@@ -192,21 +199,36 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     artifacts="$PWD/test-artifacts"
     rm -rf "$artifacts" && mkdir "$artifacts"
     # Each test binary runs through scripts/test-deadline.sh, which appends the package's CPU seconds to the record for
-    # the budget check below. -timeout=20m is cover's hang guard, which no passing binary reaches and which ends a hang
-    # with its running tests named before the gate's default 30-minute limit kills the run.
+    # the budget check below. -timeout=8m is cover's hang guard, which no passing binary reaches (the slowest takes 234.4 s
+    # on the 32-core fallback machine) and which ends a hang with its running tests named while one 10-minute shell call
+    # still has room for lint, build and the other checks.
     record="$artifacts/test-budget.record"
     : >"$record"
+    # With ORRERY_GATE_REPORT set, the report is created and emptied here, after the reset, and every go test run
+    # appends its -json stream to it. The console then prints the text that stream gives (scripts/go-test-report.sh),
+    # which is the text go test prints without -json. Without it, each run is go test's own.
+    if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
+        mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")"
+        : >"$ORRERY_GATE_REPORT"
+    fi
+    go_test() {
+        if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
+            env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
+                go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
+                -outputdir "$artifacts" "$@" | scripts/go-test-report.sh "$ORRERY_GATE_REPORT"
+        else
+            env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
+                go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
+                -outputdir "$artifacts" "$@"
+        fi
+    }
     if [ -n "$pkgs" ]; then
         # shellcheck disable=SC2086
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
-            go test -exec "$PWD/scripts/test-deadline.sh" -timeout=20m -count=1 -race -artifacts -outputdir "$artifacts" \
-            $pkgs
+        go_test $pkgs
     fi
     for scan in $scan_runs; do
         echo "check-changed: repo-wide scan ${scan#*|} in ${scan%%|*}"
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
-            go test -exec "$PWD/scripts/test-deadline.sh" -timeout=20m -count=1 -race -artifacts -outputdir "$artifacts" \
-            -run "${scan#*|}" "${scan%%|*}"
+        go_test -run "${scan#*|}" "${scan%%|*}"
     done
     sock_dir="$dir/tmux-$(id -u)"
     if [ -d "$sock_dir" ]; then
@@ -230,10 +252,13 @@ if has '^proto/'; then just proto-lint proto-breaking gen-diff; fi
 if printf '%s\n' "$changed" | grep -E '^(web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vqE '^web/build/'; then just web-check web-page; fi
 if has '^observability/'; then just alert-check; fi
 if has '^scripts/gate-remote(-test)?\.sh$'; then just gate-remote-test; fi
+if has '^scripts/lint(-test)?\.sh$'; then just lint-test; fi
 if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
+if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|scripts/box-cache\.sh|internal/store/sqlitestats\.go)$'; then just lint-cache-test; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
-if has '^scripts/check-changed(-test)?\.sh$'; then bash scripts/check-changed-test.sh; fi
+if has '^scripts/(check-changed(-test)?|go-test-report)\.sh$'; then bash scripts/check-changed-test.sh; fi
+if has '^scripts/verify/gate-tail(-test)?\.sh$'; then just gate-tail-test; fi
 if has '^scripts/lint(-moved-checkout-test)?\.sh$'; then just lint-moved-checkout-test; fi
 if has '^android/'; then
     just android-test

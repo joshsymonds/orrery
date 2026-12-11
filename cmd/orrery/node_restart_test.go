@@ -61,9 +61,11 @@ func nodeRestartClaude(t *testing.T) string {
 }
 
 // nodeRestartStart launches the session through a first agent over a state directory of its own, and attaches to it at
-// offset 0. It returns the state directory, the first agent, the session's process and the reader of its stdout. The
-// session's holder is ended when the test ends.
-func nodeRestartStart(t *testing.T) (string, nodeAgentRun, holderhost.Process, *nodeRestartStdout) {
+// offset 0. Its agent lists panes on server. It returns the state directory, the first agent, the session's process and
+// the reader of its stdout. The session's holder is ended when the test ends.
+func nodeRestartStart(
+	t *testing.T, server tmuxctl.Server,
+) (string, nodeAgentRun, holderhost.Process, *nodeRestartStdout) {
 	t.Helper()
 	stateDir := shortStateDir(t)
 	dir := sessionDirOf(t, stateDir, nodeRestartSession)
@@ -72,7 +74,7 @@ func nodeRestartStart(t *testing.T) (string, nodeAgentRun, holderhost.Process, *
 			t.Errorf("kill the holder of %s: %v", nodeRestartSession, err)
 		}
 	})
-	first := startNodeAgentOn(t, startNodeAgentController(t), tmuxctl.Server{}, stateDir, nodeRestartClaude(t))
+	first := startNodeAgentOn(t, startNodeAgentController(t), server, stateDir, nodeRestartClaude(t))
 	first.awaitNodeHeard(t)
 	sess, err := first.host.Launch(t.Context(), holderhost.Spec{Session: nodeRestartSession, Dir: t.TempDir()})
 	if err != nil {
@@ -114,7 +116,8 @@ func nodeRestartRequireLive(t *testing.T, stateDir string) {
 // stops the agent. The holder stays live. A restarted agent over the same state directory finds the holder, and the
 // controller reattaches through it at the offset it had read to, so the next turns continue stdout, each seen once.
 func TestNodeRestartKeepsADetachedSession(t *testing.T) {
-	stateDir, first, process, stdout := nodeRestartStart(t)
+	server := nodeTestTmux(t)
+	stateDir, first, process, stdout := nodeRestartStart(t, server)
 	nodeRestartTurn(t, process, stdout, "turn one")
 	if err := process.Detach(); err != nil {
 		t.Fatalf("detach before the restart: %v", err)
@@ -124,7 +127,7 @@ func TestNodeRestartKeepsADetachedSession(t *testing.T) {
 	}
 	nodeRestartRequireLive(t, stateDir)
 
-	second := startNodeAgentOn(t, first.ctl, tmuxctl.Server{}, stateDir, nodeRestartClaude(t))
+	second := startNodeAgentOn(t, first.ctl, server, stateDir, nodeRestartClaude(t))
 	second.awaitNodeHeard(t)
 	process, _, err := second.host.Reattach(t.Context(), nodeRestartSession, stdout.offset, holder.WireVersion)
 	if err != nil {
@@ -143,7 +146,8 @@ func TestNodeRestartKeepsADetachedSession(t *testing.T) {
 // restarted agent keeps the holder, and the controller reattaches at the offset it had read to, so the turn it had not
 // read is delivered once, followed by the next turn.
 func TestNodeRestartResumesAnAttachedSession(t *testing.T) {
-	stateDir, first, process, stdout := nodeRestartStart(t)
+	server := nodeTestTmux(t)
+	stateDir, first, process, stdout := nodeRestartStart(t, server)
 	nodeRestartTurn(t, process, stdout, "turn one")
 	if _, err := process.Stdin().Write([]byte("turn two\n")); err != nil {
 		t.Fatalf("write turn two: %v", err)
@@ -156,7 +160,7 @@ func TestNodeRestartResumesAnAttachedSession(t *testing.T) {
 		t.Fatalf("detach the controller of the first agent: %v", err)
 	}
 
-	second := startNodeAgentOn(t, first.ctl, tmuxctl.Server{}, stateDir, nodeRestartClaude(t))
+	second := startNodeAgentOn(t, first.ctl, server, stateDir, nodeRestartClaude(t))
 	second.awaitNodeHeard(t)
 	process, _, err := second.host.Reattach(t.Context(), nodeRestartSession, stdout.offset, holder.WireVersion)
 	if err != nil {

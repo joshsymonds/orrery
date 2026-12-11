@@ -360,7 +360,8 @@ func countContaining(lines []string, text string) int {
 // TestReadoptAwaitsLateHolder checks that orreryd's start returns while the holders of its sessions on b hold their locks and withhold
 // their answers. Each waiting session lists its wait, takes an owner's message, a caller event and a cron fire without starting another
 // holder, and takes Stop. Another session on b is re-adopted meanwhile. Once its holder answers, the waiting session is live and its
-// messages are written once, in order.
+// messages are written once, in order. It runs serially: fleettest.StartWith runs its git in the process's own
+// environment (fleettest's runGit gives hostexec.NewLocal no Environ), so the test keeps its t.Setenv.
 func TestReadoptAwaitsLateHolder(t *testing.T) {
 	f := newAwaitFixture(t)
 	ctx := t.Context()

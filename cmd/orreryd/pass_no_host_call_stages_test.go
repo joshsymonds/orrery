@@ -32,7 +32,9 @@ const (
 // pass's host calls. Each waits on a signal that the stage has run, and checks that orreryd logged no guard line and
 // the recorder saw no call on the pass.
 func TestPassNoHostCallStages(t *testing.T) {
+	t.Parallel()
 	t.Run("held", func(t *testing.T) {
+		t.Parallel()
 		rig := startStageRig(t, seedPassHeld, passStageHeld, passStageFrom)
 		if err := rig.st.EndEpic(t.Context(), passStageFrom, "released", "Released.", nil,
 			time.Unix(passWiringStamp, 0)); err != nil {
@@ -44,6 +46,7 @@ func TestPassNoHostCallStages(t *testing.T) {
 	})
 
 	t.Run("red_and_cost", func(t *testing.T) {
+		t.Parallel()
 		rig := startStageRig(t, seedPassRedCost, passStageRedCost)
 		awaitPassWiring(t, rig, "the red_and_cost epic's cost run to pass",
 			func() bool { return passedRun(rig.state(t, passStageRedCost).runs, passCostPath) })
@@ -51,6 +54,7 @@ func TestPassNoHostCallStages(t *testing.T) {
 	})
 
 	t.Run("building", func(t *testing.T) {
+		t.Parallel()
 		rig := startStageRig(t, seedPassBuilding, buildWiringEpic)
 		awaitPassWiring(t, rig, "the building epic to create its branch and park", func() bool {
 			row := rig.state(t, buildWiringEpic).row
@@ -60,6 +64,7 @@ func TestPassNoHostCallStages(t *testing.T) {
 	})
 
 	t.Run("integrating", func(t *testing.T) {
+		t.Parallel()
 		rig := startStageRig(t, seedPassIntegrate, passStageIntegrate)
 		call := awaitOpenCall(t, rig, passStageIntegrate, passStageBatch)
 		rig.hostEnded(t, passStageIntegrate, call.Seq)

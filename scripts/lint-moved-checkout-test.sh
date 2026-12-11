@@ -7,6 +7,10 @@
 # keeps -trimpath, and must fail in B on the deleted A's internal/store file. The fix lints with scripts/lint.sh in fresh
 # checkouts, which must pass in B.
 #
+# Each exported checkout has the `#cgo CFLAGS: -I${SRCDIR}` line removed from its internal/store/sqlitestats.go. That line
+# puts the package directory into the cgo compile key, so the shared cache keeps internal/store's cgo output per checkout
+# and the control could not reproduce the stale path. The repository's own file keeps the line.
+#
 # Usage: scripts/lint-moved-checkout-test.sh   (run inside scripts/in-devenv; exits 0 when the control and the fix hold)
 
 set -euo pipefail
@@ -41,6 +45,11 @@ export_head() {
     git -C "$repo" archive --format=tar HEAD | tar -x -C "$1"
 }
 
+# drop_cgo_cflags DIR deletes the `#cgo CFLAGS: -I${SRCDIR}` line from the exported checkout DIR's internal/store/sqlitestats.go.
+drop_cgo_cflags() {
+    sed -i '/^#cgo CFLAGS: -I\${SRCDIR}$/d' "$1/internal/store/sqlitestats.go"
+}
+
 # run_in DIR GOCACHE OUT COMMAND... runs COMMAND in the checkout DIR with the Go build cache GOCACHE and a fresh
 # golangci-lint cache, writes its output to OUT and returns its status.
 run_in() {
@@ -62,12 +71,14 @@ moved_checkout() {
     b="$root/$name-b"
 
     export_head "$a"
+    drop_cgo_cflags "$a"
     first_out="$root/$name-a.out"
     first_rc=0
     run_in "$a" "$gocache" "$first_out" "$@" || first_rc=$?
     rm -rf -- "$a"
 
     export_head "$b"
+    drop_cgo_cflags "$b"
     second_out="$root/$name-b.out"
     second_rc=0
     run_in "$b" "$gocache" "$second_out" "$@" || second_rc=$?

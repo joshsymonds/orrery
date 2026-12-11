@@ -232,13 +232,14 @@ func (r *recorder) ops(event session.Event) []store.EngineOp {
 }
 
 // exitedOps returns the store ops that record an exit with changes: the session's unfinished text is removed, each
-// task it still ran is recorded stopped, each prompt it had not started is discarded, and the row is untracked, since
-// the exit ended its holder (see store.EngineUntrack). Changes that set no field write no state change, as a quiet loss
-// gives them (see lossClass).
+// task it still ran is recorded stopped, the prompts it had not started are discarded, and the row is untracked, since
+// the exit ended its holder (see store.EngineUntrack). The discard is store.EngineUnstartedDiscard for every exit, so an
+// owner message the process had not started stays owed to the process that next launches the session. Changes that set no
+// field write no state change, as a quiet loss gives them (see lossClass).
 func (r *recorder) exitedOps(changes store.EngineChanges) []store.EngineOp {
 	clear(r.texts)
 	ops := r.stoppedTasks()
-	ops = append(ops, store.EngineTextClear{ID: r.id}, store.EnginePromptsDiscard{ID: r.id})
+	ops = append(ops, store.EngineTextClear{ID: r.id}, store.EngineUnstartedDiscard{ID: r.id})
 	if changes != (store.EngineChanges{}) {
 		ops = append(ops, store.EngineSet{ID: r.id, Changes: changes})
 	}
@@ -299,7 +300,9 @@ func (r *recorder) taskEnded(ev session.TaskEnded) []store.EngineOp {
 }
 
 // promptState returns the store op that records the state claude reports for the prompt whose uuid is the write id, or
-// nil when the report carries no uuid or names a state the store does not keep.
+// nil when the report carries no uuid or names a state the store does not keep. A discarded report is recorded as
+// store.EngineReportedDiscard, which leaves an owner message of a session that is not a step owed; only the owner's Stop
+// discards such a message.
 func (r *recorder) promptState(ev session.Lifecycle) []store.EngineOp {
 	if ev.CommandUUID == "" {
 		return nil
@@ -307,6 +310,9 @@ func (r *recorder) promptState(ev session.Lifecycle) []store.EngineOp {
 	state, ok := promptStateOf(ev.State)
 	if !ok {
 		return nil
+	}
+	if state == store.PromptDiscarded {
+		return []store.EngineOp{store.EngineReportedDiscard{ID: r.id, WriteID: ev.CommandUUID}}
 	}
 	return []store.EngineOp{store.EnginePromptState{ID: r.id, WriteID: ev.CommandUUID, State: state}}
 }
@@ -429,7 +435,7 @@ func (r *recorder) block(ev session.Block) []store.EngineOp {
 	ops := []store.EngineOp{store.EngineBlock{
 		ID: r.id, Kind: string(ev.Kind), Role: ev.Role, MessageID: ev.MessageID, ParentToolUseID: ev.ParentToolUseID,
 		Text: ev.Text, ToolUseID: ev.ToolUseID, Name: ev.Name, Input: string(ev.Input), Content: string(ev.Content),
-		IsError: ev.IsError, Added: ev.Added, Removed: ev.Removed,
+		IsError: ev.IsError, Added: ev.Added, Removed: ev.Removed, APIError: ev.APIError,
 	}}
 	if key, ok := r.closeText(ev); ok {
 		ops = append(ops, store.EngineTextDone{ID: r.id, MessageID: key.messageID, Index: key.index,

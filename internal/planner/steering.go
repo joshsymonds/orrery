@@ -13,5 +13,5 @@ func SteeringLines(row store.EpicRow) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("contract lines of epic %s: %w", row.ID, err)
 	}
-	return append(append(lines, "Log:"), DecisionLines(row, 0)...), nil
+	return append(append(lines, "Log:"), DecisionLines(row)...), nil
 }

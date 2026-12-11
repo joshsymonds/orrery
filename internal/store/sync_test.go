@@ -113,7 +113,13 @@ func replaySessions(t *testing.T, events []sqlcgen.Event) map[string]sqlcgen.Ses
 			if err := json.Unmarshal([]byte(e.Payload), &p); err != nil {
 				t.Fatalf("session_added payload %q: %v", e.Payload, err)
 			}
-			rebuilt[e.SessionID] = sqlcgen.Session{ID: e.SessionID, Server: p.Server, Pane: p.Pane, Started: e.At}
+			rebuilt[e.SessionID] = sqlcgen.Session{
+				ID:      e.SessionID,
+				Server:  p.Server,
+				Pane:    p.Pane,
+				Started: e.At,
+				Carried: "[]",
+			}
 		case EventSessionChanged:
 			var p struct {
 				Fields map[string]string `json:"fields"`
@@ -164,7 +170,15 @@ func TestSyncPaneAddsRowAndEventsOnlyForChanges(t *testing.T) {
 	)
 	assertEvents(t, s, firstEvents)
 	assertSessions(t, s, []sqlcgen.Session{
-		{ID: "orrery-a", Server: "-L demo", Pane: "%1", State: "working", Label: "api", Started: now.Unix()},
+		{
+			ID:      "orrery-a",
+			Server:  "-L demo",
+			Pane:    "%1",
+			State:   "working",
+			Label:   "api",
+			Started: now.Unix(),
+			Carried: "[]",
+		},
 	})
 
 	if err := s.SyncPane(ctx, "-L demo", pane, now.Add(time.Second)); err != nil {
@@ -181,7 +195,15 @@ func TestSyncPaneAddsRowAndEventsOnlyForChanges(t *testing.T) {
 		Payload: `{"fields":{"label":"","question":"deploy?","state":"waiting"}}`,
 	}))
 	assertSessions(t, s, []sqlcgen.Session{
-		{ID: "orrery-a", Server: "-L demo", Pane: "%1", State: "waiting", Question: "deploy?", Started: now.Unix()},
+		{
+			ID:       "orrery-a",
+			Server:   "-L demo",
+			Pane:     "%1",
+			State:    "waiting",
+			Question: "deploy?",
+			Started:  now.Unix(),
+			Carried:  "[]",
+		},
 	})
 }
 
@@ -275,8 +297,8 @@ func TestSyncServerRemovesOnlyAbsentRowsOfItsServer(t *testing.T) {
 	}
 
 	assertSessions(t, s, []sqlcgen.Session{
-		{ID: "orrery-1", Server: "-L a", Pane: "%1", State: "working", Started: t0.Unix()},
-		{ID: "orrery-9", Server: "-L b", Pane: "%9", Label: "q", Started: t0.Add(time.Second).Unix()},
+		{ID: "orrery-1", Server: "-L a", Pane: "%1", State: "working", Started: t0.Unix(), Carried: "[]"},
+		{ID: "orrery-9", Server: "-L b", Pane: "%9", Label: "q", Started: t0.Add(time.Second).Unix(), Carried: "[]"},
 	})
 	events := eventsOf(t, s)
 	if len(events) != 6 {
@@ -320,7 +342,14 @@ func TestSyncServerLeavesEngineRowsOfTheDefaultServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetEngineSession after SyncServer: %v", err)
 	}
-	want := sqlcgen.Session{ID: "engine-1", Dir: "/work", State: "working", Changed: "t0", Kind: "engine"}
+	want := sqlcgen.Session{
+		ID:      "engine-1",
+		Dir:     "/work",
+		State:   "working",
+		Changed: "t0",
+		Kind:    "engine",
+		Carried: "[]",
+	}
 	if row != want {
 		t.Fatalf("engine row: got %+v, want %+v", row, want)
 	}
@@ -433,5 +462,9 @@ func TestSyncPaneReturnsErrorWhileStoreIsWriteLocked(t *testing.T) {
 		time.Unix(1, 0)); err != nil {
 		t.Fatalf("SyncPane after lock released: %v", err)
 	}
-	assertSessions(t, s, []sqlcgen.Session{{ID: "orrery-1", Server: "-L a", Pane: "%1", State: "working", Started: 1}})
+	assertSessions(
+		t,
+		s,
+		[]sqlcgen.Session{{ID: "orrery-1", Server: "-L a", Pane: "%1", State: "working", Started: 1, Carried: "[]"}},
+	)
 }

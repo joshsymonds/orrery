@@ -2246,7 +2246,9 @@ type ResearchRequest struct {
 	Design string `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
 	// The absolute path of the git repository the scout reads.
 	Repository string `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
-	// The committed revision the scout reads at.
+	// The committed revision the scout reads at, used as given. Empty reads the commit checked out in the checkout the
+	// design's working conversation works in, when that is a checkout of repository, and otherwise HEAD of repository's
+	// checkout on the design's host. The step's revision names the commit read.
 	Revision string `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
 	// The question the scout answers.
 	Question      string `protobuf:"bytes,4,opt,name=question,proto3" json:"question,omitempty"`

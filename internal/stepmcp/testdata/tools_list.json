@@ -1059,7 +1059,7 @@
   },
   {
     "name": "design_research",
-    "description": "Start a read-only scout step that answers question about repository at revision, for design, and store the step on the design. Returns the step; its report is in design_stage once the step returns.",
+    "description": "Start a read-only scout step that answers question about repository at revision, for design, and store the step on the design. The scout reads in a temporary worktree at that commit, so later edits and branch switches in the checkout it came from do not change what it reads. Returns the step, whose revision is the commit read; its report is in design_stage once the step returns, and says how far that commit is behind origin's default branch.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1076,7 +1076,7 @@
           "type": "string"
         },
         "revision": {
-          "description": "the committed revision the scout reads at, empty for HEAD",
+          "description": "the committed revision the scout reads at, used as given; empty reads the commit checked out where the design's working conversation works, when that is a checkout of repository, and otherwise HEAD of repository's checkout on the design's host",
           "type": "string"
         }
       },
@@ -1711,13 +1711,21 @@
   },
   {
     "name": "failure_list",
-    "description": "List the failure ledger: each gate failure an epic did not cause, recorded once per repository by what failed. repository limits the list to one repository; omitted, it lists every repository's items, most recently changed first.",
+    "description": "List the failure ledger: each gate failure an epic did not cause, recorded once per repository by what failed. repository limits the list to one repository; omitted, it lists every repository's items, most recently changed first. open lists only open items, and search only the items whose package, test, file, sign, kind or description holds its text, compared without case.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "repository": {
           "type": "string",
           "description": "the repository whose items are listed; omitted lists the items of every repository"
+        },
+        "open": {
+          "type": "boolean",
+          "description": "list only the items in state open"
+        },
+        "search": {
+          "type": "string",
+          "description": "list only the items whose package, test, file, sign, kind or description holds this text, compared without case"
         }
       },
       "required": [],
