@@ -122,7 +122,7 @@ func grantsColumns(t *testing.T, db *sql.DB) []string {
 
 // TestGrantClientHostOldRow steps a migrated store down to the version just before 00217_grant_client_host.sql, writes
 // a grant there, before the client host column, and runs the migration's Up. The grant reads back unplaced, with the
-// empty ClientHost. Down then restores the table as it was before the migration.
+// empty ClientHost. Stepping down through 00217's Down then restores the table as it was before the migration.
 func TestGrantClientHostOldRow(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -159,8 +159,10 @@ func TestGrantClientHostOldRow(t *testing.T) {
 		t.Errorf("grant g-before ClientHost after Up = %q, want none", row.ClientHost)
 	}
 
-	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("Down of 00217: %v", err)
+	// Open migrated the store to the newest version, so it steps down through every later migration's Down and then
+	// 00217's.
+	if _, err := provider.DownTo(ctx, grantClientHostVersion-1); err != nil {
+		t.Fatalf("Down to %d through 00217: %v", grantClientHostVersion-1, err)
 	}
 	if got := rowsOf(t, db, "grants"); !reflect.DeepEqual(got, rowBefore) {
 		t.Errorf("grants after Up and Down = %v, want %v", got, rowBefore)
