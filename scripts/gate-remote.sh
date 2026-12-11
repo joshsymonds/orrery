@@ -101,8 +101,9 @@
 #                          read is left out, with one line on stderr, and the command's status is unchanged
 #   ORRERY_GATE_CGROUP     the cgroup directory on the box that cpu_usec= and peak_bytes= are read from (default: the
 #                          cgroup of the command's scope, under /sys/fs/cgroup)
-#   ORRERY_GATE_REPORT     path, relative to the work tree, of a file the command leaves in the box's checkout: a box
-#                          run copies it back to the same path here after the command ends; a missing file copies none
+#   ORRERY_GATE_REPORT     path, relative to the work tree, of a file the command leaves in the box's checkout: passed
+#                          to the command on the box, which sees the same value; none when unset. A box run copies the
+#                          file back to the same path here after the command ends; a missing file copies none
 #
 # Exit codes: the command's status, wherever it ran, also when its connections dropped while the box stayed up and the
 # run was collected after a reconnect. 75 is an environment result, and the line before it says which: the box went
@@ -464,9 +465,10 @@ EOF
 }
 
 # What the box runs to start a run, as
-# `bash -c <this> orrery-gate-launch <run> <checkout> <runner> <base set> <base value> <runner args...>`. The base words
-# say whether ORRERY_GATE_BASE was set on this machine and what it held: the runner and the command it runs see the
-# variable exactly when it was set, and none of it otherwise, whatever the box's own environment holds. It starts the
+# `bash -c <this> orrery-gate-launch <run> <checkout> <runner> <base set> <base value> <report set> <report value>
+# <runner args...>`. The base words say whether ORRERY_GATE_BASE was set on this machine and what it held, and the report
+# words do the same for ORRERY_GATE_REPORT: the runner and the command it runs see each variable exactly when it was
+# set, and none of it otherwise, whatever the box's own environment holds. It starts the
 # runner in a session of its own with its output in the .meta's out and err, so the run goes on whatever happens to the
 # connection, and records "<run> <pid>" in the .meta's runner. A run that is already recorded there is never started
 # again, so the launch can be repeated after a dropped connection. It ends at once; nothing it starts writes to the
@@ -478,7 +480,9 @@ sub="$2"
 runner="$3"
 base_set="$4"
 base_value="$5"
-shift 5
+report_set="$6"
+report_value="$7"
+shift 7
 cd "gate/$sub" || exit 1
 m="../$sub.meta"
 read -r current _ 2>/dev/null <"$m/runner" || current=""
@@ -491,6 +495,7 @@ fi
 rm -f "$m/exit" "$m/out" "$m/err" "$m/usage"
 : >"$m/out" && : >"$m/err" && echo "$id" >"$m/runner" || exit 1
 if [ "$base_set" = 1 ]; then export ORRERY_GATE_BASE="$base_value"; else unset ORRERY_GATE_BASE; fi
+if [ "$report_set" = 1 ]; then export ORRERY_GATE_REPORT="$report_value"; else unset ORRERY_GATE_REPORT; fi
 setsid bash -c "$runner" orrery-gate-runner "$id" "$sub" "$@" </dev/null >>"$m/out" 2>>"$m/err" &
 echo "$id $!" >"$m/runner.new" && mv "$m/runner.new" "$m/runner"
 EOF
@@ -738,8 +743,12 @@ run_remote() {
     # ORRERY_GATE_BASE reaches the command on the box as whether it is set and its value, each one word.
     local base_set=0
     if [ -n "${ORRERY_GATE_BASE+set}" ]; then base_set=1; fi
+    # ORRERY_GATE_REPORT reaches the command on the box the same way.
+    local report_set=0
+    if [ -n "${ORRERY_GATE_REPORT+set}" ]; then report_set=1; fi
     launch="$(remote_command "$(host_launch)" orrery-gate-launch "$run_id" "$sub" "$(host_runner)" \
-        "$base_set" "${ORRERY_GATE_BASE-}" "$(box_run)" "$origin_main" "$head" "$@")"
+        "$base_set" "${ORRERY_GATE_BASE-}" "$report_set" "${ORRERY_GATE_REPORT-}" \
+        "$(box_run)" "$origin_main" "$head" "$@")"
 
     echo "gate-remote: running $(printf '%q ' "$@")on $dest (load $one $five $fifteen, nproc $cpus)" >&2
     run_info_begin "orrery-gate/$cpus" "${dest##*@}" "$one" "$cpus" "$dest"
