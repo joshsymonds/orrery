@@ -36,22 +36,31 @@ const (
 )
 
 // parseProjectRelease reads the [release] table of a project file: an optional then, and the steps of the release in
-// file order. The other top-level keys belong to their own readers and are ignored, and so is the runners key under
-// release, which ParseProjectRunners reads. The commands key is checked by releaseCommands and otherwise unused. found
-// reports whether the file has a release key; it is false, with a nil error, when it does not. A file that is not TOML
-// comes back wrapped. A release table that is malformed is refused with an *epicFieldError naming the field.
+// file order. found reports whether the file has a release key; it is false, with a nil error, when it does not. It is
+// parseProjectReleaseEnv without the env the commands key declares.
 func parseProjectRelease(data []byte) (steps []*v1.EpicReleaseStep, then string, found bool, err error) {
+	steps, then, _, found, err = parseProjectReleaseEnv(data)
+	return steps, then, found, err
+}
+
+// parseProjectReleaseEnv reads the [release] table of a project file as parseProjectRelease does, and also returns
+// env, the argv the commands key declares, or nil when it declares none. The other top-level keys belong to their own
+// readers and are ignored, and so is the runners key under release, which ParseProjectRunners reads. A file that is
+// not TOML comes back wrapped. A release table that is malformed is refused with an *epicFieldError naming the field.
+func parseProjectReleaseEnv(
+	data []byte,
+) (steps []*v1.EpicReleaseStep, then string, env []string, found bool, err error) {
 	var doc map[string]any
 	if _, decodeErr := toml.Decode(string(data), &doc); decodeErr != nil {
-		return nil, "", false, fmt.Errorf("parse project release: %w", decodeErr)
+		return nil, "", nil, false, fmt.Errorf("parse project release: %w", decodeErr)
 	}
 	raw, found := doc[projectReleaseKey]
 	if !found {
-		return nil, "", false, nil
+		return nil, "", nil, false, nil
 	}
 	table, isTable := raw.(map[string]any)
 	if !isTable {
-		return nil, "", true, &epicFieldError{field: projectReleaseKey, reason: reasonNotTable}
+		return nil, "", nil, true, &epicFieldError{field: projectReleaseKey, reason: reasonNotTable}
 	}
 	// The keys are checked in name order, so the refusal for a file with several wrong keys is the same every time.
 	var tables []map[string]any
@@ -60,56 +69,56 @@ func parseProjectRelease(data []byte) (steps []*v1.EpicReleaseStep, then string,
 		case projectRunnersKey:
 			// The runners belong to ParseProjectRunners, so the steps and the then parse the same without them.
 		case "commands":
-			if commandsErr := releaseCommands(table[key]); commandsErr != nil {
-				return nil, "", true, commandsErr
+			env, err = releaseCommands(table[key])
+			if err != nil {
+				return nil, "", nil, true, err
 			}
 		case "steps":
 			tables, err = releaseStepTables(table[key])
 			if err != nil {
-				return nil, "", true, err
+				return nil, "", nil, true, err
 			}
 		case "then":
 			text, isString := table[key].(string)
 			if !isString {
-				return nil, "", true, &epicFieldError{field: projectReleaseKey + ".then", reason: reasonNotString}
+				return nil, "", nil, true, &epicFieldError{field: projectReleaseKey + ".then", reason: reasonNotString}
 			}
 			then = text
 		default:
-			return nil, "", true, &epicFieldError{field: projectReleaseKey + "." + key, reason: reasonUnknownKey}
+			return nil, "", nil, true, &epicFieldError{field: projectReleaseKey + "." + key, reason: reasonUnknownKey}
 		}
 	}
 	if _, has := table["steps"]; !has {
-		return nil, "", true, &epicFieldError{field: projectReleaseKey + ".steps", reason: epicReasonMissing}
+		return nil, "", nil, true, &epicFieldError{field: projectReleaseKey + ".steps", reason: epicReasonMissing}
 	}
 	for i, stepTable := range tables {
 		step, stepErr := parseReleaseStep(i, stepTable)
 		if stepErr != nil {
-			return nil, "", true, stepErr
+			return nil, "", nil, true, stepErr
 		}
 		steps = append(steps, step)
 	}
-	return steps, then, true, nil
+	return steps, then, env, true, nil
 }
 
-// releaseCommands checks value, the value of the release's commands key. It must be a table, and its only key is env,
-// an argv of non-blank strings that may be left out. Any other key is refused as release.commands.<key>, and the keys
-// are checked in name order before env is read. The commands run by no step yet, so nothing is kept.
-func releaseCommands(value any) error {
+// releaseCommands returns the env that value, the value of the release's commands key, declares. value must be a table,
+// and its only key is env, an argv of non-blank strings that may be left out: env is returned as written, and nil is
+// returned when it is left out. Any other key is refused as release.commands.<key>, and the keys are checked in name
+// order before env is read.
+func releaseCommands(value any) ([]string, error) {
 	table, isTable := value.(map[string]any)
 	if !isTable {
-		return &epicFieldError{field: projectReleaseKey + ".commands", reason: reasonNotTable}
+		return nil, &epicFieldError{field: projectReleaseKey + ".commands", reason: reasonNotTable}
 	}
 	for _, key := range slices.Sorted(maps.Keys(table)) {
 		if key != "env" {
-			return &epicFieldError{field: projectReleaseKey + ".commands." + key, reason: reasonUnknownKey}
+			return nil, &epicFieldError{field: projectReleaseKey + ".commands." + key, reason: reasonUnknownKey}
 		}
 	}
 	if env, has := table["env"]; has {
-		if _, err := nonBlankStrings(projectReleaseKey+".commands.env", env); err != nil {
-			return err
-		}
+		return nonBlankStrings(projectReleaseKey+".commands.env", env)
 	}
-	return nil
+	return nil, nil
 }
 
 // releaseStepTables returns the step tables of the release's steps key. The key must be an array of tables, and it
