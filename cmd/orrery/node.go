@@ -308,6 +308,7 @@ func nodeReports(
 		rootFS = cfg.seams.rootFS
 	}
 	cpus := runtime.NumCPU()
+	cpuSampler := hostload.NewCPUSampler(cpus)
 	readings := func(context.Context) (fleetagent.Readings, error) {
 		load, err := hostload.Read(rootFS, cpus)
 		if err != nil {
@@ -316,6 +317,10 @@ func nodeReports(
 		state, err := hostload.ReadState(rootFS, hostload.GateSliceDir(os.Getuid()), cpus)
 		if err != nil {
 			return fleetagent.Readings{}, fmt.Errorf("node: read the host's state: %w", err)
+		}
+		state.BusyCPUs, err = cpuSampler.Read(rootFS)
+		if err != nil {
+			return fleetagent.Readings{}, fmt.Errorf("node: read the host's busy CPUs: %w", err)
 		}
 		return fleetagent.Readings{Load: load, State: state}, nil
 	}
