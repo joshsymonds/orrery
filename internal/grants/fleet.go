@@ -1,8 +1,10 @@
 package grants
 
 import (
+	"context"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/hosts"
@@ -130,17 +132,20 @@ type classInstances struct {
 }
 
 // SetClasses records the classes the classes file names, and readErr, the error that read gave, empty when the file was
-// read. It replaces the classes recorded before. The board lists the launched ones among them.
+// read. It replaces the classes recorded before. The board lists the launched ones among them. It settles, so the
+// waiting requests are placed on the classes it names.
 func (b *Broker) SetClasses(classes []hosts.Class, readErr string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.fleet.classes = slices.Clone(classes)
 	b.fleet.classesErr = readErr
+	// The store writes and member commands a settle starts run on a context that never ends, as CommandRecorded's do.
+	b.settleLocked(context.Background())
 }
 
 // SetInstances records the instances class's list read, and listErr, the error the list gave, empty when it read. Each
 // instance is recorded as of class, whatever its Class says. It replaces the instances recorded for class before, so
-// the board shows what the last list read.
+// the board shows what the last list read. It settles, so the waiting requests see the instances it records.
 func (b *Broker) SetInstances(class string, instances []FleetInstance, listErr string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -153,6 +158,8 @@ func (b *Broker) SetInstances(class string, instances []FleetInstance, listErr s
 		listed[i] = inst
 	}
 	b.fleet.instances[class] = classInstances{instances: listed, listErr: listErr}
+	// The store writes and member commands a settle starts run on a context that never ends, as CommandRecorded's do.
+	b.settleLocked(context.Background())
 }
 
 // FleetBoard returns the fleet's board at the time of the call. Its machines are each heard host and each listed
@@ -261,21 +268,159 @@ func (b *Broker) machineSizeLocked(machine string) (MachineSize, bool) {
 }
 
 // grantedOnLocked returns the cores the granted runs expect to keep busy on each machine, and how many granted runs
-// count on it. A run counts on the machine its expectation names, else on the host its request names, as Plan judges it.
+// count on it. A run counts on the machine countedOnLocked names, as Plan judges it.
 func (b *Broker) grantedOnLocked() (map[string]float64, map[string]int) {
 	cores := make(map[string]float64)
 	runs := make(map[string]int)
 	counted := b.countedLocked()
+	live := b.liveLocked()
 	for _, id := range slices.Sorted(maps.Keys(counted)) {
 		run := counted[id]
-		machine := run.expected.Machine
-		if machine == "" {
-			machine = b.hostOr(run.req.Host)
-		}
+		machine := b.countedOnLocked(run, live)
 		cores[machine] += run.expected.Cores()
 		runs[machine]++
 	}
 	return cores, runs
+}
+
+// countedOnLocked returns the machine a granted run counts on from its grant on, as Plan's ledgers count it. A run
+// placed on a candidate counts on the candidate's machine. A run no route sent counts on the instance its expectation
+// names when that instance is live in live, else on the machine its expectation names, else on the host its request
+// names.
+func (b *Broker) countedOnLocked(run *waiter, live map[string]FleetInstance) string {
+	_, instanceLive := live[run.expected.Instance]
+	switch {
+	case run.placed.Machine != "":
+		return run.placed.Machine
+	case len(run.req.Routes) == 0 && instanceLive:
+		return run.expected.Instance
+	case run.expected.Machine != "":
+		return run.expected.Machine
+	default:
+		return b.hostOr(run.req.Host)
+	}
+}
+
+// liveLocked returns the live instances the classes' last lists read, by name. A class whose last list failed has none.
+// Two classes that list one name give the later class by name.
+func (b *Broker) liveLocked() map[string]FleetInstance {
+	live := make(map[string]FleetInstance)
+	for _, class := range slices.Sorted(maps.Keys(b.fleet.instances)) {
+		for _, inst := range b.liveOfLocked(class) {
+			live[inst.Name] = inst
+		}
+	}
+	return live
+}
+
+// liveOfLocked returns the live instances class's last list read, or none when that list failed.
+func (b *Broker) liveOfLocked(class string) []FleetInstance {
+	list := b.fleet.instances[class]
+	if list.listErr != "" {
+		return nil
+	}
+	var live []FleetInstance
+	for _, inst := range list.instances {
+		if inst.State == string(store.FleetHostLive) {
+			live = append(live, inst)
+		}
+	}
+	return live
+}
+
+// judgedMachinesLocked returns the machine sizes Plan judges by: the sizes fleet_machines keeps, then the size of each
+// live instance, sized from its CPUs, memory, GPUs and video memory, so that the instance's ledger is its own.
+func (b *Broker) judgedMachinesLocked() []MachineSize {
+	machines := slices.Clone(b.machines)
+	live := b.liveLocked()
+	for _, name := range slices.Sorted(maps.Keys(live)) {
+		inst := live[name]
+		machines = append(machines, MachineSize{
+			Machine: inst.Name, CPUs: inst.CPUs, MemBytes: inst.MemBytes, GPUs: inst.GPUs, VRAMBytes: inst.VRAMBytes,
+		})
+	}
+	return machines
+}
+
+// classLocked returns the class the classes file names name, and false when no class has that name.
+func (b *Broker) classLocked(name string) (hosts.Class, bool) {
+	i := slices.IndexFunc(b.fleet.classes, func(class hosts.Class) bool { return class.Name == name })
+	if i < 0 {
+		return hosts.Class{}, false
+	}
+	return b.fleet.classes[i], true
+}
+
+// routedHostsLocked returns the hosts a request with routes is judged on besides its own ledger's reads: its requesting
+// host, and each fixed host of a class one of its routes names whose reach holds the requesting host, heard or not. A
+// request with no routes names none, as it is judged on its needs alone.
+func (b *Broker) routedHostsLocked(req Request) []string {
+	if len(req.Routes) == 0 {
+		return nil
+	}
+	requesting := b.hostOr(req.Host)
+	names := []string{requesting}
+	for _, route := range req.Routes {
+		for _, name := range route.Classes {
+			class, ok := b.classLocked(name)
+			if ok && !class.Launched() && slices.Contains(class.Reach, requesting) {
+				names = append(names, class.Hosts...)
+			}
+		}
+	}
+	return names
+}
+
+// candidatesLocked returns the places a request may run, in the order its routes give them. The first is the requesting
+// host. Then, for each route in order and each class it names whose reach holds the requesting host, come the class's
+// members (see classCandidatesLocked), each with the route's runner. A request with no routes has none.
+func (b *Broker) candidatesLocked(req Request) []Candidate {
+	if len(req.Routes) == 0 {
+		return nil
+	}
+	requesting := b.hostOr(req.Host)
+	candidates := []Candidate{{Machine: requesting}}
+	for _, route := range req.Routes {
+		for _, name := range route.Classes {
+			class, ok := b.classLocked(name)
+			if !ok || !slices.Contains(class.Reach, requesting) {
+				continue
+			}
+			for _, candidate := range b.classCandidatesLocked(class) {
+				candidate.Runner = route.Runner
+				candidates = append(candidates, candidate)
+			}
+		}
+	}
+	return candidates
+}
+
+// classCandidatesLocked returns the members of class as candidates, without their runner. A launched class gives each
+// live instance its last list read, and none while that list failed. A fixed class gives each of its hosts the broker
+// has heard, a host with a read sample, and no host it has not heard. Each candidate's address is the class's address
+// with its name in place of {name}.
+func (b *Broker) classCandidatesLocked(class hosts.Class) []Candidate {
+	var candidates []Candidate
+	if class.Launched() {
+		for _, inst := range b.liveOfLocked(class.Name) {
+			candidates = append(candidates, classCandidate(class, inst.Name, inst.Name))
+		}
+		return candidates
+	}
+	for _, host := range class.Hosts {
+		if sample, ok := b.samples[host]; ok && sample.read {
+			candidates = append(candidates, classCandidate(class, host, ""))
+		}
+	}
+	return candidates
+}
+
+// classCandidate returns the candidate of class on machine, which is instance when class launches its machines.
+func classCandidate(class hosts.Class, machine, instance string) Candidate {
+	return Candidate{
+		Machine: machine, Address: strings.ReplaceAll(class.Address, "{name}", machine), Class: class.Name,
+		Instance: instance,
+	}
 }
 
 // OnFleetWake sets the function called with each fleet wake of the Warden. It is a stub, not built yet: it changes

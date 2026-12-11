@@ -357,6 +357,9 @@ type waiter struct {
 	// kindUnstored is set on a restored grant whose row stored no kind, a grant granted before kinds were kept. Its
 	// reclaim gives it the kind and the expectation its request names (see adoptLocked).
 	kindUnstored bool
+	// placed is the candidate the grant runs on, zero when the request was granted with no candidates. A granted run
+	// counts on its machine (see countedOnLocked). The store keeps no place, so a grant Restore kept has none.
+	placed Candidate
 	// reason is why the last Plan decision left the request waiting, empty when that decision granted it or gave it no
 	// wait (see recordReasonsLocked).
 	reason  WaitReason
@@ -1596,7 +1599,7 @@ func (b *Broker) settleLocked(ctx context.Context) {
 	b.startStatusesLocked(ctx)
 	decision := Plan(
 		b.poolViewsLocked(), b.waitingViewsLocked(), b.hostViewsLocked(), b.settlingLocked(), b.runningLocked(),
-		b.machines,
+		b.judgedMachinesLocked(),
 	)
 	b.recordReasonsLocked(decision.Waits)
 	for _, assignment := range decision.Grants {
@@ -1751,17 +1754,17 @@ func (b *Broker) unsampledHostsLocked() []string {
 // name, and the machine it is judged on when that machine is this broker's own host or one Config.Hosts names. Only such
 // a machine has a node agent to read, and a sized request judged on it waits until its state is read. A machine with no
 // agent, such as a gate box, is never sampled: a failed sample would read it as unread, and it is judged by its stored
-// size (see Plan).
+// size (see Plan). A request with routes also reads its candidate hosts (see routedHostsLocked), so a fixed host is
+// heard before it is a candidate.
 func (b *Broker) readHostsLocked(entry *waiter) []string {
 	hosts := hostsOf(entry.req.Needs)
 	machine := entry.expected.Machine
-	if machine == "" || slices.Contains(hosts, machine) {
-		return hosts
+	if machine != "" && !slices.Contains(hosts, machine) {
+		if _, followed := b.hosts[machine]; followed || machine == b.host {
+			hosts = append(hosts, machine)
+		}
 	}
-	if _, followed := b.hosts[machine]; followed || machine == b.host {
-		hosts = append(hosts, machine)
-	}
-	return hosts
+	return append(hosts, b.routedHostsLocked(entry.req)...)
 }
 
 // sampledHostsLocked returns the hosts the armed sample reads, sorted and each once: the hosts the waiting requests
@@ -1903,13 +1906,14 @@ func (b *Broker) hostViewsLocked() []HostView {
 func (b *Broker) settlingLocked() []Settling {
 	var settling []Settling
 	counted := b.countedLocked()
+	live := b.liveLocked()
 	for _, id := range slices.Sorted(maps.Keys(counted)) {
 		run := counted[id]
 		if b.admitKind(run.req) == "" {
 			continue
 		}
 		host := b.hostOr(run.req.Host)
-		if runsElsewhere(run.expected.Machine, host) || runsElsewhere(run.watch.machine, host) {
+		if runsElsewhere(b.countedOnLocked(run, live), host) || runsElsewhere(run.watch.machine, host) {
 			continue
 		}
 		current, seen := b.scopeMemoryLocked(host, run.req.Holder)
@@ -1924,21 +1928,19 @@ func (b *Broker) settlingLocked() []Settling {
 }
 
 // runningLocked returns the granted runs with a Kind for admission, as Plan reads them, in grant id order. Each counts
-// on the machine its expectation names, else on the host its request names, from its grant on: a run that later reports
-// another machine still counts where it was granted. A run Restore kept counts from Restore, before its client reclaims
-// it, as a run granted now does (see countedLocked).
+// on the machine countedOnLocked names, from its grant on: a run that later reports another machine still counts where
+// it was granted. A run Restore kept counts from Restore, before its client reclaims it, as a run granted now does (see
+// countedLocked).
 func (b *Broker) runningLocked() []Running {
 	var running []Running
 	counted := b.countedLocked()
+	live := b.liveLocked()
 	for _, id := range slices.Sorted(maps.Keys(counted)) {
 		run := counted[id]
 		if b.admitKind(run.req) == "" {
 			continue
 		}
-		machine := run.expected.Machine
-		if machine == "" {
-			machine = b.hostOr(run.req.Host)
-		}
+		machine := b.countedOnLocked(run, live)
 		running = append(running, Running{Grant: id, Machine: machine, Expected: run.expected})
 	}
 	return running
@@ -2014,9 +2016,14 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		if entry.unattached {
 			break
 		}
+		kind := b.admitKind(entry.req)
+		var candidates []Candidate
+		if kind != "" {
+			candidates = b.candidatesLocked(entry.req)
+		}
 		views = append(views, Waiting{
-			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: b.admitKind(entry.req),
-			Expected: entry.expected, AdmitUnread: entry.unreadAdmit.Request != "",
+			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Kind: kind,
+			Expected: entry.expected, AdmitUnread: entry.unreadAdmit.Request != "", Candidates: candidates,
 		})
 	}
 	return views
@@ -2095,7 +2102,9 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 	}
 	queued.grant = &Grant{
 		ID: id, Members: assignment.Members, Expected: queued.expected, QueuedAt: queued.queuedAt, GrantedAt: granted,
+		Placed: assignment.Placed,
 	}
+	queued.placed = assignment.Placed
 	queued.grantedAt = granted
 	queued.clientStart = clientStart
 	queued.watch = watchedRun{}
