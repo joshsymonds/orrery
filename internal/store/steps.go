@@ -677,16 +677,6 @@ func (s *Store) LimitedSteps(ctx context.Context) ([]StepRow, error) {
 	return toStepRows(rows)
 }
 
-// RunningCallerSteps returns the steps still running whose caller is the sessions row caller, ordered by start time
-// then id.
-func (s *Store) RunningCallerSteps(ctx context.Context, caller string) ([]StepRow, error) {
-	rows, err := sqlcgen.New(s.read).ListRunningCallerSteps(ctx, caller)
-	if err != nil {
-		return nil, fmt.Errorf("list running caller steps: %w", err)
-	}
-	return toStepRows(rows)
-}
-
 // LabelledSteps returns the step rows with a non-empty epic, narrowed to rows whose epic is epic when epic is not
 // empty and to rows whose task is task when task is not empty, ordered by start time then id. A read narrowed to an
 // epic searches the steps by their epic and task labels; only a read not narrowed to an epic reads the whole table.

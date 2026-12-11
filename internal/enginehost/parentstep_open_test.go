@@ -37,8 +37,8 @@ func (c *handClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// callerSpy is the step store a parent's Steps reads through. It records each RunningCallerSteps read by its caller, and
-// otherwise reads through the store it embeds. A non-nil fail is returned by every RunningCallerSteps read.
+// callerSpy is the step store a parent's Steps reads through. It records each OpenWork read by its session, and otherwise
+// reads through the store it embeds. A non-nil fail is returned by every OpenWork read.
 type callerSpy struct {
 	StepStore
 	fail  error
@@ -46,24 +46,24 @@ type callerSpy struct {
 	reads []string
 }
 
-// RunningCallerSteps records the read of caller's running steps, then returns the embedded store's answer, or fail.
-func (s *callerSpy) RunningCallerSteps(ctx context.Context, caller string) ([]store.StepRow, error) {
+// OpenWork records the read of session's open work, then returns the embedded store's answer, or fail.
+func (s *callerSpy) OpenWork(ctx context.Context, session string) ([]store.PendingWork, error) {
 	s.mu.Lock()
-	s.reads = append(s.reads, caller)
+	s.reads = append(s.reads, session)
 	s.mu.Unlock()
 	if s.fail != nil {
 		return nil, s.fail
 	}
-	return s.StepStore.RunningCallerSteps(ctx, caller)
+	return s.StepStore.OpenWork(ctx, session)
 }
 
-// readsOf returns how many reads of caller's running steps the spy has recorded.
-func (s *callerSpy) readsOf(caller string) int {
+// readsOf returns how many reads of the open work of session the spy has recorded.
+func (s *callerSpy) readsOf(session string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
 	for _, read := range s.reads {
-		if read == caller {
+		if read == session {
 			n++
 		}
 	}
@@ -153,12 +153,12 @@ func (r parentRig) releaseStep(t *testing.T, id string) {
 	}
 }
 
-// settleAwaited waits until run has read the running steps of parent, which a turn end that is not done does, and then
+// settleAwaited waits until run has read the open work of parent, which a turn end with no done return does, and then
 // returns once run has finished handling that turn end. The no-op owner call is taken only once the loop is back at its
 // select, so the turn end has been handled when settleAwaited returns.
 func settleAwaited(t *testing.T, eng engine, spy *callerSpy, run *stepRun, parent string) {
 	t.Helper()
-	waitUntil(t, eng, "the running steps of "+parent+" to be read", func() bool { return spy.readsOf(parent) > 0 })
+	waitUntil(t, eng, "the open work of "+parent+" to be read", func() bool { return spy.readsOf(parent) > 0 })
 	if err := run.do(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("settle the loop of step %s: %v", parent, err)
 	}
