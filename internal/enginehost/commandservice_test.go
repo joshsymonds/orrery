@@ -68,10 +68,12 @@ type commandServedRoute struct {
 	handler func(ServeConfig) http.Handler
 }
 
-// commandServedRoutes are the two handlers a command run is served through.
-var commandServedRoutes = []commandServedRoute{
-	{name: "session socket", handler: NewHandler},
-	{name: "relay", handler: NewRelayHandler},
+// commandServedRoutes returns the two handlers a command run is served through: the session socket's and the relay's.
+func commandServedRoutes() []commandServedRoute {
+	return []commandServedRoute{
+		{name: "session socket", handler: NewHandler},
+		{name: "relay", handler: NewRelayHandler},
+	}
 }
 
 // commandServedClient serves h over httptest and returns the Commands client that dials it. A non-empty session is sent
@@ -100,7 +102,7 @@ func commandServedClient(t *testing.T, h http.Handler, session string) enginev1c
 // handler and through the relay's.
 func TestCommandRunStartServedQueuesRunThroughBothHandlers(t *testing.T) {
 	t.Parallel()
-	for _, route := range commandServedRoutes {
+	for _, route := range commandServedRoutes() {
 		t.Run(route.name, func(t *testing.T) {
 			t.Parallel()
 			runner := &fakeServedRunner{id: "c42"}
@@ -115,7 +117,10 @@ func TestCommandRunStartServedQueuesRunThroughBothHandlers(t *testing.T) {
 				t.Errorf("RunCommand id = %q, want c42", got)
 			}
 			want := []commandServedCall{{
-				caller: "step-a", argv: []string{"bash", "-c", "make check"}, limit: 90 * time.Second, dir: "/work/repo",
+				caller: "step-a",
+				argv:   []string{"bash", "-c", "make check"},
+				limit:  90 * time.Second,
+				dir:    "/work/repo",
 			}}
 			if got := runner.served(); !reflect.DeepEqual(got, want) {
 				t.Errorf("runner Start calls = %+v, want %+v", got, want)
@@ -124,11 +129,11 @@ func TestCommandRunStartServedQueuesRunThroughBothHandlers(t *testing.T) {
 	}
 }
 
-// TestCommandRunStartServedRefusesNoCallerThroughBothHandlers: a RunCommand with no Orrery-Session header is refused with
-// the no-caller text, through the session socket's handler and through the relay's, and stores nothing.
+// TestCommandRunStartServedRefusesNoCallerThroughBothHandlers: a RunCommand with no Orrery-Session header is refused
+// with the no-caller text, through the session socket's handler and through the relay's, and stores nothing.
 func TestCommandRunStartServedRefusesNoCallerThroughBothHandlers(t *testing.T) {
 	t.Parallel()
-	for _, route := range commandServedRoutes {
+	for _, route := range commandServedRoutes() {
 		t.Run(route.name, func(t *testing.T) {
 			t.Parallel()
 			f := newCommandStartFixture(t, stepGatePoolsText(gates.DefaultPool))
@@ -137,7 +142,8 @@ func TestCommandRunStartServedRefusesNoCallerThroughBothHandlers(t *testing.T) {
 				Argv: []string{"/bin/true"}, Limit: 60, Dir: f.dir,
 			}))
 			wantConnectError(t, err, connect.CodeInvalidArgument,
-				"command run refused: orrery command run must run from a session orrery started, whose environment names it")
+				"command run refused: orrery command run must run from a session orrery started, "+
+					"whose environment names it")
 			commandStartNothingStored(t, f)
 		})
 	}
@@ -147,7 +153,7 @@ func TestCommandRunStartServedRefusesNoCallerThroughBothHandlers(t *testing.T) {
 // through the session socket's handler and through the relay's.
 func TestCommandRunStartServedNilRunsAnswersUnavailable(t *testing.T) {
 	t.Parallel()
-	for _, route := range commandServedRoutes {
+	for _, route := range commandServedRoutes() {
 		t.Run(route.name, func(t *testing.T) {
 			t.Parallel()
 			client := commandServedClient(t, route.handler(ServeConfig{}), "step-a")
