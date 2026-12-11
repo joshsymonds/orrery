@@ -418,6 +418,7 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 		ReturnCheck: wardenReturnCheck(in.Board, w.cfg.Hosts),
 		Unjudged:    true,
 		Role:        wardenStepRole,
+		Guidance:    boardGuidance(in.Board),
 	})
 	if err != nil {
 		if step == "" {
