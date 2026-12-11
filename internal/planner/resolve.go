@@ -96,6 +96,10 @@ func DefineEpicGates(epicGates []store.EpicGate) ([]gates.Gate, error) {
 			MustNot: epicGate.MustNot,
 			Always:  epicGate.Always,
 			Note:    epicGate.Note,
+			Cores:   epicGate.Cores,
+			Memory:  epicGate.Memory,
+			GPU:     epicGate.GPU,
+			VRAM:    epicGate.VRAM,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("define epic gate: %w", err)

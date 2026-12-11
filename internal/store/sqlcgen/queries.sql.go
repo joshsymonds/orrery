@@ -5802,8 +5802,9 @@ func (q *Queries) InsertEpicGapTurn(ctx context.Context, arg InsertEpicGapTurnPa
 }
 
 const insertEpicGate = `-- name: InsertEpicGate :exec
-INSERT INTO epic_gates (epic, position, name, argv, limit_seconds, needs, agent, must, must_not, always, note)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_gates (epic, position, name, argv, limit_seconds, needs, agent, must, must_not, always, note,
+    cores, memory, gpu, vram)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicGateParams struct {
@@ -5818,6 +5819,10 @@ type InsertEpicGateParams struct {
 	MustNot      string
 	Always       int64
 	Note         string
+	Cores        float64
+	Memory       string
+	Gpu          float64
+	Vram         string
 }
 
 func (q *Queries) InsertEpicGate(ctx context.Context, arg InsertEpicGateParams) error {
@@ -5833,6 +5838,10 @@ func (q *Queries) InsertEpicGate(ctx context.Context, arg InsertEpicGateParams) 
 		arg.MustNot,
 		arg.Always,
 		arg.Note,
+		arg.Cores,
+		arg.Memory,
+		arg.Gpu,
+		arg.Vram,
 	)
 	return err
 }
@@ -11089,7 +11098,7 @@ func (q *Queries) ListEpicGateTriages(ctx context.Context, epic string) ([]GateT
 }
 
 const listEpicGates = `-- name: ListEpicGates :many
-SELECT epic, position, name, argv, limit_seconds, needs, agent, must, must_not, "always", note FROM epic_gates WHERE epic = ? ORDER BY position
+SELECT epic, position, name, argv, limit_seconds, needs, agent, must, must_not, "always", note, cores, memory, gpu, vram FROM epic_gates WHERE epic = ? ORDER BY position
 `
 
 func (q *Queries) ListEpicGates(ctx context.Context, epic string) ([]EpicGate, error) {
@@ -11113,6 +11122,10 @@ func (q *Queries) ListEpicGates(ctx context.Context, epic string) ([]EpicGate, e
 			&i.MustNot,
 			&i.Always,
 			&i.Note,
+			&i.Cores,
+			&i.Memory,
+			&i.Gpu,
+			&i.Vram,
 		); err != nil {
 			return nil, err
 		}

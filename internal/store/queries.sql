@@ -882,8 +882,9 @@ UPDATE epics SET phase = 'correcting', phase_at = ? WHERE id = ? AND phase IN ('
 UPDATE epics SET phase = 'clean', phase_at = ? WHERE id = ? AND phase = 'correcting';
 
 -- name: InsertEpicGate :exec
-INSERT INTO epic_gates (epic, position, name, argv, limit_seconds, needs, agent, must, must_not, always, note)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_gates (epic, position, name, argv, limit_seconds, needs, agent, must, must_not, always, note,
+    cores, memory, gpu, vram)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicGates :many
 SELECT * FROM epic_gates WHERE epic = ? ORDER BY position;

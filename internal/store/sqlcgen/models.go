@@ -795,6 +795,10 @@ type EpicGate struct {
 	MustNot      string
 	Always       int64
 	Note         string
+	Cores        float64
+	Memory       string
+	Gpu          float64
+	Vram         string
 }
 
 type EpicGateList struct {

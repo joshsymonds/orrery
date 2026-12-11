@@ -16,7 +16,7 @@ import (
 // 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079, 00081 and
 // 00186 create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
-// 00083, 00085, 00157, 00161, 00165, 00177, 00181, 00182, 00183 and 00184 add to epic tables.
+// 00083, 00085, 00157, 00161, 00165, 00177, 00181, 00182, 00183, 00184 and 00222 add to epic tables.
 func epicTableColumns() map[string][]string {
 	return map[string][]string{
 		"epics": {
@@ -52,6 +52,8 @@ func epicTableColumns() map[string][]string {
 		"epic_release_steps": {"epic", "position", "step", "target", "undo", "kind", "params", "source"},
 		"epic_gates": {
 			"epic", "position", "name", "argv", "limit_seconds", "needs", "agent", "must", "must_not", "always", "note",
+			// cores, memory, gpu and vram, the gate's starting requirement, are 00222_gate_starting.sql.
+			"cores", "memory", "gpu", "vram",
 		},
 		"epic_gate_lists": {"epic", "list", "position", "gate"},
 		// The recipient an owner's decision is owed to, from 00081_epic_actions.sql.

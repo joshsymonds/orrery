@@ -166,6 +166,10 @@ func checkEpicGates(epicGates []*v1.EpicGate) ([]gates.Gate, error) {
 			MustNot: epicGate.GetMustNot(),
 			Always:  epicGate.GetAlways(),
 			Note:    epicGate.GetNote(),
+			Cores:   epicGate.GetCores(),
+			Memory:  epicGate.GetMemory(),
+			GPU:     epicGate.GetGpu(),
+			VRAM:    epicGate.GetVram(),
 		})
 		if err != nil {
 			return nil, &epicFieldError{field: fmt.Sprintf("gates[%d]", i), reason: err.Error()}
