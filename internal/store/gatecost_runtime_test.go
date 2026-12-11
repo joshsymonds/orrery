@@ -20,7 +20,7 @@ func recordRunTime(
 	t.Helper()
 	if _, err := s.RecordProcessRun(context.Background(), ProcessRun{
 		Kind: kind, Repository: project, Argv: argv, Cost: &cost, RunUsec: runUsec, Killed: &killed,
-		Ended: ledgerTime(offset),
+		Ended: ledgerTime(offset), HostLoadStart: ptrTo(50.0), HostLoadEnd: ptrTo(50.0),
 	}); err != nil {
 		t.Fatalf("RecordProcessRun %s %s %v: %v", project, kind, argv, err)
 	}

@@ -39,76 +39,102 @@ func (s *Store) MeasuredDurations(ctx context.Context, project string) ([]Measur
 	return durations, nil
 }
 
-// CommandSize is the size of a command of a project, as its latest measurement reads: the cost, run time and work of that
-// measurement, and the machine it ran on. Measured is false when the command has no measurement, and then its cost, run
-// time and work are zero.
+// commandSizeRuns is how many of a command's newest uncrowded measured runs size it.
+const commandSizeRuns = 10
+
+// CommandSize is the size of a command of a project, as its newest uncrowded measured runs read: the largest peak
+// memory of them, the cores of the run that kept the most cores busy, with that run's CPU time, run time and work, and
+// the machine the command's newest run of any outcome ran on. Measured is false when the command has no uncrowded
+// measured run, and then its peak, CPU time, run time and work are zero.
 type CommandSize struct {
 	PeakBytes, CPUUsec, RunUsec, WorkUsec int64
 	Measured                              bool
 	Machine                               string
 }
 
-// CommandSize returns the size of the command argv of project, read from its latest measurement. A measurement is a run
-// of kind capture, node check or step gate, of the same project and argv, that was not killed, that measured a cost, and
-// whose machine is empty, names its host, or reported work_usec. A run that reported a machine other than its host and no
-// work_usec, as a box run recorded before work_usec was kept does, is no measurement, so it gives no size. When task is
-// set the measurement is the latest of that task of epic, and the latest in the project when that task has none; with no
-// task it is the latest in the project. The latest is by ended and then by id. Measured is then set, with the
-// measurement's cost, run_usec and work_usec, and Machine is the name of the run's machine, or its host when the machine
-// is empty. With no measurement, Machine is the name of the machine the command's latest run of any outcome reported, in
-// the task when the task has one, else in the project, or empty.
+// CommandSize returns the size of the command argv of project. Its measured runs are the runs of kind capture, node
+// check or step gate, of the same project and argv, that were not killed, that measured a cost, and whose machine is
+// empty, names their host, or reported work_usec. A run ran uncrowded when both its loads are at most 100 percent of
+// its machine's CPUs: its machine loads when it recorded either of them, else its host loads. A run missing a load of
+// the pair it reads is no size. When task is set the runs are of that task of epic, and when that task has no uncrowded
+// measured run they are of the project. The newest 10 uncrowded runs, by ended and then by id, size the command:
+// PeakBytes is the largest peak_bytes of them, and CPUUsec, RunUsec and WorkUsec are those of the run with the largest
+// cores, its CPU time over its work_usec when work_usec is set, else over its run_usec when run_usec is set, else zero,
+// as grants.Expectation.Cores computes them. The first such run wins a tie, so the newest of equal cores is kept.
+// Measured is then set. Machine is set either way: it is the name of the machine the command's newest run of any
+// outcome ran on, or its host when that run's machine is empty, in the task when the task has any run, else in the
+// project, or empty when the command never ran.
 func (s *Store) CommandSize(ctx context.Context, project, epic, task string, argv []string) (CommandSize, error) {
 	encoded, err := encodeList(argv)
 	if err != nil {
 		return CommandSize{}, fmt.Errorf("argv of command size in project %s: %w", project, err)
 	}
 	queries := sqlcgen.New(s.read)
-	measured, err := queries.MeasuredCommandSize(ctx, sqlcgen.MeasuredCommandSizeParams{
-		Repository: project, Argv: encoded, Epic: epic, Task: task,
+	runs, err := queries.MeasuredCommandSize(ctx, sqlcgen.MeasuredCommandSizeParams{
+		Repository: project, Argv: encoded, Epic: epic, Task: task, MaxRuns: commandSizeRuns,
 	})
-	if errors.Is(err, sql.ErrNoRows) && task != "" {
-		measured, err = queries.MeasuredCommandSize(ctx, sqlcgen.MeasuredCommandSizeParams{
-			Repository: project, Argv: encoded,
-		})
-	}
-	if err == nil {
-		return CommandSize{
-			PeakBytes: measured.PeakBytes.Int64,
-			CPUUsec:   measured.CpuUsec.Int64,
-			RunUsec:   measured.RunUsec,
-			WorkUsec:  measured.WorkUsec.Int64,
-			Measured:  true,
-			Machine:   measuredMachine(measured.Machine, measured.Host),
-		}, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if err != nil {
 		return CommandSize{}, fmt.Errorf("command size in project %s: %w", project, err)
+	}
+	if len(runs) == 0 && task != "" {
+		runs, err = queries.MeasuredCommandSize(ctx, sqlcgen.MeasuredCommandSizeParams{
+			Repository: project, Argv: encoded, MaxRuns: commandSizeRuns,
+		})
+		if err != nil {
+			return CommandSize{}, fmt.Errorf("command size in project %s: %w", project, err)
+		}
 	}
 	machine, err := latestCommandMachine(ctx, queries, project, epic, task, encoded)
 	if err != nil {
 		return CommandSize{}, err
 	}
-	return CommandSize{Machine: machineName(machine)}, nil
+	size := CommandSize{Machine: machine}
+	if len(runs) == 0 {
+		return size, nil
+	}
+	size.Measured = true
+	bestCores := -1.0
+	for _, run := range runs {
+		size.PeakBytes = max(size.PeakBytes, run.PeakBytes.Int64)
+		if cores := runCores(run.CpuUsec.Int64, run.RunUsec, run.WorkUsec.Int64); cores > bestCores {
+			bestCores = cores
+			size.CPUUsec, size.RunUsec, size.WorkUsec = run.CpuUsec.Int64, run.RunUsec, run.WorkUsec.Int64
+		}
+	}
+	return size, nil
 }
 
-// latestCommandMachine returns the machine that the latest run of the command encoded as argv in project reported, of any
+// runCores returns the cores a measured run kept busy: its CPU time over its work when work is set, else over its run
+// time when that is set, else zero. It is grants.Expectation.Cores, which this package cannot call.
+func runCores(cpu, run, work int64) float64 {
+	switch {
+	case work > 0:
+		return float64(cpu) / float64(work)
+	case run > 0:
+		return float64(cpu) / float64(run)
+	default:
+		return 0
+	}
+}
+
+// latestCommandMachine returns the machine that the latest run of the command encoded as argv in project ran on, of any
 // outcome: the latest in the task when task is set and has one, else the latest in the project. It returns "" when there
-// is no such run, or when the run reported no machine.
+// is no such run. A run whose machine is empty names its host.
 func latestCommandMachine(
 	ctx context.Context, queries *sqlcgen.Queries, project, epic, task, argv string,
 ) (string, error) {
 	if task != "" {
-		machine, err := queries.LatestTaskCommandMachine(ctx, sqlcgen.LatestTaskCommandMachineParams{
+		latest, err := queries.LatestTaskCommandMachine(ctx, sqlcgen.LatestTaskCommandMachineParams{
 			Repository: project, Argv: argv, Epic: epic, Task: task,
 		})
 		if err == nil {
-			return machine, nil
+			return runMachine(latest.Machine, latest.Host), nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return "", fmt.Errorf("latest machine of command in task %s of project %s: %w", task, project, err)
 		}
 	}
-	machine, err := queries.LatestCommandMachine(
+	latest, err := queries.LatestCommandMachine(
 		ctx,
 		sqlcgen.LatestCommandMachineParams{Repository: project, Argv: argv},
 	)
@@ -118,11 +144,11 @@ func latestCommandMachine(
 	if err != nil {
 		return "", fmt.Errorf("latest machine of command in project %s: %w", project, err)
 	}
-	return machine, nil
+	return runMachine(latest.Machine, latest.Host), nil
 }
 
-// measuredMachine returns the name of a measured run's machine, or its host when the machine is empty.
-func measuredMachine(machine, host string) string {
+// runMachine returns the name of a run's machine, or its host when the machine is empty.
+func runMachine(machine, host string) string {
 	if machine == "" {
 		return host
 	}

@@ -8232,7 +8232,7 @@ func (q *Queries) LastTurnEnds(ctx context.Context) ([]LastTurnEndsRow, error) {
 }
 
 const latestCommandMachine = `-- name: LatestCommandMachine :one
-SELECT machine FROM process_runs WHERE repository = ?1 AND argv = ?2
+SELECT machine, host FROM process_runs WHERE repository = ?1 AND argv = ?2
 ORDER BY ended DESC, id DESC
 LIMIT 1
 `
@@ -8242,11 +8242,16 @@ type LatestCommandMachineParams struct {
 	Argv       string
 }
 
-func (q *Queries) LatestCommandMachine(ctx context.Context, arg LatestCommandMachineParams) (string, error) {
+type LatestCommandMachineRow struct {
+	Machine string
+	Host    string
+}
+
+func (q *Queries) LatestCommandMachine(ctx context.Context, arg LatestCommandMachineParams) (LatestCommandMachineRow, error) {
 	row := q.db.QueryRowContext(ctx, latestCommandMachine, arg.Repository, arg.Argv)
-	var machine string
-	err := row.Scan(&machine)
-	return machine, err
+	var i LatestCommandMachineRow
+	err := row.Scan(&i.Machine, &i.Host)
+	return i, err
 }
 
 const latestEpicPass = `-- name: LatestEpicPass :one
@@ -8290,7 +8295,7 @@ func (q *Queries) LatestEpicStall(ctx context.Context, epic string) (EpicStall, 
 }
 
 const latestTaskCommandMachine = `-- name: LatestTaskCommandMachine :one
-SELECT machine FROM process_runs
+SELECT machine, host FROM process_runs
 WHERE repository = ?1 AND argv = ?2 AND epic = ?3 AND task = ?4
 ORDER BY ended DESC, id DESC
 LIMIT 1
@@ -8303,16 +8308,21 @@ type LatestTaskCommandMachineParams struct {
 	Task       string
 }
 
-func (q *Queries) LatestTaskCommandMachine(ctx context.Context, arg LatestTaskCommandMachineParams) (string, error) {
+type LatestTaskCommandMachineRow struct {
+	Machine string
+	Host    string
+}
+
+func (q *Queries) LatestTaskCommandMachine(ctx context.Context, arg LatestTaskCommandMachineParams) (LatestTaskCommandMachineRow, error) {
 	row := q.db.QueryRowContext(ctx, latestTaskCommandMachine,
 		arg.Repository,
 		arg.Argv,
 		arg.Epic,
 		arg.Task,
 	)
-	var machine string
-	err := row.Scan(&machine)
-	return machine, err
+	var i LatestTaskCommandMachineRow
+	err := row.Scan(&i.Machine, &i.Host)
+	return i, err
 }
 
 const linkPlannerActionPark = `-- name: LinkPlannerActionPark :exec
@@ -19029,15 +19039,18 @@ func (q *Queries) MaxTurnActionPark(ctx context.Context, arg MaxTurnActionParkPa
 	return column_1, err
 }
 
-const measuredCommandSize = `-- name: MeasuredCommandSize :one
-SELECT cpu_usec, peak_bytes, run_usec, work_usec, machine, host FROM process_runs
+const measuredCommandSize = `-- name: MeasuredCommandSize :many
+SELECT cpu_usec, peak_bytes, run_usec, work_usec FROM process_runs
 WHERE repository = ?1 AND argv = ?2 AND killed = 0
     AND kind IN ('capture', 'node check', 'step gate') AND cpu_usec IS NOT NULL AND peak_bytes IS NOT NULL
     AND (CAST(?3 AS TEXT) = '' OR (epic = CAST(?4 AS TEXT) AND task = CAST(?3 AS TEXT)))
     AND (machine = '' OR work_usec IS NOT NULL
         OR CASE WHEN instr(machine, '/') = 0 THEN machine ELSE substr(machine, 1, instr(machine, '/') - 1) END = host)
+    AND CASE WHEN machine_load_start IS NOT NULL OR machine_load_end IS NOT NULL
+        THEN machine_load_start <= 100 AND machine_load_end <= 100
+        ELSE host_load_start <= 100 AND host_load_end <= 100 END
 ORDER BY ended DESC, id DESC
-LIMIT 1
+LIMIT ?5
 `
 
 type MeasuredCommandSizeParams struct {
@@ -19045,6 +19058,7 @@ type MeasuredCommandSizeParams struct {
 	Argv       string
 	Task       string
 	Epic       string
+	MaxRuns    int64
 }
 
 type MeasuredCommandSizeRow struct {
@@ -19052,27 +19066,40 @@ type MeasuredCommandSizeRow struct {
 	PeakBytes sql.NullInt64
 	RunUsec   int64
 	WorkUsec  sql.NullInt64
-	Machine   string
-	Host      string
 }
 
-func (q *Queries) MeasuredCommandSize(ctx context.Context, arg MeasuredCommandSizeParams) (MeasuredCommandSizeRow, error) {
-	row := q.db.QueryRowContext(ctx, measuredCommandSize,
+func (q *Queries) MeasuredCommandSize(ctx context.Context, arg MeasuredCommandSizeParams) ([]MeasuredCommandSizeRow, error) {
+	rows, err := q.db.QueryContext(ctx, measuredCommandSize,
 		arg.Repository,
 		arg.Argv,
 		arg.Task,
 		arg.Epic,
+		arg.MaxRuns,
 	)
-	var i MeasuredCommandSizeRow
-	err := row.Scan(
-		&i.CpuUsec,
-		&i.PeakBytes,
-		&i.RunUsec,
-		&i.WorkUsec,
-		&i.Machine,
-		&i.Host,
-	)
-	return i, err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MeasuredCommandSizeRow
+	for rows.Next() {
+		var i MeasuredCommandSizeRow
+		if err := rows.Scan(
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.RunUsec,
+			&i.WorkUsec,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const measuredDurations = `-- name: MeasuredDurations :many
