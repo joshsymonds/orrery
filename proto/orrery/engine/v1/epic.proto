@@ -1387,6 +1387,10 @@ message EpicSummary {
   // Why the epic is parked, empty when it is not parked.
   string parked = 13;
 
+  // The class of the epic's park, which says who answers it (the store's ParkClass values); empty when the epic is not
+  // parked.
+  string park_class = 19;
+
   // How many of the epic's questions are open.
   int32 open_questions = 14;
 

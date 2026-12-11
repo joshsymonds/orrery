@@ -128,16 +128,16 @@ func TestTaskParkScopedPromptTurnMustAnswerWokenTaskPark(t *testing.T) {
 	check := starts[0].ReturnCheck
 	const want = "actions: task T1 is parked (task: the build parked on its gate); return retry_task, fail_task, " +
 		"send_back, change_approach or split for T1, a wait, or a catastrophe question"
-	if got := check(json.RawMessage(waitReturn(""))); !slices.Equal(got, []string{want}) {
+	if got := check(t.Context(), json.RawMessage(waitReturn(""))); !slices.Equal(got, []string{want}) {
 		t.Errorf("return check of a return with no action = %q, want %q", got, []string{want})
 	}
-	if got := check(json.RawMessage(waitReturn(retryTaskAction(2)))); !slices.Equal(got, []string{want}) {
+	if got := check(t.Context(), json.RawMessage(waitReturn(retryTaskAction(2)))); !slices.Equal(got, []string{want}) {
 		t.Errorf("return check of a return whose retry_task names T2 = %q, want %q", got, []string{want})
 	}
-	if got := check(json.RawMessage(waitReturn(retryTaskAction(1)))); len(got) != 0 {
+	if got := check(t.Context(), json.RawMessage(waitReturn(retryTaskAction(1)))); len(got) != 0 {
 		t.Errorf("return check of a return whose retry_task names T1 = %q, want none", got)
 	}
-	if got := check(json.RawMessage(parkReturn(storeQuestion, ""))); len(got) != 0 {
+	if got := check(t.Context(), json.RawMessage(parkReturn(storeQuestion, ""))); len(got) != 0 {
 		t.Errorf("return check of a return with a question = %q, want none", got)
 	}
 }
@@ -169,10 +169,10 @@ func TestTaskParkScopedPromptReadoptRefusesUnansweredTaskPark(t *testing.T) {
 	}
 	const want = "actions: task T1 is parked (task: the build parked on its gate); return retry_task, fail_task, " +
 		"send_back, change_approach or split for T1, a wait, or a catastrophe question"
-	if got := check(json.RawMessage(waitReturn(""))); !slices.Equal(got, []string{want}) {
+	if got := check(t.Context(), json.RawMessage(waitReturn(""))); !slices.Equal(got, []string{want}) {
 		t.Errorf("re-adopted check of a return with no action = %q, want %q", got, []string{want})
 	}
-	if got := check(json.RawMessage(waitReturn(retryTaskAction(1)))); len(got) != 0 {
+	if got := check(t.Context(), json.RawMessage(waitReturn(retryTaskAction(1)))); len(got) != 0 {
 		t.Errorf("re-adopted check of a return whose retry_task names T1 = %q, want none", got)
 	}
 }

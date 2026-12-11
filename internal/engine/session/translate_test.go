@@ -261,6 +261,7 @@ func TestTurnEndedSubtypes(t *testing.T) {
 			IsError:        true,
 			TerminalReason: "aborted_streaming",
 			Origin:         "peer",
+			Error:          "made-up failure",
 		},
 		TurnEnded{Subtype: "error_max_turns", IsError: true},
 	})
@@ -337,7 +338,7 @@ func TestTurnEndedCarriesStructuredOutput(t *testing.T) {
 		},
 		TurnEnded{Subtype: "success", TerminalReason: "completed", Result: "all done"},
 		TurnEnded{Subtype: "success", TerminalReason: "completed", Result: "all done"},
-		TurnEnded{Subtype: "error_during_execution", IsError: true},
+		TurnEnded{Subtype: "error_during_execution", IsError: true, Error: "made-up failure"},
 	})
 }
 
@@ -350,7 +351,7 @@ func TestUndeclaredResultSubtypeEndsTurn(t *testing.T) {
 		`{"type":"result","subtype":"error_future","is_error":true,"terminal_reason":"future_reason","errors":["made-up failure"],"session_id":"session_1"}`,
 	)
 	requireEvents(t, got, []Event{
-		TurnEnded{Subtype: "error_future", IsError: true, TerminalReason: "future_reason"},
+		TurnEnded{Subtype: "error_future", IsError: true, TerminalReason: "future_reason", Error: "made-up failure"},
 	})
 }
 
@@ -367,8 +368,10 @@ func TestTurnEndedCarriesAnsweredUUIDs(t *testing.T) {
 	)
 	requireEvents(t, got, []Event{
 		TurnEnded{Subtype: "success", Result: "all done", TerminalReason: "completed", Answered: []string{"u1", "u2"}},
-		TurnEnded{Subtype: "error_during_execution", IsError: true, Answered: []string{"u1", "u2"}},
-		TurnEnded{Subtype: "error_future", IsError: true, Answered: []string{"u3"}},
+		TurnEnded{
+			Subtype: "error_during_execution", IsError: true, Answered: []string{"u1", "u2"}, Error: "made-up failure",
+		},
+		TurnEnded{Subtype: "error_future", IsError: true, Answered: []string{"u3"}, Error: "made-up failure"},
 		TurnEnded{Subtype: "success", Result: "all done", TerminalReason: "completed"},
 	})
 }

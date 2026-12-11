@@ -554,7 +554,7 @@ func checkWardenStart(t *testing.T, start StepStart, result string) {
 		t.Fatalf("step unjudged %v, return check set %v; want unjudged with a return check",
 			start.Unjudged, start.ReturnCheck != nil)
 	}
-	if failures := start.ReturnCheck(json.RawMessage(result)); len(failures) != 0 {
+	if failures := start.ReturnCheck(t.Context(), json.RawMessage(result)); len(failures) != 0 {
 		t.Errorf("return check refuses %s: %v", result, failures)
 	}
 	if err := validateReturn(start.Schema, json.RawMessage(result)); err != nil {
@@ -788,7 +788,7 @@ func TestWardenReturnCheckRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			failures := check(json.RawMessage(tt.result))
+			failures := check(t.Context(), json.RawMessage(tt.result))
 			if tt.want == "" {
 				if len(failures) != 0 {
 					t.Errorf("return check refuses %s: %v", tt.result, failures)

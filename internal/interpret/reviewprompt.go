@@ -1,6 +1,7 @@
 package interpret
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -183,7 +184,7 @@ func costDurationLine(slowdown runcost.Slowdown) string {
 // closureCheck is the return check of a closure verifier step. It refuses a return that does not hold exactly one result,
 // because the step rules on one finding and a return with any other count does not say which result rules on it. A
 // value that does not parse is refused with its parse error.
-func closureCheck(value json.RawMessage) []string {
+func closureCheck(_ context.Context, value json.RawMessage) []string {
 	var ret struct {
 		Results []json.RawMessage `json:"results"`
 	}

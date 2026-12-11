@@ -18,7 +18,7 @@ func taskSubject(seq int64) string {
 
 // plannerParked reports whether an epic parked with reason, of class, holds a planner park: one the planner answers.
 func plannerParked(reason, class string) bool {
-	return reason != "" && !ParkClass(class).OpensQuestion()
+	return reason != "" && !ParkClass(class).HeldFromPlanner()
 }
 
 // parkChainOf returns the chain a planner park of class with subject joins: the chain of the epic's latest park row

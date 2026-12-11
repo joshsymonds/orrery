@@ -68,7 +68,7 @@ func ownerTellCases() []ownerTellCase {
 				t.Helper()
 				createTellEpic(t, s, "")
 				if err := s.ParkEpic(
-					t.Context(), tellAlpha, store.ParkClassBranch, "credit ran out", tellAt(),
+					t.Context(), tellAlpha, store.ParkClassHandedOver, "credit ran out", tellAt(),
 				); err != nil {
 					t.Fatalf("ParkEpic: %v", err)
 				}
@@ -240,7 +240,7 @@ func TestTellOwnerUnchangedSteererHeldQuestionTellRoutesNoOwnerNotice(t *testing
 	s := openRunnerStore(t)
 	createTellEpic(t, s, "steerer")
 	addTellSession(t, s, "steerer", "done")
-	if err := s.ParkEpic(t.Context(), tellAlpha, store.ParkClassBranch, "credit ran out", tellAt()); err != nil {
+	if err := s.ParkEpic(t.Context(), tellAlpha, store.ParkClassHandedOver, "credit ran out", tellAt()); err != nil {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	router := &fakeAttentionRouter{}

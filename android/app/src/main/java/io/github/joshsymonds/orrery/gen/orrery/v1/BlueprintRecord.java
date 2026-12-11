@@ -27,6 +27,7 @@ public  final class BlueprintRecord extends
     verdicts_ = emptyProtobufList();
     landingSentences_ = emptyProtobufList();
     strays_ = emptyProtobufList();
+    parts_ = emptyProtobufList();
   }
   public static final int DESIGN_FIELD_NUMBER = 1;
   private java.lang.String design_;
@@ -1059,6 +1060,144 @@ public  final class BlueprintRecord extends
   private void removeStrays(int index) {
     ensureStraysIsMutable();
     strays_.remove(index);
+  }
+
+  public static final int PARTS_FIELD_NUMBER = 9;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart> parts_;
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart> getPartsList() {
+    return parts_;
+  }
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPartOrBuilder> 
+      getPartsOrBuilderList() {
+    return parts_;
+  }
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  @java.lang.Override
+  public int getPartsCount() {
+    return parts_.size();
+  }
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart getParts(int index) {
+    return parts_.get(index);
+  }
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPartOrBuilder getPartsOrBuilder(
+      int index) {
+    return parts_.get(index);
+  }
+  private void ensurePartsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart> tmp = parts_;
+    if (!tmp.isModifiable()) {
+      parts_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  private void setParts(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart value) {
+    java.util.Objects.requireNonNull(value);
+    ensurePartsIsMutable();
+    parts_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  private void addParts(io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart value) {
+    java.util.Objects.requireNonNull(value);
+    ensurePartsIsMutable();
+    parts_.add(value);
+  }
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  private void addParts(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart value) {
+    java.util.Objects.requireNonNull(value);
+    ensurePartsIsMutable();
+    parts_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  private void addAllParts(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart> values) {
+    ensurePartsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, parts_);
+  }
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  private void clearParts() {
+    parts_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The design's epics in start order, each with the names it is known by.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+   */
+  private void removeParts(int index) {
+    ensurePartsIsMutable();
+    parts_.remove(index);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintRecord parseFrom(
@@ -2281,6 +2420,156 @@ public  final class BlueprintRecord extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart> getPartsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getPartsList());
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    @java.lang.Override
+    public int getPartsCount() {
+      return instance.getPartsCount();
+    }/**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart getParts(int index) {
+      return instance.getParts(index);
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    public Builder setParts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart value) {
+      copyOnWrite();
+      instance.setParts(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    public Builder setParts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart.Builder builderForValue) {
+      copyOnWrite();
+      instance.setParts(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    public Builder addParts(io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart value) {
+      copyOnWrite();
+      instance.addParts(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    public Builder addParts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart value) {
+      copyOnWrite();
+      instance.addParts(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    public Builder addParts(
+        io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart.Builder builderForValue) {
+      copyOnWrite();
+      instance.addParts(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    public Builder addParts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart.Builder builderForValue) {
+      copyOnWrite();
+      instance.addParts(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    public Builder addAllParts(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart> values) {
+      copyOnWrite();
+      instance.addAllParts(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    public Builder clearParts() {
+      copyOnWrite();
+      instance.clearParts();
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's epics in start order, each with the names it is known by.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.BlueprintPart parts = 9 [json_name = "parts"];</code>
+     */
+    public Builder removeParts(int index) {
+      copyOnWrite();
+      instance.removeParts(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.BlueprintRecord)
   }
   @java.lang.Override
@@ -2312,10 +2601,12 @@ public  final class BlueprintRecord extends
             io.github.joshsymonds.orrery.gen.orrery.v1.LandingSentence.class,
             "strays_",
             io.github.joshsymonds.orrery.gen.orrery.v1.Stray.class,
+            "parts_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.BlueprintPart.class,
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0000\u0001\b\b\u0000\u0007\u0000\u0001\u0208\u0002\u001b\u0003\u001b" +
-              "\u0004\u001b\u0005\u001b\u0006\u001b\u0007\u001b\b\u001b";
+              "\u0000\t\u0000\u0000\u0001\t\t\u0000\b\u0000\u0001\u0208\u0002\u001b\u0003\u001b" +
+              "\u0004\u001b\u0005\u001b\u0006\u001b\u0007\u001b\b\u001b\t\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

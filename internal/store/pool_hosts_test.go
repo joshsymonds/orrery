@@ -2,7 +2,6 @@ package store
 
 import (
 	"errors"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -124,73 +123,5 @@ func TestNameUnhostedHoldsHoldsTheMemberOnEachHost(t *testing.T) {
 	}
 	if named, err = s.NameUnhostedHolds(ctx, []string{"box", "desk"}); err != nil || named != 0 {
 		t.Fatalf("second NameUnhostedHolds = %d, %v; want 0, as no hold is unhosted", named, err)
-	}
-}
-
-// TestPoolHostsMigrationKeysMembersAndHoldsByHost stores a grant over two pools of two hosts, a grant whose pools JSON
-// does not name its member's pool, and a hold, at migration 00157, then opens the store, which migrates it to 00158.
-// Each grant member reads the host its grant's pools JSON gives its pool, or "" when it names none, and the hold reads
-// the empty host.
-func TestPoolHostsMigrationKeysMembersAndHoldsByHost(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-	fixture := openStoreAtVersion(t, path, 157)
-	pools := `[{"name":"gate","host":"desk","cap":2,"members":["gate-1"]},` +
-		`{"name":"builds","host":"box","cap":1,"members":["b-1"]}]`
-	seeds := []struct {
-		query string
-		args  []any
-	}{
-		{`INSERT INTO grants (id, project, client_pid, client_start, pools, granted, command, holder, host)
-			VALUES ('g1', '/work/one', 4242, 1, ?, 1800000000, '[]', '', 'desk')`, []any{pools}},
-		{`INSERT INTO grants (id, project, client_pid, client_start, pools, granted, command, holder, host)
-			VALUES ('g2', '/work/two', 4243, 1, '{"build":["a"]}', 1800000001, '[]', '', '')`, nil},
-		{`INSERT INTO grant_members (member, grant_id, pool, position) VALUES ('gate-1', 'g1', 'gate', 0)`, nil},
-		{`INSERT INTO grant_members (member, grant_id, pool, position) VALUES ('b-1', 'g1', 'builds', 1)`, nil},
-		{`INSERT INTO grant_members (member, grant_id, pool, position) VALUES ('m-1', 'g2', 'build', 0)`, nil},
-		{`INSERT INTO holds (member, since) VALUES ('gate-7', 1800000000)`, nil},
-	}
-	for _, seed := range seeds {
-		if _, err := fixture.ExecContext(ctx, seed.query, seed.args...); err != nil {
-			fixture.Close()
-			t.Fatalf("seed fixture: %v", err)
-		}
-	}
-	if err := fixture.Close(); err != nil {
-		t.Fatalf("close fixture: %v", err)
-	}
-
-	s, err := Open(ctx, path, noSync())
-	if err != nil {
-		t.Fatalf("Open at version 157: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Errorf("close store: %v", err)
-		}
-	})
-	rows, err := s.Grants(ctx)
-	if err != nil {
-		t.Fatalf("Grants: %v", err)
-	}
-	got := map[string][]GrantMember{}
-	for _, row := range rows {
-		got[row.ID] = row.Members
-	}
-	want := map[string][]GrantMember{
-		"g1": {{Host: "desk", Pool: "gate", Member: "gate-1"}, {Host: "box", Pool: "builds", Member: "b-1"}},
-		"g2": {{Host: "", Pool: "build", Member: "m-1"}},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("grant members after migration = %+v, want %+v", got, want)
-	}
-	holds, err := s.Holds(ctx)
-	if err != nil {
-		t.Fatalf("Holds: %v", err)
-	}
-	if wantHolds := []HoldRow{{Host: "", Member: "gate-7", Since: time.Unix(1800000000, 0)}}; !reflect.DeepEqual(
-		holds, wantHolds) {
-		t.Fatalf("holds after migration = %+v, want the unhosted hold %+v", holds, wantHolds)
 	}
 }

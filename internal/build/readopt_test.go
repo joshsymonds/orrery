@@ -153,7 +153,7 @@ func TestReadoptCheckRestoresVerifierCheckForVerifierRow(t *testing.T) {
 	two := []byte(`{"status":"done","results":[{"id":"F1","evidence":"e","result":"confirmed"},` +
 		`{"id":"F2","evidence":"e","result":"dropped"}]}`)
 	want := []string{"results: want exactly one result, got 2"}
-	if got := check(two); !slices.Equal(got, want) {
+	if got := check(t.Context(), two); !slices.Equal(got, want) {
 		t.Errorf("check of a return with two results = %q, want %q", got, want)
 	}
 }

@@ -41,13 +41,19 @@ const (
 // errNoBody is the error for a message whose body oneof sets no field.
 var errNoBody = errors.New("the message has no body")
 
+// SessionTarget returns the target of the client messages about the session id, session:<id>. It is the one place that
+// target is built: bodyOf stores a say and an answer under it, and the read of a session's say messages is given it.
+func SessionTarget(id string) string {
+	return "session:" + id
+}
+
 // bodyOf returns the kind of msg's body and the target it is about, or errNoBody for a message with no body.
 func bodyOf(msg *orreryv1.ClientMessage) (Kind, string, error) {
 	switch body := msg.GetBody().(type) {
 	case *orreryv1.ClientMessage_Say:
-		return KindSay, "session:" + body.Say.GetId(), nil
+		return KindSay, SessionTarget(body.Say.GetId()), nil
 	case *orreryv1.ClientMessage_Answer:
-		return KindAnswer, "session:" + body.Answer.GetId(), nil
+		return KindAnswer, SessionTarget(body.Answer.GetId()), nil
 	case *orreryv1.ClientMessage_SendText:
 		return KindSendText, "pane:" + body.SendText.GetHost() + "/" + body.SendText.GetPane(), nil
 	case *orreryv1.ClientMessage_SendKeys:

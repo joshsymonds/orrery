@@ -15,7 +15,7 @@ import (
 // gate, and Judge, whether an agent name resolves to an agent claude would run.
 type Resolver interface {
 	Gate(ctx context.Context, epic store.EpicRow, name string) error
-	Judge(epic store.EpicRow, name string) error
+	Judge(ctx context.Context, epic store.EpicRow, name string) error
 }
 
 // EnvResolver is the Resolver orreryd uses. It reads its environment through getenv, checks agent folders under
@@ -60,7 +60,7 @@ func (r EnvResolver) Gate(ctx context.Context, epic store.EpicRow, name string) 
 
 // Judge returns nil when claude would resolve the agent name for epic's repository under the environment, reading its
 // agent files on the epic's host. An unresolved name wraps agents.ErrUnresolved.
-func (r EnvResolver) Judge(epic store.EpicRow, name string) error {
+func (r EnvResolver) Judge(ctx context.Context, epic store.EpicRow, name string) error {
 	host, err := r.hosts.Host(epic.Host)
 	if err != nil {
 		return fmt.Errorf("resolve judge: %w", err)
@@ -72,7 +72,7 @@ func (r EnvResolver) Judge(epic store.EpicRow, name string) error {
 		Managed:   r.managed,
 		Files:     host,
 	}
-	if err = agents.Resolve(context.Background(), name, where); err != nil {
+	if err = agents.Resolve(ctx, name, where); err != nil {
 		return fmt.Errorf("resolve judge: %w", err)
 	}
 	return nil

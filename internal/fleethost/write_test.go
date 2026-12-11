@@ -47,8 +47,14 @@ func writeFleet(t *testing.T) (*fleettest.Fleet, string) {
 }
 
 // stdinFleet starts a fleet of the one agent b, whose sessions run the child script, and returns it with the file the child
-// appends its stdin to.
+// appends its stdin to. Its removals are told to a recorder that no test reads.
 func stdinFleet(t *testing.T, script string) (*fleettest.Fleet, string) {
+	t.Helper()
+	return stdinFleetRecorded(t, newRemovalRecorder(), script)
+}
+
+// stdinFleetRecorded is stdinFleet with the agent's removals told to rec, which awaitRecordsRemoved reads.
+func stdinFleetRecorded(t *testing.T, rec *removalRecorder, script string) (*fleettest.Fleet, string) {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -57,7 +63,7 @@ func stdinFleet(t *testing.T, script string) (*fleettest.Fleet, string) {
 	claude := filepath.Join(t.TempDir(), "claude")
 	exectest.WriteFile(t, claude, []byte(script), 0o700)
 	stdin := filepath.Join(t.TempDir(), "stdin")
-	fleet := fleettest.StartWith(t, fleettest.Options{
+	fleet := startRecorded(t, rec, fleettest.Options{
 		Shell:   sh,
 		Claude:  claude,
 		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), stdinEnv + "=" + stdin},

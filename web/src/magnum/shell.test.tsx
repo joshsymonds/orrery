@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { createClient } from "@connectrpc/connect";
 import { render } from "preact";
 
+import { blueprintRecordOf } from "../fixtures/magnum";
+import { createFixtureTransport } from "../fixtures/transport";
+import { Blueprints } from "../gen/orrery/v1/blueprints_pb";
 import { type Address, formatAddress, parseAddress } from "../router";
 import { installTestDom, removeTestDom } from "../testdom";
 import {
@@ -15,16 +19,16 @@ import {
   type Piece,
   type Place,
 } from "./route";
-import { magnumShell } from "./shell";
+import { type MagnumLive, magnumShell } from "./shell";
 import { directories, type SlotFills, slotDefs, slotNames } from "./slots";
 
-// withShell draws the shell with fills in a fresh DOM and runs check on its container. The DOM is removed when check
-// returns or throws.
-async function withShell(fills: SlotFills, check: (container: HTMLElement) => void): Promise<void> {
+// withShell draws the shell with fills, and with live when it is given, in a fresh DOM and runs check on its container. The DOM
+// is removed when check returns or throws.
+async function withShell(fills: SlotFills, check: (container: HTMLElement) => void, live?: MagnumLive): Promise<void> {
   const window = installTestDom();
   const container = document.createElement("div");
   try {
-    render(magnumShell(fills), container);
+    render(magnumShell(fills, live), container);
     check(container);
   } finally {
     render(null, container);
@@ -129,21 +133,50 @@ test("MagnumShell: a hash that names no route it can read parses to no route", (
   }
 });
 
-test("MagnumShell: each of the seven mount points draws its placeholder", async () => {
+test("MagnumShell: each of the six other mount points draws its placeholder, and the blueprint mount draws none", async () => {
   await withShell({}, (container) => {
     assert.equal(container.querySelectorAll("[data-mount]").length, directories.length);
     for (const directory of directories) {
       const mount = container.querySelector(`[data-mount="${directory}"]`);
       assert.ok(mount !== null, `the shell has no mount point for ${directory}`);
       const placeholders = [...mount.querySelectorAll("[data-placeholder]")];
+      const expected = directory === "blueprint" ? [] : [directory];
       assert.deepEqual(
         placeholders.map((placeholder) => placeholder.getAttribute("data-placeholder")),
-        [directory],
+        expected,
         `the ${directory} mount point draws the wrong placeholders`,
       );
-      assert.equal(placeholders[0]?.textContent, directory);
+      if (directory !== "blueprint") {
+        assert.equal(placeholders[0]?.textContent, directory);
+      }
     }
   });
+});
+
+test("MagnumShell: an open design's sheets are placed in the slate's sheets slot, a tab each, and none are drawn under the blueprint mount", async () => {
+  const record = blueprintRecordOf("accounts-round9");
+  const live: MagnumLive = {
+    blueprint: {
+      design: "accounts-round9",
+      load: { status: "loaded", record },
+      blueprints: createClient(Blueprints, createFixtureTransport().transport),
+    },
+  };
+  await withShell(
+    {},
+    (container) => {
+      const outlet = container.querySelector('[data-mount="slate"] [data-slot="sheetsInSlate"]');
+      assert.ok(outlet !== null, "the slate draws no sheets slot");
+      assert.equal(outlet.querySelectorAll('[data-design-sheets][data-design="accounts-round9"]').length, 1);
+      assert.deepEqual(
+        [...outlet.querySelectorAll("[data-tab]")].map((tab) => tab.getAttribute("data-tab")),
+        record.sheets.map((sheet) => sheet.id),
+        "the sheets slot does not hold a tab for each sheet",
+      );
+      assert.equal(container.querySelectorAll('[data-mount="blueprint"] [data-design-sheets]').length, 0);
+    },
+    live,
+  );
 });
 
 test("MagnumShell: each slot carries what its placing directory places to the one directory that draws it", async () => {

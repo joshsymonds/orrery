@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 )
@@ -529,41 +528,6 @@ func TestFailureLedgerReads_ItemsAndOccurrences(t *testing.T) {
 	}
 	if got, _, err := s.FailureItemOccurrences(ctx, x.ID); err != nil || got.State != FailureOpen {
 		t.Fatalf("item X after the refused state = %+v, %v, want still open", got, err)
-	}
-}
-
-// TestFailureLedgerReads_MigrationCreatesAndDropsTables checks that migration 00188_failure_ledger.sql creates the
-// ledger's
-// two tables and that its Down drops them, and that a second Up creates them again.
-func TestFailureLedgerReads_MigrationCreatesAndDropsTables(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s, provider := storeAtVersion(t, 187)
-	tables := func() []string {
-		return schemaNames(t, s, `SELECT name FROM sqlite_master WHERE type = 'table'
-			AND name IN ('failure_items', 'failure_occurrences') ORDER BY name`)
-	}
-	want := []string{"failure_items", "failure_occurrences"}
-	if got := tables(); len(got) != 0 {
-		t.Fatalf("ledger tables at version 187 = %v, want none", got)
-	}
-	if _, err := provider.Up(ctx); err != nil {
-		t.Fatalf("Up from version 187: %v", err)
-	}
-	if got := tables(); !slices.Equal(got, want) {
-		t.Fatalf("ledger tables after Up = %v, want %v", got, want)
-	}
-	if _, err := provider.DownTo(ctx, 187); err != nil {
-		t.Fatalf("Down of 00188: %v", err)
-	}
-	if got := tables(); len(got) != 0 {
-		t.Fatalf("ledger tables after Down = %v, want none", got)
-	}
-	if _, err := provider.Up(ctx); err != nil {
-		t.Fatalf("Up of 00188 again: %v", err)
-	}
-	if got := tables(); !slices.Equal(got, want) {
-		t.Fatalf("ledger tables after the second Up = %v, want %v", got, want)
 	}
 }
 

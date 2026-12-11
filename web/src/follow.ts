@@ -123,7 +123,7 @@ export interface FollowOptions {
 // streams nothing more until it is called again. The returned stop aborts the stream and any pending retry, and nothing
 // reaches onChange or onTrouble after it.
 // After each delta it folds, follow notes the place the held transcript and seq show to clients.places, which the inbox
-// acknowledges.
+// acknowledges. onChange is told fromDelta true for a change a delta made, and false for an older page's.
 // The returned older asks for the page before the oldest item held, and prepends it when it answers. Only one page is
 // asked for at a time, and none is asked for once the held conversation has no older items. A page that answers after
 // stop, or after a reset changed the held transcript or oldest, is dropped. A failed_precondition answer means the
@@ -132,7 +132,7 @@ export interface FollowOptions {
 export function follow(
   clients: ReturnType<typeof createClients>,
   row: Followed,
-  onChange: (conversation: Conversation) => void,
+  onChange: (conversation: Conversation, fromDelta: boolean) => void,
   { retryMs = 1000, retryCapMs = 30_000, schedule = timerSchedule, onTrouble = () => {} }: FollowOptions = {},
 ): Follow {
   const controller = new AbortController();
@@ -193,7 +193,7 @@ export function follow(
             clients.places.note(placeOf(row, next));
           }
           if (changesDrawn(previous, delta, next)) {
-            onChange(next);
+            onChange(next, true);
           }
         }
       } catch (error) {
@@ -240,7 +240,7 @@ export function follow(
           return;
         }
         held = prependOlder(held, page);
-        onChange(held);
+        onChange(held, false);
       },
       (error: unknown) => {
         olderInFlight = false;
@@ -250,7 +250,7 @@ export function follow(
         const failure = ConnectError.from(error);
         if (failure.code === Code.FailedPrecondition) {
           held = { ...held, more: false };
-          onChange(held);
+          onChange(held, false);
           return;
         }
         tell({ older: reasonOf(failure) });

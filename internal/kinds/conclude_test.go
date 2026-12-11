@@ -244,18 +244,6 @@ func TestLedgerCause(t *testing.T) {
 		want   string
 	}{
 		{
-			name:   "round 1 with no ledger names nothing to correct",
-			review: store.Review{Frozen: testRev},
-			round:  1,
-			want:   "ledger round 1: no confirmed findings; nothing to correct",
-		},
-		{
-			name:   "round 1 with only dropped findings names nothing to correct",
-			review: store.Review{Frozen: testRev, Ledger: []store.LedgerFinding{closureFinding(1, "dropped")}},
-			round:  1,
-			want:   "ledger round 1: no confirmed findings; nothing to correct",
-		},
-		{
 			name: "round 1 lists each confirmed finding with its fields",
 			review: store.Review{Frozen: testRev, Ledger: []store.LedgerFinding{
 				confirmed, closureFinding(2, "dropped"), unverified,
@@ -280,18 +268,65 @@ func TestLedgerCause(t *testing.T) {
 				"evidence: seen 3; reason: the claim holds\n" +
 				"gap closure:security-3:1: security-3: closure undetermined in round 1: cannot tell",
 		},
-		{
-			name:   "round 2 with nothing left open names nothing to correct",
-			review: store.Review{Frozen: testRev, Ledger: []store.LedgerFinding{closedInRound1}},
-			round:  2,
-			want:   "ledger round 2: no open findings; nothing to correct",
-		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if got := LedgerCause(tc.review, tc.round); got != tc.want {
 				t.Errorf("LedgerCause() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRoundHasWork(t *testing.T) {
+	t.Parallel()
+	confirmed := closureFinding(1, "confirmed")
+	closedInRound1 := closureFinding(1, "confirmed", store.Closure{Finding: "security-1", Round: 1, Result: "closed"})
+	openInRound1 := closureFinding(2, "confirmed", store.Closure{Finding: "security-2", Round: 1, Result: "open"})
+
+	tests := []struct {
+		name   string
+		review store.Review
+		round  int64
+		want   bool
+	}{
+		{
+			name:   "round 1 with no ledger has no work",
+			review: store.Review{Frozen: testRev},
+			round:  1,
+			want:   false,
+		},
+		{
+			name:   "round 1 with only dropped findings has no work",
+			review: store.Review{Frozen: testRev, Ledger: []store.LedgerFinding{closureFinding(1, "dropped")}},
+			round:  1,
+			want:   false,
+		},
+		{
+			name:   "round 2 with nothing left open has no work",
+			review: store.Review{Frozen: testRev, Ledger: []store.LedgerFinding{closedInRound1}},
+			round:  2,
+			want:   false,
+		},
+		{
+			name:   "round 1 with a confirmed finding has work",
+			review: store.Review{Frozen: testRev, Ledger: []store.LedgerFinding{confirmed}},
+			round:  1,
+			want:   true,
+		},
+		{
+			name:   "round 2 with a finding left open has work",
+			review: store.Review{Frozen: testRev, Ledger: []store.LedgerFinding{openInRound1}},
+			round:  2,
+			want:   true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := RoundHasWork(tc.review, tc.round); got != tc.want {
+				t.Errorf("RoundHasWork() = %t, want %t", got, tc.want)
 			}
 		})
 	}

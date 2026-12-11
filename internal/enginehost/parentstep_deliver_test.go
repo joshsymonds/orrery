@@ -36,7 +36,7 @@ func neverTimer(time.Duration) (<-chan time.Time, func() bool) {
 
 // passingReturn is the return check of a parent whose done return has no failure, so the return ends the step without a
 // judge call.
-func passingReturn(json.RawMessage) []string { return nil }
+func passingReturn(context.Context, json.RawMessage) []string { return nil }
 
 // deliverRig is a parent rig wired as orreryd wires a step's end: a CallerSender over the rig's store whose DeliverStep is
 // the rig's Steps.DeliverChildEnd, a StepCallerEvents over the store that sends through it, and a CallerEvents that runs
