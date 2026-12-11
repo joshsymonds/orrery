@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/gates"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
@@ -440,7 +441,8 @@ func (n *NodeChecks) notStarted(
 // request returns the grant request check queues in worktree: the pools its needs name, or one member of the default gate
 // pool when it names none. Its pools are read through host, the host the check runs on, and the request names that
 // host, by hostName, the name it is stored under, as its host. It names the check's epic, the check's id as its unit,
-// and the task it runs for (see checkTask). checkRequest names the repository too.
+// and the task it runs for (see checkTask). It carries the starting requirement of the gate the check runs (see
+// checkStarting). checkRequest names the repository too.
 func (n *NodeChecks) request(
 	ctx context.Context, host hostexec.Host, hostName, worktree string, check store.NodeCheck,
 ) (grants.Request, error) {
@@ -462,8 +464,41 @@ func (n *NodeChecks) request(
 	if err != nil {
 		return grants.Request{}, err
 	}
+	starting, err := n.checkStarting(ctx, host, check)
+	if err != nil {
+		return grants.Request{}, err
+	}
 	req.Epic, req.Ref, req.Task = check.Epic, check.ID, task
+	req.Starting = starting
 	return req, nil
+}
+
+// checkStarting returns the starting requirement of the gate check runs, zero for a check that runs no gate. The gate is
+// resolved as its epic resolves it at base, as the check's argv was when the check was started (see interpret's
+// withGate), so the requirement is the gate's own and is read from the store, not from the check, which holds none.
+func (n *NodeChecks) checkStarting(
+	ctx context.Context, host hostexec.Host, check store.NodeCheck,
+) (grants.Requirement, error) {
+	if check.Gate == "" {
+		return grants.Requirement{}, nil
+	}
+	epic, err := n.store.Epic(ctx, check.Epic)
+	if err != nil {
+		return grants.Requirement{}, fmt.Errorf("starting of node check %s of epic %s: %w", check.ID, check.Epic, err)
+	}
+	epicGates := make([]*v1.EpicGate, 0, len(epic.Gates))
+	for _, gate := range epic.Gates {
+		epicGates = append(epicGates, epicGateMessage(gate))
+	}
+	defined, err := checkEpicGates(epicGates)
+	if err != nil {
+		return grants.Requirement{}, fmt.Errorf("starting of node check %s: %w", check.ID, err)
+	}
+	resolved, err := gates.ResolveAtBase(ctx, host, check.Gate, defined, epic.Repository, epic.Base)
+	if err != nil {
+		return grants.Requirement{}, fmt.Errorf("starting of node check %s: %w", check.ID, err)
+	}
+	return grants.Requirement(resolved.Starting), nil
 }
 
 // checkRequest returns the grant request check queues in worktree, as request does, which names repo, the repository

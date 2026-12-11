@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -135,7 +136,7 @@ const holdScopePrefix = "orrery-hold-"
 // absolute path of the repository the run belongs to on its host, and Workspace is the directory the run runs in.
 // Limit is the time limit the run was given, zero for none. Routes lists the places the request may run, in the order
 // the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
-// free on a machine to start there.
+// free on a machine to start there: it sizes the request until a run of its command is measured (see startingOf).
 type Request struct {
 	Project    string
 	Pools      []pools.Pool
@@ -1422,15 +1423,37 @@ func fleetWaitKey(req Request) string {
 
 // expectLocked returns what req's command is expected to cost and the machine it is judged on, as req queues or as a
 // reclaim names the request of a restored grant. A request with no Kind is unmeasured, and so is one whose expectation
-// cannot be read: its error is logged, and the request queues anyway.
+// cannot be read: its error is logged, and the request queues anyway. An unmeasured expectation is sized by the request's
+// starting requirement (see startingOf).
 func (b *Broker) expectLocked(ctx context.Context, req Request) Expectation {
 	expected, err := b.readExpectation(ctx, req)
 	if err != nil {
 		b.logger.WarnContext(ctx, "expected cost unread; request queues unmeasured", "project", req.Project,
 			"kind", req.Kind, "err", err)
-		return Expectation{}
+		expected = Expectation{}
 	}
-	return expected
+	return startingOf(req.Starting, expected)
+}
+
+// startingOf returns the expectation a request is judged by: expected when it is measured, else the size its starting
+// requirement declares, as a measured expectation, so the request is judged as a sized one. The declared size keeps the
+// machine and instance expected names, and it is what a request is judged by until a run of its command is measured,
+// which then replaces it. Memory is the declared peak, cores the CPU time of one second of work, and the GPUs and video
+// memory are as declared. A zero requirement declares no size, and expected is returned as it is.
+func startingOf(starting Requirement, expected Expectation) Expectation {
+	if expected.Measured || starting.IsZero() {
+		return expected
+	}
+	return Expectation{
+		PeakBytes: starting.MemBytes,
+		CPUUsec:   int64(math.Round(starting.Cores * 1e6)),
+		WorkUsec:  1e6,
+		Measured:  true,
+		Machine:   expected.Machine,
+		GPU:       starting.GPU,
+		VRAMBytes: starting.VRAMBytes,
+		Instance:  expected.Instance,
+	}
 }
 
 // readExpectation reads, through Config.Expect, what req's command is expected to cost for its task of its epic. A
@@ -1467,7 +1490,7 @@ func (b *Broker) CommandRecorded(project string, argv []string) {
 				"kind", entry.req.Kind, "err", err)
 			continue
 		}
-		entry.expected = expected
+		entry.expected = startingOf(entry.req.Starting, expected)
 	}
 	machines, err := b.readMachines(ctx)
 	if err != nil {

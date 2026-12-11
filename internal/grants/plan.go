@@ -112,8 +112,9 @@ const KindNodeCheck Kind = "node check"
 const KindStepGate Kind = "step gate"
 
 // Expectation is what a request's command is expected to cost: its peak memory in bytes, its CPU time in microseconds and
-// its wall-clock run time in microseconds. Measured reports whether PeakBytes and CPUUsec were measured. RunUsec is the
-// measured wall-clock run time, and it is zero when the run time was not measured. WorkUsec is the command's own run
+// its wall-clock run time in microseconds. Measured reports whether PeakBytes and CPUUsec were measured, or declared by a
+// request's starting requirement (see startingOf). RunUsec is the measured wall-clock run time, and it is zero when the
+// run time was not measured. WorkUsec is the command's own run
 // time a box reported, and it is zero when none was reported. Machine is the name of the machine the request is judged
 // on, with no /cpus suffix; empty means each host the request's needs name. GPU is the GPUs the command is expected to
 // keep busy and VRAMBytes its video memory in bytes, both zero when not measured. Instance is the instance of a
