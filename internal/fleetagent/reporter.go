@@ -236,6 +236,7 @@ func (r *reporter) hostReadings(ctx context.Context) (*fleetv1.HostReadings, str
 		GateSliceCpuUsec:  readings.State.GateSliceCPUUsec,
 		GateSliceMemory:   readings.State.GateSliceMemory,
 		Scopes:            maps.Clone(readings.State.Scopes),
+		BusyCpus:          readings.State.BusyCPUs,
 	}, ""
 }
 

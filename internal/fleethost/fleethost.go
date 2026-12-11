@@ -193,6 +193,7 @@ func hostStateOf(readings *fleetv1.HostReadings) grants.HostState {
 		GateSliceCPUUsec:  readings.GetGateSliceCpuUsec(),
 		GateSliceMemory:   readings.GetGateSliceMemory(),
 		Scopes:            maps.Clone(readings.GetScopes()),
+		BusyCPUs:          readings.GetBusyCpus(),
 	}
 }
 

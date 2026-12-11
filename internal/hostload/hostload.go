@@ -60,6 +60,89 @@ func Read(fsys fs.FS, cpus int) (node.Load, error) {
 	}, nil
 }
 
+// statFile is the CPU counters file, relative to the root of a host's filesystem.
+const statFile = "proc/stat"
+
+// CPUSampler reads how many of a host's CPUs are busy, from the aggregate cpu line of proc/stat over cpus CPUs. It keeps
+// the previous sample, so each Read answers for the time since the read before it.
+type CPUSampler struct {
+	cpus    int
+	prev    cpuJiffies
+	hasPrev bool
+}
+
+// cpuJiffies are the jiffies of the aggregate cpu line at one sample: all of them, and the idle ones, which are the idle
+// and iowait fields.
+type cpuJiffies struct {
+	total uint64
+	idle  uint64
+}
+
+// NewCPUSampler returns a sampler of the busy CPUs of a host with cpus CPUs. Its first Read has no previous sample.
+func NewCPUSampler(cpus int) *CPUSampler {
+	return &CPUSampler{cpus: cpus}
+}
+
+// Read reads proc/stat from fsys and returns the busy CPUs of the host: the jiffies in use between the previous sample
+// and this one, over all the jiffies between them, times the sampler's CPUs. The idle and iowait jiffies are not in use.
+// Read returns 0 for the first sample, which has no previous one, and for a sample whose total did not advance. A
+// missing proc/stat returns 0 with no error, and leaves the previous sample as it was. Read returns an error naming
+// proc/stat if the file is malformed, and then keeps the previous sample.
+func (s *CPUSampler) Read(fsys fs.FS) (float64, error) {
+	data, err := fs.ReadFile(fsys, statFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("hostload: read %s: %w", statFile, err)
+	}
+	cur, err := parseCPULine(data)
+	if err != nil {
+		return 0, err
+	}
+	prev, hadPrev := s.prev, s.hasPrev
+	s.prev, s.hasPrev = cur, true
+	if !hadPrev {
+		return 0, nil
+	}
+	total := cur.total - prev.total
+	if total == 0 {
+		return 0, nil
+	}
+	idle := cur.idle - prev.idle
+	busy := total - idle
+	return float64(busy) / float64(total) * float64(s.cpus), nil
+}
+
+// parseCPULine returns the jiffies of the aggregate cpu line of a proc/stat file. The line's fields are user, nice,
+// system, idle, iowait and the rest; the total is all of them and the idle is the idle and iowait ones. Every field
+// must be an unsigned number, and there must be at least the five through iowait.
+func parseCPULine(data []byte) (cpuJiffies, error) {
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != "cpu" {
+			continue
+		}
+		values := fields[1:]
+		if len(values) < 5 {
+			return cpuJiffies{}, fmt.Errorf("hostload: %s cpu line has %d fields, want at least 5", statFile, len(values))
+		}
+		var jiffies cpuJiffies
+		for i, field := range values {
+			value, err := strconv.ParseUint(field, 10, 64)
+			if err != nil {
+				return cpuJiffies{}, fmt.Errorf("hostload: %s cpu field %q is malformed: %w", statFile, field, err)
+			}
+			jiffies.total += value
+			if i == 3 || i == 4 {
+				jiffies.idle += value
+			}
+		}
+		return jiffies, nil
+	}
+	return cpuJiffies{}, fmt.Errorf("hostload: %s has no cpu line", statFile)
+}
+
 // LocalState reads the state of the running host: ReadState over the root of its filesystem, for the gate slice of the
 // running user, with runtime.NumCPU CPUs.
 func LocalState() (grants.HostState, error) {

@@ -930,6 +930,9 @@ message HostReadings {
 
   // The host's network as its agent samples it. Unset when the agent read none.
   HostNet net = 13;
+
+  // The CPUs in use between the agent's last two samples of /proc/stat. It is 0 when not read.
+  double busy_cpus = 14;
 }
 
 // HostCpu is the host's cpu as its agent samples it.

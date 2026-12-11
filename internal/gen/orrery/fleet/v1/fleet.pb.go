@@ -4112,7 +4112,9 @@ type HostReadings struct {
 	// The host's disk as its agent samples it. Unset when the agent read none.
 	Disk *HostDisk `protobuf:"bytes,12,opt,name=disk,proto3" json:"disk,omitempty"`
 	// The host's network as its agent samples it. Unset when the agent read none.
-	Net           *HostNet `protobuf:"bytes,13,opt,name=net,proto3" json:"net,omitempty"`
+	Net *HostNet `protobuf:"bytes,13,opt,name=net,proto3" json:"net,omitempty"`
+	// The CPUs in use between the agent's last two samples of /proc/stat. It is 0 when not read.
+	BusyCpus      float64 `protobuf:"fixed64,14,opt,name=busy_cpus,json=busyCpus,proto3" json:"busy_cpus,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4236,6 +4238,13 @@ func (x *HostReadings) GetNet() *HostNet {
 		return x.Net
 	}
 	return nil
+}
+
+func (x *HostReadings) GetBusyCpus() float64 {
+	if x != nil {
+		return x.BusyCpus
+	}
+	return 0
 }
 
 // HostCpu is the host's cpu as its agent samples it.
@@ -7462,7 +7471,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\breadings\x18\x04 \x01(\v2\x1d.orrery.fleet.v1.HostReadingsR\breadings\x12'\n" +
 	"\x0freadings_unread\x18\x05 \x01(\tR\x0ereadingsUnread\x12\x14\n" +
 	"\x05build\x18\x06 \x01(\tR\x05build\x12\x1a\n" +
-	"\bprotocol\x18\a \x01(\rR\bprotocol\"\xe3\x04\n" +
+	"\bprotocol\x18\a \x01(\rR\bprotocol\"\x80\x05\n" +
 	"\fHostReadings\x12!\n" +
 	"\fload_percent\x18\x01 \x01(\x01R\vloadPercent\x12%\n" +
 	"\x0ememory_percent\x18\x02 \x01(\x01R\rmemoryPercent\x12.\n" +
@@ -7477,7 +7486,8 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	" \x03(\v2).orrery.fleet.v1.HostReadings.ScopesEntryR\x06scopes\x12*\n" +
 	"\x03cpu\x18\v \x01(\v2\x18.orrery.fleet.v1.HostCpuR\x03cpu\x12-\n" +
 	"\x04disk\x18\f \x01(\v2\x19.orrery.fleet.v1.HostDiskR\x04disk\x12*\n" +
-	"\x03net\x18\r \x01(\v2\x18.orrery.fleet.v1.HostNetR\x03net\x1a9\n" +
+	"\x03net\x18\r \x01(\v2\x18.orrery.fleet.v1.HostNetR\x03net\x12\x1b\n" +
+	"\tbusy_cpus\x18\x0e \x01(\x01R\bbusyCpus\x1a9\n" +
 	"\vScopesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\",\n" +
