@@ -1560,6 +1560,8 @@ type Grant struct {
 	Holder      string
 	Host        string
 	ClientHost  sql.NullString
+	Kind        sql.NullString
+	Expectation sql.NullString
 }
 
 type GrantMember struct {

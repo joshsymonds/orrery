@@ -159,7 +159,7 @@ func TestGrantClientHostOldRow(t *testing.T) {
 		t.Errorf("grant g-before ClientHost after Up = %q, want none", row.ClientHost)
 	}
 
-	if _, err := provider.Down(ctx); err != nil {
+	if _, err := provider.DownTo(ctx, grantClientHostVersion-1); err != nil {
 		t.Fatalf("Down of 00217: %v", err)
 	}
 	if got := rowsOf(t, db, "grants"); !reflect.DeepEqual(got, rowBefore) {

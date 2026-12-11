@@ -251,9 +251,9 @@ func TestBrokerAdmitSizesFromFleetMachines(t *testing.T) {
 }
 
 // TestBrokerAdmitRestoredGrantCountsOnItsJudgedMachine checks that a grant a restart kept counts on the machine its
-// command is judged on, once its reclaim names its request. A store row keeps no expectation, so the reclaimed grant
-// reads its own: a gate measured on the box at 48 cores. A gate of 24 cores that queues after the reclaim would pass
-// the box's 64 cores beside it, so it waits with the reason cores.
+// command is judged on, once its reclaim names its request. A store row keeps the expectation the grant was granted
+// with, so the reclaimed grant has its own: a gate measured on the box at 48 cores. A gate of 24 cores that queues
+// after the reclaim would pass the box's 64 cores beside it, so it waits with the reason cores.
 func TestBrokerAdmitRestoredGrantCountsOnItsJudgedMachine(t *testing.T) {
 	s := openStore(t)
 	fitBoxSize(t, s, fitBoxCPUs, fitBoxMem)
