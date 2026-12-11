@@ -22,8 +22,13 @@ const commandHostName = "local"
 // commandCaller is the caller the command runs of these tests are asked by.
 const commandCaller = "orrery-test"
 
-// commandTestTime is the clock the command runs of these tests read, so their times are fixed.
-var commandTestTime = time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+// commandRunLimit is the limit the command runs of these tests are given. The limit test reaches it by its limit signal instead.
+const commandRunLimit = time.Minute
+
+// commandTestTime returns the clock the command runs of these tests read, so their times are fixed.
+func commandTestTime() time.Time {
+	return time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+}
 
 // commandProjectRunner is the project file of the fixed-class placed tests: one runner that reaches the fixed class and reads its
 // machine from GATE_MACHINE, and runs the argv behind it. It is the route lostRoutes gives the fixed class.
@@ -34,6 +39,9 @@ note = "Runs the argv behind it on a fixed host."
 machines = ["fixed-class"]
 machine_env = "GATE_MACHINE"
 `
+
+// commandFixedHost is the fixed host the lost-machine test's runs are placed on.
+const commandFixedHost = "queued-box"
 
 // commandObserved is one event a command run published, with the row id of its run.
 type commandObserved struct {
@@ -64,20 +72,20 @@ func newCommandFixture(t *testing.T, pools PoolCommands, limit string) *commandF
 		Hosts:        hostexec.Map{commandHostName: hostexec.NewLocal()},
 		GateStateDir: gateShortStateDir(t),
 		Environ:      startingGateEnviron(t),
-		Now:          func() time.Time { return commandTestTime },
+		Now:          commandTestTime,
 		observe:      func(id int64, ev CommandEvent) { f.events <- commandObserved{id: id, ev: ev} },
 		limitSignal:  limit,
 	})
 	return f
 }
 
-// add stores a queued command run of argv, from dir of repository, which executes runArgv for at most limit, and returns it
-// with its row id.
-func (f *commandFixture) add(runArgv, argv []string, dir, repository string, limit time.Duration) store.CommandRun {
+// add stores a queued command run of argv, from dir of repository, which executes runArgv for at most commandRunLimit, and
+// returns it with its row id.
+func (f *commandFixture) add(runArgv, argv []string, dir, repository string) store.CommandRun {
 	f.t.Helper()
 	run := store.CommandRun{
 		Caller: commandCaller, Host: commandHostName, Dir: dir, Repository: repository, Argv: argv, Run: runArgv,
-		Limit: limit, State: store.CommandQueued, Created: commandTestTime,
+		Limit: commandRunLimit, State: store.CommandQueued, Created: commandTestTime(),
 	}
 	id, err := f.st.AddCommandRun(f.t.Context(), run)
 	if err != nil {
@@ -133,7 +141,7 @@ func (p *commandWaitPools) Acquire(ctx context.Context, req grants.Request, send
 	p.mu.Lock()
 	p.waiting = true
 	p.waiter = grants.WaiterStatus{
-		Position: 1, Project: req.Project, Command: req.Command, Count: 1, Since: commandTestTime,
+		Position: 1, Project: req.Project, Command: req.Command, Count: 1, Since: commandTestTime(),
 		Reason: grants.WaitMemory,
 		Expected: grants.Expectation{
 			PeakBytes: 3 << 30, CPUUsec: 2_000_000, WorkUsec: 1_000_000, Measured: true, Machine: "box",
@@ -188,7 +196,7 @@ func TestCommandRunAdmissionRequestsOneGateMember(t *testing.T) {
 	pools := &placePools{}
 	f := newCommandFixture(t, pools, "")
 	argv := []string{"/bin/sh", "-c", "echo ran"}
-	run := f.add(argv, argv, t.TempDir(), "", time.Minute)
+	run := f.add(argv, argv, t.TempDir(), "")
 	if err := f.runs.launch(t.Context(), run); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
@@ -221,7 +229,7 @@ func TestCommandRunAdmissionWaitsWithReasonThenLaunches(t *testing.T) {
 	pools := &commandWaitPools{release: make(chan struct{})}
 	f := newCommandFixture(t, pools, "")
 	argv := []string{"/bin/sh", "-c", "echo waited"}
-	run := f.add(argv, argv, t.TempDir(), "", time.Minute)
+	run := f.add(argv, argv, t.TempDir(), "")
 	done := f.launchAsync(run)
 
 	queued := f.next()
@@ -254,7 +262,7 @@ func TestCommandRunAdmissionSizedFromEarlierRun(t *testing.T) {
 	f := newCommandFixture(t, pools, "")
 	dir := t.TempDir()
 	argv := []string{"/bin/sh", "-c", "echo sized"}
-	first := f.add(argv, argv, dir, "", time.Minute)
+	first := f.add(argv, argv, dir, "")
 	if err := f.runs.launch(t.Context(), first); err != nil {
 		t.Fatalf("launch first: %v", err)
 	}
@@ -271,7 +279,7 @@ func TestCommandRunAdmissionSizedFromEarlierRun(t *testing.T) {
 		earlier[0].Output != "command "+commandRunID(first.ID) {
 		t.Fatalf("earlier runs = %+v, want the first command run of kind command", earlier)
 	}
-	second := f.add(argv, argv, dir, "", time.Minute)
+	second := f.add(argv, argv, dir, "")
 	if err := f.runs.launch(t.Context(), second); err != nil {
 		t.Fatalf("launch second: %v", err)
 	}
@@ -296,7 +304,7 @@ func TestCommandRunPlacedRunsRunnerArgvBeforeEnvironment(t *testing.T) {
 	}}
 	f := newCommandFixture(t, pools, "")
 	argv := []string{"/bin/sh", "-c", `echo "ran $MARK"`}
-	run := f.add(slices.Concat([]string{"/usr/bin/env", "MARK=here"}, argv), argv, repo, repo, time.Minute)
+	run := f.add(slices.Concat([]string{"/usr/bin/env", "MARK=here"}, argv), argv, repo, repo)
 	if err := f.runs.launch(t.Context(), run); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
@@ -318,7 +326,7 @@ func TestCommandRunPlacedOutsideWorkTreeRunsOnItsHost(t *testing.T) {
 	pools := &placePools{}
 	f := newCommandFixture(t, pools, "")
 	argv := []string{"/bin/sh", "-c", "echo own"}
-	run := f.add(argv, argv, t.TempDir(), "", time.Minute)
+	run := f.add(argv, argv, t.TempDir(), "")
 	if err := f.runs.launch(t.Context(), run); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
@@ -328,7 +336,12 @@ func TestCommandRunPlacedOutsideWorkTreeRunsOnItsHost(t *testing.T) {
 	}
 	got := f.stored(run)
 	if got.Machine != commandHostName || string(got.End.Stdout) != "own\n" {
-		t.Errorf("run = machine %q stdout %q, want %s running its own argv", got.Machine, got.End.Stdout, commandHostName)
+		t.Errorf(
+			"run = machine %q stdout %q, want %s running its own argv",
+			got.Machine,
+			got.End.Stdout,
+			commandHostName,
+		)
 	}
 }
 
@@ -338,18 +351,18 @@ func TestCommandRunPlacedLostMachineQueuedAgain(t *testing.T) {
 	t.Parallel()
 	repo := stepGitTestRepo(t)
 	stepGitTestCommit(t, repo, map[string]string{".orrery/project.toml": placeProject(commandProjectRunner)})
-	fixed := hosts.Class{Name: lostFixedClass, Hosts: []string{"fixed-box"}}
-	fleet := newLostFleet([]hosts.Class{fixed}, lostFixed("fixed-box"), lostFixed("fixed-box"))
+	fixed := hosts.Class{Name: lostFixedClass, Hosts: []string{commandFixedHost}}
+	fleet := newLostFleet([]hosts.Class{fixed}, lostFixed(commandFixedHost), lostFixed(commandFixedHost))
 	f := newCommandFixture(t, fleet, "")
 	f.runs.cfg.Lost = &MachineLoss{Store: f.st, Broker: fleet, Heard: func(string) bool { return false }}
 	argv := lostExitArgv()
-	run := f.add(argv, argv, repo, repo, time.Minute)
+	run := f.add(argv, argv, repo, repo)
 	if err := f.runs.launch(t.Context(), run); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
 	checkLostRequeued(t, fleet, 3)
-	if got := fleet.goneMachines(); !slices.Equal(got, []string{"fixed-box", "fixed-box"}) {
-		t.Fatalf("machines gone = %v, want fixed-box twice", got)
+	if got := fleet.goneMachines(); !slices.Equal(got, []string{commandFixedHost, commandFixedHost}) {
+		t.Fatalf("machines gone = %v, want %s twice", got, commandFixedHost)
 	}
 	if got := f.stored(run); got.End.State != commandExited || got.End.Exit != 0 {
 		t.Errorf("end = %+v, want exited 0 once the reruns ran", got.End)
@@ -366,7 +379,7 @@ func TestCommandRunPlacedProcessRunRecordedOnItsInstance(t *testing.T) {
 	}}
 	f := newCommandFixture(t, pools, "")
 	argv := []string{"/bin/sh", "-c", "echo instance"}
-	run := f.add(argv, argv, repo, repo, time.Minute)
+	run := f.add(argv, argv, repo, repo)
 	if err := f.runs.launch(t.Context(), run); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
@@ -402,7 +415,7 @@ func TestCommandStopEndsRunStopped(t *testing.T) {
 	f := newCommandFixture(t, &placePools{}, "")
 	// The child reads a FIFO nothing writes to, so it runs until its holder stops it.
 	argv := []string{"/bin/sh", "-c", `read line < "$0"`, lostFifo(t)}
-	run := f.add(argv, argv, t.TempDir(), "", time.Minute)
+	run := f.add(argv, argv, t.TempDir(), "")
 	done := f.launchAsync(run)
 	if running := f.next(); running.ev.Running == nil {
 		t.Fatalf("first event = %+v, want running", running.ev)
@@ -426,7 +439,7 @@ func TestCommandStopLimitEndsRunLimit(t *testing.T) {
 	limit := gateLimitFIFO(t)
 	f := newCommandFixture(t, &placePools{}, limit)
 	argv := []string{"/bin/sh", "-c", `read line < "$0"`, lostFifo(t)}
-	run := f.add(argv, argv, t.TempDir(), "", time.Minute)
+	run := f.add(argv, argv, t.TempDir(), "")
 	done := f.launchAsync(run)
 	if running := f.next(); running.ev.Running == nil {
 		t.Fatalf("first event = %+v, want running", running.ev)

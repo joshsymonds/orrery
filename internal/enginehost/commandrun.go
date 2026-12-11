@@ -33,17 +33,17 @@ const (
 // commandLimitReason is the reason a command run that ran past its limit ends with.
 const commandLimitReason = "killed at its limit"
 
-// commandStopCause is the cause a run's context is canceled with when Stop ends the run: the reason Stop was given.
-type commandStopCause struct {
+// commandStopError is the cause a run's context is canceled with when Stop ends the run: the reason Stop was given.
+type commandStopError struct {
 	reason string
 }
 
 // Error describes the stop as the cause of a canceled context.
-func (s *commandStopCause) Error() string {
+func (s *commandStopError) Error() string {
 	return "command run stopped: " + s.reason
 }
 
-// commandRunning is a command run that launch is running: cancel ends it with a commandStopCause, and done closes once its
+// commandRunning is a command run that launch is running: cancel ends it with a commandStopError, and done closes once its
 // end is recorded and it is no longer registered.
 type commandRunning struct {
 	cancel context.CancelCauseFunc
@@ -95,8 +95,8 @@ func (c *CommandRuns) launch(ctx context.Context, run store.CommandRun) error {
 	defer c.unregister(run.ID, entry)
 	end := c.execute(runCtx, run)
 	end.Ended = c.now()
-	if err := c.cfg.Store.RecordCommandEnd(context.WithoutCancel(ctx), run.ID, end); err != nil {
-		return fmt.Errorf("record end of %s: %w", commandRunID(run.ID), err)
+	if endErr := c.cfg.Store.RecordCommandEnd(context.WithoutCancel(ctx), run.ID, end); endErr != nil {
+		return fmt.Errorf("record end of %s: %w", commandRunID(run.ID), endErr)
 	}
 	c.emit(run.ID, CommandEvent{Ended: &CommandEnded{State: end.State, Exit: end.Exit, Reason: end.Reason}})
 	return nil
@@ -130,7 +130,7 @@ func (c *CommandRuns) unregister(row int64, entry *commandRunning) {
 }
 
 // execute runs the gate of run under the grant its request queues for, and returns how the run ended, with the stream tails
-// it kept. ctx is the run's context: Stop ends it with a commandStopCause, which ends the gate as a stop of its holder does.
+// it kept. ctx is the run's context: Stop ends it with a commandStopError, which ends the gate as a stop of its holder does.
 func (c *CommandRuns) execute(ctx context.Context, run store.CommandRun) store.CommandEnd {
 	host, err := c.cfg.Hosts.Host(run.Host)
 	if err != nil {
@@ -153,8 +153,15 @@ func (c *CommandRuns) execute(ctx context.Context, run store.CommandRun) store.C
 		if placed := queue.placedOf(grant); placed.Machine != "" {
 			machine, runner = placed.Machine, placed.Runner
 		}
-		if err := c.cfg.Store.RecordCommandLaunch(ctx, run.ID, machine, grant, holder, c.now()); err != nil {
-			return fmt.Errorf("record launch of %s: %w", id, err)
+		if launchErr := c.cfg.Store.RecordCommandLaunch(
+			ctx,
+			run.ID,
+			machine,
+			grant,
+			holder,
+			c.now(),
+		); launchErr != nil {
+			return fmt.Errorf("record launch of %s: %w", id, launchErr)
 		}
 		launched = true
 		c.emit(run.ID, CommandEvent{Running: &CommandRunning{Machine: machine, Runner: runner}})
@@ -229,8 +236,8 @@ func commandRoutes(ctx context.Context, host hostexec.Host, repository string) (
 }
 
 // commandStopOf returns the stop ctx was canceled with, or nil when it was not canceled by a Stop.
-func commandStopOf(ctx context.Context) *commandStopCause {
-	var stop *commandStopCause
+func commandStopOf(ctx context.Context) *commandStopError {
+	var stop *commandStopError
 	if errors.As(context.Cause(ctx), &stop) {
 		return stop
 	}
@@ -241,10 +248,13 @@ func commandStopOf(ctx context.Context) *commandStopCause {
 // records it. A gate that ended on its own gives its exit and the tails it kept: stopped with the ruling's reason when a
 // ruling ended it, limit when it was killed at its limit, and otherwise exited. A run a Stop ended is stopped with the
 // reason Stop gave. A run whose gate never launched is not run, and a launched run whose outcome cannot be read is lost.
-func commandEndOf(result gateResult, err error, launched bool, stop *commandStopCause) store.CommandEnd {
+func commandEndOf(result gateResult, err error, launched bool, stop *commandStopError) store.CommandEnd {
 	if err == nil {
 		end := store.CommandEnd{
-			Exit: result.Exit, Stdout: []byte(result.Stdout), StdoutFrom: result.stdoutFrom, Stderr: []byte(result.Stderr),
+			Exit:       result.Exit,
+			Stdout:     []byte(result.Stdout),
+			StdoutFrom: result.stdoutFrom,
+			Stderr:     []byte(result.Stderr),
 		}
 		switch {
 		case result.Reason != "":
@@ -284,7 +294,7 @@ type commandQueue struct {
 // Acquire queues req on the pools, seeing each of its events as commandQueue describes.
 func (q *commandQueue) Acquire(ctx context.Context, req grants.Request, send func(grants.Event) error) error {
 	again := q.acquires.Add(1) > 1
-	return q.PoolCommands.Acquire(ctx, req, func(ev grants.Event) error {
+	err := q.PoolCommands.Acquire(ctx, req, func(ev grants.Event) error {
 		switch {
 		case ev.Grant != nil:
 			q.mu.Lock()
@@ -298,6 +308,10 @@ func (q *commandQueue) Acquire(ctx context.Context, req grants.Request, send fun
 		}
 		return send(ev)
 	})
+	if err != nil {
+		return fmt.Errorf("queue the gate of a command run: %w", err)
+	}
+	return nil
 }
 
 // placedOf returns the place the grant id held, which the broker sent before the gate launched, and the zero candidate when
@@ -316,7 +330,8 @@ func (c *CommandRuns) queuedEvent(req grants.Request, position int, again bool) 
 	status := c.cfg.Pools.Status()
 	for _, pool := range status.Pools {
 		for _, waiter := range pool.Waiters {
-			if waiter.Position != position || waiter.Project != req.Project || !slices.Equal(waiter.Command, req.Command) {
+			if waiter.Position != position || waiter.Project != req.Project ||
+				!slices.Equal(waiter.Command, req.Command) {
 				continue
 			}
 			event.CPUs = int32(math.Ceil(waiter.Expected.Cores()))
@@ -342,7 +357,7 @@ func (c *CommandRuns) Stop(ctx context.Context, id, reason string) error {
 	entry := c.running[row]
 	if entry != nil {
 		c.mu.Unlock()
-		entry.cancel(&commandStopCause{reason: reason})
+		entry.cancel(&commandStopError{reason: reason})
 		select {
 		case <-entry.done:
 			return nil
@@ -374,8 +389,8 @@ func (c *CommandRuns) stopUnlaunched(ctx context.Context, row int64, reason stri
 		return store.CommandEnd{}, false, nil
 	}
 	end := store.CommandEnd{State: commandStopped, Exit: -1, Reason: reason, Ended: c.now()}
-	if err := c.cfg.Store.RecordCommandEnd(context.WithoutCancel(ctx), row, end); err != nil {
-		return store.CommandEnd{}, false, fmt.Errorf("record stop of %s: %w", commandRunID(row), err)
+	if endErr := c.cfg.Store.RecordCommandEnd(context.WithoutCancel(ctx), row, end); endErr != nil {
+		return store.CommandEnd{}, false, fmt.Errorf("record stop of %s: %w", commandRunID(row), endErr)
 	}
 	return end, true, nil
 }
