@@ -928,9 +928,11 @@ const watchMask = unix.IN_CREATE | unix.IN_MODIFY | unix.IN_CLOSE_WRITE | unix.I
 
 // waitUntil checks cond, then blocks until a change in one of dirs and checks again after each change; what names the
 // condition. The fixtures pass the directories their fakes and pickers write into, so a change in any of them signals
-// the wait. The watches are added before each check, so a change made after a check is an event the next read returns,
-// and one made before it is seen by cond. A fake claude's calls directory and its run directories are watched with the
-// directory that holds them. It has no deadline of its own: the test binary's timeout ends a wait that never ends.
+// the wait. The watches are added before each check, in the order addWatches gives: a directory's own watch, then its
+// calls directory's watch, and only then the listing of that calls directory. So a change made after a check is an
+// event the next read returns, and one made before it is seen by cond, including a run directory a fake claude makes
+// while the watches are being added. It has no deadline of its own: the test binary's timeout ends a wait that never
+// ends.
 func waitUntil(t *testing.T, dirs []string, _ string, cond func() bool) {
 	t.Helper()
 	fd, err := unix.InotifyInit1(unix.IN_NONBLOCK | unix.IN_CLOEXEC)
@@ -957,7 +959,10 @@ func waitUntil(t *testing.T, dirs []string, _ string, cond func() bool) {
 }
 
 // addWatches adds an inotify watch on each of dirs, and on the calls directory of each fake claude in them and that
-// directory's run directories, when they exist.
+// directory's run directories, when they exist. For each dir it watches the dir, then the calls directory, and only
+// after that watch is in place does it list the calls directory and watch each run.* entry. A calls directory that
+// does not exist yet is not listed: the watch on dir reports its creation, and the next pass reads it. A run directory
+// created after the calls watch is an event the next read returns, and one created before it is in the listing.
 func addWatches(t *testing.T, fd int, dirs []string) {
 	t.Helper()
 	for _, dir := range dirs {
@@ -965,15 +970,16 @@ func addWatches(t *testing.T, fd int, dirs []string) {
 			t.Fatalf("watch %s: %v", dir, err)
 		}
 		calls := filepath.Join(dir, "calls")
-		entries, err := os.ReadDir(calls)
-		if errors.Is(err, os.ErrNotExist) {
+		_, err := unix.InotifyAddWatch(fd, calls, watchMask)
+		if errors.Is(err, unix.ENOENT) {
 			continue
 		}
 		if err != nil {
-			t.Fatalf("read %s: %v", calls, err)
-		}
-		if _, err := unix.InotifyAddWatch(fd, calls, watchMask); err != nil {
 			t.Fatalf("watch %s: %v", calls, err)
+		}
+		entries, err := os.ReadDir(calls)
+		if err != nil {
+			t.Fatalf("read %s: %v", calls, err)
 		}
 		for _, entry := range entries {
 			if !strings.HasPrefix(entry.Name(), "run.") {
