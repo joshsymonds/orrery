@@ -36,6 +36,16 @@ const gateNeededRule = "Gate-needed change: when the gate or the Capture cannot 
 	"skip goes to the floor reviewer. For a gate-needed change in a file outside the owned files, declare that file " +
 	"in declared_files with its reason, as the owned files rule says."
 
+// heavyCommandsRule is the brief's line on a build, a test suite or any other command longer than one shell call: it
+// runs as `orrery command run`, which waits for a machine with room, prints the command's output and exits with the
+// command's exit status.
+const heavyCommandsRule = "Run a build, a test suite or any other command longer than one shell call as " +
+	"`orrery command run --limit S -- COMMAND ARGS...` from this worktree, with the command written as it is in a " +
+	"shell there and S its limit in seconds, for example `orrery command run --limit 1800 -- " +
+	"scripts/in-devenv -c 'go test ./internal/build/'`. `orrery command run` waits for a machine with room, prints " +
+	"the command's output and exits with the command's exit status. A pipeline is `bash -c '...'`, since the command " +
+	"runs its arguments without a shell."
+
 // declaredHeading heads the brief's list of the gate-needed changes a task's earlier tries declared.
 const declaredHeading = "Gate-needed changes declared on this task so far:"
 
@@ -79,8 +89,9 @@ func Brief(
 // the end of its stderr log, the note from the previous try when failure is set, with the step it came from when the
 // try stored it (previousTryLines), the previous attempt's summary and the orchestrator's answer to it, each on its own
 // line when previous holds it (previousAttemptLines), and the closing instructions:
-// continue from the worktree's earlier work, finish every command before returning, run the Capture, commit on top of
-// the start commit, what each return status means, and that anything asked goes in question. The brief names no epic,
+// continue from the worktree's earlier work, run a build, a test suite or any longer command through `orrery command
+// run`, finish every command before returning, run the Capture, commit on top of the start commit, what each return
+// status means, and that anything asked goes in question. The brief names no epic,
 // turn or owner decision: the Deliverable carries every decision the implementer must follow.
 //
 // A closure-kind task's brief differs in three ways: it has no red block (neither the red run's exit and verdict nor
@@ -167,6 +178,7 @@ func BriefAfter(
 	lines = append(lines,
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", task.Build.Base),
+		heavyCommandsRule,
 		"Finish every command you start before you return: run nothing in the background and wait on no monitor. "+
 			"Ending your turn is your return.",
 	)
