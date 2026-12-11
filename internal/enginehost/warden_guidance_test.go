@@ -28,10 +28,10 @@ func (guidanceFleetBroker) SetInstances(string, []grants.FleetInstance, string) 
 // LaunchEnded does nothing.
 func (guidanceFleetBroker) LaunchEnded(string, bool, string) {}
 
-// guidanceEntry returns the line a section holds for the guidance text of repository on host, which the entry's body
-// follows.
-func guidanceEntry(host, repository, text string) string {
-	return "From " + repository + " on " + host + ":\n" + text
+// guidanceEntry returns the entry a section holds for the guidance text of repository on the test host box: the line
+// naming it, then the text.
+func guidanceEntry(repository, text string) string {
+	return "From " + repository + " on box:\n" + text
 }
 
 // newWardenGuidanceTest returns a warden whose board holds running and waiting, and whose steps run on the real Steps
@@ -108,7 +108,7 @@ func TestWardenGuidance_WardenPromptEndsWithEachRepositorysGuidance(t *testing.T
 	w := newWardenGuidanceTest(t, f, repoA, running, waiting)
 
 	got := wardenGuidancePrompt(t, f, w)
-	body := guidanceEntry("box", repoB, "Test first.\n") + "\n" + guidanceEntry("box", repoA, "Ship small.\n")
+	body := guidanceEntry(repoB, "Test first.\n") + "\n" + guidanceEntry(repoA, "Ship small.\n")
 	if want := guidanceSection(body); !strings.HasSuffix(got, want) {
 		t.Errorf("warden prompt does not end with the section of both repositories:\n%s\nwant suffix:\n%s", got, want)
 	}
@@ -125,7 +125,7 @@ func TestWardenGuidance_FleetWardenPromptEndsWithEachRepositorysGuidance(t *test
 	}
 
 	got := fleetGuidancePrompt(t, f, repoA, first)
-	body := guidanceEntry("box", repoA, "Ship small.\n") + "\n" + guidanceEntry("box", repoB, "Test first.\n")
+	body := guidanceEntry(repoA, "Ship small.\n") + "\n" + guidanceEntry(repoB, "Test first.\n")
 	if want := guidanceSection(body); !strings.HasSuffix(got, want) {
 		t.Errorf("fleet warden prompt does not end with the section of both repositories:\n%s\nwant suffix:\n%s",
 			got, want)
@@ -167,7 +167,7 @@ func TestWardenGuidance_LinkedWorktreesGiveGuidanceOnce(t *testing.T) {
 	w := newWardenGuidanceTest(t, f, first, running, waiting)
 
 	got := wardenGuidancePrompt(t, f, w)
-	if want := guidanceSection(guidanceEntry("box", first, guidanceOwnerText)); !strings.HasSuffix(got, want) {
+	if want := guidanceSection(guidanceEntry(first, guidanceOwnerText)); !strings.HasSuffix(got, want) {
 		t.Errorf("warden prompt does not end with the repository's guidance once, under the first worktree:\n%s\n"+
 			"want suffix:\n%s", got, want)
 	}
