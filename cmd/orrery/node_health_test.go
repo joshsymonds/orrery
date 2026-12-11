@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -102,6 +103,9 @@ func TestHealthInboxNodeSendsHealth(t *testing.T) {
 		nodeSeams{
 			rootFS: nodeHealthFS(cpus),
 			now:    func() time.Time { return at },
+			gpus: func(context.Context) (hostload.GPUs, error) {
+				return hostload.GPUs{}, nil
+			},
 		})
 
 	next := <-clock.timers
@@ -132,6 +136,65 @@ func TestHealthInboxNodeSendsHealth(t *testing.T) {
 			GateSliceCpuUsec:  5000,
 			GateSliceMemory:   1048576,
 			Scopes:            map[string]uint64{"run-1.scope": 2097152},
+		},
+		Build:    nodeTakeBuild,
+		Protocol: fleetctl.ProtocolVersion,
+	}
+	if !proto.Equal(health, want) {
+		t.Errorf("health = %v, want %v", health, want)
+	}
+}
+
+// TestHealthInboxNodeSendsGPUs checks that the GPUs the node's GPU seam reads reach the readings of its health message: the
+// count, the busy GPUs and the video memory total and used.
+func TestHealthInboxNodeSendsGPUs(t *testing.T) {
+	t.Parallel()
+	relayAddr, keeper := startNodeReportController(t)
+	clock := &nodeReportClock{timers: make(chan nodeTimer, 4)}
+	at := time.Date(2026, time.December, 2, 9, 30, 0, 0, time.UTC)
+	cpus := runtime.NumCPU()
+	startNodeReportsWith(t, relayAddr, clock,
+		[]string{"--host-status-cmd", nodeHealthStatusScript(t)},
+		nodeSeams{
+			rootFS: nodeHealthFS(cpus),
+			now:    func() time.Time { return at },
+			gpus: func(context.Context) (hostload.GPUs, error) {
+				return hostload.GPUs{Count: 2, Busy: 0.5, VRAMTotal: 1 << 34, VRAMUsed: 1 << 30}, nil
+			},
+		})
+
+	next := <-clock.timers
+	next.fire <- time.Time{}
+	var health *fleetv1.Health
+	for health == nil {
+		got := <-keeper.reports
+		if got.host != "b" {
+			t.Fatalf("report arrived as host %q, want b", got.host)
+		}
+		health = got.req.GetHealth()
+	}
+
+	want := &fleetv1.Health{
+		Time: timestamppb.New(at),
+		Stats: []*orreryv1.HostStat{
+			{Label: "cpu", Value: "42%", Percent: proto.Float64(42), Level: "ok"},
+			{Label: "net", Value: "1.2 MB/s", Level: "ok"},
+		},
+		Readings: &fleetv1.HostReadings{
+			LoadPercent:       50,
+			MemoryPercent:     75,
+			PressureSomeAvg10: 2.5,
+			PressureRead:      true,
+			MemTotal:          16384000,
+			MemAvailable:      4096000,
+			Cpus:              int64(cpus),
+			GateSliceCpuUsec:  5000,
+			GateSliceMemory:   1048576,
+			Scopes:            map[string]uint64{"run-1.scope": 2097152},
+			Gpus:              2,
+			GpuBusy:           0.5,
+			VramTotal:         1 << 34,
+			VramUsed:          1 << 30,
 		},
 		Build:    nodeTakeBuild,
 		Protocol: fleetctl.ProtocolVersion,
