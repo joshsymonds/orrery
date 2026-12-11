@@ -69,7 +69,8 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 
 		// With no counted discovery, the discovery is the first thing open, with design_steelman as its tool.
 		_, err := fx.service.AcceptCheck(t.Context(), acceptContract, nil)
-		requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "design_steelman runs the discovery pass")
+		requireLedgerRefusal(t, err, connect.CodeFailedPrecondition,
+			"design_steelman with contract "+acceptContract+" runs its discovery pass")
 		requireLedgerRefusal(t, err, connect.CodeFailedPrecondition,
 			fmt.Sprintf("Q%d is unanswered and names contract %s; design_answer answers it", first, acceptContract))
 		requireLedgerRefusal(t, err, connect.CodeFailedPrecondition,
@@ -78,7 +79,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 			t.Fatalf("refusal %v names Q%d, a question of %s, which does not count", err, other, acceptOther)
 		}
 
-		seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t,
+		seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t,
 			ledgerFinding("S1", acceptContract), ledgerFinding("S2", acceptOther)))
 		_, err = fx.service.AcceptCheck(t.Context(), acceptContract, nil)
 		requireLedgerRefusal(t, err, connect.CodeFailedPrecondition,
@@ -95,7 +96,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 	t.Run("accepting_exactly_what_is_open_returns_it", func(t *testing.T) {
 		t.Parallel()
 		fx, _ := newStageAcceptFixture(t)
-		seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t,
+		seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t,
 			ledgerFinding("S1", acceptContract), ledgerFinding("S2", acceptContract),
 			ledgerFinding("S3", acceptOther)))
 		first := askAcceptQuestion(t, fx, acceptContract)
@@ -119,7 +120,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 	t.Run("a_name_not_open_is_refused_naming_it", func(t *testing.T) {
 		t.Parallel()
 		fx, path := newStageAcceptFixture(t)
-		seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t,
+		seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t,
 			ledgerFinding("S1", acceptContract), ledgerFinding("S2", acceptOther)))
 		askAcceptQuestion(t, fx, acceptContract)
 
@@ -136,7 +137,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 	t.Run("accepting_short_of_what_is_open_lists_what_is_left", func(t *testing.T) {
 		t.Parallel()
 		fx, _ := newStageAcceptFixture(t)
-		seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t,
+		seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t,
 			ledgerFinding("S1", acceptContract), ledgerFinding("S2", acceptContract)))
 		seq := askAcceptQuestion(t, fx, acceptContract)
 
@@ -156,7 +157,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 	t.Run("other_contracts_items_and_questions_do_not_count", func(t *testing.T) {
 		t.Parallel()
 		fx, _ := newStageAcceptFixture(t)
-		seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t,
+		seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t,
 			ledgerFinding("S1", acceptOther)))
 		askAcceptQuestion(t, fx, acceptOther)
 
@@ -168,7 +169,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 	t.Run("design_stage_shows_a_question_closed_by_the_accept", func(t *testing.T) {
 		t.Parallel()
 		fx, path := newStageAcceptFixture(t)
-		seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t))
+		seedAcceptDiscovery(t, fx, acceptDiscoveryReturn(t))
 		closed := askAcceptQuestion(t, fx, acceptContract)
 		open := askAcceptQuestion(t, fx, acceptContract)
 		closeQuestionByAccept(t, path, closed)

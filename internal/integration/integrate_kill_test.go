@@ -278,7 +278,7 @@ func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 	doneID := integrateKillCheckID(r.integrateRun(t))
 
 	killOrreryd(t, daemon)
-	restarted, restartedAck := r.startPassDaemon(t, "restarted")
+	restarted, restartedAck := r.startDrivenPassDaemon(t, "restarted", newClockDriver(t))
 	if n := gateRunCount(t, lines); n != 1 {
 		t.Fatalf("gate lines after the restart = %d, want 1", n)
 	}
@@ -331,7 +331,7 @@ func TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner(t *testing.T) {
 
 	killOrreryd(t, daemon)
 	clearHolders(t, r.stateDir)
-	restarted, restartedAck := r.startPassDaemon(t, "restarted")
+	restarted, restartedAck := r.startDrivenPassDaemon(t, "restarted", newClockDriver(t))
 	waitUntil(t, func() bool { return r.checkEnded(t, doneID) })
 	if lost := r.checkNotRun(t, doneID); lost != store.LostAtRestart {
 		t.Fatalf("Done gate check not run = %q after the restart, want %q", lost, store.LostAtRestart)
@@ -344,7 +344,7 @@ func TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner(t *testing.T) {
 
 	killOrreryd(t, restarted)
 	clearHolders(t, r.stateDir)
-	again, againAck := r.startPassDaemon(t, "again")
+	again, againAck := r.startDrivenPassDaemon(t, "again", newClockDriver(t))
 	waitUntil(t, func() bool { return r.checkEnded(t, rerunID) })
 	if lost := r.checkNotRun(t, rerunID); lost != store.LostAtRestart {
 		t.Fatalf("Done gate rerun not run = %q after the second restart, want %q", lost, store.LostAtRestart)

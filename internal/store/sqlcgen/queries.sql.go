@@ -741,7 +741,8 @@ func (q *Queries) CountFailureOccurrences(ctx context.Context, item int64) (int6
 const countHolderPromptsUnanswered = `-- name: CountHolderPromptsUnanswered :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = ?1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
-  AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = ?1)
+  AND (prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = ?1)
+       OR prompts.write_id IN (SELECT value FROM json_each((SELECT sessions.carried FROM sessions WHERE sessions.id = ?1))))
   AND NOT EXISTS (
       SELECT 1 FROM events AS turns
       WHERE turns.session_id = ?1 AND turns.kind = 'engine_turn_ended' AND turns.seq > prompts.seq
@@ -882,6 +883,24 @@ type CountOpenRequirementAmendmentsParams struct {
 
 func (q *Queries) CountOpenRequirementAmendments(ctx context.Context, arg CountOpenRequirementAmendmentsParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countOpenRequirementAmendments, arg.Epic, arg.Requirement)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countOwnerPromptsOfWrite = `-- name: CountOwnerPromptsOfWrite :one
+SELECT COUNT(*) FROM events
+WHERE session_id = ?1 AND kind = 'engine_prompt' AND write_id = ?2
+  AND COALESCE(json_extract(payload, '$.sender'), '') = 'owner'
+`
+
+type CountOwnerPromptsOfWriteParams struct {
+	SessionID string
+	WriteID   string
+}
+
+func (q *Queries) CountOwnerPromptsOfWrite(ctx context.Context, arg CountOwnerPromptsOfWriteParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOwnerPromptsOfWrite, arg.SessionID, arg.WriteID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -1539,28 +1558,6 @@ func (q *Queries) DeleteSessionCronJobs(ctx context.Context, session string) (in
 	return result.RowsAffected()
 }
 
-const deleteStaleEnginePromptFailures = `-- name: DeleteStaleEnginePromptFailures :exec
-DELETE FROM engine_prompt_failed
-WHERE session_id IN (SELECT value FROM json_each(?1))
-  AND session_id IN (
-    SELECT sessions.id FROM sessions
-    WHERE sessions.kind = 'engine'
-      AND NOT EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?2)
-      AND sessions.id NOT IN (SELECT value FROM json_each(?3))
-  )
-`
-
-type DeleteStaleEnginePromptFailuresParams struct {
-	Ids    interface{}
-	Cutoff int64
-	Live   interface{}
-}
-
-func (q *Queries) DeleteStaleEnginePromptFailures(ctx context.Context, arg DeleteStaleEnginePromptFailuresParams) error {
-	_, err := q.db.ExecContext(ctx, deleteStaleEnginePromptFailures, arg.Ids, arg.Cutoff, arg.Live)
-	return err
-}
-
 const deleteStaleEngineSessions = `-- name: DeleteStaleEngineSessions :exec
 DELETE FROM sessions
 WHERE sessions.id IN (SELECT value FROM json_each(?1))
@@ -1647,6 +1644,25 @@ WHERE prompts.session_id = ?1 AND prompts.kind = 'engine_prompt' AND prompts.wri
 
 func (q *Queries) DiscardUnstartedPrompts(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, discardUnstartedPrompts, id)
+	return err
+}
+
+const discardUnstartedUnlessOwned = `-- name: DiscardUnstartedUnlessOwned :exec
+INSERT INTO prompt_states (session_id, write_id, state)
+SELECT prompts.session_id, prompts.write_id, 'discarded' FROM events AS prompts
+WHERE prompts.session_id = ?1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = ?1)
+  AND (COALESCE(json_extract(prompts.payload, '$.sender'), '') <> 'owner'
+       OR (SELECT sessions.kind FROM sessions WHERE sessions.id = ?1) = 'step')
+  AND NOT EXISTS (
+      SELECT 1 FROM prompt_states AS states
+      WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
+        AND states.state <> 'queued'
+  )
+`
+
+func (q *Queries) DiscardUnstartedUnlessOwned(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, discardUnstartedUnlessOwned, id)
 	return err
 }
 
@@ -2806,22 +2822,6 @@ func (q *Queries) GetEngineFirstPrompt(ctx context.Context, id string) (string, 
 	return first_prompt, err
 }
 
-const getEnginePromptFailure = `-- name: GetEnginePromptFailure :one
-SELECT reason FROM engine_prompt_failed WHERE session_id = ? AND prompt_id = ?
-`
-
-type GetEnginePromptFailureParams struct {
-	SessionID string
-	PromptID  string
-}
-
-func (q *Queries) GetEnginePromptFailure(ctx context.Context, arg GetEnginePromptFailureParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getEnginePromptFailure, arg.SessionID, arg.PromptID)
-	var reason string
-	err := row.Scan(&reason)
-	return reason, err
-}
-
 const getEngineRateLimit = `-- name: GetEngineRateLimit :one
 SELECT session_id, status, kind, resets_at, at FROM engine_rate_limits WHERE session_id = ?
 `
@@ -2840,7 +2840,7 @@ func (q *Queries) GetEngineRateLimit(ctx context.Context, sessionID string) (Eng
 }
 
 const getEngineSession = `-- name: GetEngineSession :one
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE id = ? AND kind IN ('engine', 'step')
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner, carried FROM sessions WHERE id = ? AND kind IN ('engine', 'step')
 `
 
 func (q *Queries) GetEngineSession(ctx context.Context, id string) (Session, error) {
@@ -2886,6 +2886,7 @@ func (q *Queries) GetEngineSession(ctx context.Context, id string) (Session, err
 		&i.Place,
 		&i.Description,
 		&i.TitleByOwner,
+		&i.Carried,
 	)
 	return i, err
 }
@@ -4106,7 +4107,7 @@ func (q *Queries) GetRunningEvidenceGatherer(ctx context.Context, epic string) (
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE id = ?
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner, carried FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
@@ -4152,6 +4153,7 @@ func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
 		&i.Place,
 		&i.Description,
 		&i.TitleByOwner,
+		&i.Carried,
 	)
 	return i, err
 }
@@ -5430,22 +5432,6 @@ func (q *Queries) InsertEnginePromptEvent(ctx context.Context, arg InsertEngineP
 		arg.Payload,
 		arg.WriteID,
 	)
-	return err
-}
-
-const insertEnginePromptFailed = `-- name: InsertEnginePromptFailed :exec
-INSERT INTO engine_prompt_failed (session_id, prompt_id, reason) VALUES (?, ?, ?)
-ON CONFLICT (session_id, prompt_id) DO NOTHING
-`
-
-type InsertEnginePromptFailedParams struct {
-	SessionID string
-	PromptID  string
-	Reason    string
-}
-
-func (q *Queries) InsertEnginePromptFailed(ctx context.Context, arg InsertEnginePromptFailedParams) error {
-	_, err := q.db.ExecContext(ctx, insertEnginePromptFailed, arg.SessionID, arg.PromptID, arg.Reason)
 	return err
 }
 
@@ -10374,7 +10360,7 @@ func (q *Queries) ListEndedCapturesOfBrief(ctx context.Context, run string) ([]E
 }
 
 const listEngineSessions = `-- name: ListEngineSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner, carried FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id
 `
 
 func (q *Queries) ListEngineSessions(ctx context.Context) ([]Session, error) {
@@ -10426,6 +10412,7 @@ func (q *Queries) ListEngineSessions(ctx context.Context) ([]Session, error) {
 			&i.Place,
 			&i.Description,
 			&i.TitleByOwner,
+			&i.Carried,
 		); err != nil {
 			return nil, err
 		}
@@ -14219,7 +14206,8 @@ func (q *Queries) ListHeldEpics(ctx context.Context) ([]ListHeldEpicsRow, error)
 const listHolderPrompts = `-- name: ListHolderPrompts :many
 SELECT events.write_id, CAST(json_extract(events.payload, '$.text') AS TEXT) AS text FROM events
 WHERE events.session_id = ?1 AND events.kind = 'engine_prompt' AND events.write_id <> ''
-  AND events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = ?1)
+  AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = ?1)
+       OR events.write_id IN (SELECT value FROM json_each((SELECT sessions.carried FROM sessions WHERE sessions.id = ?1))))
 ORDER BY events.seq
 `
 
@@ -14306,7 +14294,7 @@ func (q *Queries) ListHostReports(ctx context.Context) ([]HostReport, error) {
 }
 
 const listHostSessions = `-- name: ListHostSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE host = ? AND kind = '' ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner, carried FROM sessions WHERE host = ? AND kind = '' ORDER BY id
 `
 
 func (q *Queries) ListHostSessions(ctx context.Context, host string) ([]Session, error) {
@@ -14358,6 +14346,7 @@ func (q *Queries) ListHostSessions(ctx context.Context, host string) ([]Session,
 			&i.Place,
 			&i.Description,
 			&i.TitleByOwner,
+			&i.Carried,
 		); err != nil {
 			return nil, err
 		}
@@ -15700,6 +15689,58 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]Step, error) {
 	return items, nil
 }
 
+const listOwedPrompts = `-- name: ListOwedPrompts :many
+SELECT prompts.write_id, CAST(COALESCE(json_extract(prompts.payload, '$.promptId'), '') AS TEXT) AS prompt_id,
+       CAST(json_extract(prompts.payload, '$.text') AS TEXT) AS text
+FROM events AS prompts
+WHERE prompts.session_id = ?1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
+  AND COALESCE(json_extract(prompts.payload, '$.sender'), '') = 'owner'
+  AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = ?1 AND sessions.kind = 'step')
+  AND EXISTS (
+      SELECT 1 FROM prompt_states AS states
+      WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
+        AND states.state = 'queued'
+        AND states.seq = (SELECT MAX(newest.seq) FROM prompt_states AS newest
+                          WHERE newest.session_id = states.session_id AND newest.write_id = states.write_id)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM events AS turns
+      WHERE turns.session_id = ?1 AND turns.kind = 'engine_turn_ended' AND turns.seq > prompts.seq
+        AND (turns.answered IS NULL OR EXISTS (
+            SELECT 1 FROM json_each(turns.answered) WHERE json_each.value = prompts.write_id))
+  )
+ORDER BY prompts.seq
+`
+
+type ListOwedPromptsRow struct {
+	WriteID  string
+	PromptID string
+	Text     string
+}
+
+func (q *Queries) ListOwedPrompts(ctx context.Context, id string) ([]ListOwedPromptsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOwedPrompts, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwedPromptsRow
+	for rows.Next() {
+		var i ListOwedPromptsRow
+		if err := rows.Scan(&i.WriteID, &i.PromptID, &i.Text); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPaneSends = `-- name: ListPaneSends :many
 SELECT id, pane, text, client, at, host, message FROM pane_sends WHERE host = ?1 AND pane = ?2
     AND at >= ?3 AND at <= ?4
@@ -16319,7 +16360,7 @@ WHERE sessions.kind = 'engine' AND EXISTS (
       AND interrupts.seq > COALESCE((
           SELECT MAX(owners.seq) FROM events AS owners
           WHERE owners.session_id = sessions.id AND owners.kind = 'engine_prompt'
-            AND COALESCE(json_extract(owners.payload, '$.sender'), '') = 'owner'
+            AND COALESCE(json_extract(owners.payload, '$.sender'), '') IN ('owner', 'engine')
       ), 0)
 )
 ORDER BY sessions.id
@@ -16807,7 +16848,7 @@ func (q *Queries) ListRunningEvidenceGatherers(ctx context.Context) ([]EvidenceG
 }
 
 const listServerSessions = `-- name: ListServerSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE host = ?1 AND server = ?2 AND kind = '' ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner, carried FROM sessions WHERE host = ?1 AND server = ?2 AND kind = '' ORDER BY id
 `
 
 type ListServerSessionsParams struct {
@@ -16864,6 +16905,7 @@ func (q *Queries) ListServerSessions(ctx context.Context, arg ListServerSessions
 			&i.Place,
 			&i.Description,
 			&i.TitleByOwner,
+			&i.Carried,
 		); err != nil {
 			return nil, err
 		}
@@ -17071,7 +17113,7 @@ func (q *Queries) ListSessionUsesOfClaudeSessions(ctx context.Context, claudeSes
 }
 
 const listSessions = `-- name: ListSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner FROM sessions WHERE kind = '' ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary, code, colour, symbol, place, description, title_by_owner, carried FROM sessions WHERE kind = '' ORDER BY id
 `
 
 func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
@@ -17123,6 +17165,7 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 			&i.Place,
 			&i.Description,
 			&i.TitleByOwner,
+			&i.Carried,
 		); err != nil {
 			return nil, err
 		}
@@ -19671,6 +19714,20 @@ func (q *Queries) RecolourAccountGroup(ctx context.Context, arg RecolourAccountG
 	return err
 }
 
+const recordDiscardedPrompt = `-- name: RecordDiscardedPrompt :exec
+INSERT INTO prompt_states (session_id, write_id, state) VALUES (?1, ?2, 'discarded')
+`
+
+type RecordDiscardedPromptParams struct {
+	SessionID string
+	WriteID   string
+}
+
+func (q *Queries) RecordDiscardedPrompt(ctx context.Context, arg RecordDiscardedPromptParams) error {
+	_, err := q.db.ExecContext(ctx, recordDiscardedPrompt, arg.SessionID, arg.WriteID)
+	return err
+}
+
 const recordEpicNodeResult = `-- name: RecordEpicNodeResult :exec
 UPDATE epic_node_runs SET result = ?
 WHERE epic = ? AND path = ? AND attempt = ? AND state = 'running' AND result = ''
@@ -22155,17 +22212,19 @@ func (q *Queries) UpdateEngineConsumed(ctx context.Context, arg UpdateEngineCons
 
 const updateEngineLaunch = `-- name: UpdateEngineLaunch :execrows
 UPDATE sessions
-SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = ?1
-WHERE id = ?2 AND kind IN ('engine', 'step')
+SET consumed = 0, replay_from = 0, background = 0, awaited = 0, prompts_from = ?1,
+    carried = ?2
+WHERE id = ?3 AND kind IN ('engine', 'step')
 `
 
 type UpdateEngineLaunchParams struct {
 	PromptsFrom int64
+	Carried     string
 	ID          string
 }
 
 func (q *Queries) UpdateEngineLaunch(ctx context.Context, arg UpdateEngineLaunchParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateEngineLaunch, arg.PromptsFrom, arg.ID)
+	result, err := q.db.ExecContext(ctx, updateEngineLaunch, arg.PromptsFrom, arg.Carried, arg.ID)
 	if err != nil {
 		return 0, err
 	}

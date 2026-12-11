@@ -62,15 +62,22 @@ in
   # -trimpath keeps the checkout's directory out of what Go compiles, and so out of the build cache's keys. Without it
   # each worktree's packages are cached under that worktree's path, and every new worktree (a task's, an evidence
   # capture's, a node check's) compiles the whole module again, however warm the shared cache is. With it, worktrees at
-  # the same source share each compiled package.
+  # the same source share each compiled package. A cgo package is the exception that names its directory: cgo writes
+  # the source path into its generated files, so the package keys its output by it with a `#cgo CFLAGS: -I${SRCDIR}`
+  # line of its own (internal/store/sqlitestats.go). CONTRIBUTING.md has the reason. scripts/lint.sh drops -trimpath
+  # for golangci-lint alone: lint reads a cgo package's source through this cache, whose //line directives name the
+  # checkout that built it.
   env.GOFLAGS = "-trimpath -tags=sqlite_preupdate_hook,libsqlite3";
   env.CGO_CFLAGS = "-O2 -g -I${pkgs.sqlite.dev}/include";
   env.CGO_LDFLAGS = "-L${pkgs.sqlite.out}/lib -Wl,-rpath,${pkgs.sqlite.out}/lib";
 
-  # golangci-lint's cache keys analysis results by package import path, which
-  # is identical across worktrees. A shared cache would replay one worktree's
-  # results and file paths inside another, so keep it per checkout.
-  env.GOLANGCI_LINT_CACHE = "${config.devenv.root}/.golangci-cache";
+  # golangci-lint's cache is shared by every checkout on the machine, beside Go's caches, because it keys each package's
+  # results by the package's content, not by its checkout path. A second checkout reuses a package's results only where
+  # its source and dependencies match, and a change in any checkout is still analysed and reported. Measured with
+  # golangci-lint v2.15.0: a second copy linted with the first copy's cache took 7 CPU s against 571 cold, and still
+  # reported an unused function added in the second copy. A cgo package names its directory (its `#cgo CFLAGS:
+  # -I${SRCDIR}` line), so it is analysed again in each checkout. CONTRIBUTING.md has the reason.
+  env.GOLANGCI_LINT_CACHE = "${builtins.getEnv "HOME"}/.cache/orrery/golangci-lint";
 
   # `nix develop` exported SHELL as bash. Tests that attach tmux clients through
   # script(1) run their command with $SHELL, so keep it bash rather than the

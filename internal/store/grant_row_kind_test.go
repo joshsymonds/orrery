@@ -103,16 +103,20 @@ func TestGrantRowNoKindReadsAsUnstored(t *testing.T) {
 	}
 }
 
+// grantKindExpectationVersion is the version of 00220_grant_kind_expectation.sql, the migration that adds grants.kind
+// and grants.expectation.
+const grantKindExpectationVersion = 220
+
 // TestGrantRowKindMigrationUpDown steps a migrated store down to the version just before 00217_grant_client_host.sql, runs
-// 00217, and writes a grant there, before the kind and expectation columns. The migration 00220_grant_kind_expectation.sql
-// then runs its Up, which adds the two columns, and the grant reads back with KindStored false. Down restores the table as
-// it was before 00220.
+// 00217 and every later migration before 00220, and writes a grant there, before the kind and expectation columns. The
+// migration 00220_grant_kind_expectation.sql then runs its Up, which adds the two columns, and the grant reads back with
+// KindStored false. Down restores the table as it was before 00220.
 func TestGrantRowKindMigrationUpDown(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	path, db, provider := dbBeforeGrantClientHost(t)
-	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00217: %v", err)
+	if _, err := provider.UpTo(ctx, grantKindExpectationVersion-1); err != nil {
+		t.Fatalf("Up to %d from 00217: %v", grantKindExpectationVersion-1, err)
 	}
 	if _, err := db.ExecContext(
 		ctx,

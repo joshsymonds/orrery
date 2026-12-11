@@ -119,8 +119,9 @@ if [ -e "$FAKE_ROOT/drop-run" ] && [[ $cmd == *orrery-gate-stream* ]]; then
     exit 255
 fi
 unset $(git rev-parse --local-env-vars)
-# Only what gate-remote.sh passes on reaches the box, so an ORRERY_GATE_BASE the test itself exports does not.
-unset ORRERY_GATE_BASE
+# Only what gate-remote.sh passes on reaches the box, so an ORRERY_GATE_BASE or ORRERY_GATE_REPORT the test itself exports
+# does not.
+unset ORRERY_GATE_BASE ORRERY_GATE_REPORT
 # ssh closes every descriptor above stderr when it starts, so the box never inherits one of the caller's.
 for fd in /proc/$$/fd/*; do
     fd="${fd##*/}"
@@ -536,6 +537,31 @@ ORRERY_GATE_REPORT=build/report.txt gate "$root/out" "$root/err" bash -c 'exit 3
 expect_status 3 "a run whose declared report is missing returns the command's status"
 expect "a missing report copies nothing" test ! -e "$work/build/report.txt"
 expect_no_line "$root/err" 'could not bring' "a missing report is not an error"
+# ORRERY_GATE_REPORT reaches the command on the box as ORRERY_GATE_BASE does: whether it is set and its value, each one
+# word. expect_report <value>: the command's stdout is that value, as one line and nothing else.
+expect_report() {
+    printf '%s\n' "$1" >"$root/report.want"
+    cmp -s "$root/report.want" "$root/out"
+}
+report_print="$(cat <<'EOF'
+printf '%s\n' "${ORRERY_GATE_REPORT-unset}"
+EOF
+)"
+ORRERY_GATE_REPORT=test-artifacts/check-changed.json gate "$root/out" "$root/err" bash -c "$report_print"
+expect_status 0 "a run with a set ORRERY_GATE_REPORT"
+expect 'a set ORRERY_GATE_REPORT reaches the command on the box unchanged' expect_report test-artifacts/check-changed.json
+unset ORRERY_GATE_REPORT
+gate "$root/out" "$root/err" bash -c "$report_print"
+expect_status 0 "a run with an unset ORRERY_GATE_REPORT"
+expect 'an unset ORRERY_GATE_REPORT reaches the command on the box as none' expect_report unset
+# The command writes its report to whatever ORRERY_GATE_REPORT names on the box, not to a path of its own, and the file
+# comes back to the same path in the work tree.
+rm -f "$root/box/gate/$sub/build/written-report.json" "$work/build/written-report.json"
+ORRERY_GATE_REPORT=build/written-report.json gate "$root/out" "$root/err" bash -c \
+    'mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")" && echo report-ok >"$ORRERY_GATE_REPORT"'
+expect_status 0 "a run whose command writes its report to ORRERY_GATE_REPORT"
+expect 'a report the box command writes to $ORRERY_GATE_REPORT is brought back to the same path in the work tree' \
+    grep -qx report-ok "$work/build/written-report.json"
 
 # ORRERY_RUN_INFO: a run writes its machine, instance and load before its command starts, and appends its load when the
 # command ends. The command copies the file as it starts, then waits on a FIFO the test opens only after it has read the

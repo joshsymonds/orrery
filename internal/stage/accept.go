@@ -18,7 +18,7 @@ const discoveryName = "discovery"
 // AcceptCheck returns what the accept of the contract leaves open, or a refusal of it, and the AcceptedOpen the accept
 // is made for. A contract the contract stage did not propose reads staged 0, as every contract the migration found
 // does, and is checked by no rule here, so no id is open for it and its AcceptedOpen is the zero value. Any other
-// contract's design stays open while it has no counted discovery, and while any of these names the contract: an open
+// contract stays open while no counted discovery reads it, and while any of these names the contract: an open
 // ledger item (an item with typed affected rows names the contracts of those rows, and any other item the contract its
 // contract string gives), or an unanswered question whose contract is the contract or empty, not one closed by the
 // owner's accept. Items and questions naming another contract of the design do not count. The open things are named by
@@ -26,9 +26,10 @@ const discoveryName = "discovery"
 //
 // accepting names the open things the owner accepts open. Each id must be open for the contract, or the check refuses
 // it as a failed precondition naming it; repeated ids count once. The check refuses a contract that still has an open
-// thing the accepting leaves out, and the refusal lists each one with the tool that settles it: design_steelman for
-// the discovery, design_dispose for an item and design_answer for a question. Naming them in accepting accepts the
-// contract with them open. When accepting names exactly what is open, the check returns the AcceptedOpen of it, and
+// thing the accepting leaves out, and the refusal lists each one with the tool that settles it: design_steelman with
+// the contract for the discovery, design_dispose for an item and design_answer for a question. Naming them in
+// accepting accepts the contract with them open. When accepting names exactly what is open, the check returns the
+// AcceptedOpen of it, and
 // with nothing open and no accepting, the design the check was made for, with nothing accepted open. A refusal returns
 // the zero AcceptedOpen, and a contract no one holds is not found, and a failed read is internal.
 func (s *Service) AcceptCheck(ctx context.Context, contract string, accepting []string) (store.AcceptedOpen, error) {
@@ -72,9 +73,9 @@ func (s *Service) AcceptCheck(ctx context.Context, contract string, accepting []
 }
 
 // acceptOpen is what stays open for an accept of a contract. Design is the design the accept is checked for, and ""
-// for a contract read as staged 0, which holds nothing open. Discovery is true while the design has no counted
-// discovery. Items are the open ledger items that name the contract, and Questions the unanswered questions that name
-// it and are not closed by accept, each in the order the store and the ledger give.
+// for a contract read as staged 0, which holds nothing open. Discovery is true while no counted discovery reads the
+// contract, as contractPassesOf counts them. Items are the open ledger items that name the contract, and Questions the
+// unanswered questions that name it and are not closed by accept, each in the order the store and the ledger give.
 type acceptOpen struct {
 	contract, design string
 	discovery        bool
@@ -93,10 +94,10 @@ func (open acceptOpen) things() []openThing {
 	var things []openThing
 	if open.discovery {
 		things = append(things, openThing{name: discoveryName, line: fmt.Sprintf(
-			"design %s has no counted discovery; its steelman discovery has not returned, or returned BLOCKED; "+
-				"design_steelman runs the discovery pass, again after a BLOCKED one, and design_stage shows a pass "+
-				"still running",
-			open.design,
+			"contract %s has no counted discovery; its steelman discovery has not returned, or returned BLOCKED; "+
+				"design_steelman with contract %s runs its discovery pass, again after a BLOCKED one, and "+
+				"design_stage shows a pass still running",
+			open.contract, open.contract,
 		)})
 	}
 	for _, item := range open.items {
@@ -147,7 +148,7 @@ func (s *Service) openOfAccept(ctx context.Context, contract string) (acceptOpen
 	if err != nil {
 		return acceptOpen{}, err
 	}
-	state, err := s.passesOf(ctx, design)
+	discovery, err := s.discoveryOpen(ctx, design, contract)
 	if err != nil {
 		return acceptOpen{}, internalError(err)
 	}
@@ -155,7 +156,7 @@ func (s *Service) openOfAccept(ctx context.Context, contract string) (acceptOpen
 	if err != nil {
 		return acceptOpen{}, internalError(err)
 	}
-	open := acceptOpen{contract: contract, design: design, discovery: !state.discoveryCounted}
+	open := acceptOpen{contract: contract, design: design, discovery: discovery}
 	for _, item := range ledger {
 		if item.Disposition == store.DispositionOpen && itemNamesContract(item, contract) {
 			open.items = append(open.items, item)
@@ -172,6 +173,20 @@ func (s *Service) openOfAccept(ctx context.Context, contract string) (acceptOpen
 		}
 	}
 	return open, nil
+}
+
+// discoveryOpen reports whether the discovery of contract in design is open: true while no counted discovery reads
+// contract, as contractPassesOf counts them.
+func (s *Service) discoveryOpen(ctx context.Context, design, contract string) (bool, error) {
+	steps, err := s.cfg.Store.DesignSteps(ctx, design)
+	if err != nil {
+		return false, fmt.Errorf("list steps of design %s: %w", design, err)
+	}
+	passes, err := contractPassesOf(ctx, s.cfg.Store, steps, contract)
+	if err != nil {
+		return false, err
+	}
+	return len(passes.discovery) == 0, nil
 }
 
 // designOf returns the id of the design that holds contract: the design the contract is in, or the contract itself when

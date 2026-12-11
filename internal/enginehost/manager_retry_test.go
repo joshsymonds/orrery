@@ -239,8 +239,9 @@ func TestRetryWhileAttemptHeldWaitsForItsResult(t *testing.T) {
 }
 
 // TestRetryOfSayFailedAfterStoringReturnsItsError stops a live session, then plants its stopped entry back in the live
-// set, so the next Say claims it and its prompt fails on the closed transport after the prompt is stored. The retry with
-// the same prompt id returns that error and does nothing else, and a Say with a new prompt id resumes the session.
+// set, so the next Say claims it and its prompt fails on the closed transport after the prompt is stored. The prompt is
+// stored, so the Say returns nil, and the retry with the same prompt id returns nil and does nothing else, and a Say with
+// a new prompt id resumes the session.
 func TestRetryOfSayFailedAfterStoringReturnsItsError(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
@@ -264,18 +265,16 @@ func TestRetryOfSayFailedAfterStoringReturnsItsError(t *testing.T) {
 	m.sessions[id] = stopped
 	m.mu.Unlock()
 
-	first := m.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1"})
-	if first == nil {
-		t.Fatal("Say to the stopped session: got nil, want the send error")
+	if first := m.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1"}); first != nil {
+		t.Fatalf("Say to the stopped session after its prompt is stored: got %v, want nil", first)
 	}
 	if got := promptIDsOf(t, historyOf(t, path, id)); !slices.Equal(got, []string{"", "p1"}) {
 		t.Fatalf("prompt ids after failed Say = %q, want [\"\" \"p1\"]", got)
 	}
 	before := historyOf(t, path, id)
 
-	retry := m.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1"})
-	if !errors.Is(retry, first) {
-		t.Fatalf("retry Say: got %v, want the first error %v", retry, first)
+	if retry := m.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1"}); retry != nil {
+		t.Fatalf("retry Say: got %v, want nil", retry)
 	}
 	if after := historyOf(t, path, id); len(after.Events) != len(before.Events) {
 		t.Fatalf("retry Say added %d events, want none", len(after.Events)-len(before.Events))
@@ -309,9 +308,10 @@ func TestRetryOfSayFailedAfterStoringReturnsItsError(t *testing.T) {
 	}
 }
 
-// TestRetryOfSayFailedBeforeRestartReturnsItsReason fails a keyed Say's send on a stopped session, then restarts the
-// manager over the same store and writer. The retry with the same prompt id returns an error carrying the reason the
-// store recorded for the failure and does nothing else, and a Say with a new prompt id resumes the session.
+// TestRetryOfSayFailedBeforeRestartReturnsItsReason fails a keyed Say's send on a stopped session, after the prompt is
+// stored, then restarts the manager over the same store and writer. The Say returns nil, and the store keeps the session
+// failed with the reason. The retry with the same prompt id returns nil and does nothing else, and a Say with a new prompt
+// id resumes the session.
 func TestRetryOfSayFailedBeforeRestartReturnsItsReason(t *testing.T) {
 	t.Parallel()
 	sh, err := exec.LookPath("sh")
@@ -349,8 +349,8 @@ func TestRetryOfSayFailedBeforeRestartReturnsItsReason(t *testing.T) {
 	m.sessions[id] = stopped
 	m.mu.Unlock()
 
-	if first := m.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1"}); first == nil {
-		t.Fatal("Say to the stopped session: got nil, want the send error")
+	if first := m.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1"}); first != nil {
+		t.Fatalf("Say to the stopped session after its prompt is stored: got %v, want nil", first)
 	}
 	m.mu.Lock()
 	delete(m.sessions, id)
@@ -371,9 +371,8 @@ func TestRetryOfSayFailedBeforeRestartReturnsItsReason(t *testing.T) {
 		t.Fatalf("Reconcile: %v", err)
 	}
 	before := historyOf(t, path, id)
-	retry := restarted.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1"})
-	if retry == nil || !strings.Contains(retry.Error(), reason) {
-		t.Fatalf("retry Say after restart: got %v, want an error carrying %q", retry, reason)
+	if retry := restarted.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1"}); retry != nil {
+		t.Fatalf("retry Say after restart: got %v, want nil", retry)
 	}
 	if after := historyOf(t, path, id); len(after.Events) != len(before.Events) {
 		t.Fatalf("retry Say after restart added %d events, want none", len(after.Events)-len(before.Events))

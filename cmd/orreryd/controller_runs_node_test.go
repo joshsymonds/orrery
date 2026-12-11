@@ -54,7 +54,8 @@ func controllerNodeFleet(
 // start the claude and the shell opts names, and keep their sessions under the state directory getenv names.
 func runNodeOn(t *testing.T, keeper *fleetctl.Keeper, name string, opts options, getenv func(string) string) {
 	t.Helper()
-	runAgentOn(t, keeper, name, newNodeAgent(t, opts.sessionShell, opts.claude, opts.holderScope, getenv))
+	agent := newNodeAgentIn(t, opts.sessionShell, opts.claude, opts.holderScope, getenv, opts.environ, nil)
+	runAgentOn(t, keeper, name, agent)
 }
 
 // newNodeAgent returns the node agent of a test node. Its holders start the claude and the shell named, under the holder
@@ -72,6 +73,16 @@ func newNodeAgentWakes(
 	wake func(ctx context.Context, server, pane, text string) (bool, error),
 ) *node.Agent {
 	t.Helper()
+	return newNodeAgentIn(t, shell, claude, scope, getenv, nil, wake)
+}
+
+// newNodeAgentIn is newNodeAgentWakes over the base environment environ, which the node's holders start their sessions
+// from and its git runs in (see baseEnviron): nil is the process's own environment, as newNodeAgentWakes has it.
+func newNodeAgentIn(
+	t *testing.T, shell, claude, scope string, getenv func(string) string, environ []string,
+	wake func(ctx context.Context, server, pane, text string) (bool, error),
+) *node.Agent {
+	t.Helper()
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
 		t.Fatalf("state directory: %v", err)
@@ -79,7 +90,7 @@ func newNodeAgentWakes(
 	holders := holderhost.NewLocal(holderhost.LocalConfig{
 		Shell:    shell,
 		Claude:   claude,
-		Environ:  os.Environ(),
+		Environ:  baseEnviron(environ),
 		StateDir: stateDir,
 		Scope:    scope,
 		CronHook: true,
@@ -96,6 +107,7 @@ func newNodeAgentWakes(
 		Holders:  holders,
 		StateDir: stateDir,
 		Roots:    []string{string(filepath.Separator)},
+		Local:    &hostexec.Local{Environ: environ},
 		WakePane: wake,
 	})
 	if err != nil {
@@ -313,9 +325,12 @@ func answerWork(
 
 // startSocketNode runs the node of the controller's name over the session socket of the orreryd serving socket, as orrery
 // node does on the controller's machine: its Fleet client dials that socket, which admits the call as the controller's
-// host by name, and it takes the Works queued for the name until the test ends. The node's holders start the claude and
-// the shell opts names, and keep their sessions under the state directory getenv names.
-func startSocketNode(t *testing.T, socket, name string, opts options, getenv func(string) string) {
+// host by name, and it takes the Works queued for the name until its stop, which the test's cleanup also calls. The node's
+// holders start the claude and the shell opts names, and keep their sessions under the state directory getenv names.
+//
+// A stream the node keeps open holds up orreryd's shutdown until the shutdown's own bound ends it, so a test that stops
+// orreryd calls the returned stop first. stop is idempotent.
+func startSocketNode(t *testing.T, socket, name string, opts options, getenv func(string) string) (stop func()) {
 	t.Helper()
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
@@ -348,12 +363,17 @@ func startSocketNode(t *testing.T, socket, name string, opts options, getenv fun
 			Host: name, Fleet: fleet, StateDir: stateDir, HostWork: agent, Clock: idleClock{},
 		})
 	}()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-take; err != nil {
-			t.Errorf("node Take of %s returned %v, want nil", name, err)
-		}
-	})
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			if err := <-take; err != nil {
+				t.Errorf("node Take of %s returned %v, want nil", name, err)
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return stop
 }
 
 // controllerNodeName is the controller's name in the tests of its node, which runs on the controller's machine.
@@ -370,6 +390,7 @@ func controllerNodeHost(keeper *fleetctl.Keeper, name string) *fleethost.Host {
 // relay, under the controller's name. The session the controller starts is taken by that node through the socket: its inbox
 // item is taken and settled.
 func TestControllerRunsNodeAdmittedByName(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "")
 	path, err := store.Path(getenv)
 	if err != nil {
@@ -381,8 +402,9 @@ func TestControllerRunsNodeAdmittedByName(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	stop := startHostMigrationServe(t, getenv, opts)
-	startSocketNode(t, socket, hostMigrationName, opts, getenv)
+	stopNode := startSocketNode(t, socket, hostMigrationName, opts, getenv)
 	startHostMigrationSession(t, socket)
+	stopNode()
 	if err := stop(); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
@@ -419,6 +441,7 @@ func TestControllerRunsNodeAdmittedByName(t *testing.T) {
 // reads from the store. A git run and a file read clear their rows when their Results settle them, so the test checks that
 // each was queued while its call ran and that no row of either is left. The pane call reaches the node's pane wake.
 func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
+	t.Parallel()
 	getenv, _ := hostMigrationEnv(t, "")
 	option, counter := storetest.Counting()
 	st := countedControllerStore(t, option)
@@ -566,6 +589,7 @@ func countedControllerStore(t *testing.T, option store.Option) *store.Store {
 // TestControllerRunsNodeNoLocalRouting checks that the controller's routing and the session manager's hosts hold no local host:
 // the controller's name routes to its fleet host's Exec, and the manager runs its sessions on its fleet host, as every host does.
 func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
+	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "")
 	keeper := newTestKeeper(remoteGrantStore(t), []string{controllerNodeName}, routingNow, idleClock{}.After)
 	opts, err := parseFlags(
@@ -600,6 +624,7 @@ func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 // session's holder keeps running on the machine while the node is gone. Once a node for the controller's name is heard again,
 // the session's holder answers through it, so the session resumes through the node.
 func TestControllerRunsNodeStoppedKeepsSessions(t *testing.T) {
+	t.Parallel()
 	getenv, _ := hostMigrationEnv(t, "")
 	st := remoteGrantStore(t)
 	shell, claude := eventWakeShell(t), eventWakeClaude(t)

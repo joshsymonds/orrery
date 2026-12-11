@@ -15,13 +15,14 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/inotify"
 )
 
-// exitWatchRetry is how long a default exit watch waits before its next attempt, after an attempt failed while the
-// watched process or holder may still live. Such a failure is logged and tried again, so a live client or holder is
-// never left unwatched.
+// exitWatchRetry is how long a default exit watch waits on its clock before its next attempt, after an attempt failed
+// while the watched process or holder may still live. Such a failure is logged and tried again, so a live client or
+// holder is never left unwatched.
 const exitWatchRetry = 5 * time.Second
 
 // remotePoll is how long the watch of a grant on another host waits before each of its asks of that host.
@@ -126,22 +127,28 @@ func pollWatch(
 // lets go of its lock, and any other open file's close may leave the lock free as well.
 const holderEvents = unix.IN_CLOSE_WRITE | unix.IN_CLOSE_NOWRITE
 
-// clientExitWatch is the default Config.WatchClient, and logs the failures of its watch to logger. It watches the
-// process with pid that started at start through a pidfd, so exited closes once that process is gone: a pid with no
-// process, a pid reused by a process that started later, or the process's exit. stop ends the watch without closing
-// exited.
+// clientExitWatch is clientExitWatchOn on the wall clock.
 func clientExitWatch(logger *slog.Logger, pid int, start int64) (<-chan struct{}, func()) {
-	w := startExitWatch(logger, fmt.Sprintf("client process %d", pid), nil, func(w *defaultWatch) (bool, error) {
-		return w.waitClient(pid, start)
-	})
+	return clientExitWatchOn(clock.System{}, logger, pid, start)
+}
+
+// clientExitWatchOn is the default Config.WatchClient, and logs the failures of its watch to logger. It watches the
+// process with pid that started at start through a pidfd, so exited closes once that process is gone: a pid with no
+// process, a pid reused by a process that started later, or the process's exit. Its retries wait on clk. stop ends the
+// watch without closing exited.
+func clientExitWatchOn(clk clock.Clock, logger *slog.Logger, pid int, start int64) (<-chan struct{}, func()) {
+	w := startExitWatch(clk, logger, fmt.Sprintf("client process %d", pid), nil,
+		func(w *defaultWatch) (bool, error) {
+			return w.waitClient(pid, start)
+		})
 	return w.exited, w.stop
 }
 
 // holderExitWatch is the default Config.WatchHolder, and logs the failures of its watch to logger. It watches the
-// holder directory dir, so exited closes once the holder's lock is free, or at once when dir has no lock file. stop
-// ends the watch without closing exited.
-func holderExitWatch(logger *slog.Logger, dir string) (<-chan struct{}, func()) {
-	w := newHolderWatch(logger, dir)
+// holder directory dir, so exited closes once the holder's lock is free, or at once when dir has no lock file. Its
+// retries wait on clk. stop ends the watch without closing exited.
+func holderExitWatch(clk clock.Clock, logger *slog.Logger, dir string) (<-chan struct{}, func()) {
+	w := newHolderWatchOn(clk, logger, dir)
 	return w.exited, w.stop
 }
 
@@ -150,6 +157,8 @@ func holderExitWatch(logger *slog.Logger, dir string) (<-chan struct{}, func()) 
 // wait that blocks. done is closed when the goroutine returns, and armed, which only a holder watch has, is closed once
 // the first attempt is waiting.
 type defaultWatch struct {
+	// clock is the clock the watch waits on between attempts.
+	clock    clock.Clock
 	logger   *slog.Logger
 	what     string
 	exited   chan struct{}
@@ -162,30 +171,37 @@ type defaultWatch struct {
 	file     io.Closer // the file the running attempt waits on, or nil
 }
 
-// startExitWatch starts an exit watch whose goroutine runs attempt until it reports the watched thing gone. armed is
-// the channel the first attempt closes once it waits, or nil for none. It returns the started watch.
+// startExitWatch starts an exit watch whose goroutine runs attempt until it reports the watched thing gone, and whose
+// retries wait on clk. armed is the channel the first attempt closes once it waits, or nil for none. It returns the
+// started watch.
 func startExitWatch(
-	logger *slog.Logger, what string, armed chan struct{}, attempt func(*defaultWatch) (bool, error),
+	clk clock.Clock, logger *slog.Logger, what string, armed chan struct{}, attempt func(*defaultWatch) (bool, error),
 ) *defaultWatch {
 	w := &defaultWatch{
-		logger: logger, what: what, exited: make(chan struct{}), stopped: make(chan struct{}),
+		clock: clk, logger: logger, what: what, exited: make(chan struct{}), stopped: make(chan struct{}),
 		done: make(chan struct{}), armed: armed,
 	}
 	go w.run(attempt)
 	return w
 }
 
-// newHolderWatch starts a watch on the holder directory dir, and returns it. Its exited closes once the holder's lock
-// is free, or at once when dir has no lock file. Its stop ends the watch without closing exited.
+// newHolderWatch is newHolderWatchOn on the wall clock.
 func newHolderWatch(logger *slog.Logger, dir string) *defaultWatch {
-	return startExitWatch(logger, fmt.Sprintf("holder directory %s", dir), make(chan struct{}),
+	return newHolderWatchOn(clock.System{}, logger, dir)
+}
+
+// newHolderWatchOn starts a watch on the holder directory dir, whose retries wait on clk, and returns it. Its exited
+// closes once the holder's lock is free, or at once when dir has no lock file. Its stop ends the watch without closing
+// exited.
+func newHolderWatchOn(clk clock.Clock, logger *slog.Logger, dir string) *defaultWatch {
+	return startExitWatch(clk, logger, fmt.Sprintf("holder directory %s", dir), make(chan struct{}),
 		func(w *defaultWatch) (bool, error) {
 			return w.waitHolder(dir)
 		})
 }
 
 // run runs attempts until one reports the watched thing gone, or stop ends the watch. An attempt that fails while the
-// watch runs is logged, and the next attempt waits exitWatchRetry.
+// watch runs is logged, and the next attempt waits exitWatchRetry on the watch's clock.
 func (w *defaultWatch) run(attempt func(*defaultWatch) (bool, error)) {
 	defer close(w.done)
 	for {
@@ -198,12 +214,13 @@ func (w *defaultWatch) run(attempt func(*defaultWatch) (bool, error)) {
 			return
 		}
 		w.logger.Warn("exit watch failed; trying again", "watch", w.what, "err", err)
-		timer := time.NewTimer(exitWatchRetry)
+		fired := make(chan struct{})
+		stopRetry := w.clock.AfterFunc(exitWatchRetry, func() { close(fired) })
 		select {
 		case <-w.stopped:
-			timer.Stop()
+			stopRetry()
 			return
-		case <-timer.C:
+		case <-fired:
 		}
 	}
 }

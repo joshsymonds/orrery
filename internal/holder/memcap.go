@@ -19,20 +19,29 @@ const cgroupRoot = "/sys/fs/cgroup"
 
 // memoryCap reads the memory accounting of the scope a holder runs in: the oom_kill count of its memory.events, which
 // counts each process the kernel killed in the scope, and its memory.max, the cap. Both are read under root, the cgroup v2
-// mount, for the cgroup that the file at self names.
+// mount, for the cgroup that the file at self names. parent is the cgroup file of the holder's parent process, which
+// tells a holder whose scope is its parent's apart from one with a scope of its own; it is empty when no parent is
+// named.
 type memoryCap struct {
-	self string
-	root string
+	self   string
+	parent string
+	root   string
 }
 
 // systemMemoryCap returns the memoryCap of the running holder.
 func systemMemoryCap() memoryCap {
-	return memoryCap{self: procSelfCgroup, root: cgroupRoot}
+	return memoryCap{
+		self:   procSelfCgroup,
+		parent: fmt.Sprintf("/proc/%d/cgroup", os.Getppid()),
+		root:   cgroupRoot,
+	}
 }
 
 // dir returns the directory of the holder's cgroup, and false when the holder runs in no holder scope: the file at
-// self names no cgroup v2 group, or the group's name is not orrery-hold-*.scope, as Launch names a scope. A holder
-// started plainly runs in its parent's group, whose events are not its own, so it reads none.
+// self names no cgroup v2 group, the group's name is not orrery-hold-*.scope, as Launch names a scope, or the holder's
+// parent process runs in that group too. A holder started plainly runs in its parent's group, whose events are not its
+// own, so it reads none. A holder launched in a fake scope inherits its parent's group the same way, and when the
+// parent is itself in a holder scope, that group is the parent's, not the holder's.
 func (m memoryCap) dir() (string, bool) {
 	data, err := os.ReadFile(m.self)
 	if err != nil {
@@ -47,9 +56,31 @@ func (m memoryCap) dir() (string, bool) {
 		if !strings.HasPrefix(name, scopeUnitPrefix) || !strings.HasSuffix(name, ".scope") {
 			return "", false
 		}
+		if m.parentIn(group) {
+			return "", false
+		}
 		return filepath.Join(m.root, filepath.FromSlash(group)), true
 	}
 	return "", false
+}
+
+// parentIn reports whether the holder's parent process runs in the cgroup group. A scope a launch makes holds the
+// holder and its child, and the process that started it runs outside it, so a parent in group means the group is not
+// the holder's own. An unreadable parent file, or none named, means the parent is in no group the holder can see.
+func (m memoryCap) parentIn(group string) bool {
+	if m.parent == "" {
+		return false
+	}
+	data, err := os.ReadFile(m.parent)
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(data)) {
+		if strings.TrimRight(line, "\n") == "0::"+group {
+			return true
+		}
+	}
+	return false
 }
 
 // kills returns the oom_kill count of the holder's scope, and false when the holder runs in no holder scope or the

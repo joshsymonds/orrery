@@ -15,7 +15,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 - design_research asks one question about a repository at a revision, for a design. A read-only scout answers it. Use it for questions about code.
 - A revision you name is read as you name it. With no revision, the scout reads the commit checked out where the design's working conversation works, when that is a checkout of the repository, and otherwise HEAD of the repository's checkout on the design's host. Either way it reads a temporary worktree at that commit, so your later edits and branch switches do not change what it reads. The step's revision names the commit it read, and its report says where that commit came from and how far it is behind origin's default branch. Weigh a report by how current its commit is.
 - design_reproduce runs a command in a repository at a revision, for a design, through a read-only test runner step. Use it to show what a command does at a commit.
-- design_stage reads a design's stage: each research and reproduction step with its status and, once it returns, its report. It also holds the questions, the ledger and each steelman pass's verdict. Read the reports there.
+- design_stage reads a design's stage: each research and reproduction step with its status and, once it returns, its report. It also holds the questions, the ledger, each steelman pass's verdict, and for each contract and draft the counted passes whose reads name it. Read the reports there.
 
 ## Questions
 
@@ -72,16 +72,16 @@ The owner can continue a design's stage in a new session, from serve. Continue s
 
 ## The steelman
 
-design_steelman runs one steelman pass on a design. Passes have no budget: each call runs a pass, and a design may run as many as its work needs.
+design_steelman runs one steelman pass on one contract or draft of a design, named by contract; a design of one may leave it empty, and a design of more than one requires it. Passes have no budget: each call runs a pass, and a design may run as many as its work needs. Discovery and closure are decided per contract: a pass's discovery counts for the contract it tests alone.
 
-- With no counted discovery, or with fresh, the pass is the discovery pass on the design's packet: each contract at its newest version and each draft, with their open decisions. Its findings join the ledger open, beside the findings of any earlier discovery.
-- Otherwise the pass is the closure pass on the packet, the frozen ledger and a delta. The delta is required: what the revision changed since the last pass.
+- With no counted discovery, or with fresh, the pass is the discovery pass on the contract's packet: the contract at its newest version, or the draft, with its open decisions; then a brief line for each other contract and draft, with its title, state and the first sentence of its intent; then the edges of the design's order that name the contract. Any of the others may be printed whole at its newest version with `orrery contract get <id> --newest`. Its findings join the ledger open, beside the findings of any earlier discovery.
+- Otherwise the pass is the closure pass on the packet: the frozen ledger's items that name the contract or none, and a delta. The delta is required: what the revision changed since the last pass.
 
-A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count. Run the pass again.
+A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count. Run the pass again. Ids do not change once their pass returns.
 
-A closure freezes the items that joined before it. An item that a later discovery adds stays open until a later closure judges it.
+A closure freezes the items that joined before it. A closure's frozen ledger holds the items that name its contract or none, and freezes only those. An item that a later discovery adds stays open until a later closure judges it.
 
-No pass starts while another pass of the design is still running; design_stage shows it. The work can also go on without another pass: design_stage shows the ledger, design_dispose settles each open item as revised_after_closure or accepted_as_risk, and the contracts are revised and accepted.
+No pass starts while another pass of the same contract is still running; design_stage shows it. Passes on other contracts may run beside it. The work can also go on without another pass: design_stage shows the ledger, design_dispose settles each open item as revised_after_closure or accepted_as_risk, and the contracts are revised and accepted.
 
 The packet names every repository the design's contracts and drafts are based in, with the checkout of it the pass reads, so a design that spans repositories is steelmanned with the code of each.
 
@@ -114,11 +114,11 @@ contract_accept accepts a stored contract by id, with the owner's words, which a
 - a decision has no answer, and the refusal names the open decision ids;
 - origin's default branch cannot be fetched, so the base cannot be stored;
 - something is open for the contract and accepting does not name exactly what is open. The refusal lists everything open together, each with the tool that settles it:
-  - the design has no counted discovery: its steelman discovery has not returned, or returned BLOCKED. design_steelman runs the discovery pass;
+  - the contract has no counted discovery: no counted discovery pass read it. A discovery that has not returned, or returned BLOCKED, does not count, and a pass stored before passes counted per contract counts for every contract it read. design_steelman runs the discovery pass on it;
   - a ledger item that names the contract, or names no contract, is open. design_dispose stores its disposition;
   - a question that names the contract, or names no contract, is unanswered. design_answer answers it.
 
-The owner accepts past what is open by naming the ids in accepting: each open ledger item id, each unanswered question as Q<n>, and discovery when the design has no counted discovery. Only the owner names them, as owner_conversation with the owner's quote, or as the owner through serve or the CLI. A conversation that gives accepting is refused, and so is a caller that names no maker and gives accepting; the refusal says the owner names them, or that design_dispose and design_answer settle each first. An owner accept goes through when accepting names exactly what is open, and an id that is not open for the contract is refused, naming it. Each named item is recorded accepted_as_risk, each named question closed by the accept, and an absent discovery recorded on the contract's state, each with the owner's words and maker. design_stage and the contract's record show what was accepted open. A refused accept, for any reason, records nothing: every item stays open and every question unanswered.
+The owner accepts past what is open by naming the ids in accepting: each open ledger item id, each unanswered question as Q<n>, and discovery when the contract has no counted discovery. Only the owner names them, as owner_conversation with the owner's quote, or as the owner through serve or the CLI. A conversation that gives accepting is refused, and so is a caller that names no maker and gives accepting; the refusal says the owner names them, or that design_dispose and design_answer settle each first. An owner accept goes through when accepting names exactly what is open, and an id that is not open for the contract is refused, naming it. Each named item is recorded accepted_as_risk, each named question closed by the accept, and an absent discovery recorded on the contract's state, each with the owner's words and maker. design_stage and the contract's record show what was accepted open. A refused accept, for any reason, records nothing: every item stays open and every question unanswered.
 
 Items and questions that name another contract of the design do not refuse this one. A contract that the contract stage did not propose is checked by none of the steelman, ledger and question rules.
 

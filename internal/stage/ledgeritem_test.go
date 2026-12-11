@@ -41,7 +41,7 @@ func ledgerServedReturn(t *testing.T, findings ...map[string]any) string {
 func TestLedgerItemServedAffectedRowsNameOnlyTheirContracts(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerServedReturn(t,
+	seedAcceptDiscovery(t, fx, ledgerServedReturn(t,
 		ledgerServedFinding("S1", "", ledgerServedRow(acceptContract, "R1")),
 		ledgerServedFinding("S2", acceptOther, ledgerServedRow(acceptContract, "R2")),
 	))
@@ -64,7 +64,7 @@ func TestLedgerItemServedAffectedRowsNameOnlyTheirContracts(t *testing.T) {
 func TestLedgerItemServedOlderReturnMatchedByContract(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
-	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerServedReturn(t,
+	seedAcceptDiscovery(t, fx, ledgerServedReturn(t,
 		ledgerServedFinding("S1", acceptOther),
 		ledgerServedFinding("S2", "", ledgerServedRow(acceptContract, "R1")),
 	))

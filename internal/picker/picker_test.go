@@ -130,6 +130,29 @@ func stopPickerServer(t *testing.T, name string) {
 	}
 }
 
+// paneHold returns a shell command that holds a pane until the test ends. It makes a FIFO in a temporary dir and
+// keeps a write end open in this process. The command cats the FIFO, so it blocks while that end is open. The write
+// end is closed at cleanup, or when the test process exits. Go opens the file close-on-exec, so no pane process
+// inherits it. Register paneHold before the server-stop cleanups, so the hold ends after the server stops.
+func paneHold(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "hold")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatalf("mkfifo %s: %v", path, err)
+	}
+	// O_RDWR does not block on a FIFO, and the write end keeps the pane's cat from reading EOF.
+	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	t.Cleanup(func() {
+		if err := file.Close(); err != nil {
+			t.Errorf("close %s: %v", path, err)
+		}
+	})
+	return "cat " + shellQuote(path) + " >/dev/null"
+}
+
 // newPickerServer returns a client and name for a unique private tmux server, killed at cleanup.
 func newPickerServer(t *testing.T) (*tmuxctl.Client, string) {
 	t.Helper()
@@ -173,6 +196,7 @@ type fixture struct {
 // with one pane action, one jump to the target pane, and task: yes.
 func newFixture(t *testing.T, claudeStatus int) *fixture {
 	t.Helper()
+	hold := paneHold(t)
 	root := t.TempDir()
 	client, server := newPickerServer(t)
 	f := &fixture{
@@ -189,7 +213,7 @@ func newFixture(t *testing.T, claudeStatus int) *fixture {
 			t.Fatalf("mkdir %s: %v", dir, err)
 		}
 	}
-	mustRun(t, client, "-f", noConfig, "new-session", "-d", "-s", f.targetSession, "-c", root, "sleep 300")
+	mustRun(t, client, "-f", noConfig, "new-session", "-d", "-s", f.targetSession, "-c", root, hold)
 	f.targetPane = trimLine(mustRun(t, client, "display-message", "-p", "-t", f.targetSession, "#{pane_id}"))
 	mustRun(t, client, "set-option", "-p", "-t", f.targetPane, protocol.OptionState, "waiting")
 	mustRun(t, client, "set-option", "-p", "-t", f.targetPane, protocol.OptionContext, "")
@@ -214,6 +238,7 @@ func (f *fixture) setReply(t *testing.T, reply string) {
 func (f *fixture) startPicker(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
+	hold := paneHold(t)
 	// The picker writes its result here, so its server stops before this dir is removed.
 	t.Cleanup(func() { stopPickerServer(t, f.server) })
 	// The picker publishes its result in dir, and the pane's output is piped into dir, so waits on either watch it.
@@ -241,9 +266,10 @@ func (f *fixture) startPicker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("test binary: %v", err)
 	}
-	// The pane runs this test binary, then sleeps so the pane and its session outlive Run.
-	command := fmt.Sprintf("%s=%s %s %s; sleep 300",
-		childEnv, shellQuote(f.spec), shellQuote(exe), shellQuote("-test.run=^TestPickerPane$"))
+	// The pane runs this test binary, then holds on paneHold's FIFO so the pane and its session outlive Run. The hold
+	// ends when the test ends, not after a fixed time.
+	command := fmt.Sprintf("%s=%s %s %s; %s",
+		childEnv, shellQuote(f.spec), shellQuote(exe), shellQuote("-test.run=^TestPickerPane$"), hold)
 	mustRun(t, f.client, "new-session", "-d", "-s", "picker", "-x", paneWidth, "-y", paneHeight, "-c", f.root, command)
 	f.pane = trimLine(mustRun(t, f.client, "display-message", "-p", "-t", "picker", "#{pane_id}"))
 	// Each chunk of the pane's output is appended to output once tmux has applied it to the pane, so a frame wait

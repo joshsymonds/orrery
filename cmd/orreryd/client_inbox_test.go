@@ -97,6 +97,7 @@ func registerRequest(login, id string) *connect.Request[enginev1.DevicesRegister
 // the login it names, and that another login's Register of the same id is refused as permission_denied, which changes
 // nothing.
 func TestDeviceRegisterThroughSessionsSock(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	_, sock := clientInboxSocket(t, st, clientinboxtest.NewClock(inboxStart()), make(clientinbox.Renderers))
@@ -133,6 +134,7 @@ func TestDeviceRegisterThroughSessionsSock(t *testing.T) {
 // TestDeviceInboxTakeThroughSessionsSock checks that Inbox.Take over the sessions socket sends an item queued for the
 // device, and that Inbox.Ack through the item's sequence number settles it.
 func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	renderers := make(clientinbox.Renderers)

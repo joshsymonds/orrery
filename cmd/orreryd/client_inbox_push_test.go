@@ -24,6 +24,7 @@ import (
 // push subscription in the push store, and that the subscription is still pushed to: a Publish after the tidy POSTs the
 // notification to the subscription's endpoint once.
 func TestDeviceForgottenKeepsSubscription(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
 	if _, err := st.RegisterDevice(ctx, inboxDevice, inboxLogin, "web", "laptop", inboxStart()); err != nil {

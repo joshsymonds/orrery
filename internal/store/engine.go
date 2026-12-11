@@ -102,10 +102,13 @@ type EnginePrompt struct {
 }
 
 // EngineLaunch starts tracking an engine session's consumed offset from zero. It sets consumed and replay_from to
-// 0, turns background and awaited off, and sets prompts_from to the newest event seq, so HolderPrompts lists only the prompts
-// sent after the launch. It appends no event.
+// 0, turns background and awaited off, and sets prompts_from to the newest event seq, so HolderPrompts lists only
+// the prompts sent after the launch and the prompts Carried names. Carried is the write ids of the prompts the launch
+// carries into the holder. It replaces the carried list the previous launch stored, and nil stores none. It appends no
+// event.
 type EngineLaunch struct {
-	ID string
+	ID      string
+	Carried []string
 }
 
 // EngineUntrack stops tracking an engine session's consumed offset, once its holder is gone: it sets consumed to NULL and
@@ -127,14 +130,6 @@ type EngineConsumed struct {
 	Awaited    *bool
 }
 
-// EnginePromptFailed records that a prompt failed to send. The marker keeps the first reason for its session and
-// prompt id, and appends no event.
-type EnginePromptFailed struct {
-	ID       string
-	PromptID string
-	Reason   string
-}
-
 // EnginePromptSent reports whether an engine_prompt event of the session carries promptID. An event prompt whose
 // newest state is canceled or discarded does not count, so a caller event Claude cancelled or discarded before it
 // started reads as not sent and can be sent again under the same prompt id. Prompts of other senders, and prompts
@@ -147,21 +142,6 @@ func (s *Store) EnginePromptSent(ctx context.Context, sessionID, promptID string
 		return false, fmt.Errorf("count engine prompt %s of session %s: %w", promptID, sessionID, err)
 	}
 	return count > 0, nil
-}
-
-// EnginePromptFailure reports the reason a prompt failed to send, and whether a failure marker exists for it. It
-// reads the writer's database, as EnginePromptSent does.
-func (s *Store) EnginePromptFailure(ctx context.Context, sessionID, promptID string) (string, bool, error) {
-	reason, err := sqlcgen.New(s.read).GetEnginePromptFailure(ctx, sqlcgen.GetEnginePromptFailureParams{
-		SessionID: sessionID, PromptID: promptID,
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("read failure of engine prompt %s of session %s: %w", promptID, sessionID, err)
-	}
-	return reason, true, nil
 }
 
 // EngineBlock appends engine_block for a finished block.
@@ -570,8 +550,16 @@ func (op EngineLaunch) applyEngine(ctx context.Context, queries *sqlcgen.Queries
 	if err != nil {
 		return fmt.Errorf("read newest event seq: %w", err)
 	}
+	carried := op.Carried
+	if carried == nil {
+		carried = []string{}
+	}
+	list, err := json.Marshal(carried)
+	if err != nil {
+		return fmt.Errorf("encode carried prompts of engine session %s: %w", op.ID, err)
+	}
 	affected, err := queries.UpdateEngineLaunch(ctx, sqlcgen.UpdateEngineLaunchParams{
-		PromptsFrom: promptsFrom, ID: op.ID,
+		PromptsFrom: promptsFrom, Carried: string(list), ID: op.ID,
 	})
 	if err != nil {
 		return fmt.Errorf("launch engine session %s: %w", op.ID, err)
@@ -621,15 +609,6 @@ func engineRowAffected(id string, affected int64) error {
 	default:
 		return fmt.Errorf("update engine session %s: %d rows affected, want 1", id, affected)
 	}
-}
-
-func (op EnginePromptFailed) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
-	if err := queries.InsertEnginePromptFailed(ctx, sqlcgen.InsertEnginePromptFailedParams{
-		SessionID: op.ID, PromptID: op.PromptID, Reason: op.Reason,
-	}); err != nil {
-		return fmt.Errorf("insert failure of engine prompt %s of session %s: %w", op.PromptID, op.ID, err)
-	}
-	return nil
 }
 
 func (op EngineBlock) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {

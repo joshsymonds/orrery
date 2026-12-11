@@ -2,9 +2,9 @@
 #
 # Tests scripts/box-cache.sh without a box, a network or a Nix store: a fixture repository stands in for the checkout, a
 # directory for each box's home, another for the S3 cache mount, and stub go and nix programs for the tools, the stub
-# store being a directory of marker files. Covers usage, the go kinds' miss, save, restore and keep, a changed
-# key, a failing command, a corrupt entry that warns and still runs the command, an entry another box wrote first, the
-# command's ORRERY_BOX_CACHE, and the android kinds: Gradle's caches without their lock files, and the android shell's
+# store being a directory of marker files. Covers usage, the go kinds' miss, save, restore and keep, golangci-lint's
+# cache carried with the Go build cache, a changed key, a failing command, a corrupt entry that warns and still runs the
+# command, an entry another box wrote first, the command's ORRERY_BOX_CACHE, and the android kinds: Gradle's caches without their lock files, and the android shell's
 # closure exported after a run and imported on a fresh box, which records the key it holds.
 #
 # Usage: scripts/box-cache-test.sh   (exits 0 when every case passes)
@@ -89,8 +89,9 @@ cache="$root/cache"
 box() {
     export HOME="$root/box-$1"
     export GOMODCACHE="$HOME/.cache/orrery/mod" GOCACHE="$HOME/.cache/orrery/build"
+    export GOLANGCI_LINT_CACHE="$HOME/.cache/orrery/golangci-lint"
     export STUB_STORE="$HOME/store"
-    mkdir -p "$GOMODCACHE" "$GOCACHE"
+    mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOLANGCI_LINT_CACHE"
 }
 
 export PATH="$stubs:$PATH" STUB_GO_VERSION=go1.26.0
@@ -125,14 +126,17 @@ rc=0
 
 # --- a fresh box with an empty cache misses, builds, and saves the go kinds ---
 box a
-rc="$(cache_run "$out" run bash -c 'echo mod >"$GOMODCACHE/m"; echo build >"$GOCACHE/b"; echo "$ORRERY_BOX_CACHE" >"$HOME/seen"')"
+rc="$(cache_run "$out" run bash -c 'echo mod >"$GOMODCACHE/m"; echo build >"$GOCACHE/b"; echo lint >"$GOLANGCI_LINT_CACHE/l"; echo "$ORRERY_BOX_CACHE" >"$HOME/seen"')"
 [ "$rc" -eq 0 ] || fail "first run exited $rc: $(cat "$out")"
 expect_line "$out" "box-cache: gomod missed" "first run"
 expect_line "$out" "box-cache: gobuild missed" "first run"
+expect_line "$out" "box-cache: golangci-lint missed" "first run"
 expect_line "$out" "box-cache: gomod saved" "first run"
 expect_line "$out" "box-cache: gobuild saved" "first run"
+expect_line "$out" "box-cache: golangci-lint saved" "first run"
 [ "$(cat "$HOME/seen")" = "$cache" ] || fail "the command saw ORRERY_BOX_CACHE='$(cat "$HOME/seen")', want $cache"
 [ "$(find "$cache/gomod" -name '*.tar' | wc -l)" -eq 1 ] || fail "want one gomod entry after the first run"
+[ "$(find "$cache/golangci-lint" -name '*.tar' | wc -l)" -eq 1 ] || fail "want one golangci-lint entry after the first run"
 [ -z "$(find "$cache" -name '.save-*')" ] || fail "a temporary save file was left behind"
 
 # --- a second fresh box restores what the first saved, and saves nothing ---
@@ -141,8 +145,10 @@ rc="$(cache_run "$out" run bash -c 'cat "$GOMODCACHE/m" "$GOCACHE/b" >"$HOME/got
 [ "$rc" -eq 0 ] || fail "second box exited $rc: $(cat "$out")"
 expect_line "$out" "box-cache: gomod restored" "second box"
 expect_line "$out" "box-cache: gobuild restored" "second box"
+expect_line "$out" "box-cache: golangci-lint restored" "second box"
 expect_line "$out" "box-cache: gomod unchanged" "second box"
 [ "$(cat "$HOME/got")" = "$(printf 'mod\nbuild')" ] || fail "second box read '$(cat "$HOME/got")', want the first box's caches"
+[ "$(cat "$GOLANGCI_LINT_CACHE/l")" = lint ] || fail "second box did not restore the first box's golangci-lint cache"
 
 # --- a box that already holds its caches keeps them ---
 rc="$(cache_run "$out" run true)"
@@ -201,6 +207,16 @@ rc="$(cache_run "$out" run bash -c 'echo ran >"$HOME/ran"')"
 expect_line "$out" "box-cache: gomod restore failed" "corrupt entry"
 expect_line "$out" "box-cache: warning: the restore failed" "corrupt entry"
 rm -f "$cache"/gomod/*.tar
+
+# --- a corrupt golangci-lint entry warns, and the command still runs ---
+box l
+for f in "$cache"/golangci-lint/*.tar; do printf 'not a tar' >"$f"; done
+rc="$(cache_run "$out" run bash -c 'echo ran >"$HOME/ran"')"
+[ "$rc" -eq 0 ] || fail "a corrupt golangci-lint entry's run exited $rc, want the command's 0"
+[ -f "$HOME/ran" ] || fail "a corrupt golangci-lint entry stopped the command"
+expect_line "$out" "box-cache: golangci-lint restore failed" "corrupt lint entry"
+expect_line "$out" "box-cache: warning: the restore failed" "corrupt lint entry"
+rm -f "$cache"/golangci-lint/*.tar
 
 # --- an entry another box wrote first is left alone ---
 box f
