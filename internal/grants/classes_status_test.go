@@ -8,18 +8,20 @@ import (
 	"github.com/joshsymonds/orrery/internal/hosts"
 )
 
-// classesStatusClasses are the classes the status tests give the broker: a fixed class of two hosts, then a launched
+// classesStatusClasses returns the classes the status tests give the broker: a fixed class of two hosts, then a launched
 // class of the controller that launches its machines.
-var classesStatusClasses = []hosts.Class{
-	{
-		Name: "workers", Address: "{name}.example.ts.net:7443", Reach: []string{"ultraviolet"},
-		Hosts: []string{"vermissian", "gnomon"},
-	},
-	{
-		Name: "gates", Address: "{name}.example.ts.net:7443", Reach: []string{"gnomon"}, Launcher: "ultraviolet",
-		Launch: []string{"launch-gate"}, Retire: []string{"retire-gate"}, List: []string{"list-gates"},
-		Limit: 900 * time.Second, Most: 2,
-	},
+func classesStatusClasses() []hosts.Class {
+	return []hosts.Class{
+		{
+			Name: "workers", Address: "{name}.example.ts.net:7443", Reach: []string{"ultraviolet"},
+			Hosts: []string{"vermissian", "gnomon"},
+		},
+		{
+			Name: "gates", Address: "{name}.example.ts.net:7443", Reach: []string{"gnomon"}, Launcher: "ultraviolet",
+			Launch: []string{"launch-gate"}, Retire: []string{"retire-gate"}, List: []string{"list-gates"},
+			Limit: 900 * time.Second, Most: 2,
+		},
+	}
 }
 
 // TestClassesStatusCarriesEachClassInFileOrder checks that a broker given the classes the file names reports each of
@@ -28,10 +30,11 @@ func TestClassesStatusCarriesEachClassInFileOrder(t *testing.T) {
 	t.Parallel()
 	b := NewBroker(Config{})
 	t.Cleanup(b.Close)
-	b.SetClasses(classesStatusClasses, "")
+	want := classesStatusClasses()
+	b.SetClasses(want, "")
 	status := b.Status()
-	if !reflect.DeepEqual(status.Classes, classesStatusClasses) {
-		t.Fatalf("Status classes = %+v, want %+v", status.Classes, classesStatusClasses)
+	if !reflect.DeepEqual(status.Classes, want) {
+		t.Fatalf("Status classes = %+v, want %+v", status.Classes, want)
 	}
 	if status.ClassesErr != "" {
 		t.Fatalf("Status classes error = %q, want none for a file that loaded", status.ClassesErr)
@@ -44,7 +47,7 @@ func TestClassesStatusCarriesReasonWhenFileDoesNotLoad(t *testing.T) {
 	t.Parallel()
 	b := NewBroker(Config{})
 	t.Cleanup(b.Close)
-	b.SetClasses(classesStatusClasses, "")
+	b.SetClasses(classesStatusClasses(), "")
 	const reason = `classes file /etc/orrery/classes.toml: class "gates": key most: 0 is below 1`
 	b.SetClasses(nil, reason)
 	status := b.Status()
