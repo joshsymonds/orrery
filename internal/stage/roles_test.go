@@ -237,6 +237,39 @@ func TestSteelmanDiscoveryChecksTheDesignsOrder(t *testing.T) {
 	}
 }
 
+// TestSteelmanDiscoveryAsksWhetherAContractShouldSplit checks that the steelman role's Discovery section asks, of
+// every contract and not only of one an edge names, whether the interfaces it defines could ship first as a contract
+// of their own and whether its behaviors fall into parts that could then build at once; that a contract bundling them
+// is a finding when the split shortens the critical path by more than another contract costs; that the finding names
+// the interfaces and the parts with evidence; and that proportionality still governs, so a split with no real parallel
+// gain is not a finding.
+func TestSteelmanDiscoveryAsksWhetherAContractShouldSplit(t *testing.T) {
+	t.Parallel()
+	discoveryAt := strings.Index(steelmanContract, "\n## Discovery\n")
+	ledgerAt := strings.Index(steelmanContract, "\n## The frozen ledger\n")
+	if discoveryAt < 0 || ledgerAt < discoveryAt {
+		t.Fatalf("the steelman role's Discovery section does not come before The frozen ledger: at %d, %d",
+			discoveryAt, ledgerAt)
+	}
+	discovery := steelmanContract[discoveryAt:ledgerAt]
+	for _, phrase := range []string{
+		"Ask of every contract, whether or not the design has an order, whether it should have been split",
+		"whether the interfaces it defines (wire messages, schemas, store tables, types, signatures, test seams) " +
+			"could ship first as a contract of their own",
+		"whether its behaviors fall into parts that could then build at once, none needing another's behavior",
+		"A contract that bundles them is a finding when the split would shorten the design's critical path by more " +
+			"than the overhead of another contract costs",
+		"Name the interfaces and the parts the contract would split into, with the evidence that the parts do not " +
+			"need one another's behavior",
+		"Proportionality still governs: a split that adds coordination cost for no real parallel gain is not a " +
+			"finding, and you weigh it",
+	} {
+		if !strings.Contains(discovery, phrase) {
+			t.Errorf("the steelman role's Discovery section does not say %q", phrase)
+		}
+	}
+}
+
 // TestSteelmanTestsTheRepositorysStatedPrinciples checks that the steelman role asks a discovery pass to read the
 // principles the contract's repository states for itself and to test the contract against each, that a departure no
 // decision is recorded for is a finding that quotes the principle, that a recorded decision, open or answered, excuses
