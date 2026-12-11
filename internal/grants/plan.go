@@ -66,7 +66,8 @@ type Need struct {
 // cost. AdmitUnread is set when a ruling admits the request on its hosts although their state cannot be read (see
 // UnreadAdmit). Candidates lists the places the request may run, in the order its routes give them; it is empty when
 // the request has no routes. A request with Candidates is judged on each candidate's machine, not on the machine its
-// expectation names (see admit).
+// expectation names (see admit). Unlisted names the launched classes among Candidates whose machines are not listed
+// since a run last went to one of their instances, so an idle instance of one waits for its list (see place).
 type Waiting struct {
 	ID          string
 	Project     string
@@ -76,6 +77,7 @@ type Waiting struct {
 	Expected    Expectation
 	AdmitUnread bool
 	Candidates  []Candidate
+	Unlisted    []string
 }
 
 // Assignment grants Members to the request named Request. Placed is the candidate the grant runs on, zero when the
@@ -257,7 +259,7 @@ type poolKey struct {
 // (see admit), in which case it reserves nothing. Any other request prepares its reserved awake and asleep members.
 // Unknown and unavailable members are never reserved, and a pool absent from pools has no members and a cap of zero.
 // Each request with a Kind that waits gets one Wait with its reason, in arrival order; a request with no Kind is planned
-// as it always was, with no Wait.
+// as it always was, with no Wait. A request whose only fit is an idle instance of an unlisted class waits for listing.
 func Plan(
 	pools []PoolView,
 	waiting []Waiting,
@@ -271,6 +273,12 @@ func Plan(
 		byKey[poolKey{host: p.Host, name: p.Name}] = p
 	}
 	ledgers := newAdmission(hosts, machines, settling, running)
+	unlisted := make(map[string]bool)
+	for _, request := range waiting {
+		for _, class := range request.Unlisted {
+			unlisted[class] = true
+		}
+	}
 	reserved := make(map[Member]bool)
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
@@ -285,7 +293,7 @@ func Plan(
 		var placed Candidate
 		if taken.granted && request.Kind != "" {
 			var reason WaitReason
-			placed, reason = ledgers.admit(request)
+			placed, reason = ledgers.admit(request, unlisted)
 			if reason != "" {
 				decision.waitFor(request, reason)
 				continue
@@ -442,10 +450,11 @@ func (a admission) of(machine string) *hostLedger {
 // Any other request is judged on the machines it is judged on (see judgedOn): it returns why the request does not fit,
 // or the empty reason when it does, and when it does it records the request's expectation on each of those machines.
 // The candidate it returns is the one the request is placed on, and it is zero for a request without candidates. A
-// request that does not fit holds no other request: a later request that fits is granted past it.
-func (a admission) admit(request Waiting) (Candidate, WaitReason) {
+// request that does not fit holds no other request: a later request that fits is granted past it. unlisted is the set of
+// classes whose list stands for no further run to an idle instance (see place).
+func (a admission) admit(request Waiting, unlisted map[string]bool) (Candidate, WaitReason) {
 	if len(request.Candidates) > 0 {
-		return a.place(request)
+		return a.place(request, unlisted)
 	}
 	machines := judgedOn(request)
 	for _, machine := range machines {
@@ -461,16 +470,23 @@ func (a admission) admit(request Waiting) (Candidate, WaitReason) {
 
 // place judges a request with candidates on each candidate's machine, and grants it on the one with the most free cores
 // among those where it fits, ties to the earliest candidate, recording its expectation there. It returns that candidate
-// and the empty reason. When no candidate fits, it grants nothing and returns the reason of the candidate with the most
-// free cores, ties to the earliest.
-func (a admission) place(request Waiting) (Candidate, WaitReason) {
+// and the empty reason. An idle instance of a class in unlisted does not fit, since the class's machines must be listed
+// before a run goes to one with nothing running on it: when such an instance would otherwise fit and no candidate does,
+// the request waits for listing. Granting on an instance of a class takes its list, so unlisted gains the class for the
+// requests judged after it in the call. When no candidate fits, it grants nothing and returns the reason of the
+// candidate with the most free cores, ties to the earliest.
+func (a admission) place(request Waiting, unlisted map[string]bool) (Candidate, WaitReason) {
 	chosen := -1
 	var chosenCores, mostCores float64
 	var mostReason WaitReason
+	listing := false
 	for i, candidate := range request.Candidates {
 		l := a.of(candidate.Machine)
 		spare, _ := l.free()
 		reason := l.fits(request.Expected, request.AdmitUnread, candidate.Instance != "")
+		if reason == "" && candidate.Instance != "" && !l.busy() && unlisted[candidate.Class] {
+			reason, listing = WaitListing, true
+		}
 		if i == 0 || spare.cores > mostCores {
 			mostCores, mostReason = spare.cores, reason
 		}
@@ -479,10 +495,16 @@ func (a admission) place(request Waiting) (Candidate, WaitReason) {
 		}
 	}
 	if chosen < 0 {
+		if listing {
+			return Candidate{}, WaitListing
+		}
 		return Candidate{}, mostReason
 	}
 	placed := request.Candidates[chosen]
 	a.of(placed.Machine).grant(request.Expected)
+	if placed.Instance != "" {
+		unlisted[placed.Class] = true
+	}
 	return placed, ""
 }
 

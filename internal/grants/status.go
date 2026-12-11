@@ -12,13 +12,15 @@ import (
 
 // Status is a snapshot of the broker: the pools in use, every owner hold, the last sample of each host, and the classes
 // the classes file names, in file order. ClassesErr is why the classes file did not load, empty when it loaded or is
-// missing.
+// missing. ListErrs holds, by class name, why the last list of each launched class failed, for the classes whose last
+// list failed; it is nil when none did.
 type Status struct {
 	Pools      []PoolStatus
 	Holds      []HoldStatus
 	Hosts      []HostSample
 	Classes    []hosts.Class
 	ClassesErr string
+	ListErrs   map[string]string
 }
 
 // HostSample is a host's state as the broker last sampled it, at At. Read and Unread say whether State was read and,
@@ -109,6 +111,7 @@ func (b *Broker) Status() Status {
 	}
 	status.Classes = slices.Clone(b.fleet.classes)
 	status.ClassesErr = b.fleet.classesErr
+	status.ListErrs = b.listErrsLocked()
 	return status
 }
 

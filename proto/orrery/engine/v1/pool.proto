@@ -193,6 +193,10 @@ message PoolClass {
 
   // How many machines of a launched class may be live at once. Zero for a fixed class.
   int32 most = 10;
+
+  // Why the class's last list failed, empty when it read or has never been listed. While it stands, the class's idle
+  // instances are not candidates.
+  string list_error = 11;
 }
 
 // HostSample is one host's state as the broker last sampled it.
