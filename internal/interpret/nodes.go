@@ -258,7 +258,7 @@ func (r *Runner) withGate(
 	if err != nil {
 		return store.NodeCheck{}, fmt.Errorf("check %s: %w", check.ID, err)
 	}
-	gate, err := build.ResolveGate(ctx, host, epic, name, r.getenv)
+	gate, err := build.ResolveGate(ctx, host, epic, name)
 	switch {
 	case errors.Is(err, gates.ErrUnknown):
 		check.NotRun = err.Error()

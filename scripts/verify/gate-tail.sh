@@ -8,9 +8,9 @@
 #
 # The running build is found as scripts/verify/after-release-precapture.sh finds it: the main process of the user unit
 # orreryd.service names an executable, and the commit file two directories above it (share/orrery/commit, which flake.nix
-# writes into each build) names the build's commit. The released commit is the commit that added
-# scripts/verify/gate-tail.sh in that build's history. A build whose history has no such commit has not had the release:
-# the script says so and exits 2.
+# writes into each build) names the build's commit. The released commit is the commit of the oldest v* tag, in that
+# build's history, that holds the commit that added scripts/verify/gate-tail.sh. A build whose history has no such tag has
+# not had the release: the script says so and exits 2.
 #
 # The runs come from `orrery runs`, the listing of every run, and `orrery runs show ID` for each run that is one of:
 #   - a check: a node check whose command has the word check or remote-check (`just remote-check`, `just check`);
@@ -67,15 +67,24 @@ running=$(head -n 1 "$commitFile")
 git -C "$repo" cat-file -e "$running^{commit}" 2>/dev/null ||
 	die "this repository does not hold the running build $running"
 
-# The released commit: the commit that added this script, in the running build's history.
+# The released commit: the commit of the oldest v* tag that holds the commit that added this script, in the running
+# build's history. The adding commit itself is not it: it lands during the releasing epic's own work, so runs of that
+# epic's branches hold it before anything is released.
 adds=$(git -C "$repo" log --format=%H --diff-filter=A --reverse "$running" -- scripts/verify/gate-tail.sh) ||
 	die "cannot read the history of build $running"
-released=${adds%%$'\n'*}
-if [[ -z $released ]]; then
+added=${adds%%$'\n'*}
+if [[ -z $added ]]; then
 	die "orreryd (pid $pid, unit $unit) runs build $running, which does not contain the released commit: its history has no commit that added scripts/verify/gate-tail.sh, so the release has not reached this controller"
 fi
-printf 'orreryd (pid %s, unit %s) runs build %s, which contains the released commit %s (the commit that added scripts/verify/gate-tail.sh)\n' \
-	"$pid" "$unit" "$running" "$released"
+tags=$(git -C "$repo" tag --list 'v*' --contains "$added" --merged "$running" --sort=v:refname) ||
+	die "cannot read the release tags of build $running"
+tag=${tags%%$'\n'*}
+if [[ -z $tag ]]; then
+	die "orreryd (pid $pid, unit $unit) runs build $running, which does not contain the released commit: no v* tag in its history holds $added, the commit that added scripts/verify/gate-tail.sh"
+fi
+released=$(git -C "$repo" rev-parse "$tag^{commit}") || die "cannot read the commit of tag $tag"
+printf 'orreryd (pid %s, unit %s) runs build %s, which contains the released commit %s (tag %s)\n' \
+	"$pid" "$unit" "$running" "$released" "$tag"
 
 # contains_released reports whether revision $1 is a commit of this repository whose history holds the released commit.
 contains_released() {
