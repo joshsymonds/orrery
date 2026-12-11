@@ -198,17 +198,23 @@ func Checkout(ctx context.Context, host hostexec.Host, roots RootLister, reposit
 }
 
 // FetchWaitRef fetches the origin refs that ref names, a ref or a pattern git fetches, into refs under refs/orrery/wait/
-// of checkout. The one refspec names those refs and no others: --refmap= keeps git from moving a remote-tracking ref that
-// the fetched refs also match, --no-tags keeps tags out, and --prune removes what origin no longer has under the name. A
-// ref with a ":" in it is refused, since the refspec would not name it.
+// of checkout. It first deletes the refs an earlier fetch wrote there under the name (dropWaitRefs), so what remains
+// after the fetch is what origin has under the name now. The one refspec names those refs and no others: --refmap= keeps
+// git from moving a remote-tracking ref that the fetched refs also match, and --no-tags keeps tags out. git's --prune is
+// not used: it matches a short name such as main against origin's refs literally, finds no main there beside
+// refs/heads/main, deletes the ref the fetch then fails to write, and so fails every fetch of the name after the first.
+// A ref with a ":" in it is refused, since the refspec would not name it.
 func FetchWaitRef(ctx context.Context, host hostexec.Host, checkout, ref string) error {
 	if ref == "" || strings.Contains(ref, ":") {
 		return fmt.Errorf("%q is no ref a checkout fetches", ref)
 	}
+	if err := dropWaitRefs(ctx, host, checkout, ref); err != nil {
+		return err
+	}
 	call := hostexec.GitCall{
 		Dir: checkout,
 		Args: []string{
-			"fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", waitOrigin,
+			"fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", waitOrigin,
 			"+" + ref + ":" + waitRefPrefix + ref,
 		},
 		Remote:    true,
@@ -216,6 +222,34 @@ func FetchWaitRef(ctx context.Context, host hostexec.Host, checkout, ref string)
 	}
 	if _, err := host.Git(ctx, call); err != nil {
 		return fmt.Errorf("fetch origin %s in %s: %w", ref, checkout, err)
+	}
+	return nil
+}
+
+// dropWaitRefs deletes the refs under refs/orrery/wait/ of checkout that match ref, as WaitRefTips matches them, in one
+// git update-ref transaction. No match deletes nothing.
+func dropWaitRefs(ctx context.Context, host hostexec.Host, checkout, ref string) error {
+	out, err := host.Git(ctx, hostexec.GitCall{
+		Dir:  checkout,
+		Args: []string{"for-each-ref", "--format=%(refname)", waitRefPrefix + ref},
+	})
+	if err != nil {
+		return fmt.Errorf("refs matching %s in %s: %w", ref, checkout, err)
+	}
+	var deletes strings.Builder
+	for name := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		if name != "" {
+			deletes.WriteString("delete " + name + "\n")
+		}
+	}
+	if deletes.Len() == 0 {
+		return nil
+	}
+	_, err = host.Git(ctx, hostexec.GitCall{
+		Dir: checkout, Args: []string{"update-ref", "--stdin"}, Stdin: []byte(deletes.String()),
+	})
+	if err != nil {
+		return fmt.Errorf("delete refs matching %s under %s in %s: %w", ref, waitRefPrefix, checkout, err)
 	}
 	return nil
 }
