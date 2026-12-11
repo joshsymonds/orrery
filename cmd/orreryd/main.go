@@ -1401,7 +1401,7 @@ func startSessions(
 		}
 		host.newWriter(opts, st, logger)
 		host.newCron(opts, st, logger)
-		host.newWakes(st, opts, remotes, logger)
+		host.newWakes(st, opts, remotes, stateDir, logger)
 		haiku := newSessionHaiku(opts)
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
@@ -2127,9 +2127,10 @@ func (h *sessionHost) gathererWorktree(ctx context.Context, epic, commit string)
 
 // buildCaptures builds the capture runner over st, the steps and the pools, with its blobs and capture worktrees under stateDir
 // and its gates under stateDir/gates. Its gates run in environ, under the holder scope that opts names, and each ended capture
-// settles its briefs through the evidence runner, then is delivered to the step that asked for it through the steps'
-// DeliverChildEnd. Its captures run on the hosts of their epics, which hosts resolves, and a capture of briefs marked after
-// release runs on hostName, the controller's own. It is published to the gatherers as soon as it is built.
+// settles its briefs through the evidence runner, then records its end as the pending work of the step that asked for it,
+// which the caller-event pass sends that step (see newCallerEvents). Its captures run on the hosts of their epics, which
+// hosts resolves, and a capture of briefs marked after release runs on hostName, the controller's own. It is published to
+// the gatherers as soon as it is built.
 func (h *sessionHost) buildCaptures(
 	st *store.Store,
 	stateDir string,
@@ -2145,7 +2146,6 @@ func (h *sessionHost) buildCaptures(
 		Store:        st,
 		Steps:        h.steps,
 		Briefs:       h.evidence,
-		Deliver:      h.steps.DeliverChildEnd,
 		Hosts:        hosts,
 		Controller:   hostName,
 		Pools:        h.pools,
@@ -2725,12 +2725,13 @@ func (h *sessionHost) newWakes(
 	st *store.Store,
 	opts options,
 	remotes map[string]*fleethost.Host,
+	stateDir string,
 	logger *slog.Logger,
 ) {
 	h.grantHosts = grantHosts(remotes)
 	h.fleetHosts = remotes
 	opts.paneAgents = paneWaiters(remotes)
-	h.newCallerEvents(st, opts, logger)
+	h.newCallerEvents(st, opts, stateDir, logger)
 }
 
 // storedWake is the Steps engine's stored wake. A hold or resume that the Steps engine stores calls it, so the caller
@@ -2749,8 +2750,9 @@ func (h *sessionHost) storedWake() {
 // router, since a caller event goes to its caller alone. The sender's Deliver and DeliverStep read h.manager and
 // h.steps when they send, which is after startSessions has set them. When opts.callerEventPassed is not nil, it is
 // called after each pass returns, and opts.callerEventTimer and opts.callerWakePane replace the retry timer and the
-// controller's node's pane wake.
-func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slog.Logger) {
+// controller's node's pane wake. The pending-work pass's kinds are the step's end and a capture's end, whose logs are read
+// from the blobs under stateDir.
+func (h *sessionHost) newCallerEvents(st *store.Store, opts options, stateDir string, logger *slog.Logger) {
 	local := opts.callerWakePane
 	if local == nil {
 		local = controllerWakePane(opts)
@@ -2770,7 +2772,8 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 	})
 	passes := []enginehost.CallerPass{
 		enginehost.NewPendingWorkEvents(enginehost.PendingWorkEventsConfig{
-			Store: st, Sender: sender, Kinds: []enginehost.WorkKind{enginehost.StepWorkKind(st)},
+			Store: st, Sender: sender,
+			Kinds: []enginehost.WorkKind{enginehost.StepWorkKind(st), enginehost.CaptureWorkKind(st, stateDir)},
 		}),
 		enginehost.NewStepWakes(enginehost.StepWakesConfig{Store: st, Sender: sender}),
 		planner.NewEpicCallerEvents(planner.EpicCallerEventsConfig{Store: st, Sender: sender}),

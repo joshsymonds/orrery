@@ -298,7 +298,6 @@ func TestStartSpawnReachesHostCaptureResume(t *testing.T) {
 	c := NewCaptures(CapturesConfig{
 		Store:        captureTestStore{Store: rig.st},
 		Steps:        captureTestSteps{},
-		Deliver:      func(context.Context, DeliverRequest) error { return nil },
 		Hosts:        hostexec.Map{startSpawnHost: rig.remote.Exec()},
 		Pools:        &fakeGatePools{},
 		StateDir:     t.TempDir(),
