@@ -105,6 +105,8 @@ type nodeSeams struct {
 	// rootFS is the root of the host's filesystem, which the readings of each health message are read from. Nil takes
 	// os.DirFS("/").
 	rootFS fs.FS
+	// gpus reads the GPUs of the host, which the readings of each health message carry. Nil takes hostload.LocalGPUs.
+	gpus func(ctx context.Context) (hostload.GPUs, error)
 }
 
 // runNode runs `orrery node`, which runs the host of the controller its flags name, until SIGINT or SIGTERM. The tmux
@@ -307,6 +309,10 @@ func nodeReports(
 	if cfg.seams.rootFS != nil {
 		rootFS = cfg.seams.rootFS
 	}
+	gpuRead := hostload.LocalGPUs
+	if cfg.seams.gpus != nil {
+		gpuRead = cfg.seams.gpus
+	}
 	cpus := runtime.NumCPU()
 	cpuSampler := hostload.NewCPUSampler(cpus)
 	readings := func(ctx context.Context) (fleetagent.Readings, error) {
@@ -322,7 +328,7 @@ func nodeReports(
 		if err != nil {
 			return fleetagent.Readings{}, fmt.Errorf("node: read the host's busy CPUs: %w", err)
 		}
-		gpus, err := hostload.LocalGPUs(ctx)
+		gpus, err := gpuRead(ctx)
 		if err != nil {
 			return fleetagent.Readings{}, fmt.Errorf("node: read the host's GPUs: %w", err)
 		}
