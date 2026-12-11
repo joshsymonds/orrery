@@ -113,6 +113,9 @@ type Kind string
 // KindCapture is a request for a capture.
 const KindCapture Kind = "capture"
 
+// KindCommand is a request for a command run, which orreryd runs for orrery command run.
+const KindCommand Kind = "command"
+
 // KindNodeCheck is a request for a node check.
 const KindNodeCheck Kind = "node check"
 

@@ -173,7 +173,8 @@ func TestFleetWardenBoardCountsWaitingByKindAndListsFirstFive(t *testing.T) {
 	awaitQuiet(b, ends)
 
 	board := b.FleetBoard()
-	wantWaiting := map[Kind]int{KindCapture: 3, KindStepGate: 2, KindNodeCheck: 1}
+	wantWaiting := make(map[Kind]int)
+	wantWaiting[KindCapture], wantWaiting[KindStepGate], wantWaiting[KindNodeCheck] = 3, 2, 1
 	if !reflect.DeepEqual(board.Waiting, wantWaiting) {
 		t.Fatalf("waiting by kind = %v, want %v", board.Waiting, wantWaiting)
 	}

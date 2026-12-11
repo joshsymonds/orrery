@@ -13,14 +13,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// The kinds a process run is recorded as: a step's gate, a node's check, a capture, a release step and an implementer's
-// command.
+// The kinds a process run is recorded as: a step's gate, a node's check, a capture, a release step, an implementer's
+// command and a command run's command.
 const (
 	ProcessRunStepGate           = "step gate"
 	ProcessRunNodeCheck          = "node check"
 	ProcessRunCapture            = "capture"
 	ProcessRunReleaseStep        = "release step"
 	ProcessRunImplementerCommand = "implementer command"
+	ProcessRunCommand            = "command"
 )
 
 // The outcomes a test a process run ran can have.
