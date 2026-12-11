@@ -616,11 +616,19 @@ message DesignDraft {
 
   // The unix seconds the draft was last written.
   int64 updated = 9;
+
+  // The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
+  repeated string after = 10;
+
+  // The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+  // ordered with none.
+  repeated DesignStartAfter starts_after = 11;
 }
 
-// DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+// DesignStartAfter is one contract or draft a design's contract or draft starts after, with the reason it starts after
+// it.
 message DesignStartAfter {
-  // The id of the contract the design's contract starts after.
+  // The id of the contract or draft it starts after.
   string after = 1;
 
   // Why the contract starts after it. Empty when none is given.
@@ -644,7 +652,7 @@ message DesignContract {
   // The contract's place in its design's start order, counted from 1.
   int64 position = 5;
 
-  // The ids of the contracts this one starts after, all of the same design. Empty names none.
+  // The ids of the contracts and drafts this one starts after, all of the same design. Empty names none.
   repeated string after = 6;
 
   // The id of the epic made from the contract, or empty when none has been made.
@@ -653,8 +661,8 @@ message DesignContract {
   // The phase of that epic, or empty when none has been made.
   string epic_phase = 8;
 
-  // The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
-  // none.
+  // The contracts and drafts this one starts after, each with its reason, in the order after lists them. Empty when
+  // ordered with none.
   repeated DesignStartAfter starts_after = 9;
 }
 

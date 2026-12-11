@@ -149,6 +149,15 @@ test("DesignRows an epic its design's order holds waits for the contracts it sta
     ],
   });
   assert.equal(orderWaitOf(shipped, "work/b"), "waits its turn");
+  // A draft is not one of the design's contracts and has no epic to ship, so the epic waits for it by name.
+  const drafted = design({
+    contracts: [
+      { id: "work/a", state: "accepted", epicPhase: "released" },
+      { id: "work/b", state: "accepted", epic: "work/b", epicPhase: "held", after: ["work/a", "work/port-names"] },
+    ],
+    drafts: [{ id: "work/port-names" }],
+  });
+  assert.equal(orderWaitOf(drafted, "work/b"), "waits for port-names");
 });
 
 test("DesignRows a contract leaves its decisions and its design's questions about it, else waits to be read and accepted", () => {

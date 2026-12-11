@@ -1022,7 +1022,7 @@
   },
   {
     "name": "design_get",
-    "description": "Return a design by id, with its contracts, the contracts each starts after and its state. The id of a contract returns the design of one that holds it, a contract proposed with no design.",
+    "description": "Return a design by id, with its contracts and drafts, what each starts after and its state. The id of a contract returns the design of one that holds it, a contract proposed with no design.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1039,7 +1039,7 @@
   },
   {
     "name": "design_list",
-    "description": "List every design, with its contracts, sorted by id. A contract proposed with no design is listed as a design of one.",
+    "description": "List every design, with its contracts and drafts, sorted by id. A contract proposed with no design is listed as a design of one.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {},
@@ -1049,16 +1049,16 @@
   },
   {
     "name": "design_order",
-    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after, with reason, why it starts after it, when given. Ordering an edge that is already stored replaces its reason when reason is given. With remove true, the stored edge that contract starts after after is removed instead and reason is ignored; removing an edge that is not stored is an error naming both contracts. An edge is read when the contract's epic is created, and again at each check while that epic is held: a held epic waits on an edge added while it holds, and once an edge is removed it starts when the contracts it still starts after have shipped, at once when none is left. No edge holds an epic that has started. Returns the design as it now stands.",
+    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after, with reason, why it starts after it, when given. Either may be a draft of the design, so a design's order can be recorded before its contracts are proposed, and a draft proposed under its id keeps its edges. Ordering an edge that is already stored replaces its reason when reason is given. With remove true, the stored edge that contract starts after after is removed instead and reason is ignored; removing an edge that is not stored is an error naming both contracts. An edge is read when the contract's epic is created, and again at each check while that epic is held: a held epic waits on an edge added while it holds, and once an edge is removed it starts when the contracts it still starts after have shipped, at once when none is left. No edge holds an epic that has started. Returns the design as it now stands.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "after": {
-          "description": "the id of the contract that the contract starts after",
+          "description": "the id of the contract or draft that the contract starts after",
           "type": "string"
         },
         "contract": {
-          "description": "the id of the contract that starts after the other",
+          "description": "the id of the contract or draft that starts after the other",
           "type": "string"
         },
         "design": {

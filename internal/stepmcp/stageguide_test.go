@@ -172,6 +172,12 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"A recorded edge stands until design_order with remove deletes it, so a chosen wait stays on the design's critical path until then",
 			"An edge whose reason is not a behavior the later contract needs is a finding there",
 		}},
+		{name: "edges of drafts", phrases: []string{
+			"Record each edge as soon as both ends exist, drafts included: design_order takes a draft on either side",
+			"a draft proposed under its id keeps them",
+			"An epic that starts after a draft is held until that draft is proposed, accepted and its epic has shipped",
+			"then the edges of the design's order that name the contract, the edges of drafts included",
+		}},
 		{name: "the repository's stated principles", phrases: []string{
 			"Before you propose a contract, read the principles its repository states for itself: its CLAUDE.md, " +
 				"AGENTS.md or CONTRIBUTING.md, whichever states what every change to the repository is judged against",

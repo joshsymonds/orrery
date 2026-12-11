@@ -169,8 +169,9 @@ export function designContractOf(design: Design, id: string): DesignContract | u
 
 // orderWaitOf is what an epic of a design waits on while its design's start order holds it, or "" when the order does not
 // hold it. An epic whose contract starts after one that was set aside, or whose epic ended without shipping, cannot start:
-// "cannot start: pilot-push ended with gaps". Otherwise it waits for the contracts it starts after that have not shipped:
-// "waits for office-alerts and pilot-push", or, with each of them shipped, "waits its turn".
+// "cannot start: pilot-push ended with gaps". Otherwise it waits for the contracts it starts after that have not shipped,
+// and for the drafts among them, which the design's contracts do not hold and which have no epic to ship: "waits for
+// office-alerts and pilot-push", or, with each of them shipped, "waits its turn".
 export function orderWaitOf(design: Design, id: string): string {
   const contract = designContractOf(design, id);
   if (contract === undefined || contract.epicPhase !== heldPhase) {
@@ -184,8 +185,11 @@ export function orderWaitOf(design: Design, id: string): string {
     const why = lost.state === setAsideState ? "was set aside" : lostPhaseWords.get(lost.epicPhase);
     return `cannot start: ${contractSlug(lost.id)} ${why}`;
   }
-  const pending = before.filter((candidate) => !shippedPhases.has(candidate.epicPhase));
-  return pending.length === 0 ? "waits its turn" : `waits for ${listWords(pending.map((candidate) => contractSlug(candidate.id)))}`;
+  const pending = contract.after.filter((after) => {
+    const candidate = design.contracts.find((other) => other.id === after);
+    return candidate === undefined || !shippedPhases.has(candidate.epicPhase);
+  });
+  return pending.length === 0 ? "waits its turn" : `waits for ${listWords(pending.map((after) => contractSlug(after)))}`;
 }
 
 // ChildTone is the tone a contract's or its epic's state is drawn in on a design's card: attention when it waits on the

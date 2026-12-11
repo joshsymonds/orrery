@@ -2576,6 +2576,11 @@ UPDATE design_edges SET reason = sqlc.arg(reason) WHERE contract = sqlc.arg(cont
 DELETE FROM design_edges
 WHERE design = sqlc.arg(design) AND contract = sqlc.arg(contract) AND after = sqlc.arg(after);
 
+-- name: DeleteEdgesOutsideDesign :exec
+-- Deletes every edge that names member on either side and belongs to a design other than design.
+DELETE FROM design_edges
+WHERE (contract = sqlc.arg(member) OR after = sqlc.arg(member)) AND design <> sqlc.arg(design);
+
 -- name: ListContractPredecessors :many
 SELECT CAST(COALESCE(epics.phase, '') AS TEXT) AS epic_phase
 FROM design_edges AS edges
@@ -2584,15 +2589,16 @@ WHERE edges.contract = ?
 ORDER BY edges.after;
 
 -- name: ListPredecessorStates :many
+-- A predecessor that is still a draft has no contract_states row: it reads as state 'draft' since the draft's created.
 SELECT edges.after AS contract,
        CAST(COALESCE((
            SELECT newest.state FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), '') AS TEXT) AS state,
+       ), (SELECT 'draft' FROM contract_drafts AS drafts WHERE drafts.id = edges.after), '') AS TEXT) AS state,
        CAST(COALESCE((
            SELECT newest.at FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), 0) AS INTEGER) AS state_at,
+       ), (SELECT drafts.created FROM contract_drafts AS drafts WHERE drafts.id = edges.after), 0) AS INTEGER) AS state_at,
        CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase,
        CAST(COALESCE(after_epics.phase_at, 0) AS INTEGER) AS phase_at
 FROM design_edges AS edges

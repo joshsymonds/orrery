@@ -144,10 +144,11 @@ func (s *designService) ListDesigns(
 }
 
 // OrderDesign adds a starts-after edge from the contract to each contract in after, all of the design, each with the
-// reason given, and logs the design's 'ordered' line. An edge already stored has its reason replaced when a reason is
-// given. With remove set it removes the stored edge from the contract to each contract in after instead, ignoring the
-// reason, and logs an 'unordered' line (order). The design, the contract and each after id must not be blank. An
-// order with no after changes nothing and logs nothing. The reply is the design read back.
+// reason given, and logs the design's 'ordered' line. The contract and each after is a contract of the design or a
+// draft that joins it. An edge already stored has its reason replaced when a reason is given. With remove set it
+// removes the stored edge from the contract to each contract in after instead, ignoring the reason, and logs an
+// 'unordered' line (order). The design, the contract and each after id must not be blank. An order with no after
+// changes nothing and logs nothing. The reply is the design read back.
 func (s *designService) OrderDesign(
 	ctx context.Context,
 	req *connect.Request[v1.OrderDesignRequest],
@@ -346,7 +347,8 @@ func refuseBlank(field string) error {
 	return refuseEpic(connect.CodeInvalidArgument, (&epicFieldError{field: field, reason: epicReasonEmpty}).Error())
 }
 
-// storedDesignOf returns the StoredDesign of record, its contracts in position order.
+// storedDesignOf returns the StoredDesign of record, its contracts in position order and its drafts in the order they
+// were drafted.
 func storedDesignOf(record store.DesignRecord) *v1.StoredDesign {
 	return &v1.StoredDesign{
 		Id:           record.ID,
@@ -357,22 +359,37 @@ func storedDesignOf(record store.DesignRecord) *v1.StoredDesign {
 		State:        record.State,
 		Contracts:    epicMap(record.Contracts, storedDesignContractOf),
 		Host:         record.Host,
+		Drafts:       epicMap(record.Drafts, storedDesignDraftOf),
 	}
 }
 
 // storedDesignContractOf returns the StoredDesignContract of contract as its design holds it.
 func storedDesignContractOf(contract store.DesignContract) *v1.StoredDesignContract {
 	return &v1.StoredDesignContract{
-		Id:         contract.ID,
-		Title:      contract.Title,
-		Repository: contract.Repository,
-		State:      contract.State,
-		Position:   contract.Position,
-		After:      contract.After,
-		Epic:       contract.Epic,
-		EpicPhase:  contract.EpicPhase,
-		StartsAfter: epicMap(contract.StartsAfter, func(edge store.DesignEdgeReason) *v1.StoredDesignEdge {
-			return &v1.StoredDesignEdge{After: edge.After, Reason: edge.Reason}
-		}),
+		Id:          contract.ID,
+		Title:       contract.Title,
+		Repository:  contract.Repository,
+		State:       contract.State,
+		Position:    contract.Position,
+		After:       contract.After,
+		Epic:        contract.Epic,
+		EpicPhase:   contract.EpicPhase,
+		StartsAfter: epicMap(contract.StartsAfter, storedDesignEdgeOf),
 	}
+}
+
+// storedDesignDraftOf returns the StoredDesignDraft of draft as its design holds it.
+func storedDesignDraftOf(draft store.DesignDraft) *v1.StoredDesignDraft {
+	return &v1.StoredDesignDraft{
+		Id:          draft.ID,
+		Title:       draft.Title,
+		Repository:  draft.Repository,
+		After:       draft.After,
+		StartsAfter: epicMap(draft.StartsAfter, storedDesignEdgeOf),
+	}
+}
+
+// storedDesignEdgeOf returns the StoredDesignEdge of edge, one contract or draft another starts after.
+func storedDesignEdgeOf(edge store.DesignEdgeReason) *v1.StoredDesignEdge {
+	return &v1.StoredDesignEdge{After: edge.After, Reason: edge.Reason}
 }

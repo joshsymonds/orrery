@@ -1195,6 +1195,22 @@ func (q *Queries) DeleteDesignEdge(ctx context.Context, arg DeleteDesignEdgePara
 	return result.RowsAffected()
 }
 
+const deleteEdgesOutsideDesign = `-- name: DeleteEdgesOutsideDesign :exec
+DELETE FROM design_edges
+WHERE (contract = ?1 OR after = ?1) AND design <> ?2
+`
+
+type DeleteEdgesOutsideDesignParams struct {
+	Member string
+	Design string
+}
+
+// Deletes every edge that names member on either side and belongs to a design other than design.
+func (q *Queries) DeleteEdgesOutsideDesign(ctx context.Context, arg DeleteEdgesOutsideDesignParams) error {
+	_, err := q.db.ExecContext(ctx, deleteEdgesOutsideDesign, arg.Member, arg.Design)
+	return err
+}
+
 const deleteEngineRateLimit = `-- name: DeleteEngineRateLimit :exec
 DELETE FROM engine_rate_limits WHERE session_id = ?
 `
@@ -16214,11 +16230,11 @@ SELECT edges.after AS contract,
        CAST(COALESCE((
            SELECT newest.state FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), '') AS TEXT) AS state,
+       ), (SELECT 'draft' FROM contract_drafts AS drafts WHERE drafts.id = edges.after), '') AS TEXT) AS state,
        CAST(COALESCE((
            SELECT newest.at FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
-       ), 0) AS INTEGER) AS state_at,
+       ), (SELECT drafts.created FROM contract_drafts AS drafts WHERE drafts.id = edges.after), 0) AS INTEGER) AS state_at,
        CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase,
        CAST(COALESCE(after_epics.phase_at, 0) AS INTEGER) AS phase_at
 FROM design_edges AS edges
@@ -16235,6 +16251,7 @@ type ListPredecessorStatesRow struct {
 	PhaseAt   int64
 }
 
+// A predecessor that is still a draft has no contract_states row: it reads as state 'draft' since the draft's created.
 func (q *Queries) ListPredecessorStates(ctx context.Context, contract string) ([]ListPredecessorStatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPredecessorStates, contract)
 	if err != nil {

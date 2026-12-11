@@ -32,6 +32,7 @@ A design has four parts:
 - A contract's position is the order in which it joined its design, counted from 1. The first contract to join a design has position 1. Contracts do not leave a design, so a design's positions run 1, 2, ... N with no gaps.
 - A contract proposed with no design reads as a design of one. That design is not stored. Its `id` is the contract's id, its `title` is the contract's title in its newest version, its `conversation` is the sessions row that proposed the contract, and its `contracts` is that one contract at position 1.
 - Contracts and designs share one id namespace. `design_create` refuses an id that a contract holds. `contract_propose` refuses an id that a design holds. A design of one has its contract's id, so no explicit design can take it.
+- A draft is a contract that `contract_draft` has stored and `contract_propose` has not yet proposed. A draft that names a design joins it as a draft: it is not one of the design's `contracts` and has no position. `contract_propose` of a drafted id proposes it under the same id into the draft's design, and a propose that names another design is refused as `invalid_argument` (`enginehost.contractService.proposeDesign`). The draft is deleted in the write that stores the contract (`store.Store.ProposeContractInDesign`).
 
 `contract_propose` takes an optional `design`, the id of an explicit design. An empty `design` means no design, so the contract reads as a design of one. It is refused as `ProposeContract` refuses any proposal (see [docs/contract.md](contract.md), Epics, Contracts), and also by these checks, in this order:
 
@@ -42,17 +43,20 @@ A design has four parts:
 
 ## 3. Starts-after edges
 
-The edge "contract C starts after contract A" is stored as the pair (C, A). A is a predecessor of C. An edge joins two contracts of one design. Both contracts may sit in different repositories.
+The edge "contract C starts after contract A" is stored as the pair (C, A). A is a predecessor of C. An edge joins two members of one design. A member is a contract of the design or a draft that joins it (section 2), so C and A may each be either, and a design's order can be recorded before its contracts are proposed (`store.memberDesignOf`). Both members may sit in different repositories.
 
-`design_order` takes `design`, `contract` (C), `after` (A), an optional `reason`, why C starts after A, and an optional `remove`. Without `remove` it adds the edge, and refuses it in this order, storing nothing when one holds:
+`design_order` takes `design`, `contract` (C), `after` (A), an optional `reason`, why C starts after A, and an optional `remove`. Without `remove` it adds the edge (`store.Store.AddDesignEdge`), and refuses it in this order, storing nothing when one holds (`enginehost.orderRefusal`):
 
 | Code | When | Message |
 |---|---|---|
-| `not_found` | `design` names no explicit design | `design: no design <design>` |
-| `failed_precondition` | `contract` or `after` is not a member of `design`. An edge across designs is refused here, and so is an edge to a contract that is a design of one. | `contract: <id> is not in design <design>` |
-| `invalid_argument` | `contract` and `after` are the same contract, a self edge | `contract: self edge` |
-| `failed_precondition` | `after` already starts after `contract`, directly or through a chain of edges, so the new edge would close a cycle | `order: <after> already starts after <contract>` |
+| `invalid_argument` | `design`, `contract` or `after` is blank | `<field>: empty` |
+| `not_found` | `design` names no explicit design | `design not found` |
+| `failed_precondition` | `contract` is not a member of `design`, or `after` is a member of no design. An edge to a contract that is a design of one is refused here, and so is an edge to a draft that names no design. | `contract <id> is not in design <design>: contract not in design` |
+| `failed_precondition` | `after` is a member of another design | `contract <C> of design <design> starts after contract <A> of design <other>: starts-after edge across designs` |
+| `failed_precondition` | `contract` and `after` are the same, a self edge, or `after` already starts after `contract`, directly or through a chain of edges, so the new edge would close a cycle. The chain may run through drafts. | `design <design>: <C> -> <A> -> ... -> <C>: starts-after edges form a cycle` |
 
+- An edge with a draft on either side is the contract's once the draft is proposed: the contract takes the draft's id, so the write that proposes it writes no edge, and the contract starts after what the draft started after, and is a predecessor of what started after the draft.
+- An edge never names a member that has left its design. A draft leaves its design when `contract_draft` writes it again into another design or into none, and that write deletes its edges, on both sides, in the same transaction (`store.Store.DraftContract`). The store's propose deletes them the same way for a draft it proposes into another design or into none (`store.Store.ProposeContract`), which the propose call itself refuses for another design (section 2). No call deletes a draft otherwise.
 - Adding an edge that is already stored with no reason changes nothing. The call succeeds and writes nothing.
 - Adding an edge that is already stored with a reason replaces the edge's reason with it. The call succeeds and changes nothing else.
 - Each edge is served with its reason by `design_get` and `design_list`, and the reason is "" for an edge ordered with none.
@@ -60,7 +64,7 @@ The edge "contract C starts after contract A" is stored as the pair (C, A). A is
 - An order that adds edges logs the design's line `ordered`, and one that removes them logs `unordered`, each with the ids C and then each A (`enginehost.designService.order`).
 - When C's epic is held, the write that removes an edge appends to that epic the decision `held-unordered`, made by the caller's conversation, whose text names A and the design. The decision moves the epic, so the write wakes the held check (4.4).
 - An edge is read when its contract's epic is created (4.2), and again at each check while that epic is held (4.1): an edge added while the epic is held holds it on that predecessor too, and a removed edge holds it no more. No edge changes an epic that has started.
-- `design_order` answers the design read back (section 6), as it now stands: with an added edge in its contracts' `predecessors`, and without a removed one.
+- `design_order` answers the design read back (section 6), as it now stands: with an added edge in the `after` and `starts_after` of the contract or draft that starts after, and without a removed one.
 
 ## 4. Held epics
 
@@ -72,7 +76,9 @@ The predecessors of contract C are the contracts A with an edge "C starts after 
 |---|---|
 | shipped | its contract's epic (the epic with the same id) has phase `released`, `done` or `closed_shipped` (`store.ShippedPhase`, the one definition of shipped that the hold at creation, the start and the state phrase read) |
 | under way | not shipped, its contract is not `set_aside`, and its epic is live or held: the engine works it on with no call. A live phase is any phase but a closed one, `held`, `ended_with_gaps`, `done`, `released` or `stopped`, so a `clean` epic is under way, since its release begins at once (`store.LivePhase`). A held predecessor waits on its own predecessors, and its own steering conversation hears about them. |
-| stopped short | anything else: its contract is `set_aside`, it has no epic (its contract proposed or accepted), or its epic is in `ended_with_gaps`, `stopped`, `closed_superseded` or `closed_abandoned` (`store.PredecessorStoppedShort`). |
+| stopped short | anything else: its contract is `set_aside`, it has no epic (its contract proposed or accepted, or still a draft), or its epic is in `ended_with_gaps`, `stopped`, `closed_superseded` or `closed_abandoned` (`store.PredecessorStoppedShort`). |
+
+A predecessor that is still a draft has no contract state: it reads as the state `draft`, since the time the draft was first written, which a later write of the draft does not move (`internal/store/queries.sql: ListPredecessorStates`). It has no epic, so the epic that starts after it is held until the draft is proposed, accepted and its epic has shipped.
 
 Stopped short says only that the predecessor needs a call before it can ship. It is not a judgement that it will not ship: an epic that ended with gaps can be released, a stopped release resumed, a contract with no epic given one. Whether the held epic waits, starts or closes is the steering conversation's call (4.3). An epic an owner had ended in `met_at_base` reads as `closed_shipped` since migration `00155_drop_met_at_base_park.sql`, so it is shipped. The state is read again at each check.
 
@@ -94,7 +100,7 @@ While a held epic has a predecessor that has stopped short, its steering convers
 - `start` starts the epic now (4.4), whether or not its predecessors have shipped.
 - `close` closes the epic abandoned, as `CloseEpic` with kind `abandoned` closes it (`closed_abandoned`), with an empty `by`.
 
-The question's text names the epic and every predecessor: its contract, its contract state and when that state was written, and its epic's phase and when the epic entered it, or that it has no epic. Before that list it has one sentence, `Stopped short: ...`, that names the stopped-short predecessors alone in the same way (`interpret.stoppedShortNow`). It says what each choice does, and that while the question is open the epic stays held, starts on its own once every predecessor ships, and gets a new question when a predecessor stops short anew (`interpret.heldQuestionText`).
+The question's text names the epic and every predecessor: its contract, its contract state and when that state was written, and its epic's phase and when the epic entered it, or that it has no epic. A predecessor that is still a draft is named as a draft, with when it was first written (`interpret.predecessorsNow`). Before that list it has one sentence, `Stopped short: ...`, that names the stopped-short predecessors alone in the same way (`interpret.stoppedShortNow`). It says what each choice does, and that while the question is open the epic stays held, starts on its own once every predecessor ships, and gets a new question when a predecessor stops short anew (`interpret.heldQuestionText`).
 
 Each check that finds a predecessor stopped short decides on the stopped-short predecessors alone. It asks when the epic has no held question, when that question was overtaken, or when that question does not carry the `Stopped short:` sentence the check would write now. Since the sentence names when each state was entered, a check that reads the same state again asks nothing, a predecessor under way that moves between live phases asks nothing, and a predecessor that stops short anew, even in a state it was in before, is asked about, whether the last question is open, answered or overtaken. The ask names the newest held question it was decided on, its seq and state, and stores nothing when that question has moved since, as an answer of `start` written between the check's read and its write moves it, so such an answer is never replaced (`store.ErrHeldQuestionMoved`); the next check reads it. No count and no once-per-epic rule limits the questions. An epic has at most one open held question: a new held question overtakes the open one in the write that opens it, with the why `held question Q<n> replaces it` (`store.Store.AskHeldEpic`). A check that finds no predecessor stopped short asks nothing, and overtakes an open held question, whose premise no longer holds, with the why `no predecessor has stopped short of shipping now: <predecessors>` (`store.Store.OvertakeHeldQuestion`). An answer of `other` is recorded as any answer is and keeps the epic held.
 
@@ -154,6 +160,8 @@ The phrase is computed from the stored state at each read, so the same stored st
 
 Every call that answers a design answers this shape: `id`, `title`, `conversation`, `phrase` (section 5), and `contracts`. Each contract, in position order, has `id`, `repository`, `position`, `state` (`proposed`, `accepted` or `set_aside`), `epic` (its epic's phase, or empty when it has none), and `predecessors` (the ids of its predecessors by edge).
 
+The read back also holds the design's `drafts`, apart from its `contracts`, in the order they were first written and then by id. Each draft has its `id`, `title` and `repository`, and its predecessors by edge. The engine serves a member's predecessors as `after`, their ids, and `starts_after`, the same ids each with the edge's reason, and either may name a contract or a draft (`proto/orrery/engine/v1/design.proto: StoredDesignDraft`, `enginehost.storedDesignOf`). Serve's `Designs.List` and `Designs.Get` serve the same two fields on each of the design's drafts (`proto/orrery/v1/designs.proto: DesignDraft.after`).
+
 ### 6.2 MCP tools
 
 | Tool | Arguments | Answers | Engine call |
@@ -195,7 +203,8 @@ This design's own epics are started by hand by the Director, so they are not hel
 
 - `designs`: `id` (the primary key), `title`, `conversation` (the sessions row id) and `created` (unix seconds).
 - `design_contracts`: `contract` (the primary key, the contract's id) and `design`, with `position`, unique within `design`. A contract with no row here is a design of one.
-- `design_edges`: `contract` and `after`, the primary key. Each row joins two contracts of one design. The write that adds it checks membership and the cycle rule of section 3 in the same transaction.
+- `design_edges`: `contract` and `after`, the primary key. Each row joins two members of one design, each a contract or a draft, by id. The table has no reference to `contracts`, so a row holds a draft's id and is the contract's once the draft is proposed under it. The write that adds it checks membership and the cycle rule of section 3 in the same transaction.
+- `contract_drafts`: `id`, the primary key, and `design`, the design the draft joins, empty for none. The write that moves a draft out of a design deletes the `design_edges` rows that name it (`internal/store/queries.sql: DeleteEdgesOutsideDesign`).
 - A held epic is an `epics` row with phase `held` and no base. Its held question is an epic question with label `held`.
 - Each write that adds a design, a member or an edge, or removes an edge, is one transaction.
 

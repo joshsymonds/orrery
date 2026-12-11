@@ -52,6 +52,7 @@ A design's contracts run as epics, and an epic starts from the default branch: i
 - A contract that needs the earlier one's behavior, such as a test that depends on it, starts after the whole of it, and design_order's reason says which behavior it needs.
 - An edge is only for behavior the later contract needs. Record no chosen wait: not for convenience, not to avoid a merge conflict, not to see the earlier contract's real data first, and not because two contracts change the same files, which integration merges. Contracts with no edge between them build at once. A recorded edge stands until design_order with remove deletes it, so a chosen wait stays on the design's critical path until then.
 - design_order records each edge with its reason, and the steelman's discovery pass reads the edges. An edge whose reason is not a behavior the later contract needs is a finding there.
+- Record each edge as soon as both ends exist, drafts included: design_order takes a draft on either side, so the pass on a draft reads its edges, and a draft proposed under its id keeps them. An epic that starts after a draft is held until that draft is proposed, accepted and its epic has shipped.
 
 ## Approaches and choices
 
@@ -82,7 +83,7 @@ The owner can continue a design's stage in a new session, from serve. Continue s
 
 design_steelman runs one steelman pass on one contract or draft of a design, named by contract; a design of one may leave it empty, and a design of more than one requires it. Passes have no budget: each call runs a pass, and a design may run as many as its work needs. Discovery and closure are decided per contract: a pass's discovery counts for the contract it tests alone.
 
-- With no counted discovery, or with fresh, the pass is the discovery pass on the contract's packet: the contract at its newest version, or the draft, with its open decisions; then its decisions already answered, each with its answer and who gave it; then a brief line for each other contract and draft, with its title, state and the first sentence of its intent; then the edges of the design's order that name the contract. Any of the others may be printed whole at its newest version with `orrery contract get <id> --newest`. Its findings join the ledger open, beside the findings of any earlier discovery.
+- With no counted discovery, or with fresh, the pass is the discovery pass on the contract's packet: the contract at its newest version, or the draft, with its open decisions; then its decisions already answered, each with its answer and who gave it; then a brief line for each other contract and draft, with its title, state and the first sentence of its intent; then the edges of the design's order that name the contract, the edges of drafts included. Any of the others may be printed whole at its newest version with `orrery contract get <id> --newest`. Its findings join the ledger open, beside the findings of any earlier discovery.
 - Otherwise the pass is the closure pass on the packet: the frozen ledger's items that name the contract or none, and a delta. The delta is required: what the revision changed since the last pass.
 
 A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count. Run the pass again. Ids do not change once their pass returns.

@@ -19,6 +19,7 @@ import io.github.joshsymonds.orrery.api.DesignDraftRow
 import io.github.joshsymonds.orrery.api.DesignLogRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
+import io.github.joshsymonds.orrery.api.DesignStartAfterRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
 import io.github.joshsymonds.orrery.api.DesignStepReadRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
@@ -193,6 +194,38 @@ class DesignRecordsPageTest {
             "Draft example-owner/example-c",
             "being drafted since 22:14 · not proposed yet",
             "serious",
+            "being drafted",
+        )
+    }
+
+    @Test
+    fun aDraftOrderedAfterAContractAndADraftDrawsAChipForEach() {
+        val first = "example-owner/example-a"
+        val other = "example-owner/example-b"
+        val ordered = drDraft("example-owner/example-c", DR_BASE + 60, care = "serious").copy(
+            after = listOf(first, other),
+            startsAfter = listOf(DesignStartAfterRow(first, "it reads the first one's rows"), DesignStartAfterRow(other)),
+        )
+
+        draw(drRecord(drDesign(contracts = listOf(drContract(first, 1L)), drafts = listOf(ordered, drDraft(other, DR_BASE + 120)))))
+
+        // A chip with a reason is pressed for its tip, so it is a node of its own and not part of the row's merged text.
+        composeRule.onNodeWithTag(DESIGN_DRAFT_TAG_PREFIX + "example-owner/example-c").assertTextEquals(
+            "example-c",
+            "Draft example-owner/example-c",
+            "being drafted since 22:14 · not proposed yet",
+            "serious",
+            "after",
+            "example-b",
+            "being drafted",
+        )
+        composeRule.onNodeWithTag(CONTRACT_AFTER_CHIP_TAG_PREFIX + first, useUnmergedTree = true).assertTextEquals("example-a")
+        composeRule.onNodeWithTag(CONTRACT_AFTER_CHIP_TAG_PREFIX + other, useUnmergedTree = true).assertTextEquals("example-b")
+        composeRule.onNodeWithTag(DESIGN_DRAFT_TAG_PREFIX + other).assertTextEquals(
+            "example-b",
+            "Draft example-owner/example-b",
+            "being drafted since 22:15 · not proposed yet",
+            "not yet rated",
             "being drafted",
         )
     }
