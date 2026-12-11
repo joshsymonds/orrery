@@ -79,8 +79,9 @@ func GateSliceDir(uid int) string {
 // directory under fsys is sliceDir. PressureSomeAvg10 is the avg10 of the some line of proc/pressure/memory, and
 // PressureRead is false, with no error, when that file does not exist, as on a kernel without PSI. MemTotal and
 // MemAvailable are proc/meminfo's kB in bytes. The slice's usage is its cpu.stat usage_usec and its memory.current,
-// and Scopes holds the memory.current of each *.scope directory under it, by name. A slice directory that does not
-// exist reads as no gate work: zero usage and no scopes. ReadState returns an error naming the file if one is
+// and Scopes holds the memory.current of each *.scope directory under it, by name. A scope that ends after the slice is
+// listed, so that its directory or memory.current no longer exists, is left out of Scopes. A slice directory that does
+// not exist reads as no gate work: zero usage and no scopes. ReadState returns an error naming the file if one is
 // malformed or missing, and an error if cpus is below 1.
 func ReadState(fsys fs.FS, sliceDir string, cpus int) (grants.HostState, error) {
 	if cpus < 1 {
@@ -158,6 +159,10 @@ func readGateSlice(fsys fs.FS, sliceDir string, state *grants.HostState) error {
 			continue
 		}
 		scope, scopeErr := readBytes(fsys, path.Join(sliceDir, entry.Name(), "memory.current"))
+		if errors.Is(scopeErr, fs.ErrNotExist) {
+			// The scope ended after the listing, so it holds no memory now and is left out.
+			continue
+		}
 		if scopeErr != nil {
 			return scopeErr
 		}
